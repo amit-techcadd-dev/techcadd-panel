@@ -7,6 +7,7 @@ import { withTenant } from '@/lib/db/withTenant'
 import { createBranch, type CreateBranchInput } from '@/modules/branches/service'
 import { createEnquiry, logCall, transitionEnquiry } from '@/modules/enquiries/service'
 import type { CreateEnquiryInput, LogCallInput, TransitionInput } from '@/modules/enquiries/validators'
+import { applyDiscount, recordPayment, type DiscountInput, type RecordPaymentInput } from '@/modules/fees/service'
 import { createRegistration, transitionRegistration } from '@/modules/registrations/service'
 import type { CreateRegistrationInput, RegTransitionInput } from '@/modules/registrations/validators'
 
@@ -74,6 +75,23 @@ export async function createRegistrationAction(input: CreateRegistrationInput) {
 export async function transitionRegistrationAction(input: RegTransitionInput) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await transitionRegistration(tx, actor, input)).status))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+export async function recordPaymentAction(input: RecordPaymentInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => {
+    const r = await recordPayment(tx, actor, input)
+    return { receiptNo: r.receipt.receiptNo, balanceAfter: r.balanceAfter }
+  }))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+export async function applyDiscountAction(input: DiscountInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => (await applyDiscount(tx, actor, input)).balance))
   if (res.ok) revalidatePath('/')
   return res
 }

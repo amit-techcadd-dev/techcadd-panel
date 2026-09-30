@@ -1,0 +1,68 @@
+import { date, index, integer, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { branches, lookups, users } from './core'
+import { registrations } from './registrations'
+
+const id = () => uuid('id').primaryKey().defaultRandom()
+
+export const ledgerEntryEnum = pgEnum('ledger_entry_type', ['charge', 'discount', 'payment', 'refund', 'adjustment'])
+export const installmentStatusEnum = pgEnum('installment_status', ['scheduled', 'paid', 'cancelled'])
+
+// Money is a ledger (P4): append-only, signed paise. balance = sum(amount). charge/refund +, discount/payment -.
+export const feeLedger = pgTable(
+  'fee_ledger',
+  {
+    id: id(),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    registrationId: uuid('registration_id').notNull().references(() => registrations.id),
+    entryType: ledgerEntryEnum('entry_type').notNull(),
+    amount: integer('amount').notNull(),
+    refId: uuid('ref_id'), // payment id for payments
+    note: text('note'),
+    createdBy: uuid('created_by').references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('fee_ledger_reg_idx').on(t.registrationId, t.createdAt)],
+)
+
+export const installments = pgTable(
+  'installments',
+  {
+    id: id(),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    registrationId: uuid('registration_id').notNull().references(() => registrations.id),
+    dueDate: date('due_date').notNull(),
+    amount: integer('amount').notNull(),
+    status: installmentStatusEnum('status').notNull().default('scheduled'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('installments_due_idx').on(t.branchId, t.status, t.dueDate)],
+)
+
+export const payments = pgTable(
+  'payments',
+  {
+    id: id(),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    registrationId: uuid('registration_id').notNull().references(() => registrations.id),
+    amount: integer('amount').notNull(), // paise, > 0
+    modeId: uuid('mode_id').notNull().references(() => lookups.id), // lookups.kind = payment_mode
+    txnRef: text('txn_ref'),
+    paidAt: timestamp('paid_at', { withTimezone: true }).notNull().defaultNow(),
+    receivedBy: uuid('received_by').references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('payments_reg_idx').on(t.registrationId, t.paidAt)],
+)
+
+// Immutable, gapless (per branch per financial year), 1:1 with a payment.
+export const receipts = pgTable(
+  'receipts',
+  {
+    id: id(),
+    receiptNo: text('receipt_no').notNull().unique(),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    paymentId: uuid('payment_id').notNull().unique().references(() => payments.id),
+    pdfObjectKey: text('pdf_object_key'), // filled by the receipt-PDF job (later)
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+)

@@ -335,6 +335,8 @@ Assumption: current records are in Excel/paper. Before M2 go-live:
 | 2026-09-30 | **M1 Access (part 1)** | Done: argon2 login, signed-cookie session, Redis rate limit, route guard (`proxy.ts`), `can()` permission table, session-aware shell. Verified by `pnpm test:auth` (6/6), `pnpm test:unit` (11/11) and a browser login. |
 | 2026-09-30 | **M1 (part 2)** | Partly done: branch admin (Settings) and super-admin acting-branch switcher. Still open: user management screens, catalog edit screens (courses need your list), real branch list. |
 | 2026-09-30 | **M2 Enquiry desk** | Done for enquiries: persons deduped by phone, guarded status changes with history, real Enquiry / Enquiry Update screens. Verified by `pnpm test:enquiry` (15/15) and a browser run. Still open: Random Call screen, occupation shown on the enquiry detail, follow-up queue. |
-| — | M3 Registration | Next: convert a joined enquiry to a registration with no retyping. |
+| 2026-09-30 | **M3 Registration** | Done: convert enquiry (nothing retyped; personal details saved on the person), direct and Upgrade registrations, Registration Update with reasons and manager-only reactivation. `pnpm test:registration` 15/15. |
+| 2026-09-30 | **M4 Fees and receipts** | Done except PDF/QR: append-only ledger, one balance view, installments with mandatory next date, gapless receipt numbers, discount approval rule, Fees screen. `pnpm test:fees` 19/19. Receipt PDF + QR and payment reminders are still open. |
+| — | M5 Academics and certificates | Next: batches, attendance, capstone, eligibility view, certificate with hash and public verify page. |
 
-Commands: `pnpm db:migrate` · `pnpm db:seed` · `pnpm db:test` · `pnpm test:auth` · `pnpm test:unit` · `pnpm test:enquiry` · `pnpm typecheck`.
+Commands: `pnpm db:migrate` · `pnpm db:seed` · `pnpm db:test` · `pnpm test:auth` · `pnpm test:unit` · `pnpm test:enquiry` · `pnpm test:registration` · `pnpm test:fees` · `pnpm typecheck`.

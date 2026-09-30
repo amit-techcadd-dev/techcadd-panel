@@ -10,6 +10,7 @@ export type Catalogs = {
   classModes: { id: string; value: string }[]
   occupationTypes: { id: string; value: string }[]
   notJoinedReasons: { id: string; value: string }[]
+  paymentModes: { id: string; value: string }[]
 }
 
 export async function loadCatalogs(tx: Tx): Promise<Catalogs> {
@@ -22,5 +23,6 @@ export async function loadCatalogs(tx: Tx): Promise<Catalogs> {
     classModes: of('class_mode'),
     occupationTypes: of('occupation_type'),
     notJoinedReasons: of('not_joined_reason'),
+    paymentModes: of('payment_mode'),
   }
 }

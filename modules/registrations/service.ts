@@ -7,6 +7,7 @@ import { branches, courses, departments, enquiries, lookups, personOccupations, 
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { nextRegNo } from '@/lib/numbering'
 import { transitionEnquiry } from '../enquiries/service'
+import { postCharge } from '../fees/service'
 import { normalizePhone } from '../people/phone'
 import { REG_TRANSITIONS } from './status'
 import {
@@ -85,6 +86,7 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
       departmentId, courseId, classModeId, enrollmentDate: input.enrollmentDate, totalFee, createdBy: actor.userId,
     })
     .returning()
+  await postCharge(tx, actor, { id: reg.id, branchId, totalFee })
   await tx.insert(registrationEvents).values({ registrationId: reg.id, branchId, byUser: actor.userId, fromStatus: null, toStatus: 'active', note: enquiryId ? 'Converted from enquiry' : 'Direct registration' })
 
   if (enquiryId) {
