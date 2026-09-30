@@ -26,6 +26,7 @@ export default async function VerifyPage({ params }: { params: Promise<{ hash: s
               <dt style={{ color: '#64748b' }}>Branch</dt><dd style={{ margin: 0 }}>{v.branch}</dd>
               <dt style={{ color: '#64748b' }}>Certificate no.</dt><dd style={{ margin: 0 }}>{v.certNo}</dd>
               <dt style={{ color: '#64748b' }}>Issued on</dt><dd style={{ margin: 0 }}>{new Date(v.issuedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}</dd>
+              <dt style={{ color: '#64748b' }}>Document</dt><dd style={{ margin: 0 }}><a href={`/verify/${hash}/certificate`} style={{ color: '#1d4ed8' }}>View / print certificate</a></dd>
               {v.revoked && <><dt style={{ color: '#64748b' }}>Reason</dt><dd style={{ margin: 0, color: '#b91c1c' }}>{v.revokedReason}</dd></>}
             </dl>
           </>

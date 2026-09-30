@@ -58,7 +58,7 @@ export function StudentsPanel({ rows, canRequest, canApprove, notify }: { rows: 
                             <button className="filter-button" disabled={busy} onClick={() => setReasonFor({ row: r, kind: 'reject' })}>Reject</button>
                           </>
                         )}
-                        {r.certificateId && r.verificationHash && <a className="filter-button" href={`/verify/${r.verificationHash}`} target="_blank" rel="noreferrer">Verify</a>}
+                        {r.certificateId && r.verificationHash && <><a className="filter-button" href={`/verify/${r.verificationHash}/certificate`} target="_blank" rel="noreferrer">Print</a><a className="filter-button" href={`/verify/${r.verificationHash}`} target="_blank" rel="noreferrer">Verify</a></>}
                         {r.certificateId && !r.revoked && canApprove && <button className="filter-button" onClick={() => setReasonFor({ row: r, kind: 'revoke' })}>Revoke</button>}
                       </div>
                     </td>
