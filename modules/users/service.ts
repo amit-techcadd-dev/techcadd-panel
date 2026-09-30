@@ -1,0 +1,66 @@
+import { randomBytes } from 'crypto'
+import { eq, sql } from 'drizzle-orm'
+import { z } from 'zod'
+import { audit } from '@/lib/audit'
+import { assertCan } from '@/lib/auth/permissions'
+import { hashPassword } from '@/lib/auth/password'
+import { userRoles, users } from '@/lib/db/schema'
+import type { Role } from '@/lib/db/schema'
+import type { Actor, Tx } from '@/lib/db/withTenant'
+
+const STAFF_ROLES = ['branch_manager', 'counselor', 'front_desk', 'accountant', 'trainer'] as const
+// A branch manager may add day-to-day staff to their own branch, but not other managers or admins.
+const MANAGER_MAY_CREATE: Role[] = ['counselor', 'front_desk', 'accountant', 'trainer']
+
+export const createUserInput = z.object({
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().toLowerCase().email(),
+  role: z.enum(['super_admin', ...STAFF_ROLES]),
+  branchId: z.string().uuid().optional().nullable(),
+})
+export type CreateUserInput = z.infer<typeof createUserInput>
+
+export type StaffRow = { id: string; name: string; email: string; roles: Role[]; branchCode: string | null; branchName: string | null; isActive: boolean }
+
+export async function listUsers(tx: Tx, actor: Actor): Promise<StaffRow[]> {
+  assertCan(actor.role, 'read', 'user')
+  const res = await tx.execute<{ id: string; name: string; email: string; roles: Role[]; code: string | null; bname: string | null; is_active: boolean }>(sql`
+    select u.id, u.name, u.email, u.is_active, b.code, b.name as bname,
+      coalesce((select array_agg(ur.role::text order by ur.role) from user_roles ur where ur.user_id = u.id), '{}') as roles
+    from users u left join branches b on b.id = u.branch_id where u.deleted_at is null order by u.is_active desc, u.name`)
+  return res.rows.map((r) => ({ id: r.id, name: r.name, email: r.email, roles: r.roles, branchCode: r.code, branchName: r.bname, isActive: r.is_active }))
+}
+
+/** Creates a staff login with a one-time temporary password (returned once, never stored in plain text). */
+export async function createUser(tx: Tx, actor: Actor, raw: CreateUserInput) {
+  assertCan(actor.role, 'create', 'user')
+  const input = createUserInput.parse(raw)
+  let branchId = input.branchId ?? null
+
+  if (actor.role !== 'super_admin') {
+    if (!MANAGER_MAY_CREATE.includes(input.role)) throw new Error('Forbidden: you cannot create this role')
+    branchId = actor.branchId // managers only ever add to their own branch
+  } else if (input.role === 'super_admin') {
+    branchId = null
+  } else if (!branchId) {
+    throw new Error('Choose a branch for this staff member')
+  }
+
+  const [dup] = await tx.select({ id: users.id }).from(users).where(eq(users.email, input.email))
+  if (dup) throw new Error('A user with this email already exists')
+
+  const tempPassword = randomBytes(9).toString('base64url')
+  const [u] = await tx.insert(users).values({ name: input.name, email: input.email, branchId, passwordHash: await hashPassword(tempPassword) }).returning()
+  await tx.insert(userRoles).values({ userId: u.id, role: input.role })
+  await audit(tx, actor, { action: 'create', entity: 'user', entityId: u.id, after: { email: input.email, role: input.role, branchId } })
+  return { user: u, tempPassword }
+}
+
+export async function setUserActive(tx: Tx, actor: Actor, userId: string, active: boolean) {
+  assertCan(actor.role, 'update', 'user')
+  if (userId === actor.userId) throw new Error('You cannot deactivate your own account')
+  const [u] = await tx.update(users).set({ isActive: active }).where(eq(users.id, userId)).returning()
+  if (!u) throw new Error('User not found')
+  await audit(tx, actor, { action: active ? 'activate' : 'deactivate', entity: 'user', entityId: userId })
+  return u
+}

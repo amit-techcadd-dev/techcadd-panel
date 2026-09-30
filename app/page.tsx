@@ -2,13 +2,16 @@ import ErpShell, { type ShellData, type ShellUser } from '@/components/erp-shell
 import { getActor } from '@/lib/auth/current'
 import { can } from '@/lib/auth/permissions'
 import { withTenant } from '@/lib/db/withTenant'
-import { listBranches } from '@/modules/branches/service'
-import { listCourses, loadCatalogs } from '@/modules/catalog/service'
-import { listEnquiries } from '@/modules/enquiries/service'
 import { listBatches, listTrainers } from '@/modules/academics/service'
+import { listBranches } from '@/modules/branches/service'
 import { certificateOverview } from '@/modules/certificates/service'
+import { listCourses, loadCatalogs } from '@/modules/catalog/service'
+import { listCalls, listEnquiries } from '@/modules/enquiries/service'
 import { listFees } from '@/modules/fees/service'
 import { listRegistrations } from '@/modules/registrations/service'
+import { dashboard, reports } from '@/modules/reports/service'
+import { listRules } from '@/modules/settings/service'
+import { listUsers } from '@/modules/users/service'
 
 export const dynamic = 'force-dynamic'
 
@@ -17,31 +20,51 @@ const ROLE_LABEL: Record<string, string> = {
   accountant: 'Accountant', trainer: 'Trainer', student: 'Student',
 }
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()
+const none = { rows: [], total: 0 }
 
 export default async function Page() {
   const { session: s, actor } = await getActor()
   const isSuper = s.role === 'super_admin'
-  const mayReadEnquiries = can(s.roles, 'read', 'enquiry')
+  const ok = (a: Parameters<typeof can>[1], r: Parameters<typeof can>[2]) => can(s.roles, a, r)
+  // A super admin who picked a branch sees that branch's numbers; otherwise everything.
+  const scope = actor.branchId
 
-  const data = await withTenant(actor, async (tx) => {
-    const [branches, catalogs, enq, regs, fees, batches, trainers, certs, courseRows] = await Promise.all([
+  const d = await withTenant(actor, async (tx) => {
+    const [branches, catalogs, enq, regs, fees, batches, trainers, certs, courses, calls, dash, rep, staff, rules] = await Promise.all([
       listBranches(tx),
       loadCatalogs(tx),
-      mayReadEnquiries ? listEnquiries(tx, actor, { limit: 100 }) : Promise.resolve({ rows: [], total: 0 }),
-      can(s.roles, 'read', 'registration') ? listRegistrations(tx, actor, { limit: 100 }) : Promise.resolve({ rows: [], total: 0 }),
-      can(s.roles, 'read', 'fee') ? listFees(tx, actor, { limit: 200 }) : Promise.resolve([]),
-      can(s.roles, 'read', 'batch') ? listBatches(tx, actor) : Promise.resolve([]),
+      ok('read', 'enquiry') ? listEnquiries(tx, actor, { limit: 100 }) : Promise.resolve(none),
+      ok('read', 'registration') ? listRegistrations(tx, actor, { limit: 100 }) : Promise.resolve(none),
+      ok('read', 'fee') ? listFees(tx, actor, { limit: 200 }) : Promise.resolve([]),
+      ok('read', 'batch') ? listBatches(tx, actor) : Promise.resolve([]),
       listTrainers(tx),
-      can(s.roles, 'read', 'certificate') ? certificateOverview(tx, actor) : Promise.resolve([]),
+      ok('read', 'certificate') ? certificateOverview(tx, actor) : Promise.resolve([]),
       listCourses(tx),
+      ok('read', 'call') ? listCalls(tx, actor) : Promise.resolve([]),
+      ok('read', 'report') ? dashboard(tx, actor, scope) : Promise.resolve(null),
+      ok('read', 'report') ? reports(tx, actor, scope) : Promise.resolve(null),
+      ok('read', 'user') ? listUsers(tx, actor) : Promise.resolve([]),
+      listRules(tx),
     ])
-    return { branches, catalogs, enq, regs, fees, batches, trainers, certs, courseRows }
+    return { branches, catalogs, enq, regs, fees, batches, trainers, certs, courses, calls, dash, rep, staff, rules }
   })
 
-  const acting = data.branches.find((b) => b.id === actor.branchId)
+  const acting = d.branches.find((b) => b.id === actor.branchId)
   const branchName = isSuper ? acting?.name ?? 'All branches' : s.branchName ?? 'Branch'
 
+  const modules: ShellData['modules'] = ['Dashboard', 'Settings']
+  if (ok('read', 'call')) modules.push('Random Call')
+  if (ok('read', 'enquiry')) modules.push('Enquiry', 'Enquiry Update')
+  if (ok('read', 'registration')) modules.push('Registration', 'Registration Update')
+  if (ok('read', 'fee')) modules.push('Fees')
+  if (ok('read', 'certificate')) modules.push('Students')
+  if (ok('read', 'batch')) modules.push('Attendance')
+  modules.push('Courses')
+  if (ok('read', 'report')) modules.push('Reports')
+  if (ok('read', 'user')) modules.push('Users & Staff')
+
   const user: ShellUser = {
+    id: s.userId,
     name: s.name,
     initials: initials(s.name),
     roleLabel: ROLE_LABEL[s.role] ?? s.role,
@@ -50,38 +73,29 @@ export default async function Page() {
     branchSub: isSuper ? 'Head office' : 'Branch',
     hasBranch: !!actor.branchId,
   }
+
   const shell: ShellData = {
-    catalogs: data.catalogs,
-    enquiries: data.enq.rows.map((r) => ({
-      ...r,
-      createdAt: r.createdAt.toISOString(),
-      nextFollowUp: r.nextFollowUp ?? null,
-    })),
-    enquiriesTotal: data.enq.total,
-    registrations: data.regs.rows.map((r) => ({ ...r, enrollmentDate: String(r.enrollmentDate) })),
-    registrationsTotal: data.regs.total,
-    fees: data.fees,
-    batches: data.batches,
-    trainers: data.trainers,
-    certificates: data.certs,
-    courses: data.courseRows,
-    students: data.regs.rows.filter((r) => r.status === 'active').map((r) => ({ id: r.id, label: `${r.regNo} · ${r.name}` })),
-    canCreateBatch: can(s.roles, 'create', 'batch'),
-    canMarkAttendance: can(s.roles, 'create', 'attendance'),
-    canApproveCapstone: can(s.roles, 'update', 'assessment'),
-    canRequestCertificate: can(s.roles, 'create', 'certificate'),
-    canApproveCertificate: can(s.roles, 'approve', 'certificate'),
-    canCreateCourse: can(s.roles, 'create', 'catalog'),
-    canCollectFees: can(s.roles, 'create', 'fee'),
-    canDiscount: can(s.roles, 'create', 'fee') || can(s.roles, 'approve', 'fee'),
-    branches: data.branches.map((b) => ({ id: b.id, code: b.code, name: b.name, gstin: b.gstin, address: b.address, phone: b.phone })),
-    actingBranchId: actor.branchId,
-    isSuper,
-    canCreateEnquiry: can(s.roles, 'create', 'enquiry'),
-    canUpdateEnquiry: can(s.roles, 'update', 'enquiry'),
-    canCreateRegistration: can(s.roles, 'create', 'registration'),
-    canUpdateRegistration: can(s.roles, 'update', 'registration'),
-    canReactivateRegistration: can(s.roles, 'approve', 'registration'),
+    modules, isSuper, actingBranchId: actor.branchId,
+    branches: d.branches.map((b) => ({ id: b.id, code: b.code, name: b.name, gstin: b.gstin, address: b.address, phone: b.phone })),
+    catalogs: d.catalogs,
+    dashboard: d.dash, reports: d.rep,
+    calls: d.calls.map((c) => ({ ...c, calledAt: c.calledAt.toISOString(), followUpDate: c.followUpDate ?? null })),
+    enquiries: d.enq.rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString(), nextFollowUp: r.nextFollowUp ?? null })),
+    enquiriesTotal: d.enq.total,
+    registrations: d.regs.rows.map((r) => ({ ...r, enrollmentDate: String(r.enrollmentDate) })),
+    registrationsTotal: d.regs.total,
+    fees: d.fees, batches: d.batches, trainers: d.trainers,
+    students: d.regs.rows.filter((r) => r.status === 'active').map((r) => ({ id: r.id, label: `${r.regNo} · ${r.name}` })),
+    certificates: d.certs, courses: d.courses, staff: d.staff, rules: d.rules,
+    can: {
+      createCall: ok('create', 'call'), promoteCall: ok('create', 'enquiry'),
+      createEnquiry: ok('create', 'enquiry'), updateEnquiry: ok('update', 'enquiry'),
+      createRegistration: ok('create', 'registration'), updateRegistration: ok('update', 'registration'), reactivateRegistration: ok('approve', 'registration'),
+      collectFees: ok('create', 'fee'), discount: ok('create', 'fee') || ok('approve', 'fee'),
+      createBatch: ok('create', 'batch'), markAttendance: ok('create', 'attendance'), approveCapstone: ok('update', 'assessment'),
+      requestCertificate: ok('create', 'certificate'), approveCertificate: ok('approve', 'certificate'),
+      createCourse: ok('create', 'catalog'), createUser: ok('create', 'user'), editUser: ok('update', 'user'), editRules: ok('update', 'setting'),
+    },
   }
   return <ErpShell user={user} data={shell} />
 }

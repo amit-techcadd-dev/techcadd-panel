@@ -177,3 +177,39 @@ export async function revokeCertificateAction(certificateId: string, reason: str
   if (res.ok) revalidatePath('/')
   return res
 }
+
+// ---- Calls, staff, settings ------------------------------------------------
+import { promoteCall } from '@/modules/enquiries/service'
+import { createUser, setUserActive, type CreateUserInput } from '@/modules/users/service'
+import { updateRule } from '@/modules/settings/service'
+
+export async function promoteCallAction(callId: string, departmentId: string | null, classModeId: string | null) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => (await promoteCall(tx, actor, callId, { departmentId, classModeId })).enquiryNo))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+export async function createUserAction(input: CreateUserInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => {
+    const r = await createUser(tx, actor, input)
+    return { email: r.user.email, tempPassword: r.tempPassword }
+  }))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+export async function setUserActiveAction(userId: string, active: boolean) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => { await setUserActive(tx, actor, userId, active) }))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+export async function updateRuleAction(key: string, value: number) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => updateRule(tx, actor, key, value)))
+  if (res.ok) revalidatePath('/')
+  return res
+}

@@ -54,6 +54,8 @@ export type TransitionInput = z.infer<typeof transitionInput>
 
 export const logCallInput = z.object({
   person: personInput,
+  qualification: optText,
+  collegeName: optText,
   departmentId: optUuid,
   courseId: optUuid,
   proposedFee: paise,

@@ -97,6 +97,11 @@ export async function logCall(tx: Tx, actor: Actor, raw: LogCallInput) {
   const input = logCallInput.parse(raw)
   const branchId = needBranch(actor)
   const { person } = await upsertPerson(tx, branchId, input.person)
+  if (input.qualification || input.collegeName) {
+    // fildes.md "Random call" captures qualification + college: they belong to the person (P2). A caller who names a college is a student.
+    const [student] = await tx.select().from(lookups).where(and(eq(lookups.kind, 'occupation_type'), eq(lookups.value, 'Student')))
+    if (student) await tx.insert(personOccupations).values({ personId: person.id, branchId, typeId: student.id, qualification: input.qualification, schoolOrCollege: input.collegeName })
+  }
   const [call] = await tx
     .insert(calls)
     .values({
@@ -163,4 +168,42 @@ export async function listEnquiries(
 export async function enquiryHistory(tx: Tx, actor: Actor, enquiryId: string) {
   assertCan(actor.role, 'read', 'enquiry')
   return tx.select().from(enquiryEvents).where(eq(enquiryEvents.enquiryId, enquiryId)).orderBy(enquiryEvents.at)
+}
+
+/** One click from a call to an enquiry: same person, source = "Random call", call is linked so it cannot be promoted twice. */
+export async function promoteCall(tx: Tx, actor: Actor, callId: string, extra: { departmentId?: string | null; classModeId?: string | null } = {}) {
+  assertCan(actor.role, 'create', 'enquiry')
+  const [call] = await tx.select().from(calls).where(eq(calls.id, callId)).for('update')
+  if (!call) throw new Error('Call not found')
+  if (call.enquiryId) throw new Error('This call is already an enquiry')
+  if (!call.personId) throw new Error('Call has no student attached')
+  const departmentId = extra.departmentId ?? call.departmentId
+  if (!departmentId) throw new Error('Choose a department to create the enquiry')
+  const [person] = await tx.select().from(persons).where(eq(persons.id, call.personId))
+  const [src] = await tx.select().from(lookups).where(and(eq(lookups.kind, 'enquiry_source'), eq(lookups.value, 'Random call')))
+  const r = await createEnquiry(tx, actor, {
+    person: { firstName: person.firstName, lastName: person.lastName, phone: person.phone },
+    sourceId: src?.id, departmentId, courseId: call.courseId, classModeId: extra.classModeId,
+    proposedFee: call.proposedFee, followUpDate: call.followUpDate, remarks: call.remarks,
+  })
+  await tx.update(calls).set({ enquiryId: r.enquiry.id }).where(eq(calls.id, call.id))
+  return r.enquiry
+}
+
+export async function listCalls(tx: Tx, actor: Actor, opts: { limit?: number } = {}) {
+  assertCan(actor.role, 'read', 'call')
+  return tx
+    .select({
+      id: calls.id, calledAt: calls.calledAt, status: calls.status, remarks: calls.remarks, followUpDate: calls.followUpDate,
+      proposedFee: calls.proposedFee, enquiryId: calls.enquiryId, departmentId: calls.departmentId,
+      name: sql<string>`trim(${persons.firstName} || ' ' || coalesce(${persons.lastName}, ''))`, phone: persons.phone,
+      department: departments.name, course: courses.title, receivedBy: users.name,
+    })
+    .from(calls)
+    .leftJoin(persons, eq(persons.id, calls.personId))
+    .leftJoin(departments, eq(departments.id, calls.departmentId))
+    .leftJoin(courses, eq(courses.id, calls.courseId))
+    .leftJoin(users, eq(users.id, calls.receivedBy))
+    .orderBy(desc(calls.calledAt))
+    .limit(opts.limit ?? 100)
 }
