@@ -16,7 +16,7 @@ The **Dockerfile has not been built** on this machine (no Docker installed) — 
 | `AUTH_SECRET` | `openssl rand -base64 32` — **new value for production** |
 | `CERT_SECRET` | `openssl rand -base64 32` — signs certificates and receipt QR codes. **Never change it later** (it would invalidate every issued certificate) and back it up |
 | `CRON_SECRET` | random string; used by the daily reminders job |
-| `APP_URL` | `https://<your domain>` |
+| `APP_URL` | `https://erc.techcadd.com` |
 | `RUN_MIGRATIONS` | `true` (default). The container applies pending migrations on start |
 | `FEE_REMINDER_CHANNEL`, `MSG91_*`, `WHATSAPP_*`, `SENDGRID_API_KEY`, `MAIL_FROM` | Optional. Leave blank until you have accounts; reminders then wait in the queue (visible under Reports) |
 

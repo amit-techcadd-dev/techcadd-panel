@@ -39,23 +39,23 @@ export default async function Page() {
   }
 
   const d = await withTenant(actor, async (tx) => {
-    const [branches, catalogs, enq, regs, fees, batches, trainers, certs, courses, calls, dash, rep, staff, rules, notes] = await Promise.all([
-      listBranches(tx),
-      loadCatalogs(tx),
-      ok('read', 'enquiry') ? listEnquiries(tx, actor, { limit: 100 }) : Promise.resolve(none),
-      ok('read', 'registration') ? listRegistrations(tx, actor, { limit: 100 }) : Promise.resolve(none),
-      ok('read', 'fee') ? listFees(tx, actor, { limit: 200 }) : Promise.resolve([]),
-      ok('read', 'batch') ? listBatches(tx, actor) : Promise.resolve([]),
-      listTrainers(tx),
-      ok('read', 'certificate') ? certificateOverview(tx, actor) : Promise.resolve([]),
-      listCourses(tx),
-      ok('read', 'call') ? listCalls(tx, actor) : Promise.resolve([]),
-      ok('read', 'report') ? dashboard(tx, actor, scope) : Promise.resolve(null),
-      ok('read', 'report') ? reports(tx, actor, scope) : Promise.resolve(null),
-      ok('read', 'user') ? listUsers(tx, actor) : Promise.resolve([]),
-      listRules(tx),
-      ok('read', 'report') ? listNotifications(tx, actor) : Promise.resolve(null),
-    ])
+    // One database connection = one query at a time. These run in sequence on purpose
+    // (running them with Promise.all on the same transaction is deprecated in pg and breaks in pg 9).
+    const branches = await listBranches(tx)
+    const catalogs = await loadCatalogs(tx)
+    const enq = ok('read', 'enquiry') ? await listEnquiries(tx, actor, { limit: 100 }) : none
+    const regs = ok('read', 'registration') ? await listRegistrations(tx, actor, { limit: 100 }) : none
+    const fees = ok('read', 'fee') ? await listFees(tx, actor, { limit: 200 }) : []
+    const batches = ok('read', 'batch') ? await listBatches(tx, actor) : []
+    const trainers = await listTrainers(tx)
+    const certs = ok('read', 'certificate') ? await certificateOverview(tx, actor) : []
+    const courses = await listCourses(tx)
+    const calls = ok('read', 'call') ? await listCalls(tx, actor) : []
+    const dash = ok('read', 'report') ? await dashboard(tx, actor, scope) : null
+    const rep = ok('read', 'report') ? await reports(tx, actor, scope) : null
+    const staff = ok('read', 'user') ? await listUsers(tx, actor) : []
+    const rules = await listRules(tx)
+    const notes = ok('read', 'report') ? await listNotifications(tx, actor) : null
     return { branches, catalogs, enq, regs, fees, batches, trainers, certs, courses, calls, dash, rep, staff, rules, notes }
   })
 
