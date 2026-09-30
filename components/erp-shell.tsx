@@ -1,7 +1,11 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { logoutAction } from '@/app/login/actions'
+import { setActingBranchAction } from '@/app/actions'
+import { BranchAdmin, type BranchOpt } from '@/components/branch-admin'
+import { EnquiriesPanel, type EnquiryRow } from '@/components/enquiries-panel'
+import type { Catalogs } from '@/modules/catalog/service'
 import {
   Activity,
   AlertCircle,
@@ -40,7 +44,6 @@ import {
 
 type Module = 'Dashboard' | 'Enquiry' | 'Registration' | 'Fees' | 'Students' | 'Courses' | 'Reports' | 'Users & Staff' | 'Settings' | 'Random Call' | 'Enquiry Update' | 'Registration Update'
 
-type Enquiry = { id: string; name: string; phone: string; course: string; branch: string; source: string; date: string; staff: string; status: string; follow: string }
 
 const navGroups = [
   { label: 'Overview', items: [{ label: 'Dashboard', icon: LayoutDashboard }, { label: 'Random Call', icon: Phone }] },
@@ -49,13 +52,6 @@ const navGroups = [
   { label: 'Administration', items: [{ label: 'Users & Staff', icon: Users }, { label: 'Settings', icon: Settings }] },
 ]
 
-const enquiries: Enquiry[] = [
-  { id: 'ENQ-24091', name: 'Aarav Mehta', phone: '+91 98765 43210', course: 'Full Stack Development', branch: 'Bandra West', source: 'Website', date: '24 Sep 2024', staff: 'Priya S.', status: 'Follow-up', follow: 'Today, 4:30 PM' },
-  { id: 'ENQ-24090', name: 'Ananya Iyer', phone: '+91 99887 11223', course: 'Data Science', branch: 'Andheri', source: 'Instagram', date: '24 Sep 2024', staff: 'Rahul K.', status: 'Interested', follow: '25 Sep 2024' },
-  { id: 'ENQ-24089', name: 'Kabir Shah', phone: '+91 98700 55121', course: 'UI/UX Design', branch: 'Powai', source: 'Referral', date: '23 Sep 2024', staff: 'Priya S.', status: 'New', follow: '—' },
-  { id: 'ENQ-24088', name: 'Ishita Rao', phone: '+91 97654 83012', course: 'Digital Marketing', branch: 'Bandra West', source: 'Google Ads', date: '23 Sep 2024', staff: 'Amit R.', status: 'Contacted', follow: '27 Sep 2024' },
-  { id: 'ENQ-24087', name: 'Vihaan Kapoor', phone: '+91 98200 78122', course: 'Cyber Security', branch: 'Andheri', source: 'Walk-in', date: '22 Sep 2024', staff: 'Rahul K.', status: 'Converted', follow: '—' },
-]
 
 const statCards = [
   { label: 'Total enquiries', value: '1,284', change: '+12.5%', trend: 'up', icon: ClipboardList, tone: 'blue' },
@@ -80,33 +76,30 @@ function TrendLine() {
   return <div className="trend-wrap"><svg viewBox="0 0 640 190" preserveAspectRatio="none" role="img" aria-label="Enquiries and registrations trend chart"><defs><linearGradient id="blueFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#3b82f6" stopOpacity=".18" /><stop offset="100%" stopColor="#3b82f6" stopOpacity="0" /></linearGradient></defs><path d="M0 139 C45 128 58 143 98 116 S160 100 191 111 S239 73 276 91 S326 62 360 78 S406 49 446 64 S492 27 520 53 S580 34 640 18 L640 190 L0 190Z" fill="url(#blueFill)" /><path d="M0 139 C45 128 58 143 98 116 S160 100 191 111 S239 73 276 91 S326 62 360 78 S406 49 446 64 S492 27 520 53 S580 34 640 18" fill="none" stroke="#3b82f6" strokeWidth="3" strokeLinecap="round" /><path d="M0 157 C45 148 61 164 98 139 S159 127 191 145 S239 107 276 125 S326 105 360 121 S406 91 446 108 S492 72 520 101 S580 85 640 63" fill="none" stroke="#a5b4fc" strokeWidth="2.5" strokeDasharray="5 5" strokeLinecap="round" /></svg><div className="chart-x"><span>Jan</span><span>Mar</span><span>May</span><span>Jul</span><span>Sep</span><span>Nov</span></div></div>
 }
 
-export type ShellUser = { name: string; initials: string; roleLabel: string; branchName: string; branchInitials: string; branchSub: string }
+export type ShellData = { catalogs: Catalogs; enquiries: EnquiryRow[]; enquiriesTotal: number; branches: BranchOpt[]; actingBranchId: string | null; isSuper: boolean; canCreateEnquiry: boolean; canUpdateEnquiry: boolean }
 
-export default function ErpShell({ user }: { user: ShellUser }) {
+export type ShellUser = { name: string; initials: string; roleLabel: string; branchName: string; branchInitials: string; branchSub: string; hasBranch: boolean }
+
+export default function ErpShell({ user, data }: { user: ShellUser; data: ShellData }) {
   const [active, setActive] = useState<Module>('Dashboard')
   const [sidebarOpen, setSidebarOpen] = useState(false)
-  const [search, setSearch] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [toast, setToast] = useState('')
-  const [page, setPage] = useState(1)
-  const [enquiriesData, setEnquiriesData] = useState(enquiries)
-  const filtered = useMemo(() => enquiriesData.filter((item) => `${item.name} ${item.id} ${item.course} ${item.phone}`.toLowerCase().includes(search.toLowerCase())), [enquiriesData, search])
 
   function notify(message: string) { setToast(message); window.setTimeout(() => setToast(''), 2600) }
-  function navigate(item: Module) { setActive(item); setSidebarOpen(false); setPage(1) }
+  function navigate(item: Module) { setActive(item); setSidebarOpen(false) }
   function addEnquiry(event: React.FormEvent<HTMLFormElement>) { event.preventDefault(); setShowForm(false); notify('Enquiry added successfully'); }
-  function convert(id: string) { setEnquiriesData((rows) => rows.map((row) => row.id === id ? { ...row, status: 'Converted' } : row)); notify('Enquiry marked as converted') }
 
   return <div className="app-shell">
     <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
       <div className="brand"><div className="brand-mark"><GraduationCap size={20} /></div><div><strong>tech<span>cadd</span></strong><small>Institute ERP</small></div><button className="sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="Close navigation"><X size={18} /></button></div>
-      <div className="branch-select"><div className="branch-icon">{user.branchInitials}</div><div><strong>{user.branchName}</strong><small>{user.branchSub}</small></div><ChevronDown size={15} /></div>
-      <nav className="nav-list">{navGroups.map((group) => <div className="nav-group" key={group.label}><p className="nav-label">{group.label}</p>{group.items.map(({ label, icon: Icon }) => <button key={label} className={`nav-item ${active === label ? 'active' : ''}`} onClick={() => navigate(label as Module)}><Icon size={17} /><span>{label}</span>{label === 'Enquiry' && <b>12</b>}</button>)}</div>)}</nav>
+      <div className="branch-select"><div className="branch-icon">{user.branchInitials}</div>{data.isSuper ? <div style={{ flex: 1, minWidth: 0 }}><small>Working in</small><select aria-label="Working branch" value={data.actingBranchId ?? ''} onChange={(e) => { void setActingBranchAction(e.target.value) }} style={{ width: '100%', border: 0, background: 'transparent', fontWeight: 600, fontSize: 12 }}><option value="">All branches (view only)</option>{data.branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</select></div> : <div><strong>{user.branchName}</strong><small>{user.branchSub}</small></div>}{!data.isSuper && <ChevronDown size={15} />}</div>
+      <nav className="nav-list">{navGroups.map((group) => <div className="nav-group" key={group.label}><p className="nav-label">{group.label}</p>{group.items.map(({ label, icon: Icon }) => <button key={label} className={`nav-item ${active === label ? 'active' : ''}`} onClick={() => navigate(label as Module)}><Icon size={17} /><span>{label}</span>{label === 'Enquiry' && data.enquiriesTotal > 0 && <b>{data.enquiriesTotal}</b>}</button>)}</div>)}</nav>
       <div className="sidebar-bottom"><div className="help-card"><div className="help-icon"><AlertCircle size={16} /></div><div><strong>Need help?</strong><span>Visit our help center</span></div><ChevronRight size={15} /></div><div className="user-card"><div className="avatar">{user.initials}</div><div><strong>{user.name}</strong><span>{user.roleLabel}</span></div><form action={logoutAction}><button type="submit" aria-label="Sign out" title="Sign out"><MoreHorizontal size={17} /></button></form></div></div>
     </aside>
     <main className="main-content">
       <header className="topbar"><button className="mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open navigation"><Menu size={21} /></button><div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>{active}</strong></div><div className="top-actions"><div className="global-search"><Search size={16} /><input placeholder="Search anything..." aria-label="Search anything" /><kbd>⌘ K</kbd></div><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><i /></button><div className="top-avatar">{user.initials}</div></div></header>
-      {active === 'Dashboard' ? <Dashboard onNavigate={navigate} notify={notify} firstName={user.name.split(' ')[0]} /> : active === 'Enquiry' ? <EnquiryPage search={search} setSearch={setSearch} data={filtered} page={page} setPage={setPage} onAdd={() => setShowForm(true)} onConvert={convert} /> : <ModulePlaceholder title={active} onAdd={() => setShowForm(true)} notify={notify} />}
+      {active === 'Dashboard' ? <Dashboard onNavigate={navigate} notify={notify} firstName={user.name.split(' ')[0]} /> : active === 'Enquiry' || active === 'Enquiry Update' ? <EnquiriesPanel mode={active === 'Enquiry' ? 'list' : 'update'} rows={data.enquiries} total={data.enquiriesTotal} catalogs={data.catalogs} canCreate={data.canCreateEnquiry} canUpdate={data.canUpdateEnquiry} needsBranch={!user.hasBranch && !data.actingBranchId} notify={notify} /> : active === 'Settings' && data.isSuper ? <BranchAdmin branches={data.branches} notify={notify} /> : <ModulePlaceholder title={active} onAdd={() => setShowForm(true)} notify={notify} />}
     </main>
     {showForm && <FormModal active={active} onClose={() => setShowForm(false)} onSave={addEnquiry} />} 
     {toast && <div className="toast"><div className="toast-check"><Check size={15} /></div>{toast}</div>}
@@ -118,11 +111,6 @@ function Dashboard({ onNavigate, notify, firstName }: { onNavigate: (m: Module) 
 }
 
 function PanelHeader({ title, meta, action, onAction, tabs }: { title: string; meta?: string; action?: string; onAction?: () => void; tabs?: boolean }) { return <div className="panel-header"><div><h2>{title}</h2>{meta && <span>{meta}</span>}</div>{tabs ? <div className="chart-tabs"><button className="selected">Overview</button><button>Comparison</button></div> : action ? <button className="text-button" onClick={onAction}>{action} <ChevronRight size={14} /></button> : null}</div> }
-
-function EnquiryPage({ search, setSearch, data, page, setPage, onAdd, onConvert }: { search: string; setSearch: (s: string) => void; data: Enquiry[]; page: number; setPage: (n: number) => void; onAdd: () => void; onConvert: (id: string) => void }) {
-  return <section className="page-container table-page"><div className="page-heading"><div><p className="eyebrow">Admissions / Lead management</p><h1>Enquiries</h1><p className="subheading">Track, manage and convert your student enquiries.</p></div><div className="heading-actions"><button className="button secondary"><Download size={16} /> Export</button><button className="button primary" onClick={onAdd}><Plus size={17} /> Add enquiry</button></div></div><div className="table-summary"><div><strong>1,284</strong><span>Total enquiries</span></div><div><strong className="text-blue">86</strong><span>New this month</span></div><div><strong className="text-amber">24</strong><span>Follow-ups due</span></div><div><strong className="text-green">642</strong><span>Converted</span></div></div><div className="panel table-panel"><div className="table-toolbar"><div className="table-search"><Search size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search enquiries..." /></div><div className="filter-actions"><button className="filter-button"><Filter size={15} /> Filters <span>2</span></button><button className="filter-button">All statuses <ChevronDown size={14} /></button><button className="filter-button">All courses <ChevronDown size={14} /></button></div></div><div className="table-scroll"><table><thead><tr><th><input type="checkbox" aria-label="Select all" /></th><th>Enquiry ID</th><th>Student</th><th>Course interested</th><th>Branch</th><th>Source</th><th>Assigned staff</th><th>Status</th><th>Next follow-up</th><th /></tr></thead><tbody>{data.map((item) => <tr key={item.id}><td><input type="checkbox" aria-label={`Select ${item.name}`} /></td><td><strong className="id-text">{item.id}</strong><small>{item.date}</small></td><td><div className="student-cell"><div className="small-avatar blue">{item.name.split(' ').map((n) => n[0]).join('')}</div><div><strong>{item.name}</strong><span>{item.phone}</span></div></div></td><td>{item.course}</td><td>{item.branch}</td><td>{item.source}</td><td><div className="staff-cell"><div className="tiny-avatar">{item.staff.split(' ').map((n) => n[0]).join('')}</div>{item.staff}</div></td><td><button onClick={() => item.status !== 'Converted' && onConvert(item.id)}><StatusBadge status={item.status} /></button></td><td><span className={item.follow.includes('Today') ? 'due-text' : ''}>{item.follow}</span></td><td><button className="row-menu" aria-label={`More actions for ${item.name}`}><MoreHorizontal size={17} /></button></td></tr>)}</tbody></table></div><div className="pagination"><span>Showing <strong>1–{data.length}</strong> of <strong>1,284</strong> enquiries</span><div><button disabled={page === 1} onClick={() => setPage(Math.max(1, page - 1))}><ChevronLeft size={15} /></button><button className="current">1</button><button onClick={() => setPage(2)}>2</button><button onClick={() => setPage(3)}>3</button><span>...</span><button onClick={() => setPage(2)}><ChevronRight size={15} /></button></div></div></div></section>
-}
-
 
 function FormModal({ active, onClose, onSave }: { active: Module; onClose: () => void; onSave: (event: React.FormEvent<HTMLFormElement>) => void }) {
   const [step, setStep] = useState(0)

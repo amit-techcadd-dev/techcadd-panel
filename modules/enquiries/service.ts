@@ -13,16 +13,8 @@ import {
   type CreateEnquiryInput, type LogCallInput, type TransitionInput,
 } from './validators'
 
-/** Legal status moves (P5). `joined` is final; a `dead` lead can be revived via follow-up. */
-export const TRANSITIONS: Record<EnquiryStatus, EnquiryStatus[]> = {
-  new: ['contacted', 'follow_up', 'demo', 'joined', 'not_joined', 'dead'],
-  contacted: ['follow_up', 'demo', 'joined', 'not_joined', 'dead'],
-  follow_up: ['contacted', 'demo', 'joined', 'not_joined', 'dead'],
-  demo: ['follow_up', 'joined', 'not_joined', 'dead'],
-  not_joined: ['follow_up', 'demo', 'joined', 'dead'],
-  joined: [],
-  dead: ['follow_up'],
-}
+export { TRANSITIONS } from './status'
+import { TRANSITIONS } from './status'
 
 const needBranch = (actor: Actor) => {
   if (!actor.branchId) throw new Error('Choose a branch first (super admin must act inside a branch)')

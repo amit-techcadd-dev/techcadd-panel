@@ -1,5 +1,12 @@
-import ErpShell, { type ShellUser } from '@/components/erp-shell'
-import { requireSession } from '@/lib/auth/current'
+import ErpShell, { type ShellData, type ShellUser } from '@/components/erp-shell'
+import { getActor } from '@/lib/auth/current'
+import { can } from '@/lib/auth/permissions'
+import { withTenant } from '@/lib/db/withTenant'
+import { listBranches } from '@/modules/branches/service'
+import { loadCatalogs } from '@/modules/catalog/service'
+import { listEnquiries } from '@/modules/enquiries/service'
+
+export const dynamic = 'force-dynamic'
 
 const ROLE_LABEL: Record<string, string> = {
   super_admin: 'Super Admin', branch_manager: 'Branch Manager', counselor: 'Counselor', front_desk: 'Front Desk',
@@ -8,14 +15,44 @@ const ROLE_LABEL: Record<string, string> = {
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()
 
 export default async function Page() {
-  const s = await requireSession()
+  const { session: s, actor } = await getActor()
+  const isSuper = s.role === 'super_admin'
+  const mayReadEnquiries = can(s.roles, 'read', 'enquiry')
+
+  const data = await withTenant(actor, async (tx) => {
+    const [branches, catalogs, enq] = await Promise.all([
+      listBranches(tx),
+      loadCatalogs(tx),
+      mayReadEnquiries ? listEnquiries(tx, actor, { limit: 100 }) : Promise.resolve({ rows: [], total: 0 }),
+    ])
+    return { branches, catalogs, enq }
+  })
+
+  const acting = data.branches.find((b) => b.id === actor.branchId)
+  const branchName = isSuper ? acting?.name ?? 'All branches' : s.branchName ?? 'Branch'
+
   const user: ShellUser = {
     name: s.name,
     initials: initials(s.name),
     roleLabel: ROLE_LABEL[s.role] ?? s.role,
-    branchName: s.branchName ?? 'All branches',
-    branchInitials: initials(s.branchName ?? 'All'),
-    branchSub: s.branchId ? 'Branch' : 'Head office',
+    branchName,
+    branchInitials: acting ? acting.code.slice(0, 2) : initials(branchName),
+    branchSub: isSuper ? 'Head office' : 'Branch',
+    hasBranch: !!actor.branchId,
   }
-  return <ErpShell user={user} />
+  const shell: ShellData = {
+    catalogs: data.catalogs,
+    enquiries: data.enq.rows.map((r) => ({
+      ...r,
+      createdAt: r.createdAt.toISOString(),
+      nextFollowUp: r.nextFollowUp ?? null,
+    })),
+    enquiriesTotal: data.enq.total,
+    branches: data.branches.map((b) => ({ id: b.id, code: b.code, name: b.name, gstin: b.gstin, address: b.address, phone: b.phone })),
+    actingBranchId: actor.branchId,
+    isSuper,
+    canCreateEnquiry: can(s.roles, 'create', 'enquiry'),
+    canUpdateEnquiry: can(s.roles, 'update', 'enquiry'),
+  }
+  return <ErpShell user={user} data={shell} />
 }

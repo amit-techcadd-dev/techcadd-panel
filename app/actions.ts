@@ -1,0 +1,63 @@
+'use server'
+// Thin server actions: authenticate -> validate -> call the module service inside withTenant.
+import { cookies } from 'next/headers'
+import { revalidatePath } from 'next/cache'
+import { ACTING_BRANCH_COOKIE, getActor } from '@/lib/auth/current'
+import { withTenant } from '@/lib/db/withTenant'
+import { createBranch, type CreateBranchInput } from '@/modules/branches/service'
+import { createEnquiry, logCall, transitionEnquiry } from '@/modules/enquiries/service'
+import type { CreateEnquiryInput, LogCallInput, TransitionInput } from '@/modules/enquiries/validators'
+
+export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
+
+async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
+  try {
+    return { ok: true, data: await fn() }
+  } catch (e) {
+    const zod = (e as { issues?: { message: string; path: (string | number)[] }[] }).issues
+    const msg = zod ? zod.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') : e instanceof Error ? e.message : 'Something went wrong'
+    return { ok: false, error: msg }
+  }
+}
+
+export async function setActingBranchAction(branchId: string) {
+  const { session } = await getActor()
+  if (session.role !== 'super_admin') return
+  const jar = await cookies()
+  if (branchId) jar.set(ACTING_BRANCH_COOKIE, branchId, { httpOnly: true, sameSite: 'lax', path: '/' })
+  else jar.delete(ACTING_BRANCH_COOKIE)
+  revalidatePath('/')
+}
+
+export async function createBranchAction(input: CreateBranchInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => (await createBranch(tx, actor, input)).id))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+export async function createEnquiryAction(input: CreateEnquiryInput) {
+  const { actor } = await getActor()
+  const res = await run(() =>
+    withTenant(actor, async (tx) => {
+      const r = await createEnquiry(tx, actor, input)
+      return { enquiryNo: r.enquiry.enquiryNo, existingPerson: r.personWasExisting }
+    }),
+  )
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+export async function logCallAction(input: LogCallInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => (await logCall(tx, actor, input)).call.id))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+export async function transitionEnquiryAction(input: TransitionInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => (await transitionEnquiry(tx, actor, input)).status))
+  if (res.ok) revalidatePath('/')
+  return res
+}

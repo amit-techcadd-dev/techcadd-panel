@@ -333,7 +333,8 @@ Assumption: current records are in Excel/paper. Before M2 go-live:
 |---|---|---|
 | 2026-09-30 | **M0 Foundation** | Done. Migrations applied on Coolify `techcadd-panel-postgres`; catalogs from `fildes.md` seeded; RLS, gapless numbering and append-only audit verified by `pnpm db:test` (11/11). |
 | 2026-09-30 | **M1 Access (part 1)** | Done: argon2 login, signed-cookie session, Redis rate limit, route guard (`proxy.ts`), `can()` permission table, session-aware shell. Verified by `pnpm test:auth` (6/6), `pnpm test:unit` (11/11) and a browser login. |
-| — | M1 (part 2) | Next: branch/user/catalog admin screens (needs the real branch list, §12 Q1). |
-| — | M2 Enquiry desk | Next: `persons`, `calls`, `enquiries` and events. |
+| 2026-09-30 | **M1 (part 2)** | Partly done: branch admin (Settings) and super-admin acting-branch switcher. Still open: user management screens, catalog edit screens (courses need your list), real branch list. |
+| 2026-09-30 | **M2 Enquiry desk** | Done for enquiries: persons deduped by phone, guarded status changes with history, real Enquiry / Enquiry Update screens. Verified by `pnpm test:enquiry` (15/15) and a browser run. Still open: Random Call screen, occupation shown on the enquiry detail, follow-up queue. |
+| — | M3 Registration | Next: convert a joined enquiry to a registration with no retyping. |
 
-Commands: `pnpm db:migrate` · `pnpm db:seed` · `pnpm db:test` · `pnpm test:auth` · `pnpm test:unit` · `pnpm typecheck`.
+Commands: `pnpm db:migrate` · `pnpm db:seed` · `pnpm db:test` · `pnpm test:auth` · `pnpm test:unit` · `pnpm test:enquiry` · `pnpm typecheck`.
