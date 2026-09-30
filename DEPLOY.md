@@ -46,3 +46,6 @@ Push → Coolify builds → container starts → migrations apply → health che
 
 ## 8. Checks to run against any environment
 `pnpm test:all` — typecheck plus every database-backed suite. All suites roll back their data, so they are safe to run against a live database (they create nothing permanent).
+
+## 9. Working against the live database from your computer
+The database and Redis are intentionally **not** reachable from the internet. To run `pnpm db:seed`, `pnpm db:migrate` or `pnpm test:all` from a laptop, either open an SSH tunnel to the server (`ssh -L 5433:<postgres-container>:5432 root@200.234.38.152`) or temporarily re-add the port mapping in Coolify and remove it afterwards. Migrations normally need no manual step: the container applies them on every start.

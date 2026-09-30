@@ -340,15 +340,17 @@ Assumption: current records are in Excel/paper. Before M2 go-live:
 | 2026-09-30 | **M5 Academics and certificates** | Done: batches with capacity, trainer-owned attendance, capstone sign-off, one eligibility view, request / approve / reject / revoke, HMAC-signed hash, public `/verify/[hash]`, Students / Attendance / Courses screens. `pnpm test:certificate` 22/22. |
 | 2026-09-30 | **M6 (part 1) Dashboards and screens** | Done: real dashboard (12-month trend, follow-ups due, department split, money, recent activity), Reports (dues aging, funnel, lead sources, branch comparison), Random Call with one-click "Make enquiry", Users & Staff (temp password shown once), Settings (business rules editable by super admin), role-based menu. `pnpm test:ops` 30/30. |
 | 2026-09-30 | **M6 (part 2)** | Done: printable certificate (3 themes), printable receipt with QR + public authenticity check, fee reminder engine (outbox, dedupe, provider adapters, daily job endpoint), grading, student portal with database-enforced isolation, health check, security headers, Dockerfile, real type-checked build, DEPLOY.md. |
-| — | Remaining | Deploy on Coolify and close the public DB/Redis ports (needs your go-ahead in Coolify), connect an SMS/WhatsApp/email account, load real branches/courses, restore-test a backup. |
+| 2026-09-30 | **Deployed** | Live at https://erc.techcadd.com (Coolify, Dockerfile build from `feat/m0-m1-foundation`). Valid HTTPS, health check reports db + redis, daily reminder task (09:00) and daily database backup (02:00 UTC, first backup verified) configured, public DB/Redis ports closed. |
+| — | Remaining | Merge the branch to `main` and point Coolify at `main`; connect an SMS/WhatsApp/email account; load real branches/courses; restore-test a backup; copy backups off the server; give development its own database. |
 
 **Regression:** `pnpm test:all` runs typecheck plus 99 database-backed checks.
 
 ### Known gaps (honest list)
-- Reminder provider adapters (MSG91, WhatsApp Cloud, SendGrid) are written but not exercised against live accounts; everything around them is tested with a fake provider.
-- Receipts and certificates print via the browser ("Print / Save as PDF"); there is no server-generated PDF file or emailed attachment.
-- The Dockerfile has not been built locally (no Docker here); the app itself builds and starts fine.
-- The app is not yet deployed on Coolify; the database and Redis ports are still publicly reachable.
-- No timetable view; no birthday/anniversary messages; no GST tax-invoice format (plain receipts only); no online payment gateway.
+- Production and development still share ONE database. The test suites roll back everything they create, but a separate development database is the safe long-term setup.
+- The database and Redis are no longer reachable from outside the server, so local development and `pnpm test:all` cannot connect until you open a temporary port or use an SSH tunnel.
+- Backups are stored on the same server; nothing is copied off it yet, and a restore has not been tested.
+- Reminder providers (MSG91, WhatsApp Cloud, SendGrid) are written but not exercised against live accounts.
+- Receipts and certificates print via the browser ("Print / Save as PDF"); there is no server-generated PDF file.
+- No timetable view; no birthday/anniversary messages; no GST tax-invoice format; no online payment gateway.
 - Dashboard "All branches" totals include one deactivated test branch (`ZZTEST`) from early browser testing.
 - Real branches and courses are not loaded yet.
