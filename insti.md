@@ -339,16 +339,16 @@ Assumption: current records are in Excel/paper. Before M2 go-live:
 | 2026-09-30 | **M4 Fees and receipts** | Done except PDF/QR: append-only ledger, one balance view, installments with mandatory next date, gapless receipt numbers, discount approval rule, Fees screen. `pnpm test:fees` 19/19. Receipt PDF + QR and payment reminders are still open. |
 | 2026-09-30 | **M5 Academics and certificates** | Done: batches with capacity, trainer-owned attendance, capstone sign-off, one eligibility view, request / approve / reject / revoke, HMAC-signed hash, public `/verify/[hash]`, Students / Attendance / Courses screens. `pnpm test:certificate` 22/22. |
 | 2026-09-30 | **M6 (part 1) Dashboards and screens** | Done: real dashboard (12-month trend, follow-ups due, department split, money, recent activity), Reports (dues aging, funnel, lead sources, branch comparison), Random Call with one-click "Make enquiry", Users & Staff (temp password shown once), Settings (business rules editable by super admin), role-based menu. `pnpm test:ops` 30/30. |
-| — | M6 (part 2) Hardening | Open: receipt PDF + QR, printable certificate, reminders (WhatsApp/SMS/email), backup + restore test, Coolify deploy of the app, close public DB/Redis ports. |
+| 2026-09-30 | **M6 (part 2)** | Done: printable certificate (3 themes), printable receipt with QR + public authenticity check, fee reminder engine (outbox, dedupe, provider adapters, daily job endpoint), grading, student portal with database-enforced isolation, health check, security headers, Dockerfile, real type-checked build, DEPLOY.md. |
+| — | Remaining | Deploy on Coolify and close the public DB/Redis ports (needs your go-ahead in Coolify), connect an SMS/WhatsApp/email account, load real branches/courses, restore-test a backup. |
 
 **Regression:** `pnpm test:all` runs typecheck plus 99 database-backed checks.
 
 ### Known gaps (honest list)
-- Receipts have numbers and records but no PDF / QR yet; no WhatsApp/SMS/email reminders.
-- Certificate has a hash and a public verify page but no printable design.
-- Student self-service login is not built (staff request certificates on a student's behalf).
-- Trainers/batches: no timetable view; assignments/tests can be recorded in the database layer but have no screen (only the capstone does).
-- Dashboard "All branches" totals include one deactivated test branch (`ZZTEST`, one test enquiry) from browser testing.
-- `next.config.mjs` still has `ignoreBuildErrors: true`; `pnpm typecheck` is the real gate.
+- Reminder provider adapters (MSG91, WhatsApp Cloud, SendGrid) are written but not exercised against live accounts; everything around them is tested with a fake provider.
+- Receipts and certificates print via the browser ("Print / Save as PDF"); there is no server-generated PDF file or emailed attachment.
+- The Dockerfile has not been built locally (no Docker here); the app itself builds and starts fine.
+- The app is not yet deployed on Coolify; the database and Redis ports are still publicly reachable.
+- No timetable view; no birthday/anniversary messages; no GST tax-invoice format (plain receipts only); no online payment gateway.
+- Dashboard "All branches" totals include one deactivated test branch (`ZZTEST`) from early browser testing.
 - Real branches and courses are not loaded yet.
-- The app itself is not yet deployed on Coolify; database and Redis ports are publicly reachable.
