@@ -2,8 +2,9 @@
 
 import { useEffect, useState, useTransition } from 'react'
 import { Plus } from 'lucide-react'
-import { addBatchMemberAction, addCapstoneAction, addGradeAction, approveCapstoneAction, createBatchAction, loadRosterAction, saveAttendanceAction } from '@/app/actions'
+import { addBatchMemberAction, addCapstoneAction, addGradeAction, findStudentsAction, approveCapstoneAction, createBatchAction, loadRosterAction, saveAttendanceAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
+import { Picker } from '@/components/picker'
 import type { RosterRow } from '@/modules/academics/service'
 import type { Catalogs } from '@/modules/catalog/service'
 
@@ -14,9 +15,9 @@ export type TrainerOpt = { id: string; name: string }
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function AttendancePanel({
-  batches, catalogs, students, trainers, canCreateBatch, canMark, canApproveCapstone, needsBranch, notify,
+  batches, catalogs, trainers, canCreateBatch, canMark, canApproveCapstone, needsBranch, notify,
 }: {
-  batches: BatchRow[]; catalogs: Catalogs; students: StudentOpt[]; trainers: TrainerOpt[]
+  batches: BatchRow[]; catalogs: Catalogs; trainers: TrainerOpt[]
   canCreateBatch: boolean; canMark: boolean; canApproveCapstone: boolean; needsBranch: boolean; notify: (m: string) => void
 }) {
   const [pickedBatch, setPickedBatch] = useState(batches[0]?.id ?? '')
@@ -61,7 +62,7 @@ export function AttendancePanel({
           </div>
           {canCreateBatch && (
             <div style={{ display: 'flex', gap: 8, padding: '0 16px 12px' }}>
-              <select value={memberPick} onChange={(e) => setMemberPick(e.target.value)} aria-label="Add student"><option value="">Add a student to this batch…</option>{students.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
+              <Picker ariaLabel="Add student" placeholder="Find a student to add…" search={findStudentsAction} onPick={(id) => setMemberPick(id)} />
               <button className="filter-button" disabled={!memberPick || pending} onClick={() => act(() => addBatchMemberAction(batchId, memberPick), 'Student added')}>Add</button>
             </div>
           )}

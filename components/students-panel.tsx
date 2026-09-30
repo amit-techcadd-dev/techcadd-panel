@@ -1,21 +1,19 @@
 'use client'
 
-import { useMemo, useState, useTransition } from 'react'
+import { useState, useTransition } from 'react'
 import { Search } from 'lucide-react'
-import { approveCertificateAction, createStudentLoginAction, rejectCertificateAction, requestCertificateAction, revokeCertificateAction } from '@/app/actions'
+import { approveCertificateAction, createStudentLoginAction, queryStudentsAction, rejectCertificateAction, requestCertificateAction, revokeCertificateAction } from '@/app/actions'
+import { Pager } from '@/components/pager'
+import { usePagedList } from '@/components/use-paged-list'
+import type { Summaries } from '@/modules/reports/service'
 import { Err, Modal } from '@/components/modal'
 import type { CertOverviewRow } from '@/modules/certificates/service'
 
-export function StudentsPanel({ rows, canRequest, canApprove, canCreateLogin, notify }: { rows: CertOverviewRow[]; canRequest: boolean; canApprove: boolean; canCreateLogin: boolean; notify: (m: string) => void }) {
-  const [q, setQ] = useState('')
+export function StudentsPanel({ rows, total, summary, canRequest, canApprove, canCreateLogin, notify }: { rows: CertOverviewRow[]; total: number; summary: Summaries['students']; canRequest: boolean; canApprove: boolean; canCreateLogin: boolean; notify: (m: string) => void }) {
+  const list = usePagedList({ rows, total }, queryStudentsAction)
   const [reasonFor, setReasonFor] = useState<{ row: CertOverviewRow; kind: 'reject' | 'revoke' } | null>(null)
   const [busy, start] = useTransition()
   const [loginFor, setLoginFor] = useState<CertOverviewRow | null>(null)
-  const filtered = useMemo(() => {
-    const s = q.trim().toLowerCase()
-    return s ? rows.filter((r) => `${r.name} ${r.regNo}`.toLowerCase().includes(s)) : rows
-  }, [rows, q])
-
   const run = (fn: () => Promise<{ ok: boolean; error?: string }>, okMsg: string) =>
     start(async () => { const r = await fn(); notify(r.ok ? okMsg : (r as { error: string }).error) })
 
@@ -23,18 +21,18 @@ export function StudentsPanel({ rows, canRequest, canApprove, canCreateLogin, no
     <section className="page-container table-page">
       <div className="page-heading"><div><p className="eyebrow">Management / Students</p><h1>Students &amp; certificates</h1><p className="subheading">A certificate needs zero fee balance, the attendance minimum and an approved capstone. Blockers are shown exactly.</p></div></div>
       <div className="table-summary">
-        <div><strong>{rows.length}</strong><span>Registrations</span></div>
-        <div><strong className="text-green">{rows.filter((r) => r.eligibility.eligible && !r.certificateId).length}</strong><span>Eligible now</span></div>
-        <div><strong className="text-amber">{rows.filter((r) => r.requestStatus === 'pending').length}</strong><span>Awaiting approval</span></div>
-        <div><strong className="text-blue">{rows.filter((r) => r.certificateId && !r.revoked).length}</strong><span>Issued</span></div>
+        <div><strong>{summary.total.toLocaleString('en-IN')}</strong><span>Registrations</span></div>
+        <div><strong className="text-green">{summary.eligible}</strong><span>Eligible now</span></div>
+        <div><strong className="text-amber">{summary.awaiting}</strong><span>Awaiting approval</span></div>
+        <div><strong className="text-blue">{summary.issued}</strong><span>Issued</span></div>
       </div>
       <div className="panel table-panel">
-        <div className="table-toolbar"><div className="table-search"><Search size={16} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or registration ID…" /></div></div>
+        <div className="table-toolbar"><div className="table-search"><Search size={16} /><input value={list.q} onChange={(e) => list.setQ(e.target.value)} placeholder="Search by name or registration ID…" /></div></div>
         <div className="table-scroll">
           <table>
             <thead><tr><th>Student</th><th>Course</th><th>Attendance</th><th>Certificate status</th><th /></tr></thead>
             <tbody>
-              {filtered.map((r) => {
+              {list.rows.map((r) => {
                 const el = r.eligibility
                 return (
                   <tr key={r.registrationId}>
@@ -67,10 +65,11 @@ export function StudentsPanel({ rows, canRequest, canApprove, canCreateLogin, no
                   </tr>
                 )
               })}
-              {!filtered.length && <tr><td colSpan={5} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{rows.length ? 'No matches.' : 'No students registered yet.'}</td></tr>}
+              {!list.rows.length && !list.loading && <tr><td colSpan={5} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.q ? 'No matches.' : 'No students registered yet.'}</td></tr>}
             </tbody>
           </table>
         </div>
+        <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="students" />
       </div>
       {loginFor && <LoginModal row={loginFor} onClose={() => setLoginFor(null)} />}
       {reasonFor && <ReasonModal ctx={reasonFor} onClose={() => setReasonFor(null)} onDone={(m) => { setReasonFor(null); notify(m) }} />}

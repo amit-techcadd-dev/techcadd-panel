@@ -3,6 +3,8 @@
 //   3. run:            pnpm test:e2e         (BASE_URL=http://localhost:3300 by default)
 // Creates its own branch/users/students with a unique suffix, so it can be re-run any number of times.
 import { mkdirSync } from 'fs'
+import { hash } from '@node-rs/argon2'
+import pg from 'pg'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3300'
@@ -45,7 +47,9 @@ async function ok(name: string, fn: () => Promise<void>, page?: Page) {
   }
 }
 
-async function login(browser: Browser, email: string, password: string): Promise<{ ctx: BrowserContext; page: Page }> {
+const NEW_PW = (who: string) => `Chosen-${who}-${RUN}-9x`
+/** Signs in. If the account must choose a new password first, does that too. Returns the password that works from now on. */
+async function login(browser: Browser, email: string, password: string, who = 'user'): Promise<{ ctx: BrowserContext; page: Page; password: string }> {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   const page = await ctx.newPage()
   page.setDefaultTimeout(20000)
@@ -55,7 +59,17 @@ async function login(browser: Browser, email: string, password: string): Promise
   await page.getByRole('button', { name: 'Sign in' }).click()
   await page.waitForURL(`${BASE}/`, { timeout: 20000 })
   await page.waitForLoadState('networkidle')
-  return { ctx, page }
+  let finalPw = password
+  if (await page.getByText('Set a new password').first().isVisible().catch(() => false)) {
+    finalPw = NEW_PW(who)
+    await page.getByLabel('Current password').fill(password)
+    await page.getByLabel('New password', { exact: true }).fill(finalPw)
+    await page.getByLabel('Repeat new password').fill(finalPw)
+    await page.getByRole('button', { name: 'Change password' }).click()
+    await page.locator('button.nav-item, main h1').first().waitFor({ state: 'visible', timeout: 20000 })
+    await page.waitForLoadState('networkidle')
+  }
+  return { ctx, page, password: finalPw }
 }
 
 /** Adds a staff account as super admin and returns its temporary password. */
@@ -73,7 +87,17 @@ async function addStaff(page: Page, name: string, email: string, role: string): 
   return pw
 }
 
+/** Puts the dev admin back to its original password with a forced change pending (so every run starts identically, even after a crashed run). */
+async function resetDevAdmin() {
+  const url = process.env.DATABASE_URL ?? ''
+  if (!/127.0.0.1|localhost/.test(url)) throw new Error('E2E resets the admin password: refusing to run against a non-local database')
+  const c = new pg.Client({ connectionString: url }); await c.connect()
+  await c.query('update users set password_hash = $1, must_change_password = true, password_changed_at = now() where email = $2', [await hash(ADMIN_PASSWORD), ADMIN_EMAIL.toLowerCase()])
+  await c.end()
+}
+
 async function main() {
+  await resetDevAdmin()
   const browser = await chromium.launch({ channel: 'chrome', headless: true })
   const creds: Record<string, { email: string; pw: string }> = {}
   let receiptHref = '', certHash = ''
@@ -90,8 +114,9 @@ async function main() {
     }
 
     // ============ SUPER ADMIN: branch, course, staff ============
-    const su = await login(browser, ADMIN_EMAIL, ADMIN_PASSWORD)
+    const su = await login(browser, ADMIN_EMAIL, ADMIN_PASSWORD, 'admin')
     const sp = su.page
+    const adminPwNow = su.password
     await ok('super admin signs in and sees the dashboard', async () => { await expectText(sp, /Good (morning|afternoon|evening), Super/) }, sp)
 
     await ok('create a branch (Settings)', async () => {
@@ -132,7 +157,7 @@ async function main() {
     }
 
     // ============ COUNSELOR: call -> enquiry -> registration ============
-    const co = await login(browser, creds.counselor.email, creds.counselor.pw)
+    const co = await login(browser, creds.counselor.email, creds.counselor.pw, 'counselor')
     const cp = co.page
     await ok('counselor menu shows admissions but NOT fees / users / reports', async () => {
       await nav(cp, 'Random Call').waitFor(); await nav(cp, 'Enquiry').waitFor()
@@ -205,15 +230,20 @@ async function main() {
       await go(cp, 'Registration')
       await cp.getByRole('button', { name: 'New registration' }).click()
       const m = cp.locator('.modal-card')
-      const opt = m.locator('select').first().locator('option', { hasText: `${STUDENT.phone} · ₹20,000` }).first()
-      await m.locator('select').first().selectOption({ value: (await opt.getAttribute('value'))! })
+      await m.locator('input[aria-label="From enquiry search"]').fill(STUDENT.phone)
+      const enqSel = m.locator('select[aria-label="From enquiry"]')
+      await enqSel.locator('option', { hasText: `${STUDENT.phone} · ₹20,000` }).first().waitFor({ state: 'attached' })
+      const opt = enqSel.locator('option', { hasText: `${STUDENT.phone} · ₹20,000` }).first()
+      await enqSel.selectOption({ value: (await opt.getAttribute('value'))! })
       await m.getByLabel('Father name').fill('R. Singh')
       await m.getByLabel('Date of birth').fill('2005-04-09')
       await m.getByLabel('Email ID').fill(STUDENT.email)
       await m.getByRole('button', { name: 'Register student' }).click()
-      await toast(cp, /Registered as REG-/)
-      regNo = (await cp.locator('.toast').innerText()).match(/REG-[\w-]+/)![0]
-      await expectText(cp, '₹20,000')
+      // confirm from the table (the toast only shows for 3 seconds)
+      const row = cp.locator('tr', { hasText: STUDENT.phone }).filter({ hasText: /REG-/ }).first()
+      await row.waitFor({ state: 'visible', timeout: 20000 })
+      regNo = (await row.innerText()).match(/REG-[\w-]+/)![0]
+      if (!(await row.innerText()).includes('₹20,000')) throw new Error('fee was not carried over from the enquiry')
     }, cp)
 
     await ok('Registration Update: On Hold needs a reason, then back to Active', async () => {
@@ -222,15 +252,15 @@ async function main() {
       await row.getByRole('button', { name: 'Update' }).click()
       let m = cp.locator('.modal-card')
       await m.locator('select').selectOption({ label: 'On Hold' }); await m.locator('textarea').fill('exam break')
-      await m.getByRole('button', { name: 'Update status' }).click(); await toast(cp, /On Hold/)
+      await m.getByRole('button', { name: 'Update status' }).click(); await toast(cp, /On Hold/); await cp.locator('tr', { hasText: regNo }).getByText('On Hold', { exact: true }).waitFor()
       await row.getByRole('button', { name: 'Update' }).click()
       m = cp.locator('.modal-card')
       await m.locator('select').selectOption({ label: 'Active' })
-      await m.getByRole('button', { name: 'Update status' }).click(); await toast(cp, /Active/)
+      await m.getByRole('button', { name: 'Update status' }).click(); await toast(cp, /Active/); await cp.locator('tr', { hasText: regNo }).getByText('Active', { exact: true }).waitFor()
     }, cp)
 
     // ============ ACCOUNTANT: fees & receipts ============
-    const ac = await login(browser, creds.accountant.email, creds.accountant.pw)
+    const ac = await login(browser, creds.accountant.email, creds.accountant.pw, 'accountant')
     const ap = ac.page
     await ok('accountant sees Fees but not Enquiry / Random Call', async () => {
       await nav(ap, 'Fees').waitFor()
@@ -260,7 +290,7 @@ async function main() {
     }, ap)
 
     // ============ MANAGER: batch, student login later ============
-    const mg = await login(browser, creds.manager.email, creds.manager.pw)
+    const mg = await login(browser, creds.manager.email, creds.manager.pw, 'manager')
     const mp = mg.page
     await ok('manager creates a batch for the trainer and adds the student', async () => {
       await go(mp, 'Attendance')
@@ -271,13 +301,16 @@ async function main() {
       await m.getByLabel('Trainer').selectOption({ label: `Trainer ${RUN}` })
       await m.getByLabel('Capacity').fill('10')
       await m.getByRole('button', { name: 'Create batch' }).click(); await toast(mp, 'Batch created')
-      await mp.locator('select[aria-label="Add student"]').selectOption({ label: `${regNo} · ${STUDENT.first} ${STUDENT.last}` })
+      await mp.locator('input[aria-label="Add student search"]').fill(STUDENT.phone)
+      const pick = mp.locator('select[aria-label="Add student"]')
+      await pick.locator('option', { hasText: regNo }).first().waitFor({ state: 'attached' })
+      await pick.selectOption({ label: `${regNo} · ${STUDENT.first} ${STUDENT.last}` })
       await mp.getByRole('button', { name: 'Add', exact: true }).click(); await toast(mp, 'Student added')
       await expectText(mp, STUDENT.first)
     }, mp)
 
     // ============ TRAINER: attendance, grade, capstone ============
-    const tr = await login(browser, creds.trainer.email, creds.trainer.pw)
+    const tr = await login(browser, creds.trainer.email, creds.trainer.pw, 'trainer')
     const tp = tr.page
     await ok('trainer sees the batch but cannot create batches', async () => {
       await go(tp, 'Attendance'); await tp.locator('select[aria-label="Batch"] option', { hasText: `Morning ${RUN}` }).first().waitFor({ state: 'attached' })
@@ -361,7 +394,7 @@ async function main() {
       studentPw = (await mp.locator('.modal-card code').first().innerText()).trim()
     }, mp)
 
-    const st = await login(browser, STUDENT.email, studentPw)
+    const st = await login(browser, STUDENT.email, studentPw, 'student')
     const stp = st.page
     await ok('student portal shows own fees, receipt and issued certificate; no staff menu', async () => {
       await expectText(stp, `Hello, ${STUDENT.first}`); await expectText(stp, 'Cleared'); await expectText(stp, /RCP-/); await expectText(stp, 'Issued')
@@ -378,11 +411,88 @@ async function main() {
       await go(mp, 'Reports'); await expectText(mp, 'Fee dues aging'); await expectText(mp, 'Lead sources'); await expectText(mp, 'Direct visit')
     }, mp)
 
+    // ============ Security behaviour ============
+    await ok('first login forces a new password; weak / mismatched passwords are refused', async () => {
+      const fresh = await browser.newContext(); const page = await fresh.newPage(); page.setDefaultTimeout(20000)
+      const pw = await addStaff(sp, `Front Desk ${RUN}`, `frontdesk.${RUN}@e2e.test`, 'Front Desk')
+      await page.goto(`${BASE}/login`, { waitUntil: 'networkidle' })
+      await page.getByLabel('Email').fill(`frontdesk.${RUN}@e2e.test`); await page.getByLabel('Password').fill(pw)
+      await page.getByRole('button', { name: 'Sign in' }).click(); await page.waitForURL(`${BASE}/`)
+      await expectText(page, 'Set a new password')
+      if (await page.locator('button.nav-item').count()) throw new Error('the app must be locked until the password is changed')
+      await page.getByLabel('Current password').fill(pw)
+      await page.getByLabel('New password', { exact: true }).fill('abcdefghijkl'); await page.getByLabel('Repeat new password').fill('abcdefghijkl')
+      await page.getByRole('button', { name: 'Change password' }).click(); await expectText(page, /letter and one number/)
+      await page.getByLabel('New password', { exact: true }).fill('Longenough-123'); await page.getByLabel('Repeat new password').fill('Different-123')
+      await page.getByRole('button', { name: 'Change password' }).click(); await expectText(page, 'do not match')
+      await page.getByLabel('New password', { exact: true }).fill('Longenough-123'); await page.getByLabel('Repeat new password').fill('Longenough-123')
+      await page.getByRole('button', { name: 'Change password' }).click()
+      await nav(page, 'Random Call').waitFor({ state: 'visible' })
+      ;(globalThis as any).__fd = { ctx: fresh, page }
+    })
+
+    await ok('deactivating a user signs them out immediately (their open session stops working)', async () => {
+      const { page } = (globalThis as any).__fd as { page: Page }
+      await go(sp, 'Users & Staff')
+      await sp.locator('tr', { hasText: `frontdesk.${RUN}@e2e.test` }).getByRole('button', { name: 'Deactivate' }).click()
+      await toast(sp, 'User deactivated')
+      await page.reload(); await page.waitForURL(/\/login/)
+    })
+
+    await ok('a deactivated user cannot sign back in', async () => {
+      const c2 = await browser.newContext(); const p2 = await c2.newPage(); p2.setDefaultTimeout(20000)
+      await p2.goto(`${BASE}/login`, { waitUntil: 'networkidle' })
+      await p2.getByLabel('Email').fill(`frontdesk.${RUN}@e2e.test`); await p2.getByLabel('Password').fill('Longenough-123')
+      await p2.getByRole('button', { name: 'Sign in' }).click(); await expectText(p2, 'Invalid email or password'); await c2.close()
+    })
+
+    let resetPw = ''
+    await ok('admin password reset signs the user out and forces a fresh choice', async () => {
+      await sp.locator('tr', { hasText: `frontdesk.${RUN}@e2e.test` }).getByRole('button', { name: 'Activate' }).click(); await toast(sp, 'User activated')
+      const c2 = await browser.newContext(); const p2 = await c2.newPage(); p2.setDefaultTimeout(20000)
+      await p2.goto(`${BASE}/login`, { waitUntil: 'networkidle' })
+      await p2.getByLabel('Email').fill(`frontdesk.${RUN}@e2e.test`); await p2.getByLabel('Password').fill('Longenough-123')
+      await p2.getByRole('button', { name: 'Sign in' }).click(); await p2.waitForURL(`${BASE}/`); await nav(p2, 'Random Call').waitFor({ state: 'visible' })
+      await sp.locator('tr', { hasText: `frontdesk.${RUN}@e2e.test` }).getByRole('button', { name: 'Reset password' }).click()
+      resetPw = (await sp.locator('.modal-card code').first().innerText()).trim(); await sp.getByRole('button', { name: 'Done' }).click()
+      await p2.reload(); await p2.waitForURL(/\/login/)
+      await p2.getByLabel('Email').fill(`frontdesk.${RUN}@e2e.test`); await p2.getByLabel('Password').fill(resetPw)
+      await p2.getByRole('button', { name: 'Sign in' }).click(); await p2.waitForURL(`${BASE}/`); await expectText(p2, 'Set a new password'); await c2.close()
+    })
+
+    await ok('names with HTML/script are shown as plain text and never executed (XSS probe)', async () => {
+      const dialogs: string[] = []
+      cp.on('dialog', (d) => { dialogs.push(d.message()); void d.dismiss() })
+      await cp.reload({ waitUntil: 'networkidle' }); await go(cp, 'Enquiry')
+      await cp.getByRole('button', { name: 'Add enquiry' }).click()
+      const m = cp.locator('.modal-card'); const evil = '<img src=x onerror="window.__xss=1;alert(1)">'
+      await m.getByLabel('First name').fill(evil); await m.getByLabel('Contact no.').fill(`96${RUN}22`.slice(0, 10))
+      await m.getByLabel('Current status').selectOption({ label: 'Working' }); await m.getByLabel('Mode of classes').selectOption({ label: 'Online' })
+      await m.getByLabel('Source of enquiry').selectOption({ label: 'Other' }); await m.getByLabel('Department').selectOption({ label: 'CSE-IT' })
+      await m.getByRole('button', { name: 'Save enquiry' }).click(); await toast(cp, /Enquiry ENQ-/)
+      await expectText(cp, '<img src=x')
+      await cp.waitForTimeout(800)
+      const injected = await cp.evaluate(() => ({ flag: (window as any).__xss ?? null, img: document.querySelectorAll('img[src="x"]').length }))
+      if (injected.flag || injected.img || dialogs.length) throw new Error(`script executed: ${JSON.stringify(injected)} dialogs=${dialogs.length}`)
+    }, cp)
+
+    await ok('admin restores the original password via My account (and the change is enforced)', async () => {
+      await go(sp, 'Settings')
+      if (adminPwNow === ADMIN_PASSWORD) return // already the original (an earlier run restored it)
+      const box = sp.locator('.panel', { hasText: 'My account' })
+      await box.getByLabel('Current password').fill(adminPwNow)
+      await box.getByLabel('New password', { exact: true }).fill(ADMIN_PASSWORD); await box.getByLabel('Repeat new password').fill(ADMIN_PASSWORD)
+      await box.getByRole('button', { name: 'Change password' }).click(); await expectText(sp, 'Password changed.')
+    }, sp)
+
     await ok('sign out returns to the login page', async () => {
       await mp.getByRole('button', { name: 'Sign out' }).click(); await mp.waitForURL(/\/login/)
     }, mp)
-  } catch {
+  } catch (e) {
     process.exitCode = 1
+    console.error('E2E error:', String((e as Error)?.message ?? e).split('\n').slice(0, 8).join('\n'))
+    let n = 0
+    for (const ctx of browser.contexts()) for (const pg of ctx.pages()) await pg.screenshot({ path: `${OUT}/CRASH-${++n}.png`, fullPage: true }).catch(() => {})
   } finally {
     await browser.close()
     console.log(process.exitCode ? `\nE2E FAILED at: ${step}  (${passed} steps passed; screenshot in ${OUT}/)` : `\nE2E PASSED: all ${passed} steps`)

@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import { setActingBranchAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
-import { AttendancePanel, type BatchRow, type StudentOpt, type TrainerOpt } from '@/components/attendance-panel'
+import { AttendancePanel, type BatchRow, type TrainerOpt } from '@/components/attendance-panel'
 import { BranchAdmin, type BranchOpt } from '@/components/branch-admin'
 import { CallsPanel, type CallRow } from '@/components/calls-panel'
 import { CoursesPanel, type CourseRow } from '@/components/courses-panel'
@@ -22,7 +22,7 @@ import { UsersPanel } from '@/components/users-panel'
 import type { CertOverviewRow } from '@/modules/certificates/service'
 import type { Catalogs } from '@/modules/catalog/service'
 import type { FeeRow } from '@/modules/fees/service'
-import type { Dashboard, Reports } from '@/modules/reports/service'
+import type { Dashboard, Reports, Summaries } from '@/modules/reports/service'
 import type { NotificationLog } from '@/modules/notifications/service'
 import type { RuleRow } from '@/modules/settings/service'
 import type { StaffRow } from '@/modules/users/service'
@@ -52,12 +52,13 @@ export type ShellData = {
   dashboard: Dashboard | null
   reports: Reports | null
   notifications: NotificationLog | null
-  calls: CallRow[]
+  calls: CallRow[]; callsTotal: number
+  summaries: Summaries
   enquiries: EnquiryRow[]; enquiriesTotal: number
   registrations: RegistrationRow[]; registrationsTotal: number
-  fees: FeeRow[]
-  batches: BatchRow[]; trainers: TrainerOpt[]; students: StudentOpt[]
-  certificates: CertOverviewRow[]
+  fees: FeeRow[]; feesTotal: number
+  batches: BatchRow[]; trainers: TrainerOpt[]
+  certificates: CertOverviewRow[]; certificatesTotal: number
   courses: CourseRow[]
   staff: StaffRow[]
   rules: RuleRow[]
@@ -87,19 +88,19 @@ export default function ErpShell({ user, data }: { user: ShellUser; data: ShellD
       case 'Dashboard':
         return <DashboardView data={data.dashboard} firstName={user.name.split(' ')[0]} scopeLabel={data.actingBranchId || !data.isSuper ? user.branchName : 'All branches'} onNavigate={(m) => navigate(m as Module)} canAddEnquiry={c.createEnquiry} />
       case 'Random Call':
-        return <CallsPanel rows={data.calls} catalogs={data.catalogs} canCreate={c.createCall} canPromote={c.promoteCall} needsBranch={needsBranch} notify={notify} />
+        return <CallsPanel rows={data.calls} total={data.callsTotal} summary={data.summaries.calls} catalogs={data.catalogs} canCreate={c.createCall} canPromote={c.promoteCall} needsBranch={needsBranch} notify={notify} />
       case 'Enquiry':
       case 'Enquiry Update':
-        return <EnquiriesPanel mode={active === 'Enquiry' ? 'list' : 'update'} rows={data.enquiries} total={data.enquiriesTotal} catalogs={data.catalogs} canCreate={c.createEnquiry} canUpdate={c.updateEnquiry} needsBranch={needsBranch} notify={notify} />
+        return <EnquiriesPanel mode={active === 'Enquiry' ? 'list' : 'update'} rows={data.enquiries} total={data.enquiriesTotal} summary={data.summaries.enquiries} catalogs={data.catalogs} canCreate={c.createEnquiry} canUpdate={c.updateEnquiry} needsBranch={needsBranch} notify={notify} />
       case 'Registration':
       case 'Registration Update':
-        return <RegistrationsPanel mode={active === 'Registration' ? 'list' : 'update'} rows={data.registrations} total={data.registrationsTotal} enquiries={data.enquiries} catalogs={data.catalogs} canCreate={c.createRegistration} canUpdate={c.updateRegistration} canReactivate={c.reactivateRegistration} needsBranch={needsBranch} notify={notify} />
+        return <RegistrationsPanel mode={active === 'Registration' ? 'list' : 'update'} rows={data.registrations} total={data.registrationsTotal} summary={data.summaries.registrations} catalogs={data.catalogs} canCreate={c.createRegistration} canUpdate={c.updateRegistration} canReactivate={c.reactivateRegistration} needsBranch={needsBranch} notify={notify} />
       case 'Fees':
-        return <FeesPanel rows={data.fees} paymentModes={data.catalogs.paymentModes} canCollect={c.collectFees} canDiscount={c.discount} notify={notify} />
+        return <FeesPanel rows={data.fees} total={data.feesTotal} summary={data.summaries.fees} paymentModes={data.catalogs.paymentModes} canCollect={c.collectFees} canDiscount={c.discount} notify={notify} />
       case 'Students':
-        return <StudentsPanel rows={data.certificates} canRequest={c.requestCertificate} canApprove={c.approveCertificate} canCreateLogin={c.createUser} notify={notify} />
+        return <StudentsPanel rows={data.certificates} total={data.certificatesTotal} summary={data.summaries.students} canRequest={c.requestCertificate} canApprove={c.approveCertificate} canCreateLogin={c.createUser} notify={notify} />
       case 'Attendance':
-        return <AttendancePanel batches={data.batches} catalogs={data.catalogs} students={data.students} trainers={data.trainers} canCreateBatch={c.createBatch} canMark={c.markAttendance} canApproveCapstone={c.approveCapstone} needsBranch={needsBranch} notify={notify} />
+        return <AttendancePanel batches={data.batches} catalogs={data.catalogs} trainers={data.trainers} canCreateBatch={c.createBatch} canMark={c.markAttendance} canApproveCapstone={c.approveCapstone} needsBranch={needsBranch} notify={notify} />
       case 'Courses':
         return <CoursesPanel rows={data.courses} catalogs={data.catalogs} canCreate={c.createCourse} notify={notify} />
       case 'Reports':
@@ -149,7 +150,7 @@ export default function ErpShell({ user, data }: { user: ShellUser; data: ShellD
                 {items.map(({ label, icon: Icon }) => (
                   <button key={label} className={`nav-item ${active === label ? 'active' : ''}`} onClick={() => navigate(label)}>
                     <Icon size={17} /><span>{label}</span>
-                    {label === 'Enquiry' && data.enquiriesTotal > 0 && <b>{data.enquiriesTotal}</b>}
+                    {label === 'Enquiry' && data.summaries.enquiries.new > 0 && <b>{data.summaries.enquiries.new}</b>}
                   </button>
                 ))}
               </div>

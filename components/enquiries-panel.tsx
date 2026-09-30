@@ -1,8 +1,11 @@
 'use client'
 
-import { useMemo, useState, useTransition } from 'react'
+import { useState, useTransition } from 'react'
 import { Plus, Search, X } from 'lucide-react'
-import { createEnquiryAction, transitionEnquiryAction } from '@/app/actions'
+import { createEnquiryAction, queryEnquiriesAction, transitionEnquiryAction } from '@/app/actions'
+import { Pager } from '@/components/pager'
+import { usePagedList } from '@/components/use-paged-list'
+import type { Summaries } from '@/modules/reports/service'
 import { STATUS_LABEL, TRANSITIONS, type EnquiryStatus } from '@/modules/enquiries/status'
 import type { Catalogs } from '@/modules/catalog/service'
 
@@ -37,10 +40,11 @@ const val = (fd: FormData, k: string) => {
 }
 
 export function EnquiriesPanel({
-  rows, total, catalogs, canCreate, canUpdate, needsBranch, mode, notify,
+  rows, total, summary, catalogs, canCreate, canUpdate, needsBranch, mode, notify,
 }: {
   rows: EnquiryRow[]
   total: number
+  summary: Summaries['enquiries']
   catalogs: Catalogs
   canCreate: boolean
   canUpdate: boolean
@@ -48,14 +52,9 @@ export function EnquiriesPanel({
   mode: 'list' | 'update'
   notify: (m: string) => void
 }) {
-  const [q, setQ] = useState('')
+  const list = usePagedList({ rows, total }, queryEnquiriesAction)
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<EnquiryRow | null>(null)
-  const filtered = useMemo(() => {
-    const s = q.trim().toLowerCase()
-    return s ? rows.filter((r) => `${r.name} ${r.phone} ${r.enquiryNo} ${r.course ?? ''}`.toLowerCase().includes(s)) : rows
-  }, [rows, q])
-  const count = (s: EnquiryStatus) => rows.filter((r) => r.status === s).length
 
   return (
     <section className="page-container table-page">
@@ -77,17 +76,17 @@ export function EnquiriesPanel({
       {needsBranch && <div className="panel" style={{ padding: 14, marginBottom: 14 }}>Pick a branch in the sidebar (or create one under Settings) before adding enquiries.</div>}
 
       <div className="table-summary">
-        <div><strong>{total}</strong><span>Total enquiries</span></div>
-        <div><strong className="text-blue">{count('new')}</strong><span>New</span></div>
-        <div><strong className="text-amber">{count('follow_up')}</strong><span>Follow-ups</span></div>
-        <div><strong className="text-green">{count('joined')}</strong><span>Joined</span></div>
+        <div><strong>{summary.total.toLocaleString('en-IN')}</strong><span>Total enquiries</span></div>
+        <div><strong className="text-blue">{summary.new}</strong><span>New</span></div>
+        <div><strong className="text-amber">{summary.followUp}</strong><span>Follow-ups</span></div>
+        <div><strong className="text-green">{summary.joined}</strong><span>Joined</span></div>
       </div>
 
       <div className="panel table-panel">
         <div className="table-toolbar">
           <div className="table-search">
             <Search size={16} />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={mode === 'update' ? 'Search by phone no.…' : 'Search enquiries…'} autoFocus={mode === 'update'} />
+            <input value={list.q} onChange={(e) => list.setQ(e.target.value)} placeholder={mode === 'update' ? 'Search by phone no.…' : 'Search enquiries…'} autoFocus={mode === 'update'} />
           </div>
         </div>
         <div className="table-scroll">
@@ -96,7 +95,7 @@ export function EnquiriesPanel({
               <tr><th>Enquiry no.</th><th>Student</th><th>Course</th><th>Source</th><th>Assigned</th><th>Status</th><th>Next follow-up</th><th /></tr>
             </thead>
             <tbody>
-              {filtered.map((r) => (
+              {list.rows.map((r) => (
                 <tr key={r.id}>
                   <td><strong className="id-text">{r.enquiryNo}</strong><small>{fmtDate(r.createdAt)}</small></td>
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span></div></td>
@@ -112,11 +111,11 @@ export function EnquiriesPanel({
                   </td>
                 </tr>
               ))}
-              {!filtered.length && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{rows.length ? 'No matches.' : 'No enquiries yet.'}</td></tr>}
+              {!list.rows.length && !list.loading && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.q ? 'No matches.' : 'No enquiries yet.'}</td></tr>}
             </tbody>
           </table>
         </div>
-        <div className="pagination"><span>Showing <strong>{filtered.length}</strong> of <strong>{total}</strong> enquiries</span></div>
+        <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="enquiries" />
       </div>
 
       {adding && <EnquiryForm catalogs={catalogs} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}

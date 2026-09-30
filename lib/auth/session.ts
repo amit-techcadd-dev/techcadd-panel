@@ -14,6 +14,7 @@ export type Session = {
   branchId: string | null
   branchName: string | null
   personId?: string | null // students only
+  pwv?: number // password version (ms of password_changed_at) this session was issued under
 }
 
 const ROLE_PRIORITY: Role[] = ['super_admin', 'branch_manager', 'accountant', 'counselor', 'front_desk', 'trainer', 'student']

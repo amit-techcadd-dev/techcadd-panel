@@ -20,13 +20,10 @@ export type Eligibility = {
   capstoneOk: boolean
 }
 
-export async function getEligibility(tx: Tx, registrationId: string): Promise<Eligibility> {
-  const res = await tx.execute<{
-    fee_balance: number; attendance_pct: number; min_attendance_pct: number; sessions_total: number; capstone_ok: boolean; registration_status: string
-  }>(sql`select fee_balance, attendance_pct, min_attendance_pct, sessions_total, capstone_ok, registration_status
-         from v_certificate_eligibility where registration_id = ${registrationId}`)
-  const r = res.rows[0]
-  if (!r) throw new Error('Registration not found')
+type EligibilityRow = { fee_balance: number; attendance_pct: number; min_attendance_pct: number; sessions_total: number; capstone_ok: boolean; registration_status: string }
+
+/** The single definition of "what is blocking this certificate" (used by the detail check and the list). */
+function eligibilityFrom(registrationId: string, r: EligibilityRow): Eligibility {
   const reasons: string[] = []
   if (r.registration_status !== 'active' && r.registration_status !== 'completed') reasons.push(`Registration is ${r.registration_status.replace('_', ' ')}`)
   if (r.fee_balance > 0) reasons.push(`Fees: ${inr(r.fee_balance)} pending`)
@@ -37,6 +34,13 @@ export async function getEligibility(tx: Tx, registrationId: string): Promise<El
     registrationId, eligible: reasons.length === 0, reasons, feeBalance: r.fee_balance, attendancePct: r.attendance_pct,
     minAttendancePct: r.min_attendance_pct, sessionsTotal: r.sessions_total, capstoneOk: r.capstone_ok,
   }
+}
+
+export async function getEligibility(tx: Tx, registrationId: string): Promise<Eligibility> {
+  const res = await tx.execute<EligibilityRow>(sql`select fee_balance, attendance_pct, min_attendance_pct, sessions_total, capstone_ok, registration_status
+         from v_certificate_eligibility where registration_id = ${registrationId}`)
+  if (!res.rows[0]) throw new Error('Registration not found')
+  return eligibilityFrom(registrationId, res.rows[0])
 }
 
 export async function requestCertificate(tx: Tx, actor: Actor, registrationId: string) {
@@ -104,31 +108,44 @@ export type CertOverviewRow = {
   hasLogin: boolean; email: string | null
 }
 
-/** One row per registration: eligibility (from the view) + request/certificate state. */
-export async function certificateOverview(tx: Tx, actor: Actor): Promise<CertOverviewRow[]> {
+/** One page of registrations with eligibility (from the view) + latest request + certificate. ONE query, however many students. */
+export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number } = {}): Promise<{ rows: CertOverviewRow[]; total: number }> {
   assertCan(actor.role, 'read', 'certificate')
-  const regs = await tx
-    .select({ id: registrations.id, regNo: registrations.regNo, first: persons.firstName, last: persons.lastName, course: courses.title, dept: departments.name, userId: persons.userId, email: persons.email })
-    .from(registrations)
-    .innerJoin(persons, eq(persons.id, registrations.personId))
-    .innerJoin(departments, eq(departments.id, registrations.departmentId))
-    .leftJoin(courses, eq(courses.id, registrations.courseId))
-    .orderBy(registrations.createdAt)
-  const reqs = await tx.select().from(certificateRequests).orderBy(certificateRequests.requestedAt)
-  const certs = await tx.select().from(certificates)
-  const out: CertOverviewRow[] = []
-  for (const r of regs) {
-    const latest = [...reqs].reverse().find((q) => q.registrationId === r.id)
-    const cert = certs.find((c) => c.registrationId === r.id)
-    out.push({
-      registrationId: r.id, regNo: r.regNo, name: `${r.first} ${r.last ?? ''}`.trim(), course: r.course ?? r.dept,
-      eligibility: await getEligibility(tx, r.id),
-      requestId: latest?.id ?? null, requestStatus: latest?.status ?? null,
-      certificateId: cert?.id ?? null, certNo: cert?.certNo ?? null, verificationHash: cert?.verificationHash ?? null, revoked: cert?.isRevoked ?? false,
-      hasLogin: !!r.userId, email: r.email,
-    })
+  const q = opts.q?.trim()
+  const like = q ? `%${q}%` : null
+  const where = sql`(${like}::text is null or p.first_name ilike ${like} or p.last_name ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like})`
+  const res = await tx.execute<EligibilityRow & {
+    id: string; reg_no: string; name: string; course: string; req_id: string | null; req_status: string | null
+    cert_id: string | null; cert_no: string | null; hash: string | null; revoked: boolean | null; user_id: string | null; email: string | null
+  }>(sql`
+    select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, coalesce(c.title, d.name) as course,
+      e.fee_balance, e.attendance_pct, e.min_attendance_pct, e.sessions_total, e.capstone_ok, e.registration_status,
+      rq.id as req_id, rq.status as req_status, ce.id as cert_id, ce.cert_no, ce.verification_hash as hash, ce.is_revoked as revoked,
+      p.user_id, p.email
+    from registrations r
+    join persons p on p.id = r.person_id
+    join departments d on d.id = r.department_id
+    left join courses c on c.id = r.course_id
+    join v_certificate_eligibility e on e.registration_id = r.id
+    left join lateral (select q.id, q.status from certificate_requests q where q.registration_id = r.id order by q.requested_at desc limit 1) rq on true
+    left join certificates ce on ce.registration_id = r.id
+    where ${where}
+    order by r.created_at desc, r.id
+    limit ${opts.limit ?? 25} offset ${opts.offset ?? 0}`)
+  const [{ n }] = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from registrations r join persons p on p.id = r.person_id where ${where}`)).rows
+  return {
+    total: n,
+    rows: res.rows.map((r) => ({
+      registrationId: r.id, regNo: r.reg_no, name: r.name, course: r.course, eligibility: eligibilityFrom(r.id, r),
+      requestId: r.req_id, requestStatus: r.req_status, certificateId: r.cert_id, certNo: r.cert_no, verificationHash: r.hash, revoked: r.revoked ?? false,
+      hasLogin: !!r.user_id, email: r.email,
+    })),
   }
-  return out
+}
+
+/** Everything (no paging). Fine for a student's own portal and for tests; the staff screen uses certificatePage. */
+export async function certificateOverview(tx: Tx, actor: Actor): Promise<CertOverviewRow[]> {
+  return (await certificatePage(tx, actor, { limit: 100000 })).rows
 }
 
 export type Verification =

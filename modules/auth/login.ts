@@ -33,7 +33,7 @@ export async function login(emailRaw: string, password: string, ip?: string): Pr
       if (!p) return null // a student login without a linked student record is unusable
       personId = p.id
     }
-    const session: Session = { userId: u.id, name: u.name, email: u.email, roles, role, branchId: u.branchId, branchName, personId }
+    const session: Session = { userId: u.id, name: u.name, email: u.email, roles, role, branchId: u.branchId, branchName, personId, pwv: u.passwordChangedAt.getTime() }
     await audit(tx, { userId: u.id, role: session.role, branchId: u.branchId }, { action: 'login', entity: 'user', entityId: u.id, ip })
     return session
   })

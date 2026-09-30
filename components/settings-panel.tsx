@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react'
 import { updateRuleAction } from '@/app/actions'
+import { ChangePasswordForm } from '@/components/change-password'
 import type { RuleRow } from '@/modules/settings/service'
 
 export function SettingsPanel({ rules, canEdit, notify }: { rules: RuleRow[]; canEdit: boolean; notify: (m: string) => void }) {
@@ -25,6 +26,10 @@ export function SettingsPanel({ rules, canEdit, notify }: { rules: RuleRow[]; ca
             </tbody>
           </table>
         </div>
+      </div>
+      <div className="panel" style={{ padding: 18, marginTop: 16, maxWidth: 420 }}>
+        <div className="panel-header"><div><h2>My account</h2><span>Change your password</span></div></div>
+        <ChangePasswordForm />
       </div>
     </section>
   )

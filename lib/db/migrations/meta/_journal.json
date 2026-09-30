@@ -113,6 +113,20 @@
       "when": 1790749897593,
       "tag": "0015_student_audit_write",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1790755284745,
+      "tag": "0016_password_policy",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1790758756120,
+      "tag": "0017_lookup_indexes",
+      "breakpoints": true
     }
   ]
 }

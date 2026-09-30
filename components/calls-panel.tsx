@@ -2,7 +2,10 @@
 
 import { useState, useTransition } from 'react'
 import { Plus } from 'lucide-react'
-import { logCallAction, promoteCallAction } from '@/app/actions'
+import { logCallAction, promoteCallAction, queryCallsAction } from '@/app/actions'
+import { Pager } from '@/components/pager'
+import { usePagedList } from '@/components/use-paged-list'
+import type { Summaries } from '@/modules/reports/service'
 import { Err, Modal } from '@/components/modal'
 import type { Catalogs } from '@/modules/catalog/service'
 
@@ -15,9 +18,10 @@ export type CallRow = {
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const g = (fd: FormData, k: string) => { const v = fd.get(k); return typeof v === 'string' && v.trim() ? v.trim() : null }
 
-export function CallsPanel({ rows, catalogs, canCreate, canPromote, needsBranch, notify }: {
-  rows: CallRow[]; catalogs: Catalogs; canCreate: boolean; canPromote: boolean; needsBranch: boolean; notify: (m: string) => void
+export function CallsPanel({ rows, total, summary, catalogs, canCreate, canPromote, needsBranch, notify }: {
+  rows: CallRow[]; total: number; summary: Summaries['calls']; catalogs: Catalogs; canCreate: boolean; canPromote: boolean; needsBranch: boolean; notify: (m: string) => void
 }) {
+  const list = usePagedList({ rows, total }, queryCallsAction)
   const [adding, setAdding] = useState(false)
   const [promoting, setPromoting] = useState<CallRow | null>(null)
   return (
@@ -28,16 +32,17 @@ export function CallsPanel({ rows, catalogs, canCreate, canPromote, needsBranch,
       </div>
       {needsBranch && <div className="panel" style={{ padding: 14, marginBottom: 14 }}>Pick a branch in the sidebar before logging calls.</div>}
       <div className="table-summary">
-        <div><strong>{rows.length}</strong><span>Calls logged</span></div>
-        <div><strong className="text-green">{rows.filter((r) => r.enquiryId).length}</strong><span>Became enquiries</span></div>
-        <div><strong className="text-amber">{rows.filter((r) => !r.enquiryId).length}</strong><span>Not yet converted</span></div>
+        <div><strong>{summary.total.toLocaleString('en-IN')}</strong><span>Calls logged</span></div>
+        <div><strong className="text-green">{summary.converted}</strong><span>Became enquiries</span></div>
+        <div><strong className="text-amber">{summary.total - summary.converted}</strong><span>Not yet converted</span></div>
       </div>
       <div className="panel table-panel">
+        <div className="table-toolbar"><div className="table-search"><input value={list.q} onChange={(e) => list.setQ(e.target.value)} placeholder="Search calls by name or phone…" /></div></div>
         <div className="table-scroll">
           <table>
             <thead><tr><th>Date</th><th>Caller</th><th>Interested in</th><th>Status</th><th>Follow-up</th><th>Taken by</th><th /></tr></thead>
             <tbody>
-              {rows.map((r) => (
+              {list.rows.map((r) => (
                 <tr key={r.id}>
                   <td>{fmt(r.calledAt)}</td>
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span></div></td>
@@ -48,10 +53,11 @@ export function CallsPanel({ rows, catalogs, canCreate, canPromote, needsBranch,
                   <td>{r.enquiryId ? <span className="status-badge status-green"><span className="status-dot" />Enquiry</span> : canPromote && <button className="filter-button" onClick={() => setPromoting(r)}>Make enquiry</button>}</td>
                 </tr>
               ))}
-              {!rows.length && <tr><td colSpan={7} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>No calls logged yet.</td></tr>}
+              {!list.rows.length && !list.loading && <tr><td colSpan={7} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>No calls logged yet.</td></tr>}
             </tbody>
           </table>
         </div>
+        <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="calls" />
       </div>
       {adding && <CallForm catalogs={catalogs} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
       {promoting && <PromoteForm row={promoting} catalogs={catalogs} onClose={() => setPromoting(null)} onDone={(m) => { setPromoting(null); notify(m) }} />}

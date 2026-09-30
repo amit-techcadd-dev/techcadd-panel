@@ -50,7 +50,7 @@ export async function createUser(tx: Tx, actor: Actor, raw: CreateUserInput) {
   if (dup) throw new Error('A user with this email already exists')
 
   const tempPassword = randomBytes(9).toString('base64url')
-  const [u] = await tx.insert(users).values({ name: input.name, email: input.email, branchId, passwordHash: await hashPassword(tempPassword) }).returning()
+  const [u] = await tx.insert(users).values({ name: input.name, email: input.email, branchId, passwordHash: await hashPassword(tempPassword), mustChangePassword: true }).returning()
   await tx.insert(userRoles).values({ userId: u.id, role: input.role })
   await audit(tx, actor, { action: 'create', entity: 'user', entityId: u.id, after: { email: input.email, role: input.role, branchId } })
   return { user: u, tempPassword }
@@ -79,9 +79,27 @@ export async function createStudentLogin(tx: Tx, actor: Actor, input: { registra
 
   const tempPassword = randomBytes(9).toString('base64url')
   const name = `${person.firstName} ${person.lastName ?? ''}`.trim()
-  const [u] = await tx.insert(users).values({ name, email, branchId: person.branchId, passwordHash: await hashPassword(tempPassword) }).returning()
+  const [u] = await tx.insert(users).values({ name, email, branchId: person.branchId, passwordHash: await hashPassword(tempPassword), mustChangePassword: true }).returning()
   await tx.insert(userRoles).values({ userId: u.id, role: 'student' })
   await tx.update(persons).set({ userId: u.id, email: person.email ?? email }).where(eq(persons.id, person.id))
   await audit(tx, actor, { action: 'create_student_login', entity: 'user', entityId: u.id, after: { personId: person.id, email } })
   return { user: u, tempPassword }
+}
+
+/**
+ * Admin password reset: issues a new one-time password, forces a change at next sign-in and voids the user's
+ * existing sessions. A manager may reset staff and students of their own branch; only a super admin may reset
+ * managers or other admins. Nobody resets their own password this way (use "change password").
+ */
+export async function resetUserPassword(tx: Tx, actor: Actor, userId: string) {
+  assertCan(actor.role, 'update', 'user')
+  if (userId === actor.userId) throw new Error('Use "change password" for your own account')
+  const [u] = await tx.select().from(users).where(eq(users.id, userId)) // RLS: only this branch (or all, for super admin)
+  if (!u) throw new Error('User not found')
+  const roles = (await tx.select().from(userRoles).where(eq(userRoles.userId, userId))).map((r) => r.role)
+  if (actor.role !== 'super_admin' && roles.some((r) => r === 'super_admin' || r === 'branch_manager')) throw new Error('Forbidden: only a super admin can reset a manager or admin')
+  const tempPassword = randomBytes(9).toString('base64url')
+  await tx.update(users).set({ passwordHash: await hashPassword(tempPassword), mustChangePassword: true, passwordChangedAt: new Date() }).where(eq(users.id, userId))
+  await audit(tx, actor, { action: 'reset_password', entity: 'user', entityId: userId })
+  return { email: u.email, tempPassword }
 }

@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react'
 import { requestCertificateAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
+import { ChangePasswordForm } from '@/components/change-password'
 import type { PortalItem } from '@/modules/portal/service'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
@@ -69,6 +70,7 @@ export function StudentPortal({ name, items }: { name: string; items: PortalItem
             </section>
           )
         })}
+        <details style={{ ...card, padding: 14 }}><summary style={{ cursor: 'pointer', fontWeight: 600 }}>Change my password</summary><div style={{ marginTop: 10 }}><ChangePasswordForm /></div></details>
       </div>
     </main>
   )

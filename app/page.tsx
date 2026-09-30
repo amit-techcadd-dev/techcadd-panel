@@ -4,13 +4,14 @@ import { can } from '@/lib/auth/permissions'
 import { withTenant } from '@/lib/db/withTenant'
 import { listBatches, listTrainers } from '@/modules/academics/service'
 import { listBranches } from '@/modules/branches/service'
-import { certificateOverview } from '@/modules/certificates/service'
+import { certificatePage } from '@/modules/certificates/service'
 import { listCourses, loadCatalogs } from '@/modules/catalog/service'
-import { listCalls, listEnquiries } from '@/modules/enquiries/service'
-import { listFees } from '@/modules/fees/service'
+import { listCallsPage, listEnquiries } from '@/modules/enquiries/service'
+import { listFeesPage } from '@/modules/fees/service'
 import { listRegistrations } from '@/modules/registrations/service'
-import { dashboard, reports } from '@/modules/reports/service'
+import { dashboard, reports, summaries } from '@/modules/reports/service'
 import { listNotifications } from '@/modules/notifications/service'
+import { ForcedChangeScreen } from '@/components/change-password'
 import { StudentPortal } from '@/components/student-portal'
 import { myPortal } from '@/modules/portal/service'
 import { listRules } from '@/modules/settings/service'
@@ -26,7 +27,8 @@ const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).slice(0, 2).join
 const none = { rows: [], total: 0 }
 
 export default async function Page() {
-  const { session: s, actor } = await getActor()
+  const { session: s, actor, mustChange } = await getActor({ allowMustChange: true })
+  if (mustChange) return <ForcedChangeScreen name={s.name} />
   const isSuper = s.role === 'super_admin'
   const ok = (a: Parameters<typeof can>[1], r: Parameters<typeof can>[2]) => can(s.roles, a, r)
   // A super admin who picked a branch sees that branch's numbers; otherwise everything.
@@ -43,20 +45,22 @@ export default async function Page() {
     // (running them with Promise.all on the same transaction is deprecated in pg and breaks in pg 9).
     const branches = await listBranches(tx)
     const catalogs = await loadCatalogs(tx)
-    const enq = ok('read', 'enquiry') ? await listEnquiries(tx, actor, { limit: 100 }) : none
-    const regs = ok('read', 'registration') ? await listRegistrations(tx, actor, { limit: 100 }) : none
-    const fees = ok('read', 'fee') ? await listFees(tx, actor, { limit: 200 }) : []
+    const PAGE = { limit: 25 }
+    const enq = ok('read', 'enquiry') ? await listEnquiries(tx, actor, PAGE) : none
+    const regs = ok('read', 'registration') ? await listRegistrations(tx, actor, PAGE) : none
+    const fees = ok('read', 'fee') ? await listFeesPage(tx, actor, PAGE) : none
     const batches = ok('read', 'batch') ? await listBatches(tx, actor) : []
     const trainers = await listTrainers(tx)
-    const certs = ok('read', 'certificate') ? await certificateOverview(tx, actor) : []
+    const certs = ok('read', 'certificate') ? await certificatePage(tx, actor, PAGE) : none
     const courses = await listCourses(tx)
-    const calls = ok('read', 'call') ? await listCalls(tx, actor) : []
+    const calls = ok('read', 'call') ? await listCallsPage(tx, actor, PAGE) : none
     const dash = ok('read', 'report') ? await dashboard(tx, actor, scope) : null
     const rep = ok('read', 'report') ? await reports(tx, actor, scope) : null
     const staff = ok('read', 'user') ? await listUsers(tx, actor) : []
     const rules = await listRules(tx)
     const notes = ok('read', 'report') ? await listNotifications(tx, actor) : null
-    return { branches, catalogs, enq, regs, fees, batches, trainers, certs, courses, calls, dash, rep, staff, rules, notes }
+    const sums = await summaries(tx, actor)
+    return { branches, catalogs, enq, regs, fees, batches, trainers, certs, courses, calls, dash, rep, staff, rules, notes, sums }
   })
 
   const acting = d.branches.find((b) => b.id === actor.branchId)
@@ -89,14 +93,14 @@ export default async function Page() {
     branches: d.branches.map((b) => ({ id: b.id, code: b.code, name: b.name, gstin: b.gstin, address: b.address, phone: b.phone })),
     catalogs: d.catalogs,
     dashboard: d.dash, reports: d.rep, notifications: d.notes,
-    calls: d.calls.map((c) => ({ ...c, calledAt: c.calledAt.toISOString(), followUpDate: c.followUpDate ?? null })),
+    calls: d.calls.rows.map((c) => ({ ...c, calledAt: c.calledAt.toISOString(), followUpDate: c.followUpDate ?? null })), callsTotal: d.calls.total,
+    summaries: d.sums,
     enquiries: d.enq.rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString(), nextFollowUp: r.nextFollowUp ?? null })),
     enquiriesTotal: d.enq.total,
     registrations: d.regs.rows.map((r) => ({ ...r, enrollmentDate: String(r.enrollmentDate) })),
     registrationsTotal: d.regs.total,
-    fees: d.fees, batches: d.batches, trainers: d.trainers,
-    students: d.regs.rows.filter((r) => r.status === 'active').map((r) => ({ id: r.id, label: `${r.regNo} · ${r.name}` })),
-    certificates: d.certs, courses: d.courses, staff: d.staff, rules: d.rules,
+    fees: d.fees.rows, feesTotal: d.fees.total, batches: d.batches, trainers: d.trainers,
+    certificates: d.certs.rows, certificatesTotal: d.certs.total, courses: d.courses, staff: d.staff, rules: d.rules,
     can: {
       createCall: ok('create', 'call'), promoteCall: ok('create', 'enquiry'),
       createEnquiry: ok('create', 'enquiry'), updateEnquiry: ok('update', 'enquiry'),

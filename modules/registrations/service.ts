@@ -8,7 +8,7 @@ import type { Actor, Tx } from '@/lib/db/withTenant'
 import { nextRegNo } from '@/lib/numbering'
 import { transitionEnquiry } from '../enquiries/service'
 import { postCharge } from '../fees/service'
-import { normalizePhone } from '../people/phone'
+import { upsertPerson } from '../people/upsert'
 import { REG_TRANSITIONS } from './status'
 import {
   createRegistrationInput, regTransitionInput,
@@ -50,12 +50,7 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
     classModeId ??= enq.classModeId
     totalFee ??= enq.actualFee ?? enq.proposedFee
   } else {
-    const p = input.person!
-    const norm = normalizePhone(p.phone)
-    const [existing] = await tx.select().from(persons).where(and(eq(persons.branchId, branchId), eq(persons.phoneNorm, norm)))
-    personId = existing
-      ? existing.id
-      : (await tx.insert(persons).values({ branchId, firstName: p.firstName, lastName: p.lastName ?? null, phone: p.phone, phoneNorm: norm }).returning())[0].id
+    personId = (await upsertPerson(tx, branchId, input.person!)).person.id
   }
 
   if (!departmentId) throw new Error('Department is required')
@@ -148,4 +143,16 @@ export async function listRegistrations(
 export async function registrationHistory(tx: Tx, actor: Actor, registrationId: string) {
   assertCan(actor.role, 'read', 'registration')
   return tx.select().from(registrationEvents).where(eq(registrationEvents.registrationId, registrationId)).orderBy(registrationEvents.at)
+}
+
+/** Active registrations matching a search, for pickers (e.g. "add a student to a batch"). Max 20. */
+export async function searchActiveRegistrations(tx: Tx, actor: Actor, q: string) {
+  assertCan(actor.role, 'read', 'registration')
+  const like = `%${q.trim()}%`
+  const res = await tx.execute<{ id: string; reg_no: string; name: string }>(sql`
+    select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name
+    from registrations r join persons p on p.id = r.person_id
+    where r.status = 'active' and (${q.trim() === ''} or p.first_name ilike ${like} or p.last_name ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like})
+    order by r.created_at desc limit 20`)
+  return res.rows.map((r) => ({ id: r.id, label: `${r.reg_no} · ${r.name}` }))
 }

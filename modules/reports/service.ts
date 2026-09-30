@@ -130,3 +130,42 @@ export async function reports(tx: Tx, actor: Actor, branchId: string | null): Pr
     sources: sources.map((s) => ({ source: s.source, enquiries: n(s.enquiries), joined: n(s.joined) })),
   }
 }
+
+export type Summaries = {
+  enquiries: { total: number; new: number; followUp: number; joined: number }
+  registrations: { total: number; active: number; onHold: number; toConvert: number }
+  fees: { collected: number; pending: number; overdue: number; registrations: number }
+  calls: { total: number; converted: number }
+  students: { total: number; eligible: number; awaiting: number; issued: number }
+}
+
+/** Headline counters for the list screens: counted over the WHOLE branch (a list only holds one page). */
+export async function summaries(tx: Tx, actor: Actor): Promise<Summaries> {
+  const one = async (q: ReturnType<typeof sql>) => (await tx.execute<Record<string, number>>(q)).rows[0]
+  const n = (v: unknown) => Number(v ?? 0)
+  const e = await one(sql`select count(*)::int as total, count(*) filter (where status = 'new')::int as "new",
+    count(*) filter (where status = 'follow_up')::int as follow_up, count(*) filter (where status = 'joined')::int as joined from enquiries`)
+  const r = await one(sql`select count(*)::int as total, count(*) filter (where status = 'active')::int as active,
+    count(*) filter (where status = 'on_hold')::int as on_hold from registrations`)
+  const conv = await one(sql`select count(*)::int as n from enquiries e where e.status <> 'dead' and not exists (select 1 from registrations r where r.enquiry_id = e.id)`)
+  const f = await one(sql`select coalesce(-sum(amount) filter (where entry_type = 'payment'), 0)::bigint as collected from fee_ledger`)
+  const f2 = await one(sql`select coalesce(sum(balance) filter (where balance > 0), 0)::bigint as pending, count(*)::int as regs from v_fee_balance`)
+  const od = await one(sql`select count(*)::int as n from v_dues where days_overdue > 0`)
+  const c = await one(sql`select count(*)::int as total, count(*) filter (where enquiry_id is not null)::int as converted from calls`)
+  const st = await one(sql`select count(*)::int as total,
+      count(*) filter (where e.registration_status in ('active','completed') and e.fee_balance <= 0 and e.sessions_total > 0
+                         and e.attendance_pct >= e.min_attendance_pct and e.capstone_ok
+                         and not exists (select 1 from certificates c where c.registration_id = e.registration_id))::int as eligible
+    from v_certificate_eligibility e`)
+  const aw = await one(sql`select count(*)::int as n from certificate_requests q where q.status = 'pending'
+    and not exists (select 1 from certificates c where c.registration_id = q.registration_id)`)
+  const iss = await one(sql`select count(*)::int as n from certificates where not is_revoked`)
+  void actor
+  return {
+    enquiries: { total: n(e.total), new: n(e.new), followUp: n(e.follow_up), joined: n(e.joined) },
+    registrations: { total: n(r.total), active: n(r.active), onHold: n(r.on_hold), toConvert: n(conv.n) },
+    fees: { collected: n(f.collected), pending: n(f2.pending), overdue: n(od.n), registrations: n(f2.regs) },
+    calls: { total: n(c.total), converted: n(c.converted) },
+    students: { total: n(st.total), eligible: n(st.eligible), awaiting: n(aw.n), issued: n(iss.n) },
+  }
+}

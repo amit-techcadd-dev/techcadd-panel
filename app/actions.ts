@@ -1,6 +1,6 @@
 'use server'
 // Thin server actions: authenticate -> validate -> call the module service inside withTenant.
-import { cookies } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import { revalidatePath } from 'next/cache'
 import { ACTING_BRANCH_COOKIE, getActor } from '@/lib/auth/current'
 import { withTenant } from '@/lib/db/withTenant'
@@ -180,7 +180,9 @@ export async function revokeCertificateAction(certificateId: string, reason: str
 
 // ---- Calls, staff, settings ------------------------------------------------
 import { promoteCall } from '@/modules/enquiries/service'
-import { createStudentLogin, createUser, setUserActive, type CreateUserInput } from '@/modules/users/service'
+import { createStudentLogin, createUser, resetUserPassword, setUserActive, type CreateUserInput } from '@/modules/users/service'
+import { changeOwnPassword } from '@/modules/auth/account'
+import { cookieOptions, SESSION_COOKIE, signSession } from '@/lib/auth/session'
 import { updateRule } from '@/modules/settings/service'
 
 export async function promoteCallAction(callId: string, departmentId: string | null, classModeId: string | null) {
@@ -232,4 +234,77 @@ export async function createStudentLoginAction(registrationId: string, email: st
   }))
   if (res.ok) revalidatePath('/')
   return res
+}
+
+export async function resetUserPasswordAction(userId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, async (tx) => resetUserPassword(tx, actor, userId)))
+}
+
+/** Own password change. Also the ONLY action a user with a forced change may perform. Re-issues the session so they stay signed in. */
+export async function changePasswordAction(current: string, next: string): Promise<ActionResult> {
+  const { session } = await getActor({ allowMustChange: true })
+  const ip = (await headers()).get('x-forwarded-for')?.split(',')[0]?.trim()
+  const r = await changeOwnPassword(session.userId, current, next, ip)
+  if (!r.ok) return r
+  // Every older session of this user is now void; this browser gets a fresh one for the new password version.
+  const { iat: _iat, exp: _exp, ...rest } = session as typeof session & { iat?: number; exp?: number }
+  const jar = await cookies()
+  jar.set(SESSION_COOKIE, await signSession({ ...rest, pwv: r.pwv }), cookieOptions)
+  revalidatePath('/')
+  return { ok: true }
+}
+
+// ---- Server-side search & paging for the list screens (25 per page) --------------------------
+import { certificatePage } from '@/modules/certificates/service'
+import { listFeesPage } from '@/modules/fees/service'
+import { listCallsPage, listEnquiries, searchConvertibleEnquiries } from '@/modules/enquiries/service'
+import { listRegistrations, searchActiveRegistrations } from '@/modules/registrations/service'
+
+const PAGE = 25
+
+export async function queryEnquiriesAction(q: string, page: number) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, async (tx) => {
+    const r = await listEnquiries(tx, actor, { q, limit: PAGE, offset: page * PAGE })
+    return { total: r.total, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null })) }
+  }))
+}
+
+export async function queryRegistrationsAction(q: string, page: number) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, async (tx) => {
+    const r = await listRegistrations(tx, actor, { q, limit: PAGE, offset: page * PAGE })
+    return { total: r.total, rows: r.rows.map((x) => ({ ...x, enrollmentDate: String(x.enrollmentDate) })) }
+  }))
+}
+
+export async function queryFeesAction(q: string, page: number) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => listFeesPage(tx, actor, { q, limit: PAGE, offset: page * PAGE })))
+}
+
+export async function queryStudentsAction(q: string, page: number) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => certificatePage(tx, actor, { q, limit: PAGE, offset: page * PAGE })))
+}
+
+export async function queryCallsAction(q: string, page: number) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, async (tx) => {
+    const r = await listCallsPage(tx, actor, { q, limit: PAGE, offset: page * PAGE })
+    return { total: r.total, rows: r.rows.map((x) => ({ ...x, calledAt: x.calledAt.toISOString(), followUpDate: x.followUpDate ?? null })) }
+  }))
+}
+
+export async function findEnquiriesToRegisterAction(q: string) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => searchConvertibleEnquiries(tx, actor, q)))
+  return r.ok ? r.data ?? [] : []
+}
+
+export async function findStudentsAction(q: string) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => searchActiveRegistrations(tx, actor, q)))
+  return r.ok ? r.data ?? [] : []
 }

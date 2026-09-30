@@ -48,7 +48,7 @@ await withSystem(async (tx) => {
     if (!existing) {
       const [u] = await tx
         .insert(users)
-        .values({ name: 'Super Admin', email, passwordHash: await hash(password) })
+        .values({ name: 'Super Admin', email, passwordHash: await hash(password), mustChangePassword: true })
         .returning()
       await tx.insert(userRoles).values({ userId: u.id, role: 'super_admin' })
       console.log('super admin created:', email)

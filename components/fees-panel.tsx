@@ -1,8 +1,11 @@
 'use client'
 
-import { useEffect, useMemo, useState, useTransition } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 import { Search, X } from 'lucide-react'
-import { applyDiscountAction, loadReceiptsAction, recordPaymentAction } from '@/app/actions'
+import { applyDiscountAction, loadReceiptsAction, queryFeesAction, recordPaymentAction } from '@/app/actions'
+import { Pager } from '@/components/pager'
+import { usePagedList } from '@/components/use-paged-list'
+import type { Summaries } from '@/modules/reports/service'
 import type { FeeRow } from '@/modules/fees/service'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
@@ -22,44 +25,38 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 }
 
 export function FeesPanel({
-  rows, paymentModes, canCollect, canDiscount, notify,
+  rows, total, summary, paymentModes, canCollect, canDiscount, notify,
 }: {
   rows: FeeRow[]
+  total: number
+  summary: Summaries['fees']
   paymentModes: { id: string; value: string }[]
   canCollect: boolean
   canDiscount: boolean
   notify: (m: string) => void
 }) {
-  const [q, setQ] = useState('')
+  const list = usePagedList({ rows, total }, queryFeesAction)
   const [paying, setPaying] = useState<FeeRow | null>(null)
   const [discounting, setDiscounting] = useState<FeeRow | null>(null)
   const [receiptsFor, setReceiptsFor] = useState<FeeRow | null>(null)
-  const filtered = useMemo(() => {
-    const s = q.trim().toLowerCase()
-    return s ? rows.filter((r) => `${r.name} ${r.phone} ${r.regNo}`.toLowerCase().includes(s)) : rows
-  }, [rows, q])
-  const totalDue = rows.reduce((n, r) => n + Math.max(r.balance, 0), 0)
-  const collected = rows.reduce((n, r) => n + r.paid, 0)
-  const overdue = rows.filter((r) => r.daysOverdue > 0 && r.balance > 0)
-
   return (
     <section className="page-container table-page">
       <div className="page-heading">
         <div><p className="eyebrow">Management / Fees</p><h1>Fee management</h1><p className="subheading">Balance is always calculated from the ledger, never typed in.</p></div>
       </div>
       <div className="table-summary">
-        <div><strong className="text-green">{inr(collected)}</strong><span>Collected</span></div>
-        <div><strong className="text-amber">{inr(totalDue)}</strong><span>Pending dues</span></div>
-        <div><strong className="text-red">{overdue.length}</strong><span>Overdue installments</span></div>
-        <div><strong>{rows.length}</strong><span>Registrations</span></div>
+        <div><strong className="text-green">{inr(summary.collected)}</strong><span>Collected</span></div>
+        <div><strong className="text-amber">{inr(summary.pending)}</strong><span>Pending dues</span></div>
+        <div><strong className="text-red">{summary.overdue}</strong><span>Overdue installments</span></div>
+        <div><strong>{summary.registrations.toLocaleString('en-IN')}</strong><span>Registrations</span></div>
       </div>
       <div className="panel table-panel">
-        <div className="table-toolbar"><div className="table-search"><Search size={16} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by registration ID, name or phone…" /></div></div>
+        <div className="table-toolbar"><div className="table-search"><Search size={16} /><input value={list.q} onChange={(e) => list.setQ(e.target.value)} placeholder="Search by registration ID, name or phone…" /></div></div>
         <div className="table-scroll">
           <table>
             <thead><tr><th>Registration ID</th><th>Student</th><th>Course</th><th>Total</th><th>Paid</th><th>Balance</th><th>Next installment</th><th /></tr></thead>
             <tbody>
-              {filtered.map((r) => (
+              {list.rows.map((r) => (
                 <tr key={r.registrationId}>
                   <td><strong className="id-text">{r.regNo}</strong></td>
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span></div></td>
@@ -77,10 +74,11 @@ export function FeesPanel({
                   </td>
                 </tr>
               ))}
-              {!filtered.length && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{rows.length ? 'No matches.' : 'No registrations to collect fees from yet.'}</td></tr>}
+              {!list.rows.length && !list.loading && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.q ? 'No matches.' : 'No registrations to collect fees from yet.'}</td></tr>}
             </tbody>
           </table>
         </div>
+        <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="registrations" />
       </div>
       {paying && <PaymentForm row={paying} modes={paymentModes} onClose={() => setPaying(null)} onDone={(m) => { const row = paying; setPaying(null); notify(m); setReceiptsFor(row) }} />}
       {receiptsFor && <ReceiptsList row={receiptsFor} onClose={() => setReceiptsFor(null)} />}

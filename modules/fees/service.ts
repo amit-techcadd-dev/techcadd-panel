@@ -117,7 +117,7 @@ export type FeeRow = {
   daysOverdue: number
 }
 
-export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?: number } = {}): Promise<FeeRow[]> {
+export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number } = {}): Promise<FeeRow[]> {
   assertCan(actor.role, 'read', 'fee')
   const q = opts.q?.trim()
   const like = q ? `%${q}%` : null
@@ -141,7 +141,7 @@ export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?:
     ) nx on true
     where (${like}::text is null or p.first_name ilike ${like} or p.last_name ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like})
     order by (b.balance > 0) desc, nx.due_date nulls last, r.created_at desc
-    limit ${opts.limit ?? 100}`)
+    limit ${opts.limit ?? 100} offset ${opts.offset ?? 0}`)
   return res.rows.map((r) => ({
     registrationId: r.registration_id, regNo: r.reg_no, name: r.name, phone: r.phone, course: r.course, status: r.status,
     charged: r.charged, discounted: r.discounted, paid: r.paid, balance: r.balance,
@@ -221,4 +221,13 @@ export async function verifyReceiptIn(tx: Tx, token: string): Promise<ReceiptChe
   const r = res.rows[0];
   if (!r || !receiptTokenValid(t.receiptNo, r.payment_id, r.amount, t.mac)) return { valid: false } as const;
   return { valid: true, receiptNo: t.receiptNo, amount: r.amount, paidAt: r.paid_at, mode: r.mode, branch: r.branch } as const;
+}
+
+export async function listFeesPage(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number } = {}): Promise<{ rows: FeeRow[]; total: number }> {
+  const rows = await listFees(tx, actor, opts)
+  const like = opts.q?.trim() ? `%${opts.q.trim()}%` : null
+  const [{ n }] = (await tx.execute<{ n: number }>(sql`
+    select count(*)::int as n from registrations r join persons p on p.id = r.person_id
+    where (${like}::text is null or p.first_name ilike ${like} or p.last_name ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like})`)).rows
+  return { rows, total: n }
 }

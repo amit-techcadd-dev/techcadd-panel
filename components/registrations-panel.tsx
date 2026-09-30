@@ -1,8 +1,12 @@
 'use client'
 
-import { useMemo, useState, useTransition } from 'react'
+import { useRef, useState, useTransition } from 'react'
 import { Plus, Search, X } from 'lucide-react'
-import { createRegistrationAction, transitionRegistrationAction } from '@/app/actions'
+import { createRegistrationAction, findEnquiriesToRegisterAction, findStudentsAction, queryRegistrationsAction, transitionRegistrationAction } from '@/app/actions'
+import { Pager } from '@/components/pager'
+import { Picker } from '@/components/picker'
+import { usePagedList } from '@/components/use-paged-list'
+import type { Summaries } from '@/modules/reports/service'
 import { REG_STATUS_LABEL, REG_TRANSITIONS, type RegistrationStatus } from '@/modules/registrations/status'
 import type { Catalogs } from '@/modules/catalog/service'
 import type { EnquiryRow } from '@/components/enquiries-panel'
@@ -39,11 +43,11 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 }
 
 export function RegistrationsPanel({
-  rows, total, enquiries, catalogs, canCreate, canUpdate, canReactivate, needsBranch, mode, notify,
+  rows, total, summary, catalogs, canCreate, canUpdate, canReactivate, needsBranch, mode, notify,
 }: {
   rows: RegistrationRow[]
   total: number
-  enquiries: EnquiryRow[]
+  summary: Summaries['registrations']
   catalogs: Catalogs
   canCreate: boolean
   canUpdate: boolean
@@ -52,16 +56,9 @@ export function RegistrationsPanel({
   mode: 'list' | 'update'
   notify: (m: string) => void
 }) {
-  const [q, setQ] = useState('')
+  const list = usePagedList({ rows, total }, queryRegistrationsAction)
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<RegistrationRow | null>(null)
-  const registered = useMemo(() => new Set(rows.map((r) => r.enquiryId).filter(Boolean)), [rows])
-  const convertible = enquiries.filter((e) => e.status !== 'dead' && !registered.has(e.id))
-  const filtered = useMemo(() => {
-    const s = q.trim().toLowerCase()
-    return s ? rows.filter((r) => `${r.name} ${r.phone} ${r.regNo}`.toLowerCase().includes(s)) : rows
-  }, [rows, q])
-
   return (
     <section className="page-container table-page">
       <div className="page-heading">
@@ -76,18 +73,18 @@ export function RegistrationsPanel({
       </div>
       {needsBranch && <div className="panel" style={{ padding: 14, marginBottom: 14 }}>Pick a branch in the sidebar before registering students.</div>}
       <div className="table-summary">
-        <div><strong>{total}</strong><span>Total registrations</span></div>
-        <div><strong className="text-green">{rows.filter((r) => r.status === 'active').length}</strong><span>Active</span></div>
-        <div><strong className="text-amber">{rows.filter((r) => r.status === 'on_hold').length}</strong><span>On hold</span></div>
-        <div><strong className="text-blue">{convertible.length}</strong><span>Enquiries to convert</span></div>
+        <div><strong>{summary.total.toLocaleString('en-IN')}</strong><span>Total registrations</span></div>
+        <div><strong className="text-green">{summary.active}</strong><span>Active</span></div>
+        <div><strong className="text-amber">{summary.onHold}</strong><span>On hold</span></div>
+        <div><strong className="text-blue">{summary.toConvert}</strong><span>Enquiries to convert</span></div>
       </div>
       <div className="panel table-panel">
-        <div className="table-toolbar"><div className="table-search"><Search size={16} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={mode === 'update' ? 'Search by registration ID…' : 'Search registrations…'} autoFocus={mode === 'update'} /></div></div>
+        <div className="table-toolbar"><div className="table-search"><Search size={16} /><input value={list.q} onChange={(e) => list.setQ(e.target.value)} placeholder={mode === 'update' ? 'Search by registration ID…' : 'Search registrations…'} autoFocus={mode === 'update'} /></div></div>
         <div className="table-scroll">
           <table>
             <thead><tr><th>Registration ID</th><th>Student</th><th>Course</th><th>Mode</th><th>Total fee</th><th>Enrolled</th><th>Status</th><th /></tr></thead>
             <tbody>
-              {filtered.map((r) => (
+              {list.rows.map((r) => (
                 <tr key={r.id}>
                   <td><strong className="id-text">{r.regNo}</strong>{r.kind === 'upgrade' && <small>Upgrade</small>}</td>
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span></div></td>
@@ -99,25 +96,29 @@ export function RegistrationsPanel({
                   <td>{canUpdate && REG_TRANSITIONS[r.status].length > 0 && (r.status !== 'discontinued' || canReactivate) && <button className="filter-button" onClick={() => setEditing(r)}>Update</button>}</td>
                 </tr>
               ))}
-              {!filtered.length && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{rows.length ? 'No matches.' : 'No registrations yet.'}</td></tr>}
+              {!list.rows.length && !list.loading && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.q ? 'No matches.' : 'No registrations yet.'}</td></tr>}
             </tbody>
           </table>
         </div>
-        <div className="pagination"><span>Showing <strong>{filtered.length}</strong> of <strong>{total}</strong> registrations</span></div>
+        <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="registrations" />
       </div>
-      {adding && <RegistrationForm convertible={convertible} rows={rows} catalogs={catalogs} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
+      {adding && <RegistrationForm catalogs={catalogs} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
       {editing && <StatusForm row={editing} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
     </section>
   )
 }
 
-function RegistrationForm({ convertible, rows, catalogs, onClose, onDone }: { convertible: EnquiryRow[]; rows: RegistrationRow[]; catalogs: Catalogs; onClose: () => void; onDone: (m: string) => void }) {
+type FoundEnquiry = { id: string; enquiryNo: string; name: string; phone: string; fee: number | null }
+
+function RegistrationForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClose: () => void; onDone: (m: string) => void }) {
   const [enquiryId, setEnquiryId] = useState('')
+  const [previousId, setPreviousId] = useState('')
+  const found = useRef(new Map<string, FoundEnquiry>())
   const [kind, setKind] = useState<'new' | 'upgrade'>('new')
   const [deptId, setDeptId] = useState('')
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
-  const enq = convertible.find((e) => e.id === enquiryId)
+  const enq = found.current.get(enquiryId)
   const courses = catalogs.courses.filter((c) => !deptId || c.departmentId === deptId)
   const today = new Date().toISOString().slice(0, 10)
 
@@ -133,7 +134,7 @@ function RegistrationForm({ convertible, rows, catalogs, onClose, onDone }: { co
         departmentId: deptId || null, courseId: val(fd, 'courseId'), classModeId: val(fd, 'classModeId'),
         enrollmentDate: val(fd, 'enrollmentDate') ?? today,
         totalFee: fee ? Math.round(Number(fee) * 100) : null,
-        kind, previousRegistrationId: kind === 'upgrade' ? val(fd, 'previous') : null,
+        kind, previousRegistrationId: kind === 'upgrade' ? previousId || null : null,
       })
       if (!res.ok) return setError(res.error)
       onDone(`Registered as ${res.data}`)
@@ -144,12 +145,14 @@ function RegistrationForm({ convertible, rows, catalogs, onClose, onDone }: { co
     <Modal title="New registration" onClose={onClose}>
       <form onSubmit={submit}>
         <div className="form-grid">
-          <label style={{ gridColumn: '1 / -1' }}>From enquiry
-            <select value={enquiryId} onChange={(e) => setEnquiryId(e.target.value)}>
-              <option value="">— none (direct registration) —</option>
-              {convertible.map((e) => <option key={e.id} value={e.id}>{e.enquiryNo} · {e.name} · {e.phone} · {e.fee != null ? inr(e.fee) : 'no fee yet'}</option>)}
-            </select>
-          </label>
+          <div style={{ gridColumn: '1 / -1' }}>
+            <span style={{ fontSize: 10, fontWeight: 600, color: '#58677c' }}>From enquiry (search by name, phone or enquiry no.; leave empty for a direct registration)</span>
+            <Picker
+              ariaLabel="From enquiry" placeholder="Search enquiries…" emptyLabel="— none (direct registration) —"
+              search={async (q) => (await findEnquiriesToRegisterAction(q)).map((e) => { found.current.set(e.id, e); return { id: e.id, label: `${e.enquiryNo} · ${e.name} · ${e.phone} · ${e.fee != null ? inr(e.fee) : 'no fee yet'}` } })}
+              onPick={(id) => setEnquiryId(id)}
+            />
+          </div>
           {enq ? (
             <div style={{ gridColumn: '1 / -1', fontSize: 11, color: '#58677c' }}>Student, contact, course and fee are taken from <strong>{enq.enquiryNo}</strong>. Fill only what is new.</div>
           ) : (
@@ -174,7 +177,7 @@ function RegistrationForm({ convertible, rows, catalogs, onClose, onDone }: { co
           <label>Registration type
             <select value={kind} onChange={(e) => setKind(e.target.value as 'new' | 'upgrade')}><option value="new">New registration</option><option value="upgrade">Upgrade</option></select>
           </label>
-          {kind === 'upgrade' && <label>Upgrading from<span className="required-mark">*</span><select name="previous" required defaultValue=""><option value="" disabled>Select previous registration</option>{rows.map((r) => <option key={r.id} value={r.id}>{r.regNo} · {r.name}</option>)}</select></label>}
+          {kind === 'upgrade' && <div style={{ gridColumn: '1 / -1' }}><span style={{ fontSize: 10, fontWeight: 600, color: '#58677c' }}>Upgrading from *</span><Picker ariaLabel="Upgrading from" placeholder="Search student…" search={findStudentsAction} onPick={(id) => setPreviousId(id)} /></div>}
         </div>
         <label className="full-label">Contact address<textarea name="address" /></label>
         {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11, marginTop: 10 }}>{error}</p>}

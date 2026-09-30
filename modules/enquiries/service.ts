@@ -7,7 +7,7 @@ import { branches, calls, courses, departments, enquiries, enquiryEvents, lookup
 import type { EnquiryStatus } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { nextEnquiryNo } from '@/lib/numbering'
-import { normalizePhone } from '../people/phone'
+import { upsertPerson } from '../people/upsert'
 import {
   createEnquiryInput, logCallInput, transitionInput,
   type CreateEnquiryInput, type LogCallInput, type TransitionInput,
@@ -19,20 +19,6 @@ import { TRANSITIONS } from './status'
 const needBranch = (actor: Actor) => {
   if (!actor.branchId) throw new Error('Choose a branch first (super admin must act inside a branch)')
   return actor.branchId
-}
-
-async function upsertPerson(tx: Tx, branchId: string, p: CreateEnquiryInput['person']) {
-  const norm = normalizePhone(p.phone)
-  const [existing] = await tx.select().from(persons).where(and(eq(persons.branchId, branchId), eq(persons.phoneNorm, norm)))
-  if (existing) return { person: existing, created: false }
-  const [created] = await tx
-    .insert(persons)
-    .values({
-      branchId, firstName: p.firstName, lastName: p.lastName ?? null, phone: p.phone,
-      phoneNorm: norm, altPhone: p.altPhone ?? null, email: p.email ?? null,
-    })
-    .returning()
-  return { person: created, created: true }
 }
 
 export async function createEnquiry(tx: Tx, actor: Actor, raw: CreateEnquiryInput) {
@@ -191,8 +177,9 @@ export async function promoteCall(tx: Tx, actor: Actor, callId: string, extra: {
   return r.enquiry
 }
 
-export async function listCalls(tx: Tx, actor: Actor, opts: { limit?: number } = {}) {
+export async function listCalls(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number } = {}) {
   assertCan(actor.role, 'read', 'call')
+  const q = opts.q?.trim()
   return tx
     .select({
       id: calls.id, calledAt: calls.calledAt, status: calls.status, remarks: calls.remarks, followUpDate: calls.followUpDate,
@@ -205,6 +192,29 @@ export async function listCalls(tx: Tx, actor: Actor, opts: { limit?: number } =
     .leftJoin(departments, eq(departments.id, calls.departmentId))
     .leftJoin(courses, eq(courses.id, calls.courseId))
     .leftJoin(users, eq(users.id, calls.receivedBy))
+    .where(q ? or(ilike(persons.firstName, `%${q}%`), ilike(persons.lastName, `%${q}%`), ilike(persons.phone, `%${q}%`)) : undefined)
     .orderBy(desc(calls.calledAt))
-    .limit(opts.limit ?? 100)
+    .limit(opts.limit ?? 25)
+    .offset(opts.offset ?? 0)
+}
+
+export async function listCallsPage(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number } = {}) {
+  const rows = await listCalls(tx, actor, opts)
+  const q = opts.q?.trim()
+  const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(calls).leftJoin(persons, eq(persons.id, calls.personId))
+    .where(q ? or(ilike(persons.firstName, `%${q}%`), ilike(persons.lastName, `%${q}%`), ilike(persons.phone, `%${q}%`)) : undefined)
+  return { rows, total: n }
+}
+
+/** Enquiries that can still become a registration (not dead, not already registered). For the registration form's search box. */
+export async function searchConvertibleEnquiries(tx: Tx, actor: Actor, q: string) {
+  assertCan(actor.role, 'read', 'enquiry')
+  const like = `%${q.trim()}%`
+  const res = await tx.execute<{ id: string; enquiry_no: string; name: string; phone: string; fee: number | null }>(sql`
+    select e.id, e.enquiry_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, coalesce(e.actual_fee, e.proposed_fee) as fee
+    from enquiries e join persons p on p.id = e.person_id
+    where e.status <> 'dead' and not exists (select 1 from registrations r where r.enquiry_id = e.id)
+      and (${q.trim() === ''} or p.first_name ilike ${like} or p.last_name ilike ${like} or p.phone ilike ${like} or e.enquiry_no ilike ${like})
+    order by e.created_at desc limit 20`)
+  return res.rows.map((r) => ({ id: r.id, enquiryNo: r.enquiry_no, name: r.name, phone: r.phone, fee: r.fee }))
 }
