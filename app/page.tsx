@@ -11,6 +11,8 @@ import { listFees } from '@/modules/fees/service'
 import { listRegistrations } from '@/modules/registrations/service'
 import { dashboard, reports } from '@/modules/reports/service'
 import { listNotifications } from '@/modules/notifications/service'
+import { StudentPortal } from '@/components/student-portal'
+import { myPortal } from '@/modules/portal/service'
 import { listRules } from '@/modules/settings/service'
 import { listUsers } from '@/modules/users/service'
 
@@ -29,6 +31,12 @@ export default async function Page() {
   const ok = (a: Parameters<typeof can>[1], r: Parameters<typeof can>[2]) => can(s.roles, a, r)
   // A super admin who picked a branch sees that branch's numbers; otherwise everything.
   const scope = actor.branchId
+
+  // Students get their own page. The database only returns their own rows (see student RLS), whatever this code asks for.
+  if (s.role === 'student') {
+    const items = await withTenant(actor, (tx) => myPortal(tx, actor))
+    return <StudentPortal name={s.name} items={items} />
+  }
 
   const d = await withTenant(actor, async (tx) => {
     const [branches, catalogs, enq, regs, fees, batches, trainers, certs, courses, calls, dash, rep, staff, rules, notes] = await Promise.all([

@@ -13,6 +13,7 @@ export type Session = {
   role: Role // primary (highest-privilege) role, used for RLS context
   branchId: string | null
   branchName: string | null
+  personId?: string | null // students only
 }
 
 const ROLE_PRIORITY: Role[] = ['super_admin', 'branch_manager', 'accountant', 'counselor', 'front_desk', 'trainer', 'student']

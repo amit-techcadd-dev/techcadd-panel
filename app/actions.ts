@@ -180,7 +180,7 @@ export async function revokeCertificateAction(certificateId: string, reason: str
 
 // ---- Calls, staff, settings ------------------------------------------------
 import { promoteCall } from '@/modules/enquiries/service'
-import { createUser, setUserActive, type CreateUserInput } from '@/modules/users/service'
+import { createStudentLogin, createUser, setUserActive, type CreateUserInput } from '@/modules/users/service'
 import { updateRule } from '@/modules/settings/service'
 
 export async function promoteCallAction(callId: string, departmentId: string | null, classModeId: string | null) {
@@ -222,4 +222,14 @@ export async function loadReceiptsAction(registrationId: string) {
 export async function addGradeAction(registrationId: string, kind: 'assignment' | 'test', title: string, score: number, maxScore: number) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => (await addAssessment(tx, actor, { registrationId, kind, title, score, maxScore })).id))
+}
+
+export async function createStudentLoginAction(registrationId: string, email: string | null) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => {
+    const r = await createStudentLogin(tx, actor, { registrationId, email })
+    return { email: r.user.email, tempPassword: r.tempPassword }
+  }))
+  if (res.ok) revalidatePath('/')
+  return res
 }

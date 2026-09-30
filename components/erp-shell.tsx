@@ -97,7 +97,7 @@ export default function ErpShell({ user, data }: { user: ShellUser; data: ShellD
       case 'Fees':
         return <FeesPanel rows={data.fees} paymentModes={data.catalogs.paymentModes} canCollect={c.collectFees} canDiscount={c.discount} notify={notify} />
       case 'Students':
-        return <StudentsPanel rows={data.certificates} canRequest={c.requestCertificate} canApprove={c.approveCertificate} notify={notify} />
+        return <StudentsPanel rows={data.certificates} canRequest={c.requestCertificate} canApprove={c.approveCertificate} canCreateLogin={c.createUser} notify={notify} />
       case 'Attendance':
         return <AttendancePanel batches={data.batches} catalogs={data.catalogs} students={data.students} trainers={data.trainers} canCreateBatch={c.createBatch} canMark={c.markAttendance} canApproveCapstone={c.approveCapstone} needsBranch={needsBranch} notify={notify} />
       case 'Courses':

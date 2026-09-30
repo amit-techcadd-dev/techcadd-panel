@@ -6,6 +6,7 @@ export type Actor = {
   userId: string
   role: Role
   branchId: string | null // null only for super_admin
+  personId?: string | null // set for student logins: the database then only shows that person's rows
 }
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
@@ -24,7 +25,8 @@ export async function applyTenant(tx: Tx, actor: Actor) {
     set_config('app.user_id', ${actor.userId}, true),
     set_config('app.role', ${actor.role}, true),
     set_config('app.branch_id', ${actor.branchId ?? ''}, true),
-    set_config('app.is_super', ${isSuper ? 'true' : 'false'}, true)`)
+    set_config('app.is_super', ${isSuper ? 'true' : 'false'}, true),
+    set_config('app.person_id', ${actor.personId ?? ''}, true)`)
 }
 
 export async function withTenant<T>(actor: Actor, fn: (tx: Tx) => Promise<T>): Promise<T> {

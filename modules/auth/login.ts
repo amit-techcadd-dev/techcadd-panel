@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm'
 import { audit } from '@/lib/audit'
 import { verifyPassword } from '@/lib/auth/password'
 import { primaryRole, type Session } from '@/lib/auth/session'
-import { branches, userRoles, users } from '@/lib/db/schema'
+import { branches, persons, userRoles, users } from '@/lib/db/schema'
 import { withSystem } from '@/lib/db/withTenant'
 import { clearLimit, underLimit } from '@/lib/redis'
 
@@ -26,7 +26,14 @@ export async function login(emailRaw: string, password: string, ip?: string): Pr
       const [b] = await tx.select().from(branches).where(eq(branches.id, u.branchId))
       branchName = b?.name ?? null
     }
-    const session: Session = { userId: u.id, name: u.name, email: u.email, roles, role: primaryRole(roles), branchId: u.branchId, branchName }
+    const role = primaryRole(roles)
+    let personId: string | null = null
+    if (role === 'student') {
+      const [p] = await tx.select({ id: persons.id }).from(persons).where(eq(persons.userId, u.id))
+      if (!p) return null // a student login without a linked student record is unusable
+      personId = p.id
+    }
+    const session: Session = { userId: u.id, name: u.name, email: u.email, roles, role, branchId: u.branchId, branchName, personId }
     await audit(tx, { userId: u.id, role: session.role, branchId: u.branchId }, { action: 'login', entity: 'user', entityId: u.id, ip })
     return session
   })

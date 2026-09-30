@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan } from '@/lib/auth/permissions'
 import { hashPassword } from '@/lib/auth/password'
-import { userRoles, users } from '@/lib/db/schema'
+import { persons, registrations, userRoles, users } from '@/lib/db/schema'
 import type { Role } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 
@@ -63,4 +63,25 @@ export async function setUserActive(tx: Tx, actor: Actor, userId: string, active
   if (!u) throw new Error('User not found')
   await audit(tx, actor, { action: active ? 'activate' : 'deactivate', entity: 'user', entityId: userId })
   return u
+}
+
+/** Gives an enrolled student a portal login (their own fees, receipts, attendance and certificate - nothing else). */
+export async function createStudentLogin(tx: Tx, actor: Actor, input: { registrationId: string; email?: string | null }) {
+  assertCan(actor.role, 'create', 'user')
+  const [reg] = await tx.select().from(registrations).where(eq(registrations.id, input.registrationId))
+  if (!reg) throw new Error('Registration not found')
+  const [person] = await tx.select().from(persons).where(eq(persons.id, reg.personId))
+  if (!person) throw new Error('Student not found')
+  if (person.userId) throw new Error('This student already has a login')
+  const email = z.string().trim().toLowerCase().email('Enter a valid email').parse(input.email ?? person.email ?? '')
+  const [dup] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email))
+  if (dup) throw new Error('A user with this email already exists')
+
+  const tempPassword = randomBytes(9).toString('base64url')
+  const name = `${person.firstName} ${person.lastName ?? ''}`.trim()
+  const [u] = await tx.insert(users).values({ name, email, branchId: person.branchId, passwordHash: await hashPassword(tempPassword) }).returning()
+  await tx.insert(userRoles).values({ userId: u.id, role: 'student' })
+  await tx.update(persons).set({ userId: u.id, email: person.email ?? email }).where(eq(persons.id, person.id))
+  await audit(tx, actor, { action: 'create_student_login', entity: 'user', entityId: u.id, after: { personId: person.id, email } })
+  return { user: u, tempPassword }
 }

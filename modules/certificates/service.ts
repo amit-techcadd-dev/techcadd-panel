@@ -101,13 +101,14 @@ export type CertOverviewRow = {
   eligibility: Eligibility
   requestId: string | null; requestStatus: string | null
   certificateId: string | null; certNo: string | null; verificationHash: string | null; revoked: boolean
+  hasLogin: boolean; email: string | null
 }
 
 /** One row per registration: eligibility (from the view) + request/certificate state. */
 export async function certificateOverview(tx: Tx, actor: Actor): Promise<CertOverviewRow[]> {
   assertCan(actor.role, 'read', 'certificate')
   const regs = await tx
-    .select({ id: registrations.id, regNo: registrations.regNo, first: persons.firstName, last: persons.lastName, course: courses.title, dept: departments.name })
+    .select({ id: registrations.id, regNo: registrations.regNo, first: persons.firstName, last: persons.lastName, course: courses.title, dept: departments.name, userId: persons.userId, email: persons.email })
     .from(registrations)
     .innerJoin(persons, eq(persons.id, registrations.personId))
     .innerJoin(departments, eq(departments.id, registrations.departmentId))
@@ -124,6 +125,7 @@ export async function certificateOverview(tx: Tx, actor: Actor): Promise<CertOve
       eligibility: await getEligibility(tx, r.id),
       requestId: latest?.id ?? null, requestStatus: latest?.status ?? null,
       certificateId: cert?.id ?? null, certNo: cert?.certNo ?? null, verificationHash: cert?.verificationHash ?? null, revoked: cert?.isRevoked ?? false,
+      hasLogin: !!r.userId, email: r.email,
     })
   }
   return out

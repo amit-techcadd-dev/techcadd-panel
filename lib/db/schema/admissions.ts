@@ -22,6 +22,7 @@ export const persons = pgTable(
     address: text('address'),
     createdAt: createdAt(),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    userId: uuid('user_id').references(() => users.id).unique(), // student portal login, if any
   },
   (t) => [unique('persons_branch_phone_uq').on(t.branchId, t.phoneNorm)],
 )

@@ -29,5 +29,5 @@ export async function getActor(): Promise<{ session: Session; actor: Actor }> {
     const c = (await cookies()).get(ACTING_BRANCH_COOKIE)?.value
     branchId = c && UUID.test(c) ? c : null
   }
-  return { session, actor: { userId: session.userId, role: session.role, branchId } }
+  return { session, actor: { userId: session.userId, role: session.role, branchId, personId: session.personId ?? null } }
 }
