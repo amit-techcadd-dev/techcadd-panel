@@ -140,6 +140,7 @@ export async function listEnquiries(
       status: enquiries.status,
       createdAt: enquiries.createdAt,
       nextFollowUp: enquiries.nextFollowUp,
+      fee: sql<number | null>`coalesce(${enquiries.actualFee}, ${enquiries.proposedFee})`,
       name: sql<string>`trim(${persons.firstName} || ' ' || coalesce(${persons.lastName}, ''))`,
       phone: persons.phone,
       course: courses.title,

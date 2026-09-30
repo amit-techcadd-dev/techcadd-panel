@@ -18,6 +18,7 @@ export type EnquiryRow = {
   department: string | null
   source: string | null
   staff: string | null
+  fee: number | null // paise: agreed fee, else the proposed fee
 }
 
 const STATUS_STYLE: Record<EnquiryStatus, string> = {

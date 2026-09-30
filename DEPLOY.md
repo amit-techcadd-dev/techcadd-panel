@@ -49,3 +49,12 @@ Push → Coolify builds → container starts → migrations apply → health che
 
 ## 9. Working against the live database from your computer
 The database and Redis are intentionally **not** reachable from the internet. To run `pnpm db:seed`, `pnpm db:migrate` or `pnpm test:all` from a laptop, either open an SSH tunnel to the server (`ssh -L 5433:<postgres-container>:5432 root@200.234.38.152`) or temporarily re-add the port mapping in Coolify and remove it afterwards. Migrations normally need no manual step: the container applies them on every start.
+
+## 10. Testing without touching production
+```
+pnpm dev:db          # terminal 1: private PostgreSQL 16 on 127.0.0.1:5544 (first run creates it)
+pnpm db:migrate && pnpm db:seed   # once (uses .env.local, which points at the private database)
+pnpm test:all        # typecheck + 186 database checks
+pnpm test:e2e:full   # builds the app, starts it on :3300, drives real Chrome through the whole journey
+```
+`.env.local` must point at the private database. Production values live only in Coolify (and the gitignored `deploy.env`).

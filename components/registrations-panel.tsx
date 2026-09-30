@@ -147,7 +147,7 @@ function RegistrationForm({ convertible, rows, catalogs, onClose, onDone }: { co
           <label style={{ gridColumn: '1 / -1' }}>From enquiry
             <select value={enquiryId} onChange={(e) => setEnquiryId(e.target.value)}>
               <option value="">— none (direct registration) —</option>
-              {convertible.map((e) => <option key={e.id} value={e.id}>{e.enquiryNo} · {e.name} · {e.phone}</option>)}
+              {convertible.map((e) => <option key={e.id} value={e.id}>{e.enquiryNo} · {e.name} · {e.phone} · {e.fee != null ? inr(e.fee) : 'no fee yet'}</option>)}
             </select>
           </label>
           {enq ? (
@@ -170,7 +170,7 @@ function RegistrationForm({ convertible, rows, catalogs, onClose, onDone }: { co
           </label>
           <label>Course<select name="courseId" defaultValue=""><option value="">{enq ? 'Same as enquiry' : courses.length ? '—' : 'No courses defined yet'}</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
           <label>Mode of classes<select name="classModeId" defaultValue=""><option value="">{enq ? 'Same as enquiry' : '—'}</option>{catalogs.classModes.map((m) => <option key={m.id} value={m.id}>{m.value}</option>)}</select></label>
-          <label>Total fees (₹){!enq && <span className="required-mark">*</span>}<input name="totalFee" type="number" min="1" step="1" required={!enq} placeholder={enq ? 'Same as enquiry' : ''} /></label>
+          <label>Total fees (₹){(!enq || enq.fee == null) && <span className="required-mark">*</span>}<input name="totalFee" type="number" min="1" step="1" required={!enq || enq.fee == null} placeholder={enq ? (enq.fee != null ? `Same as enquiry (${inr(enq.fee)})` : 'This enquiry has no fee yet — enter it') : ''} /></label>
           <label>Registration type
             <select value={kind} onChange={(e) => setKind(e.target.value as 'new' | 'upgrade')}><option value="new">New registration</option><option value="upgrade">Upgrade</option></select>
           </label>

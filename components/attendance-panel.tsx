@@ -19,7 +19,9 @@ export function AttendancePanel({
   batches: BatchRow[]; catalogs: Catalogs; students: StudentOpt[]; trainers: TrainerOpt[]
   canCreateBatch: boolean; canMark: boolean; canApproveCapstone: boolean; needsBranch: boolean; notify: (m: string) => void
 }) {
-  const [batchId, setBatchId] = useState(batches[0]?.id ?? '')
+  const [pickedBatch, setPickedBatch] = useState(batches[0]?.id ?? '')
+  // Always a real batch: falls back to the first one (e.g. right after the very first batch is created).
+  const batchId = batches.some((b) => b.id === pickedBatch) ? pickedBatch : (batches[0]?.id ?? '')
   const [date, setDate] = useState(today())
   const [roster, setRoster] = useState<RosterRow[]>([])
   const [marks, setMarks] = useState<Record<string, boolean>>({})
@@ -53,7 +55,7 @@ export function AttendancePanel({
       ) : (
         <div className="panel table-panel">
           <div className="table-toolbar" style={{ gap: 12, flexWrap: 'wrap' }}>
-            <select value={batchId} onChange={(e) => setBatchId(e.target.value)} aria-label="Batch">{batches.map((b) => <option key={b.id} value={b.id}>{b.name} — {b.course ?? b.department} ({b.members}{b.capacity ? `/${b.capacity}` : ''})</option>)}</select>
+            <select value={batchId} onChange={(e) => setPickedBatch(e.target.value)} aria-label="Batch">{batches.map((b) => <option key={b.id} value={b.id}>{b.name} — {b.course ?? b.department} ({b.members}{b.capacity ? `/${b.capacity}` : ''})</option>)}</select>
             <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Class date" />
             {batch && <span style={{ fontSize: 11, color: '#8b98aa' }}>{batch.trainer ? `Trainer: ${batch.trainer}` : 'No trainer'} {batch.timing ? `· ${batch.timing}` : ''}</span>}
           </div>

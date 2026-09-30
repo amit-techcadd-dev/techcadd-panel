@@ -341,13 +341,14 @@ Assumption: current records are in Excel/paper. Before M2 go-live:
 | 2026-09-30 | **M6 (part 1) Dashboards and screens** | Done: real dashboard (12-month trend, follow-ups due, department split, money, recent activity), Reports (dues aging, funnel, lead sources, branch comparison), Random Call with one-click "Make enquiry", Users & Staff (temp password shown once), Settings (business rules editable by super admin), role-based menu. `pnpm test:ops` 30/30. |
 | 2026-09-30 | **M6 (part 2)** | Done: printable certificate (3 themes), printable receipt with QR + public authenticity check, fee reminder engine (outbox, dedupe, provider adapters, daily job endpoint), grading, student portal with database-enforced isolation, health check, security headers, Dockerfile, real type-checked build, DEPLOY.md. |
 | 2026-09-30 | **Deployed** | Live at https://erc.techcadd.com (Coolify, Dockerfile build from `feat/m0-m1-foundation`). Valid HTTPS, health check reports db + redis, daily reminder task (09:00) and daily database backup (02:00 UTC, first backup verified) configured, public DB/Redis ports closed. |
-| — | Remaining | Merge the branch to `main` and point Coolify at `main`; connect an SMS/WhatsApp/email account; load real branches/courses; restore-test a backup; copy backups off the server; give development its own database. |
+| 2026-09-30 | **Tested end to end** | `pnpm test:e2e:full` builds the production bundle, starts it, and drives real Chrome through the whole institute journey (36 steps, 7 logins: super admin, counselor, accountant, trainer, manager, anonymous visitor, student). It found and fixed two real bugs (first-batch selection in Attendance; registration form claiming an enquiry fee that did not exist). Development now has its own private PostgreSQL 16 (`pnpm dev:db`), separate from production. |
+| — | Remaining | Merge the branch to `main` and point Coolify at `main`; connect an SMS/WhatsApp/email account; load real branches/courses; restore-test a backup and copy backups off the server. |
 
-**Regression:** `pnpm test:all` runs typecheck plus 99 database-backed checks.
+**Regression:** `pnpm test:all` = typecheck + 186 database checks (needs `pnpm dev:db` running). `pnpm test:e2e:full` = 36 browser steps.
+
 
 ### Known gaps (honest list)
-- Production and development still share ONE database. The test suites roll back everything they create, but a separate development database is the safe long-term setup.
-- The database and Redis are no longer reachable from outside the server, so local development and `pnpm test:all` cannot connect until you open a temporary port or use an SSH tunnel.
+- Local development uses its own database (`pnpm dev:db`); production data is only reachable from inside the server.
 - Backups are stored on the same server; nothing is copied off it yet, and a restore has not been tested.
 - Reminder providers (MSG91, WhatsApp Cloud, SendGrid) are written but not exercised against live accounts.
 - Receipts and certificates print via the browser ("Print / Save as PDF"); there is no server-generated PDF file.
