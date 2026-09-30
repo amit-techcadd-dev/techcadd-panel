@@ -125,7 +125,7 @@ export async function listRegistrations(
   )
   const rows = await tx
     .select({
-      id: registrations.id, regNo: registrations.regNo, status: registrations.status, kind: registrations.kind,
+      id: registrations.id, enquiryId: registrations.enquiryId, regNo: registrations.regNo, status: registrations.status, kind: registrations.kind,
       enrollmentDate: registrations.enrollmentDate, totalFee: registrations.totalFee,
       name: sql<string>`trim(${persons.firstName} || ' ' || coalesce(${persons.lastName}, ''))`,
       phone: persons.phone, department: departments.name, course: courses.title, mode: mode.value,

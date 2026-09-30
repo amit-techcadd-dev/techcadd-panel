@@ -7,6 +7,8 @@ import { withTenant } from '@/lib/db/withTenant'
 import { createBranch, type CreateBranchInput } from '@/modules/branches/service'
 import { createEnquiry, logCall, transitionEnquiry } from '@/modules/enquiries/service'
 import type { CreateEnquiryInput, LogCallInput, TransitionInput } from '@/modules/enquiries/validators'
+import { createRegistration, transitionRegistration } from '@/modules/registrations/service'
+import type { CreateRegistrationInput, RegTransitionInput } from '@/modules/registrations/validators'
 
 export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 
@@ -58,6 +60,20 @@ export async function logCallAction(input: LogCallInput) {
 export async function transitionEnquiryAction(input: TransitionInput) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await transitionEnquiry(tx, actor, input)).status))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+export async function createRegistrationAction(input: CreateRegistrationInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => (await createRegistration(tx, actor, input)).regNo))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+export async function transitionRegistrationAction(input: RegTransitionInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => (await transitionRegistration(tx, actor, input)).status))
   if (res.ok) revalidatePath('/')
   return res
 }

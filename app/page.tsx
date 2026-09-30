@@ -5,6 +5,7 @@ import { withTenant } from '@/lib/db/withTenant'
 import { listBranches } from '@/modules/branches/service'
 import { loadCatalogs } from '@/modules/catalog/service'
 import { listEnquiries } from '@/modules/enquiries/service'
+import { listRegistrations } from '@/modules/registrations/service'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,12 +21,13 @@ export default async function Page() {
   const mayReadEnquiries = can(s.roles, 'read', 'enquiry')
 
   const data = await withTenant(actor, async (tx) => {
-    const [branches, catalogs, enq] = await Promise.all([
+    const [branches, catalogs, enq, regs] = await Promise.all([
       listBranches(tx),
       loadCatalogs(tx),
       mayReadEnquiries ? listEnquiries(tx, actor, { limit: 100 }) : Promise.resolve({ rows: [], total: 0 }),
+      can(s.roles, 'read', 'registration') ? listRegistrations(tx, actor, { limit: 100 }) : Promise.resolve({ rows: [], total: 0 }),
     ])
-    return { branches, catalogs, enq }
+    return { branches, catalogs, enq, regs }
   })
 
   const acting = data.branches.find((b) => b.id === actor.branchId)
@@ -48,11 +50,16 @@ export default async function Page() {
       nextFollowUp: r.nextFollowUp ?? null,
     })),
     enquiriesTotal: data.enq.total,
+    registrations: data.regs.rows.map((r) => ({ ...r, enrollmentDate: String(r.enrollmentDate) })),
+    registrationsTotal: data.regs.total,
     branches: data.branches.map((b) => ({ id: b.id, code: b.code, name: b.name, gstin: b.gstin, address: b.address, phone: b.phone })),
     actingBranchId: actor.branchId,
     isSuper,
     canCreateEnquiry: can(s.roles, 'create', 'enquiry'),
     canUpdateEnquiry: can(s.roles, 'update', 'enquiry'),
+    canCreateRegistration: can(s.roles, 'create', 'registration'),
+    canUpdateRegistration: can(s.roles, 'update', 'registration'),
+    canReactivateRegistration: can(s.roles, 'approve', 'registration'),
   }
   return <ErpShell user={user} data={shell} />
 }

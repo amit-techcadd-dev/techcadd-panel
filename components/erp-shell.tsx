@@ -5,6 +5,7 @@ import { logoutAction } from '@/app/login/actions'
 import { setActingBranchAction } from '@/app/actions'
 import { BranchAdmin, type BranchOpt } from '@/components/branch-admin'
 import { EnquiriesPanel, type EnquiryRow } from '@/components/enquiries-panel'
+import { RegistrationsPanel, type RegistrationRow } from '@/components/registrations-panel'
 import type { Catalogs } from '@/modules/catalog/service'
 import {
   Activity,
@@ -76,7 +77,7 @@ function TrendLine() {
   return <div className="trend-wrap"><svg viewBox="0 0 640 190" preserveAspectRatio="none" role="img" aria-label="Enquiries and registrations trend chart"><defs><linearGradient id="blueFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#3b82f6" stopOpacity=".18" /><stop offset="100%" stopColor="#3b82f6" stopOpacity="0" /></linearGradient></defs><path d="M0 139 C45 128 58 143 98 116 S160 100 191 111 S239 73 276 91 S326 62 360 78 S406 49 446 64 S492 27 520 53 S580 34 640 18 L640 190 L0 190Z" fill="url(#blueFill)" /><path d="M0 139 C45 128 58 143 98 116 S160 100 191 111 S239 73 276 91 S326 62 360 78 S406 49 446 64 S492 27 520 53 S580 34 640 18" fill="none" stroke="#3b82f6" strokeWidth="3" strokeLinecap="round" /><path d="M0 157 C45 148 61 164 98 139 S159 127 191 145 S239 107 276 125 S326 105 360 121 S406 91 446 108 S492 72 520 101 S580 85 640 63" fill="none" stroke="#a5b4fc" strokeWidth="2.5" strokeDasharray="5 5" strokeLinecap="round" /></svg><div className="chart-x"><span>Jan</span><span>Mar</span><span>May</span><span>Jul</span><span>Sep</span><span>Nov</span></div></div>
 }
 
-export type ShellData = { catalogs: Catalogs; enquiries: EnquiryRow[]; enquiriesTotal: number; branches: BranchOpt[]; actingBranchId: string | null; isSuper: boolean; canCreateEnquiry: boolean; canUpdateEnquiry: boolean }
+export type ShellData = { catalogs: Catalogs; enquiries: EnquiryRow[]; enquiriesTotal: number; registrations: RegistrationRow[]; registrationsTotal: number; canCreateRegistration: boolean; canUpdateRegistration: boolean; canReactivateRegistration: boolean; branches: BranchOpt[]; actingBranchId: string | null; isSuper: boolean; canCreateEnquiry: boolean; canUpdateEnquiry: boolean }
 
 export type ShellUser = { name: string; initials: string; roleLabel: string; branchName: string; branchInitials: string; branchSub: string; hasBranch: boolean }
 
@@ -99,7 +100,7 @@ export default function ErpShell({ user, data }: { user: ShellUser; data: ShellD
     </aside>
     <main className="main-content">
       <header className="topbar"><button className="mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open navigation"><Menu size={21} /></button><div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>{active}</strong></div><div className="top-actions"><div className="global-search"><Search size={16} /><input placeholder="Search anything..." aria-label="Search anything" /><kbd>⌘ K</kbd></div><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><i /></button><div className="top-avatar">{user.initials}</div></div></header>
-      {active === 'Dashboard' ? <Dashboard onNavigate={navigate} notify={notify} firstName={user.name.split(' ')[0]} /> : active === 'Enquiry' || active === 'Enquiry Update' ? <EnquiriesPanel mode={active === 'Enquiry' ? 'list' : 'update'} rows={data.enquiries} total={data.enquiriesTotal} catalogs={data.catalogs} canCreate={data.canCreateEnquiry} canUpdate={data.canUpdateEnquiry} needsBranch={!user.hasBranch && !data.actingBranchId} notify={notify} /> : active === 'Settings' && data.isSuper ? <BranchAdmin branches={data.branches} notify={notify} /> : <ModulePlaceholder title={active} onAdd={() => setShowForm(true)} notify={notify} />}
+      {active === 'Dashboard' ? <Dashboard onNavigate={navigate} notify={notify} firstName={user.name.split(' ')[0]} /> : active === 'Enquiry' || active === 'Enquiry Update' ? <EnquiriesPanel mode={active === 'Enquiry' ? 'list' : 'update'} rows={data.enquiries} total={data.enquiriesTotal} catalogs={data.catalogs} canCreate={data.canCreateEnquiry} canUpdate={data.canUpdateEnquiry} needsBranch={!user.hasBranch && !data.actingBranchId} notify={notify} /> : active === 'Registration' || active === 'Registration Update' ? <RegistrationsPanel mode={active === 'Registration' ? 'list' : 'update'} rows={data.registrations} total={data.registrationsTotal} enquiries={data.enquiries} catalogs={data.catalogs} canCreate={data.canCreateRegistration} canUpdate={data.canUpdateRegistration} canReactivate={data.canReactivateRegistration} needsBranch={!user.hasBranch && !data.actingBranchId} notify={notify} /> : active === 'Settings' && data.isSuper ? <BranchAdmin branches={data.branches} notify={notify} /> : <ModulePlaceholder title={active} onAdd={() => setShowForm(true)} notify={notify} />}
     </main>
     {showForm && <FormModal active={active} onClose={() => setShowForm(false)} onSave={addEnquiry} />} 
     {toast && <div className="toast"><div className="toast-check"><Check size={15} /></div>{toast}</div>}
