@@ -1,0 +1,45 @@
+import { sql } from 'drizzle-orm'
+import type { Tx } from './db/withTenant'
+
+export type NumberKind = 'ENQ' | 'REG' | 'RCP' | 'CERT'
+
+/** Indian financial year label, e.g. 2026-09-30 -> '2026-27', 2027-02-01 -> '2026-27'. */
+export function financialYear(d = new Date()): string {
+  const y = d.getFullYear()
+  const start = d.getMonth() >= 3 ? y : y - 1
+  return `${start}-${String((start + 1) % 100).padStart(2, '0')}`
+}
+
+/**
+ * Atomically mints the next sequence value. Must be called inside the same
+ * transaction that inserts the record, so a rollback also rolls back the number
+ * (keeps receipts gapless).
+ */
+export async function nextSeq(tx: Tx, branchId: string, kind: NumberKind, period: string): Promise<number> {
+  const res = await tx.execute<{ last_value: number }>(sql`
+    insert into number_sequences (branch_id, kind, period, last_value)
+    values (${branchId}, ${kind}, ${period}, 1)
+    on conflict (branch_id, kind, period)
+    do update set last_value = number_sequences.last_value + 1
+    returning last_value`)
+  return res.rows[0].last_value
+}
+
+const pad = (n: number, w = 4) => String(n).padStart(w, '0')
+
+export async function nextEnquiryNo(tx: Tx, branchId: string, branchCode: string, d = new Date()) {
+  const yy = String(d.getFullYear()).slice(2)
+  return `ENQ-${branchCode}-${yy}-${pad(await nextSeq(tx, branchId, 'ENQ', String(d.getFullYear())))}`
+}
+export async function nextRegNo(tx: Tx, branchId: string, branchCode: string, d = new Date()) {
+  const y = d.getFullYear()
+  return `REG-${y}-${branchCode}-${pad(await nextSeq(tx, branchId, 'REG', String(y)))}`
+}
+export async function nextReceiptNo(tx: Tx, branchId: string, branchCode: string, d = new Date()) {
+  const fy = financialYear(d)
+  return `RCP-${branchCode}-${fy}-${pad(await nextSeq(tx, branchId, 'RCP', fy), 5)}`
+}
+export async function nextCertNo(tx: Tx, branchId: string, branchCode: string, d = new Date()) {
+  const y = d.getFullYear()
+  return `CERT-${branchCode}-${y}-${pad(await nextSeq(tx, branchId, 'CERT', String(y)))}`
+}

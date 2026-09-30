@@ -1,0 +1,165 @@
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core'
+
+export const roleEnum = pgEnum('role', [
+  'super_admin',
+  'branch_manager',
+  'counselor',
+  'front_desk',
+  'accountant',
+  'trainer',
+  'student',
+])
+
+export const lookupKindEnum = pgEnum('lookup_kind', [
+  'enquiry_source',
+  'qualification',
+  'payment_mode',
+  'class_mode',
+  'occupation_type',
+  'not_joined_reason',
+  'disposition',
+])
+
+const id = () => uuid('id').primaryKey().defaultRandom()
+const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+const deletedAt = () => timestamp('deleted_at', { withTimezone: true })
+
+// ---- Branches -------------------------------------------------------------
+export const branches = pgTable(
+  'branches',
+  {
+    id: id(),
+    code: text('code').notNull(), // e.g. LDH — used in every generated number
+    name: text('name').notNull(),
+    gstin: text('gstin'),
+    address: text('address'),
+    phone: text('phone'),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('branches_code_uq').on(t.code)],
+)
+
+// ---- Users ----------------------------------------------------------------
+export const users = pgTable(
+  'users',
+  {
+    id: id(),
+    branchId: uuid('branch_id').references(() => branches.id), // NULL only for super_admin
+    name: text('name').notNull(),
+    email: text('email').notNull(),
+    passwordHash: text('password_hash').notNull(),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: createdAt(),
+    deletedAt: deletedAt(),
+  },
+  (t) => [uniqueIndex('users_email_uq').on(t.email), index('users_branch_idx').on(t.branchId)],
+)
+
+export const userRoles = pgTable(
+  'user_roles',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    role: roleEnum('role').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.role] })],
+)
+
+// ---- Catalogs (SSOT for every dropdown) -----------------------------------
+export const departments = pgTable(
+  'departments',
+  {
+    id: id(),
+    name: text('name').notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    isActive: boolean('is_active').notNull().default(true),
+  },
+  (t) => [uniqueIndex('departments_name_uq').on(t.name)],
+)
+
+export const courses = pgTable(
+  'courses',
+  {
+    id: id(),
+    departmentId: uuid('department_id')
+      .notNull()
+      .references(() => departments.id),
+    title: text('title').notNull(),
+    baseFee: integer('base_fee').notNull().default(0), // paise
+    durationWeeks: integer('duration_weeks'),
+    isActive: boolean('is_active').notNull().default(true),
+  },
+  (t) => [uniqueIndex('courses_dept_title_uq').on(t.departmentId, t.title)],
+)
+
+export const lookups = pgTable(
+  'lookups',
+  {
+    id: id(),
+    kind: lookupKindEnum('kind').notNull(),
+    value: text('value').notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    isActive: boolean('is_active').notNull().default(true),
+  },
+  (t) => [uniqueIndex('lookups_kind_value_uq').on(t.kind, t.value)],
+)
+
+// ---- Rules as config (global default when branch_id IS NULL) --------------
+export const settings = pgTable(
+  'settings',
+  {
+    id: id(),
+    branchId: uuid('branch_id').references(() => branches.id),
+    key: text('key').notNull(),
+    value: jsonb('value').notNull(),
+  },
+  (t) => [unique('settings_scope_key_uq').on(t.branchId, t.key).nullsNotDistinct()],
+)
+
+// ---- Numbering + audit ----------------------------------------------------
+export const numberSequences = pgTable(
+  'number_sequences',
+  {
+    branchId: uuid('branch_id')
+      .notNull()
+      .references(() => branches.id),
+    kind: text('kind').notNull(), // ENQ | REG | RCP | CERT
+    period: text('period').notNull(), // '2026' or FY '2026-27'
+    lastValue: integer('last_value').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.branchId, t.kind, t.period] })],
+)
+
+export const auditLogs = pgTable(
+  'audit_logs',
+  {
+    id: id(),
+    userId: uuid('user_id').references(() => users.id),
+    branchId: uuid('branch_id').references(() => branches.id),
+    action: text('action').notNull(),
+    entity: text('entity').notNull(),
+    entityId: text('entity_id'),
+    before: jsonb('before'),
+    after: jsonb('after'),
+    ip: text('ip'),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('audit_entity_idx').on(t.entity, t.entityId), index('audit_branch_at_idx').on(t.branchId, t.at)],
+)
+
+export type Role = (typeof roleEnum.enumValues)[number]

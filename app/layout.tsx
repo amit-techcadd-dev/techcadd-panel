@@ -1,9 +1,8 @@
-import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'EduFlow | Institute Management',
+  title: 'Techcadd | Institute ERP',
   description: 'A modern institute ERP and student management dashboard.',
   generator: 'v0.app',
   icons: {
@@ -42,7 +41,6 @@ export default function RootLayout({
     <html lang="en">
       <body className="antialiased">
         {children}
-        {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>
     </html>
   )
