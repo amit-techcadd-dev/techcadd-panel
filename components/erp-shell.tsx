@@ -23,6 +23,7 @@ import type { CertOverviewRow } from '@/modules/certificates/service'
 import type { Catalogs } from '@/modules/catalog/service'
 import type { FeeRow } from '@/modules/fees/service'
 import type { Dashboard, Reports } from '@/modules/reports/service'
+import type { NotificationLog } from '@/modules/notifications/service'
 import type { RuleRow } from '@/modules/settings/service'
 import type { StaffRow } from '@/modules/users/service'
 
@@ -50,6 +51,7 @@ export type ShellData = {
   catalogs: Catalogs
   dashboard: Dashboard | null
   reports: Reports | null
+  notifications: NotificationLog | null
   calls: CallRow[]
   enquiries: EnquiryRow[]; enquiriesTotal: number
   registrations: RegistrationRow[]; registrationsTotal: number
@@ -101,7 +103,7 @@ export default function ErpShell({ user, data }: { user: ShellUser; data: ShellD
       case 'Courses':
         return <CoursesPanel rows={data.courses} catalogs={data.catalogs} canCreate={c.createCourse} notify={notify} />
       case 'Reports':
-        return <ReportsPanel data={data.reports} showBranches={data.isSuper} />
+        return <ReportsPanel data={data.reports} showBranches={data.isSuper} log={data.notifications} />
       case 'Users & Staff':
         return <UsersPanel rows={data.staff} branches={data.branches} isSuper={data.isSuper} canCreate={c.createUser} canEdit={c.editUser} currentUserId={user.id} actingBranchId={data.actingBranchId} notify={notify} />
       case 'Settings':

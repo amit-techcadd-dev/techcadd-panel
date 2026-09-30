@@ -1,11 +1,12 @@
 'use client'
 
+import type { NotificationLog } from '@/modules/notifications/service'
 import type { Reports } from '@/modules/reports/service'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const LABEL: Record<string, string> = { upcoming: 'Not yet due', '0-15': '1–15 days overdue', '16-30': '16–30 days overdue', '30+': 'Over 30 days overdue' }
 
-export function ReportsPanel({ data, showBranches }: { data: Reports | null; showBranches: boolean }) {
+export function ReportsPanel({ data, showBranches, log }: { data: Reports | null; showBranches: boolean; log: NotificationLog | null }) {
   if (!data) return <section className="page-container"><div className="panel" style={{ padding: 24 }}>Reports are available to managers, accountants and admins.</div></section>
   const f = data.funnel
   const rate = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '—')
@@ -33,6 +34,15 @@ export function ReportsPanel({ data, showBranches }: { data: Reports | null; sho
           <tbody>{data.sources.map((s) => <tr key={s.source}><td>{s.source}</td><td>{s.enquiries}</td><td>{s.joined}</td><td>{rate(s.joined, s.enquiries)}</td></tr>)}
             {!data.sources.length && <tr><td colSpan={4} style={{ textAlign: 'center', padding: 24, color: '#8b98aa' }}>No enquiries yet.</td></tr>}</tbody></table></div>
       </div>
+
+      {log && (
+        <div className="panel table-panel" style={{ marginBottom: 16 }}>
+          <div className="panel-header" style={{ padding: '16px 16px 0' }}><div><h2>Fee reminders</h2><span>{log.counts.sent} sent · {log.counts.queued} waiting · {log.counts.failed} failed{log.counts.queued > 0 && log.counts.sent === 0 ? ' — no SMS/WhatsApp/email provider is connected yet, so messages wait in the queue' : ''}</span></div></div>
+          <div className="table-scroll"><table><thead><tr><th>When</th><th>To</th><th>Message</th><th>Status</th></tr></thead>
+            <tbody>{log.rows.map((n) => <tr key={n.id}><td>{new Date(n.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</td><td>{n.to}<small>{n.channel}</small></td><td style={{ maxWidth: 420 }}>{n.body}</td><td><span className={`status-badge ${n.status === 'sent' ? 'status-green' : n.status === 'failed' ? 'status-red' : 'status-amber'}`}><span className="status-dot" />{n.status}</span></td></tr>)}
+              {!log.rows.length && <tr><td colSpan={4} style={{ textAlign: 'center', padding: 24, color: '#8b98aa' }}>No reminders yet. They are queued daily for installments that are about to fall due or are overdue.</td></tr>}</tbody></table></div>
+        </div>
+      )}
 
       {showBranches && (
         <div className="panel table-panel">

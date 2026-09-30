@@ -10,6 +10,7 @@ import { listCalls, listEnquiries } from '@/modules/enquiries/service'
 import { listFees } from '@/modules/fees/service'
 import { listRegistrations } from '@/modules/registrations/service'
 import { dashboard, reports } from '@/modules/reports/service'
+import { listNotifications } from '@/modules/notifications/service'
 import { listRules } from '@/modules/settings/service'
 import { listUsers } from '@/modules/users/service'
 
@@ -30,7 +31,7 @@ export default async function Page() {
   const scope = actor.branchId
 
   const d = await withTenant(actor, async (tx) => {
-    const [branches, catalogs, enq, regs, fees, batches, trainers, certs, courses, calls, dash, rep, staff, rules] = await Promise.all([
+    const [branches, catalogs, enq, regs, fees, batches, trainers, certs, courses, calls, dash, rep, staff, rules, notes] = await Promise.all([
       listBranches(tx),
       loadCatalogs(tx),
       ok('read', 'enquiry') ? listEnquiries(tx, actor, { limit: 100 }) : Promise.resolve(none),
@@ -45,8 +46,9 @@ export default async function Page() {
       ok('read', 'report') ? reports(tx, actor, scope) : Promise.resolve(null),
       ok('read', 'user') ? listUsers(tx, actor) : Promise.resolve([]),
       listRules(tx),
+      ok('read', 'report') ? listNotifications(tx, actor) : Promise.resolve(null),
     ])
-    return { branches, catalogs, enq, regs, fees, batches, trainers, certs, courses, calls, dash, rep, staff, rules }
+    return { branches, catalogs, enq, regs, fees, batches, trainers, certs, courses, calls, dash, rep, staff, rules, notes }
   })
 
   const acting = d.branches.find((b) => b.id === actor.branchId)
@@ -78,7 +80,7 @@ export default async function Page() {
     modules, isSuper, actingBranchId: actor.branchId,
     branches: d.branches.map((b) => ({ id: b.id, code: b.code, name: b.name, gstin: b.gstin, address: b.address, phone: b.phone })),
     catalogs: d.catalogs,
-    dashboard: d.dash, reports: d.rep,
+    dashboard: d.dash, reports: d.rep, notifications: d.notes,
     calls: d.calls.map((c) => ({ ...c, calledAt: c.calledAt.toISOString(), followUpDate: c.followUpDate ?? null })),
     enquiries: d.enq.rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString(), nextFollowUp: r.nextFollowUp ?? null })),
     enquiriesTotal: d.enq.total,
