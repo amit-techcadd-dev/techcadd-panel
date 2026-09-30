@@ -1,0 +1,128 @@
+'use client'
+
+import { useEffect, useState, useTransition } from 'react'
+import { Plus } from 'lucide-react'
+import { addBatchMemberAction, addCapstoneAction, approveCapstoneAction, createBatchAction, loadRosterAction, saveAttendanceAction } from '@/app/actions'
+import { Err, Modal } from '@/components/modal'
+import type { RosterRow } from '@/modules/academics/service'
+import type { Catalogs } from '@/modules/catalog/service'
+
+export type BatchRow = { id: string; name: string; department: string; course: string | null; trainer: string | null; timing: string | null; capacity: number | null; members: number }
+export type StudentOpt = { id: string; label: string }
+export type TrainerOpt = { id: string; name: string }
+
+const today = () => new Date().toISOString().slice(0, 10)
+
+export function AttendancePanel({
+  batches, catalogs, students, trainers, canCreateBatch, canMark, canApproveCapstone, needsBranch, notify,
+}: {
+  batches: BatchRow[]; catalogs: Catalogs; students: StudentOpt[]; trainers: TrainerOpt[]
+  canCreateBatch: boolean; canMark: boolean; canApproveCapstone: boolean; needsBranch: boolean; notify: (m: string) => void
+}) {
+  const [batchId, setBatchId] = useState(batches[0]?.id ?? '')
+  const [date, setDate] = useState(today())
+  const [roster, setRoster] = useState<RosterRow[]>([])
+  const [marks, setMarks] = useState<Record<string, boolean>>({})
+  const [adding, setAdding] = useState(false)
+  const [memberPick, setMemberPick] = useState('')
+  const [pending, start] = useTransition()
+  const batch = batches.find((b) => b.id === batchId)
+
+  async function refresh() {
+    if (!batchId) return setRoster([])
+    const res = await loadRosterAction(batchId, date)
+    if (!res.ok || !res.data) return notify(res.ok ? 'Could not load roster' : res.error)
+    setRoster(res.data.rows)
+    setMarks(Object.fromEntries(res.data.rows.map((r) => [r.registrationId, r.present ?? true])))
+  }
+  useEffect(() => { void refresh() }, [batchId, date]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const act = (fn: () => Promise<{ ok: boolean; error?: string }>, msg: string) =>
+    start(async () => { const r = await fn(); notify(r.ok ? msg : (r as { error: string }).error); if (r.ok) await refresh() })
+
+  return (
+    <section className="page-container table-page">
+      <div className="page-heading">
+        <div><p className="eyebrow">Management / Attendance</p><h1>Batches &amp; attendance</h1><p className="subheading">Attendance % feeds the certificate check automatically.</p></div>
+        <div className="heading-actions">{canCreateBatch && <button className="button primary" disabled={needsBranch} onClick={() => setAdding(true)}><Plus size={17} /> New batch</button>}</div>
+      </div>
+      {needsBranch && <div className="panel" style={{ padding: 14, marginBottom: 14 }}>Pick a branch in the sidebar to manage batches.</div>}
+      {!batches.length ? (
+        <div className="panel" style={{ padding: 28, textAlign: 'center', color: '#8b98aa' }}>No batches yet.</div>
+      ) : (
+        <div className="panel table-panel">
+          <div className="table-toolbar" style={{ gap: 12, flexWrap: 'wrap' }}>
+            <select value={batchId} onChange={(e) => setBatchId(e.target.value)} aria-label="Batch">{batches.map((b) => <option key={b.id} value={b.id}>{b.name} — {b.course ?? b.department} ({b.members}{b.capacity ? `/${b.capacity}` : ''})</option>)}</select>
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Class date" />
+            {batch && <span style={{ fontSize: 11, color: '#8b98aa' }}>{batch.trainer ? `Trainer: ${batch.trainer}` : 'No trainer'} {batch.timing ? `· ${batch.timing}` : ''}</span>}
+          </div>
+          {canCreateBatch && (
+            <div style={{ display: 'flex', gap: 8, padding: '0 16px 12px' }}>
+              <select value={memberPick} onChange={(e) => setMemberPick(e.target.value)} aria-label="Add student"><option value="">Add a student to this batch…</option>{students.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
+              <button className="filter-button" disabled={!memberPick || pending} onClick={() => act(() => addBatchMemberAction(batchId, memberPick), 'Student added')}>Add</button>
+            </div>
+          )}
+          <div className="table-scroll">
+            <table>
+              <thead><tr><th>Student</th><th>Overall</th><th>Present on {date}</th><th>Capstone</th></tr></thead>
+              <tbody>
+                {roster.map((r) => (
+                  <tr key={r.registrationId}>
+                    <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.regNo}</span></div></td>
+                    <td>{r.pct}%</td>
+                    <td><input type="checkbox" disabled={!canMark} checked={marks[r.registrationId] ?? true} onChange={(e) => setMarks((m) => ({ ...m, [r.registrationId]: e.target.checked }))} aria-label={`Present: ${r.name}`} /></td>
+                    <td>
+                      {r.capstoneApproved ? <span className="status-badge status-green"><span className="status-dot" />Approved</span>
+                        : r.capstoneId ? (canApproveCapstone ? <button className="filter-button" disabled={pending} onClick={() => act(() => approveCapstoneAction(r.capstoneId!), 'Capstone approved')}>Approve</button> : 'Submitted')
+                        : canMark ? <button className="filter-button" disabled={pending} onClick={() => act(() => addCapstoneAction(r.registrationId, 'Capstone project'), 'Capstone recorded')}>Record submission</button> : '—'}
+                    </td>
+                  </tr>
+                ))}
+                {!roster.length && <tr><td colSpan={4} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>No students in this batch yet.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          {canMark && roster.length > 0 && (
+            <div className="modal-actions" style={{ padding: 16 }}>
+              <button className="button primary" disabled={pending} onClick={() => act(() => saveAttendanceAction(batchId, date, roster.map((r) => ({ registrationId: r.registrationId, present: marks[r.registrationId] ?? true }))), `Attendance saved for ${date}`)}>Save attendance</button>
+            </div>
+          )}
+        </div>
+      )}
+      {adding && <BatchForm catalogs={catalogs} trainers={trainers} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
+    </section>
+  )
+}
+
+function BatchForm({ catalogs, trainers, onClose, onDone }: { catalogs: Catalogs; trainers: TrainerOpt[]; onClose: () => void; onDone: (m: string) => void }) {
+  const [deptId, setDeptId] = useState('')
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  const g = (fd: FormData, k: string) => { const v = String(fd.get(k) ?? '').trim(); return v || null }
+  function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const fd = new FormData(e.currentTarget)
+    start(async () => {
+      const res = await createBatchAction({ name: g(fd, 'name') ?? '', departmentId: deptId, courseId: g(fd, 'courseId'), trainerId: g(fd, 'trainerId'), timing: g(fd, 'timing'), startDate: g(fd, 'startDate'), capacity: g(fd, 'capacity') ? Number(g(fd, 'capacity')) : null })
+      if (!res.ok) return setError(res.error)
+      onDone('Batch created')
+    })
+  }
+  return (
+    <Modal title="New batch" onClose={onClose}>
+      <form onSubmit={submit}>
+        <div className="form-grid">
+          <label>Batch name<span className="required-mark">*</span><input name="name" required placeholder="e.g. CSE Morning" /></label>
+          <label>Department<span className="required-mark">*</span><select value={deptId} onChange={(e) => setDeptId(e.target.value)} required><option value="" disabled>Select department</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+          <label>Course<select name="courseId" defaultValue=""><option value="">—</option>{catalogs.courses.filter((c) => !deptId || c.departmentId === deptId).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
+          <label>Trainer<select name="trainerId" defaultValue=""><option value="">{trainers.length ? '—' : 'No trainers yet'}</option>{trainers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+          <label>Timing<input name="timing" placeholder="e.g. 10:00–12:00" /></label>
+          <label>Start date<input name="startDate" type="date" /></label>
+          <label>Capacity<input name="capacity" type="number" min="1" /></label>
+        </div>
+        <Err msg={error} />
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Create batch'}</button></div>
+      </form>
+    </Modal>
+  )
+}

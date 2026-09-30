@@ -95,3 +95,85 @@ export async function applyDiscountAction(input: DiscountInput) {
   if (res.ok) revalidatePath('/')
   return res
 }
+
+// ---- Academics & certificates ---------------------------------------------
+import { addAssessment, addBatchMember, approveCapstone, batchRoster, createBatch, createSession, markAttendance, type CreateBatchInput } from '@/modules/academics/service'
+import { approveCertificate, rejectCertificate, requestCertificate, revokeCertificate } from '@/modules/certificates/service'
+import { createCourse, type CreateCourseInput } from '@/modules/catalog/service'
+
+export async function createCourseAction(input: CreateCourseInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => (await createCourse(tx, actor, input)).id))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+export async function createBatchAction(input: CreateBatchInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => (await createBatch(tx, actor, input)).id))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+export async function addBatchMemberAction(batchId: string, registrationId: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => addBatchMember(tx, actor, batchId, registrationId)))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+export async function loadRosterAction(batchId: string, date: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => batchRoster(tx, actor, batchId, date)))
+}
+
+export async function saveAttendanceAction(batchId: string, date: string, marks: { registrationId: string; present: boolean }[]) {
+  const { actor } = await getActor()
+  return run(() =>
+    withTenant(actor, async (tx) => {
+      const s = await createSession(tx, actor, { batchId, sessionDate: date })
+      await markAttendance(tx, actor, s.id, marks)
+      return batchRoster(tx, actor, batchId, date)
+    }),
+  )
+}
+
+export async function addCapstoneAction(registrationId: string, title: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, async (tx) => (await addAssessment(tx, actor, { registrationId, kind: 'capstone', title })).id))
+}
+
+export async function approveCapstoneAction(assessmentId: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => { await approveCapstone(tx, actor, assessmentId) }))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+export async function requestCertificateAction(registrationId: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => (await requestCertificate(tx, actor, registrationId)).eligibility.reasons))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+export async function approveCertificateAction(requestId: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => (await approveCertificate(tx, actor, requestId)).certNo))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+export async function rejectCertificateAction(requestId: string, reason: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => rejectCertificate(tx, actor, requestId, reason)))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+export async function revokeCertificateAction(certificateId: string, reason: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => { await revokeCertificate(tx, actor, certificateId, reason) }))
+  if (res.ok) revalidatePath('/')
+  return res
+}

@@ -3,8 +3,10 @@ import { getActor } from '@/lib/auth/current'
 import { can } from '@/lib/auth/permissions'
 import { withTenant } from '@/lib/db/withTenant'
 import { listBranches } from '@/modules/branches/service'
-import { loadCatalogs } from '@/modules/catalog/service'
+import { listCourses, loadCatalogs } from '@/modules/catalog/service'
 import { listEnquiries } from '@/modules/enquiries/service'
+import { listBatches, listTrainers } from '@/modules/academics/service'
+import { certificateOverview } from '@/modules/certificates/service'
 import { listFees } from '@/modules/fees/service'
 import { listRegistrations } from '@/modules/registrations/service'
 
@@ -22,14 +24,18 @@ export default async function Page() {
   const mayReadEnquiries = can(s.roles, 'read', 'enquiry')
 
   const data = await withTenant(actor, async (tx) => {
-    const [branches, catalogs, enq, regs, fees] = await Promise.all([
+    const [branches, catalogs, enq, regs, fees, batches, trainers, certs, courseRows] = await Promise.all([
       listBranches(tx),
       loadCatalogs(tx),
       mayReadEnquiries ? listEnquiries(tx, actor, { limit: 100 }) : Promise.resolve({ rows: [], total: 0 }),
       can(s.roles, 'read', 'registration') ? listRegistrations(tx, actor, { limit: 100 }) : Promise.resolve({ rows: [], total: 0 }),
       can(s.roles, 'read', 'fee') ? listFees(tx, actor, { limit: 200 }) : Promise.resolve([]),
+      can(s.roles, 'read', 'batch') ? listBatches(tx, actor) : Promise.resolve([]),
+      listTrainers(tx),
+      can(s.roles, 'read', 'certificate') ? certificateOverview(tx, actor) : Promise.resolve([]),
+      listCourses(tx),
     ])
-    return { branches, catalogs, enq, regs, fees }
+    return { branches, catalogs, enq, regs, fees, batches, trainers, certs, courseRows }
   })
 
   const acting = data.branches.find((b) => b.id === actor.branchId)
@@ -55,6 +61,17 @@ export default async function Page() {
     registrations: data.regs.rows.map((r) => ({ ...r, enrollmentDate: String(r.enrollmentDate) })),
     registrationsTotal: data.regs.total,
     fees: data.fees,
+    batches: data.batches,
+    trainers: data.trainers,
+    certificates: data.certs,
+    courses: data.courseRows,
+    students: data.regs.rows.filter((r) => r.status === 'active').map((r) => ({ id: r.id, label: `${r.regNo} · ${r.name}` })),
+    canCreateBatch: can(s.roles, 'create', 'batch'),
+    canMarkAttendance: can(s.roles, 'create', 'attendance'),
+    canApproveCapstone: can(s.roles, 'update', 'assessment'),
+    canRequestCertificate: can(s.roles, 'create', 'certificate'),
+    canApproveCertificate: can(s.roles, 'approve', 'certificate'),
+    canCreateCourse: can(s.roles, 'create', 'catalog'),
     canCollectFees: can(s.roles, 'create', 'fee'),
     canDiscount: can(s.roles, 'create', 'fee') || can(s.roles, 'approve', 'fee'),
     branches: data.branches.map((b) => ({ id: b.id, code: b.code, name: b.name, gstin: b.gstin, address: b.address, phone: b.phone })),

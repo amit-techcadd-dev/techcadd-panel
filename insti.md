@@ -337,6 +337,18 @@ Assumption: current records are in Excel/paper. Before M2 go-live:
 | 2026-09-30 | **M2 Enquiry desk** | Done for enquiries: persons deduped by phone, guarded status changes with history, real Enquiry / Enquiry Update screens. Verified by `pnpm test:enquiry` (15/15) and a browser run. Still open: Random Call screen, occupation shown on the enquiry detail, follow-up queue. |
 | 2026-09-30 | **M3 Registration** | Done: convert enquiry (nothing retyped; personal details saved on the person), direct and Upgrade registrations, Registration Update with reasons and manager-only reactivation. `pnpm test:registration` 15/15. |
 | 2026-09-30 | **M4 Fees and receipts** | Done except PDF/QR: append-only ledger, one balance view, installments with mandatory next date, gapless receipt numbers, discount approval rule, Fees screen. `pnpm test:fees` 19/19. Receipt PDF + QR and payment reminders are still open. |
-| — | M5 Academics and certificates | Next: batches, attendance, capstone, eligibility view, certificate with hash and public verify page. |
+| 2026-09-30 | **M5 Academics and certificates** | Done: batches with capacity, trainer-owned attendance, capstone sign-off, one eligibility view, request / approve / reject / revoke, HMAC-signed hash, public `/verify/[hash]`, Students / Attendance / Courses screens. `pnpm test:certificate` 22/22. |
+| — | M6 Dashboards and hardening | Open: real dashboard numbers (still mock), receipt PDF + QR, reminders, user management, Random Call screen, backup/restore test, production deploy. |
+
+**Regression:** `pnpm test:all` runs typecheck plus 99 database-backed checks.
+
+### Known gaps (honest list)
+- Dashboard cards and charts are still the mockup's fake numbers.
+- Random Call, Users & Staff and Reports screens are still placeholders.
+- Receipts have numbers and records but no PDF / QR yet; no WhatsApp/SMS reminders.
+- Certificate has a hash and public page but no printable design.
+- `next.config.mjs` still has `ignoreBuildErrors: true`; `pnpm typecheck` is the real gate.
+- Real branches and courses are not loaded; the database has only a deactivated `ZZTEST` branch from testing.
+- The app itself is not yet deployed on Coolify; the database and Redis ports are publicly reachable.
 
 Commands: `pnpm db:migrate` · `pnpm db:seed` · `pnpm db:test` · `pnpm test:auth` · `pnpm test:unit` · `pnpm test:enquiry` · `pnpm test:registration` · `pnpm test:fees` · `pnpm typecheck`.

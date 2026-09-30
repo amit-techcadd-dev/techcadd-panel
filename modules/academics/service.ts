@@ -124,11 +124,30 @@ export async function listBatches(tx: Tx, actor: Actor) {
   return actor.role === 'trainer' && !can(actor.role, 'create', 'batch') ? all.filter((b) => b.trainerId === actor.userId) : all
 }
 
-export async function batchRoster(tx: Tx, actor: Actor, batchId: string) {
+export type RosterRow = { registrationId: string; regNo: string; name: string; pct: number; present: boolean | null; capstoneId: string | null; capstoneApproved: boolean }
+
+/** Roster of a batch, with the given day's attendance (if a session exists) and capstone state. */
+export async function batchRoster(tx: Tx, actor: Actor, batchId: string, date?: string): Promise<{ sessionId: string | null; rows: RosterRow[] }> {
   assertCan(actor.role, 'read', 'batch')
-  const res = await tx.execute<{ registration_id: string; reg_no: string; name: string; pct: number }>(sql`
-    select m.registration_id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, a.pct
+  const d = date ? isoDate.parse(date) : null
+  const [session] = d ? await tx.select().from(classSessions).where(and(eq(classSessions.batchId, batchId), eq(classSessions.sessionDate, d))) : []
+  const res = await tx.execute<{ registration_id: string; reg_no: string; name: string; pct: number; present: boolean | null; capstone_id: string | null; capstone_approved: boolean | null }>(sql`
+    select m.registration_id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, a.pct,
+      (select t.present from attendance t where t.session_id = ${session?.id ?? null}::uuid and t.registration_id = r.id) as present,
+      cap.id as capstone_id, (cap.approved_at is not null) as capstone_approved
     from batch_members m join registrations r on r.id = m.registration_id join persons p on p.id = r.person_id
-    join v_attendance_pct a on a.registration_id = r.id where m.batch_id = ${batchId} order by name`)
-  return res.rows.map((r) => ({ registrationId: r.registration_id, regNo: r.reg_no, name: r.name, pct: r.pct }))
+    join v_attendance_pct a on a.registration_id = r.id
+    left join lateral (select x.id, x.approved_at from assessments x where x.registration_id = r.id and x.kind = 'capstone' order by x.created_at desc limit 1) cap on true
+    where m.batch_id = ${batchId} order by name`)
+  return {
+    sessionId: session?.id ?? null,
+    rows: res.rows.map((r) => ({ registrationId: r.registration_id, regNo: r.reg_no, name: r.name, pct: r.pct, present: r.present, capstoneId: r.capstone_id, capstoneApproved: !!r.capstone_approved })),
+  }
+}
+
+export async function listTrainers(tx: Tx) {
+  const res = await tx.execute<{ id: string; name: string }>(sql`
+    select u.id, u.name from users u join user_roles ur on ur.user_id = u.id
+    where ur.role = 'trainer' and u.is_active and u.deleted_at is null order by u.name`)
+  return res.rows
 }
