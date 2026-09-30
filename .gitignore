@@ -16,3 +16,5 @@ node_modules
 *.tsbuildinfo
 .next-build
 deploy.env
+.devdb
+.e2e-out

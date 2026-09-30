@@ -23,7 +23,8 @@
     "test:ops": "dotenv -e .env.local -- tsx scripts/ops-test.ts",
     "test:notify": "dotenv -e .env.local -- tsx scripts/notify-test.ts",
     "jobs:reminders": "dotenv -e .env.local -- tsx scripts/run-reminders.ts",
-    "test:student": "dotenv -e .env.local -- tsx scripts/student-test.ts"
+    "test:student": "dotenv -e .env.local -- tsx scripts/student-test.ts",
+    "dev:db": "tsx scripts/dev-db.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",
@@ -54,6 +55,8 @@
     "@types/react-dom": "^19",
     "dotenv-cli": "^11.0.0",
     "drizzle-kit": "^0.31.11",
+    "embedded-postgres": "16.14.0-beta.17",
+    "playwright-core": "^1.63.0",
     "postcss": "^8.5",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.23.15",
