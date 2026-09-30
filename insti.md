@@ -342,9 +342,10 @@ Assumption: current records are in Excel/paper. Before M2 go-live:
 | 2026-09-30 | **M6 (part 2)** | Done: printable certificate (3 themes), printable receipt with QR + public authenticity check, fee reminder engine (outbox, dedupe, provider adapters, daily job endpoint), grading, student portal with database-enforced isolation, health check, security headers, Dockerfile, real type-checked build, DEPLOY.md. |
 | 2026-09-30 | **Deployed** | Live at https://erc.techcadd.com (Coolify, Dockerfile build from `feat/m0-m1-foundation`). Valid HTTPS, health check reports db + redis, daily reminder task (09:00) and daily database backup (02:00 UTC, first backup verified) configured, public DB/Redis ports closed. |
 | 2026-09-30 | **Tested end to end** | `pnpm test:e2e:full` builds the production bundle, starts it, and drives real Chrome through the whole institute journey (36 steps, 7 logins: super admin, counselor, accountant, trainer, manager, anonymous visitor, student). It found and fixed two real bugs (first-batch selection in Attendance; registration form claiming an enquiry fee that did not exist). Development now has its own private PostgreSQL 16 (`pnpm dev:db`), separate from production. |
+| 2026-09-30 | **Deep test + hardening** | Forced password change on first login, change/reset password, sessions revoked the instant a user is deactivated or a password changes (exact, no time window). Race-safe: 8 simultaneous payments never overpay, receipt/registration numbers stay gapless, 10 simultaneous entries of one phone make one student. Lists search and page on the server. Missing indexes found with 3,000 students / 75,000 attendance rows: main page 5.1s -> 0.6s. `pnpm test:all` 226 checks, `pnpm test:e2e:full` 42 browser steps (incl. XSS probe). Deployed. |
 | — | Remaining | Merge the branch to `main` and point Coolify at `main`; connect an SMS/WhatsApp/email account; load real branches/courses; restore-test a backup and copy backups off the server. |
 
-**Regression:** `pnpm test:all` = typecheck + 186 database checks (needs `pnpm dev:db` running). `pnpm test:e2e:full` = 36 browser steps.
+**Regression:** `pnpm test:all` = typecheck + 226 database checks (needs `pnpm dev:db`). `pnpm test:e2e:full` = 42 browser steps. `pnpm test:scale:seed` + `pnpm profile` for performance.
 
 
 ### Known gaps (honest list)
