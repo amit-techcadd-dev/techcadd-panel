@@ -17,7 +17,8 @@
     "test:auth": "dotenv -e .env.local -- tsx scripts/auth-test.ts",
     "test:enquiry": "dotenv -e .env.local -- tsx scripts/enquiry-test.ts",
     "test:registration": "dotenv -e .env.local -- tsx scripts/registration-test.ts",
-    "test:fees": "dotenv -e .env.local -- tsx scripts/fees-test.ts"
+    "test:fees": "dotenv -e .env.local -- tsx scripts/fees-test.ts",
+    "test:certificate": "dotenv -e .env.local -- tsx scripts/certificate-test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",

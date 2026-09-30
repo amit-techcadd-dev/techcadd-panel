@@ -1,0 +1,120 @@
+// Whole journey against the real DB in ONE rolled-back transaction:
+// enquiry -> registration -> fees -> batch -> attendance -> capstone -> certificate -> public verify.
+import { eq, sql } from 'drizzle-orm'
+import { db, pool } from '../lib/db/client'
+import { branches, departments, lookups, users } from '../lib/db/schema'
+import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
+import { addAssessment, addBatchMember, approveCapstone, createBatch, createSession, markAttendance } from '../modules/academics/service'
+import { approveCertificate, certificateOverview, getEligibility, rejectCertificate, requestCertificate, revokeCertificate, verifyCertificateIn } from '../modules/certificates/service'
+import { createEnquiry } from '../modules/enquiries/service'
+import { recordPayment } from '../modules/fees/service'
+import { createRegistration } from '../modules/registrations/service'
+
+class Rollback extends Error {}
+let failed = 0
+const check = (n: string, ok: boolean, x = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? ' - ' + x : ''}`); if (!ok) failed++ }
+async function throws(tx: Tx, name: string, fn: () => Promise<unknown>, match?: RegExp) {
+  await tx.execute(sql`savepoint sp`)
+  try { await fn(); check(name, false, 'expected error') }
+  catch (e) {
+    await tx.execute(sql`rollback to savepoint sp`)
+    const msg = String(e) + ' ' + String((e as { cause?: unknown }).cause ?? '')
+    check(name, !match || match.test(msg), match ? msg.slice(0, 110).replace(/\s+/g, ' ') : '')
+  }
+}
+
+async function main() {
+  try {
+    await db.transaction(async (tx) => {
+      const [a] = await tx.insert(branches).values({ code: 'CA1', name: 'Cert A' }).returning()
+      const mk = async (name: string) => (await tx.insert(users).values({ branchId: a.id, name, email: `${name}@cert.test.invalid`, passwordHash: 'x' }).returning())[0]
+      const [uc, ut, um, uacc, ut2] = [await mk('c'), await mk('t'), await mk('m'), await mk('acc'), await mk('t2')]
+      const [dept] = await tx.select().from(departments).limit(1)
+      const [cash] = await tx.select().from(lookups).where(eq(lookups.value, 'Cash'))
+      const counselor: Actor = { userId: uc.id, role: 'counselor', branchId: a.id }
+      const trainer: Actor = { userId: ut.id, role: 'trainer', branchId: a.id }
+      const otherTrainer: Actor = { userId: ut2.id, role: 'trainer', branchId: a.id }
+      const mgr: Actor = { userId: um.id, role: 'branch_manager', branchId: a.id }
+      const acct: Actor = { userId: uacc.id, role: 'accountant', branchId: a.id }
+      await applyTenant(tx, mgr)
+
+      const enq = await createEnquiry(tx, counselor, { person: { firstName: 'Asha', lastName: 'Gill', phone: '9866600001' }, departmentId: dept.id, proposedFee: 1000000 })
+      const reg = await createRegistration(tx, counselor, { enquiryId: enq.enquiry.id, enrollmentDate: '2026-10-01' })
+      const batch = await createBatch(tx, mgr, { name: 'CSE Morning', departmentId: dept.id, trainerId: ut.id, capacity: 1 })
+      await addBatchMember(tx, mgr, batch.id, reg.id)
+      await throws(tx, 'batch capacity enforced', async () => {
+        const r2 = await createRegistration(tx, counselor, { person: { firstName: 'Extra', phone: '9866600002' }, departmentId: dept.id, totalFee: 100, enrollmentDate: '2026-10-01' })
+        await addBatchMember(tx, mgr, batch.id, r2.id)
+      }, /full/)
+
+      let el = await getEligibility(tx, reg.id)
+      check('starts NOT eligible with three exact blockers', !el.eligible && el.reasons.length === 3, el.reasons.join(' | '))
+      check('fee blocker shows the amount', el.reasons.some((r) => /Fees: ₹10,000 pending/.test(r)))
+
+      await throws(tx, 'cannot request... then approve while blocked', async () => {
+        const { request } = await requestCertificate(tx, counselor, reg.id)
+        await approveCertificate(tx, mgr, request.id)
+      }, /Not eligible/)
+
+      // fees
+      await recordPayment(tx, acct, { registrationId: reg.id, amount: 1000000, modeId: cash.id })
+      // attendance: 10 sessions, present 7 -> 70% (blocks), then 9/10... use 5 more present
+      const days = Array.from({ length: 10 }, (_, i) => `2026-10-${String(i + 2).padStart(2, '0')}`)
+      const sessions: Awaited<ReturnType<typeof createSession>>[] = []
+      for (const d of days) sessions.push(await createSession(tx, trainer, { batchId: batch.id, sessionDate: d }))
+      await throws(tx, 'another trainer cannot mark attendance for this batch', () => markAttendance(tx, otherTrainer, sessions[0].id, [{ registrationId: reg.id, present: true }]), /not your batch/)
+      for (let i = 0; i < 10; i++) await markAttendance(tx, trainer, sessions[i].id, [{ registrationId: reg.id, present: i < 7 }])
+      el = await getEligibility(tx, reg.id)
+      check('attendance 70% shown exactly like the spec', el.reasons.includes('Attendance: 70% (need 80%)'), el.reasons.join(' | '))
+      check('fees now clear', el.feeBalance === 0 && !el.reasons.some((r) => r.startsWith('Fees')))
+
+      // fix attendance: flip 2 absences to present -> 90%
+      await markAttendance(tx, trainer, sessions[7].id, [{ registrationId: reg.id, present: true }])
+      await markAttendance(tx, trainer, sessions[8].id, [{ registrationId: reg.id, present: true }])
+      el = await getEligibility(tx, reg.id)
+      check('90% attendance passes; only capstone blocks', el.attendancePct === 90 && el.reasons.length === 1 && /Capstone/.test(el.reasons[0]), el.reasons.join(' | '))
+
+      const cap = await addAssessment(tx, trainer, { registrationId: reg.id, kind: 'capstone', title: 'Final project' })
+      await throws(tx, 'counselor cannot approve a capstone', () => approveCapstone(tx, counselor, cap.id), /Forbidden/)
+      await approveCapstone(tx, trainer, cap.id)
+      el = await getEligibility(tx, reg.id)
+      check('all three gates clear -> eligible', el.eligible && el.reasons.length === 0)
+
+      // request/approve
+      const overview = await certificateOverview(tx, mgr)
+      check('overview lists the student as eligible', overview.find((o) => o.registrationId === reg.id)?.eligibility.eligible === true)
+      const pending = (await requestCertificate(tx, counselor, reg.id)).request
+      check('request made when eligible has no blockers recorded', (pending.blockingReasons as string[]).length === 0)
+      await throws(tx, 'counselor cannot approve certificates', () => approveCertificate(tx, counselor, pending.id), /Forbidden/)
+      const cert = await approveCertificate(tx, mgr, pending.id)
+      check('certificate number format + 64-char hash', /^CERT-CA1-\d{4}-0001$/.test(cert.certNo) && cert.verificationHash.length === 64, cert.certNo)
+      await throws(tx, 'cannot request again after issue', () => requestCertificate(tx, counselor, reg.id), /already been issued/)
+
+      const v = await verifyCertificateIn(tx, cert.verificationHash)
+      check('public verification returns holder and course', v.found && v.name === 'Asha Gill' && !v.revoked)
+      const bad = await verifyCertificateIn(tx, cert.verificationHash.slice(0, 63) + (cert.verificationHash.endsWith('0') ? '1' : '0'))
+      check('a one-character-off hash is NOT found', !bad.found)
+      await throws(tx, 'tampering with the stored hash is rejected by the DB', () => tx.execute(sql`update certificates set verification_hash = repeat('a', 64)`), /immutable|permission denied/)
+      await throws(tx, 'certificates cannot be deleted', () => tx.execute(sql`delete from certificates`), /permission denied|cannot be deleted/)
+
+      await revokeCertificate(tx, mgr, cert.id, 'issued in error')
+      const v2 = await verifyCertificateIn(tx, cert.verificationHash)
+      check('revoked certificate still verifies but is flagged REVOKED', v2.found && v2.revoked && v2.revokedReason === 'issued in error')
+      await throws(tx, 'a revoked certificate cannot be un-revoked', () => tx.execute(sql`update certificates set is_revoked = false`), /un-revoked|permission denied/)
+
+      // rejection path on a second student
+      const r3 = await createRegistration(tx, counselor, { person: { firstName: 'Nope', phone: '9866600003' }, departmentId: dept.id, totalFee: 5000, enrollmentDate: '2026-10-01' })
+      const { request } = await requestCertificate(tx, counselor, r3.id)
+      await rejectCertificate(tx, mgr, request.id, 'fees pending')
+      const [rq] = (await tx.execute<{ status: string }>(sql`select status from certificate_requests where id = ${request.id}`)).rows
+      check('manager can reject with a reason', rq.status === 'rejected')
+      throw new Rollback()
+    })
+  } catch (e) {
+    if (!(e instanceof Rollback)) { console.error(e); failed++ }
+  }
+  await pool.end()
+  console.log(failed ? `\n${failed} FAILED` : '\nall checks passed (rolled back, DB untouched)')
+  process.exitCode = failed ? 1 : 0
+}
+main()

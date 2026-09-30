@@ -20,12 +20,12 @@ export const GRANTS: Record<Role, Grants> = {
   branch_manager: {
     user: RW, catalog: R, setting: R, call: RW, enquiry: [...RW, 'approve'],
     registration: [...RW, 'approve'], fee: [...R, 'approve'], receipt: R, batch: RW,
-    attendance: R, assessment: R, certificate: ['read', 'approve'], report: R, audit: R,
+    attendance: R, assessment: R, certificate: ['read', 'create', 'approve'], report: R, audit: R,
   },
-  counselor: { catalog: R, call: RW, enquiry: RW, registration: RW, batch: R },
+  counselor: { catalog: R, call: RW, enquiry: RW, registration: RW, batch: R, attendance: R, certificate: ['read', 'create'] },
   front_desk: { catalog: R, call: RW, enquiry: RW },
   accountant: { catalog: R, registration: R, fee: RW, receipt: R, report: R },
-  trainer: { catalog: R, batch: R, attendance: RW, assessment: RW, certificate: R },
+  trainer: { catalog: R, registration: R, batch: R, attendance: RW, assessment: RW, certificate: R },
   student: { fee: R, receipt: R, attendance: R, certificate: ['read', 'create'] },
 }
 

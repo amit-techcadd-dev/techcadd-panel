@@ -1,0 +1,115 @@
+import { boolean, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
+import { branches, courses, departments, users } from './core'
+import { registrations } from './registrations'
+
+const id = () => uuid('id').primaryKey().defaultRandom()
+const ts = (n: string) => timestamp(n, { withTimezone: true })
+
+export const batches = pgTable(
+  'batches',
+  {
+    id: id(),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    name: text('name').notNull(),
+    departmentId: uuid('department_id').notNull().references(() => departments.id),
+    courseId: uuid('course_id').references(() => courses.id),
+    trainerId: uuid('trainer_id').references(() => users.id),
+    timing: text('timing'),
+    startDate: date('start_date'),
+    capacity: integer('capacity'),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [unique('batches_branch_name_uq').on(t.branchId, t.name)],
+)
+
+export const batchMembers = pgTable(
+  'batch_members',
+  {
+    batchId: uuid('batch_id').notNull().references(() => batches.id),
+    registrationId: uuid('registration_id').notNull().references(() => registrations.id),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    joinedAt: ts('joined_at').notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.batchId, t.registrationId] })],
+)
+
+export const classSessions = pgTable(
+  'class_sessions',
+  {
+    id: id(),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    batchId: uuid('batch_id').notNull().references(() => batches.id),
+    sessionDate: date('session_date').notNull(),
+    topic: text('topic'),
+    createdBy: uuid('created_by').references(() => users.id),
+  },
+  (t) => [unique('class_sessions_batch_date_uq').on(t.batchId, t.sessionDate)],
+)
+
+export const attendance = pgTable(
+  'attendance',
+  {
+    sessionId: uuid('session_id').notNull().references(() => classSessions.id),
+    registrationId: uuid('registration_id').notNull().references(() => registrations.id),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    present: boolean('present').notNull(),
+    markedBy: uuid('marked_by').references(() => users.id),
+  },
+  (t) => [primaryKey({ columns: [t.sessionId, t.registrationId] })],
+)
+
+export const assessmentKindEnum = pgEnum('assessment_kind', ['assignment', 'test', 'capstone'])
+
+export const assessments = pgTable(
+  'assessments',
+  {
+    id: id(),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    registrationId: uuid('registration_id').notNull().references(() => registrations.id),
+    kind: assessmentKindEnum('kind').notNull(),
+    title: text('title').notNull(),
+    score: integer('score'),
+    maxScore: integer('max_score'),
+    approvedBy: uuid('approved_by').references(() => users.id), // capstone: trainer sign-off
+    approvedAt: ts('approved_at'),
+    createdBy: uuid('created_by').references(() => users.id),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('assessments_reg_idx').on(t.registrationId, t.kind)],
+)
+
+export const certRequestStatusEnum = pgEnum('cert_request_status', ['pending', 'approved', 'rejected'])
+
+export const certificateRequests = pgTable(
+  'certificate_requests',
+  {
+    id: id(),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    registrationId: uuid('registration_id').notNull().references(() => registrations.id),
+    status: certRequestStatusEnum('status').notNull().default('pending'),
+    blockingReasons: jsonb('blocking_reasons').$type<string[]>().notNull().default([]), // snapshot at request time
+    requestedBy: uuid('requested_by').references(() => users.id),
+    requestedAt: ts('requested_at').notNull().defaultNow(),
+    decidedBy: uuid('decided_by').references(() => users.id),
+    decidedAt: ts('decided_at'),
+    rejectionReason: text('rejection_reason'),
+  },
+  (t) => [index('cert_req_status_idx').on(t.branchId, t.status)],
+)
+
+export const certificates = pgTable(
+  'certificates',
+  {
+    id: id(),
+    certNo: text('cert_no').notNull().unique(),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    registrationId: uuid('registration_id').notNull().unique().references(() => registrations.id),
+    requestId: uuid('request_id').references(() => certificateRequests.id),
+    issuedAt: ts('issued_at').notNull().defaultNow(),
+    issuedBy: uuid('issued_by').references(() => users.id),
+    verificationHash: text('verification_hash').notNull().unique(),
+    isRevoked: boolean('is_revoked').notNull().default(false),
+    revokedReason: text('revoked_reason'),
+  },
+)
