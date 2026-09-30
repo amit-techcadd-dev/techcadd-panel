@@ -1,0 +1,121 @@
+import { date, index, integer, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
+import { branches, courses, departments, lookups, users } from './core'
+
+const id = () => uuid('id').primaryKey().defaultRandom()
+const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+
+// One human = one row (P2). Enquiry and registration both point here.
+export const persons = pgTable(
+  'persons',
+  {
+    id: id(),
+    branchId: uuid('branch_id').notNull().references(() => branches.id), // home branch
+    firstName: text('first_name').notNull(),
+    lastName: text('last_name'),
+    fatherName: text('father_name'),
+    dob: date('dob'),
+    phone: text('phone').notNull(),
+    phoneNorm: text('phone_norm').notNull(), // last 10 digits — dedup key
+    altPhone: text('alt_phone'),
+    guardianPhone: text('guardian_phone'),
+    email: text('email'),
+    address: text('address'),
+    createdAt: createdAt(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  },
+  (t) => [unique('persons_branch_phone_uq').on(t.branchId, t.phoneNorm)],
+)
+
+// Latest row per person is the current occupation snapshot.
+export const personOccupations = pgTable(
+  'person_occupations',
+  {
+    id: id(),
+    personId: uuid('person_id').notNull().references(() => persons.id),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    typeId: uuid('type_id').notNull().references(() => lookups.id), // lookups.kind = occupation_type
+    schoolOrCollege: text('school_or_college'),
+    qualification: text('qualification'),
+    semester: text('semester'),
+    jobRole: text('job_role'),
+    company: text('company'),
+    skills: text('skills'),
+    country: text('country'),
+    validFrom: timestamp('valid_from', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('person_occ_person_idx').on(t.personId, t.validFrom)],
+)
+
+export const enquiryStatusEnum = pgEnum('enquiry_status', [
+  'new', 'contacted', 'follow_up', 'demo', 'joined', 'not_joined', 'dead',
+])
+
+export const calls = pgTable(
+  'calls',
+  {
+    id: id(),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    personId: uuid('person_id').references(() => persons.id),
+    calledAt: timestamp('called_at', { withTimezone: true }).notNull().defaultNow(),
+    receivedBy: uuid('received_by').references(() => users.id),
+    proposedFee: integer('proposed_fee'), // paise
+    departmentId: uuid('department_id').references(() => departments.id),
+    courseId: uuid('course_id').references(() => courses.id),
+    status: text('status'),
+    remarks: text('remarks'),
+    followUpDate: date('follow_up_date'),
+    enquiryId: uuid('enquiry_id'), // set when the call is promoted to an enquiry
+    createdAt: createdAt(),
+  },
+  (t) => [index('calls_branch_at_idx').on(t.branchId, t.calledAt)],
+)
+
+export const enquiries = pgTable(
+  'enquiries',
+  {
+    id: id(),
+    enquiryNo: text('enquiry_no').notNull(),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    personId: uuid('person_id').notNull().references(() => persons.id),
+    sourceId: uuid('source_id').references(() => lookups.id),
+    departmentId: uuid('department_id').references(() => departments.id),
+    courseId: uuid('course_id').references(() => courses.id),
+    classModeId: uuid('class_mode_id').references(() => lookups.id),
+    proposedFee: integer('proposed_fee'), // paise
+    actualFee: integer('actual_fee'), // paise
+    demoBy: uuid('demo_by').references(() => users.id),
+    assignedTo: uuid('assigned_to').references(() => users.id),
+    expectedJoinDate: date('expected_join_date'),
+    status: enquiryStatusEnum('status').notNull().default('new'),
+    notJoinedReasonId: uuid('not_joined_reason_id').references(() => lookups.id),
+    nextFollowUp: date('next_follow_up'),
+    finalRemarks: text('final_remarks'),
+    createdBy: uuid('created_by').references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('enquiries_no_uq').on(t.enquiryNo),
+    index('enquiries_branch_status_idx').on(t.branchId, t.status),
+    index('enquiries_person_idx').on(t.personId),
+  ],
+)
+
+// Append-only history (P5): covers Followups and the "Enquiry update" screen.
+export const enquiryEvents = pgTable(
+  'enquiry_events',
+  {
+    id: id(),
+    enquiryId: uuid('enquiry_id').notNull().references(() => enquiries.id),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+    byUser: uuid('by_user').references(() => users.id),
+    fromStatus: enquiryStatusEnum('from_status'),
+    toStatus: enquiryStatusEnum('to_status').notNull(),
+    followUpDate: date('follow_up_date'),
+    note: text('note'),
+  },
+  (t) => [index('enquiry_events_enq_idx').on(t.enquiryId, t.at)],
+)
+
+export type EnquiryStatus = (typeof enquiryStatusEnum.enumValues)[number]

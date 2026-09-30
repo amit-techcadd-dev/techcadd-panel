@@ -15,6 +15,20 @@
       "when": 1790745200651,
       "tag": "0001_rls_policies",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1790746447700,
+      "tag": "0002_admissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1790746448900,
+      "tag": "0003_admissions_rls",
+      "breakpoints": true
     }
   ]
 }

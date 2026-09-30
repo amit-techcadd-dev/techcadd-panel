@@ -15,16 +15,21 @@ export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
  * non-superuser `techcadd_app` role (so RLS is enforced even if the login role
  * owns the tables) and publish who is asking. RLS policies read these settings.
  */
-export async function withTenant<T>(actor: Actor, fn: (tx: Tx) => Promise<T>): Promise<T> {
+/** Applies the tenant context to an open transaction. Exported so tests use the exact production path. */
+export async function applyTenant(tx: Tx, actor: Actor) {
   const isSuper = actor.role === 'super_admin'
   if (!isSuper && !actor.branchId) throw new Error('withTenant: non-super actor needs a branchId')
+  await tx.execute(sql`set local role techcadd_app`)
+  await tx.execute(sql`select
+    set_config('app.user_id', ${actor.userId}, true),
+    set_config('app.role', ${actor.role}, true),
+    set_config('app.branch_id', ${actor.branchId ?? ''}, true),
+    set_config('app.is_super', ${isSuper ? 'true' : 'false'}, true)`)
+}
+
+export async function withTenant<T>(actor: Actor, fn: (tx: Tx) => Promise<T>): Promise<T> {
   return db.transaction(async (tx) => {
-    await tx.execute(sql`set local role techcadd_app`)
-    await tx.execute(sql`select
-      set_config('app.user_id', ${actor.userId}, true),
-      set_config('app.role', ${actor.role}, true),
-      set_config('app.branch_id', ${actor.branchId ?? ''}, true),
-      set_config('app.is_super', ${isSuper ? 'true' : 'false'}, true)`)
+    await applyTenant(tx, actor)
     return fn(tx)
   })
 }
