@@ -1,8 +1,8 @@
 'use client'
 
-import { useMemo, useState, useTransition } from 'react'
+import { useEffect, useMemo, useState, useTransition } from 'react'
 import { Search, X } from 'lucide-react'
-import { applyDiscountAction, recordPaymentAction } from '@/app/actions'
+import { applyDiscountAction, loadReceiptsAction, recordPaymentAction } from '@/app/actions'
 import type { FeeRow } from '@/modules/fees/service'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
@@ -33,6 +33,7 @@ export function FeesPanel({
   const [q, setQ] = useState('')
   const [paying, setPaying] = useState<FeeRow | null>(null)
   const [discounting, setDiscounting] = useState<FeeRow | null>(null)
+  const [receiptsFor, setReceiptsFor] = useState<FeeRow | null>(null)
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase()
     return s ? rows.filter((r) => `${r.name} ${r.phone} ${r.regNo}`.toLowerCase().includes(s)) : rows
@@ -69,6 +70,7 @@ export function FeesPanel({
                   <td>{r.nextDue ? <span className={r.daysOverdue > 0 ? 'due-text' : ''}>{fmt(r.nextDue)} · {inr(r.nextDueAmount ?? 0)}{r.daysOverdue > 0 ? ` · ${r.daysOverdue}d overdue` : ''}</span> : '—'}</td>
                   <td>
                     <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                      {r.paid > 0 && <button className="filter-button" onClick={() => setReceiptsFor(r)}>Receipts</button>}
                       {canCollect && r.balance > 0 && <button className="filter-button" onClick={() => setPaying(r)}>Record payment</button>}
                       {canDiscount && r.balance > 0 && <button className="filter-button" onClick={() => setDiscounting(r)}>Discount</button>}
                     </div>
@@ -80,7 +82,8 @@ export function FeesPanel({
           </table>
         </div>
       </div>
-      {paying && <PaymentForm row={paying} modes={paymentModes} onClose={() => setPaying(null)} onDone={(m) => { setPaying(null); notify(m) }} />}
+      {paying && <PaymentForm row={paying} modes={paymentModes} onClose={() => setPaying(null)} onDone={(m) => { const row = paying; setPaying(null); notify(m); setReceiptsFor(row) }} />}
+      {receiptsFor && <ReceiptsList row={receiptsFor} onClose={() => setReceiptsFor(null)} />}
       {discounting && <DiscountForm row={discounting} onClose={() => setDiscounting(null)} onDone={(m) => { setDiscounting(null); notify(m) }} />}
     </section>
   )
@@ -152,6 +155,37 @@ function DiscountForm({ row, onClose, onDone }: { row: FeeRow; onClose: () => vo
         {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11, marginTop: 10 }}>{error}</p>}
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Apply discount'}</button></div>
       </form>
+    </Modal>
+  )
+}
+
+function ReceiptsList({ row, onClose }: { row: FeeRow; onClose: () => void }) {
+  const [items, setItems] = useState<{ receiptNo: string; amount: number; paidAt: string; mode: string }[] | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    loadReceiptsAction(row.registrationId).then((r) => (r.ok ? setItems(r.data ?? []) : setError(r.error)))
+  }, [row.registrationId])
+  return (
+    <Modal title={`Receipts — ${row.regNo}`} onClose={onClose}>
+      <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name}</p>
+      {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11 }}>{error}</p>}
+      {!items && !error && <p style={{ fontSize: 12, color: '#8b98aa' }}>Loading…</p>}
+      {items && (
+        <table style={{ width: '100%' }}>
+          <thead><tr><th style={{ textAlign: 'left' }}>Receipt</th><th style={{ textAlign: 'left' }}>Date</th><th style={{ textAlign: 'left' }}>Mode</th><th style={{ textAlign: 'right' }}>Amount</th><th /></tr></thead>
+          <tbody>
+            {items.map((i) => (
+              <tr key={i.receiptNo}>
+                <td><strong className="id-text">{i.receiptNo}</strong></td>
+                <td>{fmt(i.paidAt)}</td><td>{i.mode}</td><td style={{ textAlign: 'right' }}>{inr(i.amount)}</td>
+                <td style={{ textAlign: 'right' }}><a className="filter-button" href={`/receipts/${encodeURIComponent(i.receiptNo)}`} target="_blank" rel="noreferrer">Print</a></td>
+              </tr>
+            ))}
+            {!items.length && <tr><td colSpan={5} style={{ padding: 16, color: '#8b98aa' }}>No receipts yet.</td></tr>}
+          </tbody>
+        </table>
+      )}
+      <div className="modal-actions"><button className="button secondary" onClick={onClose}>Close</button></div>
     </Modal>
   )
 }

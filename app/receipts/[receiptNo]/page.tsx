@@ -1,0 +1,19 @@
+import { notFound } from 'next/navigation'
+import { ReceiptSheet } from '@/components/receipt-sheet'
+import { appOrigin, qrSvg } from '@/lib/app-url'
+import { getActor } from '@/lib/auth/current'
+import { withTenant } from '@/lib/db/withTenant'
+import { getReceipt } from '@/modules/fees/service'
+
+export const dynamic = 'force-dynamic'
+export const metadata = { title: 'Receipt | Techcadd' }
+
+// Login required (proxy.ts) and branch-scoped by RLS: a receipt of another branch simply is not found.
+export default async function ReceiptPage({ params }: { params: Promise<{ receiptNo: string }> }) {
+  const { receiptNo } = await params
+  const { actor } = await getActor()
+  const r = await withTenant(actor, (tx) => getReceipt(tx, actor, decodeURIComponent(receiptNo))).catch(() => null)
+  if (!r) notFound()
+  const verifyUrl = `${await appOrigin()}/verify/receipt/${r.token}`
+  return <ReceiptSheet r={r} qr={await qrSvg(verifyUrl)} verifyUrl={verifyUrl} />
+}

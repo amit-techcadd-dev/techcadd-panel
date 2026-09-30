@@ -7,7 +7,7 @@ import { withTenant } from '@/lib/db/withTenant'
 import { createBranch, type CreateBranchInput } from '@/modules/branches/service'
 import { createEnquiry, logCall, transitionEnquiry } from '@/modules/enquiries/service'
 import type { CreateEnquiryInput, LogCallInput, TransitionInput } from '@/modules/enquiries/validators'
-import { applyDiscount, recordPayment, type DiscountInput, type RecordPaymentInput } from '@/modules/fees/service'
+import { applyDiscount, listReceipts, recordPayment, type DiscountInput, type RecordPaymentInput } from '@/modules/fees/service'
 import { createRegistration, transitionRegistration } from '@/modules/registrations/service'
 import type { CreateRegistrationInput, RegTransitionInput } from '@/modules/registrations/validators'
 
@@ -212,4 +212,9 @@ export async function updateRuleAction(key: string, value: number) {
   const res = await run(() => withTenant(actor, (tx) => updateRule(tx, actor, key, value)))
   if (res.ok) revalidatePath('/')
   return res
+}
+
+export async function loadReceiptsAction(registrationId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, async (tx) => (await listReceipts(tx, actor, registrationId)).map((r) => ({ ...r, paidAt: r.paidAt.toISOString() }))))
 }

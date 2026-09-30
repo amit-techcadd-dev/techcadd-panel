@@ -3,7 +3,8 @@ import { eq, sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
 import { branches, departments, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
-import { applyDiscount, getBalance, listFees, listReceipts, recordPayment } from '../modules/fees/service'
+import { rupeesInWords } from '../lib/money'
+import { applyDiscount, getBalance, getReceipt, listFees, listReceipts, recordPayment, verifyReceiptIn } from '../modules/fees/service'
 import { createRegistration } from '../modules/registrations/service'
 
 class Rollback extends Error {}
@@ -49,6 +50,16 @@ async function main() {
       const p2 = await recordPayment(tx, acct, { registrationId: reg.id, amount: 1000000, modeId: cash.id, nextInstallmentDate: '2026-12-01', nextInstallmentAmount: 1000000 })
       check('receipt numbers are sequential and gapless', p2.receipt.receiptNo.endsWith('-00002'))
 
+      const g1 = await getReceipt(tx, acct, p1.receipt.receiptNo)
+      check('receipt 1 prints balance AS AT that payment (not today)', g1.charged === 3000000 && g1.paidToDate === 1000000 && g1.balanceAfter === 2000000, `${g1.balanceAfter}`)
+      const g2 = await getReceipt(tx, acct, p2.receipt.receiptNo)
+      check('receipt 2 balance moves on', g2.paidToDate === 2000000 && g2.balanceAfter === 1000000 && g2.studentName === 'Fee Student')
+      const ok = await verifyReceiptIn(tx, g1.token)
+      check('QR token of a real receipt verifies (amount + branch only)', ok.valid && ok.amount === 1000000 && ok.branch === 'Fee A')
+      const forged = g1.token.slice(0, -1) + (g1.token.endsWith('0') ? '1' : '0')
+      check('a one-character-off token is NOT genuine', !(await verifyReceiptIn(tx, forged)).valid)
+      check('a token for another receipt number does not verify', !(await verifyReceiptIn(tx, p2.receipt.receiptNo + '.' + g1.token.split('.')[1])).valid)
+      check('rupees in words (Indian numbering)', rupeesInWords(1250050) === 'Rupees Twelve Thousand Five Hundred and Fifty Paise Only' && rupeesInWords(15000000) === 'Rupees One Lakh Fifty Thousand Only' && rupeesInWords(0) === 'Rupees Zero Only', rupeesInWords(1250050))
       const fees = await listFees(tx, acct)
       const row = fees.find((f) => f.registrationId === reg.id)!
       check('fee list shows the single next installment (Dec, not Nov)', row.nextDue === '2026-12-01' && row.balance === 1000000, `${row.nextDue}`)

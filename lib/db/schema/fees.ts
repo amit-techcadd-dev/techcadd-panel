@@ -1,4 +1,4 @@
-import { date, index, integer, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { bigint, date, index, integer, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
 import { branches, lookups, users } from './core'
 import { registrations } from './registrations'
 
@@ -12,6 +12,7 @@ export const feeLedger = pgTable(
   'fee_ledger',
   {
     id: id(),
+    seq: bigint('seq', { mode: 'number' }).notNull().generatedAlwaysAsIdentity(), // strict order, immune to same-transaction timestamp ties
     branchId: uuid('branch_id').notNull().references(() => branches.id),
     registrationId: uuid('registration_id').notNull().references(() => registrations.id),
     entryType: ledgerEntryEnum('entry_type').notNull(),

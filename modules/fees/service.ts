@@ -6,6 +6,8 @@ import { assertCan, can } from '@/lib/auth/permissions'
 import { branches, feeLedger, installments, lookups, payments, receipts, registrations, settings } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { nextReceiptNo } from '@/lib/numbering'
+import { parseReceiptToken, receiptToken, receiptTokenValid } from '@/lib/receipt-token'
+import { withSystem } from '@/lib/db/withTenant'
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const paise = z.number().int().positive()
@@ -156,4 +158,67 @@ export async function listReceipts(tx: Tx, actor: Actor, registrationId: string)
     .innerJoin(lookups, eq(lookups.id, payments.modeId))
     .where(eq(payments.registrationId, registrationId))
     .orderBy(payments.paidAt)
+}
+
+export type ReceiptView = {
+  receiptNo: string; token: string; paidAt: string; amount: number; mode: string; txnRef: string | null
+  studentName: string; phone: string; regNo: string; course: string
+  branchName: string; branchAddress: string | null; branchPhone: string | null; gstin: string | null
+  charged: number; discounted: number; paidToDate: number; balanceAfter: number; receivedBy: string | null
+}
+
+/** Everything printed on a receipt. Balances are as at the moment of THIS payment (ledger rows up to and including it). */
+export async function getReceipt(tx: Tx, actor: Actor, receiptNo: string): Promise<ReceiptView> {
+  assertCan(actor.role, 'read', 'receipt')
+  const res = await tx.execute<{
+    receipt_no: string; payment_id: string; amount: number; paid_at: string; mode: string; txn_ref: string | null
+    name: string; phone: string; reg_no: string; course: string
+    bname: string; baddr: string | null; bphone: string | null; gstin: string | null; received_by: string | null
+    charged: number; discounted: number; paid_to_date: number; balance_after: number
+  }>(sql`
+    select rc.receipt_no, pay.id as payment_id, pay.amount, pay.paid_at::text, m.value as mode, pay.txn_ref,
+      trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, r.reg_no, coalesce(c.title, d.name) as course,
+      b.name as bname, b.address as baddr, b.phone as bphone, b.gstin, u.name as received_by,
+      coalesce(sum(l.amount) filter (where l.entry_type = 'charge'), 0)::int as charged,
+      coalesce(-sum(l.amount) filter (where l.entry_type = 'discount'), 0)::int as discounted,
+      coalesce(-sum(l.amount) filter (where l.entry_type = 'payment'), 0)::int as paid_to_date,
+      coalesce(sum(l.amount), 0)::int as balance_after
+    from receipts rc
+    join payments pay on pay.id = rc.payment_id
+    join lookups m on m.id = pay.mode_id
+    join registrations r on r.id = pay.registration_id
+    join persons p on p.id = r.person_id
+    join departments d on d.id = r.department_id
+    left join courses c on c.id = r.course_id
+    join branches b on b.id = rc.branch_id
+    left join users u on u.id = pay.received_by
+    join fee_ledger pl on pl.ref_id = pay.id and pl.entry_type = 'payment'
+    join fee_ledger l on l.registration_id = r.id and l.seq <= pl.seq
+    where rc.receipt_no = ${receiptNo}
+    group by rc.receipt_no, pay.id, pay.amount, pay.paid_at, m.value, pay.txn_ref, p.first_name, p.last_name, p.phone, r.reg_no, c.title, d.name, b.name, b.address, b.phone, b.gstin, u.name`);
+  const r = res.rows[0];
+  if (!r) throw new Error('Receipt not found');
+  return {
+    receiptNo: r.receipt_no, token: receiptToken(r.receipt_no, r.payment_id, r.amount), paidAt: r.paid_at, amount: r.amount, mode: r.mode, txnRef: r.txn_ref,
+    studentName: r.name, phone: r.phone, regNo: r.reg_no, course: r.course,
+    branchName: r.bname, branchAddress: r.baddr, branchPhone: r.bphone, gstin: r.gstin,
+    charged: r.charged, discounted: r.discounted, paidToDate: r.paid_to_date, balanceAfter: r.balance_after, receivedBy: r.received_by,
+  };
+}
+
+export type ReceiptCheck = { valid: false } | { valid: true; receiptNo: string; amount: number; paidAt: string; mode: string; branch: string };
+
+/** Public: confirms a QR token is genuine. Reveals amount/date/branch only - no student identity. */
+export const verifyReceipt = (token: string): Promise<ReceiptCheck> => withSystem((tx) => verifyReceiptIn(tx, token));
+
+export async function verifyReceiptIn(tx: Tx, token: string): Promise<ReceiptCheck> {
+  const t = parseReceiptToken(token);
+  if (!t) return { valid: false } as const;
+  const res = await tx.execute<{ payment_id: string; amount: number; paid_at: string; mode: string; branch: string }>(sql`
+    select pay.id as payment_id, pay.amount, pay.paid_at::text, m.value as mode, b.name as branch
+    from receipts rc join payments pay on pay.id = rc.payment_id join lookups m on m.id = pay.mode_id join branches b on b.id = rc.branch_id
+    where rc.receipt_no = ${t.receiptNo}`);
+  const r = res.rows[0];
+  if (!r || !receiptTokenValid(t.receiptNo, r.payment_id, r.amount, t.mac)) return { valid: false } as const;
+  return { valid: true, receiptNo: t.receiptNo, amount: r.amount, paidAt: r.paid_at, mode: r.mode, branch: r.branch } as const;
 }
