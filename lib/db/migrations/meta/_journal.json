@@ -29,6 +29,20 @@
       "when": 1790746448900,
       "tag": "0003_admissions_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1790746953752,
+      "tag": "0004_registrations",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1790746954977,
+      "tag": "0005_registrations_rls",
+      "breakpoints": true
     }
   ]
 }
