@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from 'react'
 import { Plus } from 'lucide-react'
-import { addBatchMemberAction, addCapstoneAction, approveCapstoneAction, createBatchAction, loadRosterAction, saveAttendanceAction } from '@/app/actions'
+import { addBatchMemberAction, addCapstoneAction, addGradeAction, approveCapstoneAction, createBatchAction, loadRosterAction, saveAttendanceAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import type { RosterRow } from '@/modules/academics/service'
 import type { Catalogs } from '@/modules/catalog/service'
@@ -25,6 +25,7 @@ export function AttendancePanel({
   const [marks, setMarks] = useState<Record<string, boolean>>({})
   const [adding, setAdding] = useState(false)
   const [memberPick, setMemberPick] = useState('')
+  const [grading, setGrading] = useState<RosterRow | null>(null)
   const [pending, start] = useTransition()
   const batch = batches.find((b) => b.id === batchId)
 
@@ -64,12 +65,13 @@ export function AttendancePanel({
           )}
           <div className="table-scroll">
             <table>
-              <thead><tr><th>Student</th><th>Overall</th><th>Present on {date}</th><th>Capstone</th></tr></thead>
+              <thead><tr><th>Student</th><th>Attendance</th><th>Avg. score</th><th>Present on {date}</th><th>Capstone</th></tr></thead>
               <tbody>
                 {roster.map((r) => (
                   <tr key={r.registrationId}>
                     <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.regNo}</span></div></td>
                     <td>{r.pct}%</td>
+                    <td>{r.avgScore != null ? `${r.avgScore}%` : '—'}{r.graded > 0 && <small>{r.graded} graded</small>}{canMark && <button className="filter-button" style={{ marginLeft: 6 }} onClick={() => setGrading(r)}>Grade</button>}</td>
                     <td><input type="checkbox" disabled={!canMark} checked={marks[r.registrationId] ?? true} onChange={(e) => setMarks((m) => ({ ...m, [r.registrationId]: e.target.checked }))} aria-label={`Present: ${r.name}`} /></td>
                     <td>
                       {r.capstoneApproved ? <span className="status-badge status-green"><span className="status-dot" />Approved</span>
@@ -78,7 +80,7 @@ export function AttendancePanel({
                     </td>
                   </tr>
                 ))}
-                {!roster.length && <tr><td colSpan={4} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>No students in this batch yet.</td></tr>}
+                {!roster.length && <tr><td colSpan={5} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>No students in this batch yet.</td></tr>}
               </tbody>
             </table>
           </div>
@@ -89,6 +91,7 @@ export function AttendancePanel({
           )}
         </div>
       )}
+      {grading && <GradeForm row={grading} onClose={() => setGrading(null)} onDone={(m) => { setGrading(null); notify(m); void refresh() }} />}
       {adding && <BatchForm catalogs={catalogs} trainers={trainers} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
     </section>
   )
@@ -122,6 +125,34 @@ function BatchForm({ catalogs, trainers, onClose, onDone }: { catalogs: Catalogs
         </div>
         <Err msg={error} />
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Create batch'}</button></div>
+      </form>
+    </Modal>
+  )
+}
+
+function GradeForm({ row, onClose, onDone }: { row: RosterRow; onClose: () => void; onDone: (m: string) => void }) {
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const fd = new FormData(e.currentTarget)
+    start(async () => {
+      const res = await addGradeAction(row.registrationId, String(fd.get('kind')) as 'assignment' | 'test', String(fd.get('title') ?? ''), Number(fd.get('score')), Number(fd.get('max')))
+      if (!res.ok) return setError(res.error)
+      onDone('Grade saved')
+    })
+  }
+  return (
+    <Modal title={`Grade — ${row.name}`} onClose={onClose}>
+      <form onSubmit={submit}>
+        <div className="form-grid">
+          <label>Type<select name="kind" defaultValue="assignment"><option value="assignment">Assignment</option><option value="test">Test</option></select></label>
+          <label>Title<span className="required-mark">*</span><input name="title" required placeholder="e.g. Unit 2 test" /></label>
+          <label>Marks obtained<span className="required-mark">*</span><input name="score" type="number" min="0" step="1" required /></label>
+          <label>Out of<span className="required-mark">*</span><input name="max" type="number" min="1" step="1" required defaultValue={100} /></label>
+        </div>
+        <Err msg={error} />
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save grade'}</button></div>
       </form>
     </Modal>
   )

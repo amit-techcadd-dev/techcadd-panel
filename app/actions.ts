@@ -218,3 +218,8 @@ export async function loadReceiptsAction(registrationId: string) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => (await listReceipts(tx, actor, registrationId)).map((r) => ({ ...r, paidAt: r.paidAt.toISOString() }))))
 }
+
+export async function addGradeAction(registrationId: string, kind: 'assignment' | 'test', title: string, score: number, maxScore: number) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, async (tx) => (await addAssessment(tx, actor, { registrationId, kind, title, score, maxScore })).id))
+}

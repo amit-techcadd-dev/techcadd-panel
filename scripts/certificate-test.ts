@@ -4,7 +4,7 @@ import { eq, sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
 import { branches, departments, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
-import { addAssessment, addBatchMember, approveCapstone, createBatch, createSession, markAttendance } from '../modules/academics/service'
+import { addAssessment, addBatchMember, approveCapstone, batchRoster, createBatch, createSession, markAttendance } from '../modules/academics/service'
 import { approveCertificate, certificateOverview, getEligibility, rejectCertificate, requestCertificate, revokeCertificate, verifyCertificateIn } from '../modules/certificates/service'
 import { createEnquiry } from '../modules/enquiries/service'
 import { recordPayment } from '../modules/fees/service'
@@ -74,6 +74,14 @@ async function main() {
       el = await getEligibility(tx, reg.id)
       check('90% attendance passes; only capstone blocks', el.attendancePct === 90 && el.reasons.length === 1 && /Capstone/.test(el.reasons[0]), el.reasons.join(' | '))
 
+      await addAssessment(tx, trainer, { registrationId: reg.id, kind: 'test', title: 'Unit 1', score: 40, maxScore: 50 })
+      await addAssessment(tx, trainer, { registrationId: reg.id, kind: 'assignment', title: 'HW 1', score: 6, maxScore: 10 })
+      const rosterNow = await batchRoster(tx, trainer, batch.id)
+      check('roster shows the average of graded work (80% and 60% -> 70%)', rosterNow.rows[0].avgScore === 70 && rosterNow.rows[0].graded === 2, String(rosterNow.rows[0].avgScore))
+      await throws(tx, 'score above the maximum is rejected', () => addAssessment(tx, trainer, { registrationId: reg.id, kind: 'test', title: 'Bad', score: 11, maxScore: 10 }), /between 0 and/)
+      await throws(tx, 'a test needs marks', () => addAssessment(tx, trainer, { registrationId: reg.id, kind: 'test', title: 'No marks' }), /required/)
+      await throws(tx, 'other trainer cannot grade my student', () => addAssessment(tx, otherTrainer, { registrationId: reg.id, kind: 'test', title: 'x', score: 1, maxScore: 2 }), /not in your batch/)
+      await throws(tx, 'counselor cannot grade', () => addAssessment(tx, counselor, { registrationId: reg.id, kind: 'test', title: 'x', score: 1, maxScore: 2 }), /Forbidden/)
       const cap = await addAssessment(tx, trainer, { registrationId: reg.id, kind: 'capstone', title: 'Final project' })
       await throws(tx, 'counselor cannot approve a capstone', () => approveCapstone(tx, counselor, cap.id), /Forbidden/)
       await approveCapstone(tx, trainer, cap.id)
