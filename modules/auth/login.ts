@@ -1,0 +1,37 @@
+import { eq } from 'drizzle-orm'
+import { audit } from '@/lib/audit'
+import { verifyPassword } from '@/lib/auth/password'
+import { primaryRole, type Session } from '@/lib/auth/session'
+import { branches, userRoles, users } from '@/lib/db/schema'
+import { withSystem } from '@/lib/db/withTenant'
+import { clearLimit, underLimit } from '@/lib/redis'
+
+export type LoginResult = { ok: true; session: Session } | { ok: false; error: string }
+
+const GENERIC = 'Invalid email or password'
+
+export async function login(emailRaw: string, password: string, ip?: string): Promise<LoginResult> {
+  const email = emailRaw.trim().toLowerCase()
+  const rlKey = `login:${email}:${ip ?? 'na'}`
+  if (!(await underLimit(rlKey, 5, 15 * 60))) return { ok: false, error: 'Too many attempts. Try again in 15 minutes.' }
+
+  const result = await withSystem(async (tx) => {
+    const [u] = await tx.select().from(users).where(eq(users.email, email))
+    if (!u || !u.isActive || u.deletedAt) return null
+    if (!(await verifyPassword(u.passwordHash, password))) return null
+    const roles = (await tx.select().from(userRoles).where(eq(userRoles.userId, u.id))).map((r) => r.role)
+    if (!roles.length) return null
+    let branchName: string | null = null
+    if (u.branchId) {
+      const [b] = await tx.select().from(branches).where(eq(branches.id, u.branchId))
+      branchName = b?.name ?? null
+    }
+    const session: Session = { userId: u.id, name: u.name, email: u.email, roles, role: primaryRole(roles), branchId: u.branchId, branchName }
+    await audit(tx, { userId: u.id, role: session.role, branchId: u.branchId }, { action: 'login', entity: 'user', entityId: u.id, ip })
+    return session
+  })
+
+  if (!result) return { ok: false, error: GENERIC }
+  await clearLimit(rlKey)
+  return { ok: true, session: result }
+}

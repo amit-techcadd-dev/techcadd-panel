@@ -324,3 +324,16 @@ Assumption: current records are in Excel/paper. Before M2 go-live:
 4. Start **M1**: login and branch-scoped shell, replacing the hard-coded "Priya Sharma / Bandra West" header.
 
 **Document precedence when files disagree:** `fildes.md` (fields and values) > `insti.md` (plan and rules) > `project.md` (long-term vision) > mockup UI (illustration only).
+
+---
+
+## 14. Progress log
+
+| Date | Slice | Status |
+|---|---|---|
+| 2026-09-30 | **M0 Foundation** | Done. Migrations applied on Coolify `techcadd-panel-postgres`; catalogs from `fildes.md` seeded; RLS, gapless numbering and append-only audit verified by `pnpm db:test` (11/11). |
+| 2026-09-30 | **M1 Access (part 1)** | Done: argon2 login, signed-cookie session, Redis rate limit, route guard (`proxy.ts`), `can()` permission table, session-aware shell. Verified by `pnpm test:auth` (6/6), `pnpm test:unit` (11/11) and a browser login. |
+| — | M1 (part 2) | Next: branch/user/catalog admin screens (needs the real branch list, §12 Q1). |
+| — | M2 Enquiry desk | Next: `persons`, `calls`, `enquiries` and events. |
+
+Commands: `pnpm db:migrate` · `pnpm db:seed` · `pnpm db:test` · `pnpm test:auth` · `pnpm test:unit` · `pnpm typecheck`.
