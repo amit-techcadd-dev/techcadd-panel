@@ -10,13 +10,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const { actor } = await getActor()
   const d = await withTenant(actor, (tx) => getDocument(tx, actor, id)).catch(() => null)
   if (!d) return new Response('Not found', { status: 404 })
-  const download = new URL(req.url).searchParams.has('download')
+  // Images open in the tab; PDFs always download (a sandboxed tab cannot show Chrome's PDF viewer reliably).
+  const download = new URL(req.url).searchParams.has('download') || d.mime === 'application/pdf'
   return new Response(new Uint8Array(d.data), {
     headers: {
       'Content-Type': d.mime,
       'Content-Length': String(d.sizeBytes),
       'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(d.fileName)}`,
-      'Content-Security-Policy': 'sandbox', // opened inline, a file can never run script on our origin
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'private, no-store',
     },

@@ -35,6 +35,11 @@ const nextConfig = {
           { key: 'Content-Security-Policy', value: CSP },
         ],
       },
+      {
+        // Uploaded files: later rules win, so this replaces the page CSP. Sandboxed, nothing else may load.
+        source: '/documents/:path*',
+        headers: [{ key: 'Content-Security-Policy', value: "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'" }],
+      },
     ]
   },
 }

@@ -280,6 +280,7 @@ async function main() {
       const file = await cp.request.get(`${BASE}${await link.getAttribute('href')}`)
       if (file.status() !== 200 || file.headers()['content-type'] !== 'application/pdf' || !(await file.text()).startsWith('%PDF')) throw new Error('download did not return the PDF')
       if (!/sandbox/.test(file.headers()['content-security-policy'] ?? '')) throw new Error('document must be served sandboxed')
+      if (!/^attachment/.test(file.headers()['content-disposition'] ?? '')) throw new Error('PDFs must download, not open inline')
       await m.locator('input[type=file]').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('<script>alert(1)</script>') })
       await m.getByRole('button', { name: 'Upload' }).click()
       await m.getByText('Only PDF, JPG, PNG or WebP files can be uploaded').waitFor()
