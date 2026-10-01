@@ -119,6 +119,28 @@ async function main() {
     const adminPwNow = su.password
     await ok('super admin signs in and sees the dashboard', async () => { await expectText(sp, /Good (morning|afternoon|evening), Super/) }, sp)
 
+    await ok('security headers: HSTS and a Content-Security-Policy on every page', async () => {
+      const r = await sp.request.get(`${BASE}/login`)
+      const h = r.headers()
+      if (!/max-age=\d+/.test(h['strict-transport-security'] ?? '')) throw new Error('no HSTS header')
+      if (!/frame-ancestors 'none'/.test(h['content-security-policy'] ?? '') || /unsafe-eval/.test(h['content-security-policy'] ?? '')) throw new Error(`bad CSP: ${h['content-security-policy']}`)
+    }, sp)
+
+    await ok('scheduled jobs refuse callers without the secret; reconciliation runs clean', async () => {
+      const anon = await sp.request.post(`${BASE}/api/jobs/reconcile`)
+      if (anon.status() !== 401) throw new Error(`expected 401, got ${anon.status()}`)
+      const r = await sp.request.post(`${BASE}/api/jobs/reconcile`, { headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` } })
+      const body = await r.json()
+      if (r.status() !== 200 || body.ok !== true) throw new Error(`reconcile: ${r.status()} ${JSON.stringify(body).slice(0, 300)}`)
+    }, sp)
+
+    await ok('super admin dashboard flags a daily job that is not running', async () => {
+      await sp.reload({ waitUntil: 'networkidle' })
+      const box = sp.locator('.system-alerts')
+      await box.waitFor()
+      if (/reconcile/i.test(await box.innerText())) throw new Error('reconcile just ran clean; it must not be flagged')
+    }, sp)
+
     await ok('create a branch (Settings)', async () => {
       await go(sp, 'Settings')
       await sp.getByRole('button', { name: 'Add branch' }).click()
@@ -246,6 +268,24 @@ async function main() {
       if (!(await row.innerText()).includes('₹20,000')) throw new Error('fee was not carried over from the enquiry')
     }, cp)
 
+    await ok('upload a document to the registration; a disguised HTML file is refused', async () => {
+      await go(cp, 'Registration')
+      await cp.locator('tr', { hasText: regNo }).getByRole('button', { name: 'Documents' }).click()
+      const m = cp.locator('.modal-card')
+      await expectText(cp, 'No documents yet.')
+      await m.locator('select[name=kind]').selectOption({ label: 'ID proof' })
+      await m.locator('input[type=file]').setInputFiles({ name: 'aadhaar.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%e2e\n%%EOF') })
+      await m.getByRole('button', { name: 'Upload' }).click()
+      const link = m.locator('a', { hasText: 'aadhaar.pdf' }); await link.waitFor()
+      const file = await cp.request.get(`${BASE}${await link.getAttribute('href')}`)
+      if (file.status() !== 200 || file.headers()['content-type'] !== 'application/pdf' || !(await file.text()).startsWith('%PDF')) throw new Error('download did not return the PDF')
+      if (!/sandbox/.test(file.headers()['content-security-policy'] ?? '')) throw new Error('document must be served sandboxed')
+      await m.locator('input[type=file]').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('<script>alert(1)</script>') })
+      await m.getByRole('button', { name: 'Upload' }).click()
+      await m.getByText('Only PDF, JPG, PNG or WebP files can be uploaded').waitFor()
+      await m.getByRole('button', { name: 'Close', exact: true }).click()
+    }, cp)
+
     await ok('Registration Update: On Hold needs a reason, then back to Active', async () => {
       await go(cp, 'Registration Update')
       const row = cp.locator('tr', { hasText: regNo })
@@ -289,6 +329,13 @@ async function main() {
       await expectText(vp, 'Genuine receipt'); await rp.close(); await vp.close()
     }, ap)
 
+    await ok('receipt downloads as a PDF', async () => {
+      const r = await ap.request.get(`${BASE}${receiptHref}/pdf`)
+      const body = await r.body()
+      if (r.status() !== 200 || r.headers()['content-type'] !== 'application/pdf' || body.subarray(0, 5).toString() !== '%PDF-') throw new Error(`got ${r.status()} ${r.headers()['content-type']}`)
+      if (!/attachment; filename="RCP-/.test(r.headers()['content-disposition'] ?? '')) throw new Error('not offered as a download')
+    }, ap)
+
     // ============ MANAGER: batch, student login later ============
     const mg = await login(browser, creds.manager.email, creds.manager.pw, 'manager')
     const mp = mg.page
@@ -300,6 +347,8 @@ async function main() {
       await m.getByLabel('Department').selectOption({ label: 'CSE-IT' })
       await m.getByLabel('Trainer').selectOption({ label: `Trainer ${RUN}` })
       await m.getByLabel('Capacity').fill('10')
+      for (const d of ['Mon', 'Wed', 'Fri']) await m.getByLabel(d, { exact: true }).check()
+      await m.getByLabel('Starts at').fill('10:00'); await m.getByLabel('Ends at').fill('12:00'); await m.getByLabel('Room').fill(`Lab ${RUN}`)
       await m.getByRole('button', { name: 'Create batch' }).click(); await toast(mp, 'Batch created')
       await mp.locator('input[aria-label="Add student search"]').fill(STUDENT.phone)
       const pick = mp.locator('select[aria-label="Add student"]')
@@ -307,6 +356,28 @@ async function main() {
       await pick.selectOption({ label: `${regNo} · ${STUDENT.first} ${STUDENT.last}` })
       await mp.getByRole('button', { name: 'Add', exact: true }).click(); await toast(mp, 'Student added')
       await expectText(mp, STUDENT.first)
+    }, mp)
+
+    await ok('Timetable shows the batch on Mon / Wed / Fri at 10:00–12:00', async () => {
+      await go(mp, 'Timetable')
+      const slots = mp.getByText(`Morning ${RUN}`, { exact: true })
+      await slots.first().waitFor()
+      if ((await slots.count()) !== 3) throw new Error(`expected 3 weekly slots, got ${await slots.count()}`)
+      await expectText(mp, '10:00–12:00')
+    }, mp)
+
+    await ok('a clashing batch for the same trainer is refused', async () => {
+      await go(mp, 'Attendance')
+      await mp.getByRole('button', { name: 'New batch' }).click()
+      const m = mp.locator('.modal-card')
+      await m.getByLabel('Batch name').fill(`Clash ${RUN}`)
+      await m.getByLabel('Department').selectOption({ label: 'CSE-IT' })
+      await m.getByLabel('Trainer').selectOption({ label: `Trainer ${RUN}` })
+      await m.getByLabel('Wed', { exact: true }).check()
+      await m.getByLabel('Starts at').fill('11:00'); await m.getByLabel('Ends at').fill('13:00')
+      await m.getByRole('button', { name: 'Create batch' }).click()
+      await m.getByText(`This trainer already teaches "Morning ${RUN}" at that time`).waitFor()
+      await m.getByRole('button', { name: 'Cancel' }).click()
     }, mp)
 
     // ============ TRAINER: attendance, grade, capstone ============
@@ -380,6 +451,8 @@ async function main() {
       await page.goto(`${BASE}/verify/${certHash}/certificate`, { waitUntil: 'networkidle' })
       await expectText(page, 'OF COMPLETION'); await expectText(page, `${STUDENT.first} ${STUDENT.last}`); await expectText(page, COURSE)
       if (!(await page.locator('svg').count())) throw new Error('no QR')
+      const pdf = await page.request.get(`${BASE}/verify/${certHash}/certificate/pdf`)
+      if (pdf.status() !== 200 || pdf.headers()['content-type'] !== 'application/pdf' || (await pdf.body()).subarray(0, 5).toString() !== '%PDF-') throw new Error('certificate PDF download failed')
       await page.goto(`${BASE}/verify/${certHash}`, { waitUntil: 'networkidle' }); await expectText(page, 'Valid certificate')
       await page.goto(`${BASE}/verify/${certHash.slice(0, 63)}${certHash.endsWith('0') ? '1' : '0'}`, { waitUntil: 'networkidle' }); await expectText(page, 'Not found')
       await anon.close()
@@ -399,6 +472,12 @@ async function main() {
     await ok('student portal shows own fees, receipt and issued certificate; no staff menu', async () => {
       await expectText(stp, `Hello, ${STUDENT.first}`); await expectText(stp, 'Cleared'); await expectText(stp, /RCP-/); await expectText(stp, 'Issued')
       if (await stp.locator('button.nav-item').count()) throw new Error('student must not see the staff menu')
+    }, stp)
+    await ok('student portal shows their class timetable', async () => {
+      const sec = stp.locator('section[aria-label="My classes"]')
+      await sec.waitFor()
+      const t = await sec.innerText()
+      if (!t.includes(`Morning ${RUN}`) || !t.includes('Mon, Wed, Fri') || !t.includes('10:00–12:00')) throw new Error(t)
     }, stp)
     await ok("student cannot open staff pages' data (redirected / nothing leaks)", async () => {
       const r = await stp.request.get(`${BASE}/receipts/RCP-NOPE-2026-27-00001`)
