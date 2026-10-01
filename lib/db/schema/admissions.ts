@@ -91,12 +91,14 @@ export const enquiries = pgTable(
     notJoinedReasonId: uuid('not_joined_reason_id').references(() => lookups.id),
     nextFollowUp: date('next_follow_up'),
     finalRemarks: text('final_remarks'),
+    legacyRef: text('legacy_ref'), // key from the old records, set only by the importer (insti.md §11)
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     unique('enquiries_no_uq').on(t.enquiryNo),
+    unique('enquiries_legacy_uq').on(t.branchId, t.legacyRef),
     index('enquiries_branch_status_idx').on(t.branchId, t.status),
     index('enquiries_person_idx').on(t.personId),
   ],

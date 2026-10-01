@@ -44,6 +44,27 @@ export async function postCharge(tx: Tx, actor: Actor, reg: { id: string; branch
   await tx.insert(feeLedger).values({ branchId: reg.branchId, registrationId: reg.id, entryType: 'charge', amount: reg.totalFee, note: 'Course fee', createdBy: actor.userId })
 }
 
+/**
+ * Data migration only (insti.md §11.5): what a student paid BEFORE this system becomes one ADJUSTMENT row,
+ * so the ledger starts at the right balance without minting receipts for old payments. Optionally schedules
+ * the next installment from the old records.
+ */
+export async function postOpeningBalance(tx: Tx, actor: Actor, reg: { id: string; branchId: string; totalFee: number }, paidBefore: number, next?: { dueDate: string; amount: number } | null) {
+  assertCan(actor.role, 'create', 'fee')
+  if (!Number.isInteger(paidBefore) || paidBefore < 0) throw new Error('Amount paid must be zero or more')
+  if (paidBefore > reg.totalFee) throw new Error('Amount paid is more than the total fee')
+  if (paidBefore > 0) {
+    await tx.insert(feeLedger).values({ branchId: reg.branchId, registrationId: reg.id, entryType: 'adjustment', amount: -paidBefore, note: 'Opening balance: paid before migration', createdBy: actor.userId })
+  }
+  const remaining = reg.totalFee - paidBefore
+  if (next) {
+    if (remaining <= 0) throw new Error('Next due given but nothing is left to pay')
+    if (next.amount <= 0 || next.amount > remaining) throw new Error('Next due amount must be between 1 and the remaining balance')
+    await tx.insert(installments).values({ branchId: reg.branchId, registrationId: reg.id, dueDate: next.dueDate, amount: next.amount })
+  }
+  return { balance: remaining }
+}
+
 export async function recordPayment(tx: Tx, actor: Actor, raw: RecordPaymentInput) {
   assertCan(actor.role, 'create', 'fee')
   const input = recordPaymentInput.parse(raw)

@@ -24,6 +24,7 @@ export const registrations = pgTable(
     enrollmentDate: date('enrollment_date').notNull(),
     totalFee: integer('total_fee').notNull().default(0), // paise
     status: registrationStatusEnum('status').notNull().default('active'),
+    legacyRegNo: text('legacy_reg_no'), // ID from the old records (Excel/paper), kept as-is on import (insti.md §11)
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -31,6 +32,7 @@ export const registrations = pgTable(
   (t) => [
     unique('registrations_reg_no_uq').on(t.regNo),
     unique('registrations_enquiry_uq').on(t.enquiryId), // one enquiry converts once
+    unique('registrations_legacy_uq').on(t.branchId, t.legacyRegNo), // re-running an import never duplicates
     index('registrations_branch_status_idx').on(t.branchId, t.status),
     index('registrations_person_idx').on(t.personId),
   ],

@@ -118,7 +118,7 @@ export async function listRegistrations(
   const q = opts.q?.trim()
   const where = and(
     opts.status ? eq(registrations.status, opts.status) : undefined,
-    q ? or(ilike(persons.firstName, `%${q}%`), ilike(persons.lastName, `%${q}%`), ilike(persons.phone, `%${q}%`), ilike(registrations.regNo, `%${q}%`)) : undefined,
+    q ? or(ilike(persons.firstName, `%${q}%`), ilike(persons.lastName, `%${q}%`), ilike(persons.phone, `%${q}%`), ilike(registrations.regNo, `%${q}%`), ilike(registrations.legacyRegNo, `%${q}%`)) : undefined,
   )
   const rows = await tx
     .select({
@@ -152,7 +152,7 @@ export async function searchActiveRegistrations(tx: Tx, actor: Actor, q: string)
   const res = await tx.execute<{ id: string; reg_no: string; name: string }>(sql`
     select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name
     from registrations r join persons p on p.id = r.person_id
-    where r.status = 'active' and (${q.trim() === ''} or p.first_name ilike ${like} or p.last_name ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like})
+    where r.status = 'active' and (${q.trim() === ''} or p.first_name ilike ${like} or p.last_name ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like} or r.legacy_reg_no ilike ${like})
     order by r.created_at desc limit 20`)
   return res.rows.map((r) => ({ id: r.id, label: `${r.reg_no} · ${r.name}` }))
 }
