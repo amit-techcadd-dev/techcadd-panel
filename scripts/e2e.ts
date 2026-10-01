@@ -284,7 +284,7 @@ async function main() {
       await m.locator('input[type=file]').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('<script>alert(1)</script>') })
       await m.getByRole('button', { name: 'Upload' }).click()
       await m.getByText('Only PDF, JPG, PNG or WebP files can be uploaded').waitFor()
-      await m.getByRole('button', { name: 'Close', exact: true }).click()
+      await m.locator('.modal-actions').getByRole('button', { name: 'Close', exact: true }).click()
     }, cp)
 
     await ok('Registration Update: On Hold needs a reason, then back to Active', async () => {
