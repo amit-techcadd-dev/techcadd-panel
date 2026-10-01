@@ -6,6 +6,9 @@ import { passwordProblem, sessionValidity } from '../lib/auth/validity'
 import { branches, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { changePasswordIn, loadUserStateIn } from '../modules/auth/account'
+import { readResetToken, signResetToken } from '../lib/auth/reset-token'
+import { readSession } from '../lib/auth/session'
+import { resetPasswordIn } from '../modules/auth/reset'
 import { createStudentLogin, createUser, resetUserPassword, setUserActive } from '../modules/users/service'
 import { createRegistration } from '../modules/registrations/service'
 import { departments } from '../lib/db/schema'
@@ -92,6 +95,20 @@ async function main() {
       const rs = await resetUserPassword(tx, mgr, staff.user.id)
       check('manager can reset own-branch staff', rs.tempPassword.length >= 10)
       await throws(tx, 'manager cannot reset another manager / admin', () => resetUserPassword(tx, mgr, sup.id), /not found|Forbidden/)
+
+      // forgot password: reset by emailed link
+      const [lu] = await tx.select().from(users).where(eq(users.id, staff.user.id))
+      const link = await signResetToken(lu.id, lu.passwordChangedAt.getTime())
+      check('a reset token is not accepted as a session', (await readSession(link)) === null && (await readResetToken(link))?.userId === lu.id)
+      check('a tampered reset token is refused', !(await resetPasswordIn(tx, link.slice(0, -2) + 'xx', 'Link-chosen-pass-5')).ok)
+      check('a weak password is refused on the reset link', !(await resetPasswordIn(tx, link, 'short1')).ok)
+      await new Promise((r) => setTimeout(r, 20))
+      check('a valid reset link sets the new password', (await resetPasswordIn(tx, link, 'Link-chosen-pass-5')).ok)
+      const [lu2] = await tx.select().from(users).where(eq(users.id, lu.id))
+      check('...the new password works, no forced change, old sessions void', (await verifyPassword(lu2.passwordHash, 'Link-chosen-pass-5')) && !lu2.mustChangePassword && lu2.passwordChangedAt.getTime() > lu.passwordChangedAt.getTime())
+      check('the same reset link cannot be used twice', !(await resetPasswordIn(tx, link, 'Another-chosen-9')).ok)
+      await setUserActive(tx, mgr, lu.id, false)
+      check('a deactivated user cannot reset by link', !(await resetPasswordIn(tx, await signResetToken(lu.id, lu2.passwordChangedAt.getTime()), 'Another-chosen-9')).ok)
 
       // student logins also start with a forced change
       const reg = await createRegistration(tx, { ...mgr, role: 'counselor' }, { person: { firstName: 'Stu', phone: '9400000001' }, departmentId: dept.id, totalFee: 1000, enrollmentDate: '2026-10-01' })
