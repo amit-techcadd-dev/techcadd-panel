@@ -91,6 +91,21 @@ async function main() {
       await throws(tx, 'promotion needs a department', () => promoteCall(tx, counselor, c2.call.id), /department/i)
       check('call list shows both calls, newest first', (await listCalls(tx, counselor)).length === 2)
 
+      // ---- "All branches" counts active branches only (branch A now has 4 enquiries: 3 + the promoted call) --
+      await tx.execute(sql`reset role`)
+      const sup: Actor = { userId: um.id, role: 'super_admin', branchId: null }
+      await applyTenant(tx, sup)
+      const allBefore = await dashboard(tx, sup, null)
+      const repBefore = await reports(tx, sup, null)
+      await tx.update(branches).set({ isActive: false }).where(eq(branches.id, a.id))
+      const allAfter = await dashboard(tx, sup, null)
+      const picked = await dashboard(tx, sup, a.id)
+      check('a deactivated branch drops out of "All branches" totals', allBefore.enquiries.total - allAfter.enquiries.total === 4 && allBefore.feesCollected.total - allAfter.feesCollected.total === 400000)
+      check('a deactivated branch is still viewable when picked', picked.enquiries.total === 4)
+      const repAfter = await reports(tx, sup, null)
+      check('reports skip it too', repBefore.funnel.enquiries - repAfter.funnel.enquiries === 4 && !repAfter.branches.some((x) => x.code === 'OA1'))
+      await tx.update(branches).set({ isActive: true }).where(eq(branches.id, a.id))
+
       // ---- isolation -------------------------------------------------------------
       await tx.execute(sql`reset role`)
       await applyTenant(tx, mgrB)

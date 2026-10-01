@@ -1,7 +1,7 @@
 // Login flow against the real DB: good password, bad password, session round-trip, rate limit.
 import { readSession, signSession } from '../lib/auth/session'
 import { pool } from '../lib/db/client'
-import { redis } from '../lib/redis'
+import { clearLimit, redis } from '../lib/redis'
 import { login } from '../modules/auth/login'
 
 let failed = 0
@@ -22,7 +22,7 @@ async function main() {
   let last: any
   for (let i = 0; i < 7; i++) last = await login(email, 'bad', ip + 'c')
   check('brute force is rate limited', !last.ok && /Too many/.test(last.error))
-  await redis.del(`login:${email.toLowerCase()}:${ip}c`)
-  await redis.quit(); await pool.end()
+  await clearLimit(`login:${email.toLowerCase()}:${ip}c`) // tolerates Redis being down, like the app
+  redis.disconnect(); await pool.end()
 }
 main().catch((e) => { console.error(e); process.exit(1) }).finally(() => { process.exitCode = failed ? 1 : 0 })
