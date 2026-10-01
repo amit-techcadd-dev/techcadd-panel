@@ -1,0 +1,80 @@
+// "My day": what a signed-in person should act on, built from THEIR permissions (so it follows their roles, and a
+// person with several roles sees every matching section). RLS keeps every number inside their branch / their leads.
+import { sql } from 'drizzle-orm'
+import { can } from '@/lib/auth/permissions'
+import type { Actor, Tx } from '@/lib/db/withTenant'
+
+export type HomeTile = { label: string; value: string; tone: 'blue' | 'amber' | 'green' | 'violet' | 'red'; goTo: string }
+export type HomeSection = { title: string; tiles: HomeTile[] }
+
+const inr = (paise: number) => '₹' + Math.round(paise / 100).toLocaleString('en-IN')
+
+export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
+  const one = async (q: ReturnType<typeof sql>) => (await tx.execute<Record<string, number>>(q)).rows[0] ?? {}
+  const n = (v: unknown) => Number(v ?? 0)
+  const out: HomeSection[] = []
+
+  if (can(actor, 'read', 'lead')) {
+    const r = await one(sql`select count(*) filter (where status not in ('joined', 'dead'))::int as open,
+        count(*) filter (where status not in ('joined', 'dead') and next_follow_up <= current_date)::int as due
+      from enquiries where assigned_to = ${actor.userId}`)
+    out.push({ title: 'My leads', tiles: [
+      { label: 'Open leads assigned to me', value: String(n(r.open)), tone: 'blue', goTo: 'My Leads' },
+      { label: 'Call back today / overdue', value: String(n(r.due)), tone: n(r.due) ? 'amber' : 'green', goTo: 'My Leads' },
+    ] })
+  }
+  if (can(actor, 'read', 'enquiry')) {
+    const r = await one(sql`select count(*) filter (where created_at::date = current_date)::int as today,
+        count(*) filter (where next_follow_up <= current_date and status not in ('joined', 'dead'))::int as due,
+        count(*) filter (where status = 'new')::int as untouched
+      from enquiries where ${actor.role === 'super_admin' && !actor.branchId} or branch_id = ${actor.branchId}`)
+    out.push({ title: 'Enquiries', tiles: [
+      { label: 'New enquiries today', value: String(n(r.today)), tone: 'violet', goTo: 'Enquiry' },
+      { label: 'Follow-ups due today / overdue', value: String(n(r.due)), tone: n(r.due) ? 'amber' : 'green', goTo: 'Enquiry Update' },
+      { label: 'Not contacted yet', value: String(n(r.untouched)), tone: n(r.untouched) ? 'red' : 'green', goTo: 'Enquiry' },
+    ] })
+  }
+  if (can(actor, 'create', 'registration')) {
+    const r = await one(sql`select count(*) filter (where created_at::date = current_date)::int as today,
+        count(*) filter (where date_trunc('month', created_at) = date_trunc('month', now()))::int as month
+      from registrations where ${actor.role === 'super_admin' && !actor.branchId} or branch_id = ${actor.branchId}`)
+    out.push({ title: 'Admissions', tiles: [
+      { label: 'Admissions today', value: String(n(r.today)), tone: 'green', goTo: 'Registration' },
+      { label: 'Admissions this month', value: String(n(r.month)), tone: 'blue', goTo: 'Registration' },
+    ] })
+  }
+  if (can(actor, 'read', 'fee')) {
+    const r = await one(sql`select
+        (select coalesce(-sum(amount), 0) from fee_ledger where entry_type = 'payment' and created_at::date = current_date
+           and (${actor.role === 'super_admin' && !actor.branchId} or branch_id = ${actor.branchId}))::bigint as today,
+        (select count(*) from v_dues where days_overdue > 0 and (${actor.role === 'super_admin' && !actor.branchId} or branch_id = ${actor.branchId}))::int as overdue,
+        (select coalesce(sum(balance) filter (where balance > 0), 0) from v_fee_balance where ${actor.role === 'super_admin' && !actor.branchId} or branch_id = ${actor.branchId})::bigint as pending`)
+    out.push({ title: 'Fees', tiles: [
+      { label: 'Collected today', value: inr(n(r.today)), tone: 'green', goTo: 'Fees' },
+      { label: 'Installments overdue', value: String(n(r.overdue)), tone: n(r.overdue) ? 'red' : 'green', goTo: 'Fees' },
+      { label: 'Total pending dues', value: inr(n(r.pending)), tone: 'amber', goTo: 'Fees' },
+    ] })
+  }
+  const certTiles: HomeTile[] = []
+  if (can(actor, 'clear', 'certificate')) {
+    const r = await one(sql`select count(*)::int as n from certificate_requests where status = 'pending' and fee_cleared_at is null`)
+    certTiles.push({ label: 'Waiting for fee clearance', value: String(n(r.n)), tone: n(r.n) ? 'amber' : 'green', goTo: 'Students' })
+  }
+  if (can(actor, 'approve', 'certificate')) {
+    const r = await one(sql`select count(*)::int as n from certificate_requests where status = 'pending' and fee_cleared_at is not null`)
+    certTiles.push({ label: 'Fees cleared, ready to issue', value: String(n(r.n)), tone: n(r.n) ? 'violet' : 'green', goTo: 'Students' })
+  }
+  if (certTiles.length) out.push({ title: 'Certificates', tiles: certTiles })
+  if (can(actor, 'create', 'attendance')) {
+    const own = !can(actor, 'update', 'batch')
+    const r = await one(sql`select count(*)::int as today,
+        count(*) filter (where not exists (select 1 from class_sessions s where s.batch_id = b.id and s.session_date = current_date))::int as unmarked
+      from batches b where b.is_active and extract(isodow from current_date)::int = any(coalesce(b.days, '{}'))
+        and (${!own} or b.trainer_id = ${actor.userId})`)
+    out.push({ title: own ? 'My classes' : 'Classes', tiles: [
+      { label: 'Classes today', value: String(n(r.today)), tone: 'blue', goTo: 'Timetable' },
+      { label: 'Attendance not marked yet', value: String(n(r.unmarked)), tone: n(r.unmarked) ? 'amber' : 'green', goTo: 'Attendance' },
+    ] })
+  }
+  return out
+}

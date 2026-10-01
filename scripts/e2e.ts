@@ -31,11 +31,16 @@ async function expectText(page: Page, text: string | RegExp, timeout = 15000) {
 async function toast(page: Page, text: string | RegExp) {
   await page.locator('.toast').filter({ hasText: text }).first().waitFor({ state: 'visible', timeout: 20000 })
 }
-const nav = (page: Page, label: string) => page.locator('button.nav-item').filter({ has: page.locator('span', { hasText: new RegExp(`^${label}$`) }) })
+const nav = (page: Page, label: string) => page.locator('a.nav-item').filter({ has: page.locator('span', { hasText: new RegExp(`^${label}$`) }) })
+/** Each section is its own page now: click its link and wait for that page to load. */
 async function go(page: Page, label: string) {
-  await nav(page, label).click()
-  await page.waitForTimeout(600)
+  const link = nav(page, label)
+  const href = await link.getAttribute('href')
+  await link.click()
+  if (href) await page.waitForURL((u) => u.pathname === href, { timeout: 20000 })
+  await page.waitForLoadState('networkidle')
 }
+const SIGNED_IN = (u: URL) => u.pathname === '/' || u.pathname === '/dashboard'
 async function ok(name: string, fn: () => Promise<void>, page?: Page) {
   step = name
   try { await fn(); log(true, name) }
@@ -57,7 +62,7 @@ async function login(browser: Browser, email: string, password: string, who = 'u
   await page.getByLabel('Email').fill(email)
   await page.locator('input[name="password"]').fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await page.waitForURL(`${BASE}/`, { timeout: 20000 })
+  await page.waitForURL(SIGNED_IN, { timeout: 20000 })
   await page.waitForLoadState('networkidle')
   let finalPw = password
   if (await page.getByText('Set a new password').first().isVisible().catch(() => false)) {
@@ -66,7 +71,7 @@ async function login(browser: Browser, email: string, password: string, who = 'u
     await page.getByLabel('New password', { exact: true }).fill(finalPw)
     await page.getByLabel('Repeat new password').fill(finalPw)
     await page.getByRole('button', { name: 'Change password' }).click()
-    await page.locator('button.nav-item, main h1').first().waitFor({ state: 'visible', timeout: 20000 })
+    await page.locator('a.nav-item, main h1').first().waitFor({ state: 'visible', timeout: 20000 })
     await page.waitForLoadState('networkidle')
   }
   return { ctx, page, password: finalPw }
@@ -81,8 +86,13 @@ async function addStaff(page: Page, name: string, email: string, role: string): 
   await m.getByLabel('Email').fill(email)
   await m.locator('select[name=branch]').selectOption({ label: `${BRANCH_CODE} — ${BRANCH_NAME}` })
   await m.getByLabel(role, { exact: true }).check() // roles are checkboxes now (a person may hold several)
+  await m.getByLabel('Phone').fill('9876512345')
   await m.getByRole('button', { name: 'Create account' }).click()
-  const pw = (await page.locator('.modal-card code').first().innerText()).trim()
+  // Branch still in setup: no password yet (mailed at activation). Active branch: the login is issued now; with
+  // e-mail switched off for test runs it is shown once on screen.
+  const m2 = page.locator('.modal-card')
+  await m2.getByText(/gets their login by e-mail when the branch is activated|could not be sent/).waitFor()
+  const pw = (await m2.locator('code').count()) ? (await m2.locator('code').first().innerText()).trim() : ''
   await page.getByRole('button', { name: 'Done' }).click()
   return pw
 }
@@ -147,7 +157,7 @@ async function main() {
     await ok('create a branch (Settings)', async () => {
       await go(sp, 'Settings')
       await sp.getByRole('button', { name: 'Add branch' }).click()
-      await sp.getByLabel('City').fill(`Testcity ${RUN}`)
+      await sp.getByLabel('City', { exact: true }).fill(`Testcity ${RUN}`)
       BRANCH_CODE = await sp.getByLabel('Branch code (automatic)').inputValue()
       if (!/^TST\d*$/.test(BRANCH_CODE)) throw new Error(`unexpected generated code ${BRANCH_CODE}`)
       await sp.getByLabel('Branch name').fill(BRANCH_NAME)
@@ -155,19 +165,13 @@ async function main() {
       await sp.getByLabel('Phone').fill('9876501234')
       await sp.getByLabel('Branch e-mail').fill(`branch.${RUN}@e2e.test`)
       await sp.getByLabel('Full address').fill('SCO 1, Test Road')
-      if ((await sp.getByLabel('Admin password').inputValue()).length < 12) throw new Error('no admin password was suggested')
-      await sp.getByRole('button', { name: 'Create branch & send login' }).click()
+      await sp.getByRole('button', { name: 'Create branch & continue setup' }).click()
       await toast(sp, `Branch created: ${BRANCH_CODE}`)
+      // the branch opens in setup: details done, counselor + accountant still missing, activation not possible yet
+      await expectText(sp, 'Setting up · 33%')
+      if (await sp.getByRole('button', { name: 'Activate branch & send logins' }).isEnabled()) throw new Error('activation must wait for 100%')
+      await sp.getByRole('button', { name: 'All branches' }).click()
       await expectText(sp, BRANCH_NAME)
-      // E-mail is switched off for this test run, so the login must be shown once on screen instead
-      await expectText(sp, 'The e-mail could not be sent'); await expectText(sp, `branch.${RUN}@e2e.test`)
-    }, sp)
-
-    await ok('the branch admin can sign in with the login it was given', async () => {
-      const pw = (await sp.locator('[role=status] code').nth(1).innerText()).trim()
-      const ba = await login(browser, `branch.${RUN}@e2e.test`, pw, 'branchadmin')
-      await expectText(ba.page, BRANCH_NAME)
-      await ba.ctx.close()
     }, sp)
 
     await ok('choose the new branch as the working branch', async () => {
@@ -190,12 +194,36 @@ async function main() {
     }, sp)
 
     for (const [key, role] of [['counselor', 'Counselor'], ['accountant', 'Accountant'], ['trainer', 'Trainer'], ['manager', 'Branch Manager']] as const) {
-      await ok(`create ${key} account`, async () => {
+      await ok(`create ${key} account (waits for activation)`, async () => {
         const email = `${key}.${RUN}@e2e.test`
         creds[key] = { email, pw: await addStaff(sp, `${role} ${RUN}`, email, role) }
-        if (creds[key].pw.length < 10) throw new Error('temporary password too short')
       }, sp)
     }
+
+    await ok('setup reaches 100%; activating the branch issues every login', async () => {
+      await go(sp, 'Settings')
+      await sp.locator('tr', { hasText: BRANCH_NAME }).getByRole('button', { name: 'Continue setup' }).click()
+      await expectText(sp, 'Setting up · 100%')
+      await sp.getByRole('button', { name: 'Activate branch & send logins' }).click()
+      await expectText(sp, `${BRANCH_CODE} is active`)
+      // e-mail is switched off for test runs, so each login is shown once on screen: username + one-time password
+      const lines = await sp.locator('[role=status] p').allInnerTexts()
+      const codes = await sp.locator('[role=status] code').allInnerTexts()
+      for (let i = 0; i + 1 < codes.length; i += 2) {
+        const key = Object.keys(creds).find((k) => creds[k].email === codes[i].trim())
+        if (key) creds[key].pw = codes[i + 1].trim()
+        if (codes[i].trim() === `branch.${RUN}@e2e.test`) creds.branchadmin = { email: codes[i].trim(), pw: codes[i + 1].trim() }
+      }
+      if (!creds.branchadmin || ['counselor', 'accountant', 'trainer', 'manager'].some((k) => (creds[k].pw ?? '').length < 10)) throw new Error(`logins not issued: ${lines.join(' | ')}`)
+      await sp.getByRole('button', { name: 'All branches' }).click()
+    }, sp)
+
+    await ok('the branch admin can sign in with the login it was given', async () => {
+      const ba = await login(browser, creds.branchadmin.email, creds.branchadmin.pw, 'branchadmin')
+      await expectText(ba.page, BRANCH_NAME)
+      await ba.page.locator('[aria-label="My day"]').waitFor() // role-based home: their own "My day" cards
+      await ba.ctx.close()
+    }, sp)
 
     // ============ COUNSELOR: call -> enquiry -> registration ============
     const co = await login(browser, creds.counselor.email, creds.counselor.pw, 'counselor')
@@ -203,6 +231,9 @@ async function main() {
     await ok('counselor menu shows admissions but NOT fees / users / reports', async () => {
       await nav(cp, 'Random Call').waitFor(); await nav(cp, 'Enquiry').waitFor()
       for (const hidden of ['Fees', 'Users & Staff', 'Reports']) if (await nav(cp, hidden).count()) throw new Error(`${hidden} should be hidden`)
+      // every section is its own page; opening one that is not yours by address sends you back to your dashboard
+      await cp.goto(`${BASE}/roles`); await cp.waitForURL((u) => u.pathname === '/dashboard')
+      await cp.goto(`${BASE}/fees`); await cp.waitForURL((u) => u.pathname === '/dashboard')
     }, cp)
 
     await ok('log a random call', async () => {
@@ -268,9 +299,8 @@ async function main() {
 
     await ok('Roles & Permissions: the Counselor role can issue certificates but not clear fees', async () => {
       await go(sp, 'Roles & Permissions')
-      await sp.getByRole('button', { name: /^Counselor/ }).click()
-      if (!(await sp.getByLabel('Certificates: Issue / reject / revoke').isChecked())) throw new Error('counselor should issue certificates')
-      if (await sp.getByLabel('Certificates: Clear fees (accounts)').isChecked()) throw new Error('counselor must not clear fees')
+      if (!(await sp.getByLabel('Counselor — Certificates: Issue / reject / revoke', { exact: true }).isChecked())) throw new Error('counselor should issue certificates')
+      if (await sp.getByLabel('Counselor — Certificates: Clear fees (accounts)', { exact: true }).isChecked()) throw new Error('counselor must not clear fees')
     }, sp)
 
     await ok('one person, two roles: the counselor also becomes a telecaller', async () => {
@@ -524,7 +554,7 @@ async function main() {
     const stp = st.page
     await ok('student portal shows own fees, receipt and issued certificate; no staff menu', async () => {
       await expectText(stp, `Hello, ${STUDENT.first}`); await expectText(stp, 'Cleared'); await expectText(stp, /RCP-/); await expectText(stp, 'Issued')
-      if (await stp.locator('button.nav-item').count()) throw new Error('student must not see the staff menu')
+      if (await stp.locator('.nav-item').count()) throw new Error('student must not see the staff menu')
     }, stp)
     await ok('student portal shows their class timetable', async () => {
       const sec = stp.locator('section[aria-label="My classes"]')
@@ -549,9 +579,9 @@ async function main() {
       const pw = await addStaff(sp, `Front Desk ${RUN}`, `frontdesk.${RUN}@e2e.test`, 'Front Desk')
       await page.goto(`${BASE}/login`, { waitUntil: 'networkidle' })
       await page.getByLabel('Email').fill(`frontdesk.${RUN}@e2e.test`); await page.locator('input[name="password"]').fill(pw)
-      await page.getByRole('button', { name: 'Sign in' }).click(); await page.waitForURL(`${BASE}/`)
+      await page.getByRole('button', { name: 'Sign in' }).click(); await page.waitForURL(SIGNED_IN)
       await expectText(page, 'Set a new password')
-      if (await page.locator('button.nav-item').count()) throw new Error('the app must be locked until the password is changed')
+      if (await page.locator('.nav-item').count()) throw new Error('the app must be locked until the password is changed')
       await page.getByLabel('Current password').fill(pw)
       await page.getByLabel('New password', { exact: true }).fill('abcdefghijkl'); await page.getByLabel('Repeat new password').fill('abcdefghijkl')
       await page.getByRole('button', { name: 'Change password' }).click(); await expectText(page, /letter and one number/)
@@ -584,12 +614,12 @@ async function main() {
       const c2 = await browser.newContext(); const p2 = await c2.newPage(); p2.setDefaultTimeout(20000)
       await p2.goto(`${BASE}/login`, { waitUntil: 'networkidle' })
       await p2.getByLabel('Email').fill(`frontdesk.${RUN}@e2e.test`); await p2.locator('input[name="password"]').fill('Longenough-123')
-      await p2.getByRole('button', { name: 'Sign in' }).click(); await p2.waitForURL(`${BASE}/`); await nav(p2, 'Random Call').waitFor({ state: 'visible' })
+      await p2.getByRole('button', { name: 'Sign in' }).click(); await p2.waitForURL(SIGNED_IN); await nav(p2, 'Random Call').waitFor({ state: 'visible' })
       await sp.locator('tr', { hasText: `frontdesk.${RUN}@e2e.test` }).getByRole('button', { name: 'Reset password' }).click()
       resetPw = (await sp.locator('.modal-card code').first().innerText()).trim(); await sp.getByRole('button', { name: 'Done' }).click()
       await p2.reload(); await p2.waitForURL(/\/login/)
       await p2.getByLabel('Email').fill(`frontdesk.${RUN}@e2e.test`); await p2.locator('input[name="password"]').fill(resetPw)
-      await p2.getByRole('button', { name: 'Sign in' }).click(); await p2.waitForURL(`${BASE}/`); await expectText(p2, 'Set a new password'); await c2.close()
+      await p2.getByRole('button', { name: 'Sign in' }).click(); await p2.waitForURL(SIGNED_IN); await expectText(p2, 'Set a new password'); await c2.close()
     })
 
     await ok('names with HTML/script are shown as plain text and never executed (XSS probe)', async () => {

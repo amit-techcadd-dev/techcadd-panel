@@ -5,8 +5,10 @@ import { revalidatePath } from 'next/cache'
 import { ACTING_BRANCH_COOKIE, getActor } from '@/lib/auth/current'
 import { withTenant } from '@/lib/db/withTenant'
 import { log } from '@/lib/log'
-import { createBranch, resetBranchLogin, type BranchLogin, type CreateBranchInput } from '@/modules/branches/service'
-import { sendBranchWelcome } from '@/modules/branches/welcome'
+import { activateBranch, branchSetup, createBranch, resendLogin, roleNames, updateBranch, type CreateBranchInput, type UpdateBranchInput } from '@/modules/branches/service'
+import { mailLogins, type Mailed } from '@/modules/branches/welcome'
+import { eq } from 'drizzle-orm'
+import { branches } from '@/lib/db/schema'
 import { appOrigin } from '@/lib/app-url'
 import { createEnquiry, logCall, transitionEnquiry } from '@/modules/enquiries/service'
 import type { CreateEnquiryInput, LogCallInput, TransitionInput } from '@/modules/enquiries/validators'
@@ -34,31 +36,45 @@ export async function setActingBranchAction(branchId: string) {
   const jar = await cookies()
   if (branchId) jar.set(ACTING_BRANCH_COOKIE, branchId, { httpOnly: true, sameSite: 'lax', path: '/' })
   else jar.delete(ACTING_BRANCH_COOKIE)
-  revalidatePath('/')
+  revalidatePath('/', 'layout')
 }
 
-export type BranchLoginResult = { code: string; email: string; emailed: boolean; emailError?: string; password?: string }
+// ---- Branches: create -> setup (details, counselor, accountant) -> activate -> logins mailed -------------
+export type MailedLogin = Mailed
 
-/** Saves the branch + its admin login, then mails the login details. The password comes back ONLY if the mail failed. */
-export async function createBranchAction(input: CreateBranchInput): Promise<ActionResult<BranchLoginResult>> {
+export async function createBranchAction(input: CreateBranchInput): Promise<ActionResult<{ id: string; code: string }>> {
   const { actor } = await getActor()
-  const res = await run(() => withTenant(actor, (tx) => createBranch(tx, actor, input)))
-  if (!res.ok) return res
-  revalidatePath('/')
-  return { ok: true, data: await mailBranchLogin(res.data!.branch, res.data!.login) }
+  const res = await run(() => withTenant(actor, async (tx) => { const r = await createBranch(tx, actor, input); return { id: r.branch.id, code: r.branch.code } }))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
 }
 
-/** New one-time password for a branch's admin login, mailed to the branch e-mail (super admin). */
-export async function resendBranchLoginAction(branchId: string, password?: string | null): Promise<ActionResult<BranchLoginResult>> {
+export async function updateBranchAction(input: UpdateBranchInput) {
   const { actor } = await getActor()
-  const res = await run(() => withTenant(actor, (tx) => resetBranchLogin(tx, actor, branchId, password)))
-  if (!res.ok) return res
-  return { ok: true, data: await mailBranchLogin(res.data!.branch, res.data!.login) }
+  const res = await run(() => withTenant(actor, (tx) => updateBranch(tx, actor, input)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
 }
 
-async function mailBranchLogin(branch: Parameters<typeof sendBranchWelcome>[0] & { code: string }, login: BranchLogin): Promise<BranchLoginResult> {
-  const sent = await sendBranchWelcome(branch, login, await appOrigin())
-  return { code: branch.code, email: login.email, emailed: sent.sent, ...(sent.sent ? {} : { emailError: sent.error, password: login.password }) }
+export async function branchSetupAction(branchId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => branchSetup(tx, actor, branchId)))
+}
+
+/** Opens the branch and mails every login that has not been used yet. Passwords come back only for mails that failed. */
+export async function activateBranchAction(branchId: string): Promise<ActionResult<Mailed[]>> {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => ({ ...(await activateBranch(tx, actor, branchId)), names: await roleNames(tx) })))
+  if (!res.ok) return res
+  revalidatePath('/', 'layout')
+  return { ok: true, data: await mailLogins(res.data!.branch, res.data!.logins, res.data!.names, await appOrigin()) }
+}
+
+export async function resendLoginAction(userId: string): Promise<ActionResult<Mailed[]>> {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => ({ ...(await resendLogin(tx, actor, userId)), names: await roleNames(tx) })))
+  if (!res.ok) return res
+  return { ok: true, data: await mailLogins(res.data!.branch, res.data!.logins, res.data!.names, await appOrigin()) }
 }
 
 export async function createEnquiryAction(input: CreateEnquiryInput) {
@@ -69,35 +85,35 @@ export async function createEnquiryAction(input: CreateEnquiryInput) {
       return { enquiryNo: r.enquiry.enquiryNo, existingPerson: r.personWasExisting }
     }),
   )
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
 export async function logCallAction(input: LogCallInput) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await logCall(tx, actor, input)).call.id))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
 export async function transitionEnquiryAction(input: TransitionInput) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await transitionEnquiry(tx, actor, input)).status))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
 export async function createRegistrationAction(input: CreateRegistrationInput) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await createRegistration(tx, actor, input)).regNo))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
 export async function transitionRegistrationAction(input: RegTransitionInput) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await transitionRegistration(tx, actor, input)).status))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
@@ -107,14 +123,14 @@ export async function recordPaymentAction(input: RecordPaymentInput) {
     const r = await recordPayment(tx, actor, input)
     return { receiptNo: r.receipt.receiptNo, balanceAfter: r.balanceAfter }
   }))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
 export async function applyDiscountAction(input: DiscountInput) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await applyDiscount(tx, actor, input)).balance))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
@@ -126,21 +142,21 @@ import { createCourse, type CreateCourseInput } from '@/modules/catalog/service'
 export async function createCourseAction(input: CreateCourseInput) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await createCourse(tx, actor, input)).id))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
 export async function createBatchAction(input: CreateBatchInput) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await createBatch(tx, actor, input)).id))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
 export async function addBatchMemberAction(batchId: string, registrationId: string) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => addBatchMember(tx, actor, batchId, registrationId)))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
@@ -168,42 +184,42 @@ export async function addCapstoneAction(registrationId: string, title: string) {
 export async function approveCapstoneAction(assessmentId: string) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => { await approveCapstone(tx, actor, assessmentId) }))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
 export async function requestCertificateAction(registrationId: string) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await requestCertificate(tx, actor, registrationId)).eligibility.reasons))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
 export async function approveCertificateAction(requestId: string) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await approveCertificate(tx, actor, requestId)).certNo))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
 export async function clearCertificateFeesAction(requestId: string) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => clearCertificateFees(tx, actor, requestId)))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
 export async function rejectCertificateAction(requestId: string, reason: string) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => rejectCertificate(tx, actor, requestId, reason)))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
 export async function revokeCertificateAction(certificateId: string, reason: string) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => { await revokeCertificate(tx, actor, certificateId, reason) }))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
@@ -218,31 +234,43 @@ import { updateRule } from '@/modules/settings/service'
 export async function promoteCallAction(callId: string, departmentId: string | null, classModeId: string | null) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await promoteCall(tx, actor, callId, { departmentId, classModeId })).enquiryNo))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
-export async function createUserAction(input: CreateUserInput) {
+export type NewMember = { email: string; status: 'emailed' | 'pending_activation' | 'show'; tempPassword?: string; error?: string }
+
+/**
+ * Adds a team member (several roles allowed). In a branch still being set up nothing is sent yet: the login goes out
+ * when the branch is activated. In an active branch (or head office) the login is e-mailed now; the one-time password
+ * is shown on screen only if that mail cannot be sent.
+ */
+export async function createUserAction(input: CreateUserInput): Promise<ActionResult<NewMember>> {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => {
     const r = await createUser(tx, actor, input)
-    return { email: r.user.email, tempPassword: r.tempPassword }
+    const [b] = r.user.branchId ? await tx.select().from(branches).where(eq(branches.id, r.user.branchId)) : [null]
+    return { r, b, names: await roleNames(tx), roles: r.roles }
   }))
-  if (res.ok) revalidatePath('/')
-  return res
+  if (!res.ok) return res
+  revalidatePath('/', 'layout')
+  const { r, b, names, roles } = res.data!
+  if (b && b.status !== 'active') return { ok: true, data: { email: r.user.email, status: 'pending_activation' } }
+  const [m] = await mailLogins(b, [{ userId: r.user.id, name: r.user.name, email: r.user.email, password: r.tempPassword, roles }], names, await appOrigin())
+  return { ok: true, data: m.emailed ? { email: m.email, status: 'emailed' } : { email: m.email, status: 'show', tempPassword: r.tempPassword, error: m.error } }
 }
 
 export async function setUserActiveAction(userId: string, active: boolean) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => { await setUserActive(tx, actor, userId, active) }))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
 export async function updateRuleAction(key: string, value: number) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => updateRule(tx, actor, key, value)))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
@@ -262,7 +290,7 @@ export async function createStudentLoginAction(registrationId: string, email: st
     const r = await createStudentLogin(tx, actor, { registrationId, email })
     return { email: r.user.email, tempPassword: r.tempPassword }
   }))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
@@ -281,7 +309,7 @@ export async function changePasswordAction(current: string, next: string): Promi
   const { iat: _iat, exp: _exp, ...rest } = session as typeof session & { iat?: number; exp?: number }
   const jar = await cookies()
   jar.set(SESSION_COOKIE, await signSession({ ...rest, pwv: r.pwv }), cookieOptions)
-  revalidatePath('/')
+  revalidatePath('/', 'layout')
   return { ok: true }
 }
 
@@ -356,21 +384,21 @@ export async function deleteDocumentAction(id: string) {
 export async function setUserRolesAction(userId: string, roles: string[]) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => setUserRoles(tx, actor, userId, roles)))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
 export async function saveRoleAction(input: SaveRoleInput) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => saveRole(tx, actor, input)))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
 export async function deleteRoleAction(key: string) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => deleteRole(tx, actor, key)))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 
@@ -385,7 +413,7 @@ export async function leadPoolAction(input: PoolInput) {
 export async function distributeLeadsAction(input: DistributeInput) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => distributeLeads(tx, actor, input)))
-  if (res.ok) revalidatePath('/')
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 

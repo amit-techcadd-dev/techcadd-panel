@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react'
 import { Plus } from 'lucide-react'
-import { createUserAction, resetUserPasswordAction, setUserActiveAction, setUserRolesAction } from '@/app/actions'
+import { createUserAction, resetUserPasswordAction, setUserActiveAction, setUserRolesAction, type NewMember } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import type { StaffRow } from '@/modules/users/service'
 
@@ -15,7 +15,7 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
 }) {
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<StaffRow | null>(null)
-  const [created, setCreated] = useState<{ email: string; tempPassword: string } | null>(null)
+  const [created, setCreated] = useState<NewMember | null>(null)
   const [pending, start] = useTransition()
   const [resetInfo, setResetInfo] = useState<{ email: string; tempPassword: string } | null>(null)
   const label = (k: string) => roles.find((r) => r.key === k)?.name ?? k
@@ -61,9 +61,13 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
         </Modal>
       )}
       {created && (
-        <Modal title="Staff account created" onClose={() => setCreated(null)}>
-          <p className="section-hint" style={{ margin: '-8px 0 12px' }}>Share this temporary password with <strong>{created.email}</strong> now. It is shown only once and is stored encrypted.</p>
-          <div className="review-card" style={{ justifyContent: 'space-between' }}><code style={{ fontSize: 14, userSelect: 'all' }}>{created.tempPassword}</code></div>
+        <Modal title="Team member added" onClose={() => setCreated(null)}>
+          {created.status === 'emailed' && <p className="section-hint" style={{ margin: '-8px 0 12px' }}>Their login (sign-in link, username and one-time password) was e-mailed to <strong>{created.email}</strong>.</p>}
+          {created.status === 'pending_activation' && <p className="section-hint" style={{ margin: '-8px 0 12px' }}>Their branch is still being set up. <strong>{created.email}</strong> gets their login by e-mail when the branch is activated.</p>}
+          {created.status === 'show' && (<>
+            <p className="section-hint" style={{ margin: '-8px 0 12px' }}>The e-mail could not be sent{created.error ? ` (${created.error})` : ''}. Share this one-time password with <strong>{created.email}</strong> now. It is shown only once.</p>
+            <div className="review-card" style={{ justifyContent: 'space-between' }}><code style={{ fontSize: 14, userSelect: 'all' }}>{created.tempPassword}</code></div>
+          </>)}
           <div className="modal-actions"><button className="button primary" onClick={() => setCreated(null)}>Done</button></div>
         </Modal>
       )}
@@ -88,7 +92,7 @@ function RolePicks({ roles, picked, setPicked }: { roles: RoleOpt[]; picked: str
 
 function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated }: {
   roles: RoleOpt[]; branches: { id: string; code: string; name: string }[]; isSuper: boolean; defaultBranch: string | null
-  onClose: () => void; onCreated: (c: { email: string; tempPassword: string }) => void
+  onClose: () => void; onCreated: (c: NewMember) => void
 }) {
   const [picked, setPicked] = useState<string[]>([])
   const [error, setError] = useState('')
@@ -99,7 +103,7 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
     const fd = new FormData(e.currentTarget)
     if (!picked.length) return setError('Tick at least one role')
     start(async () => {
-      const res = await createUserAction({ name: String(fd.get('name') ?? ''), email: String(fd.get('email') ?? ''), roles: picked, branchId: String(fd.get('branch') ?? '') || null })
+      const res = await createUserAction({ name: String(fd.get('name') ?? ''), email: String(fd.get('email') ?? ''), phone: String(fd.get('phone') ?? '') || null, roles: picked, branchId: String(fd.get('branch') ?? '') || null })
       if (!res.ok) return setError(res.error)
       onCreated(res.data!)
     })
@@ -110,8 +114,9 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
         <div className="form-grid">
           <label>Full name<span className="required-mark">*</span><input name="name" required /></label>
           <label>Email<span className="required-mark">*</span><input name="email" type="email" required autoComplete="off" /></label>
+          <label>Phone<input name="phone" type="tel" placeholder="10-digit mobile" /></label>
           {isSuper && !superPicked && (
-            <label>Branch<span className="required-mark">*</span><select name="branch" required defaultValue={defaultBranch ?? ''}><option value="" disabled>Select branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</select></label>
+            <label>Branch / centre<span className="required-mark">*</span><select name="branch" required defaultValue={defaultBranch ?? ''}><option value="" disabled>Select branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</select></label>
           )}
           <RolePicks roles={roles} picked={picked} setPicked={setPicked} />
         </div>

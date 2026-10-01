@@ -39,6 +39,8 @@ export const branches = pgTable(
     pincode: text('pincode'),
     email: text('email'), // the branch's own address: its admin login is created for it and login details are mailed to it
     certCode: text('cert_code'), // printed in certificate numbers, e.g. CERT-<certCode>-2026-0001
+    status: text('status').notNull().default('setup'), // setup -> active: nobody of the branch can sign in until it is activated
+    activatedAt: timestamp('activated_at', { withTimezone: true }),
     gstin: text('gstin'),
     address: text('address'),
     phone: text('phone'),
@@ -56,10 +58,12 @@ export const users = pgTable(
     branchId: uuid('branch_id').references(() => branches.id), // NULL only for super_admin
     name: text('name').notNull(),
     email: text('email').notNull(),
+    phone: text('phone'),
     passwordHash: text('password_hash').notNull(),
     mustChangePassword: boolean('must_change_password').notNull().default(false), // forced on first login and after an admin reset
     passwordChangedAt: timestamp('password_changed_at', { withTimezone: true }).notNull().defaultNow(), // sessions issued before this are void
     isActive: boolean('is_active').notNull().default(true),
+    lastLoginAt: timestamp('last_login_at', { withTimezone: true }), // null = never signed in (activation mails them their login)
     createdAt: createdAt(),
     deletedAt: deletedAt(),
   },

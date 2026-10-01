@@ -1,0 +1,29 @@
+// The panel's pages: one URL each, and who may open them (by permission, so it follows a person's roles).
+import type { Action, Resource } from '@/lib/auth/permissions'
+
+type Ok = (a: Action, r: Resource) => boolean
+export type ModuleKey =
+  | 'Dashboard' | 'Random Call' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'Registration Update' | 'My Leads' | 'Lead Distribution'
+  | 'Fees' | 'Students' | 'Attendance' | 'Timetable' | 'Courses' | 'Reports' | 'Users & Staff' | 'Roles & Permissions' | 'Settings'
+
+export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
+  { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
+  { key: 'Random Call', path: '/calls', group: 'Overview', allowed: (ok) => ok('read', 'call') },
+  { key: 'My Leads', path: '/my-leads', group: 'Admissions', allowed: (ok) => ok('read', 'lead') },
+  { key: 'Lead Distribution', path: '/lead-distribution', group: 'Admissions', allowed: (ok) => ok('assign', 'lead') },
+  { key: 'Enquiry', path: '/enquiries', group: 'Admissions', allowed: (ok) => ok('read', 'enquiry') },
+  { key: 'Registration', path: '/registrations', group: 'Admissions', allowed: (ok) => ok('read', 'registration') },
+  { key: 'Enquiry Update', path: '/enquiries/update', group: 'Admissions', allowed: (ok) => ok('read', 'enquiry') },
+  { key: 'Registration Update', path: '/registrations/update', group: 'Admissions', allowed: (ok) => ok('read', 'registration') },
+  { key: 'Fees', path: '/fees', group: 'Management', allowed: (ok) => ok('read', 'fee') },
+  { key: 'Students', path: '/students', group: 'Management', allowed: (ok) => ok('read', 'certificate') },
+  { key: 'Attendance', path: '/attendance', group: 'Management', allowed: (ok) => ok('read', 'batch') },
+  { key: 'Timetable', path: '/timetable', group: 'Management', allowed: (ok) => ok('read', 'batch') },
+  { key: 'Courses', path: '/courses', group: 'Management', allowed: () => true },
+  { key: 'Reports', path: '/reports', group: 'Management', allowed: (ok) => ok('read', 'report') },
+  { key: 'Users & Staff', path: '/users', group: 'Administration', allowed: (ok) => ok('read', 'user') },
+  { key: 'Roles & Permissions', path: '/roles', group: 'Administration', allowed: (ok) => ok('read', 'role') },
+  { key: 'Settings', path: '/settings', group: 'Administration', allowed: () => true },
+]
+export const PATH = Object.fromEntries(MODULES.map((m) => [m.key, m.path])) as Record<ModuleKey, string>
+export const moduleForPath = (p: string) => [...MODULES].sort((a, b) => b.path.length - a.path.length).find((m) => p === m.path || p.startsWith(m.path + '/'))?.key

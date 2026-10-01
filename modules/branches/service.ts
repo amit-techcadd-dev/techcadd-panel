@@ -1,30 +1,37 @@
 import { randomBytes } from 'crypto'
-import { and, asc, eq } from 'drizzle-orm'
+import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { hashPassword } from '@/lib/auth/password'
 import { assertCan } from '@/lib/auth/permissions'
 import { passwordProblem } from '@/lib/auth/validity'
 import { codeForCity, nextFreeCode } from '@/lib/branch-code'
-import { branches, userRoles, users } from '@/lib/db/schema'
+import { branches, certificates, roles, userRoles, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 
-// A branch is created complete: location, contact, certificate code, and its own admin login (a branch manager
-// account for the branch e-mail). The branch code is generated from the city (lib/branch-code.ts). No GST.
+// Branch life cycle (head office only):
+//   1. create  -> status "setup", with its branch admin login (a Branch Manager for the branch e-mail), nobody can sign in
+//   2. add the branch counselor, 3. add the branch accountant (one person may be both: roles add up)
+//   4. activate (only at 100%) -> everyone of the branch who has not signed in yet gets their login by e-mail.
+// The branch code is generated from the city (lib/branch-code.ts). No GST.
 const digits = (s: string) => s.replace(/\D/g, '')
-export const createBranchInput = z.object({
+const details = {
   name: z.string().trim().min(3, 'Branch name is required').max(100),
-  city: z.string().trim().min(2, 'City is required').max(60).regex(/[A-Za-z]{2}/, 'Enter the city name'),
   address: z.string().trim().min(5, 'Full address is required').max(300),
   state: z.string().trim().min(2, 'State is required').max(60),
   pincode: z.string().trim().transform(digits).refine((v) => /^[1-9]\d{5}$/.test(v), 'PIN code must be 6 digits'),
   phone: z.string().trim().transform((v) => digits(v).replace(/^(91|0)(?=\d{10}$)/, '')).refine((v) => /^[6-9]\d{9}$/.test(v), 'Enter a 10-digit mobile number'),
   email: z.string().trim().toLowerCase().email('Enter a valid branch e-mail'),
   certCode: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{2,10}$/, 'Certificate code: 2-10 letters/digits').optional().nullable(), // defaults to the branch code
+}
+export const createBranchInput = z.object({
+  ...details,
+  city: z.string().trim().min(2, 'City is required').max(60).regex(/[A-Za-z]{2}/, 'Enter the city name'),
   adminName: z.string().trim().max(100).optional().nullable(), // defaults to "<branch name> Admin"
-  adminPassword: z.string().optional().nullable(), // empty = generate one
 })
 export type CreateBranchInput = z.input<typeof createBranchInput>
+export const updateBranchInput = z.object({ id: z.string().uuid(), ...details })
+export type UpdateBranchInput = z.input<typeof updateBranchInput>
 
 export async function listBranches(tx: Tx) {
   return tx.select().from(branches).where(eq(branches.isActive, true)).orderBy(asc(branches.name))
@@ -33,7 +40,24 @@ export async function listBranches(tx: Tx) {
 const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (m) => m.toUpperCase())
 export const generatePassword = () => `Tc${randomBytes(9).toString('base64url')}7` // always has a letter and a digit
 
-export type BranchLogin = { name: string; email: string; password: string }
+export type Login = { userId: string; name: string; email: string; password: string; roles: string[] }
+
+async function assertCertCodeFree(tx: Tx, certCode: string, exceptId?: string) {
+  const [clash] = await tx.select({ id: branches.id }).from(branches).where(and(eq(branches.certCode, certCode), exceptId ? ne(branches.id, exceptId) : undefined))
+  if (clash) throw new Error(`Certificate code ${certCode} is already used by another branch`)
+}
+
+/** The branch admin login: a Branch Manager account for the branch e-mail (created with the branch, mailed on activation). */
+async function ensureBranchAdmin(tx: Tx, b: { id: string; name: string; email: string }, adminName?: string | null) {
+  const [taken] = await tx.select().from(users).where(eq(users.email, b.email))
+  if (taken) {
+    if (taken.branchId === b.id) return taken
+    throw new Error("This e-mail already has a login. Use the branch's own e-mail address")
+  }
+  const [u] = await tx.insert(users).values({ name: adminName || `${b.name} Admin`, email: b.email, branchId: b.id, passwordHash: await hashPassword(generatePassword()), mustChangePassword: true }).returning()
+  await tx.insert(userRoles).values({ userId: u.id, role: 'branch_manager' })
+  return u
+}
 
 export async function createBranch(tx: Tx, actor: Actor, raw: CreateBranchInput) {
   assertCan(actor, 'create', 'branch')
@@ -41,39 +65,126 @@ export async function createBranch(tx: Tx, actor: Actor, raw: CreateBranchInput)
   const city = titleCase(input.city.replace(/\s+/g, ' '))
   const base = codeForCity(city)
   if (!base) throw new Error('Enter the city name')
-  const all = await tx.select({ code: branches.code, certCode: branches.certCode }).from(branches) // inactive too: codes are never reused
+  const all = await tx.select({ code: branches.code }).from(branches) // inactive too: codes are never reused
   const code = nextFreeCode(base, all.map((b) => b.code))
   const certCode = input.certCode || code
-  if (all.some((b) => b.certCode === certCode)) throw new Error(`Certificate code ${certCode} is already used by another branch`)
-
-  const [taken] = await tx.select({ id: users.id }).from(users).where(eq(users.email, input.email))
-  if (taken) throw new Error('This e-mail already has a login. Use the branch\'s own e-mail address')
-  const password = input.adminPassword?.trim() || generatePassword()
-  const problem = passwordProblem(password, { email: input.email })
-  if (problem) throw new Error(`Admin password: ${problem}`)
-
-  const values = { code, certCode, name: input.name, city, address: input.address, state: titleCase(input.state), pincode: input.pincode, phone: input.phone, email: input.email }
+  await assertCertCodeFree(tx, certCode)
+  const values = { code, certCode, name: input.name, city, address: input.address, state: titleCase(input.state), pincode: input.pincode, phone: input.phone, email: input.email, status: 'setup' }
   const [b] = await tx.insert(branches).values(values).returning()
-  const adminName = input.adminName || `${input.name} Admin`
-  const [u] = await tx.insert(users).values({ name: adminName, email: input.email, branchId: b.id, passwordHash: await hashPassword(password), mustChangePassword: true }).returning()
-  await tx.insert(userRoles).values({ userId: u.id, role: 'branch_manager' })
-  await audit(tx, actor, { action: 'create', entity: 'branch', entityId: b.id, after: { ...values, adminUserId: u.id } })
-  return { branch: b, login: { name: adminName, email: input.email, password } satisfies BranchLogin }
+  const admin = await ensureBranchAdmin(tx, { id: b.id, name: b.name, email: input.email }, input.adminName)
+  await audit(tx, actor, { action: 'create', entity: 'branch', entityId: b.id, after: { ...values, adminUserId: admin.id } })
+  return { branch: b, adminUserId: admin.id }
 }
 
-/** New one-time password for a branch's admin login (super admin only), to be mailed again. Older sessions end. */
-export async function resetBranchLogin(tx: Tx, actor: Actor, branchId: string, password?: string | null) {
-  assertCan(actor, 'create', 'branch')
+/** View & edit later. The branch code stays (it is in every number already issued); the certificate code is locked once certificates exist. */
+export async function updateBranch(tx: Tx, actor: Actor, raw: UpdateBranchInput) {
+  assertCan(actor, 'update', 'branch')
+  const input = updateBranchInput.parse(raw)
+  const [b] = await tx.select().from(branches).where(eq(branches.id, input.id))
+  if (!b) throw new Error('Branch not found')
+  const certCode = input.certCode || b.certCode || b.code
+  if (certCode !== b.certCode) {
+    const [issued] = await tx.select({ id: certificates.id }).from(certificates).where(eq(certificates.branchId, b.id)).limit(1)
+    if (issued) throw new Error('The certificate code cannot change after certificates have been issued')
+    await assertCertCodeFree(tx, certCode, b.id)
+  }
+  const after = { name: input.name, address: input.address, state: titleCase(input.state), pincode: input.pincode, phone: input.phone, email: input.email, certCode }
+  // The branch admin login follows the branch e-mail until that admin has signed in for the first time.
+  if (b.email && input.email !== b.email) {
+    const [old] = await tx.select().from(users).where(and(eq(users.email, b.email), eq(users.branchId, b.id)))
+    const [taken] = await tx.select({ id: users.id }).from(users).where(eq(users.email, input.email))
+    if (taken) throw new Error('This e-mail already has a login. Use the branch\'s own e-mail address')
+    if (old && !old.lastLoginAt) await tx.update(users).set({ email: input.email }).where(eq(users.id, old.id))
+  }
+  await tx.update(branches).set(after).where(eq(branches.id, b.id))
+  await ensureBranchAdmin(tx, { id: b.id, name: input.name, email: input.email })
+  await audit(tx, actor, { action: 'update', entity: 'branch', entityId: b.id, before: { name: b.name, address: b.address, state: b.state, pincode: b.pincode, phone: b.phone, email: b.email, certCode: b.certCode }, after })
+  return after
+}
+
+// ---- setup progress ---------------------------------------------------------------------------------
+
+export type SetupStep = { key: 'details' | 'counselor' | 'accountant'; label: string; done: boolean; people: string[] }
+export type BranchSetup = { branchId: string; status: string; pct: number; ready: boolean; steps: SetupStep[]; team: TeamMember[] }
+export type TeamMember = { id: string; name: string; email: string; phone: string | null; roles: string[]; isActive: boolean; signedIn: boolean }
+
+export async function branchTeam(tx: Tx, branchId: string): Promise<TeamMember[]> {
+  const rows = await tx.execute<{ id: string; name: string; email: string; phone: string | null; is_active: boolean; last_login_at: string | null; roles: string[] }>(sql`
+    select u.id, u.name, u.email, u.phone, u.is_active, u.last_login_at::text,
+      coalesce((select array_agg(ur.role order by ur.role) from user_roles ur where ur.user_id = u.id), '{}') as roles
+    from users u where u.branch_id = ${branchId} and u.deleted_at is null
+      and not exists (select 1 from user_roles s where s.user_id = u.id and s.role = 'student')
+    order by u.created_at`)
+  return rows.rows.map((r) => ({ id: r.id, name: r.name, email: r.email, phone: r.phone, roles: r.roles, isActive: r.is_active, signedIn: !!r.last_login_at }))
+}
+
+export async function branchSetup(tx: Tx, actor: Actor, branchId: string): Promise<BranchSetup> {
+  assertCan(actor, 'read', 'branch')
   const [b] = await tx.select().from(branches).where(eq(branches.id, branchId))
-  if (!b?.email) throw new Error('This branch has no e-mail address yet. Add one first.')
-  const [u] = await tx.select().from(users).innerJoin(userRoles, eq(userRoles.userId, users.id))
-    .where(and(eq(users.email, b.email), eq(users.branchId, b.id), eq(userRoles.role, 'branch_manager')))
-  if (!u) throw new Error('No branch admin login found for this branch e-mail')
-  const pw = password?.trim() || generatePassword()
-  const problem = passwordProblem(pw, { email: b.email })
-  if (problem) throw new Error(`Admin password: ${problem}`)
-  await tx.update(users).set({ passwordHash: await hashPassword(pw), mustChangePassword: true, passwordChangedAt: new Date(), isActive: true }).where(eq(users.id, u.users.id))
-  await audit(tx, actor, { action: 'reset_password', entity: 'user', entityId: u.users.id, after: { branchId: b.id, via: 'branch_login_resend' } })
-  return { branch: b, login: { name: u.users.name, email: b.email, password: pw } satisfies BranchLogin }
+  if (!b) throw new Error('Branch not found')
+  const team = (await branchTeam(tx, branchId)).filter((m) => m.isActive)
+  const holders = (role: string) => team.filter((m) => m.roles.includes(role)).map((m) => m.name)
+  const detailsDone = !!(b.name && b.city && b.address && b.state && b.pincode && b.phone && b.email && (b.certCode || b.code)) && holders('branch_manager').length > 0
+  const steps: SetupStep[] = [
+    { key: 'details', label: 'Branch details and branch admin login', done: detailsDone, people: holders('branch_manager') },
+    { key: 'counselor', label: 'Branch counselor', done: holders('counselor').length > 0, people: holders('counselor') },
+    { key: 'accountant', label: 'Branch accountant', done: holders('accountant').length > 0, people: holders('accountant') },
+  ]
+  const pct = Math.round((steps.filter((s) => s.done).length / steps.length) * 100)
+  return { branchId, status: b.status, pct, ready: pct === 100, steps, team: await branchTeam(tx, branchId) }
 }
 
+/** Progress of every branch at once, for the branches list. */
+export async function setupOverview(tx: Tx): Promise<Record<string, number>> {
+  const rows = await tx.execute<{ id: string; pct: number }>(sql`
+    select b.id, round((
+      (case when b.address is not null and b.state is not null and b.pincode is not null and b.phone is not null and b.email is not null
+             and exists (select 1 from users u join user_roles r on r.user_id = u.id where u.branch_id = b.id and u.is_active and u.deleted_at is null and r.role = 'branch_manager') then 1 else 0 end)
+      + (case when exists (select 1 from users u join user_roles r on r.user_id = u.id where u.branch_id = b.id and u.is_active and u.deleted_at is null and r.role = 'counselor') then 1 else 0 end)
+      + (case when exists (select 1 from users u join user_roles r on r.user_id = u.id where u.branch_id = b.id and u.is_active and u.deleted_at is null and r.role = 'accountant') then 1 else 0 end)
+    ) * 100.0 / 3)::int as pct from branches b`)
+  return Object.fromEntries(rows.rows.map((r) => [r.id, Number(r.pct)]))
+}
+
+/**
+ * Opens the branch (100% only). Everyone of the branch who has never signed in gets a fresh one-time password,
+ * returned here so the caller can e-mail it AFTER the transaction commits.
+ */
+export async function activateBranch(tx: Tx, actor: Actor, branchId: string): Promise<{ branch: typeof branches.$inferSelect; logins: Login[] }> {
+  assertCan(actor, 'update', 'branch')
+  const setup = await branchSetup(tx, actor, branchId)
+  if (setup.status === 'active') throw new Error('This branch is already active')
+  if (!setup.ready) throw new Error(`Setup is ${setup.pct}% complete. Still missing: ${setup.steps.filter((s) => !s.done).map((s) => s.label).join(', ')}`)
+  const [b] = await tx.update(branches).set({ status: 'active', activatedAt: new Date() }).where(eq(branches.id, branchId)).returning()
+  const logins = await freshLogins(tx, branchId)
+  await audit(tx, actor, { action: 'activate', entity: 'branch', entityId: branchId, after: { mailedTo: logins.map((l) => l.email) } })
+  return { branch: b, logins }
+}
+
+/** New one-time passwords for the branch's people who have not signed in yet (or one person). */
+export async function freshLogins(tx: Tx, branchId: string, onlyUserId?: string): Promise<Login[]> {
+  const pending = await tx.select().from(users).where(and(eq(users.branchId, branchId), eq(users.isActive, true), isNull(users.deletedAt), onlyUserId ? eq(users.id, onlyUserId) : isNull(users.lastLoginAt)))
+  const out: Login[] = []
+  for (const u of pending) {
+    const rs = (await tx.select({ role: userRoles.role }).from(userRoles).where(eq(userRoles.userId, u.id))).map((r) => r.role)
+    if (rs.includes('student')) continue
+    const password = generatePassword()
+    await tx.update(users).set({ passwordHash: await hashPassword(password), mustChangePassword: true, passwordChangedAt: new Date() }).where(eq(users.id, u.id))
+    out.push({ userId: u.id, name: u.name, email: u.email, password, roles: rs })
+  }
+  return out
+}
+
+/** "Resend login" for one person of an ACTIVE branch (super admin): new one-time password, mailed again. */
+export async function resendLogin(tx: Tx, actor: Actor, userId: string): Promise<{ branch: typeof branches.$inferSelect; logins: Login[] }> {
+  assertCan(actor, 'update', 'branch')
+  const [u] = await tx.select().from(users).where(eq(users.id, userId))
+  if (!u?.branchId) throw new Error('User not found')
+  const [b] = await tx.select().from(branches).where(eq(branches.id, u.branchId))
+  if (b.status !== 'active') throw new Error('The branch is not active yet: logins are sent when it is activated')
+  const logins = await freshLogins(tx, b.id, u.id)
+  await audit(tx, actor, { action: 'reset_password', entity: 'user', entityId: u.id, after: { via: 'resend_login' } })
+  return { branch: b, logins }
+}
+
+export const roleNames = async (tx: Tx) => Object.fromEntries((await tx.select({ key: roles.key, name: roles.name }).from(roles)).map((r) => [r.key, r.name]))

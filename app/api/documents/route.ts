@@ -24,7 +24,7 @@ export async function POST(req: Request) {
     const doc = await withTenant(actor, (tx) =>
       uploadDocument(tx, actor, { registrationId: String(fd.get('registrationId') ?? ''), kind: String(fd.get('kind') ?? ''), fileName: file.name, bytes }),
     )
-    revalidatePath('/')
+    revalidatePath('/', 'layout')
     return Response.json({ ok: true, id: doc.id })
   } catch (e) {
     const zod = (e as { issues?: { message: string }[] }).issues

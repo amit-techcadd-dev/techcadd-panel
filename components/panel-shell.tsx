@@ -1,0 +1,116 @@
+'use client'
+// The panel frame: sidebar (one link per page the person may open), top bar, and the shared toast.
+// Each page is its own URL and loads its own data; this frame stays the same between them.
+import { createContext, useContext, useRef, useState } from 'react'
+import Image from 'next/image'
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
+import {
+  Activity, Bell, BookOpen, CalendarDays, Check, ChevronDown, Clock3, ClipboardList, FileText, GraduationCap, LayoutDashboard,
+  LogOut, Menu, Phone, Search, Settings, ShieldCheck, SlidersHorizontal, Target, Users, WalletCards, X,
+} from 'lucide-react'
+import { setActingBranchAction } from '@/app/actions'
+import { logoutAction } from '@/app/login/actions'
+import { MODULES, moduleForPath, type ModuleKey } from '@/lib/panel/modules'
+
+const ICON: Record<ModuleKey, typeof Phone> = {
+  Dashboard: LayoutDashboard, 'Random Call': Phone, 'My Leads': Phone, 'Lead Distribution': Users, Enquiry: ClipboardList,
+  Registration: FileText, 'Enquiry Update': Activity, 'Registration Update': SlidersHorizontal, Fees: WalletCards,
+  Students: GraduationCap, Attendance: CalendarDays, Timetable: Clock3, Courses: BookOpen, Reports: Target,
+  'Users & Staff': Users, 'Roles & Permissions': ShieldCheck, Settings,
+}
+const GROUPS = ['Overview', 'Admissions', 'Management', 'Administration']
+
+export type ShellUser = {
+  id: string; name: string; initials: string; roleLabel: string
+  branchName: string; branchInitials: string; branchSub: string; hasBranch: boolean
+}
+
+const ToastContext = createContext<(m: string) => void>(() => {})
+/** Show a short confirmation at the bottom of the screen (any page). */
+export const useNotify = () => useContext(ToastContext)
+
+export function PanelShell({ user, modules, branches, isSuper, actingBranchId, newEnquiries, children }: {
+  user: ShellUser; modules: ModuleKey[]; branches: { id: string; code: string; name: string }[]
+  isSuper: boolean; actingBranchId: string | null; newEnquiries: number; children: React.ReactNode
+}) {
+  const pathname = usePathname()
+  const active = moduleForPath(pathname) ?? 'Dashboard'
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [toast, setToast] = useState('')
+  const toastTimer = useRef<number | undefined>(undefined)
+  // Each message gets its full 3.2s: a newer message cancels the older one's timer instead of being hidden by it.
+  function notify(message: string) {
+    window.clearTimeout(toastTimer.current)
+    setToast(message)
+    toastTimer.current = window.setTimeout(() => setToast(''), 3200)
+  }
+
+  return (
+    <ToastContext.Provider value={notify}>
+      <div className="app-shell">
+        <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
+          <div className="brand">
+            <Image className="brand-logo" src="/tce.webp" alt="techcadd" width={940} height={270} priority />
+            <button className="sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="Close navigation"><X size={18} /></button>
+          </div>
+          <div className="branch-select">
+            <div className="branch-icon">{user.branchInitials}</div>
+            {isSuper ? (
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <small>Working in</small>
+                <select aria-label="Working branch" value={actingBranchId ?? ''} onChange={(e) => { void setActingBranchAction(e.target.value) }} style={{ width: '100%', border: 0, background: 'transparent', fontWeight: 600, fontSize: 12 }}>
+                  <option value="">All branches (view only)</option>
+                  {branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}
+                </select>
+              </div>
+            ) : (
+              <div><strong>{user.branchName}</strong><small>{user.branchSub}</small></div>
+            )}
+            {!isSuper && <ChevronDown size={15} />}
+          </div>
+          <nav className="nav-list">
+            {GROUPS.map((group) => {
+              const items = MODULES.filter((m) => m.group === group && modules.includes(m.key))
+              if (!items.length) return null
+              return (
+                <div className="nav-group" key={group}>
+                  <p className="nav-label">{group}</p>
+                  {items.map(({ key, path }) => {
+                    const Icon = ICON[key]
+                    return (
+                      <Link key={key} href={path} prefetch={false} className={`nav-item ${active === key ? 'active' : ''}`} aria-current={active === key ? 'page' : undefined} onClick={() => setSidebarOpen(false)}>
+                        <Icon size={17} /><span>{key}</span>
+                        {key === 'Enquiry' && newEnquiries > 0 && <b>{newEnquiries}</b>}
+                      </Link>
+                    )
+                  })}
+                </div>
+              )
+            })}
+          </nav>
+          <div className="sidebar-bottom">
+            <div className="user-card">
+              <div className="avatar">{user.initials}</div>
+              <div><strong>{user.name}</strong><span>{user.roleLabel}</span></div>
+              <form action={logoutAction}><button type="submit" aria-label="Sign out" title="Sign out"><LogOut size={16} /></button></form>
+            </div>
+          </div>
+        </aside>
+        <main className="main-content">
+          <header className="topbar">
+            <button className="mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open navigation"><Menu size={21} /></button>
+            <div className="global-search"><Search size={16} /><input placeholder="Search anything..." aria-label="Search anything" /></div>
+            <div className="top-actions">
+              <div className="breadcrumb"><span>Workspace</span><strong>{active}</strong></div>
+              <button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><i /></button>
+              <div className="top-avatar">{user.initials}</div>
+            </div>
+          </header>
+          {children}
+        </main>
+        {toast && <div className="toast"><div className="toast-check"><Check size={15} /></div>{toast}</div>}
+      </div>
+    </ToastContext.Provider>
+  )
+}

@@ -13,6 +13,7 @@ export const createUserInput = z.object({
   email: z.string().trim().toLowerCase().email(),
   role: z.string().trim().optional(), // one role, or
   roles: z.array(z.string().trim()).optional(), // several (a person can be counselor + telecaller + branch head)
+  phone: z.string().trim().transform((v) => v.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '')).refine((v) => v === '' || /^[6-9]\d{9}$/.test(v), 'Enter a 10-digit mobile number').optional().nullable(),
   branchId: z.string().uuid().optional().nullable(),
 })
 export type CreateUserInput = z.infer<typeof createUserInput>
@@ -60,10 +61,10 @@ export async function createUser(tx: Tx, actor: Actor, raw: CreateUserInput) {
   if (dup) throw new Error('A user with this email already exists')
 
   const tempPassword = randomBytes(9).toString('base64url')
-  const [u] = await tx.insert(users).values({ name: input.name, email: input.email, branchId, passwordHash: await hashPassword(tempPassword), mustChangePassword: true }).returning()
+  const [u] = await tx.insert(users).values({ name: input.name, email: input.email, phone: input.phone || null, branchId, passwordHash: await hashPassword(tempPassword), mustChangePassword: true }).returning()
   await tx.insert(userRoles).values(keys.map((role) => ({ userId: u.id, role })))
   await audit(tx, actor, { action: 'create', entity: 'user', entityId: u.id, after: { email: input.email, roles: keys, branchId } })
-  return { user: u, tempPassword }
+  return { user: u, tempPassword, roles: keys }
 }
 
 export async function setUserActive(tx: Tx, actor: Actor, userId: string, active: boolean) {
