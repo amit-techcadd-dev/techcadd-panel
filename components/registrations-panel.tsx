@@ -1,8 +1,9 @@
 'use client'
 
-import { useRef, useState, useTransition } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
 import { Plus, Search, X } from 'lucide-react'
-import { createRegistrationAction, findEnquiriesToRegisterAction, findStudentsAction, queryRegistrationsAction, transitionRegistrationAction } from '@/app/actions'
+import { createRegistrationAction, deleteDocumentAction, findEnquiriesToRegisterAction, findStudentsAction, listDocumentsAction, queryRegistrationsAction, transitionRegistrationAction } from '@/app/actions'
+import { DOC_KINDS, type DocumentRow } from '@/modules/documents/kinds'
 import { Pager } from '@/components/pager'
 import { Picker } from '@/components/picker'
 import { usePagedList } from '@/components/use-paged-list'
@@ -59,6 +60,7 @@ export function RegistrationsPanel({
   const list = usePagedList({ rows, total }, queryRegistrationsAction)
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<RegistrationRow | null>(null)
+  const [docsFor, setDocsFor] = useState<RegistrationRow | null>(null)
   return (
     <section className="page-container table-page">
       <div className="page-heading">
@@ -93,7 +95,10 @@ export function RegistrationsPanel({
                   <td>{inr(r.totalFee)}</td>
                   <td>{fmt(r.enrollmentDate)}</td>
                   <td><span className={`status-badge ${STYLE[r.status]}`}><span className="status-dot" />{REG_STATUS_LABEL[r.status]}</span></td>
-                  <td>{canUpdate && REG_TRANSITIONS[r.status].length > 0 && (r.status !== 'discontinued' || canReactivate) && <button className="filter-button" onClick={() => setEditing(r)}>Update</button>}</td>
+                  <td><div style={{ display: 'flex', gap: 6 }}>
+                    <button className="filter-button" onClick={() => setDocsFor(r)}>Documents</button>
+                    {canUpdate && REG_TRANSITIONS[r.status].length > 0 && (r.status !== 'discontinued' || canReactivate) && <button className="filter-button" onClick={() => setEditing(r)}>Update</button>}
+                  </div></td>
                 </tr>
               ))}
               {!list.rows.length && !list.loading && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.q ? 'No matches.' : 'No registrations yet.'}</td></tr>}
@@ -103,6 +108,7 @@ export function RegistrationsPanel({
         <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="registrations" />
       </div>
       {adding && <RegistrationForm catalogs={catalogs} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
+      {docsFor && <DocumentsModal row={docsFor} canEdit={canUpdate} onClose={() => setDocsFor(null)} />}
       {editing && <StatusForm row={editing} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
     </section>
   )
@@ -210,6 +216,72 @@ function StatusForm({ row, onClose, onDone }: { row: RegistrationRow; onClose: (
         {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11, marginTop: 10 }}>{error}</p>}
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Update status'}</button></div>
       </form>
+    </Modal>
+  )
+}
+
+const size = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
+
+function DocumentsModal({ row, canEdit, onClose }: { row: RegistrationRow; canEdit: boolean; onClose: () => void }) {
+  const [docs, setDocs] = useState<DocumentRow[] | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const formRef = useRef<HTMLFormElement>(null)
+  const load = async () => { const r = await listDocumentsAction(row.id); if (r.ok) setDocs(r.data ?? []); else setError(r.error) }
+  useEffect(() => { void load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function upload(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const fd = new FormData(e.currentTarget)
+    fd.set('registrationId', row.id)
+    const file = fd.get('file')
+    if (!(file instanceof File) || !file.size) return setError('Choose a file')
+    if (file.size > 5 * 1024 * 1024) return setError('Files must be 5 MB or smaller')
+    setBusy(true); setError('')
+    const res = await fetch('/api/documents', { method: 'POST', body: fd }).then((r) => r.json()).catch(() => ({ ok: false, error: 'Upload failed' }))
+    setBusy(false)
+    if (!res.ok) return setError(res.error)
+    formRef.current?.reset()
+    await load()
+  }
+  async function remove(d: DocumentRow) {
+    setBusy(true); setError('')
+    const res = await deleteDocumentAction(d.id)
+    setBusy(false)
+    if (!res.ok) return setError(res.error)
+    await load()
+  }
+
+  return (
+    <Modal title={`Documents · ${row.regNo}`} onClose={onClose}>
+      <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name} · PDF, JPG, PNG or WebP, up to 5 MB each</p>
+      {docs === null ? <p style={{ fontSize: 11, color: '#8b98aa' }}>Loading…</p> : docs.length === 0 ? <p style={{ fontSize: 11, color: '#8b98aa' }}>No documents yet.</p> : (
+        <table style={{ minWidth: 0 }}>
+          <thead><tr><th>Type</th><th>File</th><th>Size</th><th>Uploaded</th><th /></tr></thead>
+          <tbody>{docs.map((d) => (
+            <tr key={d.id}>
+              <td>{DOC_KINDS[d.kind] ?? d.kind}</td>
+              <td style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis' }}><a className="id-text" href={`/documents/${d.id}`} target="_blank" rel="noreferrer">{d.fileName}</a></td>
+              <td>{size(d.sizeBytes)}</td>
+              <td>{fmt(d.uploadedAt)}</td>
+              <td><div style={{ display: 'flex', gap: 6 }}>
+                <a className="filter-button" href={`/documents/${d.id}?download`}>Download</a>
+                {canEdit && <button type="button" className="filter-button" disabled={busy} onClick={() => remove(d)}>Delete</button>}
+              </div></td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
+      {canEdit && (
+        <form ref={formRef} onSubmit={upload} style={{ marginTop: 16 }}>
+          <div className="form-grid">
+            <label>Document type<select name="kind" defaultValue="id_proof">{Object.entries(DOC_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+            <label>File<input name="file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required /></label>
+          </div>
+          <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button><button className="button primary" disabled={busy}>{busy ? 'Working…' : 'Upload'}</button></div>
+        </form>
+      )}
+      {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11, marginTop: 10 }}>{error}</p>}
     </Modal>
   )
 }

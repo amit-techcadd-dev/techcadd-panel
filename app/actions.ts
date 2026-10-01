@@ -311,3 +311,16 @@ export async function findStudentsAction(q: string) {
   const r = await run(() => withTenant(actor, (tx) => searchActiveRegistrations(tx, actor, q)))
   return r.ok ? r.data ?? [] : []
 }
+
+// ---- Registration documents (upload goes through POST /api/documents) ------------------------
+import { deleteDocument, listDocuments } from '@/modules/documents/service'
+
+export async function listDocumentsAction(registrationId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => listDocuments(tx, actor, registrationId)))
+}
+
+export async function deleteDocumentAction(id: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => deleteDocument(tx, actor, id)))
+}
