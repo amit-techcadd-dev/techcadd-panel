@@ -105,7 +105,10 @@ async function main() {
     // ============ Login basics ============
     {
       const ctx = await browser.newContext(); const page = await ctx.newPage(); page.setDefaultTimeout(20000)
-      await ok('unauthenticated visit is sent to /login', async () => { await page.goto(`${BASE}/`); await page.waitForURL(/\/login/) }, page)
+      await ok('signed-out visitors see the public landing page; private pages send them to /login', async () => {
+        await page.goto(`${BASE}/`); await expectText(page, 'Everything you need')
+        await page.goto(`${BASE}/receipts/RCP-NOPE-2026-27-00001`); await page.waitForURL(/\/login/)
+      }, page)
       await ok('wrong password is refused with a generic message', async () => {
         await page.getByLabel('Email').fill(ADMIN_EMAIL); await page.getByLabel('Password').fill('definitely-wrong')
         await page.getByRole('button', { name: 'Sign in' }).click(); await expectText(page, 'Invalid email or password')
