@@ -349,9 +349,11 @@ async function main() {
     // ============ ACCOUNTANT: fees & receipts ============
     const ac = await login(browser, creds.accountant.email, creds.accountant.pw, 'accountant')
     const ap = ac.page
-    await ok('accountant sees Fees but not Enquiry / Random Call', async () => {
-      await nav(ap, 'Fees').waitFor()
-      for (const hidden of ['Enquiry', 'Random Call', 'Users & Staff']) if (await nav(ap, hidden).count()) throw new Error(`${hidden} should be hidden`)
+    await ok('accountant sees Fees and (read-only) Enquiries, but not Random Call / Users / Roles', async () => {
+      await nav(ap, 'Fees').waitFor(); await nav(ap, 'Enquiry').waitFor()
+      for (const hidden of ['Random Call', 'Users & Staff', 'Roles & Permissions', 'Lead Distribution']) if (await nav(ap, hidden).count()) throw new Error(`${hidden} should be hidden`)
+      await go(ap, 'Enquiry')
+      if (await ap.getByRole('button', { name: 'Add enquiry' }).count()) throw new Error('accountant must not add enquiries')
     }, ap)
 
     await ok('record a part payment; next installment fields are required', async () => {
