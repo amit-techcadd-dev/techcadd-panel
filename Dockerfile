@@ -20,6 +20,7 @@ COPY --from=build /app/public ./public
 COPY --from=build /app/next.config.mjs ./next.config.mjs
 COPY --from=build /app/lib/db/migrations ./lib/db/migrations
 COPY --from=build /app/scripts/migrate-prod.mjs ./scripts/migrate-prod.mjs
+COPY --from=build /app/scripts/admin-reset.mjs ./scripts/admin-reset.mjs
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 CMD wget -qO- http://127.0.0.1:3000/api/health || exit 1

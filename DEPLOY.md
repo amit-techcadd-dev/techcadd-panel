@@ -75,3 +75,11 @@ pnpm test:e2e:full   # builds the app, starts it on :3300, drives real Chrome th
 
 ## 12. Continuous integration
 `.github/workflows/ci.yml` runs on every push and pull request: a fresh PostgreSQL 16 and Redis, `pnpm db:migrate`, `pnpm db:seed`, `pnpm test:all`, then `pnpm test:e2e:full` (production build + real Chrome). A red run means do not deploy that commit.
+
+## 13. Locked out (no super admin password)
+"Forgot password" needs an e-mail provider to send the link. Without one, recover from Coolify: **techcadd-panel application → Terminal** (the app container, not the server), then:
+```
+node scripts/admin-reset.mjs                    # lists the super admin e-mails
+node scripts/admin-reset.mjs you@example.com    # prints a one-time password for that super admin
+```
+Sign in with it; the panel asks for your own password straight away. Every older session of that account is signed out, and the reset is recorded in the audit log. If the system has no super admin at all, the same command creates one.
