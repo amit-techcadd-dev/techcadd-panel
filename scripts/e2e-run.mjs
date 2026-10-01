@@ -12,8 +12,14 @@ if (sh('pnpm exec next build').status !== 0) process.exit(1)
 sh('git checkout tsconfig.json', { stdio: 'ignore' }) // next build touches it
 
 console.log('[e2e] starting server…')
-const server = spawn(`pnpm exec next start -p ${PORT}`, { shell: true, stdio: 'ignore', env })
-const stop = () => { try { spawnSync(`taskkill /pid ${server.pid} /T /F`, { shell: true, stdio: 'ignore' }) } catch {} try { server.kill() } catch {} }
+const win = process.platform === 'win32'
+// POSIX (CI): own process group, so stopping it also stops `next start` under the shell.
+const server = spawn(`pnpm exec next start -p ${PORT}`, { shell: true, stdio: 'ignore', env, detached: !win })
+const stop = () => {
+  if (win) { try { spawnSync(`taskkill /pid ${server.pid} /T /F`, { shell: true, stdio: 'ignore' }) } catch {} }
+  else { try { process.kill(-server.pid, 'SIGTERM') } catch {} }
+  try { server.kill() } catch {}
+}
 process.on('exit', stop)
 
 let up = false
