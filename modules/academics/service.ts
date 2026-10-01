@@ -9,6 +9,7 @@ import type { Actor, Tx } from '@/lib/db/withTenant'
 const uuid = z.string().uuid()
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const optText = z.string().trim().max(300).optional().nullable()
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM (24-hour)')
 
 export const createBatchInput = z.object({
   name: z.string().trim().min(2).max(80),
@@ -18,8 +19,16 @@ export const createBatchInput = z.object({
   timing: optText,
   startDate: isoDate.optional().nullable(),
   capacity: z.number().int().positive().optional().nullable(),
+  days: z.array(z.number().int().min(1).max(7)).max(7).optional().nullable(), // ISO weekdays, 1 = Monday
+  startTime: hhmm.optional().nullable(),
+  endTime: hhmm.optional().nullable(),
+  room: z.string().trim().max(40).optional().nullable(),
+}).superRefine((v, ctx) => {
+  const any = !!(v.days?.length || v.startTime || v.endTime)
+  if (any && !(v.days?.length && v.startTime && v.endTime)) ctx.addIssue({ code: 'custom', path: ['days'], message: 'A schedule needs days, a start time and an end time' })
+  if (v.startTime && v.endTime && v.endTime <= v.startTime) ctx.addIssue({ code: 'custom', path: ['endTime'], message: 'End time must be after the start time' })
 })
-export type CreateBatchInput = z.infer<typeof createBatchInput>
+export type CreateBatchInput = z.input<typeof createBatchInput>
 
 const needBranch = (a: Actor) => {
   if (!a.branchId) throw new Error('Choose a branch first (super admin must act inside a branch)')
@@ -37,9 +46,26 @@ async function assertBatchAccess(tx: Tx, actor: Actor, batchId: string) {
 export async function createBatch(tx: Tx, actor: Actor, raw: CreateBatchInput) {
   assertCan(actor.role, 'create', 'batch')
   const input = createBatchInput.parse(raw)
-  const [b] = await tx.insert(batches).values({ ...input, branchId: needBranch(actor) }).returning()
+  const days = input.days?.length ? [...new Set(input.days)].sort() : null
+  const branchId = needBranch(actor)
+  if (days) await assertNoClash(tx, { days, startTime: input.startTime!, endTime: input.endTime!, trainerId: input.trainerId ?? null, room: input.room || null })
+  const [b] = await tx.insert(batches).values({ ...input, days, room: input.room || null, branchId }).returning()
   await audit(tx, actor, { action: 'create', entity: 'batch', entityId: b.id, after: input })
   return b
+}
+
+/** A trainer, or a room, cannot hold two active batches that meet on the same day at overlapping times. */
+async function assertNoClash(tx: Tx, s: { days: number[]; startTime: string; endTime: string; trainerId: string | null; room: string | null }) {
+  if (!s.trainerId && !s.room) return
+  const res = await tx.execute<{ name: string; who: string }>(sql`
+    select b.name, case when ${s.trainerId}::uuid is not null and b.trainer_id = ${s.trainerId}::uuid then 'trainer' else 'room' end as who
+    from batches b
+    where b.is_active and b.days && ${`{${s.days.join(',')}}`}::int[]
+      and b.start_time < ${s.endTime}::time and ${s.startTime}::time < b.end_time
+      and ((${s.trainerId}::uuid is not null and b.trainer_id = ${s.trainerId}::uuid) or (${s.room}::text is not null and lower(b.room) = lower(${s.room}::text)))
+    limit 1`)
+  const c = res.rows[0]
+  if (c) throw new Error(c.who === 'trainer' ? `This trainer already teaches "${c.name}" at that time` : `Room ${s.room} is already used by "${c.name}" at that time`)
 }
 
 export async function addBatchMember(tx: Tx, actor: Actor, batchId: string, registrationId: string) {
@@ -157,4 +183,39 @@ export async function listTrainers(tx: Tx) {
     select u.id, u.name from users u join user_roles ur on ur.user_id = u.id
     where ur.role = 'trainer' and u.is_active and u.deleted_at is null order by u.name`)
   return res.rows
+}
+
+// ---- Timetable ------------------------------------------------------------------------------------
+
+export type TimetableEntry = {
+  batchId: string; name: string; course: string; trainer: string | null; room: string | null
+  days: number[]; start: string | null; end: string | null; timing: string | null; members: number
+}
+
+const toEntry = (r: { id: string; name: string; course: string; trainer: string | null; room: string | null; days: number[] | null; start_time: string | null; end_time: string | null; timing: string | null; members: number }): TimetableEntry => ({
+  batchId: r.id, name: r.name, course: r.course, trainer: r.trainer, room: r.room, days: r.days ?? [],
+  start: r.start_time?.slice(0, 5) ?? null, end: r.end_time?.slice(0, 5) ?? null, timing: r.timing, members: Number(r.members),
+})
+
+/** The branch's weekly timetable. A trainer sees only their own batches. */
+export async function timetable(tx: Tx, actor: Actor): Promise<TimetableEntry[]> {
+  assertCan(actor.role, 'read', 'batch')
+  const own = actor.role === 'trainer' && !can(actor.role, 'create', 'batch')
+  const res = await tx.execute<Parameters<typeof toEntry>[0]>(sql`
+    select b.id, b.name, coalesce(c.title, d.name) as course, u.name as trainer, b.room, b.days, b.start_time::text, b.end_time::text, b.timing,
+      (select count(*)::int from batch_members m where m.batch_id = b.id) as members
+    from batches b join departments d on d.id = b.department_id left join courses c on c.id = b.course_id left join users u on u.id = b.trainer_id
+    where b.is_active and (${!own} or b.trainer_id = ${actor.userId})
+    order by b.start_time nulls last, b.name`)
+  return res.rows.map(toEntry)
+}
+
+/** A student's own classes. No filter here on purpose: RLS only returns batches they belong to. */
+export async function myClasses(tx: Tx, actor: Actor): Promise<TimetableEntry[]> {
+  if (actor.role !== 'student') throw new Error('Forbidden: student timetable')
+  const res = await tx.execute<Parameters<typeof toEntry>[0]>(sql`
+    select b.id, b.name, coalesce(c.title, d.name) as course, null as trainer, b.room, b.days, b.start_time::text, b.end_time::text, b.timing, 0 as members
+    from batches b join departments d on d.id = b.department_id left join courses c on c.id = b.course_id
+    where b.is_active order by b.start_time nulls last, b.name`)
+  return res.rows.map(toEntry)
 }

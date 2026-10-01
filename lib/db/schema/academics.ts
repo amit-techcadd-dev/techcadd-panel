@@ -1,4 +1,4 @@
-import { boolean, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
+import { boolean, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, time, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
 import { branches, courses, departments, users } from './core'
 import { registrations } from './registrations'
 
@@ -14,7 +14,11 @@ export const batches = pgTable(
     departmentId: uuid('department_id').notNull().references(() => departments.id),
     courseId: uuid('course_id').references(() => courses.id),
     trainerId: uuid('trainer_id').references(() => users.id),
-    timing: text('timing'),
+    timing: text('timing'), // free text from before structured schedules; shown when days/times are not set
+    days: integer('days').array(), // ISO weekdays the batch meets: 1 = Monday ... 7 = Sunday
+    startTime: time('start_time'),
+    endTime: time('end_time'),
+    room: text('room'),
     startDate: date('start_date'),
     capacity: integer('capacity'),
     isActive: boolean('is_active').notNull().default(true),

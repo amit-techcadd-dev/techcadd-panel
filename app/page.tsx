@@ -2,7 +2,7 @@ import ErpShell, { type ShellData, type ShellUser } from '@/components/erp-shell
 import { getActor } from '@/lib/auth/current'
 import { can } from '@/lib/auth/permissions'
 import { withTenant } from '@/lib/db/withTenant'
-import { listBatches, listTrainers } from '@/modules/academics/service'
+import { listBatches, listTrainers, myClasses, timetable } from '@/modules/academics/service'
 import { listBranches } from '@/modules/branches/service'
 import { certificatePage } from '@/modules/certificates/service'
 import { listCourses, loadCatalogs } from '@/modules/catalog/service'
@@ -37,8 +37,8 @@ export default async function Page() {
 
   // Students get their own page. The database only returns their own rows (see student RLS), whatever this code asks for.
   if (s.role === 'student') {
-    const items = await withTenant(actor, (tx) => myPortal(tx, actor))
-    return <StudentPortal name={s.name} items={items} />
+    const { items, classes } = await withTenant(actor, async (tx) => ({ items: await myPortal(tx, actor), classes: await myClasses(tx, actor) }))
+    return <StudentPortal name={s.name} items={items} classes={classes} />
   }
 
   const d = await withTenant(actor, async (tx) => {
@@ -51,6 +51,7 @@ export default async function Page() {
     const regs = ok('read', 'registration') ? await listRegistrations(tx, actor, PAGE) : none
     const fees = ok('read', 'fee') ? await listFeesPage(tx, actor, PAGE) : none
     const batches = ok('read', 'batch') ? await listBatches(tx, actor) : []
+    const tt = ok('read', 'batch') ? await timetable(tx, actor) : []
     const trainers = await listTrainers(tx)
     const certs = ok('read', 'certificate') ? await certificatePage(tx, actor, PAGE) : none
     const courses = await listCourses(tx)
@@ -62,7 +63,7 @@ export default async function Page() {
     const notes = ok('read', 'report') ? await listNotifications(tx, actor) : null
     const sums = await summaries(tx, actor)
     const alerts = await systemAlerts(tx, actor)
-    return { alerts, branches, catalogs, enq, regs, fees, batches, trainers, certs, courses, calls, dash, rep, staff, rules, notes, sums }
+    return { tt, alerts, branches, catalogs, enq, regs, fees, batches, trainers, certs, courses, calls, dash, rep, staff, rules, notes, sums }
   })
 
   const acting = d.branches.find((b) => b.id === actor.branchId)
@@ -74,7 +75,7 @@ export default async function Page() {
   if (ok('read', 'registration')) modules.push('Registration', 'Registration Update')
   if (ok('read', 'fee')) modules.push('Fees')
   if (ok('read', 'certificate')) modules.push('Students')
-  if (ok('read', 'batch')) modules.push('Attendance')
+  if (ok('read', 'batch')) modules.push('Attendance', 'Timetable')
   modules.push('Courses')
   if (ok('read', 'report')) modules.push('Reports')
   if (ok('read', 'user')) modules.push('Users & Staff')
@@ -101,7 +102,7 @@ export default async function Page() {
     enquiriesTotal: d.enq.total,
     registrations: d.regs.rows.map((r) => ({ ...r, enrollmentDate: String(r.enrollmentDate) })),
     registrationsTotal: d.regs.total,
-    fees: d.fees.rows, feesTotal: d.fees.total, batches: d.batches, trainers: d.trainers,
+    fees: d.fees.rows, feesTotal: d.fees.total, batches: d.batches, trainers: d.trainers, timetable: d.tt,
     certificates: d.certs.rows, certificatesTotal: d.certs.total, courses: d.courses, staff: d.staff, rules: d.rules,
     can: {
       createCall: ok('create', 'call'), promoteCall: ok('create', 'enquiry'),

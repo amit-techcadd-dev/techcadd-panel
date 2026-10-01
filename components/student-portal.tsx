@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import { WEEKDAYS } from '@/components/timetable'
+import type { TimetableEntry } from '@/modules/academics/service'
 import { requestCertificateAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
 import { ChangePasswordForm } from '@/components/change-password'
@@ -9,7 +11,7 @@ import type { PortalItem } from '@/modules/portal/service'
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 
-export function StudentPortal({ name, items }: { name: string; items: PortalItem[] }) {
+export function StudentPortal({ name, items, classes = [] }: { name: string; items: PortalItem[]; classes?: TimetableEntry[] }) {
   const [msg, setMsg] = useState('')
   const [pending, start] = useTransition()
   const card: React.CSSProperties = { background: '#fff', borderRadius: 14, boxShadow: '0 8px 30px #17203312', padding: 20, marginBottom: 16 }
@@ -22,6 +24,17 @@ export function StudentPortal({ name, items }: { name: string; items: PortalItem
         </header>
         {msg && <div role="status" style={{ ...card, padding: 12, background: '#eff6ff', color: '#1d4ed8', fontSize: 13 }}>{msg}</div>}
         {!items.length && <div style={card}>No enrolments found on your account yet. Please contact your branch.</div>}
+        {classes.length > 0 && (
+          <section style={card} aria-label="My classes">
+            <h2 style={{ margin: '0 0 10px', fontSize: 16 }}>My classes</h2>
+            {classes.map((c) => (
+              <div key={c.batchId} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '8px 0', borderTop: '1px solid #eef2f6', fontSize: 13 }}>
+                <span><strong>{c.name}</strong><br /><span style={{ color: '#64748b' }}>{c.course}{c.room ? ` · Room ${c.room}` : ''}</span></span>
+                <span style={{ textAlign: 'right', color: '#334155' }}>{c.days.length && c.start ? <>{c.days.map((d) => WEEKDAYS[d - 1]).join(', ')}<br />{c.start}–{c.end}</> : c.timing ?? 'Timing to be announced'}</span>
+              </div>
+            ))}
+          </section>
+        )}
         {items.map(({ fee, cert, receipts }) => {
           const el = cert?.eligibility
           return (

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useTransition } from 'react'
 import { Plus } from 'lucide-react'
+import { DayPicks } from '@/components/timetable'
 import { addBatchMemberAction, addCapstoneAction, addGradeAction, findStudentsAction, approveCapstoneAction, createBatchAction, loadRosterAction, saveAttendanceAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import { Picker } from '@/components/picker'
@@ -109,7 +110,11 @@ function BatchForm({ catalogs, trainers, onClose, onDone }: { catalogs: Catalogs
     e.preventDefault()
     const fd = new FormData(e.currentTarget)
     start(async () => {
-      const res = await createBatchAction({ name: g(fd, 'name') ?? '', departmentId: deptId, courseId: g(fd, 'courseId'), trainerId: g(fd, 'trainerId'), timing: g(fd, 'timing'), startDate: g(fd, 'startDate'), capacity: g(fd, 'capacity') ? Number(g(fd, 'capacity')) : null })
+      const days = fd.getAll('days').map(Number)
+      const res = await createBatchAction({
+        name: g(fd, 'name') ?? '', departmentId: deptId, courseId: g(fd, 'courseId'), trainerId: g(fd, 'trainerId'), timing: g(fd, 'timing'), startDate: g(fd, 'startDate'),
+        capacity: g(fd, 'capacity') ? Number(g(fd, 'capacity')) : null, days: days.length ? days : null, startTime: g(fd, 'startTime'), endTime: g(fd, 'endTime'), room: g(fd, 'room'),
+      })
       if (!res.ok) return setError(res.error)
       onDone('Batch created')
     })
@@ -122,7 +127,11 @@ function BatchForm({ catalogs, trainers, onClose, onDone }: { catalogs: Catalogs
           <label>Department<span className="required-mark">*</span><select value={deptId} onChange={(e) => setDeptId(e.target.value)} required><option value="" disabled>Select department</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
           <label>Course<select name="courseId" defaultValue=""><option value="">—</option>{catalogs.courses.filter((c) => !deptId || c.departmentId === deptId).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
           <label>Trainer<select name="trainerId" defaultValue=""><option value="">{trainers.length ? '—' : 'No trainers yet'}</option>{trainers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
-          <label>Timing<input name="timing" placeholder="e.g. 10:00–12:00" /></label>
+          <div style={{ gridColumn: '1 / -1' }}><span style={{ fontSize: 10, fontWeight: 600, color: '#58677c' }}>Class days (for the timetable)</span><DayPicks /></div>
+          <label>Starts at<input name="startTime" type="time" /></label>
+          <label>Ends at<input name="endTime" type="time" /></label>
+          <label>Room<input name="room" placeholder="e.g. Lab 2" /></label>
+          <label>Timing note<input name="timing" placeholder="optional, e.g. alternate Saturdays" /></label>
           <label>Start date<input name="startDate" type="date" /></label>
           <label>Capacity<input name="capacity" type="number" min="1" /></label>
         </div>

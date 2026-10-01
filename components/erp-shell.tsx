@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import {
-  Activity, Bell, BookOpen, CalendarDays, Check, ChevronDown, ClipboardList, FileText, GraduationCap, LayoutDashboard,
+  Activity, Bell, BookOpen, CalendarDays, Check, ChevronDown, Clock3, ClipboardList, FileText, GraduationCap, LayoutDashboard,
   Menu, MoreHorizontal, Phone, Search, Settings, SlidersHorizontal, Target, Users, WalletCards, X,
 } from 'lucide-react'
 import { setActingBranchAction } from '@/app/actions'
@@ -12,6 +12,8 @@ import { BranchAdmin, type BranchOpt } from '@/components/branch-admin'
 import { CallsPanel, type CallRow } from '@/components/calls-panel'
 import { CoursesPanel, type CourseRow } from '@/components/courses-panel'
 import { DashboardView } from '@/components/dashboard'
+import { TimetablePanel } from '@/components/timetable'
+import type { TimetableEntry } from '@/modules/academics/service'
 import { EnquiriesPanel, type EnquiryRow } from '@/components/enquiries-panel'
 import { FeesPanel } from '@/components/fees-panel'
 import { RegistrationsPanel, type RegistrationRow } from '@/components/registrations-panel'
@@ -30,12 +32,12 @@ import type { SystemAlert } from '@/modules/ops/status'
 
 type Module =
   | 'Dashboard' | 'Random Call' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'Registration Update'
-  | 'Fees' | 'Students' | 'Attendance' | 'Courses' | 'Reports' | 'Users & Staff' | 'Settings'
+  | 'Fees' | 'Students' | 'Attendance' | 'Timetable' | 'Courses' | 'Reports' | 'Users & Staff' | 'Settings'
 
 const NAV: { label: string; items: { label: Module; icon: typeof Phone }[] }[] = [
   { label: 'Overview', items: [{ label: 'Dashboard', icon: LayoutDashboard }, { label: 'Random Call', icon: Phone }] },
   { label: 'Admissions', items: [{ label: 'Enquiry', icon: ClipboardList }, { label: 'Registration', icon: FileText }, { label: 'Enquiry Update', icon: Activity }, { label: 'Registration Update', icon: SlidersHorizontal }] },
-  { label: 'Management', items: [{ label: 'Fees', icon: WalletCards }, { label: 'Students', icon: GraduationCap }, { label: 'Attendance', icon: CalendarDays }, { label: 'Courses', icon: BookOpen }, { label: 'Reports', icon: Target }] },
+  { label: 'Management', items: [{ label: 'Fees', icon: WalletCards }, { label: 'Students', icon: GraduationCap }, { label: 'Attendance', icon: CalendarDays }, { label: 'Timetable', icon: Clock3 }, { label: 'Courses', icon: BookOpen }, { label: 'Reports', icon: Target }] },
   { label: 'Administration', items: [{ label: 'Users & Staff', icon: Users }, { label: 'Settings', icon: Settings }] },
 ]
 
@@ -60,6 +62,7 @@ export type ShellData = {
   registrations: RegistrationRow[]; registrationsTotal: number
   fees: FeeRow[]; feesTotal: number
   batches: BatchRow[]; trainers: TrainerOpt[]
+  timetable: TimetableEntry[]
   certificates: CertOverviewRow[]; certificatesTotal: number
   courses: CourseRow[]
   staff: StaffRow[]
@@ -103,6 +106,8 @@ export default function ErpShell({ user, data }: { user: ShellUser; data: ShellD
         return <StudentsPanel rows={data.certificates} total={data.certificatesTotal} summary={data.summaries.students} canRequest={c.requestCertificate} canApprove={c.approveCertificate} canCreateLogin={c.createUser} notify={notify} />
       case 'Attendance':
         return <AttendancePanel batches={data.batches} catalogs={data.catalogs} trainers={data.trainers} canCreateBatch={c.createBatch} canMark={c.markAttendance} canApproveCapstone={c.approveCapstone} needsBranch={needsBranch} notify={notify} />
+      case 'Timetable':
+        return <TimetablePanel entries={data.timetable} isTrainer={!c.createBatch} />
       case 'Courses':
         return <CoursesPanel rows={data.courses} catalogs={data.catalogs} canCreate={c.createCourse} notify={notify} />
       case 'Reports':
