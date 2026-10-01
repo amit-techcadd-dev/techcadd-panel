@@ -202,7 +202,7 @@ export async function getReceipt(tx: Tx, actor: Actor, receiptNo: string): Promi
       b.name as bname, b.address as baddr, b.phone as bphone, b.gstin, u.name as received_by,
       coalesce(sum(l.amount) filter (where l.entry_type = 'charge'), 0)::int as charged,
       coalesce(-sum(l.amount) filter (where l.entry_type = 'discount'), 0)::int as discounted,
-      coalesce(-sum(l.amount) filter (where l.entry_type = 'payment'), 0)::int as paid_to_date,
+      coalesce(-sum(l.amount) filter (where l.entry_type in ('payment', 'adjustment')), 0)::int as paid_to_date,
       coalesce(sum(l.amount), 0)::int as balance_after
     from receipts rc
     join payments pay on pay.id = rc.payment_id

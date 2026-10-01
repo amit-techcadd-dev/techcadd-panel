@@ -21,7 +21,7 @@ export function CertificateSheet({ v, hash, qr, verifyUrl }: { v: CertData; hash
         @media print { html, body { background: #fff !important } main { padding: 0 !important; background: #fff !important } .no-print { display: none !important } .sheet { box-shadow: none !important } }
         .sheet { width: 297mm; height: 210mm; max-width: 100%; }
       `}</style>
-      <PrintButton />
+      <PrintButton pdfHref={`/verify/${hash}/certificate/pdf`} />
       <div className="sheet" style={{ position: 'relative', background: t.bg, boxShadow: '0 10px 40px #0003', fontFamily: t.font, color: t.ink, boxSizing: 'border-box', padding: '10mm', overflow: 'hidden' }}>
         <div style={{ position: 'absolute', inset: '8mm', border: `2.5mm double ${t.frame}` }} />
         <div style={{ position: 'absolute', inset: '17mm', border: `0.4mm solid ${t.frame}`, opacity: 0.6 }} />

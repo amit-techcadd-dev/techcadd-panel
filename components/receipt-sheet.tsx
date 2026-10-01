@@ -13,7 +13,7 @@ export function ReceiptSheet({ r, qr, verifyUrl }: { r: ReceiptView; qr: string;
         @page { size: A5 landscape; margin: 8mm }
         @media print { html, body { background: #fff !important } main { padding: 0 !important; background: #fff !important } .no-print { display: none !important } .sheet { box-shadow: none !important; border: 1px solid #999 !important } }
       `}</style>
-      <PrintButton label="Print receipt" />
+      <PrintButton label="Print receipt" pdfHref={`/receipts/${encodeURIComponent(r.receiptNo)}/pdf`} />
       <div className="sheet" style={{ width: 'min(210mm, 100%)', background: '#fff', boxShadow: '0 10px 40px #0002', padding: '10mm', boxSizing: 'border-box', color: '#111827', fontSize: 13 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid #111827', paddingBottom: 10 }}>
           <div>
