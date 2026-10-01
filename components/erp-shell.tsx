@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   Activity, Bell, BookOpen, CalendarDays, Check, ChevronDown, Clock3, ClipboardList, FileText, GraduationCap, LayoutDashboard,
   Menu, MoreHorizontal, Phone, Search, Settings, SlidersHorizontal, Target, Users, WalletCards, X,
@@ -84,7 +84,13 @@ export default function ErpShell({ user, data }: { user: ShellUser; data: ShellD
   const [toast, setToast] = useState('')
   const needsBranch = !user.hasBranch && !data.actingBranchId
 
-  function notify(message: string) { setToast(message); window.setTimeout(() => setToast(''), 3200) }
+  const toastTimer = useRef<number | undefined>(undefined)
+  // Each message gets its full 3.2s: a newer message cancels the older one's timer instead of being hidden by it.
+  function notify(message: string) {
+    window.clearTimeout(toastTimer.current)
+    setToast(message)
+    toastTimer.current = window.setTimeout(() => setToast(''), 3200)
+  }
   function navigate(item: Module) { setActive(item); setSidebarOpen(false) }
   const c = data.can
 
