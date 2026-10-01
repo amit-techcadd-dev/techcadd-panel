@@ -26,6 +26,7 @@ import type { Dashboard, Reports, Summaries } from '@/modules/reports/service'
 import type { NotificationLog } from '@/modules/notifications/service'
 import type { RuleRow } from '@/modules/settings/service'
 import type { StaffRow } from '@/modules/users/service'
+import type { SystemAlert } from '@/modules/ops/status'
 
 type Module =
   | 'Dashboard' | 'Random Call' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'Registration Update'
@@ -52,6 +53,7 @@ export type ShellData = {
   dashboard: Dashboard | null
   reports: Reports | null
   notifications: NotificationLog | null
+  systemAlerts: SystemAlert[]
   calls: CallRow[]; callsTotal: number
   summaries: Summaries
   enquiries: EnquiryRow[]; enquiriesTotal: number
@@ -86,7 +88,7 @@ export default function ErpShell({ user, data }: { user: ShellUser; data: ShellD
   function screen() {
     switch (active) {
       case 'Dashboard':
-        return <DashboardView data={data.dashboard} firstName={user.name.split(' ')[0]} scopeLabel={data.actingBranchId || !data.isSuper ? user.branchName : 'All branches'} onNavigate={(m) => navigate(m as Module)} canAddEnquiry={c.createEnquiry} />
+        return <DashboardView data={data.dashboard} firstName={user.name.split(' ')[0]} scopeLabel={data.actingBranchId || !data.isSuper ? user.branchName : 'All branches'} onNavigate={(m) => navigate(m as Module)} canAddEnquiry={c.createEnquiry} alerts={data.systemAlerts} />
       case 'Random Call':
         return <CallsPanel rows={data.calls} total={data.callsTotal} summary={data.summaries.calls} catalogs={data.catalogs} canCreate={c.createCall} canPromote={c.promoteCall} needsBranch={needsBranch} notify={notify} />
       case 'Enquiry':

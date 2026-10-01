@@ -2,6 +2,7 @@
 
 import { ArrowDownRight, ArrowUpRight, ChevronRight, CircleDollarSign, ClipboardList, Clock3, FileText, GraduationCap, Plus, Sparkles, WalletCards } from 'lucide-react'
 import type { Dashboard as Data } from '@/modules/reports/service'
+import type { SystemAlert } from '@/modules/ops/status'
 
 const inr = (paise: number) => {
   const r = paise / 100
@@ -37,7 +38,7 @@ const ago = (iso: string) => {
   return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} hr ago` : `${Math.round(m / 1440)} d ago`
 }
 
-export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddEnquiry }: { data: Data | null; firstName: string; scopeLabel: string; onNavigate: (m: string) => void; canAddEnquiry: boolean }) {
+export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddEnquiry, alerts = [] }: { data: Data | null; firstName: string; scopeLabel: string; onNavigate: (m: string) => void; canAddEnquiry: boolean; alerts?: SystemAlert[] }) {
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
   const greeting = new Date().getHours() < 12 ? 'Good morning' : new Date().getHours() < 17 ? 'Good afternoon' : 'Good evening'
   const head = (
@@ -64,6 +65,12 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
   return (
     <section className="page-container">
       {head}
+      {alerts.length > 0 && (
+        <div className="panel system-alerts" role="alert">
+          <strong>System alerts</strong>
+          <ul>{alerts.map((a) => <li key={a.job}>{a.text}</li>)}</ul>
+        </div>
+      )}
       <div className="stats-grid">
         {cards.map(({ label, value, change, hideChange, icon: Icon, tone }) => (
           <div className="stat-card" key={label}>

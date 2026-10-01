@@ -1,6 +1,6 @@
-import { timingSafeEqual } from 'crypto'
 import { providerFor, reminderChannel } from '@/lib/notify/providers'
 import { withSystem } from '@/lib/db/withTenant'
+import { jobAuthorized, runJob } from '@/lib/jobs'
 import { dispatchQueued, generateFeeReminders } from '@/modules/notifications/service'
 
 export const dynamic = 'force-dynamic'
@@ -9,13 +9,12 @@ export const dynamic = 'force-dynamic'
 //   wget -qO- --header="Authorization: Bearer $CRON_SECRET" --post-data='' http://127.0.0.1:3000/api/jobs/reminders
 // Safe to call repeatedly: the same reminder is never queued or sent twice.
 export async function POST(req: Request) {
-  const secret = process.env.CRON_SECRET
-  const given = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
-  const a = Buffer.from(given), b = Buffer.from(secret ?? '')
-  if (!secret || a.length !== b.length || !timingSafeEqual(a, b)) return Response.json({ error: 'unauthorized' }, { status: 401 })
-
-  const channel = reminderChannel()
-  const gen = await withSystem((tx) => generateFeeReminders(tx, channel))
-  const sent = await withSystem((tx) => dispatchQueued(tx, providerFor))
-  return Response.json({ channel, providerConfigured: !!providerFor(channel), ...gen, ...sent })
+  if (!jobAuthorized(req)) return Response.json({ error: 'unauthorized' }, { status: 401 })
+  const r = await runJob('reminders', async () => {
+    const channel = reminderChannel()
+    const gen = await withSystem((tx) => generateFeeReminders(tx, channel))
+    const sent = await withSystem((tx) => dispatchQueued(tx, providerFor))
+    return { ok: true, summary: { channel, providerConfigured: !!providerFor(channel), ...gen, ...sent } }
+  })
+  return Response.json({ ok: r.ok, ...r.summary, ...(r.error ? { error: r.error } : {}) }, { status: r.error ? 500 : 200 })
 }

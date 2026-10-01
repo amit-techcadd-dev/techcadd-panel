@@ -4,6 +4,7 @@ import { cookies, headers } from 'next/headers'
 import { revalidatePath } from 'next/cache'
 import { ACTING_BRANCH_COOKIE, getActor } from '@/lib/auth/current'
 import { withTenant } from '@/lib/db/withTenant'
+import { log } from '@/lib/log'
 import { createBranch, type CreateBranchInput } from '@/modules/branches/service'
 import { createEnquiry, logCall, transitionEnquiry } from '@/modules/enquiries/service'
 import type { CreateEnquiryInput, LogCallInput, TransitionInput } from '@/modules/enquiries/validators'
@@ -18,6 +19,8 @@ async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
     return { ok: true, data: await fn() }
   } catch (e) {
     const zod = (e as { issues?: { message: string; path: (string | number)[] }[] }).issues
+    // Business rules throw plain Errors (shown to the user). Database/driver failures carry a code or a cause: log those.
+    if (!zod && ((e as { code?: unknown }).code || (e as { cause?: unknown }).cause || !(e instanceof Error))) log.error('action.error', { error: e })
     const msg = zod ? zod.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') : e instanceof Error ? e.message : 'Something went wrong'
     return { ok: false, error: msg }
   }

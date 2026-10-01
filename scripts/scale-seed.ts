@@ -43,6 +43,9 @@ async function main() {
            select branch_id, registration_id, 'payment', -amount, id, $3 from pay`, [br.id, mode.id, mgr.id])
   await q(`insert into receipts (receipt_no, branch_id, payment_id)
            select 'RCP-${code}-2026-27-' || lpad((row_number() over ())::text, 5, '0'), branch_id, id from payments where branch_id = $1`, [br.id])
+  // keep the receipt counter in step, as the app would (the nightly reconciliation checks it)
+  await q(`insert into number_sequences (branch_id, kind, period, last_value)
+           select $1, 'RCP', '2026-27', count(*) from receipts where branch_id = $1`, [br.id])
   await q(`insert into installments (branch_id, registration_id, due_date, amount)
            select r.branch_id, r.id, current_date - ((row_number() over ())::int % 40) + 10, r.total_fee - 800000
            from registrations r join v_fee_balance b on b.registration_id = r.id where r.branch_id = $1 and b.balance > 0`, [br.id])

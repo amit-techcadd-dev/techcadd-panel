@@ -16,6 +16,7 @@ import { StudentPortal } from '@/components/student-portal'
 import { myPortal } from '@/modules/portal/service'
 import { listRules } from '@/modules/settings/service'
 import { listUsers } from '@/modules/users/service'
+import { systemAlerts } from '@/modules/ops/status'
 
 export const dynamic = 'force-dynamic'
 
@@ -60,7 +61,8 @@ export default async function Page() {
     const rules = await listRules(tx)
     const notes = ok('read', 'report') ? await listNotifications(tx, actor) : null
     const sums = await summaries(tx, actor)
-    return { branches, catalogs, enq, regs, fees, batches, trainers, certs, courses, calls, dash, rep, staff, rules, notes, sums }
+    const alerts = await systemAlerts(tx, actor)
+    return { alerts, branches, catalogs, enq, regs, fees, batches, trainers, certs, courses, calls, dash, rep, staff, rules, notes, sums }
   })
 
   const acting = d.branches.find((b) => b.id === actor.branchId)
@@ -92,7 +94,7 @@ export default async function Page() {
     modules, isSuper, actingBranchId: actor.branchId,
     branches: d.branches.map((b) => ({ id: b.id, code: b.code, name: b.name, gstin: b.gstin, address: b.address, phone: b.phone })),
     catalogs: d.catalogs,
-    dashboard: d.dash, reports: d.rep, notifications: d.notes,
+    dashboard: d.dash, reports: d.rep, notifications: d.notes, systemAlerts: d.alerts,
     calls: d.calls.rows.map((c) => ({ ...c, calledAt: c.calledAt.toISOString(), followUpDate: c.followUpDate ?? null })), callsTotal: d.calls.total,
     summaries: d.sums,
     enquiries: d.enq.rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString(), nextFollowUp: r.nextFollowUp ?? null })),

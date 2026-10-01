@@ -64,7 +64,7 @@ const email: Provider | null =
           const { status } = await post('https://api.sendgrid.com/v3/mail/send', {
             method: 'POST',
             headers: { Authorization: `Bearer ${process.env.SENDGRID_API_KEY}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ personalizations: [{ to: [{ email: m.to }] }], from: { email: process.env.MAIL_FROM }, subject: 'Techcadd — fee reminder', content: [{ type: 'text/plain', value: m.body }] }),
+            body: JSON.stringify({ personalizations: [{ to: [{ email: m.to }] }], from: { email: process.env.MAIL_FROM }, subject: m.template === 'ops_alert' ? 'Techcadd — system alert' : 'Techcadd — fee reminder', content: [{ type: 'text/plain', value: m.body }] }),
           })
           return status < 300 ? { ok: true } : { ok: false, error: `SendGrid HTTP ${status}`, retryable: status >= 500 || status === 429 }
         },
