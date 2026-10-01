@@ -45,13 +45,17 @@ export const branches = pgTable(
     code: text('code').notNull(), // e.g. LDH — generated from the city, used in every generated number
     name: text('name').notNull(),
     city: text('city'),
+    state: text('state'),
+    pincode: text('pincode'),
+    email: text('email'), // the branch's own address: its admin login is created for it and login details are mailed to it
+    certCode: text('cert_code'), // printed in certificate numbers, e.g. CERT-<certCode>-2026-0001
     gstin: text('gstin'),
     address: text('address'),
     phone: text('phone'),
     isActive: boolean('is_active').notNull().default(true),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex('branches_code_uq').on(t.code)],
+  (t) => [uniqueIndex('branches_code_uq').on(t.code), uniqueIndex('branches_cert_code_uq').on(t.certCode)],
 )
 
 // ---- Users ----------------------------------------------------------------

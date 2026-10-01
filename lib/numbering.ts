@@ -39,7 +39,7 @@ export async function nextReceiptNo(tx: Tx, branchId: string, branchCode: string
   const fy = financialYear(d)
   return `RCP-${branchCode}-${fy}-${pad(await nextSeq(tx, branchId, 'RCP', fy), 5)}`
 }
-export async function nextCertNo(tx: Tx, branchId: string, branchCode: string, d = new Date()) {
+export async function nextCertNo(tx: Tx, branchId: string, certCode: string, d = new Date()) {
   const y = d.getFullYear()
-  return `CERT-${branchCode}-${y}-${pad(await nextSeq(tx, branchId, 'CERT', String(y)))}`
+  return `CERT-${certCode}-${y}-${pad(await nextSeq(tx, branchId, 'CERT', String(y)))}`
 }

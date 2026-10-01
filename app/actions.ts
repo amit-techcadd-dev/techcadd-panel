@@ -5,7 +5,9 @@ import { revalidatePath } from 'next/cache'
 import { ACTING_BRANCH_COOKIE, getActor } from '@/lib/auth/current'
 import { withTenant } from '@/lib/db/withTenant'
 import { log } from '@/lib/log'
-import { createBranch, type CreateBranchInput } from '@/modules/branches/service'
+import { createBranch, resetBranchLogin, type BranchLogin, type CreateBranchInput } from '@/modules/branches/service'
+import { sendBranchWelcome } from '@/modules/branches/welcome'
+import { appOrigin } from '@/lib/app-url'
 import { createEnquiry, logCall, transitionEnquiry } from '@/modules/enquiries/service'
 import type { CreateEnquiryInput, LogCallInput, TransitionInput } from '@/modules/enquiries/validators'
 import { applyDiscount, listReceipts, recordPayment, type DiscountInput, type RecordPaymentInput } from '@/modules/fees/service'
@@ -35,11 +37,28 @@ export async function setActingBranchAction(branchId: string) {
   revalidatePath('/')
 }
 
-export async function createBranchAction(input: CreateBranchInput) {
+export type BranchLoginResult = { code: string; email: string; emailed: boolean; emailError?: string; password?: string }
+
+/** Saves the branch + its admin login, then mails the login details. The password comes back ONLY if the mail failed. */
+export async function createBranchAction(input: CreateBranchInput): Promise<ActionResult<BranchLoginResult>> {
   const { actor } = await getActor()
-  const res = await run(() => withTenant(actor, async (tx) => (await createBranch(tx, actor, input)).code))
-  if (res.ok) revalidatePath('/')
-  return res
+  const res = await run(() => withTenant(actor, (tx) => createBranch(tx, actor, input)))
+  if (!res.ok) return res
+  revalidatePath('/')
+  return { ok: true, data: await mailBranchLogin(res.data!.branch, res.data!.login) }
+}
+
+/** New one-time password for a branch's admin login, mailed to the branch e-mail (super admin). */
+export async function resendBranchLoginAction(branchId: string, password?: string | null): Promise<ActionResult<BranchLoginResult>> {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => resetBranchLogin(tx, actor, branchId, password)))
+  if (!res.ok) return res
+  return { ok: true, data: await mailBranchLogin(res.data!.branch, res.data!.login) }
+}
+
+async function mailBranchLogin(branch: Parameters<typeof sendBranchWelcome>[0] & { code: string }, login: BranchLogin): Promise<BranchLoginResult> {
+  const sent = await sendBranchWelcome(branch, login, await appOrigin())
+  return { code: branch.code, email: login.email, emailed: sent.sent, ...(sent.sent ? {} : { emailError: sent.error, password: login.password }) }
 }
 
 export async function createEnquiryAction(input: CreateEnquiryInput) {

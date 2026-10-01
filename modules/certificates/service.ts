@@ -70,7 +70,7 @@ export async function approveCertificate(tx: Tx, actor: Actor, requestId: string
   if (!el.eligible) throw new Error(`Not eligible: ${el.reasons.join('; ')}`)
 
   const [branch] = await tx.select().from(branches).where(eq(branches.id, req.branchId))
-  const certNo = await nextCertNo(tx, req.branchId, branch.code)
+  const certNo = await nextCertNo(tx, req.branchId, branch.certCode ?? branch.code) // the branch's certificate code (defaults to its branch code)
   const issuedAt = new Date()
   const [cert] = await tx
     .insert(certificates)

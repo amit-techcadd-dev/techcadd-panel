@@ -3,7 +3,7 @@
 // the queue, dedupe and status handling around them are tested with a fake provider.
 
 export type Channel = 'whatsapp' | 'sms' | 'email'
-export type Outgoing = { channel: Channel; to: string; body: string; template: string }
+export type Outgoing = { channel: Channel; to: string; body: string; template: string; subject?: string; html?: string }
 export type SendResult = { ok: true; ref?: string } | { ok: false; error: string; retryable: boolean }
 
 export interface Provider {
@@ -55,10 +55,45 @@ const sms: Provider | null =
       }
     : null
 
-const SUBJECT: Record<string, string> = { ops_alert: 'Techcadd — system alert', password_reset: 'techcadd — reset your password' }
+const SUBJECT: Record<string, string> = { ops_alert: 'Techcadd — system alert', password_reset: 'techcadd — reset your password', branch_welcome: 'techcadd — your branch login' }
+const subjectOf = (m: Outgoing) => m.subject ?? SUBJECT[m.template] ?? 'Techcadd — fee reminder'
+
+/**
+ * Any SMTP mailbox (EMAIL_USER / EMAIL_PASS; Gmail by default: use a Google "app password", not the account password).
+ * EMAIL_HOST / EMAIL_PORT override the server; MAIL_FROM overrides the sender address.
+ */
+const smtp: Provider | null =
+  process.env.EMAIL_USER && process.env.EMAIL_PASS
+    ? (() => {
+        let transport: import('nodemailer').Transporter | null = null
+        const port = Number(process.env.EMAIL_PORT ?? 465)
+        return {
+          name: 'smtp',
+          async send(m: Outgoing): Promise<SendResult> {
+            try {
+              const nodemailer = await import('nodemailer')
+              transport ??= nodemailer.createTransport({
+                host: process.env.EMAIL_HOST ?? 'smtp.gmail.com', port, secure: port === 465,
+                auth: { user: process.env.EMAIL_USER!, pass: process.env.EMAIL_PASS! },
+                connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 20000,
+              })
+              const info = await transport.sendMail({
+                from: { name: 'techcadd', address: process.env.MAIL_FROM || process.env.EMAIL_USER! },
+                to: m.to, subject: subjectOf(m), text: m.body, ...(m.html ? { html: m.html } : {}),
+              })
+              return { ok: true, ref: info.messageId }
+            } catch (e) {
+              const code = (e as { responseCode?: number }).responseCode
+              // 5xx = rejected for good (bad address, bad login); anything else (network, 4xx) is worth retrying
+              return { ok: false, error: `SMTP: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300), retryable: !(code && code >= 500) }
+            }
+          },
+        }
+      })()
+    : null
 
 /** SendGrid transactional email. */
-const email: Provider | null =
+const sendgrid: Provider | null =
   process.env.SENDGRID_API_KEY && process.env.MAIL_FROM
     ? {
         name: 'sendgrid',
@@ -66,7 +101,7 @@ const email: Provider | null =
           const { status } = await post('https://api.sendgrid.com/v3/mail/send', {
             method: 'POST',
             headers: { Authorization: `Bearer ${process.env.SENDGRID_API_KEY}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ personalizations: [{ to: [{ email: m.to }] }], from: { email: process.env.MAIL_FROM }, subject: SUBJECT[m.template] ?? 'Techcadd — fee reminder', content: [{ type: 'text/plain', value: m.body }] }),
+            body: JSON.stringify({ personalizations: [{ to: [{ email: m.to }] }], from: { email: process.env.MAIL_FROM }, subject: subjectOf(m), content: [{ type: 'text/plain', value: m.body }] }),
           })
           return status < 300 ? { ok: true } : { ok: false, error: `SendGrid HTTP ${status}`, retryable: status >= 500 || status === 429 }
         },
@@ -74,6 +109,8 @@ const email: Provider | null =
     : null
 
 /** The provider for a channel, or null when that channel is not configured (message stays queued). */
+// E-mail: an SMTP mailbox when configured, otherwise SendGrid.
+const email = smtp ?? sendgrid
 export const providerFor = (channel: Channel): Provider | null => ({ whatsapp, sms, email })[channel]
 
 /** Which channel fee reminders use: FEE_REMINDER_CHANNEL, default sms. */

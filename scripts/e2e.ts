@@ -151,9 +151,23 @@ async function main() {
       BRANCH_CODE = await sp.getByLabel('Branch code (automatic)').inputValue()
       if (!/^TST\d*$/.test(BRANCH_CODE)) throw new Error(`unexpected generated code ${BRANCH_CODE}`)
       await sp.getByLabel('Branch name').fill(BRANCH_NAME)
-      await sp.getByRole('button', { name: 'Create branch' }).click()
+      await sp.getByLabel('PIN code').fill('141001')
+      await sp.getByLabel('Phone').fill('9876501234')
+      await sp.getByLabel('Branch e-mail').fill(`branch.${RUN}@e2e.test`)
+      await sp.getByLabel('Full address').fill('SCO 1, Test Road')
+      if ((await sp.getByLabel('Admin password').inputValue()).length < 12) throw new Error('no admin password was suggested')
+      await sp.getByRole('button', { name: 'Create branch & send login' }).click()
       await toast(sp, `Branch created: ${BRANCH_CODE}`)
       await expectText(sp, BRANCH_NAME)
+      // E-mail is switched off for this test run, so the login must be shown once on screen instead
+      await expectText(sp, 'The e-mail could not be sent'); await expectText(sp, `branch.${RUN}@e2e.test`)
+    }, sp)
+
+    await ok('the branch admin can sign in with the login it was given', async () => {
+      const pw = (await sp.locator('[role=status] code').nth(1).innerText()).trim()
+      const ba = await login(browser, `branch.${RUN}@e2e.test`, pw, 'branchadmin')
+      await expectText(ba.page, BRANCH_NAME)
+      await ba.ctx.close()
     }, sp)
 
     await ok('choose the new branch as the working branch', async () => {

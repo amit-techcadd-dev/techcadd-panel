@@ -93,7 +93,7 @@ export default async function Page() {
 
   const shell: ShellData = {
     modules, isSuper, actingBranchId: actor.branchId,
-    branches: d.branches.map((b) => ({ id: b.id, code: b.code, name: b.name, city: b.city, address: b.address, phone: b.phone })),
+    branches: d.branches.map((b) => ({ id: b.id, code: b.code, name: b.name, city: b.city, address: b.address, phone: b.phone, state: b.state, pincode: b.pincode, email: b.email, certCode: b.certCode })),
     catalogs: d.catalogs,
     dashboard: d.dash, reports: d.rep, notifications: d.notes, systemAlerts: d.alerts,
     calls: d.calls.rows.map((c) => ({ ...c, calledAt: c.calledAt.toISOString(), followUpDate: c.followUpDate ?? null })), callsTotal: d.calls.total,

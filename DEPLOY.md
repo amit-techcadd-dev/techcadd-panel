@@ -16,6 +16,7 @@ The **Dockerfile has not been built** on this machine (no Docker installed) — 
 | `AUTH_SECRET` | `openssl rand -base64 32` — **new value for production** |
 | `CERT_SECRET` | `openssl rand -base64 32` — signs certificates and receipt QR codes. **Never change it later** (it would invalidate every issued certificate) and back it up |
 | `CRON_SECRET` | random string; used by the daily jobs (reminders, reconciliation) |
+| `EMAIL_USER`, `EMAIL_PASS` | **E-mail (needed for branch logins and "forgot password").** The SMTP mailbox that sends everything; Gmail by default (`EMAIL_PASS` = a Google app password). Optional `EMAIL_HOST`, `EMAIL_PORT`, `MAIL_FROM` |
 | `ALERT_EMAIL` | Optional. Gets an e-mail when a daily job fails or money does not reconcile (needs the SendGrid variables). Alerts always show on the super admin dashboard |
 | `APP_URL` | `https://erc.techcadd.com` |
 | `RUN_MIGRATIONS` | `true` (default). The container applies pending migrations on start |
@@ -83,3 +84,6 @@ node scripts/admin-reset.mjs                    # lists the super admin e-mails
 node scripts/admin-reset.mjs you@example.com    # prints a one-time password for that super admin
 ```
 Sign in with it; the panel asks for your own password straight away. Every older session of that account is signed out, and the reset is recorded in the audit log. If the system has no super admin at all, the same command creates one.
+
+## 14. Adding a branch
+Settings → **Add branch**: name, city (the branch code is generated from it), full address, state, PIN code, phone, branch e-mail, and optionally a certificate code (printed in certificate numbers; defaults to the branch code). The form suggests an admin password you may change. Saving creates the branch **and** a branch admin login for the branch e-mail, then e-mails the sign-in link, username and one-time password to that address. If the e-mail cannot be sent, the details are shown on screen once instead. **Resend login** on a branch row issues a new one-time password and mails it again.

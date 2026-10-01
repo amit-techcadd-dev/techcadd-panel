@@ -169,6 +169,13 @@
       "when": 1790836253645,
       "tag": "0023_branch_city",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1790838610267,
+      "tag": "0024_branch_details",
+      "breakpoints": true
     }
   ]
 }
