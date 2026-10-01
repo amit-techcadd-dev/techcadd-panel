@@ -2,47 +2,48 @@
 
 import { useState, useTransition } from 'react'
 import { Plus } from 'lucide-react'
-import { createUserAction, resetUserPasswordAction, setUserActiveAction } from '@/app/actions'
+import { createUserAction, resetUserPasswordAction, setUserActiveAction, setUserRolesAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import type { StaffRow } from '@/modules/users/service'
 
-const ROLE_LABEL: Record<string, string> = {
-  super_admin: 'Super Admin', branch_manager: 'Branch Manager', counselor: 'Counselor', front_desk: 'Front Desk',
-  accountant: 'Accountant', trainer: 'Trainer', student: 'Student',
-}
+/** A role this viewer may hand out (computed on the server: no privilege escalation). */
+export type RoleOpt = { key: string; name: string; kind: string; description: string | null; grantable: boolean }
 
-export function UsersPanel({ rows, branches, isSuper, canCreate, canEdit, currentUserId, actingBranchId, notify }: {
-  rows: StaffRow[]; branches: { id: string; code: string; name: string }[]; isSuper: boolean; canCreate: boolean; canEdit: boolean
+export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit, currentUserId, actingBranchId, notify }: {
+  rows: StaffRow[]; roles: RoleOpt[]; branches: { id: string; code: string; name: string }[]; isSuper: boolean; canCreate: boolean; canEdit: boolean
   currentUserId: string; actingBranchId: string | null; notify: (m: string) => void
 }) {
   const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState<StaffRow | null>(null)
   const [created, setCreated] = useState<{ email: string; tempPassword: string } | null>(null)
   const [pending, start] = useTransition()
   const [resetInfo, setResetInfo] = useState<{ email: string; tempPassword: string } | null>(null)
-  const roles = isSuper ? ['branch_manager', 'counselor', 'front_desk', 'accountant', 'trainer', 'super_admin'] : ['counselor', 'front_desk', 'accountant', 'trainer']
+  const label = (k: string) => roles.find((r) => r.key === k)?.name ?? k
+  const grantable = roles.filter((r) => r.grantable && r.kind !== 'student')
 
   return (
     <section className="page-container table-page">
       <div className="page-heading">
-        <div><p className="eyebrow">Administration / Users &amp; staff</p><h1>Users &amp; staff</h1><p className="subheading">Each person gets a login, a role and a branch. Access follows the role automatically.</p></div>
+        <div><p className="eyebrow">Administration / Users &amp; staff</p><h1>Users &amp; staff</h1><p className="subheading">A person can hold several roles (e.g. Counselor + Telecaller + Branch Manager) and gets everything those roles allow.</p></div>
         <div className="heading-actions">{canCreate && <button className="button primary" onClick={() => setAdding(true)}><Plus size={17} /> Add staff</button>}</div>
       </div>
       <div className="panel table-panel">
         <div className="table-scroll">
           <table>
-            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Branch</th><th>Status</th><th /></tr></thead>
+            <thead><tr><th>Name</th><th>Email</th><th>Roles</th><th>Branch</th><th>Status</th><th /></tr></thead>
             <tbody>
               {rows.map((u) => (
                 <tr key={u.id}>
                   <td><strong>{u.name}</strong></td>
                   <td>{u.email}</td>
-                  <td>{u.roles.map((r) => ROLE_LABEL[r] ?? r).join(', ')}</td>
+                  <td style={{ whiteSpace: 'normal', maxWidth: 260 }}>{u.roles.map(label).join(', ')}</td>
                   <td>{u.branchCode ? `${u.branchCode} — ${u.branchName}` : 'Head office'}</td>
                   <td><span className={`status-badge ${u.isActive ? 'status-green' : 'status-slate'}`}><span className="status-dot" />{u.isActive ? 'Active' : 'Inactive'}</span></td>
-                  <td>{canEdit && u.id !== currentUserId && (<>
-                    <button className="filter-button" style={{ marginRight: 6 }} disabled={pending} onClick={() => start(async () => { const r = await resetUserPasswordAction(u.id); if (r.ok) setResetInfo(r.data!); else notify(r.error) })}>Reset password</button>
+                  <td>{canEdit && u.id !== currentUserId && (<div style={{ display: 'flex', gap: 6 }}>
+                    {!u.roles.includes('student') && <button className="filter-button" disabled={pending} onClick={() => setEditing(u)}>Edit roles</button>}
+                    <button className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await resetUserPasswordAction(u.id); if (r.ok) setResetInfo(r.data!); else notify(r.error) })}>Reset password</button>
                     <button className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await setUserActiveAction(u.id, !u.isActive); notify(r.ok ? (u.isActive ? 'User deactivated' : 'User activated') : r.error) })}>{u.isActive ? 'Deactivate' : 'Activate'}</button>
-                  </>)}</td>
+                  </div>)}</td>
                 </tr>
               ))}
               {!rows.length && <tr><td colSpan={6} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>No staff yet.</td></tr>}
@@ -50,7 +51,8 @@ export function UsersPanel({ rows, branches, isSuper, canCreate, canEdit, curren
           </table>
         </div>
       </div>
-      {adding && <StaffForm roles={roles} branches={branches} isSuper={isSuper} defaultBranch={actingBranchId} onClose={() => setAdding(false)} onCreated={(c) => { setAdding(false); setCreated(c) }} />}
+      {adding && <StaffForm roles={grantable} branches={branches} isSuper={isSuper} defaultBranch={actingBranchId} onClose={() => setAdding(false)} onCreated={(c) => { setAdding(false); setCreated(c) }} />}
+      {editing && <RolesForm user={editing} roles={grantable} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
       {resetInfo && (
         <Modal title="Password reset" onClose={() => setResetInfo(null)}>
           <p className="section-hint" style={{ margin: '-8px 0 12px' }}>Give <strong>{resetInfo.email}</strong> this one-time password. They will be asked to choose their own at next sign-in, and any open session of theirs has been signed out.</p>
@@ -69,18 +71,35 @@ export function UsersPanel({ rows, branches, isSuper, canCreate, canEdit, curren
   )
 }
 
+function RolePicks({ roles, picked, setPicked }: { roles: RoleOpt[]; picked: string[]; setPicked: (k: string[]) => void }) {
+  return (
+    <div style={{ gridColumn: '1 / -1' }}>
+      <span style={{ fontSize: 10, fontWeight: 600, color: '#58677c' }}>Roles (tick one or more)<span className="required-mark">*</span></span>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 6, marginTop: 6 }}>
+        {roles.map((r) => (
+          <label key={r.key} title={r.description ?? ''} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 11, fontWeight: 500 }}>
+            <input type="checkbox" checked={picked.includes(r.key)} onChange={(e) => setPicked(e.target.checked ? [...picked, r.key] : picked.filter((k) => k !== r.key))} />{r.name}
+          </label>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated }: {
-  roles: string[]; branches: { id: string; code: string; name: string }[]; isSuper: boolean; defaultBranch: string | null
+  roles: RoleOpt[]; branches: { id: string; code: string; name: string }[]; isSuper: boolean; defaultBranch: string | null
   onClose: () => void; onCreated: (c: { email: string; tempPassword: string }) => void
 }) {
-  const [role, setRole] = useState(roles[0])
+  const [picked, setPicked] = useState<string[]>([])
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
+  const superPicked = picked.some((k) => roles.find((r) => r.key === k)?.kind === 'super')
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const fd = new FormData(e.currentTarget)
+    if (!picked.length) return setError('Tick at least one role')
     start(async () => {
-      const res = await createUserAction({ name: String(fd.get('name') ?? ''), email: String(fd.get('email') ?? ''), role: role as never, branchId: String(fd.get('branch') ?? '') || null })
+      const res = await createUserAction({ name: String(fd.get('name') ?? ''), email: String(fd.get('email') ?? ''), roles: picked, branchId: String(fd.get('branch') ?? '') || null })
       if (!res.ok) return setError(res.error)
       onCreated(res.data!)
     })
@@ -91,14 +110,36 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
         <div className="form-grid">
           <label>Full name<span className="required-mark">*</span><input name="name" required /></label>
           <label>Email<span className="required-mark">*</span><input name="email" type="email" required autoComplete="off" /></label>
-          <label>Role<span className="required-mark">*</span><select value={role} onChange={(e) => setRole(e.target.value)}>{roles.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</select></label>
-          {isSuper && role !== 'super_admin' && (
+          {isSuper && !superPicked && (
             <label>Branch<span className="required-mark">*</span><select name="branch" required defaultValue={defaultBranch ?? ''}><option value="" disabled>Select branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</select></label>
           )}
+          <RolePicks roles={roles} picked={picked} setPicked={setPicked} />
         </div>
         <Err msg={error} />
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Creating…' : 'Create account'}</button></div>
       </form>
+    </Modal>
+  )
+}
+
+function RolesForm({ user, roles, onClose, onDone }: { user: StaffRow; roles: RoleOpt[]; onClose: () => void; onDone: (m: string) => void }) {
+  const [picked, setPicked] = useState<string[]>(user.roles)
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  const shown = roles.concat(user.roles.filter((k) => !roles.some((r) => r.key === k)).map((k) => ({ key: k, name: k, kind: 'staff', description: 'You cannot grant this role', grantable: false })))
+  return (
+    <Modal title={`Roles · ${user.name}`} onClose={onClose}>
+      <p className="section-hint" style={{ margin: '-8px 0 12px' }}>Changes apply on their next click; no need to sign out.</p>
+      <div className="form-grid"><RolePicks roles={shown} picked={picked} setPicked={setPicked} /></div>
+      <Err msg={error} />
+      <div className="modal-actions">
+        <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
+        <button className="button primary" disabled={pending || !picked.length} onClick={() => start(async () => {
+          const r = await setUserRolesAction(user.id, picked)
+          if (!r.ok) return setError(r.error)
+          onDone(`Roles updated for ${user.name}`)
+        })}>{pending ? 'Saving…' : 'Save roles'}</button>
+      </div>
     </Modal>
   )
 }

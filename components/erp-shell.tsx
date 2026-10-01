@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react'
 import {
   Activity, Bell, BookOpen, CalendarDays, Check, ChevronDown, Clock3, ClipboardList, FileText, GraduationCap, LayoutDashboard,
-  Menu, MoreHorizontal, Phone, Search, Settings, SlidersHorizontal, Target, Users, WalletCards, X,
+  Menu, MoreHorizontal, Phone, Search, Settings, ShieldCheck, SlidersHorizontal, Target, Users, WalletCards, X,
 } from 'lucide-react'
 import { setActingBranchAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
@@ -20,7 +20,11 @@ import { RegistrationsPanel, type RegistrationRow } from '@/components/registrat
 import { ReportsPanel } from '@/components/reports-panel'
 import { SettingsPanel } from '@/components/settings-panel'
 import { StudentsPanel } from '@/components/students-panel'
-import { UsersPanel } from '@/components/users-panel'
+import { UsersPanel, type RoleOpt } from '@/components/users-panel'
+import { RolesPanel } from '@/components/roles-panel'
+import { LeadDistribution } from '@/components/lead-distribution'
+import type { Telecaller } from '@/modules/leads/service'
+import type { RoleRow } from '@/modules/roles/service'
 import type { CertOverviewRow } from '@/modules/certificates/service'
 import type { Catalogs } from '@/modules/catalog/service'
 import type { FeeRow } from '@/modules/fees/service'
@@ -31,14 +35,14 @@ import type { StaffRow } from '@/modules/users/service'
 import type { SystemAlert } from '@/modules/ops/status'
 
 type Module =
-  | 'Dashboard' | 'Random Call' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'Registration Update'
-  | 'Fees' | 'Students' | 'Attendance' | 'Timetable' | 'Courses' | 'Reports' | 'Users & Staff' | 'Settings'
+  | 'Dashboard' | 'Random Call' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'Registration Update' | 'My Leads' | 'Lead Distribution'
+  | 'Fees' | 'Students' | 'Attendance' | 'Timetable' | 'Courses' | 'Reports' | 'Users & Staff' | 'Roles & Permissions' | 'Settings'
 
 const NAV: { label: string; items: { label: Module; icon: typeof Phone }[] }[] = [
   { label: 'Overview', items: [{ label: 'Dashboard', icon: LayoutDashboard }, { label: 'Random Call', icon: Phone }] },
-  { label: 'Admissions', items: [{ label: 'Enquiry', icon: ClipboardList }, { label: 'Registration', icon: FileText }, { label: 'Enquiry Update', icon: Activity }, { label: 'Registration Update', icon: SlidersHorizontal }] },
+  { label: 'Admissions', items: [{ label: 'My Leads', icon: Phone }, { label: 'Lead Distribution', icon: Users }, { label: 'Enquiry', icon: ClipboardList }, { label: 'Registration', icon: FileText }, { label: 'Enquiry Update', icon: Activity }, { label: 'Registration Update', icon: SlidersHorizontal }] },
   { label: 'Management', items: [{ label: 'Fees', icon: WalletCards }, { label: 'Students', icon: GraduationCap }, { label: 'Attendance', icon: CalendarDays }, { label: 'Timetable', icon: Clock3 }, { label: 'Courses', icon: BookOpen }, { label: 'Reports', icon: Target }] },
-  { label: 'Administration', items: [{ label: 'Users & Staff', icon: Users }, { label: 'Settings', icon: Settings }] },
+  { label: 'Administration', items: [{ label: 'Users & Staff', icon: Users }, { label: 'Roles & Permissions', icon: ShieldCheck }, { label: 'Settings', icon: Settings }] },
 ]
 
 export type ShellUser = {
@@ -67,14 +71,18 @@ export type ShellData = {
   courses: CourseRow[]
   staff: StaffRow[]
   rules: RuleRow[]
+  roles: RoleRow[]
+  myLeads: EnquiryRow[]; myLeadsTotal: number
+  telecallers: Telecaller[]
+  roleOpts: RoleOpt[]
   can: {
     createCall: boolean; promoteCall: boolean
     createEnquiry: boolean; updateEnquiry: boolean
     createRegistration: boolean; updateRegistration: boolean; reactivateRegistration: boolean
     collectFees: boolean; discount: boolean
     createBatch: boolean; markAttendance: boolean; approveCapstone: boolean
-    requestCertificate: boolean; approveCertificate: boolean
-    createCourse: boolean; createUser: boolean; editUser: boolean; editRules: boolean
+    requestCertificate: boolean; approveCertificate: boolean; clearCertificate: boolean
+    createCourse: boolean; createUser: boolean; editUser: boolean; editRules: boolean; editRoles: boolean
   }
 }
 
@@ -109,7 +117,7 @@ export default function ErpShell({ user, data }: { user: ShellUser; data: ShellD
       case 'Fees':
         return <FeesPanel rows={data.fees} total={data.feesTotal} summary={data.summaries.fees} paymentModes={data.catalogs.paymentModes} canCollect={c.collectFees} canDiscount={c.discount} notify={notify} />
       case 'Students':
-        return <StudentsPanel rows={data.certificates} total={data.certificatesTotal} summary={data.summaries.students} canRequest={c.requestCertificate} canApprove={c.approveCertificate} canCreateLogin={c.createUser} notify={notify} />
+        return <StudentsPanel rows={data.certificates} total={data.certificatesTotal} summary={data.summaries.students} canRequest={c.requestCertificate} canApprove={c.approveCertificate} canClear={c.clearCertificate} canCreateLogin={c.createUser} notify={notify} />
       case 'Attendance':
         return <AttendancePanel batches={data.batches} catalogs={data.catalogs} trainers={data.trainers} canCreateBatch={c.createBatch} canMark={c.markAttendance} canApproveCapstone={c.approveCapstone} needsBranch={needsBranch} notify={notify} />
       case 'Timetable':
@@ -119,7 +127,13 @@ export default function ErpShell({ user, data }: { user: ShellUser; data: ShellD
       case 'Reports':
         return <ReportsPanel data={data.reports} showBranches={data.isSuper} log={data.notifications} />
       case 'Users & Staff':
-        return <UsersPanel rows={data.staff} branches={data.branches} isSuper={data.isSuper} canCreate={c.createUser} canEdit={c.editUser} currentUserId={user.id} actingBranchId={data.actingBranchId} notify={notify} />
+        return <UsersPanel rows={data.staff} roles={data.roleOpts} branches={data.branches} isSuper={data.isSuper} canCreate={c.createUser} canEdit={c.editUser} currentUserId={user.id} actingBranchId={data.actingBranchId} notify={notify} />
+      case 'My Leads':
+        return <EnquiriesPanel mode="mine" rows={data.myLeads} total={data.myLeadsTotal} summary={data.summaries.enquiries} catalogs={data.catalogs} canCreate={false} canUpdate={c.updateEnquiry} needsBranch={false} notify={notify} />
+      case 'Lead Distribution':
+        return <LeadDistribution telecallers={data.telecallers} branches={data.branches} isSuper={data.isSuper} notify={notify} />
+      case 'Roles & Permissions':
+        return <RolesPanel roles={data.roles} canEdit={c.editRoles} notify={notify} />
       case 'Settings':
         return (
           <>

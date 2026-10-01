@@ -35,16 +35,16 @@ const needBranch = (a: Actor) => {
   return a.branchId
 }
 
-/** A trainer may only work on their own batches; managers may work on any in the branch. */
+/** Whoever cannot manage batches (a trainer) works only on their own batches; managers may work on any in the branch. */
 async function assertBatchAccess(tx: Tx, actor: Actor, batchId: string) {
   const [b] = await tx.select().from(batches).where(eq(batches.id, batchId))
   if (!b) throw new Error('Batch not found')
-  if (actor.role === 'trainer' && b.trainerId !== actor.userId) throw new Error('Forbidden: this is not your batch')
+  if (!can(actor, 'update', 'batch') && b.trainerId !== actor.userId) throw new Error('Forbidden: this is not your batch')
   return b
 }
 
 export async function createBatch(tx: Tx, actor: Actor, raw: CreateBatchInput) {
-  assertCan(actor.role, 'create', 'batch')
+  assertCan(actor, 'create', 'batch')
   const input = createBatchInput.parse(raw)
   const days = input.days?.length ? [...new Set(input.days)].sort() : null
   const branchId = needBranch(actor)
@@ -69,7 +69,7 @@ async function assertNoClash(tx: Tx, s: { days: number[]; startTime: string; end
 }
 
 export async function addBatchMember(tx: Tx, actor: Actor, batchId: string, registrationId: string) {
-  assertCan(actor.role, 'update', 'batch')
+  assertCan(actor, 'update', 'batch')
   const b = await assertBatchAccess(tx, actor, batchId)
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, registrationId))
   if (!reg) throw new Error('Registration not found')
@@ -83,7 +83,7 @@ export async function addBatchMember(tx: Tx, actor: Actor, batchId: string, regi
 }
 
 export async function createSession(tx: Tx, actor: Actor, input: { batchId: string; sessionDate: string; topic?: string | null }) {
-  assertCan(actor.role, 'create', 'attendance')
+  assertCan(actor, 'create', 'attendance')
   const b = await assertBatchAccess(tx, actor, uuid.parse(input.batchId))
   const [s] = await tx
     .insert(classSessions)
@@ -94,7 +94,7 @@ export async function createSession(tx: Tx, actor: Actor, input: { batchId: stri
 }
 
 export async function markAttendance(tx: Tx, actor: Actor, sessionId: string, marks: { registrationId: string; present: boolean }[]) {
-  assertCan(actor.role, 'create', 'attendance')
+  assertCan(actor, 'create', 'attendance')
   const [s] = await tx.select().from(classSessions).where(eq(classSessions.id, sessionId))
   if (!s) throw new Error('Session not found')
   await assertBatchAccess(tx, actor, s.batchId)
@@ -115,7 +115,7 @@ export async function addAssessment(
   actor: Actor,
   input: { registrationId: string; kind: 'assignment' | 'test' | 'capstone'; title: string; score?: number | null; maxScore?: number | null },
 ) {
-  assertCan(actor.role, 'create', 'assessment')
+  assertCan(actor, 'create', 'assessment')
   if (!input.title?.trim()) throw new Error('A title is required')
   if (input.kind !== 'capstone') {
     const { score, maxScore } = input
@@ -124,7 +124,7 @@ export async function addAssessment(
   }
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, input.registrationId))
   if (!reg) throw new Error('Registration not found')
-  if (actor.role === 'trainer') {
+  if (!can(actor, 'update', 'batch')) { // someone who cannot manage batches (a trainer) grades only their own batches' students
     const mine = await tx.execute<{ n: number }>(sql`select count(*)::int as n from batch_members m join batches b on b.id = m.batch_id where m.registration_id = ${reg.id} and b.trainer_id = ${actor.userId}`)
     if (!mine.rows[0].n) throw new Error('Forbidden: this student is not in your batch')
   }
@@ -134,7 +134,7 @@ export async function addAssessment(
 
 /** Trainer sign-off on the capstone project (third certificate gate). */
 export async function approveCapstone(tx: Tx, actor: Actor, assessmentId: string) {
-  assertCan(actor.role, 'update', 'assessment')
+  assertCan(actor, 'update', 'assessment')
   const [a] = await tx.select().from(assessments).where(eq(assessments.id, assessmentId)).for('update')
   if (!a) throw new Error('Assessment not found')
   if (a.kind !== 'capstone') throw new Error('Only a capstone project can be approved')
@@ -145,7 +145,7 @@ export async function approveCapstone(tx: Tx, actor: Actor, assessmentId: string
 }
 
 export async function listBatches(tx: Tx, actor: Actor) {
-  assertCan(actor.role, 'read', 'batch')
+  assertCan(actor, 'read', 'batch')
   const res = await tx.execute<{ id: string; name: string; department: string; course: string | null; trainer: string | null; timing: string | null; capacity: number | null; members: number; trainer_id: string | null }>(sql`
     select b.id, b.name, d.name as department, c.title as course, u.name as trainer, b.trainer_id, b.timing, b.capacity,
       (select count(*)::int from batch_members m where m.batch_id = b.id) as members
@@ -153,14 +153,14 @@ export async function listBatches(tx: Tx, actor: Actor) {
     left join courses c on c.id = b.course_id left join users u on u.id = b.trainer_id
     where b.is_active order by b.name`)
   const all = res.rows.map((r) => ({ id: r.id, name: r.name, department: r.department, course: r.course, trainer: r.trainer, trainerId: r.trainer_id, timing: r.timing, capacity: r.capacity, members: r.members }))
-  return actor.role === 'trainer' && !can(actor.role, 'create', 'batch') ? all.filter((b) => b.trainerId === actor.userId) : all
+  return !can(actor, 'update', 'batch') ? all.filter((b) => b.trainerId === actor.userId) : all
 }
 
 export type RosterRow = { registrationId: string; regNo: string; name: string; pct: number; avgScore: number | null; graded: number; present: boolean | null; capstoneId: string | null; capstoneApproved: boolean }
 
 /** Roster of a batch, with the given day's attendance (if a session exists) and capstone state. */
 export async function batchRoster(tx: Tx, actor: Actor, batchId: string, date?: string): Promise<{ sessionId: string | null; rows: RosterRow[] }> {
-  assertCan(actor.role, 'read', 'batch')
+  assertCan(actor, 'read', 'batch')
   const d = date ? isoDate.parse(date) : null
   const [session] = d ? await tx.select().from(classSessions).where(and(eq(classSessions.batchId, batchId), eq(classSessions.sessionDate, d))) : []
   const res = await tx.execute<{ registration_id: string; reg_no: string; name: string; pct: number; avg_score: number | null; graded: number; present: boolean | null; capstone_id: string | null; capstone_approved: boolean | null }>(sql`
@@ -199,8 +199,8 @@ const toEntry = (r: { id: string; name: string; course: string; trainer: string 
 
 /** The branch's weekly timetable. A trainer sees only their own batches. */
 export async function timetable(tx: Tx, actor: Actor): Promise<TimetableEntry[]> {
-  assertCan(actor.role, 'read', 'batch')
-  const own = actor.role === 'trainer' && !can(actor.role, 'create', 'batch')
+  assertCan(actor, 'read', 'batch')
+  const own = !can(actor, 'update', 'batch')
   const res = await tx.execute<Parameters<typeof toEntry>[0]>(sql`
     select b.id, b.name, coalesce(c.title, d.name) as course, u.name as trainer, b.room, b.days, b.start_time::text, b.end_time::text, b.timing,
       (select count(*)::int from batch_members m where m.batch_id = b.id) as members

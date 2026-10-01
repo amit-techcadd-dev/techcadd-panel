@@ -3,7 +3,7 @@ import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { loadUserState } from '@/modules/auth/account'
 import type { Actor } from '../db/withTenant'
-import { readSession, SESSION_COOKIE, type Session } from './session'
+import { primaryRole, readSession, SESSION_COOKIE, type Session } from './session'
 import { sessionValidity } from './validity'
 
 export const ACTING_BRANCH_COOKIE = 'tc_branch'
@@ -28,15 +28,19 @@ export async function requireSession(): Promise<Session> {
  */
 export async function getActor(opts: { allowMustChange?: boolean } = {}): Promise<{ session: Session; actor: Actor; mustChange: boolean }> {
   const session = await requireSession()
-  const live = await loadUserState(session.userId)
-  if (sessionValidity(session.pwv, live) === 'revoked') redirect('/api/logout')
-  const mustChange = live!.mustChange
+  const state = await loadUserState(session.userId)
+  if (sessionValidity(session.pwv, state) === 'revoked' || !state?.roles.length) redirect('/api/logout')
+  const mustChange = state!.mustChange
   if (mustChange && !opts.allowMustChange) throw new Error('Password change required: sign in again and choose a new password')
 
+  const roles = state!.roles
+  const role = primaryRole(roles) // from the LIVE roles: granting or removing super admin applies at once
   let branchId = session.branchId
-  if (session.role === 'super_admin') {
+  if (role === 'super_admin') {
     const c = (await cookies()).get(ACTING_BRANCH_COOKIE)?.value
     branchId = c && UUID.test(c) ? c : null
+  } else if (!branchId) {
+    redirect('/api/logout') // a staff role needs a home branch
   }
-  return { session, mustChange, actor: { userId: session.userId, role: session.role, branchId, personId: session.personId ?? null } }
+  return { session: { ...session, role, roles }, mustChange, actor: { userId: session.userId, role, roles, perms: state!.perms, branchId, personId: session.personId ?? null } }
 }

@@ -29,7 +29,7 @@ const uploadInput = z.object({
 })
 
 export async function uploadDocument(tx: Tx, actor: Actor, raw: { registrationId: string; kind: string; fileName: string; bytes: Buffer }) {
-  assertCan(actor.role, 'update', 'registration')
+  assertCan(actor, 'update', 'registration')
   const input = uploadInput.parse(raw)
   const bytes = raw.bytes
   if (!bytes.length) throw new Error('The file is empty')
@@ -48,7 +48,7 @@ export async function uploadDocument(tx: Tx, actor: Actor, raw: { registrationId
 }
 
 export async function listDocuments(tx: Tx, actor: Actor, registrationId: string): Promise<DocumentRow[]> {
-  assertCan(actor.role, 'read', 'registration')
+  assertCan(actor, 'read', 'registration')
   const rows = await tx.select({
     id: registrationDocuments.id, kind: registrationDocuments.kind, fileName: registrationDocuments.fileName, mime: registrationDocuments.mime,
     sizeBytes: registrationDocuments.sizeBytes, uploadedAt: registrationDocuments.uploadedAt, uploadedBy: registrationDocuments.uploadedBy,
@@ -58,14 +58,14 @@ export async function listDocuments(tx: Tx, actor: Actor, registrationId: string
 
 /** The file itself, for download. Not found = not visible to this actor (other branch / not theirs). */
 export async function getDocument(tx: Tx, actor: Actor, id: string) {
-  assertCan(actor.role, 'read', 'registration')
+  assertCan(actor, 'read', 'registration')
   if (!z.string().uuid().safeParse(id).success) return null
   const [d] = await tx.select().from(registrationDocuments).where(eq(registrationDocuments.id, id))
   return d ?? null
 }
 
 export async function deleteDocument(tx: Tx, actor: Actor, id: string) {
-  assertCan(actor.role, 'update', 'registration')
+  assertCan(actor, 'update', 'registration')
   const [d] = await tx.delete(registrationDocuments).where(eq(registrationDocuments.id, id))
     .returning({ id: registrationDocuments.id, registrationId: registrationDocuments.registrationId, fileName: registrationDocuments.fileName, sha256: registrationDocuments.sha256 })
   if (!d) throw new Error('Document not found')

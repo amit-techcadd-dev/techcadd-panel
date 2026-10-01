@@ -23,7 +23,7 @@ const needBranch = (actor: Actor) => {
 }
 
 export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegistrationInput) {
-  assertCan(actor.role, 'create', 'registration')
+  assertCan(actor, 'create', 'registration')
   const input = createRegistrationInput.parse(raw)
   const branchId = needBranch(actor)
   const [branch] = await tx.select().from(branches).where(eq(branches.id, branchId))
@@ -94,13 +94,13 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
 }
 
 export async function transitionRegistration(tx: Tx, actor: Actor, raw: RegTransitionInput) {
-  assertCan(actor.role, 'update', 'registration')
+  assertCan(actor, 'update', 'registration')
   const input = regTransitionInput.parse(raw)
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, input.registrationId)).for('update')
   if (!reg) throw new Error('Registration not found')
   if (!REG_TRANSITIONS[reg.status].includes(input.to)) throw new Error(`Illegal status change: ${reg.status} -> ${input.to}`)
   if ((input.to === 'discontinued' || input.to === 'on_hold') && !input.note?.trim()) throw new Error('A reason is required')
-  if (reg.status === 'discontinued') assertCan(actor.role, 'approve', 'registration') // reactivation
+  if (reg.status === 'discontinued') assertCan(actor, 'approve', 'registration') // reactivation
 
   await tx.insert(registrationEvents).values({ registrationId: reg.id, branchId: reg.branchId, byUser: actor.userId, fromStatus: reg.status, toStatus: input.to, note: input.note })
   const [updated] = await tx.update(registrations).set({ status: input.to, updatedAt: new Date() }).where(eq(registrations.id, reg.id)).returning()
@@ -113,7 +113,7 @@ export async function listRegistrations(
   actor: Actor,
   opts: { q?: string; status?: (typeof registrations.$inferSelect)['status']; limit?: number; offset?: number } = {},
 ) {
-  assertCan(actor.role, 'read', 'registration')
+  assertCan(actor, 'read', 'registration')
   const mode = alias(lookups, 'mode')
   const q = opts.q?.trim()
   const where = and(
@@ -141,13 +141,13 @@ export async function listRegistrations(
 }
 
 export async function registrationHistory(tx: Tx, actor: Actor, registrationId: string) {
-  assertCan(actor.role, 'read', 'registration')
+  assertCan(actor, 'read', 'registration')
   return tx.select().from(registrationEvents).where(eq(registrationEvents.registrationId, registrationId)).orderBy(registrationEvents.at)
 }
 
 /** Active registrations matching a search, for pickers (e.g. "add a student to a batch"). Max 20. */
 export async function searchActiveRegistrations(tx: Tx, actor: Actor, q: string) {
-  assertCan(actor.role, 'read', 'registration')
+  assertCan(actor, 'read', 'registration')
   const like = `%${q.trim()}%`
   const res = await tx.execute<{ id: string; reg_no: string; name: string }>(sql`
     select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name

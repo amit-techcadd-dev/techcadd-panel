@@ -86,7 +86,7 @@ export async function dispatchQueued(tx: Tx, providerFor: (c: Channel) => Provid
 export type NotificationLog = { counts: { queued: number; sent: number; failed: number }; rows: { id: string; channel: string; template: string; to: string; body: string; status: string; error: string | null; createdAt: string; sentAt: string | null }[] }
 
 export async function listNotifications(tx: Tx, actor: Actor, limit = 30): Promise<NotificationLog> {
-  assertCan(actor.role, 'read', 'report')
+  assertCan(actor, 'read', 'report')
   const res = await tx.execute<{ id: string; channel: string; template: string; to_address: string; body: string; status: string; error: string | null; created_at: string; sent_at: string | null }>(sql`
     select id, channel, template, to_address, body, status, error, created_at::text, sent_at::text
     from notifications order by created_at desc limit ${limit}`)

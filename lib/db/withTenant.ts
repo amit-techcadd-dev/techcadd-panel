@@ -7,6 +7,8 @@ export type Actor = {
   role: Role
   branchId: string | null // null only for super_admin
   personId?: string | null // set for student logins: the database then only shows that person's rows
+  roles?: string[] // every role the person holds
+  perms?: string[] // live union of those roles' permissions; when absent, the default role definitions apply
 }
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]

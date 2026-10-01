@@ -44,7 +44,7 @@ export async function getEligibility(tx: Tx, registrationId: string): Promise<El
 }
 
 export async function requestCertificate(tx: Tx, actor: Actor, registrationId: string) {
-  assertCan(actor.role, 'create', 'certificate')
+  assertCan(actor, 'create', 'certificate')
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, registrationId))
   if (!reg) throw new Error('Registration not found')
   const [issued] = await tx.select({ id: certificates.id }).from(certificates).where(eq(certificates.registrationId, registrationId))
@@ -60,12 +60,26 @@ export async function requestCertificate(tx: Tx, actor: Actor, registrationId: s
   return { request: req, eligibility: el }
 }
 
-/** Manager sign-off. Re-checks eligibility now - the request-time snapshot is not trusted. */
-export async function approveCertificate(tx: Tx, actor: Actor, requestId: string) {
-  assertCan(actor.role, 'approve', 'certificate')
+/** Accounts step: confirms nothing is due on a pending request. Only then can the certificate be issued. */
+export async function clearCertificateFees(tx: Tx, actor: Actor, requestId: string) {
+  assertCan(actor, 'clear', 'certificate')
   const [req] = await tx.select().from(certificateRequests).where(eq(certificateRequests.id, requestId)).for('update')
   if (!req) throw new Error('Request not found')
   if (req.status !== 'pending') throw new Error(`Request is already ${req.status}`)
+  if (req.feeClearedAt) throw new Error('Fees are already cleared for this request')
+  const el = await getEligibility(tx, req.registrationId)
+  if (el.feeBalance > 0) throw new Error(`Cannot clear: ${inr(el.feeBalance)} is still due`)
+  await tx.update(certificateRequests).set({ feeClearedBy: actor.userId, feeClearedAt: new Date() }).where(eq(certificateRequests.id, req.id))
+  await audit(tx, actor, { action: 'clear_fees', entity: 'certificate_request', entityId: req.id })
+}
+
+/** Issue (counselor / manager). Needs the accounts clearance, and re-checks eligibility now - the request-time snapshot is not trusted. */
+export async function approveCertificate(tx: Tx, actor: Actor, requestId: string) {
+  assertCan(actor, 'approve', 'certificate')
+  const [req] = await tx.select().from(certificateRequests).where(eq(certificateRequests.id, requestId)).for('update')
+  if (!req) throw new Error('Request not found')
+  if (req.status !== 'pending') throw new Error(`Request is already ${req.status}`)
+  if (!req.feeClearedAt) throw new Error('Accounts has not cleared the fees for this request yet')
   const el = await getEligibility(tx, req.registrationId)
   if (!el.eligible) throw new Error(`Not eligible: ${el.reasons.join('; ')}`)
 
@@ -82,7 +96,7 @@ export async function approveCertificate(tx: Tx, actor: Actor, requestId: string
 }
 
 export async function rejectCertificate(tx: Tx, actor: Actor, requestId: string, reason: string) {
-  assertCan(actor.role, 'approve', 'certificate')
+  assertCan(actor, 'approve', 'certificate')
   if (!reason.trim()) throw new Error('A reason is required')
   const [req] = await tx.select().from(certificateRequests).where(eq(certificateRequests.id, requestId)).for('update')
   if (!req) throw new Error('Request not found')
@@ -92,7 +106,7 @@ export async function rejectCertificate(tx: Tx, actor: Actor, requestId: string,
 }
 
 export async function revokeCertificate(tx: Tx, actor: Actor, certificateId: string, reason: string) {
-  assertCan(actor.role, 'approve', 'certificate')
+  assertCan(actor, 'approve', 'certificate')
   if (!reason.trim()) throw new Error('A reason is required')
   const [c] = await tx.update(certificates).set({ isRevoked: true, revokedReason: reason }).where(eq(certificates.id, certificateId)).returning()
   if (!c) throw new Error('Certificate not found')
@@ -103,31 +117,31 @@ export async function revokeCertificate(tx: Tx, actor: Actor, certificateId: str
 export type CertOverviewRow = {
   registrationId: string; regNo: string; name: string; course: string
   eligibility: Eligibility
-  requestId: string | null; requestStatus: string | null
+  requestId: string | null; requestStatus: string | null; feeCleared: boolean
   certificateId: string | null; certNo: string | null; verificationHash: string | null; revoked: boolean
   hasLogin: boolean; email: string | null
 }
 
 /** One page of registrations with eligibility (from the view) + latest request + certificate. ONE query, however many students. */
 export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number } = {}): Promise<{ rows: CertOverviewRow[]; total: number }> {
-  assertCan(actor.role, 'read', 'certificate')
+  assertCan(actor, 'read', 'certificate')
   const q = opts.q?.trim()
   const like = q ? `%${q}%` : null
   const where = sql`(${like}::text is null or p.first_name ilike ${like} or p.last_name ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like})`
   const res = await tx.execute<EligibilityRow & {
-    id: string; reg_no: string; name: string; course: string; req_id: string | null; req_status: string | null
+    id: string; reg_no: string; name: string; course: string; req_id: string | null; req_status: string | null; req_cleared: boolean | null
     cert_id: string | null; cert_no: string | null; hash: string | null; revoked: boolean | null; user_id: string | null; email: string | null
   }>(sql`
     select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, coalesce(c.title, d.name) as course,
       e.fee_balance, e.attendance_pct, e.min_attendance_pct, e.sessions_total, e.capstone_ok, e.registration_status,
-      rq.id as req_id, rq.status as req_status, ce.id as cert_id, ce.cert_no, ce.verification_hash as hash, ce.is_revoked as revoked,
+      rq.id as req_id, rq.status as req_status, rq.cleared as req_cleared, ce.id as cert_id, ce.cert_no, ce.verification_hash as hash, ce.is_revoked as revoked,
       p.user_id, p.email
     from registrations r
     join persons p on p.id = r.person_id
     join departments d on d.id = r.department_id
     left join courses c on c.id = r.course_id
     join v_certificate_eligibility e on e.registration_id = r.id
-    left join lateral (select q.id, q.status from certificate_requests q where q.registration_id = r.id order by q.requested_at desc limit 1) rq on true
+    left join lateral (select q.id, q.status, q.fee_cleared_at is not null as cleared from certificate_requests q where q.registration_id = r.id order by q.requested_at desc limit 1) rq on true
     left join certificates ce on ce.registration_id = r.id
     where ${where}
     order by r.created_at desc, r.id
@@ -137,7 +151,7 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
     total: n,
     rows: res.rows.map((r) => ({
       registrationId: r.id, regNo: r.reg_no, name: r.name, course: r.course, eligibility: eligibilityFrom(r.id, r),
-      requestId: r.req_id, requestStatus: r.req_status, certificateId: r.cert_id, certNo: r.cert_no, verificationHash: r.hash, revoked: r.revoked ?? false,
+      requestId: r.req_id, requestStatus: r.req_status, feeCleared: !!r.req_cleared, certificateId: r.cert_id, certNo: r.cert_no, verificationHash: r.hash, revoked: r.revoked ?? false,
       hasLogin: !!r.user_id, email: r.email,
     })),
   }

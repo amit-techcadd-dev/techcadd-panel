@@ -22,7 +22,7 @@ const needBranch = (actor: Actor) => {
 }
 
 export async function createEnquiry(tx: Tx, actor: Actor, raw: CreateEnquiryInput) {
-  assertCan(actor.role, 'create', 'enquiry')
+  assertCan(actor, 'create', 'enquiry')
   const input = createEnquiryInput.parse(raw)
   const branchId = needBranch(actor)
   const [branch] = await tx.select().from(branches).where(eq(branches.id, branchId))
@@ -52,7 +52,7 @@ export async function createEnquiry(tx: Tx, actor: Actor, raw: CreateEnquiryInpu
 }
 
 export async function transitionEnquiry(tx: Tx, actor: Actor, raw: TransitionInput) {
-  assertCan(actor.role, 'update', 'enquiry')
+  assertCan(actor, 'update', 'enquiry')
   const input = transitionInput.parse(raw)
   const [enq] = await tx.select().from(enquiries).where(eq(enquiries.id, input.enquiryId)).for('update')
   if (!enq) throw new Error('Enquiry not found')
@@ -79,7 +79,7 @@ export async function transitionEnquiry(tx: Tx, actor: Actor, raw: TransitionInp
 }
 
 export async function logCall(tx: Tx, actor: Actor, raw: LogCallInput) {
-  assertCan(actor.role, 'create', 'call')
+  assertCan(actor, 'create', 'call')
   const input = logCallInput.parse(raw)
   const branchId = needBranch(actor)
   const { person } = await upsertPerson(tx, branchId, input.person)
@@ -103,13 +103,14 @@ export async function logCall(tx: Tx, actor: Actor, raw: LogCallInput) {
 export async function listEnquiries(
   tx: Tx,
   actor: Actor,
-  opts: { q?: string; status?: EnquiryStatus; limit?: number; offset?: number } = {},
+  opts: { q?: string; status?: EnquiryStatus; mine?: boolean; limit?: number; offset?: number } = {},
 ) {
-  assertCan(actor.role, 'read', 'enquiry')
+  assertCan(actor, 'read', 'enquiry')
   const src = alias(lookups, 'src')
   const q = opts.q?.trim()
   const where = and(
     opts.status ? eq(enquiries.status, opts.status) : undefined,
+    opts.mine ? eq(enquiries.assignedTo, actor.userId) : undefined, // "My leads": only what is assigned to me (any branch)
     q
       ? or(
           ilike(persons.firstName, `%${q}%`),
@@ -153,13 +154,13 @@ export async function listEnquiries(
 }
 
 export async function enquiryHistory(tx: Tx, actor: Actor, enquiryId: string) {
-  assertCan(actor.role, 'read', 'enquiry')
+  assertCan(actor, 'read', 'enquiry')
   return tx.select().from(enquiryEvents).where(eq(enquiryEvents.enquiryId, enquiryId)).orderBy(enquiryEvents.at)
 }
 
 /** One click from a call to an enquiry: same person, source = "Random call", call is linked so it cannot be promoted twice. */
 export async function promoteCall(tx: Tx, actor: Actor, callId: string, extra: { departmentId?: string | null; classModeId?: string | null } = {}) {
-  assertCan(actor.role, 'create', 'enquiry')
+  assertCan(actor, 'create', 'enquiry')
   const [call] = await tx.select().from(calls).where(eq(calls.id, callId)).for('update')
   if (!call) throw new Error('Call not found')
   if (call.enquiryId) throw new Error('This call is already an enquiry')
@@ -178,7 +179,7 @@ export async function promoteCall(tx: Tx, actor: Actor, callId: string, extra: {
 }
 
 export async function listCalls(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number } = {}) {
-  assertCan(actor.role, 'read', 'call')
+  assertCan(actor, 'read', 'call')
   const q = opts.q?.trim()
   return tx
     .select({
@@ -208,7 +209,7 @@ export async function listCallsPage(tx: Tx, actor: Actor, opts: { q?: string; li
 
 /** Enquiries that can still become a registration (not dead, not already registered). For the registration form's search box. */
 export async function searchConvertibleEnquiries(tx: Tx, actor: Actor, q: string) {
-  assertCan(actor.role, 'read', 'enquiry')
+  assertCan(actor, 'read', 'enquiry')
   const like = `%${q.trim()}%`
   const res = await tx.execute<{ id: string; enquiry_no: string; name: string; phone: string; fee: number | null }>(sql`
     select e.id, e.enquiry_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, coalesce(e.actual_fee, e.proposed_fee) as fee

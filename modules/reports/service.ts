@@ -23,7 +23,7 @@ export type Dashboard = {
 const pct = (cur: number, prev: number): number | null => (prev > 0 ? Math.round(((cur - prev) / prev) * 1000) / 10 : null)
 
 export async function dashboard(tx: Tx, actor: Actor, branchId: string | null): Promise<Dashboard> {
-  assertCan(actor.role, 'read', 'report')
+  assertCan(actor, 'read', 'report')
   const b = branchId
   const one = async <T>(q: ReturnType<typeof sql>) => (await tx.execute<T & Record<string, unknown>>(q)).rows
 
@@ -93,7 +93,7 @@ export type Reports = {
 }
 
 export async function reports(tx: Tx, actor: Actor, branchId: string | null): Promise<Reports> {
-  assertCan(actor.role, 'read', 'report')
+  assertCan(actor, 'read', 'report')
   const b = branchId
   const rows = async <T>(q: ReturnType<typeof sql>) => (await tx.execute<T & Record<string, unknown>>(q)).rows
   const n = (v: unknown) => Number(v ?? 0)

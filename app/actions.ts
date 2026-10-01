@@ -120,7 +120,7 @@ export async function applyDiscountAction(input: DiscountInput) {
 
 // ---- Academics & certificates ---------------------------------------------
 import { addAssessment, addBatchMember, approveCapstone, batchRoster, createBatch, createSession, markAttendance, type CreateBatchInput } from '@/modules/academics/service'
-import { approveCertificate, rejectCertificate, requestCertificate, revokeCertificate } from '@/modules/certificates/service'
+import { approveCertificate, clearCertificateFees, rejectCertificate, requestCertificate, revokeCertificate } from '@/modules/certificates/service'
 import { createCourse, type CreateCourseInput } from '@/modules/catalog/service'
 
 export async function createCourseAction(input: CreateCourseInput) {
@@ -186,6 +186,13 @@ export async function approveCertificateAction(requestId: string) {
   return res
 }
 
+export async function clearCertificateFeesAction(requestId: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => clearCertificateFees(tx, actor, requestId)))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
 export async function rejectCertificateAction(requestId: string, reason: string) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => rejectCertificate(tx, actor, requestId, reason)))
@@ -202,7 +209,8 @@ export async function revokeCertificateAction(certificateId: string, reason: str
 
 // ---- Calls, staff, settings ------------------------------------------------
 import { promoteCall } from '@/modules/enquiries/service'
-import { createStudentLogin, createUser, resetUserPassword, setUserActive, type CreateUserInput } from '@/modules/users/service'
+import { createStudentLogin, createUser, resetUserPassword, setUserActive, setUserRoles, type CreateUserInput } from '@/modules/users/service'
+import { deleteRole, saveRole, type SaveRoleInput } from '@/modules/roles/service'
 import { changeOwnPassword } from '@/modules/auth/account'
 import { cookieOptions, SESSION_COOKIE, signSession } from '@/lib/auth/session'
 import { updateRule } from '@/modules/settings/service'
@@ -342,4 +350,49 @@ export async function listDocumentsAction(registrationId: string) {
 export async function deleteDocumentAction(id: string) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, (tx) => deleteDocument(tx, actor, id)))
+}
+
+// ---- Roles & permissions ---------------------------------------------------------------------
+export async function setUserRolesAction(userId: string, roles: string[]) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => setUserRoles(tx, actor, userId, roles)))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+export async function saveRoleAction(input: SaveRoleInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => saveRole(tx, actor, input)))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+export async function deleteRoleAction(key: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => deleteRole(tx, actor, key)))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+// ---- Lead distribution & "My leads" ------------------------------------------------------------
+import { distributeLeads, leadPool, type DistributeInput, type PoolInput } from '@/modules/leads/service'
+
+export async function leadPoolAction(input: PoolInput) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => leadPool(tx, actor, input)))
+}
+
+export async function distributeLeadsAction(input: DistributeInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => distributeLeads(tx, actor, input)))
+  if (res.ok) revalidatePath('/')
+  return res
+}
+
+export async function queryMyLeadsAction(q: string, page: number) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, async (tx) => {
+    const r = await listEnquiries(tx, actor, { q, mine: true, limit: PAGE, offset: page * PAGE })
+    return { total: r.total, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null })) }
+  }))
 }

@@ -79,8 +79,8 @@ async function addStaff(page: Page, name: string, email: string, role: string): 
   const m = page.locator('.modal-card')
   await m.getByLabel('Full name').fill(name)
   await m.getByLabel('Email').fill(email)
-  await m.locator('select').first().selectOption({ label: role })
   await m.locator('select[name=branch]').selectOption({ label: `${BRANCH_CODE} — ${BRANCH_NAME}` })
+  await m.getByLabel(role, { exact: true }).check() // roles are checkboxes now (a person may hold several)
   await m.getByRole('button', { name: 'Create account' }).click()
   const pw = (await page.locator('.modal-card code').first().innerText()).trim()
   await page.getByRole('button', { name: 'Done' }).click()
@@ -265,6 +265,33 @@ async function main() {
       await m.getByRole('button', { name: 'Update status' }).click()
       await toast(cp, /→ Follow-up/)
     }, cp)
+
+    await ok('Roles & Permissions: the Counselor role can issue certificates but not clear fees', async () => {
+      await go(sp, 'Roles & Permissions')
+      await sp.getByRole('button', { name: /^Counselor/ }).click()
+      if (!(await sp.getByLabel('Certificates: Issue / reject / revoke').isChecked())) throw new Error('counselor should issue certificates')
+      if (await sp.getByLabel('Certificates: Clear fees (accounts)').isChecked()) throw new Error('counselor must not clear fees')
+    }, sp)
+
+    await ok('one person, two roles: the counselor also becomes a telecaller', async () => {
+      await go(sp, 'Users & Staff')
+      await sp.locator('tr', { hasText: creds.counselor.email }).getByRole('button', { name: 'Edit roles' }).click()
+      const m = sp.locator('.modal-card'); await m.getByLabel('Telecaller', { exact: true }).check()
+      await m.getByRole('button', { name: 'Save roles' }).click(); await toast(sp, /Roles updated/)
+      await expectText(sp, 'Counselor, Telecaller')
+    }, sp)
+
+    await ok('lead distribution hands the branch leads to the telecaller; they appear under My Leads', async () => {
+      await go(sp, 'Lead Distribution')
+      await sp.getByLabel('Lead branch').selectOption({ label: `${BRANCH_CODE} — ${BRANCH_NAME}` })
+      await sp.getByText('Only leads nobody is working yet').click() // include leads already owned, to re-distribute
+      await sp.getByLabel(`Telecaller Counselor ${RUN}`).check()
+      const btn = sp.getByRole('button', { name: /^Assign \d+ lead/ }); await btn.waitFor()
+      await sp.waitForTimeout(800)
+      await btn.click(); await toast(sp, /leads? assigned/)
+      await cp.reload({ waitUntil: 'networkidle' }); await go(cp, 'My Leads')
+      await expectText(cp, CALLER.phone)
+    }, sp)
 
     let regNo = ''
     await ok('convert the enquiry into a registration (nothing retyped)', async () => {
@@ -456,11 +483,15 @@ async function main() {
       await ap.reload({ waitUntil: 'networkidle' }); await go(ap, 'Fees'); await expectText(ap, 'Cleared')
     }, ap)
 
-    await ok('counselor requests the certificate; manager approves and it is issued', async () => {
+    await ok('counselor requests the certificate; accounts clears the fees; counselor issues it', async () => {
       await cp.reload({ waitUntil: 'networkidle' }); await go(cp, 'Students')
       await cp.locator('tr', { hasText: STUDENT.first }).getByRole('button', { name: 'Request' }).click(); await toast(cp, 'Certificate requested')
-      await mp.reload({ waitUntil: 'networkidle' }); await go(mp, 'Students')
-      await mp.locator('tr', { hasText: STUDENT.first }).getByRole('button', { name: 'Approve' }).click(); await toast(mp, 'Certificate issued')
+      await cp.reload({ waitUntil: 'networkidle' }); await go(cp, 'Students')
+      if (await cp.locator('tr', { hasText: STUDENT.first }).getByRole('button', { name: 'Issue certificate' }).isEnabled()) throw new Error('issue must wait for accounts')
+      await ap.reload({ waitUntil: 'networkidle' }); await go(ap, 'Students')
+      await ap.locator('tr', { hasText: STUDENT.first }).getByRole('button', { name: 'Clear fees' }).click(); await toast(ap, 'Fees cleared')
+      await cp.reload({ waitUntil: 'networkidle' }); await go(cp, 'Students')
+      await cp.locator('tr', { hasText: STUDENT.first }).getByRole('button', { name: 'Issue certificate' }).click(); await toast(cp, 'Certificate issued')
       await mp.reload({ waitUntil: 'networkidle' }); await go(mp, 'Students')
       certHash = ((await mp.locator('tr', { hasText: STUDENT.first }).locator('a', { hasText: 'Verify' }).getAttribute('href')) ?? '').split('/').pop()!
       if (!/^[0-9a-f]{64}$/.test(certHash)) throw new Error('no certificate hash')

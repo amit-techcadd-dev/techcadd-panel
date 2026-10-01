@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react'
 import { Plus, Search, X } from 'lucide-react'
-import { createEnquiryAction, queryEnquiriesAction, transitionEnquiryAction } from '@/app/actions'
+import { createEnquiryAction, queryEnquiriesAction, queryMyLeadsAction, transitionEnquiryAction } from '@/app/actions'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
 import type { Summaries } from '@/modules/reports/service'
@@ -49,10 +49,10 @@ export function EnquiriesPanel({
   canCreate: boolean
   canUpdate: boolean
   needsBranch: boolean
-  mode: 'list' | 'update'
+  mode: 'list' | 'update' | 'mine'
   notify: (m: string) => void
 }) {
-  const list = usePagedList({ rows, total }, queryEnquiriesAction)
+  const list = usePagedList({ rows, total }, mode === 'mine' ? queryMyLeadsAction : queryEnquiriesAction)
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<EnquiryRow | null>(null)
 
@@ -60,9 +60,9 @@ export function EnquiriesPanel({
     <section className="page-container table-page">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">Admissions / {mode === 'update' ? 'Enquiry update' : 'Lead management'}</p>
-          <h1>{mode === 'update' ? 'Enquiry update' : 'Enquiries'}</h1>
-          <p className="subheading">{mode === 'update' ? 'Search by phone number, then update the status.' : 'Track, manage and convert your student enquiries.'}</p>
+          <p className="eyebrow">Admissions / {mode === 'update' ? 'Enquiry update' : mode === 'mine' ? 'My leads' : 'Lead management'}</p>
+          <h1>{mode === 'update' ? 'Enquiry update' : mode === 'mine' ? 'My leads' : 'Enquiries'}</h1>
+          <p className="subheading">{mode === 'update' ? 'Search by phone number, then update the status.' : mode === 'mine' ? 'Leads assigned to you (any branch). Call, then record the outcome.' : 'Track, manage and convert your student enquiries.'}</p>
         </div>
         <div className="heading-actions">
           {canCreate && (

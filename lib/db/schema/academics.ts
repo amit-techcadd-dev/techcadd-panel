@@ -98,6 +98,8 @@ export const certificateRequests = pgTable(
     decidedBy: uuid('decided_by').references(() => users.id),
     decidedAt: ts('decided_at'),
     rejectionReason: text('rejection_reason'),
+    feeClearedBy: uuid('fee_cleared_by').references(() => users.id), // accounts confirms nothing is due before issue
+    feeClearedAt: ts('fee_cleared_at'),
   },
   (t) => [index('cert_req_status_idx').on(t.branchId, t.status)],
 )

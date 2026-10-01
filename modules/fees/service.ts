@@ -50,7 +50,7 @@ export async function postCharge(tx: Tx, actor: Actor, reg: { id: string; branch
  * the next installment from the old records.
  */
 export async function postOpeningBalance(tx: Tx, actor: Actor, reg: { id: string; branchId: string; totalFee: number }, paidBefore: number, next?: { dueDate: string; amount: number } | null) {
-  assertCan(actor.role, 'create', 'fee')
+  assertCan(actor, 'create', 'fee')
   if (!Number.isInteger(paidBefore) || paidBefore < 0) throw new Error('Amount paid must be zero or more')
   if (paidBefore > reg.totalFee) throw new Error('Amount paid is more than the total fee')
   if (paidBefore > 0) {
@@ -66,7 +66,7 @@ export async function postOpeningBalance(tx: Tx, actor: Actor, reg: { id: string
 }
 
 export async function recordPayment(tx: Tx, actor: Actor, raw: RecordPaymentInput) {
-  assertCan(actor.role, 'create', 'fee')
+  assertCan(actor, 'create', 'fee')
   const input = recordPaymentInput.parse(raw)
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, input.registrationId)).for('update')
   if (!reg) throw new Error('Registration not found')
@@ -104,7 +104,7 @@ export async function recordPayment(tx: Tx, actor: Actor, raw: RecordPaymentInpu
 
 export async function applyDiscount(tx: Tx, actor: Actor, raw: DiscountInput) {
   // Accountants may grant small discounts; managers approve larger ones.
-  if (!can(actor.role, 'create', 'fee') && !can(actor.role, 'approve', 'fee')) throw new Error('Forbidden: discount fee')
+  if (!can(actor, 'create', 'fee') && !can(actor, 'approve', 'fee')) throw new Error('Forbidden: discount fee')
   const input = discountInput.parse(raw)
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, input.registrationId)).for('update')
   if (!reg) throw new Error('Registration not found')
@@ -115,7 +115,7 @@ export async function applyDiscount(tx: Tx, actor: Actor, raw: DiscountInput) {
   const [cfg] = await tx.select().from(settings).where(and(eq(settings.key, 'discount.manager_approval_above_pct')))
   const limitPct = Number(cfg?.value ?? 25)
   const pct = (input.amount / reg.totalFee) * 100
-  if (pct > limitPct && !can(actor.role, 'approve', 'fee')) throw new Error(`Discounts above ${limitPct}% need manager approval`)
+  if (pct > limitPct && !can(actor, 'approve', 'fee')) throw new Error(`Discounts above ${limitPct}% need manager approval`)
 
   await tx.insert(feeLedger).values({ branchId: reg.branchId, registrationId: reg.id, entryType: 'discount', amount: -input.amount, note: input.reason, createdBy: actor.userId })
   await audit(tx, actor, { action: 'discount', entity: 'registration', entityId: reg.id, after: { amount: input.amount, pct: Math.round(pct * 10) / 10, reason: input.reason } })
@@ -139,7 +139,7 @@ export type FeeRow = {
 }
 
 export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number } = {}): Promise<FeeRow[]> {
-  assertCan(actor.role, 'read', 'fee')
+  assertCan(actor, 'read', 'fee')
   const q = opts.q?.trim()
   const like = q ? `%${q}%` : null
   const res = await tx.execute<{
@@ -171,7 +171,7 @@ export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?:
 }
 
 export async function listReceipts(tx: Tx, actor: Actor, registrationId: string) {
-  assertCan(actor.role, 'read', 'receipt')
+  assertCan(actor, 'read', 'receipt')
   return tx
     .select({ receiptNo: receipts.receiptNo, amount: payments.amount, paidAt: payments.paidAt, mode: lookups.value, txnRef: payments.txnRef })
     .from(receipts)
@@ -190,7 +190,7 @@ export type ReceiptView = {
 
 /** Everything printed on a receipt. Balances are as at the moment of THIS payment (ledger rows up to and including it). */
 export async function getReceipt(tx: Tx, actor: Actor, receiptNo: string): Promise<ReceiptView> {
-  assertCan(actor.role, 'read', 'receipt')
+  assertCan(actor, 'read', 'receipt')
   const res = await tx.execute<{
     receipt_no: string; payment_id: string; amount: number; paid_at: string; mode: string; txn_ref: string | null
     name: string; phone: string; reg_no: string; course: string

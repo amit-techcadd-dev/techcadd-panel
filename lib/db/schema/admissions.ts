@@ -86,6 +86,7 @@ export const enquiries = pgTable(
     actualFee: integer('actual_fee'), // paise
     demoBy: uuid('demo_by').references(() => users.id),
     assignedTo: uuid('assigned_to').references(() => users.id),
+    assignedAt: timestamp('assigned_at', { withTimezone: true }), // when a lead was last handed to someone (lead distribution)
     expectedJoinDate: date('expected_join_date'),
     status: enquiryStatusEnum('status').notNull().default('new'),
     notJoinedReasonId: uuid('not_joined_reason_id').references(() => lookups.id),
@@ -101,6 +102,7 @@ export const enquiries = pgTable(
     unique('enquiries_legacy_uq').on(t.branchId, t.legacyRef),
     index('enquiries_branch_status_idx').on(t.branchId, t.status),
     index('enquiries_person_idx').on(t.personId),
+    index('enquiries_assigned_idx').on(t.assignedTo, t.status),
   ],
 )
 

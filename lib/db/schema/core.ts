@@ -13,16 +13,6 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core'
 
-export const roleEnum = pgEnum('role', [
-  'super_admin',
-  'branch_manager',
-  'counselor',
-  'front_desk',
-  'accountant',
-  'trainer',
-  'student',
-])
-
 export const lookupKindEnum = pgEnum('lookup_kind', [
   'enquiry_source',
   'qualification',
@@ -76,13 +66,27 @@ export const users = pgTable(
   (t) => [uniqueIndex('users_email_uq').on(t.email), index('users_branch_idx').on(t.branchId)],
 )
 
+// Roles are data: a super admin creates roles and edits their permissions (lib/auth/permissions.ts has the catalog
+// and the defaults). kind: super = everything everywhere; student = portal only; staff = listed permissions in their branch.
+export const roles = pgTable('roles', {
+  key: text('key').primaryKey(), // e.g. counselor, telecaller, or a custom key
+  name: text('name').notNull(),
+  description: text('description'),
+  kind: text('kind').notNull().default('staff'), // super | staff | student
+  locked: boolean('locked').notNull().default(false), // super_admin and student cannot be edited
+  permissions: text('permissions').array().notNull().default([]), // "resource:action"
+  isSystem: boolean('is_system').notNull().default(false),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+// A person can hold several roles (e.g. counselor + telecaller + branch head); permissions are the union.
 export const userRoles = pgTable(
   'user_roles',
   {
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id),
-    role: roleEnum('role').notNull(),
+    role: text('role').notNull().references(() => roles.key, { onUpdate: 'cascade' }),
   },
   (t) => [primaryKey({ columns: [t.userId, t.role] })],
 )
@@ -169,4 +173,4 @@ export const auditLogs = pgTable(
   (t) => [index('audit_entity_idx').on(t.entity, t.entityId), index('audit_branch_at_idx').on(t.branchId, t.at)],
 )
 
-export type Role = (typeof roleEnum.enumValues)[number]
+export type Role = string // a roles.key

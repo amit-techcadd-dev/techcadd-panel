@@ -2,14 +2,14 @@
 
 import { useState, useTransition } from 'react'
 import { Search } from 'lucide-react'
-import { approveCertificateAction, createStudentLoginAction, queryStudentsAction, rejectCertificateAction, requestCertificateAction, revokeCertificateAction } from '@/app/actions'
+import { approveCertificateAction, clearCertificateFeesAction, createStudentLoginAction, queryStudentsAction, rejectCertificateAction, requestCertificateAction, revokeCertificateAction } from '@/app/actions'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
 import type { Summaries } from '@/modules/reports/service'
 import { Err, Modal } from '@/components/modal'
 import type { CertOverviewRow } from '@/modules/certificates/service'
 
-export function StudentsPanel({ rows, total, summary, canRequest, canApprove, canCreateLogin, notify }: { rows: CertOverviewRow[]; total: number; summary: Summaries['students']; canRequest: boolean; canApprove: boolean; canCreateLogin: boolean; notify: (m: string) => void }) {
+export function StudentsPanel({ rows, total, summary, canRequest, canApprove, canClear, canCreateLogin, notify }: { rows: CertOverviewRow[]; total: number; summary: Summaries['students']; canRequest: boolean; canClear: boolean; canApprove: boolean; canCreateLogin: boolean; notify: (m: string) => void }) {
   const list = usePagedList({ rows, total }, queryStudentsAction)
   const [reasonFor, setReasonFor] = useState<{ row: CertOverviewRow; kind: 'reject' | 'revoke' } | null>(null)
   const [busy, start] = useTransition()
@@ -43,7 +43,7 @@ export function StudentsPanel({ rows, total, summary, canRequest, canApprove, ca
                       {r.certificateId ? (
                         <span><span className={`status-badge ${r.revoked ? 'status-red' : 'status-green'}`}><span className="status-dot" />{r.revoked ? 'Revoked' : 'Issued'}</span> <small>{r.certNo}</small></span>
                       ) : el.eligible ? (
-                        <span className="status-badge status-green"><span className="status-dot" />{r.requestStatus === 'pending' ? 'Awaiting approval' : 'Eligible'}</span>
+                        <span className="status-badge status-green"><span className="status-dot" />{r.requestStatus === 'pending' ? (r.feeCleared ? 'Fees cleared · ready to issue' : 'Awaiting accounts clearance') : 'Eligible'}</span>
                       ) : (
                         <div>{el.reasons.map((x) => <small key={x} style={{ display: 'block', color: '#b45309' }}>{x}</small>)}</div>
                       )}
@@ -52,9 +52,12 @@ export function StudentsPanel({ rows, total, summary, canRequest, canApprove, ca
                       <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                         {canCreateLogin && (r.hasLogin ? <span className="status-badge status-slate"><span className="status-dot" />Has login</span> : <button className="filter-button" onClick={() => setLoginFor(r)}>Portal login</button>)}
                         {!r.certificateId && canRequest && r.requestStatus !== 'pending' && <button className="filter-button" disabled={busy} onClick={() => run(() => requestCertificateAction(r.registrationId), 'Certificate requested')}>Request</button>}
+                        {!r.certificateId && canClear && r.requestStatus === 'pending' && r.requestId && !r.feeCleared && (
+                          <button className="filter-button" disabled={busy || el.feeBalance > 0} title={el.feeBalance > 0 ? 'Fees are still due' : 'Confirm nothing is due'} onClick={() => run(() => clearCertificateFeesAction(r.requestId!), 'Fees cleared')}>Clear fees</button>
+                        )}
                         {!r.certificateId && canApprove && r.requestStatus === 'pending' && r.requestId && (
                           <>
-                            <button className="filter-button" disabled={busy || !el.eligible} title={el.eligible ? '' : el.reasons.join('; ')} onClick={() => run(() => approveCertificateAction(r.requestId!), 'Certificate issued')}>Approve</button>
+                            <button className="filter-button" disabled={busy || !el.eligible || !r.feeCleared} title={!r.feeCleared ? 'Waiting for accounts to clear the fees' : el.eligible ? '' : el.reasons.join('; ')} onClick={() => run(() => approveCertificateAction(r.requestId!), 'Certificate issued')}>Issue certificate</button>
                             <button className="filter-button" disabled={busy} onClick={() => setReasonFor({ row: r, kind: 'reject' })}>Reject</button>
                           </>
                         )}

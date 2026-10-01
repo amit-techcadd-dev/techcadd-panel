@@ -17,8 +17,10 @@ export type Session = {
   pwv?: number // password version (ms of password_changed_at) this session was issued under
 }
 
-const ROLE_PRIORITY: Role[] = ['super_admin', 'branch_manager', 'accountant', 'counselor', 'front_desk', 'trainer', 'student']
-export const primaryRole = (roles: Role[]): Role => ROLE_PRIORITY.find((r) => roles.includes(r)) ?? roles[0]
+// The primary role only decides the database context: super_admin (all branches), student (portal), else staff.
+// What a person may DO comes from the union of all their roles' permissions (see getActor).
+const ROLE_PRIORITY: Role[] = ['super_admin', 'student', 'branch_manager', 'academic_manager', 'accountant', 'counselor', 'telecaller', 'trainer', 'helpdesk', 'support', 'front_desk']
+export const primaryRole = (roles: Role[]): Role => ROLE_PRIORITY.find((r) => roles.includes(r)) ?? [...roles].sort()[0]
 
 const key = () => {
   const s = process.env.AUTH_SECRET

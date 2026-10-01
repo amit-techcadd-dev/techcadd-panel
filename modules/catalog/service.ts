@@ -39,7 +39,7 @@ export const createCourseInput = z.object({
 export type CreateCourseInput = z.infer<typeof createCourseInput>
 
 export async function createCourse(tx: Tx, actor: Actor, raw: CreateCourseInput) {
-  assertCan(actor.role, 'create', 'catalog')
+  assertCan(actor, 'create', 'catalog')
   const input = createCourseInput.parse(raw)
   const [c] = await tx.insert(courses).values(input).returning()
   await audit(tx, actor, { action: 'create', entity: 'course', entityId: c.id, after: input })

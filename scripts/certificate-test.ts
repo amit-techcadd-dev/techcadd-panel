@@ -5,7 +5,7 @@ import { db, pool } from '../lib/db/client'
 import { branches, departments, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { addAssessment, addBatchMember, approveCapstone, batchRoster, createBatch, createSession, markAttendance } from '../modules/academics/service'
-import { approveCertificate, certificateOverview, getEligibility, rejectCertificate, requestCertificate, revokeCertificate, verifyCertificateIn } from '../modules/certificates/service'
+import { approveCertificate, certificateOverview, clearCertificateFees, getEligibility, rejectCertificate, requestCertificate, revokeCertificate, verifyCertificateIn } from '../modules/certificates/service'
 import { createEnquiry } from '../modules/enquiries/service'
 import { recordPayment } from '../modules/fees/service'
 import { createRegistration } from '../modules/registrations/service'
@@ -51,10 +51,14 @@ async function main() {
       check('starts NOT eligible with three exact blockers', !el.eligible && el.reasons.length === 3, el.reasons.join(' | '))
       check('fee blocker shows the amount', el.reasons.some((r) => /Fees: ₹10,000 pending/.test(r)))
 
-      await throws(tx, 'cannot request... then approve while blocked', async () => {
+      await throws(tx, 'accounts cannot clear fees while money is due', async () => {
+        const { request } = await requestCertificate(tx, counselor, reg.id)
+        await clearCertificateFees(tx, acct, request.id)
+      }, /still due/)
+      await throws(tx, 'nobody can issue before accounts clears the fees', async () => {
         const { request } = await requestCertificate(tx, counselor, reg.id)
         await approveCertificate(tx, mgr, request.id)
-      }, /Not eligible/)
+      }, /not cleared the fees/)
 
       // fees
       await recordPayment(tx, acct, { registrationId: reg.id, amount: 1000000, modeId: cash.id })
@@ -93,8 +97,14 @@ async function main() {
       check('overview lists the student as eligible', overview.find((o) => o.registrationId === reg.id)?.eligibility.eligible === true)
       const pending = (await requestCertificate(tx, counselor, reg.id)).request
       check('request made when eligible has no blockers recorded', (pending.blockingReasons as string[]).length === 0)
-      await throws(tx, 'counselor cannot approve certificates', () => approveCertificate(tx, counselor, pending.id), /Forbidden/)
-      const cert = await approveCertificate(tx, mgr, pending.id)
+      await throws(tx, 'a trainer cannot issue certificates', () => approveCertificate(tx, trainer, pending.id), /Forbidden/)
+      await throws(tx, 'a counselor cannot clear fees (that is accounts)', () => clearCertificateFees(tx, counselor, pending.id), /Forbidden/)
+      await throws(tx, 'counselor cannot issue before the fees are cleared', () => approveCertificate(tx, counselor, pending.id), /not cleared the fees/)
+      await clearCertificateFees(tx, acct, pending.id)
+      await throws(tx, 'fees cannot be cleared twice', () => clearCertificateFees(tx, acct, pending.id), /already cleared/)
+      await throws(tx, 'an accountant cannot issue the certificate', () => approveCertificate(tx, acct, pending.id), /Forbidden/)
+      check('overview shows the clearance', (await certificateOverview(tx, mgr)).find((o) => o.registrationId === reg.id)?.feeCleared === true)
+      const cert = await approveCertificate(tx, counselor, pending.id) // accounts cleared -> counselor issues the digital certificate
       check('certificate number format + 64-char hash', /^CERT-CA1-\d{4}-0001$/.test(cert.certNo) && cert.verificationHash.length === 64, cert.certNo)
       await throws(tx, 'cannot request again after issue', () => requestCertificate(tx, counselor, reg.id), /already been issued/)
 

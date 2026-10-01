@@ -36,7 +36,7 @@ export const generatePassword = () => `Tc${randomBytes(9).toString('base64url')}
 export type BranchLogin = { name: string; email: string; password: string }
 
 export async function createBranch(tx: Tx, actor: Actor, raw: CreateBranchInput) {
-  assertCan(actor.role, 'create', 'branch')
+  assertCan(actor, 'create', 'branch')
   const input = createBranchInput.parse(raw)
   const city = titleCase(input.city.replace(/\s+/g, ' '))
   const base = codeForCity(city)
@@ -63,7 +63,7 @@ export async function createBranch(tx: Tx, actor: Actor, raw: CreateBranchInput)
 
 /** New one-time password for a branch's admin login (super admin only), to be mailed again. Older sessions end. */
 export async function resetBranchLogin(tx: Tx, actor: Actor, branchId: string, password?: string | null) {
-  assertCan(actor.role, 'create', 'branch')
+  assertCan(actor, 'create', 'branch')
   const [b] = await tx.select().from(branches).where(eq(branches.id, branchId))
   if (!b?.email) throw new Error('This branch has no e-mail address yet. Add one first.')
   const [u] = await tx.select().from(users).innerJoin(userRoles, eq(userRoles.userId, users.id))

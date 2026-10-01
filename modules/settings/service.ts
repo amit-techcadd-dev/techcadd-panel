@@ -24,7 +24,7 @@ export async function listRules(tx: Tx): Promise<RuleRow[]> {
 }
 
 export async function updateRule(tx: Tx, actor: Actor, key: string, value: number) {
-  assertCan(actor.role, 'update', 'setting')
+  assertCan(actor, 'update', 'setting')
   const rule = RULES[key as RuleKey]
   if (!rule) throw new Error('Unknown setting')
   if (!Number.isInteger(value) || value < rule.min || value > rule.max) throw new Error(`${rule.label}: enter a whole number from ${rule.min} to ${rule.max}`)
