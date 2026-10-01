@@ -301,11 +301,11 @@ Assumption: current records are in Excel/paper. Before M2 go-live:
 
 | # | Question | My recommendation |
 |---|---|---|
-| 1 | **Real branch list** (names, codes, GSTIN, address)? Mockup says Mumbai, blueprint says Ludhiana. | Give me the list; seed it in M1. |
+| 1 | **Real branch list** (names, codes, GSTIN, address)? Mockup says Mumbai, blueprint says Ludhiana. | **Done 2026-10-01:** Ludhiana, Jalandhar, Amritsar, Chandigarh, Mohali, Hoshiarpur, Phagwara (migration 0023). Codes come from the city (LDH, JAL, ASR, CHD, MOH, HSP, PGW); new branches pick a city and get their code automatically. Addresses/phones to fill in Settings. |
 | 2 | Full **course list with fees** per department? | Provide once; the Super Admin catalog screen edits it later. |
 | 3 | Is a **student one person across branches** (transfer, upgrade)? | Yes, one `persons` row. |
 | 4 | Should **Front desk/Telecaller** be a separate role from Counselor? | Yes, separate. |
-| 5 | Is **GST** charged on fees (needs tax invoices, not plain receipts)? | Ask your CA; design supports both. Decide before M4. |
+| 5 | Is **GST** charged on fees (needs tax invoices, not plain receipts)? | **Decided 2026-10-01: no GST.** Plain fee receipts; GSTIN removed from the branch form. |
 | 6 | Are **installments** always ad-hoc (as in `fildes.md`) or also from a fixed plan? | Ad-hoc plus optional plan generator. |
 | 7 | Discount approval limit? Blueprint says 25%. | Keep 25%, stored in `settings`. |
 | 8 | Attendance threshold 80% and who approves certificates? | Keep 80%, Branch Manager approves. |
@@ -344,7 +344,7 @@ Assumption: current records are in Excel/paper. Before M2 go-live:
 | 2026-09-30 | **Tested end to end** | `pnpm test:e2e:full` builds the production bundle, starts it, and drives real Chrome through the whole institute journey (36 steps, 7 logins: super admin, counselor, accountant, trainer, manager, anonymous visitor, student). It found and fixed two real bugs (first-batch selection in Attendance; registration form claiming an enquiry fee that did not exist). Development now has its own private PostgreSQL 16 (`pnpm dev:db`), separate from production. |
 | 2026-09-30 | **Deep test + hardening** | Forced password change on first login, change/reset password, sessions revoked the instant a user is deactivated or a password changes (exact, no time window). Race-safe: 8 simultaneous payments never overpay, receipt/registration numbers stay gapless, 10 simultaneous entries of one phone make one student. Lists search and page on the server. Missing indexes found with 3,000 students / 75,000 attendance rows: main page 5.1s -> 0.6s. `pnpm test:all` 226 checks, `pnpm test:e2e:full` 42 browser steps (incl. XSS probe). Deployed. |
 | 2026-10-01 | **Pending items closed (code)** | Nightly fee reconciliation job + `job_runs` log + super-admin **System alerts** (failed / stuck / not-run jobs, money mismatches; optional e-mail) and JSON logs. Registration **documents** (content-checked PDF/JPG/PNG/WebP, 5 MB, stored in Postgres, sandboxed). **Legacy import** (`pnpm import:legacy`, dry-run by default, rejects file, idempotent, opening balance as one adjustment). **Timetable** (batch days/times/room, trainer + room clash refusal, students see their classes). Server-generated **PDF** receipts and certificates (QR verified by decoding). HSTS + CSP. "All branches" totals skip deactivated branches. Backup **restore check** script and off-server backup steps (DEPLOY.md §6). **CI** on GitHub Actions. Found and fixed during testing: reconciliation regex, a too-wide student RLS draft, documents not actually sandboxed. |
-| — | Remaining (needs you) | Merge to `main` and point Coolify at `main`; add the reconcile scheduled task and an S3 backup destination in Coolify, then run `ops/backup-restore-check.sh` on the server; connect an SMS/WhatsApp/email account; send the real branch + course list; GST decision; export old records to CSV for the import. |
+| — | Remaining (needs you) | Merge to `main` and point Coolify at `main`; add the reconcile scheduled task and an S3 backup destination in Coolify, then run `ops/backup-restore-check.sh` on the server; connect an SMS/WhatsApp/email account; send the course list with fees; fill branch addresses/phones in Settings; export old records to CSV for the import. |
 
 **Regression:** `pnpm test:all` = typecheck + 310 database checks (needs `pnpm dev:db`). `pnpm test:e2e:full` = ~50 browser steps (two steps that wait for a 3-second toast are timing-sensitive on a busy machine). Both run in CI on every push. `pnpm test:scale:seed` + `pnpm profile` for performance.
 
@@ -355,6 +355,6 @@ Assumption: current records are in Excel/paper. Before M2 go-live:
 - Reminder providers (MSG91, WhatsApp Cloud, SendGrid) and the alert e-mail are written but not exercised against live accounts.
 - PDFs use the built-in PDF fonts: amounts print as "Rs.", and names in non-Latin scripts print as "?" (the on-screen print pages show them correctly).
 - The app has no "mark course completed" action; `completed` is set only by the legacy import.
-- No birthday/anniversary messages; no GST tax-invoice format; no online payment gateway (Phase 2).
+- No birthday/anniversary messages; no online payment gateway (Phase 2). No GST (decided: not charged).
 - CI has been rehearsed locally on a fresh database but runs on GitHub only after the next push.
-- Real branches and courses are not loaded yet.
+- Real courses are not loaded yet; branch addresses/phones are blank until filled in Settings.

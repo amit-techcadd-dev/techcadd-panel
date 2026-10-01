@@ -37,7 +37,7 @@ export async function setActingBranchAction(branchId: string) {
 
 export async function createBranchAction(input: CreateBranchInput) {
   const { actor } = await getActor()
-  const res = await run(() => withTenant(actor, async (tx) => (await createBranch(tx, actor, input)).id))
+  const res = await run(() => withTenant(actor, async (tx) => (await createBranch(tx, actor, input)).code))
   if (res.ok) revalidatePath('/')
   return res
 }

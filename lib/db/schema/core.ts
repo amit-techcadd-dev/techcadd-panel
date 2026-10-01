@@ -42,8 +42,9 @@ export const branches = pgTable(
   'branches',
   {
     id: id(),
-    code: text('code').notNull(), // e.g. LDH — used in every generated number
+    code: text('code').notNull(), // e.g. LDH — generated from the city, used in every generated number
     name: text('name').notNull(),
+    city: text('city'),
     gstin: text('gstin'),
     address: text('address'),
     phone: text('phone'),
