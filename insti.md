@@ -343,16 +343,18 @@ Assumption: current records are in Excel/paper. Before M2 go-live:
 | 2026-09-30 | **Deployed** | Live at https://erc.techcadd.com (Coolify, Dockerfile build from `feat/m0-m1-foundation`). Valid HTTPS, health check reports db + redis, daily reminder task (09:00) and daily database backup (02:00 UTC, first backup verified) configured, public DB/Redis ports closed. |
 | 2026-09-30 | **Tested end to end** | `pnpm test:e2e:full` builds the production bundle, starts it, and drives real Chrome through the whole institute journey (36 steps, 7 logins: super admin, counselor, accountant, trainer, manager, anonymous visitor, student). It found and fixed two real bugs (first-batch selection in Attendance; registration form claiming an enquiry fee that did not exist). Development now has its own private PostgreSQL 16 (`pnpm dev:db`), separate from production. |
 | 2026-09-30 | **Deep test + hardening** | Forced password change on first login, change/reset password, sessions revoked the instant a user is deactivated or a password changes (exact, no time window). Race-safe: 8 simultaneous payments never overpay, receipt/registration numbers stay gapless, 10 simultaneous entries of one phone make one student. Lists search and page on the server. Missing indexes found with 3,000 students / 75,000 attendance rows: main page 5.1s -> 0.6s. `pnpm test:all` 226 checks, `pnpm test:e2e:full` 42 browser steps (incl. XSS probe). Deployed. |
-| — | Remaining | Merge the branch to `main` and point Coolify at `main`; connect an SMS/WhatsApp/email account; load real branches/courses; restore-test a backup and copy backups off the server. |
+| 2026-10-01 | **Pending items closed (code)** | Nightly fee reconciliation job + `job_runs` log + super-admin **System alerts** (failed / stuck / not-run jobs, money mismatches; optional e-mail) and JSON logs. Registration **documents** (content-checked PDF/JPG/PNG/WebP, 5 MB, stored in Postgres, sandboxed). **Legacy import** (`pnpm import:legacy`, dry-run by default, rejects file, idempotent, opening balance as one adjustment). **Timetable** (batch days/times/room, trainer + room clash refusal, students see their classes). Server-generated **PDF** receipts and certificates (QR verified by decoding). HSTS + CSP. "All branches" totals skip deactivated branches. Backup **restore check** script and off-server backup steps (DEPLOY.md §6). **CI** on GitHub Actions. Found and fixed during testing: reconciliation regex, a too-wide student RLS draft, documents not actually sandboxed. |
+| — | Remaining (needs you) | Merge to `main` and point Coolify at `main`; add the reconcile scheduled task and an S3 backup destination in Coolify, then run `ops/backup-restore-check.sh` on the server; connect an SMS/WhatsApp/email account; send the real branch + course list; GST decision; export old records to CSV for the import. |
 
-**Regression:** `pnpm test:all` = typecheck + 226 database checks (needs `pnpm dev:db`). `pnpm test:e2e:full` = 42 browser steps. `pnpm test:scale:seed` + `pnpm profile` for performance.
+**Regression:** `pnpm test:all` = typecheck + 310 database checks (needs `pnpm dev:db`). `pnpm test:e2e:full` = ~50 browser steps (two steps that wait for a 3-second toast are timing-sensitive on a busy machine). Both run in CI on every push. `pnpm test:scale:seed` + `pnpm profile` for performance.
 
 
 ### Known gaps (honest list)
 - Local development uses its own database (`pnpm dev:db`); production data is only reachable from inside the server.
-- Backups are stored on the same server; nothing is copied off it yet, and a restore has not been tested.
-- Reminder providers (MSG91, WhatsApp Cloud, SendGrid) are written but not exercised against live accounts.
-- Receipts and certificates print via the browser ("Print / Save as PDF"); there is no server-generated PDF file.
-- No timetable view; no birthday/anniversary messages; no GST tax-invoice format; no online payment gateway.
-- Dashboard "All branches" totals include one deactivated test branch (`ZZTEST`) from early browser testing.
+- Off-server backups and the restore check are scripted/documented but must be switched on in Coolify and run once on the server (no Docker on the dev machine to try it).
+- Reminder providers (MSG91, WhatsApp Cloud, SendGrid) and the alert e-mail are written but not exercised against live accounts.
+- PDFs use the built-in PDF fonts: amounts print as "Rs.", and names in non-Latin scripts print as "?" (the on-screen print pages show them correctly).
+- The app has no "mark course completed" action; `completed` is set only by the legacy import.
+- No birthday/anniversary messages; no GST tax-invoice format; no online payment gateway (Phase 2).
+- CI has been rehearsed locally on a fresh database but runs on GitHub only after the next push.
 - Real branches and courses are not loaded yet.
