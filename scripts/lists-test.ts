@@ -4,8 +4,9 @@ import { db, pool } from '../lib/db/client'
 import { branches, departments, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor } from '../lib/db/withTenant'
 import type { ListQuery } from '../lib/list-query'
-import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, followUpCall, followUpLead, leadRecord, listCallsPage, listEnquiries, logCall, promoteCall, transitionEnquiry } from '../modules/enquiries/service'
+import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, followUpCall, followUpLead, leadRecord, listCallsPage, listDeleted, restoreDeleted, listEnquiries, logCall, promoteCall, transitionEnquiry } from '../modules/enquiries/service'
 import { addLeadCategory, leadCategoryCounts, leadCategoryMembers, listLeadCategories, loadCatalogs, updateLeadCategory } from '../modules/catalog/service'
+import { describeChange, listLogs, logFilters } from '../modules/audit/service'
 import { createRegistration, listRegistrations } from '../modules/registrations/service'
 import { listFeesPage } from '../modules/fees/service'
 import { certificatePage } from '../modules/certificates/service'
@@ -143,6 +144,29 @@ async function main() {
       check('students: blocked filter (fees due)', (await certs({ f: { cert: 'blocked' } })).total === 2 && (await certs({ f: { cert: 'issued' } })).total === 0)
       for (const c of ['eligible', 'pending', 'revoked']) for (const s of ['name', 'reg', 'attendance', 'enrolled', 'balance']) await certs({ f: { cert: c, status: 'active', dept: d1.id }, sort: s, dir: 'desc', from: '2026-01-01', q: 'g' })
       check('students: every sort + filter combination runs', (await certs({ sort: 'name', dir: 'asc', from: '2026-01-01', to: '2026-01-31' })).rows.map((r) => r.name).join() === 'Farah')
+
+      const del = await listDeleted(tx, act)
+      check('deleted list: shows deleted calls and leads with who deleted them', del.map((r) => `${r.kind}:${r.name}`).sort().join() === 'call:Dev,call:Jaya,lead:Hina' && del.every((r) => r.deletedBy === 'Lister' && r.daysLeft === 30), JSON.stringify(del.map((r) => [r.kind, r.name, r.deletedBy, r.daysLeft])))
+      check('deleted list: reading it does not un-hide deleted rows elsewhere', (await calls({ q: 'Dev' })).total === 0)
+      check('restore: needs the delete permission', await fails(() => restoreDeleted(tx, { ...act, role: 'counselor' }, 'lead', lead.enquiry.id)))
+      await restoreDeleted(tx, act, 'lead', lead.enquiry.id)
+      check('restore: the lead is back on the Leads list and off the deleted list', (await leads()).rows.map((r) => r.name).join() === 'Hina' && !(await listDeleted(tx, act)).some((r) => r.name === 'Hina'))
+      await tx.execute(sql`select set_config('app.show_deleted', 'on', true)`)
+      await tx.execute(sql`update calls set deleted_at = now() - interval '31 days' where id = ${c1.call.id}`)
+      await tx.execute(sql`select set_config('app.show_deleted', '', true)`)
+      check('deleted list: gone after 30 days and no longer restorable', !(await listDeleted(tx, act)).some((r) => r.name === 'Dev') && await fails(() => restoreDeleted(tx, act, 'call', c1.call.id)))
+
+      const logs = (query: ListQuery = {}) => listLogs(tx, act, { query, limit: 200 })
+      const allLogs = await logs()
+      check('logs: every action of this branch is listed, newest first', allLogs.total > 10 && allLogs.rows.every((r, i, arr) => i === 0 || arr[i - 1].at >= r.at) && allLogs.rows.every((r) => r.by === 'Lister'))
+      check('logs: filter by area and action', (await logs({ f: { entity: 'call', action: 'delete' } })).rows.every((r) => r.entity === 'call' && r.action === 'delete') && (await logs({ f: { entity: 'call', action: 'delete' } })).total === 2)
+      const one = (await logs({ f: { entity: 'enquiry', action: 'follow_up' } })).rows.find((r) => r.subject?.includes('Ishan'))
+      check('logs: say what happened, to which record, and what changed', !!one && one.what === 'Saved a follow-up on an enquiry / lead' && one.detail.includes('status: new → follow_up') && one.detail.includes('2030-03-01'), JSON.stringify(one))
+      check('logs: search by person name and junk filters are ignored', (await logs({ q: 'lister' })).total === allLogs.total && (await logs({ f: { entity: "x'; drop", user: 'nope' } })).total === allLogs.total)
+      check('logs: date range', (await logs({ from: today, to: today })).total === allLogs.total && (await logs({ to: '2020-01-01' })).total === 0)
+      check('logs: secrets and bare ids are left out of the details', describeChange({ passwordHash: 'a', status: 'new', personId: '6d2f682c-178f-475c-9622-a4c7bcaca3ab' }, { passwordHash: 'b', status: 'dead', personId: '7d2f682c-178f-475c-9622-a4c7bcaca3ab' }) === 'status: new → dead')
+      check('logs: filter lists come from the log itself', (await logFilters(tx, act)).actions.some((x) => x.value === 'follow_up' && x.label === 'Saved a follow-up on'))
+      check('logs: only with the permission to see the audit log', await fails(() => listLogs(tx, { ...act, role: 'counselor' }, {})))
 
       throw new Rollback()
     })

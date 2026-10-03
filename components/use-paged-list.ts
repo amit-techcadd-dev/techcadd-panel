@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import type { ActionResult } from '@/app/actions'
 import { isEmptyQuery, type ListQuery } from '@/lib/list-query'
 
@@ -11,7 +12,9 @@ export const PAGE_SIZE = 25
  * the current query is simply re-run.
  */
 export function usePagedList<T>(initial: { rows: T[]; total: number }, fetcher: (lq: ListQuery, page: number) => Promise<ActionResult<{ rows: T[]; total: number }>>) {
-  const [lq, setLq] = useState<ListQuery>({})
+  // ?q=... in the address (the top bar's search opens a list this way) starts the list already searched.
+  const urlQ = useSearchParams().get('q') ?? ''
+  const [lq, setLq] = useState<ListQuery>(urlQ ? { q: urlQ } : {})
   const [page, setPage] = useState(0)
   const [data, setData] = useState(initial)
   const [loading, setLoading] = useState(false)
@@ -33,7 +36,7 @@ export function usePagedList<T>(initial: { rows: T[]; total: number }, fetcher: 
 
   const first = useRef(true)
   useEffect(() => {
-    if (first.current) { first.current = false; return }
+    if (first.current) { first.current = false; if (isEmptyQuery(lq)) return }
     const delay = typed.current ? 250 : 0
     typed.current = false
     if (isEmptyQuery(lq) && page === 0) { seq.current++; setLoading(false); setData(initial); return }
@@ -52,6 +55,15 @@ export function usePagedList<T>(initial: { rows: T[]; total: number }, fetcher: 
   }, [initial.rows])
 
   const update = (patch: Partial<ListQuery>) => { setPage(0); setLq((cur) => ({ ...cur, ...patch })) }
+
+  // A new search from the top bar while this list is already open.
+  const lastUrlQ = useRef(urlQ)
+  useEffect(() => {
+    if (lastUrlQ.current === urlQ) return
+    lastUrlQ.current = urlQ
+    update({ q: urlQ })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlQ])
   const pages = Math.max(1, Math.ceil(data.total / PAGE_SIZE))
   return {
     rows: data.rows, total: data.total, page, setPage, pages, loading, error,

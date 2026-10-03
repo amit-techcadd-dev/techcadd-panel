@@ -62,6 +62,7 @@ export const users = pgTable(
     passwordHash: text('password_hash').notNull(),
     mustChangePassword: boolean('must_change_password').notNull().default(false), // forced on first login and after an admin reset
     passwordChangedAt: timestamp('password_changed_at', { withTimezone: true }).notNull().defaultNow(), // sessions issued before this are void
+    twoFactorEmail: boolean('two_factor_email').notNull().default(false), // sign-in also asks for a code e-mailed to the person
     isActive: boolean('is_active').notNull().default(true),
     lastLoginAt: timestamp('last_login_at', { withTimezone: true }), // null = never signed in (activation mails them their login)
     createdAt: createdAt(),

@@ -4,7 +4,7 @@ import type { Action, Resource } from '@/lib/auth/permissions'
 type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
   | 'Dashboard' | 'Random Call' | 'Leads' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'Registration Update' | 'My Leads' | 'Lead Distribution'
-  | 'Fees' | 'Students' | 'Attendance' | 'Timetable' | 'Courses' | 'Reports' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Settings'
+  | 'Fees' | 'Students' | 'Attendance' | 'Timetable' | 'Courses' | 'Reports' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Settings'
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
   { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
@@ -26,6 +26,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Users & Staff', path: '/users', group: 'Administration', allowed: (ok) => ok('read', 'user') },
   { key: 'Roles & Permissions', path: '/roles', group: 'Administration', allowed: (ok) => ok('read', 'role') },
   { key: 'Branches', path: '/branches', group: 'Administration', allowed: (ok) => ok('read', 'branch') },
+  { key: 'Logs', path: '/logs', group: 'Administration', allowed: (ok) => ok('read', 'audit') },
   { key: 'Settings', path: '/settings', group: 'Administration', allowed: () => true },
 ]
 /** What the menu and the breadcrumb show, where it differs from the key. */

@@ -20,6 +20,7 @@ import { SettingsPanel } from '@/components/settings-panel'
 import { StudentsPanel } from '@/components/students-panel'
 import { TimetablePanel } from '@/components/timetable'
 import { UsersPanel } from '@/components/users-panel'
+import { LogsPanel } from '@/components/logs-panel'
 import { PATH, type ModuleKey } from '@/lib/panel/modules'
 
 type P<C> = C extends (props: infer X) => unknown ? Omit<X, 'notify' | 'onNavigate'> : never
@@ -42,6 +43,7 @@ export type ScreenProps =
   | { name: 'settings'; props: P<typeof SettingsPanel> }
   | { name: 'leadCategories'; props: P<typeof LeadCategoriesPanel> }
   | { name: 'leadCategory'; props: P<typeof LeadCategoryView> }
+  | { name: 'logs'; props: P<typeof LogsPanel> }
 
 export function Screen(s: ScreenProps) {
   const notify = useNotify()
@@ -65,5 +67,6 @@ export function Screen(s: ScreenProps) {
     case 'settings': return <SettingsPanel {...s.props} notify={notify} />
     case 'leadCategories': return <LeadCategoriesPanel {...s.props} notify={notify} />
     case 'leadCategory': return <LeadCategoryView {...s.props} />
+    case 'logs': return <LogsPanel {...s.props} notify={notify} />
   }
 }

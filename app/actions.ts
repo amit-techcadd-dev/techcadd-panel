@@ -10,7 +10,7 @@ import { mailLogins, type Mailed } from '@/modules/branches/welcome'
 import { eq } from 'drizzle-orm'
 import { branches } from '@/lib/db/schema'
 import { appOrigin } from '@/lib/app-url'
-import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, followUpCall, followUpLead, leadRecord, logCall, transitionEnquiry, updateCall, updateLead } from '@/modules/enquiries/service'
+import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, followUpCall, followUpLead, leadRecord, logCall, restoreDeleted, transitionEnquiry, updateCall, updateLead } from '@/modules/enquiries/service'
 import type { CreateEnquiryInput, FollowUpCallInput, FollowUpLeadInput, LogCallInput, TransitionInput, UpdateCallInput, UpdateLeadInput } from '@/modules/enquiries/validators'
 import { applyDiscount, listReceipts, recordPayment, type DiscountInput, type RecordPaymentInput } from '@/modules/fees/service'
 import { createRegistration, transitionRegistration } from '@/modules/registrations/service'
@@ -301,7 +301,8 @@ export async function revokeCertificateAction(certificateId: string, reason: str
 import { promoteCall } from '@/modules/enquiries/service'
 import { createStudentLogin, createUser, resetUserPassword, setUserActive, setUserRoles, type CreateUserInput } from '@/modules/users/service'
 import { deleteRole, saveRole, type SaveRoleInput } from '@/modules/roles/service'
-import { changeOwnPassword } from '@/modules/auth/account'
+import { changeOwnPassword, checkOwnPasswordChange } from '@/modules/auth/account'
+import { listLogs } from '@/modules/audit/service'
 import { cookieOptions, SESSION_COOKIE, signSession } from '@/lib/auth/session'
 import { updateRule } from '@/modules/settings/service'
 
@@ -387,18 +388,142 @@ export async function resetUserPasswordAction(userId: string) {
   return run(() => withTenant(actor, async (tx) => resetUserPassword(tx, actor, userId)))
 }
 
-/** Own password change. Also the ONLY action a user with a forced change may perform. Re-issues the session so they stay signed in. */
-export async function changePasswordAction(current: string, next: string): Promise<ActionResult> {
-  const { session } = await getActor({ allowMustChange: true })
+/**
+ * Step 1 of a staff member changing their own password: the current password and the new one are checked, then a
+ * 6-digit code is mailed to them. The password only changes in changePasswordAction, with that code.
+ */
+export async function startPasswordChangeAction(current: string, next: string): Promise<ActionResult<{ email: string }>> {
+  const { session } = await getActor()
+  const chk = await checkOwnPasswordChange(session.userId, current, next)
+  if (!chk.ok) return chk
+  if (!(await underLimit(`pwcode:send:${session.userId}`, 5, 15 * 60))) return { ok: false, error: 'Too many codes requested. Try again in 15 minutes.' }
+  const code = newCode()
+  if (!(await sendCode({ id: session.userId, email: chk.email, name: chk.name }, code, 'password'))) return { ok: false, error: 'We could not e-mail the code, so the password was not changed. Ask your administrator to check the mail settings.' }
+  const jar = await cookies()
+  jar.set(TWO_FACTOR_COOKIE, await signChallenge({ userId: session.userId, email: chk.email, purpose: 'password', code }), twoFactorCookieOptions)
+  return { ok: true, data: { email: maskEmail(chk.email) } }
+}
+
+/**
+ * Own password change. Also the ONLY action a user with a forced change may perform. Re-issues the session so they stay signed in.
+ * Staff must give the code mailed by startPasswordChangeAction. Not asked from a first sign-in with a temporary password
+ * (that password just arrived by e-mail) or from students (their sign-in is not always a real mailbox).
+ */
+export async function changePasswordAction(current: string, next: string, code?: string): Promise<ActionResult> {
+  const { session, mustChange } = await getActor({ allowMustChange: true })
   const ip = (await headers()).get('x-forwarded-for')?.split(',')[0]?.trim()
+  const needsCode = !mustChange && session.role !== 'student'
+  if (needsCode) {
+    const c = await readChallenge((await cookies()).get(TWO_FACTOR_COOKIE)?.value, 'password')
+    if (!c || c.userId !== session.userId) return { ok: false, error: 'This code has expired. Send a new one.' }
+    if (!(await underLimit(`pwcode:try:${session.userId}`, 6, CODE_MINUTES * 60))) return { ok: false, error: 'Too many wrong codes. Try again in 10 minutes.' }
+    if (!codeMatches(c, code ?? '')) return { ok: false, error: 'That code is not correct' }
+    await clearLimit(`pwcode:try:${session.userId}`)
+  }
   const r = await changeOwnPassword(session.userId, current, next, ip)
   if (!r.ok) return r
   // Every older session of this user is now void; this browser gets a fresh one for the new password version.
   const { iat: _iat, exp: _exp, ...rest } = session as typeof session & { iat?: number; exp?: number }
   const jar = await cookies()
   jar.set(SESSION_COOKIE, await signSession({ ...rest, pwv: r.pwv }), cookieOptions)
+  if (needsCode) jar.delete(TWO_FACTOR_COOKIE)
   revalidatePath('/', 'layout')
   return { ok: true }
+}
+
+// ---- My account: own profile and two-step sign-in ---------------------------------------------
+import { loadProfile, setTwoFactor, updateOwnProfile } from '@/modules/auth/account'
+import { CODE_MINUTES, codeMatches, maskEmail, newCode, readChallenge, sendCode, signChallenge, TWO_FACTOR_COOKIE, twoFactorCookieOptions } from '@/modules/auth/two-factor'
+import { clearLimit, underLimit } from '@/lib/redis'
+
+const ownIp = async () => (await headers()).get('x-forwarded-for')?.split(',')[0]?.trim()
+
+export async function updateProfileAction(input: { name: string; phone: string }): Promise<ActionResult> {
+  const { session } = await getActor()
+  const r = await updateOwnProfile(session.userId, input, await ownIp())
+  if (!r.ok) return r
+  // The name shown around the panel comes from the session, so this browser gets one with the new name.
+  const { iat: _iat, exp: _exp, ...rest } = session as typeof session & { iat?: number; exp?: number }
+  const jar = await cookies()
+  jar.set(SESSION_COOKIE, await signSession({ ...rest, name: r.name }), cookieOptions)
+  revalidatePath('/', 'layout')
+  return { ok: true }
+}
+
+/** Step 1 of turning two-step sign-in on: mail a code to the person's own address, to prove the mailbox works. */
+export async function startTwoFactorAction(): Promise<ActionResult> {
+  const { session } = await getActor()
+  const p = await loadProfile(session.userId)
+  if (!p) return { ok: false, error: 'Account not available' }
+  if (!(await underLimit(`2fa:send:${session.userId}`, 5, 15 * 60))) return { ok: false, error: 'Too many codes requested. Try again in 15 minutes.' }
+  const code = newCode()
+  if (!(await sendCode({ id: session.userId, email: p.email, name: p.name }, code, 'enable'))) return { ok: false, error: 'We could not e-mail the code, so two-step sign-in was not turned on. Ask your administrator to check the mail settings.' }
+  const jar = await cookies()
+  jar.set(TWO_FACTOR_COOKIE, await signChallenge({ userId: session.userId, email: p.email, purpose: 'enable', code }), twoFactorCookieOptions)
+  return { ok: true }
+}
+
+/** Step 2: the code from the e-mail switches it on. */
+export async function confirmTwoFactorAction(code: string): Promise<ActionResult> {
+  const { session } = await getActor()
+  const jar = await cookies()
+  const c = await readChallenge(jar.get(TWO_FACTOR_COOKIE)?.value, 'enable')
+  if (!c || c.userId !== session.userId) return { ok: false, error: 'This code has expired. Send a new one.' }
+  if (!(await underLimit(`2fa:try:${session.userId}`, 6, CODE_MINUTES * 60))) return { ok: false, error: 'Too many wrong codes. Try again in 10 minutes.' }
+  if (!codeMatches(c, code)) return { ok: false, error: 'That code is not correct' }
+  await clearLimit(`2fa:try:${session.userId}`)
+  const r = await setTwoFactor(session.userId, true, { ip: await ownIp() })
+  if (!r.ok) return r
+  jar.delete(TWO_FACTOR_COOKIE)
+  revalidatePath('/account')
+  return { ok: true }
+}
+
+export async function disableTwoFactorAction(password: string): Promise<ActionResult> {
+  const { session } = await getActor()
+  if (!(await underLimit(`2fa:off:${session.userId}`, 8, 15 * 60))) return { ok: false, error: 'Too many attempts. Try again in 15 minutes.' }
+  const r = await setTwoFactor(session.userId, false, { password, ip: await ownIp() })
+  if (!r.ok) return r
+  await clearLimit(`2fa:off:${session.userId}`)
+  revalidatePath('/account')
+  return { ok: true }
+}
+
+// ---- Top bar: search everything, and the bell --------------------------------------------------
+import { can } from '@/lib/auth/permissions'
+import { myAlerts, type Alert } from '@/modules/home/service'
+
+export type SearchHit = { kind: 'Random call' | 'Lead' | 'Visited enquiry' | 'Registration'; title: string; sub: string; href: string }
+
+/** People and records matching a name, phone or number, a few from each screen the person may open. Each opens its list, already searched. */
+export async function globalSearchAction(text: string): Promise<SearchHit[]> {
+  const q = text.trim().slice(0, 60)
+  if (q.length < 2) return []
+  const { actor } = await getActor()
+  const to = (path: string, term: string) => `${path}?q=${encodeURIComponent(term)}`
+  const join = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(' · ')
+  const r = await run(() => withTenant(actor, async (tx) => {
+    const hits: SearchHit[] = []
+    if (can(actor, 'read', 'call')) {
+      for (const c of await listCallsPage(tx, actor, { q, limit: 4 }).then((x) => x.rows)) hits.push({ kind: 'Random call', title: c.name ?? 'Unknown caller', sub: join(c.phone, c.course ?? c.department, c.status), href: to('/calls', c.phone ?? c.name ?? q) })
+    }
+    if (can(actor, 'read', 'enquiry')) {
+      for (const e of (await listEnquiries(tx, actor, { q, visited: false, limit: 4 })).rows) hits.push({ kind: 'Lead', title: e.name, sub: join(e.enquiryNo, e.phone, e.course ?? e.department), href: to('/leads', e.enquiryNo) })
+      for (const e of (await listEnquiries(tx, actor, { q, visited: true, limit: 4 })).rows) hits.push({ kind: 'Visited enquiry', title: e.name, sub: join(e.enquiryNo, e.phone, e.course ?? e.department), href: to('/enquiries', e.enquiryNo) })
+    }
+    if (can(actor, 'read', 'registration')) {
+      for (const g of (await listRegistrations(tx, actor, { q, limit: 4 })).rows) hits.push({ kind: 'Registration', title: g.name, sub: join(g.regNo, g.phone, g.course ?? g.department), href: to('/registrations', g.regNo) })
+    }
+    return hits
+  }))
+  return r.ok ? r.data ?? [] : []
+}
+
+/** What is waiting for the signed-in person right now (the bell). */
+export async function myAlertsAction(): Promise<Alert[]> {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => myAlerts(tx, actor)))
+  return r.ok ? r.data ?? [] : []
 }
 
 // ---- Server-side search & paging for the list screens (25 per page) --------------------------
@@ -447,6 +572,18 @@ export async function queryFeesAction(query: ListQuery, page: number) {
 export async function queryStudentsAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, (tx) => certificatePage(tx, actor, { query, limit: PAGE, offset: page * PAGE })))
+}
+
+export async function restoreDeletedAction(kind: 'call' | 'lead', id: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => restoreDeleted(tx, actor, kind === 'call' ? 'call' : 'lead', id)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+export async function queryLogsAction(query: ListQuery, page: number) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => listLogs(tx, actor, { query, limit: PAGE, offset: page * PAGE })))
 }
 
 export async function queryCallsAction(query: ListQuery, page: number) {

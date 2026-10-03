@@ -5,7 +5,11 @@ import { after } from 'next/server'
 import { z } from 'zod'
 import { appOrigin } from '@/lib/app-url'
 import { cookieOptions, SESSION_COOKIE, signSession } from '@/lib/auth/session'
+import { audit } from '@/lib/audit'
+import { withSystem } from '@/lib/db/withTenant'
+import { clearLimit, underLimit } from '@/lib/redis'
 import { login } from '@/modules/auth/login'
+import { CODE_MINUTES, codeMatches, newCode, readChallenge, sendCode, signChallenge, TWO_FACTOR_COOKIE, twoFactorCookieOptions } from '@/modules/auth/two-factor'
 import { resetPasswordByLink, resetRequestAllowed, sendResetLink } from '@/modules/auth/reset'
 
 const schema = z.object({ email: z.string().email(), password: z.string().min(1) })
@@ -18,13 +22,54 @@ export async function loginAction(_: { error?: string } | undefined, form: FormD
   const res = await login(parsed.data.email, parsed.data.password, await clientIp())
   if (!res.ok) return { error: res.error }
   const jar = await cookies()
+  if (res.twoFactor) {
+    // Two-step sign-in: no session yet. The code is mailed and the sign-in waits on /login/verify.
+    const s = res.session
+    if (!(await underLimit(`2fa:send:${s.userId}`, 5, 15 * 60))) return { error: 'Too many codes requested. Try again in 15 minutes.' }
+    const code = newCode()
+    if (!(await sendCode({ id: s.userId, email: s.email, name: s.name }, code, 'login'))) return { error: 'We could not e-mail your verification code. Try again, or ask your administrator.' }
+    jar.set(TWO_FACTOR_COOKIE, await signChallenge({ userId: s.userId, email: s.email, purpose: 'login', code, session: s }), twoFactorCookieOptions)
+    redirect('/login/verify')
+  }
   jar.set(SESSION_COOKIE, await signSession(res.session), cookieOptions)
   redirect('/')
+}
+
+export type VerifyState = { error?: string; sent?: boolean } | undefined
+
+const EXPIRED = 'This code has expired. Go back and sign in again.'
+
+/** Second step of a two-step sign-in: the e-mailed code starts the session. */
+export async function verifyTwoFactorAction(_: VerifyState, form: FormData): Promise<VerifyState> {
+  const jar = await cookies()
+  const c = await readChallenge(jar.get(TWO_FACTOR_COOKIE)?.value, 'login')
+  if (!c?.session) return { error: EXPIRED }
+  if (!(await underLimit(`2fa:try:${c.userId}`, 6, CODE_MINUTES * 60))) return { error: 'Too many wrong codes. Sign in again in 10 minutes.' }
+  if (!codeMatches(c, String(form.get('code') ?? ''))) return { error: 'That code is not correct' }
+  await clearLimit(`2fa:try:${c.userId}`)
+  const ip = await clientIp()
+  await withSystem((tx) => audit(tx, { userId: c.userId, role: c.session!.role, branchId: c.session!.branchId }, { action: 'login', entity: 'user', entityId: c.userId, ip }))
+  jar.delete(TWO_FACTOR_COOKIE)
+  // getActor checks the account's live state on the very next request, so a user disabled meanwhile is still shut out.
+  jar.set(SESSION_COOKIE, await signSession(c.session), cookieOptions)
+  redirect('/')
+}
+
+export async function resendTwoFactorAction(): Promise<VerifyState> {
+  const jar = await cookies()
+  const c = await readChallenge(jar.get(TWO_FACTOR_COOKIE)?.value, 'login')
+  if (!c?.session) return { error: EXPIRED }
+  if (!(await underLimit(`2fa:send:${c.userId}`, 5, 15 * 60))) return { error: 'Too many codes requested. Try again in 15 minutes.' }
+  const code = newCode()
+  if (!(await sendCode({ id: c.userId, email: c.email, name: c.session.name }, code, 'login'))) return { error: 'We could not e-mail the code. Try again.' }
+  jar.set(TWO_FACTOR_COOKIE, await signChallenge({ userId: c.userId, email: c.email, purpose: 'login', code, session: c.session }), twoFactorCookieOptions)
+  return { sent: true }
 }
 
 export async function logoutAction() {
   const jar = await cookies()
   jar.delete(SESSION_COOKIE)
+  jar.delete(TWO_FACTOR_COOKIE)
   redirect('/login')
 }
 

@@ -6,7 +6,8 @@ import { branches, persons, userRoles, users } from '@/lib/db/schema'
 import { withSystem } from '@/lib/db/withTenant'
 import { clearLimit, underLimit } from '@/lib/redis'
 
-export type LoginResult = { ok: true; session: Session } | { ok: false; error: string }
+/** twoFactor: the password was right, but the person also asked for a code by e-mail before the session starts. */
+export type LoginResult = { ok: true; session: Session; twoFactor: boolean } | { ok: false; error: string }
 
 export const BRANCH_NOT_READY = 'Your branch is still being set up. You can sign in once head office activates it.'
 
@@ -40,12 +41,12 @@ export async function login(emailRaw: string, password: string, ip?: string): Pr
     }
     const session: Session = { userId: u.id, name: u.name, email: u.email, roles, role, branchId: u.branchId, branchName, personId, pwv: u.passwordChangedAt.getTime() }
     await tx.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, u.id))
-    await audit(tx, { userId: u.id, role: session.role, branchId: u.branchId }, { action: 'login', entity: 'user', entityId: u.id, ip })
-    return session
+    await audit(tx, { userId: u.id, role: session.role, branchId: u.branchId }, { action: u.twoFactorEmail ? 'login_password_ok' : 'login', entity: 'user', entityId: u.id, ip })
+    return { session, twoFactor: u.twoFactorEmail }
   })
 
   if (result === 'not_ready') return { ok: false, error: BRANCH_NOT_READY }
   if (!result) return { ok: false, error: GENERIC }
   await clearLimit(rlKey)
-  return { ok: true, session: result }
+  return { ok: true, ...result }
 }

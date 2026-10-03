@@ -42,6 +42,60 @@ export async function changePasswordIn(tx: Tx, userId: string, current: string, 
   return { ok: true, pwv: changedAt.getTime() }
 }
 
+// ---- My account: a person's own details and sign-in security ---------------------------------
+export type Profile = {
+  name: string; email: string; phone: string | null; twoFactorEmail: boolean
+  createdAt: string; lastLoginAt: string | null; passwordChangedAt: string
+}
+
+export const loadProfile = (userId: string) => withSystem(async (tx): Promise<Profile | null> => {
+  const [u] = await tx.select().from(users).where(eq(users.id, userId))
+  if (!u) return null
+  return { name: u.name, email: u.email, phone: u.phone, twoFactorEmail: u.twoFactorEmail, createdAt: u.createdAt.toISOString(), lastLoginAt: u.lastLoginAt?.toISOString() ?? null, passwordChangedAt: u.passwordChangedAt.toISOString() }
+})
+
+export type ProfileResult = { ok: true; name: string } | { ok: false; error: string }
+
+/** A person edits their own name and phone. The e-mail is their sign-in and stays with the administrator. */
+export async function updateOwnProfile(userId: string, input: { name: string; phone: string }, ip?: string): Promise<ProfileResult> {
+  const name = input.name.trim().replace(/\s+/g, ' ')
+  const phone = input.phone.trim()
+  if (name.length < 2 || name.length > 80) return { ok: false, error: 'Enter your full name (2 to 80 characters)' }
+  if (phone && !/^\+?[0-9][0-9 -]{8,16}$/.test(phone)) return { ok: false, error: 'Enter a valid phone number' }
+  return withSystem(async (tx) => {
+    const [u] = await tx.select().from(users).where(eq(users.id, userId))
+    if (!u || !u.isActive || u.deletedAt) return { ok: false, error: 'Account not available' }
+    await tx.update(users).set({ name, phone: phone || null }).where(eq(users.id, userId))
+    await audit(tx, { userId, role: 'system' as never, branchId: u.branchId }, { action: 'update_own_profile', entity: 'user', entityId: userId, before: { name: u.name, phone: u.phone }, after: { name, phone: phone || null }, ip })
+    return { ok: true, name }
+  })
+}
+
+/** Switch two-step sign-in on or off. Turning it OFF asks for the password, so an unattended screen cannot weaken the account. */
+export async function setTwoFactor(userId: string, on: boolean, opts: { password?: string; ip?: string } = {}): Promise<{ ok: true } | { ok: false; error: string }> {
+  return withSystem(async (tx) => {
+    const [u] = await tx.select().from(users).where(eq(users.id, userId))
+    if (!u || !u.isActive || u.deletedAt) return { ok: false, error: 'Account not available' }
+    if (!on && !(await verifyPassword(u.passwordHash, opts.password ?? ''))) return { ok: false, error: 'Password is not correct' }
+    await tx.update(users).set({ twoFactorEmail: on }).where(eq(users.id, userId))
+    await audit(tx, { userId, role: 'system' as never, branchId: u.branchId }, { action: on ? 'two_factor_on' : 'two_factor_off', entity: 'user', entityId: userId, ip: opts.ip })
+    return { ok: true }
+  })
+}
+
+/** Checks a password change without making it, so a code is only mailed for a change that would go through. */
+export async function checkOwnPasswordChange(userId: string, current: string, next: string): Promise<{ ok: true; email: string; name: string } | { ok: false; error: string }> {
+  if (!(await underLimit(`pwchange:${userId}`, 8, 15 * 60))) return { ok: false, error: 'Too many attempts. Try again in 15 minutes.' }
+  return withSystem(async (tx) => {
+    const [u] = await tx.select().from(users).where(eq(users.id, userId))
+    if (!u || !u.isActive || u.deletedAt) return { ok: false as const, error: 'Account not available' }
+    if (!(await verifyPassword(u.passwordHash, current))) return { ok: false as const, error: 'Current password is not correct' }
+    const problem = passwordProblem(next, { email: u.email, current })
+    if (problem) return { ok: false as const, error: problem }
+    return { ok: true as const, email: u.email, name: u.name }
+  })
+}
+
 export async function changeOwnPassword(userId: string, current: string, next: string, ip?: string): Promise<ChangeResult> {
   const key = `pwchange:${userId}`
   if (!(await underLimit(key, 8, 15 * 60))) return { ok: false, error: 'Too many attempts. Try again in 15 minutes.' }

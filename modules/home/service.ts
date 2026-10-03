@@ -7,6 +7,24 @@ import type { Actor, Tx } from '@/lib/db/withTenant'
 export type HomeTile = { label: string; value: string; tone: 'blue' | 'amber' | 'green' | 'violet' | 'red'; goTo: string }
 export type HomeSection = { title: string; tiles: HomeTile[] }
 
+/** One line in the bell: something waiting for this person, how many, and the page that deals with it. */
+export type Alert = { label: string; count: number; tone: 'amber' | 'red'; goTo: string }
+
+/** The bell: every "My day" count that needs action (amber / red and not zero), plus call follow-ups that are due. */
+export async function myAlerts(tx: Tx, actor: Actor): Promise<Alert[]> {
+  const out: Alert[] = []
+  if (can(actor, 'read', 'call')) {
+    const all = actor.role === 'super_admin' && !actor.branchId
+    const r = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from calls
+      where follow_up_date <= current_date and enquiry_id is null and coalesce(status, '') <> 'Dead lead' and (${all} or branch_id = ${actor.branchId})`)).rows[0]
+    if (Number(r?.n ?? 0) > 0) out.push({ label: 'Random-call follow-ups due today / overdue', count: Number(r.n), tone: 'amber', goTo: 'Random Call' })
+  }
+  for (const t of (await myHome(tx, actor)).flatMap((s) => s.tiles)) {
+    if ((t.tone === 'amber' || t.tone === 'red') && /^\d+$/.test(t.value) && Number(t.value) > 0) out.push({ label: t.label, count: Number(t.value), tone: t.tone, goTo: t.goTo })
+  }
+  return out
+}
+
 const inr = (paise: number) => '₹' + Math.round(paise / 100).toLocaleString('en-IN')
 
 export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {

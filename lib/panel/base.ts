@@ -35,7 +35,7 @@ export const loadPanelBase = cache(async () => {
     needsBranch: !actor.branchId,
     branches: base.branches.map((b) => ({ id: b.id, code: b.code, name: b.name, city: b.city, address: b.address, phone: b.phone, state: b.state, pincode: b.pincode, email: b.email, certCode: b.certCode, status: b.status, setupPct: base.setupPct[b.id] ?? 0 })),
     user: {
-      id: s.userId, name: s.name, initials: initials(s.name),
+      id: s.userId, name: s.name, email: s.email, initials: initials(s.name),
       roleLabel: actor.roles?.map((k) => base.roleRows.find((r) => r.key === k)?.name ?? k).join(' · ') ?? s.role,
       branchName, branchInitials: acting ? acting.code.slice(0, 2) : initials(branchName),
       branchSub: isSuper ? 'Head office' : 'Branch', hasBranch: !!actor.branchId,

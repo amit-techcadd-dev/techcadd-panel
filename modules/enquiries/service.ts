@@ -146,6 +146,49 @@ async function hide(tx: Tx, run: () => Promise<unknown>) {
   await tx.execute(sql`select set_config('app.show_deleted', '', true)`)
 }
 
+export const DELETED_DAYS = 30
+
+export type DeletedRow = { kind: 'call' | 'lead'; id: string; ref: string | null; name: string | null; phone: string | null; course: string | null; branch: string | null; deletedAt: string; deletedBy: string | null; daysLeft: number }
+
+/** Random calls and leads deleted in the last 30 days (for the Logs screen), newest first. After that they are no longer shown. */
+export async function listDeleted(tx: Tx, actor: Actor): Promise<DeletedRow[]> {
+  assertCan(actor, 'read', 'audit')
+  let rows: { kind: 'call' | 'lead'; id: string; ref: string | null; name: string | null; phone: string | null; course: string | null; branch: string | null; deleted_at: Date; deleted_by: string | null }[] = []
+  await hide(tx, async () => {
+    rows = (await tx.execute<(typeof rows)[number]>(sql`
+      select 'call' as kind, k.id, null as ref, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, coalesce(co.title, d.name) as course, b.code as branch, k.deleted_at, u.name as deleted_by
+      from calls k left join persons p on p.id = k.person_id left join courses co on co.id = k.course_id left join departments d on d.id = k.department_id
+        left join branches b on b.id = k.branch_id left join users u on u.id = k.deleted_by
+      where k.deleted_at > now() - make_interval(days => ${DELETED_DAYS})
+      union all
+      select 'lead', e.id, e.enquiry_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')), p.phone, coalesce(co.title, d.name), b.code, e.deleted_at, u.name
+      from enquiries e join persons p on p.id = e.person_id left join courses co on co.id = e.course_id left join departments d on d.id = e.department_id
+        left join branches b on b.id = e.branch_id left join users u on u.id = e.deleted_by
+      where e.deleted_at > now() - make_interval(days => ${DELETED_DAYS})
+      order by deleted_at desc limit 500`)).rows
+  })
+  return rows.map((r) => ({
+    kind: r.kind, id: r.id, ref: r.ref, name: r.name, phone: r.phone, course: r.course, branch: r.branch, deletedBy: r.deleted_by, deletedAt: new Date(r.deleted_at).toISOString(),
+    daysLeft: Math.max(0, DELETED_DAYS - Math.floor((Date.now() - new Date(r.deleted_at).getTime()) / 864e5)),
+  }))
+}
+
+/** Bring back a call or lead deleted in the last 30 days. Needs the same permission as deleting it. */
+export async function restoreDeleted(tx: Tx, actor: Actor, kind: 'call' | 'lead', rawId: string) {
+  assertCan(actor, 'delete', kind === 'call' ? 'call' : 'enquiry')
+  if (!/^[0-9a-f-]{36}$/i.test(rawId)) throw new Error('Record not found')
+  let n = 0
+  await hide(tx, async () => {
+    const fresh = sql`deleted_at > now() - make_interval(days => ${DELETED_DAYS})`
+    const res = kind === 'call'
+      ? await tx.update(calls).set({ deletedAt: null, deletedBy: null }).where(and(eq(calls.id, rawId), fresh)).returning({ id: calls.id })
+      : await tx.update(enquiries).set({ deletedAt: null, deletedBy: null }).where(and(eq(enquiries.id, rawId), fresh)).returning({ id: enquiries.id })
+    n = res.length
+  })
+  if (!n) throw new Error('This record can no longer be restored')
+  await audit(tx, actor, { action: 'restore', entity: kind === 'call' ? 'call' : 'enquiry', entityId: rawId })
+}
+
 /** Delete a lead that has not visited yet (added by mistake, duplicate, junk). */
 export async function deleteLead(tx: Tx, actor: Actor, enquiryId: string) {
   assertCan(actor, 'delete', 'enquiry')

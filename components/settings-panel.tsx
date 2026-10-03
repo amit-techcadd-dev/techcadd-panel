@@ -29,7 +29,7 @@ export function SettingsPanel({ rules, canEdit, notify }: { rules: RuleRow[]; ca
       </div>
       <div className="panel" style={{ padding: 18, marginTop: 16, maxWidth: 420 }}>
         <div className="panel-header"><div><h2>My account</h2><span>Change your password</span></div></div>
-        <ChangePasswordForm />
+        <ChangePasswordForm withCode />
       </div>
     </section>
   )

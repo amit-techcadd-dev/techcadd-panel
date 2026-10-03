@@ -6,23 +6,24 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
-  Activity, Bell, BookOpen, Building2, CalendarDays, Check, ChevronDown, Clock3, ClipboardList, FileText, GraduationCap, LayoutDashboard,
-  Inbox, LogOut, Menu, Phone, Search, Settings, ShieldCheck, SlidersHorizontal, Tags, Target, Users, WalletCards, X,
+  Activity, BookOpen, Building2, CalendarDays, Check, ChevronDown, Clock3, ClipboardList, FileText, GraduationCap, LayoutDashboard,
+  Inbox, LogOut, Menu, Phone, ScrollText, Settings, ShieldCheck, SlidersHorizontal, Tags, Target, Users, WalletCards, X,
 } from 'lucide-react'
 import { setActingBranchAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
+import { GlobalSearch, NotificationBell, ProfileMenu } from '@/components/topbar'
 import { labelOf, MODULES, moduleForPath, type ModuleKey } from '@/lib/panel/modules'
 
 const ICON: Record<ModuleKey, typeof Phone> = {
   Dashboard: LayoutDashboard, 'Random Call': Phone, Leads: Inbox, 'Lead Categories': Tags, 'My Leads': Phone, 'Lead Distribution': Users, Enquiry: ClipboardList,
   Registration: FileText, 'Enquiry Update': Activity, 'Registration Update': SlidersHorizontal, Fees: WalletCards,
   Students: GraduationCap, Attendance: CalendarDays, Timetable: Clock3, Courses: BookOpen, Reports: Target,
-  'Users & Staff': Users, 'Roles & Permissions': ShieldCheck, Branches: Building2, Settings,
+  'Users & Staff': Users, 'Roles & Permissions': ShieldCheck, Branches: Building2, Logs: ScrollText, Settings,
 }
 const GROUPS = ['Overview', 'Admissions', 'Management', 'Administration']
 
 export type ShellUser = {
-  id: string; name: string; initials: string; roleLabel: string
+  id: string; name: string; email: string; initials: string; roleLabel: string
   branchName: string; branchInitials: string; branchSub: string; hasBranch: boolean
 }
 
@@ -35,7 +36,8 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, n
   isSuper: boolean; actingBranchId: string | null; newEnquiries: number; children: React.ReactNode
 }) {
   const pathname = usePathname()
-  const active = moduleForPath(pathname) ?? 'Dashboard'
+  const onAccount = pathname.startsWith('/account') // My account is reached from the profile menu, not the sidebar
+  const active = onAccount ? null : moduleForPath(pathname) ?? 'Dashboard'
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [toast, setToast] = useState('')
   const toastTimer = useRef<number | undefined>(undefined)
@@ -100,11 +102,11 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, n
         <main className="main-content">
           <header className="topbar">
             <button className="mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open navigation"><Menu size={21} /></button>
-            <div className="global-search"><Search size={16} /><input placeholder="Search anything..." aria-label="Search anything" /></div>
+            <GlobalSearch modules={modules} />
             <div className="top-actions">
-              <div className="breadcrumb"><span>Workspace</span><strong>{labelOf(active)}</strong></div>
-              <button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><i /></button>
-              <div className="top-avatar">{user.initials}</div>
+              <div className="breadcrumb"><span>Workspace</span><strong>{active ? labelOf(active) : 'My account'}</strong></div>
+              <NotificationBell />
+              <ProfileMenu user={user} />
             </div>
           </header>
           {children}
