@@ -1,12 +1,13 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, Eye, Plus } from 'lucide-react'
-import { addLeadCategoryAction, updateLeadCategoryAction } from '@/app/actions'
+import { addLeadCategoryAction, leadRecordAction, updateLeadCategoryAction } from '@/app/actions'
 import { Interest } from '@/components/enquiries-panel'
 import { Err, Modal } from '@/components/modal'
 import type { LeadCategoryCount, LeadCategoryMember } from '@/modules/catalog/service'
+import type { LeadRecord } from '@/modules/enquiries/service'
 import { STATUS_LABEL, type EnquiryStatus } from '@/modules/enquiries/status'
 
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -88,6 +89,7 @@ function AddCategory({ onClose, onDone }: { onClose: () => void; onDone: (m: str
 /** Everyone in one category: random calls, leads and visited enquiries together. */
 export function LeadCategoryView({ category, members }: { category: { id: string; name: string; isActive: boolean }; members: LeadCategoryMember[] }) {
   const [kind, setKind] = useState<'all' | LeadCategoryMember['kind']>('all')
+  const [viewing, setViewing] = useState<LeadCategoryMember | null>(null)
   const count = (k: LeadCategoryMember['kind']) => members.filter((m) => m.kind === k).length
   const rows = kind === 'all' ? members : members.filter((m) => m.kind === kind)
   const tab = (k: typeof kind, label: string, n: number) => <button type="button" className={kind === k ? 'on' : ''} aria-pressed={kind === k} onClick={() => setKind(k)}>{label} ({n})</button>
@@ -101,7 +103,7 @@ export function LeadCategoryView({ category, members }: { category: { id: string
         <div style={{ padding: '16px 18px 4px' }}><div className="seg">{tab('all', 'All', members.length)}{tab('call', 'Random calls', count('call'))}{tab('lead', 'Leads', count('lead'))}{tab('visited', 'Visited enquiries', count('visited'))}</div></div>
         <div className="table-scroll">
           <table>
-            <thead><tr><th>S.No.</th><th>Type</th><th>Name</th><th>Interested in</th><th>Status</th><th>Interest</th><th>Next follow-up</th><th>Added on</th><th>Branch</th></tr></thead>
+            <thead><tr><th>S.No.</th><th>Type</th><th>Name</th><th>Interested in</th><th>Status</th><th>Interest</th><th>Next follow-up</th><th>Added on</th><th>Branch</th><th>Actions</th></tr></thead>
             <tbody>
               {rows.map((m, i) => (
                 <tr key={`${m.kind}-${m.id}`}>
@@ -114,13 +116,54 @@ export function LeadCategoryView({ category, members }: { category: { id: string
                   <td>{fmt(m.nextFollowUp)}</td>
                   <td>{fmt(m.at)}</td>
                   <td>{m.branch ?? '—'}</td>
+                  <td><div className="row-actions"><button className="filter-button" onClick={() => setViewing(m)} aria-label={`View everything about ${m.name ?? 'this lead'}`}><Eye size={13} /> View</button></div></td>
                 </tr>
               ))}
-              {!rows.length && <tr><td colSpan={9} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>Nothing in this category yet.</td></tr>}
+              {!rows.length && <tr><td colSpan={10} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>Nothing in this category yet.</td></tr>}
             </tbody>
           </table>
         </div>
       </div>
+      {viewing && <RecordView member={viewing} onClose={() => setViewing(null)} />}
     </section>
+  )
+}
+
+const fmtTime = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+
+/** Everything about one call, lead or visited enquiry: details, every follow-up, and the log of who changed it. */
+function RecordView({ member, onClose }: { member: LeadCategoryMember; onClose: () => void }) {
+  const [rec, setRec] = useState<LeadRecord | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let live = true
+    leadRecordAction(member.kind === 'call' ? 'call' : 'enquiry', member.id).then((res) => { if (!live) return; if (res.ok && res.data) setRec(res.data); else if (!res.ok) setError(res.error) })
+    return () => { live = false }
+  }, [member.kind, member.id])
+  return (
+    <Modal title={rec?.title ?? `${KIND[member.kind][0]} — ${member.name ?? ''}`} onClose={onClose}>
+      {!rec && !error && <p className="section-hint" style={{ margin: 0 }}>Loading…</p>}
+      <Err msg={error} />
+      {rec && (
+        <>
+          <dl className="detail-list">{rec.fields.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+          {rec.notes.map(([k, v]) => <div className="detail-note" key={k}><span>{k}</span>{v}</div>)}
+          <p className="eyebrow" style={{ margin: '18px 0 0' }}>Follow-ups ({rec.followUps.length})</p>
+          {!rec.followUps.length && <p className="section-hint" style={{ margin: '8px 0 0' }}>No follow-up yet.</p>}
+          {rec.followUps.map((f) => <div className="detail-note" key={f.id} style={{ marginTop: 8 }}><span>{fmtTime(f.at)}{f.by ? ` · ${f.by}` : ''} · {f.title}</span>{f.text}</div>)}
+          <p className="eyebrow" style={{ margin: '18px 0 0' }}>Logs ({rec.logs.length})</p>
+          {!rec.logs.length && <p className="section-hint" style={{ margin: '8px 0 0' }}>No log entries.</p>}
+          {rec.logs.length > 0 && (
+            <div className="table-scroll" style={{ marginTop: 8 }}>
+              <table>
+                <thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead>
+                <tbody>{rec.logs.map((l) => <tr key={l.id}><td>{fmtTime(l.at)}</td><td>{l.by ?? '—'}</td><td>{l.what}</td></tr>)}</tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button></div>
+    </Modal>
   )
 }

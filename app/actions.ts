@@ -10,7 +10,7 @@ import { mailLogins, type Mailed } from '@/modules/branches/welcome'
 import { eq } from 'drizzle-orm'
 import { branches } from '@/lib/db/schema'
 import { appOrigin } from '@/lib/app-url'
-import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, followUpCall, followUpLead, logCall, transitionEnquiry, updateCall, updateLead } from '@/modules/enquiries/service'
+import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, followUpCall, followUpLead, leadRecord, logCall, transitionEnquiry, updateCall, updateLead } from '@/modules/enquiries/service'
 import type { CreateEnquiryInput, FollowUpCallInput, FollowUpLeadInput, LogCallInput, TransitionInput, UpdateCallInput, UpdateLeadInput } from '@/modules/enquiries/validators'
 import { applyDiscount, listReceipts, recordPayment, type DiscountInput, type RecordPaymentInput } from '@/modules/fees/service'
 import { createRegistration, transitionRegistration } from '@/modules/registrations/service'
@@ -142,6 +142,11 @@ export async function followUpLeadAction(input: FollowUpLeadInput) {
 export async function enquiryTimelineAction(enquiryId: string) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => (await enquiryTimeline(tx, actor, enquiryId)).map((ev) => ({ ...ev, at: ev.at.toISOString() }))))
+}
+
+export async function leadRecordAction(kind: 'call' | 'enquiry', id: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => leadRecord(tx, actor, kind === 'call' ? 'call' : 'enquiry', id)))
 }
 
 export async function deleteLeadAction(enquiryId: string) {

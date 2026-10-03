@@ -4,7 +4,7 @@ import { db, pool } from '../lib/db/client'
 import { branches, departments, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor } from '../lib/db/withTenant'
 import type { ListQuery } from '../lib/list-query'
-import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, followUpCall, followUpLead, listCallsPage, listEnquiries, logCall, promoteCall, transitionEnquiry } from '../modules/enquiries/service'
+import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, followUpCall, followUpLead, leadRecord, listCallsPage, listEnquiries, logCall, promoteCall, transitionEnquiry } from '../modules/enquiries/service'
 import { addLeadCategory, leadCategoryCounts, leadCategoryMembers, listLeadCategories, loadCatalogs, updateLeadCategory } from '../modules/catalog/service'
 import { createRegistration, listRegistrations } from '../modules/registrations/service'
 import { listFeesPage } from '../modules/fees/service'
@@ -91,6 +91,12 @@ async function main() {
       const mem = await leadCategoryMembers(tx, catId)
       check('category page: lists everyone in the category', mem?.members.map((m) => `${m.kind}:${m.name}`).sort().join() === 'call:Jaya,visited:Ishan', JSON.stringify(mem?.members))
       check('category page: unknown or junk id gives nothing', (await leadCategoryMembers(tx, 'not-a-uuid')) === null && (await leadCategoryMembers(tx, u.id)) === null)
+      const recE = await leadRecord(tx, act, 'enquiry', visitedEnq.id)
+      check('record view: an enquiry shows its details, follow-ups and logs', recE.title === 'Visited enquiry — Ishan' && recE.fields.some(([k, v]) => k === 'Lead category' && v === 'Walk-in Promise') && recE.followUps.length === 2 && recE.logs.some((l) => l.what.startsWith('Follow-up call saved')) && recE.logs.some((l) => l.what === 'Added'), JSON.stringify(recE.logs))
+      await followUpCall(tx, act, { callId: c4.call.id, status: 'In process', nextFollowUp: '2030-04-01', callRemark: 'thinking' })
+      const recC = await leadRecord(tx, act, 'call', c4.call.id)
+      check('record view: a call shows its details, follow-ups and logs', recC.title === 'Random call — Jaya' && recC.followUps.length === 1 && recC.followUps[0].text.includes('thinking') && recC.logs.length === 2 && recC.logs[0].by === 'Lister', JSON.stringify(recC.logs))
+      check('record view: junk id is refused', await fails(() => leadRecord(tx, act, 'call', "x' or 1=1")))
       await deleteCall(tx, act, c4.call.id)
       check('category page: a deleted call drops out of the count', (await leadCategoryCounts(tx)).find((c) => c.id === catId)!.total === 1)
       await applyTenant(tx, hq)

@@ -452,3 +452,95 @@ export async function searchConvertibleEnquiries(tx: Tx, actor: Actor, q: string
     order by e.created_at desc limit 20`)
   return res.rows.map((r) => ({ id: r.id, enquiryNo: r.enquiry_no, name: r.name, phone: r.phone, fee: r.fee }))
 }
+
+const IST = 'Asia/Kolkata'
+const day = (d: Date | string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: IST }) : '—')
+const dayTime = (d: Date | string | null) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: IST }) : '—')
+const rupees = (paise: number | null) => (paise ? `₹${(paise / 100).toLocaleString('en-IN')}` : '—')
+const interestText = (interested: boolean | null, pct: number | null) => (interested === null ? 'Not asked yet' : interested ? `Interested${pct != null ? ` (${pct}%)` : ''}` : 'Not interested')
+const ENQ_LABEL: Record<string, string> = { new: 'New', contacted: 'Contacted', follow_up: 'Follow-up', demo: 'Demo', joined: 'Joined', not_joined: 'Not joined', dead: 'Dead enquiry' }
+const LOG_LABEL: Record<string, string> = { create: 'Added', update: 'Edited', update_lead: 'Lead details edited', follow_up: 'Follow-up call saved', transition: 'Status changed', delete: 'Deleted' }
+
+export type LeadRecord = {
+  title: string
+  fields: [string, string][]
+  notes: [string, string][]
+  /** Follow-up calls and status changes, newest first. */
+  followUps: { id: string; at: string; by: string | null; title: string; text: string }[]
+  /** Who did what to this record (from the audit log), newest first. */
+  logs: { id: string; at: string; by: string | null; what: string }[]
+}
+
+/** Everything about one random call or one lead / visited enquiry: details, follow-ups, and the log of who changed it. */
+export async function leadRecord(tx: Tx, actor: Actor, kind: 'call' | 'enquiry', rawId: string): Promise<LeadRecord> {
+  assertCan(actor, 'read', kind)
+  const id = rawId.match(/^[0-9a-f-]{36}$/i) ? rawId : null
+  if (!id) throw new Error('Record not found')
+  const auditRows = await tx.execute<{ id: string; at: Date; by: string | null; action: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null }>(sql`
+    select a.id, a.at, u.name as by, a.action, a.before, a.after from audit_logs a left join users u on u.id = a.user_id
+    where a.entity = ${kind} and a.entity_id = ${id} order by a.at desc limit 200`)
+  const logs = auditRows.rows.map((a) => {
+    const from = a.before?.status, to = a.after?.status
+    const label = (v: unknown) => (kind === 'enquiry' ? ENQ_LABEL[String(v)] ?? String(v) : String(v))
+    return { id: a.id, at: new Date(a.at).toISOString(), by: a.by, what: `${LOG_LABEL[a.action] ?? a.action}${to && from !== to ? `: ${from ? `${label(from)} → ` : ''}${label(to)}` : ''}` }
+  })
+
+  if (kind === 'call') {
+    const res = await tx.execute<Record<string, never>>(sql`
+      select k.*, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, p.alt_phone, d.name as department, co.title as course,
+        u.name as taken_by, b.code as branch_code, b.name as branch_name, lc.name as category, e.enquiry_no
+      from calls k left join persons p on p.id = k.person_id left join departments d on d.id = k.department_id left join courses co on co.id = k.course_id
+        left join users u on u.id = k.received_by left join branches b on b.id = k.branch_id left join lead_categories lc on lc.id = k.category_id left join enquiries e on e.id = k.enquiry_id
+      where k.id = ${id}`)
+    const c = res.rows[0] as Record<string, never> | undefined
+    if (!c) throw new Error('Call not found')
+    const fu = await callFollowUps(tx, actor, id)
+    return {
+      title: `Random call — ${c.name ?? ''}`,
+      fields: [
+        ['Caller', c.name ?? '—'], ['Contact no.', c.phone ?? '—'], ['Alternate no.', c.alt_phone ?? '—'],
+        ['Branch', c.branch_code ? `${c.branch_code} — ${c.branch_name}` : '—'], ['First call', dayTime(c.called_at)], ['Taken by', c.taken_by ?? '—'],
+        ['Department', c.department ?? '—'], ['Course', c.course ?? '—'], ['Proposed fee', rupees(c.proposed_fee)],
+        ['Status', c.status ?? '—'], ['Interest', interestText(c.interested, c.interest_pct)], ['Lead category', c.category ?? '—'],
+        ['Next follow-up', day(c.follow_up_date)], ['Expected visit', day(c.expected_visit_date)], ['Visited', c.enquiry_no ? `Yes — enquiry ${c.enquiry_no}` : 'Not visited yet'],
+      ],
+      notes: [['Call remark', c.call_remark ?? '—'], ['Staff remark', c.remarks ?? '—'], ...(c.dead_reason ? [['Why the lead is dead', String(c.dead_reason)] as [string, string]] : [])],
+      followUps: fu.map((f) => ({
+        id: f.id, at: f.calledAt.toISOString(), by: f.by, title: `${f.status ?? '—'}${f.interested === null ? '' : ` · ${interestText(f.interested, f.interestPct).toLowerCase()}`}`,
+        text: [f.callRemark && `Caller: ${f.callRemark}`, f.remarks && `Remark: ${f.remarks}`, f.expectedVisitDate && `Expected visit: ${day(f.expectedVisitDate)}`, f.deadReason && `Dead: ${f.deadReason}`, f.nextFollowUp && `Next follow-up: ${day(f.nextFollowUp)}`].filter(Boolean).join('\n') || '—',
+      })),
+      logs,
+    }
+  }
+
+  const res = await tx.execute<Record<string, never>>(sql`
+    select e.*, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, p.alt_phone, d.name as department, co.title as course,
+      src.value as source, md.value as class_mode, nj.value as not_joined_reason, u.name as assigned, b.code as branch_code, b.name as branch_name, lc.name as category,
+      (select bo.code from branch_options() bo where bo.id = e.interested_branch_id) as wants_branch
+    from enquiries e join persons p on p.id = e.person_id left join departments d on d.id = e.department_id left join courses co on co.id = e.course_id
+      left join lookups src on src.id = e.source_id left join lookups md on md.id = e.class_mode_id left join lookups nj on nj.id = e.not_joined_reason_id
+      left join users u on u.id = e.assigned_to left join branches b on b.id = e.branch_id left join lead_categories lc on lc.id = e.category_id
+    where e.id = ${id}`)
+  const q = res.rows[0] as Record<string, never> | undefined
+  if (!q) throw new Error('Enquiry not found')
+  const tl = await enquiryTimeline(tx, actor, id)
+  return {
+    title: `${q.visited ? 'Visited enquiry' : 'Lead'} — ${q.name ?? ''}`,
+    fields: [
+      ['Name', q.name ?? '—'], ['Contact no.', q.phone ?? '—'], ['Alternate no.', q.alt_phone ?? '—'],
+      [q.visited ? 'Enquiry no.' : 'Lead no.', q.enquiry_no], ['Branch', q.branch_code ? `${q.branch_code} — ${q.branch_name}` : '—'], ['Added on', dayTime(q.created_at)],
+      ['Came from', q.source ?? '—'], ['Assigned to', q.assigned ?? '—'], ['Mode of classes', q.class_mode ?? '—'],
+      ['Department', q.department ?? '—'], ['Course', q.course ?? '—'], ['Fee', rupees(q.actual_fee ?? q.proposed_fee)],
+      ['Status', `${ENQ_LABEL[q.status] ?? q.status}${q.not_joined_reason ? ` (${q.not_joined_reason})` : ''}`], ['Interest', interestText(q.interested, q.interest_pct)], ['Lead category', q.category ?? '—'],
+      ['Last call', q.call_done ? dayTime(q.call_at) : 'Not called yet'], ['Next follow-up', day(q.next_follow_up)], ['Expected to join', day(q.expected_join_date)],
+      ['Location', q.location ?? '—'], ['Wants branch', q.wants_branch ?? '—'], ['Visited', q.visited ? `Yes${q.visited_at ? ` — ${day(q.visited_at)}` : ''}` : 'Not visited yet'],
+    ],
+    notes: [['Call remark', q.call_remark ?? '—'], ...(q.final_remarks ? [['Final remarks', String(q.final_remarks)] as [string, string]] : [])],
+    followUps: tl.map((h) => ({
+      id: h.id, at: h.at.toISOString(), by: h.by,
+      title: `${h.fromStatus && h.fromStatus !== h.toStatus ? `${ENQ_LABEL[h.fromStatus]} → ` : ''}${ENQ_LABEL[h.toStatus]}`,
+      text: [h.note, h.followUpDate && `Next follow-up: ${day(h.followUpDate)}`].filter(Boolean).join('\n') || '—',
+    })),
+    logs,
+  }
+}
