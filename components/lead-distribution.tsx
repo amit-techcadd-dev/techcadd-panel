@@ -37,6 +37,7 @@ export function LeadDistribution({ telecallers, progress, branches, categories, 
   const [pool, setPool] = useState<Pool | null>(null)
   const [rows, setRows] = useState<PoolLead[]>([]) // the matching leads, for ticking
   const [sel, setSel] = useState<string[]>([])
+  const [own, setOwn] = useState<'all' | 'free' | 'taken'>('all') // which leads the list shows
   const [asking, setAsking] = useState(false) // some ticked leads already belong to someone: ask before moving them
   const [error, setError] = useState('')
   const [result, setResult] = useState<{ total: number; result: { name: string; assigned: number }[] } | null>(null)
@@ -49,7 +50,8 @@ export function LeadDistribution({ telecallers, progress, branches, categories, 
     if (!statuses.length && kind !== 'call') { setPool({ available: 0, byBranch: [], byCategory: [] }); setRows([]); setSel([]); return }
     const payload = { ...filters, statuses: statuses.length ? statuses : ['new' as St] }
     leadPoolAction(payload).then((r) => { if (!live) return; if (r.ok) { setPool(r.data!); setError('') } else setError(r.error) })
-    poolListAction(payload).then((r) => { if (!live || !r.ok) return; const list = r.data ?? []; setRows(list); setSel((cur) => cur.filter((id) => list.some((x) => x.id === id))) })
+    // The list always shows assigned leads too (with their owner), so they can be ticked and transferred.
+    poolListAction({ ...payload, unassignedOnly: false }).then((r) => { if (!live || !r.ok) return; const list = r.data ?? []; setRows(list); setSel((cur) => cur.filter((id) => list.some((x) => x.id === id))) })
     return () => { live = false }
   }, [kind, branchId, categoryId, statuses.join(), unassignedOnly, olderThanDays, result]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -63,7 +65,8 @@ export function LeadDistribution({ telecallers, progress, branches, categories, 
   const taken = chosen.filter((r) => r.assignedToId) // ticked leads somebody already holds
   const free = chosen.filter((r) => !r.assignedToId)
   const takenBy = Object.entries(taken.reduce<Record<string, number>>((m, r) => ({ ...m, [r.assignedTo ?? '—']: (m[r.assignedTo ?? '—'] ?? 0) + 1 }), {}))
-  const allTicked = rows.length > 0 && rows.every((r) => sel.includes(r.id))
+  const listed = own === 'all' ? rows : rows.filter((r) => (own === 'taken' ? !!r.assignedToId : !r.assignedToId))
+  const allTicked = listed.length > 0 && listed.every((r) => sel.includes(r.id))
   const willAssign = Math.min(sel.length ? chosen.length : pool?.available ?? 0, perPerson * picked.length)
   /** ids = hand out exactly these; none = the oldest matching leads. */
   const assign = (ids?: string[]) => start(async () => {
@@ -100,18 +103,23 @@ export function LeadDistribution({ telecallers, progress, branches, categories, 
               <button type="button" key={s} className={statuses.includes(s) ? 'on' : ''} aria-pressed={statuses.includes(s)} onClick={() => setStatuses(statuses.includes(s) ? statuses.filter((x) => x !== s) : [...statuses, s])}>{STATUS_LABEL[s]}</button>
             ))}
           </div></>}
-          <label className="ld-check"><input type="checkbox" checked={unassignedOnly} onChange={(e) => setUnassignedOnly(e.target.checked)} />Only leads nobody is working yet (untick to re-distribute)</label>
+          <label className="ld-check"><input type="checkbox" checked={unassignedOnly} onChange={(e) => setUnassignedOnly(e.target.checked)} />When nothing is ticked below, send only leads nobody holds yet</label>
           <div className="ld-pool">
-            <strong>{pool ? pool.available.toLocaleString('en-IN') : '…'}</strong><span>leads match these filters</span>
+            <strong>{pool ? pool.available.toLocaleString('en-IN') : '…'}</strong><span>{unassignedOnly ? 'unassigned leads ready to send' : 'leads match these filters'}</span>
             {pool && pool.byBranch.length > 0 && <p>By branch: {pool.byBranch.map((b) => `${b.code} ${b.n}`).join(' · ')}</p>}
             {pool && pool.byCategory.length > 0 && <p>By category: {pool.byCategory.map((c) => `${c.name} ${c.n}`).join(' · ')}</p>}
           </div>
           <div className="ld-list-head">
-            <label className="ld-check" style={{ margin: 0 }}><input type="checkbox" checked={allTicked} disabled={!rows.length} onChange={(e) => setSel(e.target.checked ? rows.map((r) => r.id) : [])} aria-label="Tick all leads" />{sel.length ? `${sel.length} ticked` : 'Tick all'}</label>
-            <span>{sel.length ? 'Only the ticked leads will be sent.' : 'Tick leads to send only those, or leave unticked to send the oldest first.'}</span>
+            <label className="ld-check" style={{ margin: 0 }}><input type="checkbox" checked={allTicked} disabled={!listed.length} onChange={(e) => setSel(e.target.checked ? [...new Set([...sel, ...listed.map((r) => r.id)])] : sel.filter((id) => !listed.some((r) => r.id === id)))} aria-label="Tick all leads" />{sel.length ? `${sel.length} ticked` : 'Tick all'}</label>
+            <div className="quick-picks">
+              <button type="button" className={own === 'all' ? 'on' : ''} onClick={() => setOwn('all')}>All ({rows.length})</button>
+              <button type="button" className={own === 'free' ? 'on' : ''} onClick={() => setOwn('free')}>Unassigned ({rows.filter((r) => !r.assignedToId).length})</button>
+              <button type="button" className={own === 'taken' ? 'on' : ''} onClick={() => setOwn('taken')}>Assigned ({rows.filter((r) => r.assignedToId).length})</button>
+            </div>
           </div>
+          <p className="section-hint" style={{ margin: '8px 0 0' }}>{sel.length ? 'Only the ticked leads will be sent. Ticking a lead that someone already holds transfers it (you will be asked first).' : 'Assigned leads stay in this list with their owner. Tick leads to send or transfer exactly those, or leave all unticked to send the oldest first.'}</p>
           <div className="ld-list">
-            {rows.map((r) => (
+            {listed.map((r) => (
               <label key={r.id} className={`ld-lead ${sel.includes(r.id) ? 'on' : ''}`}>
                 <input type="checkbox" checked={sel.includes(r.id)} onChange={(e) => setSel(e.target.checked ? [...sel, r.id] : sel.filter((x) => x !== r.id))} aria-label={`Lead ${r.name}`} />
                 <span className="ld-who"><strong>{r.name}</strong><small>{[r.phone, r.ref, r.branch, r.category].filter(Boolean).join(' · ')}</small></span>
@@ -121,8 +129,8 @@ export function LeadDistribution({ telecallers, progress, branches, categories, 
                 </span>
               </label>
             ))}
-            {!rows.length && <p className="section-hint" style={{ margin: '12px 4px' }}>No leads match these filters.</p>}
-            {pool && pool.available > rows.length && rows.length > 0 && <p className="section-hint" style={{ margin: '8px 4px' }}>Showing the oldest {rows.length} of {pool.available}. Narrow the filters to see the rest.</p>}
+            {!listed.length && <p className="section-hint" style={{ margin: '12px 4px' }}>No leads match these filters.</p>}
+            {rows.length >= 500 && <p className="section-hint" style={{ margin: '8px 4px' }}>Showing the oldest 500. Narrow the filters to see the rest.</p>}
           </div>
         </div>
 
