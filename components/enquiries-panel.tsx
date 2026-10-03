@@ -157,12 +157,12 @@ export function EnquiriesPanel({
         <div className="table-scroll">
           <table>
             <thead>
-              <tr><SortTh list={list} k="created" first="desc">Enquiry no.</SortTh><SortTh list={list} k="name">Student</SortTh><th>Course</th><th>Source</th><SortTh list={list} k="interest" first="desc">Interest / category</SortTh><th>Call</th><th>Assigned</th><SortTh list={list} k="status">Status</SortTh><SortTh list={list} k="followup">Next follow-up</SortTh><th /></tr>
+              <tr><SortTh list={list} k="created" first="desc">Enquiry no.</SortTh><SortTh list={list} k="name">Student</SortTh><th>Course</th><th>Source</th><SortTh list={list} k="interest" first="desc">Interest / category</SortTh><th>Call</th><th>Assigned</th><SortTh list={list} k="status">Status</SortTh><SortTh list={list} k="followup">Next follow-up</SortTh><th>Actions</th></tr>
             </thead>
             <tbody>
               {list.rows.map((r) => (
                 <tr key={r.id}>
-                  <td><strong className="id-text" title={r.enquiryNo}>-{r.enquiryNo.slice(-4)}</strong><small>{fmtDateTime(r.createdAt)}</small></td>
+                  <td><strong className="id-text" title={r.enquiryNo}>{r.enquiryNo.slice(-4)}</strong><small>{fmtDateTime(r.createdAt)}</small></td>
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span>{r.location && <small className="lead-loc"><MapPin size={11} /> {r.location}</small>}</div></td>
                   <td>{r.course ?? r.department ?? '—'}</td>
                   <td>{r.source ?? '—'}</td>
@@ -173,9 +173,9 @@ export function EnquiriesPanel({
                   <td>{fmtDate(r.nextFollowUp)}</td>
                   <td>
                     <div className="row-actions">
-                      <button className="filter-button" onClick={() => setViewing(r)} aria-label={`View ${r.name}`}><Eye size={13} /> View</button>
-                      {canUpdate && <button className="filter-button" onClick={() => setEdit({ row: r, tab: mode === 'update' && TRANSITIONS[r.status].length ? 'status' : 'details' })} aria-label={`Edit ${r.name}`}><Pencil size={13} /> Edit</button>}
-                      {mode === 'leads' && canDelete && <button className="filter-button danger" onClick={() => setDeleting(r)} aria-label={`Delete lead ${r.name}`}><Trash2 size={13} /> Delete</button>}
+                      <button className="filter-button icon-only" onClick={() => setViewing(r)} title="View" aria-label={`View ${r.name}`}><Eye size={15} /></button>
+                      {canUpdate && <button className="filter-button icon-only" onClick={() => setEdit({ row: r, tab: mode === 'update' && TRANSITIONS[r.status].length ? 'status' : 'details' })} title="Edit" aria-label={`Edit ${r.name}`}><Pencil size={15} /></button>}
+                      {mode === 'leads' && canDelete && <button className="filter-button icon-only danger" onClick={() => setDeleting(r)} title="Delete" aria-label={`Delete lead ${r.name}`}><Trash2 size={15} /></button>}
                     </div>
                   </td>
                 </tr>

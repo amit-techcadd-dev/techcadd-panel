@@ -166,9 +166,9 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
                   <td>{r.receivedBy ?? '—'}</td>
                   <td>
                     <div className="row-actions">
-                      <button className="filter-button" onClick={() => setViewing(r)} aria-label={`View call of ${r.name}`}><Eye size={13} /> View</button>
-                      {canEdit && <button className="filter-button" onClick={() => setEditing(r)} aria-label={`Edit call of ${r.name}`}><Pencil size={13} /> Edit</button>}
-                      {canDelete && !r.enquiryId && <button className="filter-button danger" onClick={() => setDeleting(r)} aria-label={`Delete call of ${r.name}`}><Trash2 size={13} /> Delete</button>}
+                      <button className="filter-button icon-only" onClick={() => setViewing(r)} title="View" aria-label={`View call of ${r.name}`}><Eye size={15} /></button>
+                      {canEdit && <button className="filter-button icon-only" onClick={() => setEditing(r)} title="Edit" aria-label={`Edit call of ${r.name}`}><Pencil size={15} /></button>}
+                      {canDelete && !r.enquiryId && <button className="filter-button icon-only danger" onClick={() => setDeleting(r)} title="Delete" aria-label={`Delete call of ${r.name}`}><Trash2 size={15} /></button>}
                     </div>
                   </td>
                 </tr>
