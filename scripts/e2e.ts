@@ -154,8 +154,8 @@ async function main() {
       if (/reconcile/i.test(await box.innerText())) throw new Error('reconcile just ran clean; it must not be flagged')
     }, sp)
 
-    await ok('create a branch (Settings)', async () => {
-      await go(sp, 'Settings')
+    await ok('create a branch (Branches)', async () => {
+      await go(sp, 'Branches')
       await sp.getByRole('button', { name: 'Add branch' }).click()
       await sp.getByLabel('City', { exact: true }).fill(`Testcity ${RUN}`)
       BRANCH_CODE = await sp.getByLabel('Branch code (automatic)').inputValue()
@@ -201,7 +201,7 @@ async function main() {
     }
 
     await ok('setup reaches 100%; activating the branch issues every login', async () => {
-      await go(sp, 'Settings')
+      await go(sp, 'Branches')
       await sp.locator('tr', { hasText: BRANCH_NAME }).getByRole('button', { name: 'Continue setup' }).click()
       await expectText(sp, 'Setting up · 100%')
       await sp.getByRole('button', { name: 'Activate branch & send logins' }).click()
@@ -250,15 +250,15 @@ async function main() {
     }, cp)
 
     await ok('turn the call into an enquiry (one click)', async () => {
-      await cp.locator('tr', { hasText: CALLER.phone }).getByRole('button', { name: 'Make enquiry' }).click()
+      await cp.locator('tr', { hasText: CALLER.phone }).getByRole('button', { name: 'Mark visited' }).click()
       await cp.locator('.modal-card').getByRole('button', { name: 'Create enquiry' }).click()
       await toast(cp, /Enquiry ENQ-/)
-      await cp.locator('tr', { hasText: CALLER.phone }).getByText('Enquiry', { exact: true }).waitFor()
+      await cp.locator('tr', { hasText: CALLER.phone }).getByText('Visited · enquiry', { exact: true }).waitFor()
     }, cp)
 
     await ok('add a direct enquiry for the student', async () => {
       await go(cp, 'Enquiry')
-      await cp.getByRole('button', { name: 'Add enquiry' }).click()
+      await cp.getByRole('button', { name: 'Add visited enquiry' }).click()
       const m = cp.locator('.modal-card')
       await m.getByLabel('First name').fill(STUDENT.first); await m.getByLabel('Last name').fill(STUDENT.last)
       await m.getByLabel('Contact no.').fill(STUDENT.phone)
@@ -275,7 +275,7 @@ async function main() {
     }, cp)
 
     await ok('same phone number again reuses the SAME student (duplicate guard)', async () => {
-      await cp.getByRole('button', { name: 'Add enquiry' }).click()
+      await cp.getByRole('button', { name: 'Add visited enquiry' }).click()
       const m = cp.locator('.modal-card')
       await m.getByLabel('First name').fill('Someone'); await m.getByLabel('Contact no.').fill(`+91 ${STUDENT.phone.slice(0, 5)}-${STUDENT.phone.slice(5)}`)
       await m.getByLabel('Current status').selectOption({ label: 'Working' })
@@ -383,7 +383,7 @@ async function main() {
       await nav(ap, 'Fees').waitFor(); await nav(ap, 'Enquiry').waitFor()
       for (const hidden of ['Random Call', 'Users & Staff', 'Roles & Permissions', 'Lead Distribution']) if (await nav(ap, hidden).count()) throw new Error(`${hidden} should be hidden`)
       await go(ap, 'Enquiry')
-      if (await ap.getByRole('button', { name: 'Add enquiry' }).count()) throw new Error('accountant must not add enquiries')
+      if (await ap.getByRole('button', { name: 'Add visited enquiry' }).count()) throw new Error('accountant must not add enquiries')
     }, ap)
 
     await ok('record a part payment; next installment fields are required', async () => {
@@ -626,7 +626,7 @@ async function main() {
       const dialogs: string[] = []
       cp.on('dialog', (d) => { dialogs.push(d.message()); void d.dismiss() })
       await cp.reload({ waitUntil: 'networkidle' }); await go(cp, 'Enquiry')
-      await cp.getByRole('button', { name: 'Add enquiry' }).click()
+      await cp.getByRole('button', { name: 'Add visited enquiry' }).click()
       const m = cp.locator('.modal-card'); const evil = '<img src=x onerror="window.__xss=1;alert(1)">'
       await m.getByLabel('First name').fill(evil); await m.getByLabel('Contact no.').fill(`96${RUN}22`.slice(0, 10))
       await m.getByLabel('Current status').selectOption({ label: 'Working' }); await m.getByLabel('Mode of classes').selectOption({ label: 'Online' })

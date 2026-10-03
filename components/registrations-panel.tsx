@@ -1,9 +1,11 @@
 'use client'
 
+import { AddButton } from '@/components/branch-gate'
 import { useEffect, useRef, useState, useTransition } from 'react'
-import { Plus, Search, X } from 'lucide-react'
+import { Plus, X } from 'lucide-react'
 import { createRegistrationAction, deleteDocumentAction, findEnquiriesToRegisterAction, findStudentsAction, listDocumentsAction, queryRegistrationsAction, transitionRegistrationAction } from '@/app/actions'
 import { DOC_KINDS, type DocumentRow } from '@/modules/documents/kinds'
+import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { Picker } from '@/components/picker'
 import { usePagedList } from '@/components/use-paged-list'
@@ -70,10 +72,9 @@ export function RegistrationsPanel({
           <p className="subheading">{mode === 'update' ? 'Search by registration ID, then set Active, On Hold or Discontinue.' : 'Enrol students from enquiries or directly.'}</p>
         </div>
         <div className="heading-actions">
-          {canCreate && <button className="button primary" disabled={needsBranch} title={needsBranch ? 'Choose a branch first' : ''} onClick={() => setAdding(true)}><Plus size={17} /> New registration</button>}
+          {canCreate && <AddButton needsBranch={needsBranch} branches={catalogs.branches} onGo={() => setAdding(true)}><Plus size={17} /> New registration</AddButton>}
         </div>
       </div>
-      {needsBranch && <div className="panel" style={{ padding: 14, marginBottom: 14 }}>Pick a branch in the sidebar before registering students.</div>}
       <div className="table-summary">
         <div><strong>{summary.total.toLocaleString('en-IN')}</strong><span>Total registrations</span></div>
         <div><strong className="text-green">{summary.active}</strong><span>Active</span></div>
@@ -81,10 +82,22 @@ export function RegistrationsPanel({
         <div><strong className="text-blue">{summary.toConvert}</strong><span>Enquiries to convert</span></div>
       </div>
       <div className="panel table-panel">
-        <div className="table-toolbar"><div className="table-search"><Search size={16} /><input value={list.q} onChange={(e) => list.setQ(e.target.value)} placeholder={mode === 'update' ? 'Search by registration ID…' : 'Search registrations…'} autoFocus={mode === 'update'} /></div></div>
+        <ListToolbar list={list} placeholder={mode === 'update' ? 'Search by registration ID…' : 'Search name, phone or registration ID…'} autoFocus={mode === 'update'} dateLabel="Enrolled"
+          filters={[
+            { key: 'status', label: 'Status', options: (Object.keys(REG_STATUS_LABEL) as RegistrationStatus[]).map((k) => ({ value: k, label: REG_STATUS_LABEL[k] })) },
+            { key: 'dept', label: 'Department', options: opts(catalogs.departments, (d) => d.id, (d) => d.name) },
+            { key: 'course', label: 'Course', options: opts(catalogs.courses.filter((c) => !list.filter('dept') || c.departmentId === list.filter('dept')), (c) => c.id, (c) => c.title) },
+            { key: 'mode', label: 'Mode', options: opts(catalogs.classModes, (o) => o.id, (o) => o.value) },
+            { key: 'kind', label: 'Type', options: [{ value: 'new', label: 'New' }, { value: 'upgrade', label: 'Upgrade' }] },
+          ]}
+          sorts={[
+            { key: 'created', label: 'Newest first', dir: 'desc' }, { key: 'enrolled', label: 'Enrolled, latest', dir: 'desc' }, { key: 'enrolled', label: 'Enrolled, earliest', dir: 'asc' },
+            { key: 'name', label: 'Name A–Z', dir: 'asc' }, { key: 'reg', label: 'Registration ID', dir: 'asc' },
+            { key: 'fee', label: 'Fee, highest', dir: 'desc' }, { key: 'fee', label: 'Fee, lowest', dir: 'asc' }, { key: 'status', label: 'Status', dir: 'asc' },
+          ]} />
         <div className="table-scroll">
           <table>
-            <thead><tr><th>Registration ID</th><th>Student</th><th>Course</th><th>Mode</th><th>Total fee</th><th>Enrolled</th><th>Status</th><th /></tr></thead>
+            <thead><tr><SortTh list={list} k="reg">Registration ID</SortTh><SortTh list={list} k="name">Student</SortTh><th>Course</th><th>Mode</th><SortTh list={list} k="fee" first="desc">Total fee</SortTh><SortTh list={list} k="enrolled" first="desc">Enrolled</SortTh><SortTh list={list} k="status">Status</SortTh><th /></tr></thead>
             <tbody>
               {list.rows.map((r) => (
                 <tr key={r.id}>
@@ -101,7 +114,7 @@ export function RegistrationsPanel({
                   </div></td>
                 </tr>
               ))}
-              {!list.rows.length && !list.loading && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.q ? 'No matches.' : 'No registrations yet.'}</td></tr>}
+              {!list.rows.length && !list.loading && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No registrations match these filters.' : 'No registrations yet.'}</td></tr>}
             </tbody>
           </table>
         </div>

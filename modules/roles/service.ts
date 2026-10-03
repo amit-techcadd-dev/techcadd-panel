@@ -2,7 +2,7 @@
 import { eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
-import { ALL_PERMS, assertCan } from '@/lib/auth/permissions'
+import { ALL_PERMS, assertCan, withRequired } from '@/lib/auth/permissions'
 import { roles, userRoles } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 
@@ -30,7 +30,7 @@ const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '_').re
 export async function saveRole(tx: Tx, actor: Actor, raw: SaveRoleInput) {
   assertCan(actor, 'update', 'role')
   const input = saveRoleInput.parse(raw)
-  const perms = [...new Set(input.permissions)].sort()
+  const perms = withRequired(input.permissions).sort()
   if (input.key) {
     const [r] = await tx.select().from(roles).where(eq(roles.key, input.key))
     if (!r) throw new Error('Role not found')

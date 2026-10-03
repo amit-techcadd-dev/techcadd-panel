@@ -8,6 +8,8 @@ import type { Actor, Tx } from '@/lib/db/withTenant'
 import { nextReceiptNo } from '@/lib/numbering'
 import { parseReceiptToken, receiptToken, receiptTokenValid } from '@/lib/receipt-token'
 import { withSystem } from '@/lib/db/withTenant'
+import type { ListQuery } from '@/lib/list-query'
+import { cleanQuery, inRange } from '@/lib/list-query-sql'
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const paise = z.number().int().positive()
@@ -138,10 +140,48 @@ export type FeeRow = {
   daysOverdue: number
 }
 
-export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number } = {}): Promise<FeeRow[]> {
+const FEES_FROM = sql`
+    from registrations r
+    join persons p on p.id = r.person_id
+    join departments d on d.id = r.department_id
+    left join courses c on c.id = r.course_id
+    join v_fee_balance b on b.registration_id = r.id
+    left join lateral (
+      select i.due_date, i.amount from installments i
+      where i.registration_id = r.id and i.status = 'scheduled' order by i.due_date limit 1
+    ) nx on true`
+
+/**
+ * Filters (query.f): balance (due|cleared|overdue), status (registration), dept. Date range = next installment due date.
+ * Sort: due, balance, paid, total, name, reg, enrolled. Default: dues first, earliest installment first.
+ */
+function feesWhere(query: ListQuery) {
+  const c = cleanQuery(query)
+  const parts = [sql`true`]
+  if (c.like) parts.push(sql`(p.first_name ilike ${c.like} or p.last_name ilike ${c.like} or trim(p.first_name || ' ' || coalesce(p.last_name, '')) ilike ${c.like} or p.phone ilike ${c.like} or r.reg_no ilike ${c.like})`)
+  const bal = c.one(['due', 'cleared', 'overdue'] as const, 'balance')
+  if (bal === 'due') parts.push(sql`b.balance > 0`)
+  if (bal === 'cleared') parts.push(sql`b.balance <= 0`)
+  if (bal === 'overdue') parts.push(sql`b.balance > 0 and nx.due_date < current_date`)
+  const status = c.one(['active', 'on_hold', 'discontinued', 'completed'] as const, 'status')
+  if (status) parts.push(sql`r.status = ${status}`)
+  if (c.id('dept')) parts.push(sql`r.department_id = ${c.id('dept')}`)
+  const range = inRange(sql`nx.due_date`, c.from, c.to)
+  if (range) parts.push(range)
+  return { c, where: sql.join(parts, sql` and `) }
+}
+
+const FEE_SORTS: Record<string, string> = {
+  due: 'nx.due_date', balance: 'b.balance', paid: 'b.paid', total: '(b.charged - b.discounted)',
+  name: "lower(trim(p.first_name || ' ' || coalesce(p.last_name, '')))", reg: 'r.reg_no', enrolled: 'r.enrollment_date',
+}
+
+export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number; query?: ListQuery } = {}): Promise<FeeRow[]> {
   assertCan(actor, 'read', 'fee')
-  const q = opts.q?.trim()
-  const like = q ? `%${q}%` : null
+  const { c, where } = feesWhere({ ...opts.query, q: opts.query?.q ?? opts.q })
+  const order = FEE_SORTS[c.sort]
+    ? sql.raw(`${FEE_SORTS[c.sort]} ${c.dir} nulls last, r.created_at desc`)
+    : sql`(b.balance > 0) desc, nx.due_date nulls last, r.created_at desc`
   const res = await tx.execute<{
     registration_id: string; reg_no: string; name: string; phone: string; course: string; status: string
     charged: number; discounted: number; paid: number; balance: number
@@ -151,17 +191,9 @@ export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?:
       coalesce(c.title, d.name) as course, r.status,
       b.charged, b.discounted, b.paid, b.balance,
       nx.due_date::text as next_due, nx.amount as next_due_amount, greatest(current_date - nx.due_date, 0) as days_overdue
-    from registrations r
-    join persons p on p.id = r.person_id
-    join departments d on d.id = r.department_id
-    left join courses c on c.id = r.course_id
-    join v_fee_balance b on b.registration_id = r.id
-    left join lateral (
-      select i.due_date, i.amount from installments i
-      where i.registration_id = r.id and i.status = 'scheduled' order by i.due_date limit 1
-    ) nx on true
-    where (${like}::text is null or p.first_name ilike ${like} or p.last_name ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like})
-    order by (b.balance > 0) desc, nx.due_date nulls last, r.created_at desc
+    ${FEES_FROM}
+    where ${where}
+    order by ${order}
     limit ${opts.limit ?? 100} offset ${opts.offset ?? 0}`)
   return res.rows.map((r) => ({
     registrationId: r.registration_id, regNo: r.reg_no, name: r.name, phone: r.phone, course: r.course, status: r.status,
@@ -244,11 +276,9 @@ export async function verifyReceiptIn(tx: Tx, token: string): Promise<ReceiptChe
   return { valid: true, receiptNo: t.receiptNo, amount: r.amount, paidAt: r.paid_at, mode: r.mode, branch: r.branch } as const;
 }
 
-export async function listFeesPage(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number } = {}): Promise<{ rows: FeeRow[]; total: number }> {
+export async function listFeesPage(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number; query?: ListQuery } = {}): Promise<{ rows: FeeRow[]; total: number }> {
   const rows = await listFees(tx, actor, opts)
-  const like = opts.q?.trim() ? `%${opts.q.trim()}%` : null
-  const [{ n }] = (await tx.execute<{ n: number }>(sql`
-    select count(*)::int as n from registrations r join persons p on p.id = r.person_id
-    where (${like}::text is null or p.first_name ilike ${like} or p.last_name ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like})`)).rows
+  const { where } = feesWhere({ ...opts.query, q: opts.query?.q ?? opts.q })
+  const [{ n }] = (await tx.execute<{ n: number }>(sql`select count(*)::int as n ${FEES_FROM} where ${where}`)).rows
   return { rows, total: n }
 }

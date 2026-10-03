@@ -1,5 +1,5 @@
 // Read side of the catalogs (P3): every dropdown in the UI comes from here.
-import { asc, eq } from 'drizzle-orm'
+import { asc, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan } from '@/lib/auth/permissions'
@@ -14,6 +14,8 @@ export type Catalogs = {
   occupationTypes: { id: string; value: string }[]
   notJoinedReasons: { id: string; value: string }[]
   paymentModes: { id: string; value: string }[]
+  /** Every branch (names only), for "which branch is the lead interested in". */
+  branches: { id: string; code: string; name: string }[]
 }
 
 export async function loadCatalogs(tx: Tx): Promise<Catalogs> {
@@ -27,6 +29,7 @@ export async function loadCatalogs(tx: Tx): Promise<Catalogs> {
     occupationTypes: of('occupation_type'),
     notJoinedReasons: of('not_joined_reason'),
     paymentModes: of('payment_mode'),
+    branches: (await tx.execute<{ id: string; code: string; name: string }>(sql`select id, code, name from branch_options()`)).rows.map((b) => ({ id: b.id, code: b.code, name: b.name })),
   }
 }
 

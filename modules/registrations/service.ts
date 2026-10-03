@@ -1,7 +1,9 @@
 // The ONLY place registrations are written. Callers pass an open tenant transaction (withTenant).
-import { and, desc, eq, ilike, or, sql } from 'drizzle-orm'
+import { and, eq, ilike, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { audit } from '@/lib/audit'
+import type { ListQuery } from '@/lib/list-query'
+import { cleanQuery, inRange, orderFrom } from '@/lib/list-query-sql'
 import { assertCan } from '@/lib/auth/permissions'
 import { branches, courses, departments, enquiries, lookups, personOccupations, persons, registrationEvents, registrations } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
@@ -108,23 +110,35 @@ export async function transitionRegistration(tx: Tx, actor: Actor, raw: RegTrans
   return updated
 }
 
+/**
+ * Filters (query.f): status, kind (new|upgrade), dept, course, mode. Date range = enrolment date.
+ * Sort: created, enrolled, reg, name, fee, status.
+ */
 export async function listRegistrations(
   tx: Tx,
   actor: Actor,
-  opts: { q?: string; status?: (typeof registrations.$inferSelect)['status']; limit?: number; offset?: number } = {},
+  opts: { q?: string; status?: (typeof registrations.$inferSelect)['status']; limit?: number; offset?: number; query?: ListQuery } = {},
 ) {
   assertCan(actor, 'read', 'registration')
   const mode = alias(lookups, 'mode')
-  const q = opts.q?.trim()
+  const c = cleanQuery({ ...opts.query, q: opts.query?.q ?? opts.q })
+  const status = opts.status ?? c.one(['active', 'on_hold', 'discontinued', 'completed'] as const, 'status')
+  const kind = c.one(['new', 'upgrade'] as const, 'kind')
+  const name = sql<string>`trim(${persons.firstName} || ' ' || coalesce(${persons.lastName}, ''))`
   const where = and(
-    opts.status ? eq(registrations.status, opts.status) : undefined,
-    q ? or(ilike(persons.firstName, `%${q}%`), ilike(persons.lastName, `%${q}%`), ilike(persons.phone, `%${q}%`), ilike(registrations.regNo, `%${q}%`), ilike(registrations.legacyRegNo, `%${q}%`)) : undefined,
+    status ? eq(registrations.status, status) : undefined,
+    kind ? eq(registrations.kind, kind) : undefined,
+    c.id('dept') ? eq(registrations.departmentId, c.id('dept')!) : undefined,
+    c.id('course') ? eq(registrations.courseId, c.id('course')!) : undefined,
+    c.id('mode') ? eq(registrations.classModeId, c.id('mode')!) : undefined,
+    inRange(registrations.enrollmentDate, c.from, c.to),
+    c.like ? or(ilike(persons.firstName, c.like), ilike(persons.lastName, c.like), ilike(persons.phone, c.like), sql`${name} ilike ${c.like}`, ilike(registrations.regNo, c.like), ilike(registrations.legacyRegNo, c.like)) : undefined,
   )
   const rows = await tx
     .select({
       id: registrations.id, enquiryId: registrations.enquiryId, regNo: registrations.regNo, status: registrations.status, kind: registrations.kind,
       enrollmentDate: registrations.enrollmentDate, totalFee: registrations.totalFee,
-      name: sql<string>`trim(${persons.firstName} || ' ' || coalesce(${persons.lastName}, ''))`,
+      name,
       phone: persons.phone, department: departments.name, course: courses.title, mode: mode.value,
     })
     .from(registrations)
@@ -133,7 +147,10 @@ export async function listRegistrations(
     .leftJoin(courses, eq(courses.id, registrations.courseId))
     .leftJoin(mode, eq(mode.id, registrations.classModeId))
     .where(where)
-    .orderBy(desc(registrations.createdAt))
+    .orderBy(orderFrom(
+      { created: registrations.createdAt, enrolled: registrations.enrollmentDate, reg: registrations.regNo, name: sql`lower(${name})`, fee: registrations.totalFee, status: registrations.status },
+      c.sort, c.dir, 'created', registrations.id,
+    ))
     .limit(opts.limit ?? 25)
     .offset(opts.offset ?? 0)
   const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(registrations).innerJoin(persons, eq(persons.id, registrations.personId)).where(where)

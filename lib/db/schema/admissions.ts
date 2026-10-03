@@ -1,4 +1,4 @@
-import { date, index, integer, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
+import { boolean, date, index, integer, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
 import { branches, courses, departments, lookups, users } from './core'
 
 const id = () => uuid('id').primaryKey().defaultRandom()
@@ -64,11 +64,39 @@ export const calls = pgTable(
     courseId: uuid('course_id').references(() => courses.id),
     status: text('status'),
     remarks: text('remarks'),
-    followUpDate: date('follow_up_date'),
+    followUpDate: date('follow_up_date'), // NEXT follow-up
     enquiryId: uuid('enquiry_id'), // set when the call is promoted to an enquiry
+    // Lead details: always the latest state (each follow-up call is also kept in call_followups)
+    callRemark: text('call_remark'), // what the caller said (remarks = the staff member's own note)
+    interested: boolean('interested'),
+    interestPct: integer('interest_pct'),
+    expectedVisitDate: date('expected_visit_date'), // status "Will visit"
+    deadReason: text('dead_reason'), // status "Dead lead"
     createdAt: createdAt(),
   },
   (t) => [index('calls_branch_at_idx').on(t.branchId, t.calledAt)],
+)
+
+// Every follow-up call made on a random call (history; the call row holds the latest state).
+export const callFollowups = pgTable(
+  'call_followups',
+  {
+    id: id(),
+    callId: uuid('call_id').notNull().references(() => calls.id),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    calledAt: timestamp('called_at', { withTimezone: true }).notNull().defaultNow(),
+    byUser: uuid('by_user').references(() => users.id),
+    status: text('status'),
+    callRemark: text('call_remark'),
+    remarks: text('remarks'),
+    interested: boolean('interested'),
+    interestPct: integer('interest_pct'),
+    nextFollowUp: date('next_follow_up'),
+    expectedVisitDate: date('expected_visit_date'),
+    deadReason: text('dead_reason'),
+    createdAt: createdAt(),
+  },
+  (t) => [index('call_followups_call_idx').on(t.callId, t.calledAt)],
 )
 
 export const enquiries = pgTable(
@@ -92,6 +120,16 @@ export const enquiries = pgTable(
     notJoinedReasonId: uuid('not_joined_reason_id').references(() => lookups.id),
     nextFollowUp: date('next_follow_up'),
     finalRemarks: text('final_remarks'),
+    // Lead details (set when the lead is added, updated after each call)
+    interested: boolean('interested'), // null = not asked yet
+    interestPct: integer('interest_pct'), // 0-100, only when interested
+    visited: boolean('visited').notNull().default(false), // the person came to the branch (a call becomes an enquiry at the visit)
+    visitedAt: timestamp('visited_at', { withTimezone: true }),
+    callDone: boolean('call_done').notNull().default(false),
+    callAt: timestamp('call_at', { withTimezone: true }), // when the call was made (date + time)
+    callRemark: text('call_remark'),
+    location: text('location'), // where the person is (area / city)
+    interestedBranchId: uuid('interested_branch_id').references(() => branches.id), // the branch they want to join
     legacyRef: text('legacy_ref'), // key from the old records, set only by the importer (insti.md §11)
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: createdAt(),

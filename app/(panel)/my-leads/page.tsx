@@ -10,7 +10,7 @@ export default async function Page() {
   const { actor, ok, needsBranch } = await requirePage('My Leads')
   const d = await withTenant(actor, async (tx) => ({ list: await listEnquiries(tx, actor, { limit: 25, mine: true }), catalogs: await loadCatalogs(tx), sums: await summaries(tx, actor) }))
   return <Screen name="enquiries" props={{
-    mode: 'mine', rows: d.list.rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString(), nextFollowUp: r.nextFollowUp ?? null })), total: d.list.total, summary: d.sums.enquiries, catalogs: d.catalogs,
+    mode: 'mine', rows: d.list.rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString(), nextFollowUp: r.nextFollowUp ?? null, callAt: r.callAt?.toISOString() ?? null })), total: d.list.total, summary: d.sums.enquiries, catalogs: d.catalogs,
     canCreate: false, canUpdate: ok('update', 'enquiry'), needsBranch: false,
   }} />
 }

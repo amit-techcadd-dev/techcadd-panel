@@ -9,9 +9,9 @@ import { branches, userRoles, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { loadUserStateIn } from '../modules/auth/account'
 import { BRANCH_NOT_READY, login } from '../modules/auth/login'
-import { activateBranch, branchSetup, createBranch, resendLogin, setupOverview, updateBranch, type CreateBranchInput } from '../modules/branches/service'
+import { activateBranch, branchSetup, createBranch, resendLogin, setupOverview, shareStaff, staffElsewhere, unshareStaff, updateBranch, type CreateBranchInput } from '../modules/branches/service'
 import { loginMessage } from '../modules/branches/welcome'
-import { createUser } from '../modules/users/service'
+import { createUser, resetUserPassword } from '../modules/users/service'
 
 class Rollback extends Error {}
 let failed = 0
@@ -94,6 +94,28 @@ async function main() {
       const again = await resendLogin(tx, sup, multi.user.id)
       check('resend login: one new password, for that person only', again.logins.length === 1 && again.logins[0].email === multi.user.email)
       await throws(tx, 'an active branch cannot be activated again', () => activateBranch(tx, sup, b.id), /already active/)
+
+      // ---- one person serving several branches (shared staff)
+      const two = await createBranch(tx, sup, full({ name: 'Techcadd Patiala', city: 'Patiala', email: `p.${stamp}@branches.test.invalid` }))
+      const pick = await staffElsewhere(tx, sup, two.branch.id, 'accountant')
+      check('the accountant of another branch is offered to the new branch', pick.some((o) => o.id === multi.user.id && o.home === b.code))
+      await shareStaff(tx, sup, two.branch.id, multi.user.id)
+      const shared = await branchSetup(tx, sup, two.branch.id)
+      check('a shared accountant completes the accountant step and shows their home branch', shared.steps.find((x) => x.key === 'accountant')!.done && shared.team.find((m) => m.id === multi.user.id)?.home === b.code)
+      check('...and is no longer offered again', !(await staffElsewhere(tx, sup, two.branch.id, 'accountant')).some((o) => o.id === multi.user.id))
+      await throws(tx, 'a person cannot be shared with their own branch', () => shareStaff(tx, sup, b.id, multi.user.id), /already belongs/)
+      check('a branch still in setup is not yet a working branch of the shared person', (await loadUserStateIn(tx, multi.user.id))!.branches.length === 1)
+      await tx.execute(sql`update branches set status = 'active' where id = ${two.branch.id}`)
+      check('once it is active they can work in both branches (home first)', (await loadUserStateIn(tx, multi.user.id))!.branches.map((x) => x.id).join() === [b.id, two.branch.id].join())
+      await tx.execute(sql`reset role`)
+      await applyTenant(tx, { userId: two.adminUserId, role: 'branch_manager', branchId: two.branch.id })
+      check('the other branch sees the shared person', (await tx.select().from(users).where(eq(users.id, multi.user.id))).length === 1)
+      await throws(tx, '...but cannot reset their password', () => resetUserPassword(tx, { userId: two.adminUserId, role: 'branch_manager', branchId: two.branch.id }, multi.user.id), /another branch/)
+      await throws(tx, 'only head office shares staff', () => shareStaff(tx, { userId: two.adminUserId, role: 'branch_manager', branchId: two.branch.id }, two.branch.id, admin.id), /Forbidden/)
+      await tx.execute(sql`reset role`)
+      await applyTenant(tx, sup)
+      await unshareStaff(tx, sup, two.branch.id, multi.user.id)
+      check('removing them takes the branch away again', (await loadUserStateIn(tx, multi.user.id))!.branches.length === 1)
 
       await tx.execute(sql`reset role`)
       const mgr: Actor = { userId: admin.id, role: 'branch_manager', branchId: b.id }

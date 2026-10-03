@@ -34,18 +34,42 @@ export const CATALOG: Record<Resource, { label: string; actions: Partial<Record<
 }
 export const ALL_PERMS: Perm[] = RESOURCES.flatMap((r) => (Object.keys(CATALOG[r].actions) as Action[]).map((a) => `${r}:${a}` as Perm))
 
+/** Plain-words explanation of each area and each tick (the "i" buttons on the Roles & permissions screen). */
+export const PERM_HELP: Record<Resource, { about: string; actions: Partial<Record<Action, string>> }> = {
+  branch: { about: 'The institute branches (centres) and their details.', actions: { read: 'Open the branch list and see branch details.', create: 'Set up a new branch.', update: 'Change a branch’s details.', delete: 'Remove a branch.' } },
+  user: { about: 'The staff logins of the branch and the roles each person holds.', actions: { read: 'See the list of staff and their roles.', create: 'Add a new staff member and give them a login.', update: 'Edit a staff member, switch their login off, or reset their password.' } },
+  role: { about: 'This screen: the roles and what each one may do.', actions: { read: 'Open this screen and see every role.', update: 'Create, rename and delete roles, and change their ticks.' } },
+  catalog: { about: 'Courses, departments and the pick-lists used in forms (sources, class modes and so on).', actions: { read: 'See courses and lists. Needed to fill most forms.', create: 'Add new courses.', update: 'Edit courses and lists.' } },
+  setting: { about: 'Branch settings and the rules the panel follows.', actions: { read: 'See the settings.', update: 'Change the settings and rules.' } },
+  call: { about: 'Phone calls from people who are not yet an enquiry.', actions: { read: 'See the call log.', create: 'Log a new call.', update: 'Edit a logged call.' } },
+  enquiry: { about: 'People who asked about a course, and the follow-ups with them.', actions: { read: 'See enquiries.', create: 'Add a new enquiry.', update: 'Edit an enquiry and record follow-ups.', approve: 'Approve enquiries that need a manager’s approval.' } },
+  lead: { about: 'Sharing enquiries out to telecallers, and each telecaller’s own queue.', actions: { read: 'Work the leads assigned to this person (My Leads).', assign: 'Hand leads out to telecallers.' } },
+  registration: { about: 'Admitted students and their admission records.', actions: { read: 'See students and their admission details.', create: 'Admit / register a new student.', update: 'Edit an admission, put it on hold, discontinue it, or manage documents.', approve: 'Re-activate a student who was discontinued.' } },
+  fee: { about: 'Student fees, dues, payments and discounts.', actions: { read: 'See what each student has paid and still owes.', create: 'Take payments and give small discounts.', approve: 'Approve large discounts.' } },
+  receipt: { about: 'Payment receipts.', actions: { read: 'See and print receipts.' } },
+  batch: { about: 'Batches (class groups) and the timetable.', actions: { read: 'See batches and the timetable.', create: 'Create new batches.', update: 'Edit a batch and add students to it.' } },
+  attendance: { about: 'Daily student attendance.', actions: { read: 'See attendance.', create: 'Mark attendance.' } },
+  assessment: { about: 'Student grades and the capstone project.', actions: { read: 'See grades.', create: 'Enter grades.', update: 'Approve the capstone project.' } },
+  certificate: { about: 'Course certificates. Order: request, accounts clears the fees, then it is issued.', actions: { read: 'See certificates and requests.', create: 'Request a certificate for a student.', clear: 'Confirm the student’s fees are cleared (accounts).', approve: 'Issue, reject or revoke a certificate.' } },
+  report: { about: 'The dashboard numbers and the reports.', actions: { read: 'See the dashboard and reports.' } },
+  audit: { about: 'The record of who did what, and when.', actions: { read: 'See the audit log.' } },
+}
+
+/** Rule: nobody can act on an area they cannot see. Any tick in an area brings that area's "See" with it. */
+export function withRequired(perms: readonly string[]): string[] {
+  return [...new Set(perms.flatMap((perm) => [`${perm.split(':')[0]}:read`, perm]))]
+}
+
 /** super = every permission, all branches. student = the student portal only. staff = what the role lists, in their branch. */
 export type RoleKind = 'super' | 'staff' | 'student'
 export type RoleDef = { key: string; name: string; description: string; kind: RoleKind; locked: boolean; perms: Perm[] }
 
 const p = (r: Resource, ...a: Action[]) => a.map((x) => `${r}:${x}` as Perm)
+/** Shared by every branch (the branch list, roles, courses, global rules), so only head office holds these. */
+const HEAD_OFFICE: Perm[] = [...p('branch', 'read', 'create', 'update', 'delete'), ...p('role', 'read', 'update'), ...p('catalog', 'create', 'update'), ...p('setting', 'update')]
 export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'super_admin', name: 'Super Admin', kind: 'super', locked: true, description: 'Head office. Everything, in every branch.', perms: ALL_PERMS },
-  { key: 'branch_manager', name: 'Branch Manager', kind: 'staff', locked: false, description: 'Branch head: runs the whole branch, its staff and approvals.', perms: [
-    ...p('user', 'read', 'create', 'update'), ...p('catalog', 'read'), ...p('setting', 'read'), ...p('call', 'read', 'create', 'update'),
-    ...p('enquiry', 'read', 'create', 'update', 'approve'), ...p('lead', 'read', 'assign'), ...p('registration', 'read', 'create', 'update', 'approve'),
-    ...p('fee', 'read', 'approve'), ...p('receipt', 'read'), ...p('batch', 'read', 'create', 'update'), ...p('attendance', 'read'), ...p('assessment', 'read'),
-    ...p('certificate', 'read', 'create', 'clear', 'approve'), ...p('report', 'read'), ...p('audit', 'read')] },
+  { key: 'branch_manager', name: 'Branch Manager', kind: 'staff', locked: false, description: 'Branch head: everything a super admin can do, inside their own branch.', perms: ALL_PERMS.filter((x) => !HEAD_OFFICE.includes(x)) },
   { key: 'academic_manager', name: 'Academic Manager', kind: 'staff', locked: false, description: 'Courses, batches, timetable, trainers, attendance, grades and certificates.', perms: [
     ...p('catalog', 'read', 'create', 'update'), ...p('registration', 'read'), ...p('batch', 'read', 'create', 'update'), ...p('attendance', 'read', 'create'),
     ...p('assessment', 'read', 'create', 'update'), ...p('certificate', 'read', 'create', 'approve'), ...p('report', 'read')] },

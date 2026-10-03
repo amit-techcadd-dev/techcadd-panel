@@ -6,6 +6,8 @@ import { certHash, hashMatches } from '@/lib/certificate-hash'
 import { branches, certificateRequests, certificates, courses, departments, persons, registrations } from '@/lib/db/schema'
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
 import { nextCertNo } from '@/lib/numbering'
+import type { ListQuery } from '@/lib/list-query'
+import { cleanQuery, inRange } from '@/lib/list-query-sql'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 
@@ -122,12 +124,45 @@ export type CertOverviewRow = {
   hasLogin: boolean; email: string | null
 }
 
-/** One page of registrations with eligibility (from the view) + latest request + certificate. ONE query, however many students. */
-export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number } = {}): Promise<{ rows: CertOverviewRow[]; total: number }> {
+const CERT_FROM = sql`
+    from registrations r
+    join persons p on p.id = r.person_id
+    join departments d on d.id = r.department_id
+    left join courses c on c.id = r.course_id
+    join v_certificate_eligibility e on e.registration_id = r.id
+    left join lateral (select q.id, q.status, q.fee_cleared_at is not null as cleared from certificate_requests q where q.registration_id = r.id order by q.requested_at desc limit 1) rq on true
+    left join certificates ce on ce.registration_id = r.id`
+
+const ELIGIBLE = sql`(e.registration_status in ('active', 'completed') and e.fee_balance <= 0 and e.sessions_total > 0 and e.attendance_pct >= e.min_attendance_pct and e.capstone_ok)`
+
+const CERT_SORTS: Record<string, string> = {
+  name: "lower(trim(p.first_name || ' ' || coalesce(p.last_name, '')))", reg: 'r.reg_no', attendance: 'e.attendance_pct',
+  enrolled: 'r.enrollment_date', balance: 'e.fee_balance',
+}
+
+/**
+ * One page of registrations with eligibility (from the view) + latest request + certificate. ONE query, however many students.
+ * Filters (query.f): cert (eligible|blocked|pending|issued|revoked), status (registration), dept. Date range = enrolment date.
+ * Sort: name, reg, attendance, enrolled, balance.
+ */
+export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number; query?: ListQuery } = {}): Promise<{ rows: CertOverviewRow[]; total: number }> {
   assertCan(actor, 'read', 'certificate')
-  const q = opts.q?.trim()
-  const like = q ? `%${q}%` : null
-  const where = sql`(${like}::text is null or p.first_name ilike ${like} or p.last_name ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like})`
+  const c = cleanQuery({ ...opts.query, q: opts.query?.q ?? opts.q })
+  const parts = [sql`true`]
+  if (c.like) parts.push(sql`(p.first_name ilike ${c.like} or p.last_name ilike ${c.like} or trim(p.first_name || ' ' || coalesce(p.last_name, '')) ilike ${c.like} or p.phone ilike ${c.like} or r.reg_no ilike ${c.like} or ce.cert_no ilike ${c.like})`)
+  const cert = c.one(['eligible', 'blocked', 'pending', 'issued', 'revoked'] as const, 'cert')
+  if (cert === 'issued') parts.push(sql`ce.id is not null and not ce.is_revoked`)
+  if (cert === 'revoked') parts.push(sql`ce.is_revoked`)
+  if (cert === 'pending') parts.push(sql`ce.id is null and rq.status = 'pending'`)
+  if (cert === 'eligible') parts.push(sql`ce.id is null and ${ELIGIBLE}`)
+  if (cert === 'blocked') parts.push(sql`ce.id is null and not ${ELIGIBLE}`)
+  const status = c.one(['active', 'on_hold', 'discontinued', 'completed'] as const, 'status')
+  if (status) parts.push(sql`r.status = ${status}`)
+  if (c.id('dept')) parts.push(sql`r.department_id = ${c.id('dept')}`)
+  const range = inRange(sql`r.enrollment_date`, c.from, c.to)
+  if (range) parts.push(range)
+  const where = sql.join(parts, sql` and `)
+  const order = sql.raw(CERT_SORTS[c.sort] ? `${CERT_SORTS[c.sort]} ${c.dir} nulls last, r.id` : 'r.created_at desc, r.id')
   const res = await tx.execute<EligibilityRow & {
     id: string; reg_no: string; name: string; course: string; req_id: string | null; req_status: string | null; req_cleared: boolean | null
     cert_id: string | null; cert_no: string | null; hash: string | null; revoked: boolean | null; user_id: string | null; email: string | null
@@ -136,17 +171,15 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
       e.fee_balance, e.attendance_pct, e.min_attendance_pct, e.sessions_total, e.capstone_ok, e.registration_status,
       rq.id as req_id, rq.status as req_status, rq.cleared as req_cleared, ce.id as cert_id, ce.cert_no, ce.verification_hash as hash, ce.is_revoked as revoked,
       p.user_id, p.email
-    from registrations r
-    join persons p on p.id = r.person_id
-    join departments d on d.id = r.department_id
-    left join courses c on c.id = r.course_id
-    join v_certificate_eligibility e on e.registration_id = r.id
-    left join lateral (select q.id, q.status, q.fee_cleared_at is not null as cleared from certificate_requests q where q.registration_id = r.id order by q.requested_at desc limit 1) rq on true
-    left join certificates ce on ce.registration_id = r.id
+    ${CERT_FROM}
     where ${where}
-    order by r.created_at desc, r.id
+    order by ${order}
     limit ${opts.limit ?? 25} offset ${opts.offset ?? 0}`)
-  const [{ n }] = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from registrations r join persons p on p.id = r.person_id where ${where}`)).rows
+  // The count only needs the eligibility/request/certificate joins when a filter looks at them.
+  const light = !cert && !c.like
+  const [{ n }] = (await tx.execute<{ n: number }>(light
+    ? sql`select count(*)::int as n from registrations r join persons p on p.id = r.person_id where ${where}`
+    : sql`select count(*)::int as n ${CERT_FROM} where ${where}`)).rows
   return {
     total: n,
     rows: res.rows.map((r) => ({

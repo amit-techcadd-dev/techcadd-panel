@@ -3,10 +3,13 @@
 // Nobody of a branch can sign in before activation; activation e-mails everyone their login.
 import { useEffect, useState, useTransition } from 'react'
 import { ArrowLeft, CheckCircle2, Circle, Plus, X } from 'lucide-react'
-import { activateBranchAction, branchSetupAction, createBranchAction, createUserAction, resendLoginAction, updateBranchAction, type MailedLogin } from '@/app/actions'
+import { activateBranchAction, branchSetupAction, createBranchAction, createUserAction, resendLoginAction, setUserRolesAction, shareStaffAction, staffElsewhereAction, unshareStaffAction, updateBranchAction, type MailedLogin } from '@/app/actions'
 import { codeForCity, nextFreeCode } from '@/lib/branch-code'
 import type { RoleOpt } from '@/components/users-panel'
-import type { BranchSetup } from '@/modules/branches/service'
+import type { BranchSetup, StaffOption } from '@/modules/branches/service'
+import { ListToolbar, SortTh } from '@/components/list-toolbar'
+import { Pager } from '@/components/pager'
+import { useLocalList } from '@/components/use-local-list'
 
 export type BranchOpt = {
   id: string; code: string; name: string; city: string | null; address: string | null; phone: string | null
@@ -29,22 +32,33 @@ function Progress({ pct, status }: { pct: number; status: string }) {
 export function BranchAdmin({ branches, roles, notify }: { branches: BranchOpt[]; roles: RoleOpt[]; notify: (m: string) => void }) {
   const [adding, setAdding] = useState(false)
   const [openId, setOpenId] = useState<string | null>(null)
+  const list = useLocalList(branches, {
+    text: (b) => [b.code, b.name, b.city, b.address, b.state, b.pincode, b.phone, b.email].filter(Boolean).join(' '),
+    filters: { status: (b, v) => (v === 'active' ? b.status === 'active' : b.status !== 'active'), state: (b, v) => b.state === v },
+    sorts: { code: (b) => b.code, name: (b) => b.name, city: (b) => b.city, setup: (b) => (b.status === 'active' ? 101 : b.setupPct) },
+  })
   const opened = branches.find((b) => b.id === openId)
   if (opened) return <BranchDetail branch={opened} roles={roles} notify={notify} onBack={() => setOpenId(null)} />
   return (
     <section className="page-container table-page">
       <div className="page-heading">
-        <div><p className="eyebrow">Administration / Settings</p><h1>Branches</h1>
+        <div><p className="eyebrow">Administration / Branches</p><h1>Branches</h1>
           <p className="subheading">Create a branch, then complete its setup: details, a counselor and an accountant. Its logins work only after you activate it.</p></div>
         <div className="heading-actions"><button className="button primary" onClick={() => setAdding((o) => !o)}><Plus size={17} /> Add branch</button></div>
       </div>
       {adding && <NewBranchForm branches={branches} onDone={(id, code) => { setAdding(false); notify(`Branch created: ${code}`); setOpenId(id) }} onCancel={() => setAdding(false)} />}
       <div className="panel table-panel">
+        <ListToolbar list={list} placeholder="Search code, name, city, phone…"
+          filters={[
+            { key: 'status', label: 'Status', options: [{ value: 'active', label: 'Active' }, { value: 'setup', label: 'Setting up' }] },
+            { key: 'state', label: 'State', options: [...new Set(branches.map((b) => b.state).filter((s): s is string => !!s))].sort().map((s) => ({ value: s, label: s })) },
+          ]}
+          sorts={[{ key: 'code', label: 'Code', dir: 'asc' }, { key: 'name', label: 'Name A–Z', dir: 'asc' }, { key: 'city', label: 'City', dir: 'asc' }, { key: 'setup', label: 'Least set up first', dir: 'asc' }]} />
         <div className="table-scroll">
           <table>
-            <thead><tr><th>Code</th><th>Name</th><th>Location</th><th>Contact</th><th>Setup</th><th /></tr></thead>
+            <thead><tr><SortTh list={list} k="code">Code</SortTh><SortTh list={list} k="name">Name</SortTh><SortTh list={list} k="city">Location</SortTh><th>Contact</th><SortTh list={list} k="setup">Setup</SortTh><th /></tr></thead>
             <tbody>
-              {branches.map((b) => (
+              {list.rows.map((b) => (
                 <tr key={b.id}>
                   <td><strong className="id-text">{b.code}</strong></td>
                   <td>{b.name}</td>
@@ -54,10 +68,11 @@ export function BranchAdmin({ branches, roles, notify }: { branches: BranchOpt[]
                   <td><button className="filter-button" onClick={() => setOpenId(b.id)}>{b.status === 'active' ? 'View / edit' : 'Continue setup'}</button></td>
                 </tr>
               ))}
-              {!branches.length && <tr><td colSpan={6} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>No branches yet — add your first one.</td></tr>}
+              {!list.rows.length && <tr><td colSpan={6} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No branches match these filters.' : 'No branches yet — add your first one.'}</td></tr>}
             </tbody>
           </table>
         </div>
+        <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={false} setPage={list.setPage} noun="branches" />
       </div>
     </section>
   )
@@ -121,6 +136,34 @@ function BranchDetail({ branch, roles, notify, onBack }: { branch: BranchOpt; ro
   const load = async () => { const r = await branchSetupAction(branch.id); if (r.ok) setSetup(r.data!); else setError(r.error) }
   useEffect(() => { void load() }, [branch.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const label = (k: string) => roles.find((r) => r.key === k)?.name ?? k
+  // The open "Add counselor / accountant" box: pick someone of this branch's team, or of another branch.
+  const [step, setStep] = useState<{ key: string; options: StaffOption[] | null; pick: string } | null>(null)
+  const openStep = (key: string) => {
+    setStep({ key, options: null, pick: '' })
+    void staffElsewhereAction(branch.id, key).then((r) => {
+      if (!r.ok) return setError(r.error)
+      setStep((cur) => (cur?.key === key ? { ...cur, options: r.data! } : cur))
+    })
+  }
+  // Someone of this branch gets the role added; someone of another branch is shared with this branch.
+  const choose = (userId: string, role: string) => start(async () => {
+    const own = setup?.team.find((m) => m.id === userId)
+    if (own) {
+      const r = await setUserRolesAction(own.id, [...own.roles, role])
+      if (!r.ok) return setError(r.error)
+      notify(`${own.name} is now also ${label(role)}`)
+    } else {
+      const r = await shareStaffAction(branch.id, userId)
+      if (!r.ok) return setError(r.error)
+      notify(`${r.data!.name} now also works in ${branch.name}`)
+    }
+    setError(''); setStep(null); await load()
+  })
+  const unshare = (m: { id: string; name: string }) => start(async () => {
+    const r = await unshareStaffAction(branch.id, m.id)
+    if (!r.ok) return setError(r.error)
+    setError(''); notify(`${m.name} no longer works in ${branch.name}`); await load()
+  })
 
   function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -167,11 +210,32 @@ function BranchDetail({ branch, roles, notify, onBack }: { branch: BranchOpt; ro
         <div className="panel" style={{ marginBottom: 14 }}>
           <h2 style={{ fontSize: 13, margin: '0 0 10px' }}>Setup checklist</h2>
           {setup.steps.map((s, i) => (
-            <div key={s.key} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderTop: i ? '1px solid #f0f2f5' : 0, fontSize: 12 }}>
+            <div key={s.key} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '10px 0', borderTop: i ? '1px solid #f0f2f5' : 0, fontSize: 12 }}>
               {s.done ? <CheckCircle2 size={18} color="#16a34a" /> : <Circle size={18} color="#cbd5e1" />}
               <span style={{ flex: 1 }}><strong>{i + 1}. {s.label}</strong>{s.people.length > 0 && <span style={{ color: '#58677c' }}> — {s.people.join(', ')}</span>}</span>
-              {!s.done && s.key === 'counselor' && <button className="filter-button" onClick={() => setAdding(['counselor'])}>Add counselor</button>}
-              {!s.done && s.key === 'accountant' && <button className="filter-button" onClick={() => setAdding(['accountant'])}>Add accountant</button>}
+              {s.key !== 'details' && <button className="filter-button" aria-expanded={step?.key === s.key} onClick={() => (step?.key === s.key ? setStep(null) : openStep(s.key))}><Plus size={13} /> Add {s.key}</button>}
+              {step?.key === s.key && (() => {
+                const team = setup.team.filter((m) => m.isActive && !m.home && !m.roles.includes(s.key))
+                return (
+                  <div className="bs-add">
+                    <strong className="bs-title">Choose the {s.key}</strong>
+                    <p className="section-hint" style={{ margin: '4px 0 12px' }}>Pick someone from this branch’s team, or a {s.key} of another branch (they keep their own branch and login, and also work in {branch.name}). A new person must first be added under “Branch team”.</p>
+                    {!step.options ? <p className="bs-empty">Loading…</p> : !step.options.length && !team.length ? <p className="bs-empty">Nobody to choose yet. Add the person under “Branch team” first.</p> : (
+                      <div className="bs-pick">
+                        <div className="form-grid" style={{ gridTemplateColumns: '1fr' }}>
+                          <select aria-label={`Choose the ${s.key}`} value={step.pick} disabled={pending} onChange={(e) => setStep({ ...step, pick: e.target.value })}>
+                            <option value="">Select a person…</option>
+                            {team.length > 0 && <optgroup label="This branch’s team">{team.map((m) => <option key={m.id} value={m.id}>{m.name} — {m.roles.map(label).join(', ')}</option>)}</optgroup>}
+                            {step.options.length > 0 && <optgroup label={`${label(s.key)}s of other branches`}>{step.options.map((o) => <option key={o.id} value={o.id}>{o.name} — {o.email} (branch {o.home})</option>)}</optgroup>}
+                          </select>
+                        </div>
+                        <button className="button primary" disabled={pending || !step.pick} onClick={() => choose(step.pick, s.key)}>{pending ? 'Saving…' : `Set as ${s.key}`}</button>
+                      </div>
+                    )}
+                    <div className="modal-actions" style={{ marginTop: 12 }}><button type="button" className="button secondary" onClick={() => setStep(null)}>Cancel</button></div>
+                  </div>
+                )
+              })()}
             </div>
           ))}
         </div>
@@ -190,9 +254,11 @@ function BranchDetail({ branch, roles, notify, onBack }: { branch: BranchOpt; ro
           </div>
           {setup?.team.length ? setup.team.map((m) => (
             <div key={m.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '8px 0', borderTop: '1px solid #f0f2f5', fontSize: 11 }}>
-              <span style={{ flex: 1 }}><strong>{m.name}</strong> <span style={{ color: '#8b98aa' }}>{m.email}{m.phone ? ` · ${m.phone}` : ''}</span><br />{m.roles.map(label).join(', ')}{!m.isActive && ' · deactivated'}</span>
-              <span style={{ color: m.signedIn ? '#16a34a' : '#8b98aa' }}>{m.signedIn ? 'Signed in' : setup.status === 'active' ? 'Login sent' : 'Waiting for activation'}</span>
-              {setup.status === 'active' && !m.signedIn && <button className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await resendLoginAction(m.id); if (!r.ok) return setError(r.error); setMailed({ title: `Login sent again to ${m.name}`, list: r.data! }) })}>Resend login</button>}
+              <span style={{ flex: 1 }}><strong>{m.name}</strong> <span style={{ color: '#8b98aa' }}>{m.email}{m.phone ? ` · ${m.phone}` : ''}</span><br />{m.roles.map(label).join(', ')}{!m.isActive && ' · deactivated'}{m.home && <> · <span className="status-badge status-blue">Shared from {m.home}</span></>}</span>
+              {m.home
+                ? <button className="filter-button" disabled={pending} title="They keep their own branch; they just stop working in this one" onClick={() => unshare(m)}>Remove</button>
+                : <span style={{ color: m.signedIn ? '#16a34a' : '#8b98aa' }}>{m.signedIn ? 'Signed in' : setup.status === 'active' ? 'Login sent' : 'Waiting for activation'}</span>}
+              {setup.status === 'active' && !m.signedIn && !m.home && <button className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await resendLoginAction(m.id); if (!r.ok) return setError(r.error); setMailed({ title: `Login sent again to ${m.name}`, list: r.data! }) })}>Resend login</button>}
             </div>
           )) : <p style={{ fontSize: 11, color: '#8b98aa' }}>Nobody yet.</p>}
           {adding && <MemberForm branchId={branch.id} roles={roles} preset={adding} onDone={async (msg) => { setAdding(null); notify(msg); await load() }} onCancel={() => setAdding(null)} />}
@@ -235,16 +301,17 @@ export function MemberForm({ branchId, roles, preset, onDone, onCancel }: { bran
         <label>E-mail (login)<span className="required-mark">*</span><input name="email" type="email" required autoComplete="off" /></label>
         <label>Phone<input name="phone" type="tel" placeholder="10-digit mobile" /></label>
       </div>
-      <div style={{ marginTop: 10 }}>
-        <span style={{ fontSize: 10, fontWeight: 600, color: '#58677c' }}>Roles (tick one or more; e.g. Counselor + Accountant + Trainer)<span className="required-mark">*</span></span>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 6, marginTop: 6 }}>
+      <fieldset style={{ margin: '16px 0 0', padding: 0, border: 0 }}>
+        <legend className="full-label" style={{ padding: 0 }}><span>Roles<span className="required-mark">*</span></span></legend>
+        <p className="section-hint" style={{ margin: '4px 0 10px' }}>Tick one or more; e.g. Counselor + Accountant + Trainer</p>
+        <div className="rp-ticks">
           {staff.map((r) => (
-            <label key={r.key} title={r.description ?? ''} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 11 }}>
+            <label key={r.key} title={r.description ?? ''} className={`rp-tick${picked.includes(r.key) ? ' on' : ''}`}>
               <input type="checkbox" checked={picked.includes(r.key)} onChange={(e) => setPicked(e.target.checked ? [...picked, r.key] : picked.filter((k) => k !== r.key))} />{r.name}
             </label>
           ))}
         </div>
-      </div>
+      </fieldset>
       {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11, marginTop: 8 }}>{error}</p>}
       <div className="modal-actions"><button type="button" className="button secondary" onClick={onCancel}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Adding…' : 'Add member'}</button></div>
     </form>

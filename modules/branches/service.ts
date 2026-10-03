@@ -6,7 +6,7 @@ import { hashPassword } from '@/lib/auth/password'
 import { assertCan } from '@/lib/auth/permissions'
 import { passwordProblem } from '@/lib/auth/validity'
 import { codeForCity, nextFreeCode } from '@/lib/branch-code'
-import { branches, certificates, roles, userRoles, users } from '@/lib/db/schema'
+import { branches, certificates, roles, userBranches, userRoles, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 
 // Branch life cycle (head office only):
@@ -106,16 +106,18 @@ export async function updateBranch(tx: Tx, actor: Actor, raw: UpdateBranchInput)
 
 export type SetupStep = { key: 'details' | 'counselor' | 'accountant'; label: string; done: boolean; people: string[] }
 export type BranchSetup = { branchId: string; status: string; pct: number; ready: boolean; steps: SetupStep[]; team: TeamMember[] }
-export type TeamMember = { id: string; name: string; email: string; phone: string | null; roles: string[]; isActive: boolean; signedIn: boolean }
+/** `home` is set for someone shared from another branch: the code of the branch they belong to. */
+export type TeamMember = { id: string; name: string; email: string; phone: string | null; roles: string[]; isActive: boolean; signedIn: boolean; home: string | null }
 
 export async function branchTeam(tx: Tx, branchId: string): Promise<TeamMember[]> {
-  const rows = await tx.execute<{ id: string; name: string; email: string; phone: string | null; is_active: boolean; last_login_at: string | null; roles: string[] }>(sql`
+  const rows = await tx.execute<{ id: string; name: string; email: string; phone: string | null; is_active: boolean; last_login_at: string | null; roles: string[]; home: string | null }>(sql`
     select u.id, u.name, u.email, u.phone, u.is_active, u.last_login_at::text,
-      coalesce((select array_agg(ur.role order by ur.role) from user_roles ur where ur.user_id = u.id), '{}') as roles
-    from users u where u.branch_id = ${branchId} and u.deleted_at is null
+      coalesce((select array_agg(ur.role order by ur.role) from user_roles ur where ur.user_id = u.id), '{}') as roles,
+      case when u.branch_id = ${branchId} then null else (select hb.code from branches hb where hb.id = u.branch_id) end as home
+    from users u where (u.branch_id = ${branchId} or exists (select 1 from user_branches ub where ub.user_id = u.id and ub.branch_id = ${branchId})) and u.deleted_at is null
       and not exists (select 1 from user_roles s where s.user_id = u.id and s.role = 'student')
-    order by u.created_at`)
-  return rows.rows.map((r) => ({ id: r.id, name: r.name, email: r.email, phone: r.phone, roles: r.roles, isActive: r.is_active, signedIn: !!r.last_login_at }))
+    order by (u.branch_id = ${branchId}) desc, u.created_at`)
+  return rows.rows.map((r) => ({ id: r.id, name: r.name, email: r.email, phone: r.phone, roles: r.roles, isActive: r.is_active, signedIn: !!r.last_login_at, home: r.home }))
 }
 
 export async function branchSetup(tx: Tx, actor: Actor, branchId: string): Promise<BranchSetup> {
@@ -139,9 +141,9 @@ export async function setupOverview(tx: Tx): Promise<Record<string, number>> {
   const rows = await tx.execute<{ id: string; pct: number }>(sql`
     select b.id, round((
       (case when b.address is not null and b.state is not null and b.pincode is not null and b.phone is not null and b.email is not null
-             and exists (select 1 from users u join user_roles r on r.user_id = u.id where u.branch_id = b.id and u.is_active and u.deleted_at is null and r.role = 'branch_manager') then 1 else 0 end)
-      + (case when exists (select 1 from users u join user_roles r on r.user_id = u.id where u.branch_id = b.id and u.is_active and u.deleted_at is null and r.role = 'counselor') then 1 else 0 end)
-      + (case when exists (select 1 from users u join user_roles r on r.user_id = u.id where u.branch_id = b.id and u.is_active and u.deleted_at is null and r.role = 'accountant') then 1 else 0 end)
+             and exists (select 1 from users u join user_roles r on r.user_id = u.id where (u.branch_id = b.id or exists (select 1 from user_branches ub where ub.user_id = u.id and ub.branch_id = b.id)) and u.is_active and u.deleted_at is null and r.role = 'branch_manager') then 1 else 0 end)
+      + (case when exists (select 1 from users u join user_roles r on r.user_id = u.id where (u.branch_id = b.id or exists (select 1 from user_branches ub where ub.user_id = u.id and ub.branch_id = b.id)) and u.is_active and u.deleted_at is null and r.role = 'counselor') then 1 else 0 end)
+      + (case when exists (select 1 from users u join user_roles r on r.user_id = u.id where (u.branch_id = b.id or exists (select 1 from user_branches ub where ub.user_id = u.id and ub.branch_id = b.id)) and u.is_active and u.deleted_at is null and r.role = 'accountant') then 1 else 0 end)
     ) * 100.0 / 3)::int as pct from branches b`)
   return Object.fromEntries(rows.rows.map((r) => [r.id, Number(r.pct)]))
 }
@@ -188,3 +190,38 @@ export async function resendLogin(tx: Tx, actor: Actor, userId: string): Promise
 }
 
 export const roleNames = async (tx: Tx) => Object.fromEntries((await tx.select({ key: roles.key, name: roles.name }).from(roles)).map((r) => [r.key, r.name]))
+
+// ---- staff shared between branches -------------------------------------------------------------------
+
+export type StaffOption = { id: string; name: string; email: string; home: string | null }
+
+/** Everyone in the company holding this role who is not yet in this branch (to share them with it). */
+export async function staffElsewhere(tx: Tx, actor: Actor, branchId: string, role: string): Promise<StaffOption[]> {
+  assertCan(actor, 'update', 'branch')
+  const rows = await tx.execute<StaffOption>(sql`
+    select u.id, u.name, u.email, hb.code as home
+    from users u join user_roles r on r.user_id = u.id and r.role = ${role} join branches hb on hb.id = u.branch_id
+    where u.is_active and u.deleted_at is null and u.branch_id <> ${branchId}
+      and not exists (select 1 from user_branches ub where ub.user_id = u.id and ub.branch_id = ${branchId})
+    order by u.name`)
+  return rows.rows
+}
+
+/** The person keeps their home branch and login, and also works in this branch. */
+export async function shareStaff(tx: Tx, actor: Actor, branchId: string, userId: string) {
+  assertCan(actor, 'update', 'branch')
+  const [u] = await tx.select().from(users).where(and(eq(users.id, userId), eq(users.isActive, true), isNull(users.deletedAt)))
+  if (!u?.branchId) throw new Error('Choose a branch staff member')
+  if (u.branchId === branchId) throw new Error(`${u.name} already belongs to this branch`)
+  const held = (await tx.select({ role: userRoles.role }).from(userRoles).where(eq(userRoles.userId, userId))).map((r) => r.role)
+  if (held.includes('student')) throw new Error('A student login cannot be staff')
+  await tx.insert(userBranches).values({ userId, branchId }).onConflictDoNothing()
+  await audit(tx, actor, { action: 'share_staff', entity: 'branch', entityId: branchId, after: { userId, roles: held } })
+  return { name: u.name }
+}
+
+export async function unshareStaff(tx: Tx, actor: Actor, branchId: string, userId: string) {
+  assertCan(actor, 'update', 'branch')
+  await tx.delete(userBranches).where(and(eq(userBranches.userId, userId), eq(userBranches.branchId, branchId)))
+  await audit(tx, actor, { action: 'unshare_staff', entity: 'branch', entityId: branchId, before: { userId } })
+}

@@ -34,15 +34,18 @@ async function assertMayGrant(tx: Tx, actor: Actor, keys: string[]) {
   return rows
 }
 
-export type StaffRow = { id: string; name: string; email: string; roles: Role[]; branchCode: string | null; branchName: string | null; isActive: boolean }
+export type StaffRow = { id: string; name: string; email: string; phone: string | null; roles: Role[]; branchCode: string | null; branchName: string | null; isActive: boolean; createdAt: string; lastLoginAt: string | null }
 
 export async function listUsers(tx: Tx, actor: Actor): Promise<StaffRow[]> {
   assertCan(actor, 'read', 'user')
-  const res = await tx.execute<{ id: string; name: string; email: string; roles: Role[]; code: string | null; bname: string | null; is_active: boolean }>(sql`
-    select u.id, u.name, u.email, u.is_active, b.code, b.name as bname,
+  const res = await tx.execute<{ id: string; name: string; email: string; phone: string | null; roles: Role[]; code: string | null; bname: string | null; is_active: boolean; created_at: string; last_login_at: string | null }>(sql`
+    select u.id, u.name, u.email, u.phone, u.is_active, b.code, b.name as bname, to_json(u.created_at) #>> '{}' as created_at, to_json(u.last_login_at) #>> '{}' as last_login_at,
       coalesce((select array_agg(ur.role::text order by ur.role) from user_roles ur where ur.user_id = u.id), '{}') as roles
     from users u left join branches b on b.id = u.branch_id where u.deleted_at is null order by u.is_active desc, u.name`)
-  return res.rows.map((r) => ({ id: r.id, name: r.name, email: r.email, roles: r.roles, branchCode: r.code, branchName: r.bname, isActive: r.is_active }))
+  return res.rows.map((r) => ({
+    id: r.id, name: r.name, email: r.email, phone: r.phone, roles: r.roles, branchCode: r.code, branchName: r.bname, isActive: r.is_active,
+    createdAt: new Date(r.created_at).toISOString(), lastLoginAt: r.last_login_at ? new Date(r.last_login_at).toISOString() : null,
+  }))
 }
 
 /** Creates a staff login with a one-time temporary password (returned once, never stored in plain text). */
@@ -107,6 +110,7 @@ export async function resetUserPassword(tx: Tx, actor: Actor, userId: string) {
   if (userId === actor.userId) throw new Error('Use "change password" for your own account')
   const [u] = await tx.select().from(users).where(eq(users.id, userId)) // RLS: only this branch (or all, for super admin)
   if (!u) throw new Error('User not found')
+  if (actor.role !== 'super_admin' && u.branchId !== actor.branchId) throw new Error('This person belongs to another branch; only head office can change them')
   const held = (await tx.select().from(userRoles).where(eq(userRoles.userId, userId))).map((r) => r.role)
   // Only someone who could have granted all of this user's roles may reset their password.
   if (actor.role !== 'super_admin') await assertMayGrant(tx, actor, held).catch(() => { throw new Error('Forbidden: only a super admin can reset a manager or admin') })
@@ -122,6 +126,7 @@ export async function setUserRoles(tx: Tx, actor: Actor, userId: string, keys: s
   if (userId === actor.userId) throw new Error('You cannot change your own roles')
   const [u] = await tx.select().from(users).where(eq(users.id, userId)) // RLS: own branch (all for super admin)
   if (!u) throw new Error('User not found')
+  if (actor.role !== 'super_admin' && u.branchId !== actor.branchId) throw new Error('This person belongs to another branch; only head office can change them')
   const before = (await tx.select().from(userRoles).where(eq(userRoles.userId, userId))).map((r) => r.role)
   if (before.includes('student')) throw new Error('Student logins cannot be given staff roles')
   const wanted = [...new Set(keys)]

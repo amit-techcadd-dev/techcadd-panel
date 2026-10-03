@@ -56,7 +56,7 @@ function Gauge({ pct }: { pct: number }) {
 const LOG_SCREEN: [RegExp, string][] = [
   [/enquir|lead/, 'Enquiry'], [/registration/, 'Registration'], [/payment|fee|receipt|discount|installment/, 'Fees'],
   [/certificate|student/, 'Students'], [/batch|attendance|capstone|grade/, 'Attendance'], [/course|catalog/, 'Courses'],
-  [/call/, 'Random Call'], [/role/, 'Roles & Permissions'], [/user|password/, 'Users & Staff'], [/branch|setting|rule/, 'Settings'],
+  [/call/, 'Random Call'], [/role/, 'Roles & Permissions'], [/user|password/, 'Users & Staff'], [/branch/, 'Branches'], [/setting|rule/, 'Settings'],
 ]
 const logScreen = (what: string) => LOG_SCREEN.find(([re]) => re.test(what.toLowerCase()))?.[1]
 const logTone = (what: string) => {

@@ -1,5 +1,6 @@
 'use client'
 
+import { AddButton } from '@/components/branch-gate'
 import { useEffect, useState, useTransition } from 'react'
 import { Plus } from 'lucide-react'
 import { DayPicks } from '@/components/timetable'
@@ -49,9 +50,8 @@ export function AttendancePanel({
     <section className="page-container table-page">
       <div className="page-heading">
         <div><p className="eyebrow">Management / Attendance</p><h1>Batches &amp; attendance</h1><p className="subheading">Attendance % feeds the certificate check automatically.</p></div>
-        <div className="heading-actions">{canCreateBatch && <button className="button primary" disabled={needsBranch} onClick={() => setAdding(true)}><Plus size={17} /> New batch</button>}</div>
+        <div className="heading-actions">{canCreateBatch && <AddButton needsBranch={needsBranch} branches={catalogs.branches} onGo={() => setAdding(true)}><Plus size={17} /> New batch</AddButton>}</div>
       </div>
-      {needsBranch && <div className="panel" style={{ padding: 14, marginBottom: 14 }}>Pick a branch in the sidebar to manage batches.</div>}
       {!batches.length ? (
         <div className="panel" style={{ padding: 28, textAlign: 'center', color: '#8b98aa' }}>No batches yet.</div>
       ) : (

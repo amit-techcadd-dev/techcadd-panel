@@ -37,7 +37,8 @@ export type ScreenProps =
   | { name: 'users'; props: P<typeof UsersPanel> }
   | { name: 'leads'; props: P<typeof LeadDistribution> }
   | { name: 'roles'; props: P<typeof RolesPanel> }
-  | { name: 'settings'; settings: P<typeof SettingsPanel>; branches: P<typeof BranchAdmin> | null }
+  | { name: 'branches'; props: P<typeof BranchAdmin> }
+  | { name: 'settings'; props: P<typeof SettingsPanel> }
 
 export function Screen(s: ScreenProps) {
   const notify = useNotify()
@@ -57,6 +58,7 @@ export function Screen(s: ScreenProps) {
     case 'users': return <UsersPanel {...s.props} notify={notify} />
     case 'leads': return <LeadDistribution {...s.props} notify={notify} />
     case 'roles': return <RolesPanel {...s.props} notify={notify} />
-    case 'settings': return <><SettingsPanel {...s.settings} notify={notify} />{s.branches && <BranchAdmin {...s.branches} notify={notify} />}</>
+    case 'branches': return <BranchAdmin {...s.props} notify={notify} />
+    case 'settings': return <SettingsPanel {...s.props} notify={notify} />
   }
 }

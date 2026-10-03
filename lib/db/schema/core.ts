@@ -95,6 +95,17 @@ export const userRoles = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.role] })],
 )
 
+// The OTHER branches a staff member also serves (users.branchId is their home branch). Head office decides.
+export const userBranches = pgTable(
+  'user_branches',
+  {
+    userId: uuid('user_id').notNull().references(() => users.id),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.branchId] }), index('user_branches_branch_idx').on(t.branchId)],
+)
+
 // ---- Catalogs (SSOT for every dropdown) -----------------------------------
 export const departments = pgTable(
   'departments',

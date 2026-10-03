@@ -8,9 +8,9 @@ import { summaries } from '@/modules/reports/service'
 
 export default async function Page() {
   const { actor, ok, needsBranch } = await requirePage('Enquiry')
-  const d = await withTenant(actor, async (tx) => ({ list: await listEnquiries(tx, actor, { limit: 25 }), catalogs: await loadCatalogs(tx), sums: await summaries(tx, actor) }))
+  const d = await withTenant(actor, async (tx) => ({ list: await listEnquiries(tx, actor, { limit: 25, visited: true }), catalogs: await loadCatalogs(tx), sums: await summaries(tx, actor) }))
   return <Screen name="enquiries" props={{
-    mode: 'list', rows: d.list.rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString(), nextFollowUp: r.nextFollowUp ?? null })), total: d.list.total, summary: d.sums.enquiries, catalogs: d.catalogs,
+    mode: 'list', rows: d.list.rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString(), nextFollowUp: r.nextFollowUp ?? null, callAt: r.callAt?.toISOString() ?? null })), total: d.list.total, summary: d.sums.enquiries, catalogs: d.catalogs,
     canCreate: ok('create', 'enquiry'), canUpdate: ok('update', 'enquiry'), needsBranch: needsBranch,
   }} />
 }

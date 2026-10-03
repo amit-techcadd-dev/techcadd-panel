@@ -7,10 +7,12 @@ import { listCallsPage } from '@/modules/enquiries/service'
 import { summaries } from '@/modules/reports/service'
 
 export default async function Page() {
-  const { actor, ok, needsBranch } = await requirePage('Random Call')
+  const { actor, ok, needsBranch, isSuper, branches } = await requirePage('Random Call')
   const d = await withTenant(actor, async (tx) => ({ calls: await listCallsPage(tx, actor, { limit: 25 }), catalogs: await loadCatalogs(tx), sums: await summaries(tx, actor) }))
   return <Screen name="calls" props={{
     rows: d.calls.rows.map((c) => ({ ...c, calledAt: c.calledAt.toISOString(), followUpDate: c.followUpDate ?? null })), total: d.calls.total,
-    summary: d.sums.calls, catalogs: d.catalogs, canCreate: ok('create', 'call'), canPromote: ok('create', 'enquiry'), needsBranch,
+    summary: d.sums.calls, catalogs: d.catalogs, canCreate: ok('create', 'call'), canEdit: ok('update', 'call'), canPromote: ok('create', 'enquiry'), needsBranch,
+    // Head office sees every branch's calls, so it gets the branch column and a branch filter.
+    branches: isSuper ? branches.map((b) => ({ id: b.id, code: b.code, name: b.name })) : [],
   }} />
 }

@@ -5,13 +5,13 @@ import { revalidatePath } from 'next/cache'
 import { ACTING_BRANCH_COOKIE, getActor } from '@/lib/auth/current'
 import { withTenant } from '@/lib/db/withTenant'
 import { log } from '@/lib/log'
-import { activateBranch, branchSetup, createBranch, resendLogin, roleNames, updateBranch, type CreateBranchInput, type UpdateBranchInput } from '@/modules/branches/service'
+import { activateBranch, branchSetup, createBranch, resendLogin, roleNames, shareStaff, staffElsewhere, unshareStaff, updateBranch, type CreateBranchInput, type UpdateBranchInput } from '@/modules/branches/service'
 import { mailLogins, type Mailed } from '@/modules/branches/welcome'
 import { eq } from 'drizzle-orm'
 import { branches } from '@/lib/db/schema'
 import { appOrigin } from '@/lib/app-url'
-import { createEnquiry, logCall, transitionEnquiry } from '@/modules/enquiries/service'
-import type { CreateEnquiryInput, LogCallInput, TransitionInput } from '@/modules/enquiries/validators'
+import { callFollowUps, createEnquiry, followUpCall, logCall, transitionEnquiry, updateCall, updateLead } from '@/modules/enquiries/service'
+import type { CreateEnquiryInput, FollowUpCallInput, LogCallInput, TransitionInput, UpdateCallInput, UpdateLeadInput } from '@/modules/enquiries/validators'
 import { applyDiscount, listReceipts, recordPayment, type DiscountInput, type RecordPaymentInput } from '@/modules/fees/service'
 import { createRegistration, transitionRegistration } from '@/modules/registrations/service'
 import type { CreateRegistrationInput, RegTransitionInput } from '@/modules/registrations/validators'
@@ -30,9 +30,10 @@ async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
   }
 }
 
+/** Super admin: any branch (or none). Staff serving several branches: one of their own. */
 export async function setActingBranchAction(branchId: string) {
-  const { session } = await getActor()
-  if (session.role !== 'super_admin') return
+  const { session, myBranches } = await getActor()
+  if (session.role !== 'super_admin' && !myBranches.some((b) => b.id === branchId)) return
   const jar = await cookies()
   if (branchId) jar.set(ACTING_BRANCH_COOKIE, branchId, { httpOnly: true, sameSite: 'lax', path: '/' })
   else jar.delete(ACTING_BRANCH_COOKIE)
@@ -59,6 +60,22 @@ export async function updateBranchAction(input: UpdateBranchInput) {
 export async function branchSetupAction(branchId: string) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, (tx) => branchSetup(tx, actor, branchId)))
+}
+
+/** People holding this role in the other branches, to share one of them with this branch. */
+export async function staffElsewhereAction(branchId: string, role: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => staffElsewhere(tx, actor, branchId, role)))
+}
+
+export async function shareStaffAction(branchId: string, userId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => shareStaff(tx, actor, branchId, userId)))
+}
+
+export async function unshareStaffAction(branchId: string, userId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => unshareStaff(tx, actor, branchId, userId)))
 }
 
 /** Opens the branch and mails every login that has not been used yet. Passwords come back only for mails that failed. */
@@ -92,6 +109,32 @@ export async function createEnquiryAction(input: CreateEnquiryInput) {
 export async function logCallAction(input: LogCallInput) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await logCall(tx, actor, input)).call.id))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+export async function updateLeadAction(input: UpdateLeadInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => updateLead(tx, actor, input)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+export async function followUpCallAction(input: FollowUpCallInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => followUpCall(tx, actor, input)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+export async function callFollowUpsAction(callId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, async (tx) => (await callFollowUps(tx, actor, callId)).map((f) => ({ ...f, calledAt: f.calledAt.toISOString() }))))
+}
+
+export async function updateCallAction(input: UpdateCallInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => updateCall(tx, actor, input)))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }
@@ -318,39 +361,53 @@ import { certificatePage } from '@/modules/certificates/service'
 import { listFeesPage } from '@/modules/fees/service'
 import { listCallsPage, listEnquiries, searchConvertibleEnquiries } from '@/modules/enquiries/service'
 import { listRegistrations, searchActiveRegistrations } from '@/modules/registrations/service'
+import type { ListQuery } from '@/lib/list-query'
 
 const PAGE = 25
 
-export async function queryEnquiriesAction(q: string, page: number) {
+// Each list action takes the screen's ListQuery (search, filters, date range, sort); the services whitelist every part of it.
+
+/** scope: 'visited' = the Enquiries screen, 'leads' = the Leads screen (not visited yet), 'all' = Enquiry update. */
+async function enquiryPage(scope: 'visited' | 'leads' | 'all', query: ListQuery, page: number) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => {
-    const r = await listEnquiries(tx, actor, { q, limit: PAGE, offset: page * PAGE })
-    return { total: r.total, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null })) }
+    const r = await listEnquiries(tx, actor, { query, visited: scope === 'all' ? undefined : scope === 'visited', limit: PAGE, offset: page * PAGE })
+    return { total: r.total, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null, callAt: x.callAt?.toISOString() ?? null })) }
+  }))
+}
+export const queryLeadsAction = async (query: ListQuery, page: number) => enquiryPage('leads', query, page)
+export const queryAllEnquiriesAction = async (query: ListQuery, page: number) => enquiryPage('all', query, page)
+
+export async function queryEnquiriesAction(query: ListQuery, page: number) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, async (tx) => {
+    const r = await listEnquiries(tx, actor, { query, visited: true, limit: PAGE, offset: page * PAGE })
+    return { total: r.total, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null, callAt: x.callAt?.toISOString() ?? null })) }
   }))
 }
 
-export async function queryRegistrationsAction(q: string, page: number) {
+export async function queryRegistrationsAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => {
-    const r = await listRegistrations(tx, actor, { q, limit: PAGE, offset: page * PAGE })
+    const r = await listRegistrations(tx, actor, { query, limit: PAGE, offset: page * PAGE })
     return { total: r.total, rows: r.rows.map((x) => ({ ...x, enrollmentDate: String(x.enrollmentDate) })) }
   }))
 }
 
-export async function queryFeesAction(q: string, page: number) {
+export async function queryFeesAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
-  return run(() => withTenant(actor, (tx) => listFeesPage(tx, actor, { q, limit: PAGE, offset: page * PAGE })))
+  return run(() => withTenant(actor, (tx) => listFeesPage(tx, actor, { query, limit: PAGE, offset: page * PAGE })))
 }
 
-export async function queryStudentsAction(q: string, page: number) {
+export async function queryStudentsAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
-  return run(() => withTenant(actor, (tx) => certificatePage(tx, actor, { q, limit: PAGE, offset: page * PAGE })))
+  return run(() => withTenant(actor, (tx) => certificatePage(tx, actor, { query, limit: PAGE, offset: page * PAGE })))
 }
 
-export async function queryCallsAction(q: string, page: number) {
+export async function queryCallsAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => {
-    const r = await listCallsPage(tx, actor, { q, limit: PAGE, offset: page * PAGE })
+    const r = await listCallsPage(tx, actor, { query, limit: PAGE, offset: page * PAGE })
     return { total: r.total, rows: r.rows.map((x) => ({ ...x, calledAt: x.calledAt.toISOString(), followUpDate: x.followUpDate ?? null })) }
   }))
 }
@@ -417,10 +474,10 @@ export async function distributeLeadsAction(input: DistributeInput) {
   return res
 }
 
-export async function queryMyLeadsAction(q: string, page: number) {
+export async function queryMyLeadsAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => {
-    const r = await listEnquiries(tx, actor, { q, mine: true, limit: PAGE, offset: page * PAGE })
-    return { total: r.total, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null })) }
+    const r = await listEnquiries(tx, actor, { query, mine: true, limit: PAGE, offset: page * PAGE })
+    return { total: r.total, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null, callAt: x.callAt?.toISOString() ?? null })) }
   }))
 }

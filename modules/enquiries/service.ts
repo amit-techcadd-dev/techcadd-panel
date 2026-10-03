@@ -1,16 +1,19 @@
 // The ONLY place enquiries are written. Callers pass an open tenant transaction (withTenant).
-import { and, desc, eq, ilike, or, sql } from 'drizzle-orm'
+import { and, desc, eq, ilike, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { audit } from '@/lib/audit'
+import type { ListQuery } from '@/lib/list-query'
+import { cleanQuery, inRange, orderFrom } from '@/lib/list-query-sql'
 import { assertCan } from '@/lib/auth/permissions'
-import { branches, calls, courses, departments, enquiries, enquiryEvents, lookups, personOccupations, persons, users } from '@/lib/db/schema'
+import { branches, callFollowups, calls, courses, departments, enquiries, enquiryEvents, lookups, personOccupations, persons, users } from '@/lib/db/schema'
 import type { EnquiryStatus } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { nextEnquiryNo } from '@/lib/numbering'
+import type { z } from 'zod'
 import { upsertPerson } from '../people/upsert'
 import {
-  createEnquiryInput, logCallInput, transitionInput,
-  type CreateEnquiryInput, type LogCallInput, type TransitionInput,
+  createEnquiryInput, followUpCallInput, leadInput, logCallInput, transitionInput, updateCallInput, updateLeadInput,
+  type CreateEnquiryInput, type LogCallInput, type TransitionInput, type FollowUpCallInput, type UpdateCallInput, type UpdateLeadInput,
 } from './validators'
 
 export { TRANSITIONS } from './status'
@@ -20,6 +23,13 @@ const needBranch = (actor: Actor) => {
   if (!actor.branchId) throw new Error('Choose a branch first (super admin must act inside a branch)')
   return actor.branchId
 }
+
+/** Column values for the lead details. "Not interested" (or not asked) carries no percentage. */
+const leadColumns = (l: z.infer<typeof leadInput>, visitedAt: Date | null = null) => ({
+  visited: l.visited, visitedAt: l.visited ? visitedAt ?? new Date() : null, // the first time it is marked visited is kept
+  interested: l.interested ?? null, interestPct: l.interested === true ? l.interestPct ?? null : null,
+  callDone: l.callDone, callAt: l.callDone ? (l.callAt ? new Date(l.callAt) : new Date()) : null, callRemark: l.callRemark ?? null, location: l.location || null, interestedBranchId: l.interestedBranchId ?? null,
+})
 
 export async function createEnquiry(tx: Tx, actor: Actor, raw: CreateEnquiryInput) {
   assertCan(actor, 'create', 'enquiry')
@@ -41,6 +51,8 @@ export async function createEnquiry(tx: Tx, actor: Actor, raw: CreateEnquiryInpu
       assignedTo: input.assignedTo ?? actor.userId,
       expectedJoinDate: input.expectedJoinDate, nextFollowUp: input.followUpDate,
       createdBy: actor.userId,
+      // No lead details given (imports, a call made into an enquiry): an enquiry is someone who came to the office.
+      ...(input.lead ? leadColumns(input.lead) : { visited: true, visitedAt: new Date() }),
     })
     .returning()
   await tx.insert(enquiryEvents).values({
@@ -78,6 +90,69 @@ export async function transitionEnquiry(tx: Tx, actor: Actor, raw: TransitionInp
   return updated
 }
 
+/** Update the lead details after talking to the person. Works on own-branch enquiries and on leads assigned to the actor. */
+export async function updateLead(tx: Tx, actor: Actor, raw: UpdateLeadInput) {
+  assertCan(actor, 'update', 'enquiry')
+  const input = updateLeadInput.parse(raw)
+  const [enq] = await tx.select().from(enquiries).where(eq(enquiries.id, input.enquiryId)).for('update')
+  if (!enq) throw new Error('Enquiry not found')
+  const after = leadColumns(input.lead, enq.visitedAt)
+  await tx.update(enquiries).set({ ...after, updatedAt: new Date() }).where(eq(enquiries.id, enq.id))
+  await audit(tx, actor, {
+    action: 'update_lead', entity: 'enquiry', entityId: enq.id,
+    before: { visited: enq.visited, interested: enq.interested, interestPct: enq.interestPct, callDone: enq.callDone, callAt: enq.callAt, callRemark: enq.callRemark, location: enq.location, interestedBranchId: enq.interestedBranchId },
+    after,
+  })
+}
+
+/**
+ * The lead details of a call, with the rules of each status:
+ * "Will visit" needs the expected visit date; "Dead lead" needs a reason and has no further follow-up.
+ */
+function callLeadColumns(i: { status?: string | null; callRemark?: string | null; interested?: boolean | null; interestPct?: number | null; expectedVisitDate?: string | null; deadReason?: string | null }, nextFollowUp: string | null | undefined) {
+  const dead = i.status === 'Dead lead'
+  if (i.status === 'Will visit' && !i.expectedVisitDate) throw new Error('"Will visit" needs the expected visit date')
+  if (dead && !i.deadReason) throw new Error('Write why this lead is dead')
+  if (i.interested === true && i.interestPct == null) throw new Error('Enter how interested the caller is (percentage)')
+  return {
+    status: i.status ?? null, callRemark: i.callRemark ?? null,
+    interested: dead ? false : i.interested ?? null, interestPct: !dead && i.interested === true ? i.interestPct ?? null : null,
+    expectedVisitDate: i.status === 'Will visit' ? i.expectedVisitDate ?? null : null,
+    deadReason: dead ? i.deadReason ?? null : null,
+    followUpDate: dead ? null : nextFollowUp ?? null,
+  }
+}
+
+/** A follow-up call: kept in the history, and the call itself takes the new status, remarks and next follow-up date. */
+export async function followUpCall(tx: Tx, actor: Actor, raw: FollowUpCallInput) {
+  assertCan(actor, 'update', 'call')
+  const input = followUpCallInput.parse(raw)
+  const [call] = await tx.select().from(calls).where(eq(calls.id, input.callId)).for('update')
+  if (!call) throw new Error('Call not found')
+  if (call.enquiryId) throw new Error('This caller already visited: follow up on the enquiry instead')
+  const lead = callLeadColumns(input, input.nextFollowUp)
+  if (!lead.followUpDate && !['Dead lead', 'Visited'].includes(input.status)) throw new Error('Set the next follow-up date')
+  await tx.insert(callFollowups).values({
+    callId: call.id, branchId: call.branchId, byUser: actor.userId, calledAt: input.calledAt ? new Date(input.calledAt) : new Date(),
+    status: lead.status, callRemark: lead.callRemark, remarks: input.remarks ?? null, interested: lead.interested, interestPct: lead.interestPct,
+    nextFollowUp: lead.followUpDate, expectedVisitDate: lead.expectedVisitDate, deadReason: lead.deadReason,
+  })
+  await tx.update(calls).set({ ...lead, remarks: input.remarks ?? call.remarks }).where(eq(calls.id, call.id))
+  await audit(tx, actor, { action: 'follow_up', entity: 'call', entityId: call.id, before: { status: call.status, followUpDate: call.followUpDate }, after: { status: lead.status, followUpDate: lead.followUpDate } })
+}
+
+/** The follow-up history of a call, newest first. */
+export async function callFollowUps(tx: Tx, actor: Actor, callId: string) {
+  assertCan(actor, 'read', 'call')
+  return tx
+    .select({
+      id: callFollowups.id, calledAt: callFollowups.calledAt, by: users.name, status: callFollowups.status, callRemark: callFollowups.callRemark, remarks: callFollowups.remarks,
+      interested: callFollowups.interested, interestPct: callFollowups.interestPct, nextFollowUp: callFollowups.nextFollowUp, expectedVisitDate: callFollowups.expectedVisitDate, deadReason: callFollowups.deadReason,
+    })
+    .from(callFollowups).leftJoin(users, eq(users.id, callFollowups.byUser))
+    .where(eq(callFollowups.callId, callId)).orderBy(desc(callFollowups.calledAt))
+}
+
 export async function logCall(tx: Tx, actor: Actor, raw: LogCallInput) {
   assertCan(actor, 'create', 'call')
   const input = logCallInput.parse(raw)
@@ -92,33 +167,84 @@ export async function logCall(tx: Tx, actor: Actor, raw: LogCallInput) {
     .insert(calls)
     .values({
       branchId, personId: person.id, receivedBy: actor.userId, departmentId: input.departmentId,
-      courseId: input.courseId, proposedFee: input.proposedFee, status: input.status,
-      remarks: input.remarks, followUpDate: input.followUpDate,
+      courseId: input.courseId, proposedFee: input.proposedFee, remarks: input.remarks,
+      ...callLeadColumns(input, input.followUpDate),
     })
     .returning()
   await audit(tx, actor, { action: 'create', entity: 'call', entityId: call.id })
   return { call, person }
 }
 
+/** Correct a logged call (what was discussed, the follow-up). RLS keeps it to the actor's branch. */
+export async function updateCall(tx: Tx, actor: Actor, raw: UpdateCallInput) {
+  assertCan(actor, 'update', 'call')
+  const { id, ...input } = updateCallInput.parse(raw)
+  const [before] = await tx.select().from(calls).where(eq(calls.id, id)).for('update')
+  if (!before) throw new Error('Call not found')
+  const after = { departmentId: input.departmentId ?? null, courseId: input.courseId ?? null, proposedFee: input.proposedFee ?? null, remarks: input.remarks ?? null, ...callLeadColumns(input, input.followUpDate) }
+  await tx.update(calls).set(after).where(eq(calls.id, id))
+  await audit(tx, actor, { action: 'update', entity: 'call', entityId: id, before: { departmentId: before.departmentId, courseId: before.courseId, proposedFee: before.proposedFee, status: before.status, remarks: before.remarks, followUpDate: before.followUpDate }, after })
+}
+
+const ENQ_STATUSES = ['new', 'contacted', 'follow_up', 'demo', 'joined', 'not_joined', 'dead'] as const
+
+/** Shared by the follow-up filters of enquiries and calls. */
+function followUpWhere(col: typeof enquiries.nextFollowUp | typeof calls.followUpDate, v: string | null) {
+  if (v === 'overdue') return sql`${col} < current_date`
+  if (v === 'today') return sql`${col} = current_date`
+  if (v === 'upcoming') return sql`${col} > current_date`
+  if (v === 'none') return isNull(col)
+  return undefined
+}
+
+/**
+ * Filters (query.f): status, dept, course, source, mode, follow (overdue|today|upcoming|none), assigned (me|none),
+ * interest (yes|no|unset), call (done|pending), visited (yes|no), wants (branch id). Date range = enquiry date.
+ * Sort: created, no, name, followup, status, fee, interest.
+ */
 export async function listEnquiries(
   tx: Tx,
   actor: Actor,
-  opts: { q?: string; status?: EnquiryStatus; mine?: boolean; limit?: number; offset?: number } = {},
+  // visited: true = the Enquiries screen (came to the office), false = the Leads screen (not visited yet), absent = both
+  opts: { q?: string; status?: EnquiryStatus; mine?: boolean; visited?: boolean; limit?: number; offset?: number; query?: ListQuery } = {},
 ) {
   assertCan(actor, 'read', 'enquiry')
   const src = alias(lookups, 'src')
-  const q = opts.q?.trim()
+  const c = cleanQuery({ ...opts.query, q: opts.query?.q ?? opts.q })
+  const status = opts.status ?? c.one(ENQ_STATUSES, 'status')
+  const assigned = c.one(['me', 'none'] as const, 'assigned')
+  const interest = c.one(['yes', 'no', 'unset'] as const, 'interest')
+  const call = c.one(['done', 'pending'] as const, 'call')
+  const visited = opts.visited === undefined ? c.one(['yes', 'no'] as const, 'visited') : opts.visited ? 'yes' : 'no'
+  const name = sql<string>`trim(${persons.firstName} || ' ' || coalesce(${persons.lastName}, ''))`
   const where = and(
-    opts.status ? eq(enquiries.status, opts.status) : undefined,
+    status ? eq(enquiries.status, status) : undefined,
     opts.mine ? eq(enquiries.assignedTo, actor.userId) : undefined, // "My leads": only what is assigned to me (any branch)
-    q
+    c.like
       ? or(
-          ilike(persons.firstName, `%${q}%`),
-          ilike(persons.lastName, `%${q}%`),
-          ilike(persons.phone, `%${q}%`),
-          ilike(enquiries.enquiryNo, `%${q}%`),
+          ilike(persons.firstName, c.like),
+          ilike(persons.lastName, c.like),
+          ilike(persons.phone, c.like),
+          ilike(enquiries.enquiryNo, c.like),
+          sql`${name} ilike ${c.like}`,
         )
       : undefined,
+    c.id('dept') ? eq(enquiries.departmentId, c.id('dept')!) : undefined,
+    c.id('course') ? eq(enquiries.courseId, c.id('course')!) : undefined,
+    c.id('source') ? eq(enquiries.sourceId, c.id('source')!) : undefined,
+    c.id('mode') ? eq(enquiries.classModeId, c.id('mode')!) : undefined,
+    assigned === 'me' ? eq(enquiries.assignedTo, actor.userId) : assigned === 'none' ? isNull(enquiries.assignedTo) : undefined,
+    interest === 'yes' ? eq(enquiries.interested, true) : interest === 'no' ? eq(enquiries.interested, false) : interest === 'unset' ? isNull(enquiries.interested) : undefined,
+    call ? eq(enquiries.callDone, call === 'done') : undefined,
+    visited ? eq(enquiries.visited, visited === 'yes') : undefined,
+    c.id('wants') ? eq(enquiries.interestedBranchId, c.id('wants')!) : undefined,
+    followUpWhere(enquiries.nextFollowUp, c.f('follow')),
+    inRange(enquiries.createdAt, c.from, c.to),
+  )
+  const fee = sql<number | null>`coalesce(${enquiries.actualFee}, ${enquiries.proposedFee})`
+  const order = orderFrom(
+    { created: enquiries.createdAt, no: enquiries.enquiryNo, name: sql`lower(${name})`, followup: enquiries.nextFollowUp, status: enquiries.status, fee, interest: enquiries.interestPct },
+    c.sort, c.dir, 'created', enquiries.id,
   )
   const rows = await tx
     .select({
@@ -127,13 +253,16 @@ export async function listEnquiries(
       status: enquiries.status,
       createdAt: enquiries.createdAt,
       nextFollowUp: enquiries.nextFollowUp,
-      fee: sql<number | null>`coalesce(${enquiries.actualFee}, ${enquiries.proposedFee})`,
-      name: sql<string>`trim(${persons.firstName} || ' ' || coalesce(${persons.lastName}, ''))`,
+      fee,
+      name,
       phone: persons.phone,
       course: courses.title,
       department: departments.name,
       source: src.value,
       staff: users.name,
+      visited: enquiries.visited, interested: enquiries.interested, interestPct: enquiries.interestPct, callDone: enquiries.callDone, callAt: enquiries.callAt, callRemark: enquiries.callRemark,
+      location: enquiries.location, interestedBranchId: enquiries.interestedBranchId,
+      interestedBranch: sql<string | null>`(select bo.code from branch_options() bo where bo.id = ${enquiries.interestedBranchId})`,
     })
     .from(enquiries)
     .innerJoin(persons, eq(persons.id, enquiries.personId))
@@ -142,7 +271,7 @@ export async function listEnquiries(
     .leftJoin(src, eq(src.id, enquiries.sourceId))
     .leftJoin(users, eq(users.id, enquiries.assignedTo))
     .where(where)
-    .orderBy(desc(enquiries.createdAt))
+    .orderBy(order)
     .limit(opts.limit ?? 25)
     .offset(opts.offset ?? 0)
   const [{ n }] = await tx
@@ -169,41 +298,76 @@ export async function promoteCall(tx: Tx, actor: Actor, callId: string, extra: {
   if (!departmentId) throw new Error('Choose a department to create the enquiry')
   const [person] = await tx.select().from(persons).where(eq(persons.id, call.personId))
   const [src] = await tx.select().from(lookups).where(and(eq(lookups.kind, 'enquiry_source'), eq(lookups.value, 'Random call')))
-  const r = await createEnquiry(tx, actor, {
+  const r = await createEnquiry(tx, actor.branchId ? actor : { ...actor, branchId: call.branchId }, { // head office in "All branches": the enquiry goes to the call's branch
     person: { firstName: person.firstName, lastName: person.lastName, phone: person.phone },
     sourceId: src?.id, departmentId, courseId: call.courseId, classModeId: extra.classModeId,
     proposedFee: call.proposedFee, followUpDate: call.followUpDate, remarks: call.remarks,
+    // The call turns into an enquiry when the person visits: carry the call over as the lead's call.
+    lead: { visited: true, callDone: true, callAt: call.calledAt.toISOString(), callRemark: call.remarks },
   })
-  await tx.update(calls).set({ enquiryId: r.enquiry.id }).where(eq(calls.id, call.id))
+  await tx.update(calls).set({ enquiryId: r.enquiry.id, status: 'Visited' }).where(eq(calls.id, call.id))
   return r.enquiry
 }
 
-export async function listCalls(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number } = {}) {
+/**
+ * Filters (query.f): converted (yes|no), status (exact), branch, dept, course, follow (overdue|today|upcoming|none), mine (yes),
+ * interest (yes|no|unset). Date range = call date. Sort: date, name, followup, fee, interest.
+ */
+function callsWhere(actor: Actor, query: ListQuery) {
+  const c = cleanQuery(query)
+  const converted = c.one(['yes', 'no'] as const, 'converted')
+  const interest = c.one(['yes', 'no', 'unset'] as const, 'interest')
+  const name = sql<string>`trim(${persons.firstName} || ' ' || coalesce(${persons.lastName}, ''))`
+  return {
+    c,
+    name,
+    where: and(
+      c.like
+        ? or(ilike(persons.firstName, c.like), ilike(persons.lastName, c.like), ilike(persons.phone, c.like),
+            sql`${name} ilike ${c.like}`, ilike(calls.status, c.like), ilike(calls.remarks, c.like))
+        : undefined,
+      converted === 'yes' ? isNotNull(calls.enquiryId) : converted === 'no' ? isNull(calls.enquiryId) : undefined,
+      c.f('status') ? eq(calls.status, c.f('status')!) : undefined,
+      c.id('branch') ? eq(calls.branchId, c.id('branch')!) : undefined,
+      c.id('dept') ? eq(calls.departmentId, c.id('dept')!) : undefined,
+      c.id('course') ? eq(calls.courseId, c.id('course')!) : undefined,
+      c.f('mine') === 'yes' ? eq(calls.receivedBy, actor.userId) : undefined,
+      interest === 'yes' ? eq(calls.interested, true) : interest === 'no' ? eq(calls.interested, false) : interest === 'unset' ? isNull(calls.interested) : undefined,
+      followUpWhere(calls.followUpDate, c.f('follow')),
+      inRange(calls.calledAt, c.from, c.to),
+    ),
+  }
+}
+
+export async function listCalls(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number; query?: ListQuery } = {}) {
   assertCan(actor, 'read', 'call')
-  const q = opts.q?.trim()
+  const { c, name, where } = callsWhere(actor, { ...opts.query, q: opts.query?.q ?? opts.q })
   return tx
     .select({
       id: calls.id, calledAt: calls.calledAt, status: calls.status, remarks: calls.remarks, followUpDate: calls.followUpDate,
-      proposedFee: calls.proposedFee, enquiryId: calls.enquiryId, departmentId: calls.departmentId,
-      name: sql<string>`trim(${persons.firstName} || ' ' || coalesce(${persons.lastName}, ''))`, phone: persons.phone,
+      proposedFee: calls.proposedFee, enquiryId: calls.enquiryId, departmentId: calls.departmentId, courseId: calls.courseId,
+      name, phone: persons.phone, altPhone: persons.altPhone,
       department: departments.name, course: courses.title, receivedBy: users.name,
+      branchCode: branches.code, branchName: branches.name,
+      callRemark: calls.callRemark, interested: calls.interested, interestPct: calls.interestPct, expectedVisitDate: calls.expectedVisitDate, deadReason: calls.deadReason,
+      followUps: sql<number>`(select count(*)::int from call_followups f where f.call_id = ${calls.id})`,
     })
     .from(calls)
+    .leftJoin(branches, eq(branches.id, calls.branchId))
     .leftJoin(persons, eq(persons.id, calls.personId))
     .leftJoin(departments, eq(departments.id, calls.departmentId))
     .leftJoin(courses, eq(courses.id, calls.courseId))
     .leftJoin(users, eq(users.id, calls.receivedBy))
-    .where(q ? or(ilike(persons.firstName, `%${q}%`), ilike(persons.lastName, `%${q}%`), ilike(persons.phone, `%${q}%`)) : undefined)
-    .orderBy(desc(calls.calledAt))
+    .where(where)
+    .orderBy(orderFrom({ date: calls.calledAt, name: sql`lower(${name})`, followup: calls.followUpDate, fee: calls.proposedFee, interest: calls.interestPct }, c.sort, c.dir, 'date', calls.id))
     .limit(opts.limit ?? 25)
     .offset(opts.offset ?? 0)
 }
 
-export async function listCallsPage(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number } = {}) {
+export async function listCallsPage(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number; query?: ListQuery } = {}) {
   const rows = await listCalls(tx, actor, opts)
-  const q = opts.q?.trim()
-  const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(calls).leftJoin(persons, eq(persons.id, calls.personId))
-    .where(q ? or(ilike(persons.firstName, `%${q}%`), ilike(persons.lastName, `%${q}%`), ilike(persons.phone, `%${q}%`)) : undefined)
+  const { where } = callsWhere(actor, { ...opts.query, q: opts.query?.q ?? opts.q })
+  const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(calls).leftJoin(persons, eq(persons.id, calls.personId)).where(where)
   return { rows, total: n }
 }
 

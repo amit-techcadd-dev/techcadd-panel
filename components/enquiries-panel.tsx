@@ -1,8 +1,10 @@
 'use client'
 
+import { AddButton } from '@/components/branch-gate'
 import { useState, useTransition } from 'react'
-import { Plus, Search, X } from 'lucide-react'
-import { createEnquiryAction, queryEnquiriesAction, queryMyLeadsAction, transitionEnquiryAction } from '@/app/actions'
+import { MapPin, PhoneCall, Plus, X } from 'lucide-react'
+import { createEnquiryAction, queryAllEnquiriesAction, queryEnquiriesAction, queryLeadsAction, queryMyLeadsAction, transitionEnquiryAction, updateLeadAction } from '@/app/actions'
+import { FOLLOW, ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
 import type { Summaries } from '@/modules/reports/service'
@@ -22,6 +24,36 @@ export type EnquiryRow = {
   source: string | null
   staff: string | null
   fee: number | null // paise: agreed fee, else the proposed fee
+  // Lead details
+  visited: boolean // came to the branch
+  interested: boolean | null // null = not asked yet
+  interestPct: number | null
+  callDone: boolean
+  callAt: string | null // when the call was made
+  callRemark: string | null
+  location: string | null
+  interestedBranchId: string | null
+  interestedBranch: string | null // branch code
+}
+
+/** The lead details as the form holds them. */
+type Lead = { visited: boolean; interested: boolean | null; interestPct: number; callDone: boolean; callAt: string; callRemark: string; location: string; interestedBranchId: string }
+const NEW_LEAD: Lead = { visited: false, interested: null, interestPct: 50, callDone: false, callAt: '', callRemark: '', location: '', interestedBranchId: '' }
+const leadPayload = (l: Lead) => ({
+  visited: l.visited,
+  interested: l.interested, interestPct: l.interested ? l.interestPct : null, callDone: l.callDone,
+  callAt: l.callDone && l.callAt ? new Date(l.callAt).toISOString() : null,
+  callRemark: l.callRemark.trim() || null, location: l.location.trim() || null, interestedBranchId: l.interestedBranchId || null,
+})
+/** Hot / warm / cold, from the percentage. */
+export const heat = (pct: number) => (pct >= 70 ? ['Hot', 'status-green'] : pct >= 40 ? ['Warm', 'status-amber'] : ['Cold', 'status-slate'])
+
+export function Interest({ r }: { r: Pick<EnquiryRow, 'interested' | 'interestPct'> }) {
+  if (r.interested === null) return <span className="status-badge status-slate">Not asked</span>
+  if (!r.interested) return <span className="status-badge status-red"><span className="status-dot" />Not interested</span>
+  const pct = r.interestPct ?? 0
+  const [word, style] = heat(pct)
+  return <span className={`status-badge ${style}`} title={`${word} lead`}><span className="status-dot" />{pct}% · {word}</span>
 }
 
 const STATUS_STYLE: Record<EnquiryStatus, string> = {
@@ -33,6 +65,9 @@ function Badge({ status }: { status: EnquiryStatus }) {
   return <span className={`status-badge ${STATUS_STYLE[status]}`}><span className="status-dot" />{STATUS_LABEL[status]}</span>
 }
 
+/** Value for a date-and-time input, in the viewer's own time zone. */
+export const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+export const fmtDateTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—')
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const val = (fd: FormData, k: string) => {
   const v = fd.get(k)
@@ -49,33 +84,38 @@ export function EnquiriesPanel({
   canCreate: boolean
   canUpdate: boolean
   needsBranch: boolean
-  mode: 'list' | 'update' | 'mine'
+  /** list = visited enquiries · leads = not visited yet (web, e-mail, other) · update = search any by phone · mine = assigned to me */
+  mode: 'list' | 'leads' | 'update' | 'mine'
   notify: (m: string) => void
 }) {
-  const list = usePagedList({ rows, total }, mode === 'mine' ? queryMyLeadsAction : queryEnquiriesAction)
+  const list = usePagedList({ rows, total }, mode === 'mine' ? queryMyLeadsAction : mode === 'leads' ? queryLeadsAction : mode === 'update' ? queryAllEnquiriesAction : queryEnquiriesAction)
+  const [pending, start] = useTransition()
+  // The lead came to the office: it becomes a visited enquiry and moves to the Enquiries screen.
+  const markVisited = (r: EnquiryRow) => start(async () => {
+    const res = await updateLeadAction({ enquiryId: r.id, lead: { visited: true, interested: r.interested, interestPct: r.interestPct, callDone: r.callDone, callAt: r.callAt, callRemark: r.callRemark, location: r.location, interestedBranchId: r.interestedBranchId } })
+    notify(res.ok ? `${r.name} visited: ${r.enquiryNo} is now a visited enquiry` : res.error)
+  })
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<EnquiryRow | null>(null)
+  const [lead, setLead] = useState<EnquiryRow | null>(null)
 
   return (
     <section className="page-container table-page">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">Admissions / {mode === 'update' ? 'Enquiry update' : mode === 'mine' ? 'My leads' : 'Lead management'}</p>
-          <h1>{mode === 'update' ? 'Enquiry update' : mode === 'mine' ? 'My leads' : 'Enquiries'}</h1>
-          <p className="subheading">{mode === 'update' ? 'Search by phone number, then update the status.' : mode === 'mine' ? 'Leads assigned to you (any branch). Call, then record the outcome.' : 'Track, manage and convert your student enquiries.'}</p>
+          <p className="eyebrow">{mode === 'leads' ? 'Overview / Leads' : `Admissions / ${mode === 'update' ? 'Enquiry update' : mode === 'mine' ? 'My leads' : 'Visited enquiries'}`}</p>
+          <h1>{mode === 'update' ? 'Enquiry update' : mode === 'mine' ? 'My leads' : mode === 'leads' ? 'Leads' : 'Visited enquiries'}</h1>
+          <p className="subheading">{mode === 'update' ? 'Search by phone number, then update the status.' : mode === 'mine' ? 'Leads assigned to you (any branch). Call, then record the outcome.' : mode === 'leads' ? 'People who reached you through the website, e-mail or another source and have not visited yet. Mark them visited when they come to the office.' : 'People who came to the office. Track, follow up and convert them.'}</p>
         </div>
         <div className="heading-actions">
           {canCreate && (
-            <button className="button primary" disabled={needsBranch} title={needsBranch ? 'Choose a branch first' : ''} onClick={() => setAdding(true)}>
-              <Plus size={17} /> Add enquiry
-            </button>
+            <AddButton needsBranch={needsBranch} branches={catalogs.branches} onGo={() => setAdding(true)}><Plus size={17} /> {mode === 'leads' ? 'Add lead' : 'Add visited enquiry'}</AddButton>
           )}
         </div>
       </div>
 
-      {needsBranch && <div className="panel" style={{ padding: 14, marginBottom: 14 }}>Pick a branch in the sidebar (or create one under Settings) before adding enquiries.</div>}
 
-      <div className="table-summary">
+      <div className="table-summary" style={mode === 'leads' ? { display: 'none' } : undefined}>
         <div><strong>{summary.total.toLocaleString('en-IN')}</strong><span>Total enquiries</span></div>
         <div><strong className="text-blue">{summary.new}</strong><span>New</span></div>
         <div><strong className="text-amber">{summary.followUp}</strong><span>Follow-ups</span></div>
@@ -83,42 +123,61 @@ export function EnquiriesPanel({
       </div>
 
       <div className="panel table-panel">
-        <div className="table-toolbar">
-          <div className="table-search">
-            <Search size={16} />
-            <input value={list.q} onChange={(e) => list.setQ(e.target.value)} placeholder={mode === 'update' ? 'Search by phone no.…' : 'Search enquiries…'} autoFocus={mode === 'update'} />
-          </div>
-        </div>
+        <ListToolbar list={list} placeholder={mode === 'update' ? 'Search by phone no.…' : 'Search name, phone or enquiry no.…'} autoFocus={mode === 'update'} dateLabel="Enquiry date"
+          filters={[
+            { key: 'status', label: 'Status', options: (Object.keys(STATUS_LABEL) as EnquiryStatus[]).map((k) => ({ value: k, label: STATUS_LABEL[k] })) },
+            { key: 'follow', label: 'Follow-up', options: FOLLOW },
+            { key: 'dept', label: 'Department', options: opts(catalogs.departments, (d) => d.id, (d) => d.name) },
+            { key: 'course', label: 'Course', options: opts(catalogs.courses.filter((c) => !list.filter('dept') || c.departmentId === list.filter('dept')), (c) => c.id, (c) => c.title) },
+            { key: 'source', label: 'Source', options: opts(catalogs.sources, (o) => o.id, (o) => o.value) },
+            { key: 'mode', label: 'Mode', options: opts(catalogs.classModes, (o) => o.id, (o) => o.value) },
+            { key: 'interest', label: 'Interest', options: [{ value: 'yes', label: 'Interested' }, { value: 'no', label: 'Not interested' }, { value: 'unset', label: 'Not asked yet' }] },
+            ...(mode === 'mine' || mode === 'update' ? [{ key: 'visited', label: 'Visit', options: [{ value: 'yes', label: 'Visited' }, { value: 'no', label: 'Not visited yet' }] }] : []),
+            { key: 'call', label: 'Call', options: [{ value: 'pending', label: 'Call pending' }, { value: 'done', label: 'Call done' }] },
+            { key: 'wants', label: 'Wants branch', options: opts(catalogs.branches, (b) => b.id, (b) => `${b.code} — ${b.name}`) },
+            ...(mode === 'mine' ? [] : [{ key: 'assigned', label: 'Assigned', options: [{ value: 'me', label: 'Assigned to me' }, { value: 'none', label: 'Unassigned' }] }]),
+          ]}
+          sorts={[
+            { key: 'created', label: 'Newest first', dir: 'desc' }, { key: 'created', label: 'Oldest first', dir: 'asc' },
+            { key: 'name', label: 'Name A–Z', dir: 'asc' }, { key: 'followup', label: 'Follow-up soonest', dir: 'asc' },
+            { key: 'status', label: 'Status', dir: 'asc' }, { key: 'fee', label: 'Fee, highest', dir: 'desc' },
+            { key: 'interest', label: 'Most interested', dir: 'desc' },
+          ]} />
         <div className="table-scroll">
           <table>
             <thead>
-              <tr><th>Enquiry no.</th><th>Student</th><th>Course</th><th>Source</th><th>Assigned</th><th>Status</th><th>Next follow-up</th><th /></tr>
+              <tr><SortTh list={list} k="created" first="desc">Enquiry no.</SortTh><SortTh list={list} k="name">Student</SortTh><th>Course</th><th>Source</th><SortTh list={list} k="interest" first="desc">Interest</SortTh><th>Call</th><th>Assigned</th><SortTh list={list} k="status">Status</SortTh><SortTh list={list} k="followup">Next follow-up</SortTh><th /></tr>
             </thead>
             <tbody>
               {list.rows.map((r) => (
                 <tr key={r.id}>
-                  <td><strong className="id-text">{r.enquiryNo}</strong><small>{fmtDate(r.createdAt)}</small></td>
-                  <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span></div></td>
+                  <td><strong className="id-text">{r.enquiryNo}</strong><small>{fmtDateTime(r.createdAt)}</small></td>
+                  <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span>{r.location && <small className="lead-loc"><MapPin size={11} /> {r.location}</small>}</div></td>
                   <td>{r.course ?? r.department ?? '—'}</td>
                   <td>{r.source ?? '—'}</td>
+                  <td><Interest r={r} />{r.interestedBranch && <small>Wants {r.interestedBranch}</small>}</td>
+                  <td><span className={`status-badge ${r.callDone ? 'status-green' : 'status-amber'}`}><PhoneCall size={11} /> {r.callDone ? 'Done' : 'Pending'}</span>{r.callAt && <small>{fmtDateTime(r.callAt)}</small>}{r.callRemark && <small className="lead-remark" title={r.callRemark}>{r.callRemark}</small>}</td>
                   <td>{r.staff ?? '—'}</td>
-                  <td><Badge status={r.status} /></td>
+                  <td><Badge status={r.status} />{(mode === 'mine' || mode === 'update') && <small className={r.visited ? 'text-green' : ''}>{r.visited ? 'Visited' : 'Not visited yet'}</small>}</td>
                   <td>{fmtDate(r.nextFollowUp)}</td>
                   <td>
-                    {canUpdate && TRANSITIONS[r.status].length > 0 && (
-                      <button className="filter-button" onClick={() => setEditing(r)}>Update</button>
-                    )}
+                    <div className="row-actions">
+                      {canUpdate && !r.visited && <button className="filter-button" disabled={pending} title="The person came to the office: make this a visited enquiry" onClick={() => markVisited(r)}>Mark visited</button>}
+                      {canUpdate && <button className="filter-button" onClick={() => setLead(r)} aria-label={`Lead details of ${r.name}`}>Lead</button>}
+                      {canUpdate && TRANSITIONS[r.status].length > 0 && <button className="filter-button" onClick={() => setEditing(r)}>Update</button>}
+                    </div>
                   </td>
                 </tr>
               ))}
-              {!list.rows.length && !list.loading && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.q ? 'No matches.' : 'No enquiries yet.'}</td></tr>}
+              {!list.rows.length && !list.loading && <tr><td colSpan={10} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'Nothing matches these filters.' : mode === 'leads' ? 'No leads yet.' : 'No enquiries yet.'}</td></tr>}
             </tbody>
           </table>
         </div>
         <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="enquiries" />
       </div>
 
-      {adding && <EnquiryForm catalogs={catalogs} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
+      {adding && <EnquiryForm asLead={mode === 'leads'} catalogs={catalogs} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
+      {lead && <LeadForm row={lead} catalogs={catalogs} onClose={() => setLead(null)} onDone={(m) => { setLead(null); notify(m) }} />}
       {editing && <TransitionForm row={editing} catalogs={catalogs} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
     </section>
   )
@@ -135,11 +194,70 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
   )
 }
 
-function EnquiryForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClose: () => void; onDone: (m: string) => void }) {
+/** The lead questions, asked the same way when a lead is added and when it is updated after a call. */
+function LeadFields({ lead, set, catalogs }: { lead: Lead; set: (l: Lead) => void; catalogs: Catalogs }) {
+  const choice = (label: string, on: boolean, pick: () => void) => <button type="button" className={on ? 'on' : ''} aria-pressed={on} onClick={pick}>{label}</button>
+  return (
+    <div className="lead-fields">
+      <div className="lead-q">
+        <span>Interested?</span>
+        <div className="seg">{choice('Yes', lead.interested === true, () => set({ ...lead, interested: true }))}{choice('No', lead.interested === false, () => set({ ...lead, interested: false }))}{choice('Not asked yet', lead.interested === null, () => set({ ...lead, interested: null }))}</div>
+      </div>
+      {lead.interested === true && (
+        <div className="lead-q">
+          <span>How interested? <strong>{lead.interestPct}% · {heat(lead.interestPct)[0]}</strong></span>
+          <input type="range" min={0} max={100} step={5} value={lead.interestPct} onChange={(e) => set({ ...lead, interestPct: Number(e.target.value) })} aria-label="Interest percentage" />
+        </div>
+      )}
+      <div className="lead-q">
+        <span>Call done?</span>
+        <div className="seg">{choice('Yes', lead.callDone, () => set({ ...lead, callDone: true, callAt: lead.callAt || localInput(new Date()) }))}{choice('No', !lead.callDone, () => set({ ...lead, callDone: false }))}</div>
+      </div>
+      {lead.callDone && (
+        <div className="form-grid" style={{ gridTemplateColumns: '1fr' }}>
+          <label>Call date &amp; time<input type="datetime-local" value={lead.callAt} max={localInput(new Date())} onChange={(e) => set({ ...lead, callAt: e.target.value })} /></label>
+        </div>
+      )}
+      <div className="form-grid">
+        <label>Enquiry location<input value={lead.location} maxLength={200} onChange={(e) => set({ ...lead, location: e.target.value })} placeholder="Area / city the person is from" /></label>
+        <label>Interested in which branch
+          <select value={lead.interestedBranchId} onChange={(e) => set({ ...lead, interestedBranchId: e.target.value })}><option value="">Not decided</option>{catalogs.branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</select>
+        </label>
+      </div>
+      <label className="full-label">Call remark<textarea value={lead.callRemark} maxLength={500} onChange={(e) => set({ ...lead, callRemark: e.target.value })} placeholder="What did the person say on the call?" /></label>
+    </div>
+  )
+}
+
+function LeadForm({ row, catalogs, onClose, onDone }: { row: EnquiryRow; catalogs: Catalogs; onClose: () => void; onDone: (m: string) => void }) {
+  const [lead, setLead] = useState<Lead>({ visited: row.visited, interested: row.interested, interestPct: row.interestPct ?? 50, callDone: row.callDone, callAt: row.callAt ? localInput(new Date(row.callAt)) : '', callRemark: row.callRemark ?? '', location: row.location ?? '', interestedBranchId: row.interestedBranchId ?? '' })
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  const save = () => start(async () => {
+    const res = await updateLeadAction({ enquiryId: row.id, lead: leadPayload(lead) })
+    if (!res.ok) return setError(res.error)
+    onDone(`Lead details saved: ${row.enquiryNo}`)
+  })
+  return (
+    <Modal title={`Lead details — ${row.enquiryNo}`} onClose={onClose}>
+      <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name} · {row.phone} · {row.course ?? row.department ?? 'no course yet'} · <strong>{STATUS_LABEL[row.status]}</strong></p>
+      <LeadFields lead={lead} set={setLead} catalogs={catalogs} />
+      {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11, marginTop: 10 }}>{error}</p>}
+      <div className="modal-actions">
+        <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
+        <button type="button" className="button primary" disabled={pending} onClick={save}>{pending ? 'Saving…' : 'Save lead details'}</button>
+      </div>
+    </Modal>
+  )
+}
+
+/** asLead: a lead from the website, e-mail or another source (not visited yet). Otherwise a visited enquiry: the person is in the office. */
+function EnquiryForm({ asLead, catalogs, onClose, onDone }: { asLead: boolean; catalogs: Catalogs; onClose: () => void; onDone: (m: string) => void }) {
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   const [deptId, setDeptId] = useState('')
   const [occId, setOccId] = useState('')
+  const [lead, setLead] = useState<Lead>(NEW_LEAD)
   const occName = catalogs.occupationTypes.find((o) => o.id === occId)?.value
   const courses = catalogs.courses.filter((c) => !deptId || c.departmentId === deptId)
 
@@ -150,6 +268,7 @@ function EnquiryForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClos
     start(async () => {
       const res = await createEnquiryAction({
         person: { firstName: val(fd, 'firstName') ?? '', lastName: val(fd, 'lastName'), phone: val(fd, 'phone') ?? '', altPhone: val(fd, 'altPhone') },
+        lead: { ...leadPayload(lead), visited: !asLead },
         occupation: occId
           ? { typeId: occId, schoolOrCollege: val(fd, 'school'), qualification: val(fd, 'qualification'), semester: val(fd, 'semester'), jobRole: val(fd, 'jobRole'), company: val(fd, 'company'), skills: val(fd, 'skills'), country: val(fd, 'country') }
           : undefined,
@@ -158,7 +277,7 @@ function EnquiryForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClos
         followUpDate: val(fd, 'followUpDate'), expectedJoinDate: val(fd, 'expectedJoin'), remarks: val(fd, 'remarks'),
       })
       if (!res.ok) return setError(res.error)
-      onDone(`Enquiry ${res.data?.enquiryNo} saved${res.data?.existingPerson ? ' (existing student matched by phone)' : ''}`)
+      onDone(`${asLead ? 'Lead' : 'Visited enquiry'} ${res.data?.enquiryNo} saved${res.data?.existingPerson ? ' (existing student matched by phone)' : ''}`)
     })
   }
 
@@ -169,24 +288,24 @@ function EnquiryForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClos
   )
 
   return (
-    <Modal title="Add enquiry" onClose={onClose}>
+    <Modal title={asLead ? 'Add lead' : 'Add visited enquiry'} onClose={onClose}>
       <form onSubmit={submit}>
         <div className="form-grid">
           <label>First name<span className="required-mark">*</span><input name="firstName" required /></label>
           <label>Last name<input name="lastName" placeholder="Optional" /></label>
           <label>Contact no.<span className="required-mark">*</span><input name="phone" type="tel" required placeholder="10-digit mobile" /></label>
           <label>Alternate no.<input name="altPhone" type="tel" placeholder="Optional" /></label>
-          <label>Current status<span className="required-mark">*</span>
-            <select value={occId} onChange={(e) => setOccId(e.target.value)} required><option value="" disabled>Select current status</option>{catalogs.occupationTypes.map((o) => <option key={o.id} value={o.id}>{o.value}</option>)}</select>
+          <label>Current status{!asLead && <span className="required-mark">*</span>}
+            <select value={occId} onChange={(e) => setOccId(e.target.value)} required={!asLead}><option value="" disabled={!asLead}>{asLead ? '—' : 'Select current status'}</option>{catalogs.occupationTypes.map((o) => <option key={o.id} value={o.id}>{o.value}</option>)}</select>
           </label>
           {occName === 'Student' && <><label>School/college name<input name="school" /></label><label>Qualification<input name="qualification" /></label><label>Semester<input name="semester" placeholder="Optional" /></label></>}
           {occName === 'Working' && <><label>Job role<input name="jobRole" /></label><label>Qualification<input name="qualification" /></label><label>Company name<input name="company" /></label></>}
           {occName === 'Unemployed' && <><label>Skills<input name="skills" /></label><label>Qualification<input name="qualification" /></label></>}
           {occName === 'Abroad' && <><label>Country<input name="country" /></label><label>Qualification<input name="qualification" /></label><label>School/college name<input name="school" /></label></>}
-          {sel('classModeId', 'Mode of classes', catalogs.classModes, true)}
-          {sel('sourceId', 'Source of enquiry', catalogs.sources, true)}
-          <label>Department<span className="required-mark">*</span>
-            <select value={deptId} onChange={(e) => setDeptId(e.target.value)} required><option value="" disabled>Select department</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+          {sel('classModeId', 'Mode of classes', catalogs.classModes, !asLead)}
+          {sel('sourceId', asLead ? 'Lead came from' : 'Source of enquiry', asLead ? catalogs.sources.filter((s) => !['Random call', 'Direct visit'].includes(s.value)) : catalogs.sources, true)}
+          <label>Department{!asLead && <span className="required-mark">*</span>}
+            <select value={deptId} onChange={(e) => setDeptId(e.target.value)} required={!asLead}><option value="" disabled={!asLead}>{asLead ? '—' : 'Select department'}</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
           </label>
           <label>Course<select name="courseId" defaultValue=""><option value="">{courses.length ? '—' : 'No courses defined yet'}</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
           <label>Proposed fee (₹)<input name="proposedFee" type="number" min="0" step="1" /></label>
@@ -194,10 +313,12 @@ function EnquiryForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClos
           <label>Expected to join<input name="expectedJoin" type="date" /></label>
         </div>
         <label className="full-label">Remarks<textarea name="remarks" /></label>
+        <h3 className="form-section">Lead details</h3>
+        <LeadFields lead={lead} set={setLead} catalogs={catalogs} />
         {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11, marginTop: 10 }}>{error}</p>}
         <div className="modal-actions">
           <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
-          <button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save enquiry'}</button>
+          <button className="button primary" disabled={pending}>{pending ? 'Saving…' : asLead ? 'Save lead' : 'Save enquiry'}</button>
         </div>
       </form>
     </Modal>

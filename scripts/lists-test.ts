@@ -1,0 +1,99 @@
+// List screens: search, filters, date range and sort, against the real DB inside ONE transaction that is rolled back.
+import { sql } from 'drizzle-orm'
+import { db, pool } from '../lib/db/client'
+import { branches, departments, lookups, users } from '../lib/db/schema'
+import { applyTenant, type Actor } from '../lib/db/withTenant'
+import type { ListQuery } from '../lib/list-query'
+import { callFollowUps, createEnquiry, followUpCall, listCallsPage, listEnquiries, logCall, promoteCall, transitionEnquiry } from '../modules/enquiries/service'
+import { createRegistration, listRegistrations } from '../modules/registrations/service'
+import { listFeesPage } from '../modules/fees/service'
+import { certificatePage } from '../modules/certificates/service'
+import { eq } from 'drizzle-orm'
+
+class Rollback extends Error {}
+let failed = 0
+const check = (n: string, ok: boolean, x = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? ' - ' + x : ''}`); if (!ok) failed++ }
+const today = new Date().toISOString().slice(0, 10)
+
+async function main() {
+  try {
+    await db.transaction(async (tx) => {
+      const [a] = await tx.insert(branches).values({ code: 'LQ1', name: 'Lists' }).returning()
+      const [u] = await tx.insert(users).values({ branchId: a.id, name: 'Lister', email: 'lists@test.invalid', passwordHash: 'x' }).returning()
+      const [d1, d2] = await tx.select().from(departments).limit(2)
+      const [reason] = await tx.select().from(lookups).where(eq(lookups.kind, 'not_joined_reason')).limit(1)
+      const act: Actor = { userId: u.id, role: 'branch_manager', branchId: a.id }
+      await applyTenant(tx, act)
+
+      const e1 = await createEnquiry(tx, act, { person: { firstName: 'Aman', lastName: 'Gill', phone: '9811100001' }, departmentId: d1.id, proposedFee: 1000000 })
+      const e2 = await createEnquiry(tx, act, { person: { firstName: 'Bina', phone: '9811100002' }, departmentId: d2?.id ?? d1.id, proposedFee: 3000000, followUpDate: '2020-01-01' })
+      await createEnquiry(tx, act, { person: { firstName: 'Chetan', phone: '9811100003' }, departmentId: d1.id })
+      await transitionEnquiry(tx, act, { enquiryId: e1.enquiry.id, to: 'not_joined', notJoinedReasonId: reason.id })
+      await tx.execute(sql`update enquiries set created_at = now() - interval '40 days' where id = ${e2.enquiry.id}`)
+
+      const enq = (query: ListQuery) => listEnquiries(tx, act, { query })
+      check('search matches full name "aman gill"', (await enq({ q: 'aman gill' })).total === 1)
+      check('status filter', (await enq({ f: { status: 'not_joined' } })).rows.every((r) => r.status === 'not_joined') && (await enq({ f: { status: 'not_joined' } })).total === 1)
+      check('department filter', (await enq({ f: { dept: d1.id } })).rows.every((r) => r.department === d1.name))
+      check('follow-up overdue filter', (await enq({ f: { follow: 'overdue' } })).rows.map((r) => r.name).join() === 'Bina')
+      check('date range excludes the 40-day-old enquiry', (await enq({ from: today, to: today })).total === 2)
+      check('date "to" alone keeps only older ones', (await enq({ to: new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10) })).total === 1)
+      const byName = (await enq({ sort: 'name', dir: 'asc' })).rows.map((r) => r.name)
+      check('sort by name ascending', byName.join() === 'Aman Gill,Bina,Chetan', byName.join())
+      check('sort by fee descending, blanks last', (await enq({ sort: 'fee', dir: 'desc' })).rows.map((r) => r.name).join() === 'Bina,Aman Gill,Chetan')
+      check('junk filter values are ignored, not an SQL error', (await enq({ f: { status: 'x; drop', dept: 'not-a-uuid' }, sort: 'evil', from: '2020-13-99' })).total === 3)
+      check('unassigned filter', (await enq({ f: { assigned: 'none' } })).total === 0 && (await enq({ f: { assigned: 'me' } })).total === 3)
+
+      const c1 = await logCall(tx, act, { person: { firstName: 'Dev', phone: '9811100004' }, departmentId: d1.id, status: 'Interested', followUpDate: today })
+      const c2 = await logCall(tx, act, { person: { firstName: 'Esha', phone: '9811100005' }, departmentId: d1.id })
+      await promoteCall(tx, act, c2.call.id)
+      const calls = (query: ListQuery) => listCallsPage(tx, act, { query })
+      check('calls: converted filter', (await calls({ f: { converted: 'yes' } })).rows.map((r) => r.name).join() === 'Esha')
+      check('calls: not converted + follow-up today', (await calls({ f: { converted: 'no', follow: 'today' } })).rows.map((r) => r.name).join() === 'Dev')
+      check('calls: search by status text', (await calls({ q: 'interest' })).total === 1)
+      check('calls: today range + mine', (await calls({ from: today, to: today, f: { mine: 'yes' } })).total === 2)
+
+      const fails = async (fn: () => Promise<unknown>) => { await tx.execute(sql`savepoint s`); try { await fn(); return false } catch { await tx.execute(sql`rollback to savepoint s`); return true } }
+      const dev = async () => (await calls({ q: 'Dev' })).rows[0]
+      check('follow-up: "Will visit" needs the expected visit date', await fails(() => followUpCall(tx, act, { callId: c1.call.id, status: 'Will visit', nextFollowUp: today })))
+      check('follow-up: needs the next follow-up date', await fails(() => followUpCall(tx, act, { callId: c1.call.id, status: 'In process' })))
+      check('follow-up: not on a call that is already an enquiry', await fails(() => followUpCall(tx, act, { callId: c2.call.id, status: 'In process', nextFollowUp: today })))
+      await followUpCall(tx, act, { callId: c1.call.id, status: 'Will visit', expectedVisitDate: '2030-01-05', nextFollowUp: '2030-01-04', interested: true, interestPct: 80, callRemark: 'will come Saturday' })
+      let row = await dev()
+      check('follow-up: the call shows the latest state', row.status === 'Will visit' && row.expectedVisitDate === '2030-01-05' && row.followUpDate === '2030-01-04' && row.interestPct === 80 && row.followUps === 1, JSON.stringify(row))
+      check('calls: interest filter + sort', (await calls({ f: { interest: 'yes' }, sort: 'interest', dir: 'desc' })).rows.map((r) => r.name).join() === 'Dev' && (await calls({ f: { interest: 'unset' } })).total === 1)
+      check('follow-up: "Dead lead" needs a reason', await fails(() => followUpCall(tx, act, { callId: c1.call.id, status: 'Dead lead' })))
+      await followUpCall(tx, act, { callId: c1.call.id, status: 'Dead lead', deadReason: 'joined elsewhere', interested: true, interestPct: 80 })
+      row = await dev()
+      check('follow-up: a dead lead has no follow-up, visit date or interest', row.status === 'Dead lead' && row.followUpDate === null && row.expectedVisitDate === null && row.interested === false && row.interestPct === null && row.deadReason === 'joined elsewhere', JSON.stringify(row))
+      const hist = await callFollowUps(tx, act, c1.call.id)
+      check('follow-up: history keeps every call', hist.length === 2 && hist.some((h) => h.status === 'Will visit' && h.callRemark === 'will come Saturday') && hist.some((h) => h.status === 'Dead lead'))
+
+      await createRegistration(tx, act, { person: { firstName: 'Farah', phone: '9811100006' }, departmentId: d1.id, totalFee: 500000, enrollmentDate: '2026-01-15' })
+      await createRegistration(tx, act, { person: { firstName: 'Gagan', phone: '9811100007' }, departmentId: d1.id, totalFee: 900000, enrollmentDate: '2026-03-10', kind: 'new' })
+      const regs = (query: ListQuery) => listRegistrations(tx, act, { query })
+      check('registrations: enrolment date range', (await regs({ from: '2026-03-01', to: '2026-03-31' })).rows.map((r) => r.name).join() === 'Gagan')
+      check('registrations: sort by fee ascending', (await regs({ sort: 'fee', dir: 'asc' })).rows.map((r) => r.name).join() === 'Farah,Gagan')
+      check('registrations: status filter', (await regs({ f: { status: 'on_hold' } })).total === 0 && (await regs({ f: { status: 'active', kind: 'new' } })).total === 2)
+
+      const fees = (query: ListQuery) => listFeesPage(tx, act, { query })
+      check('fees: dues filter', (await fees({ f: { balance: 'due' } })).total === 2 && (await fees({ f: { balance: 'cleared' } })).total === 0)
+      check('fees: sort by balance desc', (await fees({ sort: 'balance', dir: 'desc' })).rows.map((r) => r.name).join() === 'Gagan,Farah')
+      for (const s of ['due', 'paid', 'total', 'name', 'reg', 'enrolled']) await fees({ sort: s, dir: 'asc', f: { balance: 'overdue', status: 'active', dept: d1.id }, from: '2026-01-01', to: '2026-12-31', q: 'a' })
+      check('fees: every sort + filter combination runs', true)
+
+      const certs = (query: ListQuery) => certificatePage(tx, act, { query })
+      check('students: blocked filter (fees due)', (await certs({ f: { cert: 'blocked' } })).total === 2 && (await certs({ f: { cert: 'issued' } })).total === 0)
+      for (const c of ['eligible', 'pending', 'revoked']) for (const s of ['name', 'reg', 'attendance', 'enrolled', 'balance']) await certs({ f: { cert: c, status: 'active', dept: d1.id }, sort: s, dir: 'desc', from: '2026-01-01', q: 'g' })
+      check('students: every sort + filter combination runs', (await certs({ sort: 'name', dir: 'asc', from: '2026-01-01', to: '2026-01-31' })).rows.map((r) => r.name).join() === 'Farah')
+
+      throw new Rollback()
+    })
+  } catch (e) {
+    if (!(e instanceof Rollback)) { console.error(e); failed++ }
+  }
+  await pool.end()
+  console.log(failed ? `\n${failed} FAILED` : '\nALL PASS')
+  process.exit(failed ? 1 : 0)
+}
+main()

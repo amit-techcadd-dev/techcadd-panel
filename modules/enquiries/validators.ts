@@ -26,8 +26,25 @@ export const personInput = z.object({
   email: z.string().email().optional().nullable(),
 })
 
+/** Lead details: interested or not (with a percentage when yes), the call, the location, the branch they want. */
+export const leadInput = z.object({
+  interested: z.boolean().optional().nullable(), // null = not asked yet
+  interestPct: z.number().int().min(0).max(100).optional().nullable(),
+  visited: z.boolean().default(false), // came to the branch
+  callDone: z.boolean().default(false),
+  callAt: z.string().datetime({ offset: true }).optional().nullable(), // date + time of the call; defaults to now when the call is done
+  callRemark: optText,
+  location: z.string().trim().max(200).optional().nullable(),
+  interestedBranchId: optUuid,
+}).refine((l) => l.interested !== true || l.interestPct != null, 'Enter how interested the lead is (percentage)')
+export type LeadInput = z.input<typeof leadInput>
+
+export const updateLeadInput = z.object({ enquiryId: uuid, lead: leadInput })
+export type UpdateLeadInput = z.input<typeof updateLeadInput>
+
 export const createEnquiryInput = z.object({
   person: personInput,
+  lead: leadInput.optional(),
   occupation: occupationInput.optional(),
   sourceId: optUuid,
   departmentId: optUuid,
@@ -52,8 +69,29 @@ export const transitionInput = z.object({
 })
 export type TransitionInput = z.infer<typeof transitionInput>
 
+/** Lead details of a random call. */
+const callLead = {
+  callRemark: optText, // what the caller said
+  interested: z.boolean().optional().nullable(),
+  interestPct: z.number().int().min(0).max(100).optional().nullable(),
+  expectedVisitDate: isoDate.optional().nullable(), // status "Will visit"
+  deadReason: optText, // status "Dead lead"
+}
+
+/** One follow-up call on a random call. */
+export const followUpCallInput = z.object({
+  callId: uuid,
+  calledAt: z.string().datetime({ offset: true }).optional().nullable(), // defaults to now
+  status: z.string().trim().min(1, 'Choose the status after this call').max(100),
+  remarks: optText, // your own remark
+  nextFollowUp: isoDate.optional().nullable(),
+  ...callLead,
+})
+export type FollowUpCallInput = z.infer<typeof followUpCallInput>
+
 export const logCallInput = z.object({
   person: personInput,
+  ...callLead,
   qualification: optText,
   collegeName: optText,
   departmentId: optUuid,
@@ -64,3 +102,16 @@ export const logCallInput = z.object({
   followUpDate: isoDate.optional().nullable(),
 })
 export type LogCallInput = z.infer<typeof logCallInput>
+
+/** Editing a logged call: what was discussed, not who called (the caller is a person record). */
+export const updateCallInput = z.object({
+  id: z.string().uuid(),
+  ...callLead,
+  departmentId: optUuid,
+  courseId: optUuid,
+  proposedFee: paise,
+  status: optText,
+  remarks: optText,
+  followUpDate: isoDate.optional().nullable(),
+})
+export type UpdateCallInput = z.infer<typeof updateCallInput>

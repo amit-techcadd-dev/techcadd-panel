@@ -4,6 +4,9 @@ import { useState, useTransition } from 'react'
 import { Plus } from 'lucide-react'
 import { createUserAction, resetUserPasswordAction, setUserActiveAction, setUserRolesAction, type NewMember } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
+import { ListToolbar, SortTh } from '@/components/list-toolbar'
+import { Pager } from '@/components/pager'
+import { useLocalList } from '@/components/use-local-list'
 import type { StaffRow } from '@/modules/users/service'
 
 /** A role this viewer may hand out (computed on the server: no privilege escalation). */
@@ -20,6 +23,18 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
   const [resetInfo, setResetInfo] = useState<{ email: string; tempPassword: string } | null>(null)
   const label = (k: string) => roles.find((r) => r.key === k)?.name ?? k
   const grantable = roles.filter((r) => r.grantable && r.kind !== 'student')
+  const branchOf = (u: StaffRow) => (u.branchCode ? `${u.branchCode} — ${u.branchName}` : 'Head office')
+  const list = useLocalList(rows, {
+    text: (u) => `${u.name} ${u.email} ${u.phone ?? ''} ${u.roles.map(label).join(' ')}`,
+    filters: {
+      role: (u, v) => u.roles.includes(v as StaffRow['roles'][number]),
+      branch: (u, v) => (v === 'ho' ? !u.branchCode : u.branchCode === v),
+      status: (u, v) => (v === 'active' ? u.isActive : v === 'inactive' ? !u.isActive : v === 'never' ? !u.lastLoginAt : true),
+    },
+    date: (u) => u.createdAt,
+    sorts: { name: (u) => u.name, email: (u) => u.email, branch: (u) => branchOf(u), status: (u) => (u.isActive ? 0 : 1), joined: (u) => u.createdAt, login: (u) => u.lastLoginAt },
+  })
+  const branchOpts = [...new Map(rows.map((u) => [u.branchCode ?? 'ho', branchOf(u)])).entries()].map(([value, l]) => ({ value, label: l })).sort((a, b) => a.label.localeCompare(b.label))
 
   return (
     <section className="page-container table-page">
@@ -28,17 +43,28 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
         <div className="heading-actions">{canCreate && <button className="button primary" onClick={() => setAdding(true)}><Plus size={17} /> Add staff</button>}</div>
       </div>
       <div className="panel table-panel">
+        <ListToolbar list={list} placeholder="Search name, e-mail, phone or role…" dateLabel="Added"
+          filters={[
+            { key: 'role', label: 'Role', options: roles.map((r) => ({ value: r.key, label: r.name })) },
+            ...(branchOpts.length > 1 ? [{ key: 'branch', label: 'Branch', options: branchOpts }] : []),
+            { key: 'status', label: 'Status', options: [{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }, { value: 'never', label: 'Never signed in' }] },
+          ]}
+          sorts={[
+            { key: 'name', label: 'Name A–Z', dir: 'asc' }, { key: 'name', label: 'Name Z–A', dir: 'desc' }, { key: 'email', label: 'E-mail', dir: 'asc' },
+            { key: 'branch', label: 'Branch', dir: 'asc' }, { key: 'joined', label: 'Newest first', dir: 'desc' }, { key: 'joined', label: 'Oldest first', dir: 'asc' },
+            { key: 'login', label: 'Last sign-in, latest', dir: 'desc' },
+          ]} />
         <div className="table-scroll">
           <table>
-            <thead><tr><th>Name</th><th>Email</th><th>Roles</th><th>Branch</th><th>Status</th><th /></tr></thead>
+            <thead><tr><SortTh list={list} k="name">Name</SortTh><SortTh list={list} k="email">Email</SortTh><th>Roles</th><SortTh list={list} k="branch">Branch</SortTh><SortTh list={list} k="status">Status</SortTh><th /></tr></thead>
             <tbody>
-              {rows.map((u) => (
+              {list.rows.map((u) => (
                 <tr key={u.id}>
-                  <td><strong>{u.name}</strong></td>
+                  <td><strong>{u.name}</strong>{u.phone && <small style={{ display: 'block' }}>{u.phone}</small>}</td>
                   <td>{u.email}</td>
                   <td style={{ whiteSpace: 'normal', maxWidth: 260 }}>{u.roles.map(label).join(', ')}</td>
-                  <td>{u.branchCode ? `${u.branchCode} — ${u.branchName}` : 'Head office'}</td>
-                  <td><span className={`status-badge ${u.isActive ? 'status-green' : 'status-slate'}`}><span className="status-dot" />{u.isActive ? 'Active' : 'Inactive'}</span></td>
+                  <td style={{ whiteSpace: 'normal', maxWidth: 190 }}>{branchOf(u)}</td>
+                  <td><span className={`status-badge ${u.isActive ? 'status-green' : 'status-slate'}`}><span className="status-dot" />{u.isActive ? 'Active' : 'Inactive'}</span><small style={{ display: 'block', marginTop: 3 }}>{u.lastLoginAt ? `Last sign-in ${new Date(u.lastLoginAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` : 'Never signed in'}</small></td>
                   <td>{canEdit && u.id !== currentUserId && (<div style={{ display: 'flex', gap: 6 }}>
                     {!u.roles.includes('student') && <button className="filter-button" disabled={pending} onClick={() => setEditing(u)}>Edit roles</button>}
                     <button className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await resetUserPasswordAction(u.id); if (r.ok) setResetInfo(r.data!); else notify(r.error) })}>Reset password</button>
@@ -46,10 +72,11 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
                   </div>)}</td>
                 </tr>
               ))}
-              {!rows.length && <tr><td colSpan={6} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>No staff yet.</td></tr>}
+              {!list.rows.length && <tr><td colSpan={6} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No staff match these filters.' : 'No staff yet.'}</td></tr>}
             </tbody>
           </table>
         </div>
+        <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={false} setPage={list.setPage} noun="people" />
       </div>
       {adding && <StaffForm roles={grantable} branches={branches} isSuper={isSuper} defaultBranch={actingBranchId} onClose={() => setAdding(false)} onCreated={(c) => { setAdding(false); setCreated(c) }} />}
       {editing && <RolesForm user={editing} roles={grantable} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}

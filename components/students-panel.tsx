@@ -1,15 +1,15 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { Search } from 'lucide-react'
 import { approveCertificateAction, clearCertificateFeesAction, createStudentLoginAction, queryStudentsAction, rejectCertificateAction, requestCertificateAction, revokeCertificateAction } from '@/app/actions'
+import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
 import type { Summaries } from '@/modules/reports/service'
 import { Err, Modal } from '@/components/modal'
 import type { CertOverviewRow } from '@/modules/certificates/service'
 
-export function StudentsPanel({ rows, total, summary, canRequest, canApprove, canClear, canCreateLogin, notify }: { rows: CertOverviewRow[]; total: number; summary: Summaries['students']; canRequest: boolean; canClear: boolean; canApprove: boolean; canCreateLogin: boolean; notify: (m: string) => void }) {
+export function StudentsPanel({ rows, total, summary, departments, canRequest, canApprove, canClear, canCreateLogin, notify }: { rows: CertOverviewRow[]; total: number; summary: Summaries['students']; departments: { id: string; name: string }[]; canRequest: boolean; canClear: boolean; canApprove: boolean; canCreateLogin: boolean; notify: (m: string) => void }) {
   const list = usePagedList({ rows, total }, queryStudentsAction)
   const [reasonFor, setReasonFor] = useState<{ row: CertOverviewRow; kind: 'reject' | 'revoke' } | null>(null)
   const [busy, start] = useTransition()
@@ -27,10 +27,20 @@ export function StudentsPanel({ rows, total, summary, canRequest, canApprove, ca
         <div><strong className="text-blue">{summary.issued}</strong><span>Issued</span></div>
       </div>
       <div className="panel table-panel">
-        <div className="table-toolbar"><div className="table-search"><Search size={16} /><input value={list.q} onChange={(e) => list.setQ(e.target.value)} placeholder="Search by name or registration ID…" /></div></div>
+        <ListToolbar list={list} placeholder="Search name, phone, registration ID or certificate no.…" dateLabel="Enrolled"
+          filters={[
+            { key: 'cert', label: 'Certificate', options: [{ value: 'eligible', label: 'Eligible now' }, { value: 'blocked', label: 'Not yet eligible' }, { value: 'pending', label: 'Awaiting approval' }, { value: 'issued', label: 'Issued' }, { value: 'revoked', label: 'Revoked' }] },
+            { key: 'status', label: 'Registration', options: [{ value: 'active', label: 'Active' }, { value: 'on_hold', label: 'On hold' }, { value: 'discontinued', label: 'Discontinued' }, { value: 'completed', label: 'Completed' }] },
+            { key: 'dept', label: 'Department', options: opts(departments, (d) => d.id, (d) => d.name) },
+          ]}
+          sorts={[
+            { key: 'name', label: 'Name A–Z', dir: 'asc' }, { key: 'reg', label: 'Registration ID', dir: 'asc' },
+            { key: 'attendance', label: 'Attendance, highest', dir: 'desc' }, { key: 'attendance', label: 'Attendance, lowest', dir: 'asc' },
+            { key: 'enrolled', label: 'Enrolled, latest', dir: 'desc' }, { key: 'balance', label: 'Fee balance, highest', dir: 'desc' },
+          ]} />
         <div className="table-scroll">
           <table>
-            <thead><tr><th>Student</th><th>Course</th><th>Attendance</th><th>Certificate status</th><th /></tr></thead>
+            <thead><tr><SortTh list={list} k="name">Student</SortTh><th>Course</th><SortTh list={list} k="attendance" first="desc">Attendance</SortTh><th>Certificate status</th><th /></tr></thead>
             <tbody>
               {list.rows.map((r) => {
                 const el = r.eligibility
@@ -68,7 +78,7 @@ export function StudentsPanel({ rows, total, summary, canRequest, canApprove, ca
                   </tr>
                 )
               })}
-              {!list.rows.length && !list.loading && <tr><td colSpan={5} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.q ? 'No matches.' : 'No students registered yet.'}</td></tr>}
+              {!list.rows.length && !list.loading && <tr><td colSpan={5} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No students match these filters.' : 'No students registered yet.'}</td></tr>}
             </tbody>
           </table>
         </div>

@@ -6,18 +6,18 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
-  Activity, Bell, BookOpen, CalendarDays, Check, ChevronDown, Clock3, ClipboardList, FileText, GraduationCap, LayoutDashboard,
-  LogOut, Menu, Phone, Search, Settings, ShieldCheck, SlidersHorizontal, Target, Users, WalletCards, X,
+  Activity, Bell, BookOpen, Building2, CalendarDays, Check, ChevronDown, Clock3, ClipboardList, FileText, GraduationCap, LayoutDashboard,
+  Inbox, LogOut, Menu, Phone, Search, Settings, ShieldCheck, SlidersHorizontal, Target, Users, WalletCards, X,
 } from 'lucide-react'
 import { setActingBranchAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
 import { MODULES, moduleForPath, type ModuleKey } from '@/lib/panel/modules'
 
 const ICON: Record<ModuleKey, typeof Phone> = {
-  Dashboard: LayoutDashboard, 'Random Call': Phone, 'My Leads': Phone, 'Lead Distribution': Users, Enquiry: ClipboardList,
+  Dashboard: LayoutDashboard, 'Random Call': Phone, Leads: Inbox, 'My Leads': Phone, 'Lead Distribution': Users, Enquiry: ClipboardList,
   Registration: FileText, 'Enquiry Update': Activity, 'Registration Update': SlidersHorizontal, Fees: WalletCards,
   Students: GraduationCap, Attendance: CalendarDays, Timetable: Clock3, Courses: BookOpen, Reports: Target,
-  'Users & Staff': Users, 'Roles & Permissions': ShieldCheck, Settings,
+  'Users & Staff': Users, 'Roles & Permissions': ShieldCheck, Branches: Building2, Settings,
 }
 const GROUPS = ['Overview', 'Admissions', 'Management', 'Administration']
 
@@ -56,18 +56,18 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, n
           </div>
           <div className="branch-select">
             <div className="branch-icon">{user.branchInitials}</div>
-            {isSuper ? (
+            {isSuper || branches.length > 1 ? (
               <div style={{ flex: 1, minWidth: 0 }}>
                 <small>Working in</small>
                 <select aria-label="Working branch" value={actingBranchId ?? ''} onChange={(e) => { void setActingBranchAction(e.target.value) }} style={{ width: '100%', border: 0, background: 'transparent', fontWeight: 600, fontSize: 12 }}>
-                  <option value="">All branches (view only)</option>
+                  {isSuper && <option value="">All branches (view only)</option>}
                   {branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}
                 </select>
               </div>
             ) : (
               <div><strong>{user.branchName}</strong><small>{user.branchSub}</small></div>
             )}
-            {!isSuper && <ChevronDown size={15} />}
+            {!isSuper && branches.length <= 1 && <ChevronDown size={15} />}
           </div>
           <nav className="nav-list">
             {GROUPS.map((group) => {

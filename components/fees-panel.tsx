@@ -1,8 +1,9 @@
 'use client'
 
 import { useEffect, useState, useTransition } from 'react'
-import { Search, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { applyDiscountAction, loadReceiptsAction, queryFeesAction, recordPaymentAction } from '@/app/actions'
+import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
 import type { Summaries } from '@/modules/reports/service'
@@ -25,12 +26,13 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 }
 
 export function FeesPanel({
-  rows, total, summary, paymentModes, canCollect, canDiscount, notify,
+  rows, total, summary, paymentModes, departments, canCollect, canDiscount, notify,
 }: {
   rows: FeeRow[]
   total: number
   summary: Summaries['fees']
   paymentModes: { id: string; value: string }[]
+  departments: { id: string; name: string }[]
   canCollect: boolean
   canDiscount: boolean
   notify: (m: string) => void
@@ -51,10 +53,20 @@ export function FeesPanel({
         <div><strong>{summary.registrations.toLocaleString('en-IN')}</strong><span>Registrations</span></div>
       </div>
       <div className="panel table-panel">
-        <div className="table-toolbar"><div className="table-search"><Search size={16} /><input value={list.q} onChange={(e) => list.setQ(e.target.value)} placeholder="Search by registration ID, name or phone…" /></div></div>
+        <ListToolbar list={list} placeholder="Search by registration ID, name or phone…" dateLabel="Next due" dateFuture
+          filters={[
+            { key: 'balance', label: 'Balance', options: [{ value: 'due', label: 'Has dues' }, { value: 'overdue', label: 'Overdue' }, { value: 'cleared', label: 'Cleared' }] },
+            { key: 'status', label: 'Registration', options: [{ value: 'active', label: 'Active' }, { value: 'on_hold', label: 'On hold' }, { value: 'discontinued', label: 'Discontinued' }, { value: 'completed', label: 'Completed' }] },
+            { key: 'dept', label: 'Department', options: opts(departments, (d) => d.id, (d) => d.name) },
+          ]}
+          sorts={[
+            { key: 'due', label: 'Next due, soonest', dir: 'asc' }, { key: 'balance', label: 'Balance, highest', dir: 'desc' }, { key: 'balance', label: 'Balance, lowest', dir: 'asc' },
+            { key: 'paid', label: 'Paid, highest', dir: 'desc' }, { key: 'total', label: 'Total, highest', dir: 'desc' },
+            { key: 'name', label: 'Name A–Z', dir: 'asc' }, { key: 'reg', label: 'Registration ID', dir: 'asc' }, { key: 'enrolled', label: 'Enrolled, latest', dir: 'desc' },
+          ]} />
         <div className="table-scroll">
           <table>
-            <thead><tr><th>Registration ID</th><th>Student</th><th>Course</th><th>Total</th><th>Paid</th><th>Balance</th><th>Next installment</th><th /></tr></thead>
+            <thead><tr><SortTh list={list} k="reg">Registration ID</SortTh><SortTh list={list} k="name">Student</SortTh><th>Course</th><SortTh list={list} k="total" first="desc">Total</SortTh><SortTh list={list} k="paid" first="desc">Paid</SortTh><SortTh list={list} k="balance" first="desc">Balance</SortTh><SortTh list={list} k="due">Next installment</SortTh><th /></tr></thead>
             <tbody>
               {list.rows.map((r) => (
                 <tr key={r.registrationId}>
@@ -74,7 +86,7 @@ export function FeesPanel({
                   </td>
                 </tr>
               ))}
-              {!list.rows.length && !list.loading && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.q ? 'No matches.' : 'No registrations to collect fees from yet.'}</td></tr>}
+              {!list.rows.length && !list.loading && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'Nothing matches these filters.' : 'No registrations to collect fees from yet.'}</td></tr>}
             </tbody>
           </table>
         </div>
