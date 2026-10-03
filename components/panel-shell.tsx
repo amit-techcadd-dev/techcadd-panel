@@ -7,14 +7,14 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
   Activity, Bell, BookOpen, Building2, CalendarDays, Check, ChevronDown, Clock3, ClipboardList, FileText, GraduationCap, LayoutDashboard,
-  Inbox, LogOut, Menu, Phone, Search, Settings, ShieldCheck, SlidersHorizontal, Target, Users, WalletCards, X,
+  Inbox, LogOut, Menu, Phone, Search, Settings, ShieldCheck, SlidersHorizontal, Tags, Target, Users, WalletCards, X,
 } from 'lucide-react'
 import { setActingBranchAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
 import { labelOf, MODULES, moduleForPath, type ModuleKey } from '@/lib/panel/modules'
 
 const ICON: Record<ModuleKey, typeof Phone> = {
-  Dashboard: LayoutDashboard, 'Random Call': Phone, Leads: Inbox, 'My Leads': Phone, 'Lead Distribution': Users, Enquiry: ClipboardList,
+  Dashboard: LayoutDashboard, 'Random Call': Phone, Leads: Inbox, 'Lead Categories': Tags, 'My Leads': Phone, 'Lead Distribution': Users, Enquiry: ClipboardList,
   Registration: FileText, 'Enquiry Update': Activity, 'Registration Update': SlidersHorizontal, Fees: WalletCards,
   Students: GraduationCap, Attendance: CalendarDays, Timetable: Clock3, Courses: BookOpen, Reports: Target,
   'Users & Staff': Users, 'Roles & Permissions': ShieldCheck, Branches: Building2, Settings,

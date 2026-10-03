@@ -3,13 +3,14 @@ import type { Action, Resource } from '@/lib/auth/permissions'
 
 type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
-  | 'Dashboard' | 'Random Call' | 'Leads' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'Registration Update' | 'My Leads' | 'Lead Distribution'
+  | 'Dashboard' | 'Random Call' | 'Leads' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'Registration Update' | 'My Leads' | 'Lead Distribution'
   | 'Fees' | 'Students' | 'Attendance' | 'Timetable' | 'Courses' | 'Reports' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Settings'
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
   { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
   { key: 'Random Call', path: '/calls', group: 'Overview', allowed: (ok) => ok('read', 'call') },
   { key: 'Leads', path: '/leads', group: 'Overview', allowed: (ok) => ok('read', 'enquiry') },
+  { key: 'Lead Categories', path: '/lead-categories', group: 'Overview', allowed: (ok) => ok('read', 'enquiry') || ok('read', 'call') },
   { key: 'My Leads', path: '/my-leads', group: 'Admissions', allowed: (ok) => ok('read', 'lead') },
   { key: 'Lead Distribution', path: '/lead-distribution', group: 'Admissions', allowed: (ok) => ok('assign', 'lead') },
   { key: 'Enquiry', path: '/enquiries', group: 'Admissions', allowed: (ok) => ok('read', 'enquiry') },

@@ -5,7 +5,7 @@ import { branches, departments, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor } from '../lib/db/withTenant'
 import type { ListQuery } from '../lib/list-query'
 import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, followUpCall, followUpLead, listCallsPage, listEnquiries, logCall, promoteCall, transitionEnquiry } from '../modules/enquiries/service'
-import { addLeadCategory, listLeadCategories, loadCatalogs, updateLeadCategory } from '../modules/catalog/service'
+import { addLeadCategory, leadCategoryCounts, leadCategoryMembers, listLeadCategories, loadCatalogs, updateLeadCategory } from '../modules/catalog/service'
 import { createRegistration, listRegistrations } from '../modules/registrations/service'
 import { listFeesPage } from '../modules/fees/service'
 import { certificatePage } from '../modules/certificates/service'
@@ -85,6 +85,14 @@ async function main() {
       await followUpLead(tx, act, { enquiryId: visitedEnq.id, nextFollowUp: '2030-03-01', callRemark: 'visited, will decide' })
       const ish = (await enq({ q: 'Ishan' })).rows[0]
       check('visited enquiry: follow-up keeps the category and sets the next date', ish.visited && ish.status === 'follow_up' && ish.nextFollowUp === '2030-03-01' && ish.category === 'Walk-in Promise', JSON.stringify(ish))
+      const c4 = await logCall(tx, act, { person: { firstName: 'Jaya', phone: '9811100010' }, departmentId: d1.id, categoryId: catId })
+      const cnt = (await leadCategoryCounts(tx)).find((c) => c.id === catId)!
+      check('category page: counts calls, leads and visited enquiries, a promoted call only once', cnt.calls === 1 && cnt.leads === 0 && cnt.visited === 1 && cnt.total === 2, JSON.stringify(cnt))
+      const mem = await leadCategoryMembers(tx, catId)
+      check('category page: lists everyone in the category', mem?.members.map((m) => `${m.kind}:${m.name}`).sort().join() === 'call:Jaya,visited:Ishan', JSON.stringify(mem?.members))
+      check('category page: unknown or junk id gives nothing', (await leadCategoryMembers(tx, 'not-a-uuid')) === null && (await leadCategoryMembers(tx, u.id)) === null)
+      await deleteCall(tx, act, c4.call.id)
+      check('category page: a deleted call drops out of the count', (await leadCategoryCounts(tx)).find((c) => c.id === catId)!.total === 1)
       await applyTenant(tx, hq)
       await updateLeadCategory(tx, hq, { id: catId, isActive: false })
       check('category: switched off = not offered, but kept on records', !(await loadCatalogs(tx)).leadCategories.some((c) => c.id === catId) && (await listLeadCategories(tx)).some((c) => c.id === catId && !c.isActive))

@@ -14,7 +14,7 @@ export type Catalogs = {
   occupationTypes: { id: string; value: string }[]
   notJoinedReasons: { id: string; value: string }[]
   paymentModes: { id: string; value: string }[]
-  /** Lead categories in use (head office keeps the list in Settings). */
+  /** Lead categories in use (head office keeps the list on the Lead Categories page). */
   leadCategories: { id: string; value: string }[]
   /** Every branch (names only), for "which branch is the lead interested in". */
   branches: { id: string; code: string; name: string }[]
@@ -98,4 +98,48 @@ export async function updateLeadCategory(tx: Tx, actor: Actor, raw: { id: string
   const after = { name: input.name ?? before.name, isActive: input.isActive ?? before.isActive }
   await tx.update(leadCategories).set(after).where(eq(leadCategories.id, input.id))
   await audit(tx, actor, { action: 'update', entity: 'lead_category', entityId: input.id, before: { name: before.name, isActive: before.isActive }, after })
+}
+
+export type LeadCategoryCount = LeadCategoryRow & { calls: number; leads: number; visited: number; total: number }
+
+/**
+ * Every category with how many records carry it (what the person may see: their branch, or all for head office).
+ * A call that became an enquiry is counted once, as that enquiry.
+ */
+export async function leadCategoryCounts(tx: Tx): Promise<LeadCategoryCount[]> {
+  const res = await tx.execute<{ id: string; name: string; is_active: boolean; calls: number; leads: number; visited: number }>(sql`
+    select c.id, c.name, c.is_active,
+      (select count(*)::int from calls k where k.category_id = c.id and k.enquiry_id is null) as calls,
+      (select count(*)::int from enquiries e where e.category_id = c.id and not e.visited) as leads,
+      (select count(*)::int from enquiries e where e.category_id = c.id and e.visited) as visited
+    from lead_categories c order by c.sort_order, c.name`)
+  return res.rows.map((r) => ({ id: r.id, name: r.name, isActive: r.is_active, calls: r.calls, leads: r.leads, visited: r.visited, total: r.calls + r.leads + r.visited }))
+}
+
+export type LeadCategoryMember = {
+  kind: 'call' | 'lead' | 'visited'; id: string; ref: string | null; name: string | null; phone: string | null; course: string | null
+  status: string | null; interested: boolean | null; interestPct: number | null; nextFollowUp: string | null; at: string; branch: string | null
+}
+
+/** One category and everyone in it (random calls, leads, visited enquiries), newest first. Null when the category does not exist. */
+export async function leadCategoryMembers(tx: Tx, rawId: string): Promise<{ category: LeadCategoryRow; members: LeadCategoryMember[] } | null> {
+  const id = z.string().uuid().safeParse(rawId)
+  if (!id.success) return null
+  const [category] = await tx.select({ id: leadCategories.id, name: leadCategories.name, isActive: leadCategories.isActive }).from(leadCategories).where(eq(leadCategories.id, id.data))
+  if (!category) return null
+  const res = await tx.execute<{ kind: LeadCategoryMember['kind']; id: string; ref: string | null; name: string | null; phone: string | null; course: string | null; status: string | null; interested: boolean | null; interest_pct: number | null; next_follow_up: string | null; at: Date | string; branch: string | null }>(sql`
+    select 'call' as kind, k.id, null as ref, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, coalesce(co.title, d.name) as course,
+      k.status as status, k.interested, k.interest_pct, k.follow_up_date::text as next_follow_up, k.called_at as at, b.code as branch
+    from calls k left join persons p on p.id = k.person_id left join courses co on co.id = k.course_id left join departments d on d.id = k.department_id left join branches b on b.id = k.branch_id
+    where k.category_id = ${id.data} and k.enquiry_id is null
+    union all
+    select case when e.visited then 'visited' else 'lead' end, e.id, e.enquiry_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')), p.phone, coalesce(co.title, d.name),
+      e.status::text, e.interested, e.interest_pct, e.next_follow_up::text, e.created_at, b.code
+    from enquiries e join persons p on p.id = e.person_id left join courses co on co.id = e.course_id left join departments d on d.id = e.department_id left join branches b on b.id = e.branch_id
+    where e.category_id = ${id.data}
+    order by at desc limit 1000`)
+  return {
+    category,
+    members: res.rows.map((r) => ({ kind: r.kind, id: r.id, ref: r.ref, name: r.name, phone: r.phone, course: r.course, status: r.status, interested: r.interested, interestPct: r.interest_pct, nextFollowUp: r.next_follow_up, at: new Date(r.at).toISOString(), branch: r.branch })),
+  }
 }

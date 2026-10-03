@@ -247,7 +247,7 @@ function LeadFields({ lead, set, catalogs }: { lead: Lead; set: (l: Lead) => voi
           <select value={lead.interestedBranchId} onChange={(e) => set({ ...lead, interestedBranchId: e.target.value })}><option value="">Not decided</option>{catalogs.branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</select>
         </label>
         <label>Lead category
-          <select value={lead.categoryId} onChange={(e) => set({ ...lead, categoryId: e.target.value })}><option value="">{catalogs.leadCategories.length ? '—' : 'No categories yet (add in Settings)'}</option>{catalogs.leadCategories.map((c) => <option key={c.id} value={c.id}>{c.value}</option>)}</select>
+          <select value={lead.categoryId} onChange={(e) => set({ ...lead, categoryId: e.target.value })}><option value="">{catalogs.leadCategories.length ? '—' : 'No categories yet (add under Lead Categories)'}</option>{catalogs.leadCategories.map((c) => <option key={c.id} value={c.id}>{c.value}</option>)}</select>
         </label>
       </div>
       <label className="full-label">Call remark<textarea value={lead.callRemark} maxLength={500} onChange={(e) => set({ ...lead, callRemark: e.target.value })} placeholder="What did the person say on the call?" /></label>

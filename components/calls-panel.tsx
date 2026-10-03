@@ -57,7 +57,7 @@ export function CategoryPick({ value, onChange, categories, current }: { value: 
   return (
     <label>Lead category
       <select value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">{categories.length ? '—' : 'No categories yet (add in Settings)'}</option>
+        <option value="">{categories.length ? '—' : 'No categories yet (add under Lead Categories)'}</option>
         {value && !categories.some((c) => c.id === value) && <option value={value}>{current ?? 'Current category'}</option>}
         {categories.map((c) => <option key={c.id} value={c.id}>{c.value}</option>)}
       </select>
