@@ -142,7 +142,7 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
             { key: 'interest', label: 'Interest', options: [{ value: 'yes', label: 'Interested' }, { value: 'no', label: 'Not interested' }, { value: 'unset', label: 'Not asked yet' }] },
             { key: 'category', label: 'Category', options: opts(catalogs.leadCategories, (o) => o.id, (o) => o.value) },
             { key: 'follow', label: 'Next follow-up', options: FOLLOW },
-            { key: 'mine', label: 'Taken by', options: [{ value: 'yes', label: 'Taken by me' }] },
+            { key: 'mine', label: 'Taken by', options: [{ value: 'yes', label: 'Taken by me' }, { value: 'assigned', label: 'Given to me to follow up' }] },
           ]}
           sorts={[
             { key: 'date', label: 'Newest first', dir: 'desc' }, { key: 'date', label: 'Oldest first', dir: 'asc' },

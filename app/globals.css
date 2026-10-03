@@ -311,6 +311,42 @@ td input, th input { accent-color: var(--indigo); }
 .quick-picks button { height: 26px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--muted); font-size: 11.5px; font-weight: 600; }
 .quick-picks button.on { border-color: var(--navy); background: var(--navy); color: #fff; }
 .button.danger { background: #dc2626; color: #fff; }
+/* Lead distribution */
+.ld-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.ld-label { margin: 16px 0 8px; color: var(--text); font-size: 12.5px; font-weight: 600; }
+.ld-check { display: flex; align-items: center; gap: 8px; margin-top: 16px; color: var(--text); font-size: 12.5px; }
+.ld-pool { margin-top: 18px; padding: 14px 16px; border-radius: 16px; background: var(--tint-2); }
+.ld-pool strong { margin-right: 8px; color: var(--indigo-600); font-size: 26px; }
+.ld-pool span { color: var(--text); font-size: 13px; font-weight: 600; }
+.ld-pool p { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+.ld-search { display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--tint-2); color: var(--muted); }
+.ld-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: transparent; color: var(--ink); font-size: 13.5px; }
+.ld-search:focus-within { border-color: var(--indigo); background: #fff; }
+.ld-people { display: grid; gap: 6px; max-height: 300px; margin-top: 10px; padding-right: 4px; overflow-y: auto; }
+.ld-person { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 14px; background: #fff; text-align: left; transition: border-color .15s, background .15s; }
+.ld-person:hover { border-color: var(--indigo); }
+.ld-person.on { border-color: var(--indigo); background: var(--tint-2); }
+.ld-avatar { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--navy); color: #fff; font-size: 12px; font-weight: 700; }
+.ld-who { flex: 1; min-width: 0; display: grid; }
+.ld-who strong { overflow: hidden; color: var(--ink); font-size: 13.5px; text-overflow: ellipsis; white-space: nowrap; }
+.ld-who small { color: var(--muted); font-size: 11.5px; }
+.ld-open { color: var(--text); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.ld-tick { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--line); border-radius: 7px; background: #fff; color: #fff; }
+.ld-person.on .ld-tick { border-color: var(--indigo); background: var(--indigo); }
+.ld-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.ld-card { display: block; width: 100%; padding: 18px; border: 1px solid var(--line); border-radius: 20px; background: #fff; box-shadow: var(--shadow); text-align: left; transition: transform .15s, border-color .15s; }
+.ld-card:hover { transform: translateY(-2px); border-color: var(--indigo); }
+.ld-card-head { display: flex; align-items: center; gap: 12px; }
+.ld-big { display: grid; justify-items: end; color: var(--ink); font-size: 24px; font-weight: 700; line-height: 1; }
+.ld-big small { margin-top: 3px; color: var(--muted); font-size: 11px; font-weight: 600; }
+.ld-bar { height: 8px; margin-top: 16px; border-radius: 999px; background: var(--tint-2); overflow: hidden; }
+.ld-bar i { display: block; height: 100%; border-radius: 999px; background: var(--indigo); }
+.ld-bar-note { margin: 6px 0 0; color: var(--muted); font-size: 11.5px; }
+.ld-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-top: 14px; }
+.ld-stats div { display: grid; gap: 2px; padding: 8px 4px; border-radius: 12px; background: var(--tint-2); text-align: center; }
+.ld-stats strong { color: var(--ink); font-size: 15px; }
+.ld-stats span { color: var(--muted); font-size: 10.5px; line-height: 1.2; }
+@media (max-width: 900px) { .ld-grid { grid-template-columns: 1fr; } }
 .filter-button.danger { color: #dc2626; }
 .filter-button.danger:hover:not(:disabled) { border-color: #dc2626; background: #dc2626; color: #fff; }
 .form-section { margin: 20px 0 12px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--ink); font-size: 14px; font-weight: 800; }
@@ -336,7 +372,13 @@ td .status-badge + small { display: block; margin-top: 4px; }
 /* The title and the buttons stay in view while the form scrolls between them. */
 .step-modal .modal-head { position: sticky; top: 0; z-index: 2; align-items: center; margin: -28px -32px 22px; padding: 22px 32px 18px; border-bottom: 1px solid var(--line); background: #fff; }
 .step-modal .modal-head h2 { font-size: 21px; letter-spacing: -.4px; }
-.step-modal .modal-actions { position: sticky; bottom: 0; z-index: 2; gap: 10px; margin: 24px -32px -24px; padding: 16px 32px 20px; border-top: 1px solid var(--line); background: #fff; }
+/* The button row is the dialog's bottom edge. No negative bottom margin: that left a few scrollable pixels, so focusing a field slid the text under the title. */
+.step-modal:has(.modal-actions) { padding-bottom: 0; }
+.step-modal .modal-actions { position: sticky; bottom: 0; z-index: 2; gap: 10px; margin: 24px -32px 0; padding: 16px 32px 20px; border-top: 1px solid var(--line); background: #fff; }
+/* The description under a dialog's title (who / what the dialog is about). Overrides the per-dialog inline margins. */
+.step-modal .section-hint { font-size: 13px; line-height: 1.55; }
+.step-modal .section-hint strong { color: var(--ink); font-weight: 700; }
+.step-modal > .modal-head + .section-hint, .step-modal > .modal-head + form > .section-hint:first-child { margin: 0 0 18px !important; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--tint-2); color: var(--text); }
 .step-modal .modal-actions .button { height: 44px; padding: 0 22px; font-size: 14px; }
 .step-modal .button.primary { min-width: 128px; justify-content: center; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 18px; align-items: start; }

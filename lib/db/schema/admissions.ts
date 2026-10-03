@@ -73,6 +73,8 @@ export const calls = pgTable(
     expectedVisitDate: date('expected_visit_date'), // status "Will visit"
     deadReason: text('dead_reason'), // status "Dead lead"
     categoryId: uuid('category_id').references(() => leadCategories.id), // lead category
+    assignedTo: uuid('assigned_to').references(() => users.id), // lead distribution: who follows this call up (may be in another branch)
+    assignedAt: timestamp('assigned_at', { withTimezone: true }),
     deletedAt: timestamp('deleted_at', { withTimezone: true }), // deleted calls are hidden by the database (policy not_deleted)
     deletedBy: uuid('deleted_by').references(() => users.id),
     createdAt: createdAt(),

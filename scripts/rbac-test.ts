@@ -5,8 +5,9 @@ import { can, mayGrant } from '../lib/auth/permissions'
 import { branches, departments, enquiries, roles, userRoles, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { loadUserStateIn } from '../modules/auth/account'
-import { createEnquiry, listEnquiries, transitionEnquiry } from '../modules/enquiries/service'
-import { distributeLeads, leadPool, listTelecallers } from '../modules/leads/service'
+import { createEnquiry, followUpCall, listCallsPage, listEnquiries, logCall, transitionEnquiry } from '../modules/enquiries/service'
+import { addLeadCategory } from '../modules/catalog/service'
+import { distributeLeads, leadPool, leadProgress, listTelecallers, personLeads } from '../modules/leads/service'
 import { deleteRole, listRoles, saveRole } from '../modules/roles/service'
 import { createUser, setUserRoles } from '../modules/users/service'
 
@@ -106,6 +107,13 @@ async function main() {
       check('telecallers list: everyone whose roles can work leads, any branch (not plain counselors)', [uMulti.id, uTelB.id, uHeadA.id].every((id) => people.some((p) => p.id === id)) && !people.some((p) => p.id === uCouA.id))
       const poolA = await leadPool(tx, sup, { branchId: A.id, statuses: ['new'], unassignedOnly: true })
       check('pool counts the unassigned new leads', poolA.available >= 5, String(poolA.available))
+      const catId = await addLeadCategory(tx, sup, 'Rbac Hot')
+      await tx.execute(sql`update enquiries set category_id = ${catId} where id = ${leads[0].id}`)
+      const inCat = await leadPool(tx, sup, { branchId: A.id, categoryId: catId, statuses: ['new'], unassignedOnly: true })
+      const noCat = await leadPool(tx, sup, { branchId: A.id, categoryId: 'none', statuses: ['new'], unassignedOnly: true })
+      check('pool by lead category: one lead in the category, the rest without one', inCat.available === 1 && noCat.available === poolA.available - 1 && inCat.byCategory.map((c) => `${c.name}:${c.n}`).join() === 'Rbac Hot:1', JSON.stringify([inCat, noCat.available]))
+      const split = (await leadPool(tx, sup, { branchId: A.id, statuses: ['new'], unassignedOnly: true })).byCategory
+      check('pool lists the split by category', split.some((c) => c.name === 'Rbac Hot' && c.n === 1) && split.some((c) => c.name === 'No category'), JSON.stringify(split))
       const res = await distributeLeads(tx, sup, { branchId: A.id, statuses: ['new'], unassignedOnly: true, telecallerIds: [uMulti.id, uTelB.id], perPerson: 2 })
       check('round-robin: 4 leads, 2 each', res.total === 4 && res.result.every((r) => r.assigned === 2), JSON.stringify(res.result))
 
@@ -122,6 +130,32 @@ async function main() {
       const notMine = leads.find((l) => !theirs.some((t) => t.id === l.id))!
       const hidden = await tx.select().from(enquiries).where(eq(enquiries.id, notMine.id))
       check('a lead given to someone else stays invisible to them', hidden.length === 0)
+      // Random calls can be handed out too, and worked across branches by the person they were given to.
+      await as(tx, cou)
+      const rc = await logCall(tx, cou, { person: { firstName: 'Ringer', phone: '9811100099' }, departmentId: dept.id })
+      await as(tx, sup)
+      const callPool = await leadPool(tx, sup, { kind: 'call', branchId: A.id, statuses: ['new'], unassignedOnly: true })
+      check('pool by type: random calls are counted separately from leads', callPool.available === 1 && (await leadPool(tx, sup, { kind: 'visited', branchId: A.id, statuses: ['new'], unassignedOnly: false })).available >= 4 && (await leadPool(tx, sup, { kind: 'lead', branchId: A.id, statuses: ['new'], unassignedOnly: false })).available === 0)
+      const cres = await distributeLeads(tx, sup, { kind: 'call', branchId: A.id, statuses: ['new'], unassignedOnly: true, telecallerIds: [uTelB.id], perPerson: 5 })
+      check('random calls are handed out', cres.total === 1 && cres.result[0].assigned === 1)
+      await as(tx, telB)
+      const given = await listCallsPage(tx, telB, { query: { f: { mine: 'assigned' } } })
+      check('a branch-B telecaller sees the branch-A call given to them', given.total === 1 && given.rows[0].name === 'Ringer')
+      await followUpCall(tx, telB, { callId: rc.call.id, status: 'In process', nextFollowUp: '2026-12-05', callRemark: 'will think' })
+      check('...and can record a follow-up call on it', (await listCallsPage(tx, telB, { query: { f: { mine: 'assigned' } } })).rows[0].followUps === 1)
+      await as(tx, sup)
+      const progC = (await leadProgress(tx, sup)).find((p) => p.id === uTelB.id)
+      check('progress counts the random call too', progC?.total === 3 && progC.worked === 2, JSON.stringify(progC))
+      const detC = await personLeads(tx, sup, uTelB.id)
+      check('progress details list the call and its follow-up', detC.leads.some((l) => l.kind === 'call' && l.name === 'Ringer' && l.callDone) && detC.activity.some((a) => a.enquiryNo === 'Random call' && a.note === 'will think'), JSON.stringify(detC.activity))
+      await as(tx, telB)
+      await throws(tx, 'a telecaller cannot see the distribution progress', () => leadProgress(tx, telB), /Forbidden/)
+      await as(tx, sup)
+      const prog = (await leadProgress(tx, sup)).find((p) => p.id === uTelB.id)
+      check('progress: the telecaller has 2 leads and a call; 2 worked', prog?.total === 3 && prog.worked === 2 && prog.joined === 0, JSON.stringify(prog))
+      const detail = await personLeads(tx, sup, uTelB.id)
+      check('progress details: their leads and what they recorded', detail.leads.length === 3 && detail.leads.some((l) => l.status === 'follow_up' && l.nextFollowUp === '2026-12-01') && detail.activity.length === 2 && detail.activity.some((a) => a.note === 'called, call back' && a.toStatus === 'follow_up'), JSON.stringify(detail.activity))
+      await as(tx, telB)
       await throws(tx, 'a telecaller cannot distribute leads', () => distributeLeads(tx, telB, { statuses: ['new'], telecallerIds: [uTelB.id], perPerson: 1 }), /Forbidden/)
 
       await as(tx, headA)

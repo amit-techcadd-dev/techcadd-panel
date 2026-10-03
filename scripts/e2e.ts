@@ -316,7 +316,7 @@ async function main() {
       await go(sp, 'Lead Distribution')
       await sp.getByLabel('Lead branch').selectOption({ label: `${BRANCH_CODE} — ${BRANCH_NAME}` })
       await sp.getByText('Only leads nobody is working yet').click() // include leads already owned, to re-distribute
-      await sp.getByLabel(`Telecaller Counselor ${RUN}`).check()
+      await sp.getByLabel(`Telecaller Counselor ${RUN}`).click()
       const btn = sp.getByRole('button', { name: /^Assign \d+ lead/ }); await btn.waitFor()
       await sp.waitForTimeout(800)
       await btn.click(); await toast(sp, /leads? assigned/)

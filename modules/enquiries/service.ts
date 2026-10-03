@@ -419,7 +419,7 @@ export async function promoteCall(tx: Tx, actor: Actor, callId: string, extra: {
 }
 
 /**
- * Filters (query.f): converted (yes|no), status (exact), branch, dept, course, follow (overdue|today|upcoming|none), mine (yes),
+ * Filters (query.f): converted (yes|no), status (exact), branch, dept, course, follow (overdue|today|upcoming|none), mine (yes|assigned),
  * interest (yes|no|unset), category. Date range = call date. Sort: date, name, followup, fee, interest.
  */
 function callsWhere(actor: Actor, query: ListQuery) {
@@ -441,7 +441,7 @@ function callsWhere(actor: Actor, query: ListQuery) {
       c.id('dept') ? eq(calls.departmentId, c.id('dept')!) : undefined,
       c.id('course') ? eq(calls.courseId, c.id('course')!) : undefined,
       c.id('category') ? eq(calls.categoryId, c.id('category')!) : undefined,
-      c.f('mine') === 'yes' ? eq(calls.receivedBy, actor.userId) : undefined,
+      c.f('mine') === 'yes' ? eq(calls.receivedBy, actor.userId) : c.f('mine') === 'assigned' ? eq(calls.assignedTo, actor.userId) : undefined,
       interest === 'yes' ? eq(calls.interested, true) : interest === 'no' ? eq(calls.interested, false) : interest === 'unset' ? isNull(calls.interested) : undefined,
       followUpWhere(calls.followUpDate, c.f('follow')),
       inRange(calls.calledAt, c.from, c.to),
