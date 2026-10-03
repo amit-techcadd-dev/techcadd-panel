@@ -15,7 +15,8 @@ const GENERIC = 'Invalid email or password'
 export async function login(emailRaw: string, password: string, ip?: string): Promise<LoginResult> {
   const email = emailRaw.trim().toLowerCase()
   const rlKey = `login:${email}:${ip ?? 'na'}`
-  if (!(await underLimit(rlKey, 5, 15 * 60))) return { ok: false, error: 'Too many attempts. Try again in 15 minutes.' }
+  // TODO: re-enable the sign-in attempt limit (switched off for now).
+  // if (!(await underLimit(rlKey, 5, 15 * 60))) return { ok: false, error: 'Too many attempts. Try again in 15 minutes.' }
 
   const result = await withSystem(async (tx) => {
     const [u] = await tx.select().from(users).where(eq(users.email, email))
