@@ -1,5 +1,5 @@
 import { boolean, date, index, integer, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
-import { branches, courses, departments, lookups, users } from './core'
+import { branches, courses, departments, leadCategories, lookups, users } from './core'
 
 const id = () => uuid('id').primaryKey().defaultRandom()
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
@@ -72,6 +72,7 @@ export const calls = pgTable(
     interestPct: integer('interest_pct'),
     expectedVisitDate: date('expected_visit_date'), // status "Will visit"
     deadReason: text('dead_reason'), // status "Dead lead"
+    categoryId: uuid('category_id').references(() => leadCategories.id), // lead category
     deletedAt: timestamp('deleted_at', { withTimezone: true }), // deleted calls are hidden by the database (policy not_deleted)
     deletedBy: uuid('deleted_by').references(() => users.id),
     createdAt: createdAt(),
@@ -132,6 +133,7 @@ export const enquiries = pgTable(
     callRemark: text('call_remark'),
     location: text('location'), // where the person is (area / city)
     interestedBranchId: uuid('interested_branch_id').references(() => branches.id), // the branch they want to join
+    categoryId: uuid('category_id').references(() => leadCategories.id), // lead category
     deletedAt: timestamp('deleted_at', { withTimezone: true }), // deleted leads are hidden by the database (policy not_deleted)
     deletedBy: uuid('deleted_by').references(() => users.id),
     legacyRef: text('legacy_ref'), // key from the old records, set only by the importer (insti.md §11)

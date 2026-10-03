@@ -18,18 +18,19 @@ export type CallRow = {
   department: string | null; course: string | null; receivedBy: string | null; branchCode: string | null; branchName: string | null
   callRemark: string | null; interested: boolean | null; interestPct: number | null; expectedVisitDate: string | null; deadReason: string | null
   followUps: number // follow-up calls made so far
+  categoryId: string | null; category: string | null // lead category
 }
 
 /** The usual outcomes of a call; anything else can be typed in. */
 export const CALL_STATUSES = ['Will visit', 'In process', 'No plan', 'Visited', 'Dead lead']
 
 /** The lead details of a call as the form holds them. */
-type Lead = { status: string; interested: boolean | null; interestPct: number; expectedVisitDate: string; deadReason: string; callRemark: string }
-const NEW_LEAD: Lead = { status: '', interested: null, interestPct: 50, expectedVisitDate: '', deadReason: '', callRemark: '' }
-const leadOf = (r: CallRow): Lead => ({ status: r.status ?? '', interested: r.interested, interestPct: r.interestPct ?? 50, expectedVisitDate: r.expectedVisitDate ?? '', deadReason: r.deadReason ?? '', callRemark: r.callRemark ?? '' })
+type Lead = { status: string; interested: boolean | null; interestPct: number; expectedVisitDate: string; deadReason: string; callRemark: string; categoryId: string }
+const NEW_LEAD: Lead = { status: '', interested: null, interestPct: 50, expectedVisitDate: '', deadReason: '', callRemark: '', categoryId: '' }
+const leadOf = (r: CallRow): Lead => ({ status: r.status ?? '', interested: r.interested, interestPct: r.interestPct ?? 50, expectedVisitDate: r.expectedVisitDate ?? '', deadReason: r.deadReason ?? '', callRemark: r.callRemark ?? '', categoryId: r.categoryId ?? '' })
 const isDead = (l: Lead) => l.status === 'Dead lead'
 const leadPayload = (l: Lead) => ({
-  status: l.status.trim() || null, callRemark: l.callRemark.trim() || null,
+  status: l.status.trim() || null, callRemark: l.callRemark.trim() || null, categoryId: l.categoryId || null,
   interested: isDead(l) ? false : l.interested, interestPct: !isDead(l) && l.interested ? l.interestPct : null,
   expectedVisitDate: l.status === 'Will visit' ? l.expectedVisitDate || null : null, deadReason: isDead(l) ? l.deadReason.trim() || null : null,
 })
@@ -51,12 +52,26 @@ function StatusPick({ value, onChange, required }: { value: string; onChange: (v
   )
 }
 
+/** Lead category dropdown (head office keeps the list in Settings). A category that was switched off stays selectable on the record that has it. */
+export function CategoryPick({ value, onChange, categories, current }: { value: string; onChange: (v: string) => void; categories: { id: string; value: string }[]; current?: string | null }) {
+  return (
+    <label>Lead category
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{categories.length ? '—' : 'No categories yet (add in Settings)'}</option>
+        {value && !categories.some((c) => c.id === value) && <option value={value}>{current ?? 'Current category'}</option>}
+        {categories.map((c) => <option key={c.id} value={c.id}>{c.value}</option>)}
+      </select>
+    </label>
+  )
+}
+
 /** Goes inside the form grid: the status, and what that status asks for ("Will visit" = when). */
-function LeadGrid({ lead, set, required }: { lead: Lead; set: (l: Lead) => void; required?: boolean }) {
+function LeadGrid({ lead, set, required, categories }: { lead: Lead; set: (l: Lead) => void; required?: boolean; categories: { id: string; value: string }[] }) {
   return (
     <>
       <StatusPick value={lead.status} onChange={(status) => set({ ...lead, status })} required={required} />
       {lead.status === 'Will visit' && <label>Expected visit date<span className="required-mark">*</span><input type="date" required value={lead.expectedVisitDate} onChange={(e) => set({ ...lead, expectedVisitDate: e.target.value })} /></label>}
+      <CategoryPick value={lead.categoryId} onChange={(categoryId) => set({ ...lead, categoryId })} categories={categories} />
     </>
   )
 }
@@ -125,6 +140,7 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
             { key: 'course', label: 'Course', options: opts(catalogs.courses.filter((c) => !list.filter('dept') || c.departmentId === list.filter('dept')), (c) => c.id, (c) => c.title) },
             { key: 'status', label: 'Status', options: CALL_STATUSES.map((s) => ({ value: s, label: s })) },
             { key: 'interest', label: 'Interest', options: [{ value: 'yes', label: 'Interested' }, { value: 'no', label: 'Not interested' }, { value: 'unset', label: 'Not asked yet' }] },
+            { key: 'category', label: 'Category', options: opts(catalogs.leadCategories, (o) => o.id, (o) => o.value) },
             { key: 'follow', label: 'Next follow-up', options: FOLLOW },
             { key: 'mine', label: 'Taken by', options: [{ value: 'yes', label: 'Taken by me' }] },
           ]}
@@ -135,7 +151,7 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
           ]} />
         <div className="table-scroll">
           <table>
-            <thead><tr><th>S.No.</th>{showBranch && <th>Branch</th>}<SortTh list={list} k="date" first="desc">Date</SortTh><SortTh list={list} k="name">Caller</SortTh><th>Interested in</th><th>Status</th><SortTh list={list} k="interest" first="desc">Interest</SortTh><SortTh list={list} k="followup">Next follow-up</SortTh><th>Taken by</th><th>Actions</th></tr></thead>
+            <thead><tr><th>S.No.</th>{showBranch && <th>Branch</th>}<SortTh list={list} k="date" first="desc">Date</SortTh><SortTh list={list} k="name">Caller</SortTh><th>Interested in</th><th>Status</th><SortTh list={list} k="interest" first="desc">Interest / category</SortTh><SortTh list={list} k="followup">Next follow-up</SortTh><th>Taken by</th><th>Actions</th></tr></thead>
             <tbody>
               {list.rows.map((r, i) => (
                 <tr key={r.id}>
@@ -145,7 +161,7 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span></div></td>
                   <td>{r.course ?? r.department ?? '—'}{r.proposedFee ? <small>₹{(r.proposedFee / 100).toLocaleString('en-IN')} proposed</small> : null}</td>
                   <td>{r.enquiryId ? <span className="status-badge status-green"><span className="status-dot" />Visited · enquiry</span> : r.status ?? '—'}{r.expectedVisitDate && <small>Visit on {fmt(r.expectedVisitDate)}</small>}{r.deadReason && <small className="lead-remark" title={r.deadReason}>{r.deadReason}</small>}{r.remarks ? <small>{r.remarks}</small> : null}</td>
-                  <td><Interest r={r} />{r.callRemark && <small className="lead-remark" title={r.callRemark}>{r.callRemark}</small>}</td>
+                  <td><Interest r={r} />{r.category && <small><strong>{r.category}</strong></small>}{r.callRemark && <small className="lead-remark" title={r.callRemark}>{r.callRemark}</small>}</td>
                   <td>{fmt(r.followUpDate)}{r.followUps > 0 && <small>{r.followUps} follow-up{r.followUps > 1 ? 's' : ''} done</small>}</td>
                   <td>{r.receivedBy ?? '—'}</td>
                   <td>
@@ -169,7 +185,7 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
       {deleting && <ConfirmDelete title={`Delete call — ${deleting.name}`} text={`The call of ${deleting.name} (${deleting.phone}) and its follow-ups will be removed from every list and report.`} onClose={() => setDeleting(null)}
         onConfirm={async () => { const res = await deleteCallAction(deleting.id); if (!res.ok) return res.error; setDeleting(null); notify('Call deleted') }} />}
       {editing && <CallEdit row={editing} catalogs={catalogs} onClose={() => setEditing(null)} onDone={(m, visit) => { setEditing(null); notify(m); if (visit && canPromote) setPromoting(visit) }} />}
-      {following && <FollowUpForm row={following} onClose={() => setFollowing(null)} onDone={(m, visit) => { setFollowing(null); notify(m); if (visit && canPromote) setPromoting(visit) }} />}
+      {following && <FollowUpForm row={following} categories={catalogs.leadCategories} onClose={() => setFollowing(null)} onDone={(m, visit) => { setFollowing(null); notify(m); if (visit && canPromote) setPromoting(visit) }} />}
       {promoting && <PromoteForm row={promoting} catalogs={catalogs} onClose={() => setPromoting(null)} onDone={(m) => { setPromoting(null); notify(m) }} />}
     </section>
   )
@@ -213,7 +229,7 @@ function CallForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClose: 
           <label>Course<select name="courseId" defaultValue=""><option value="">Select course</option>{catalogs.courses.filter((c) => !deptId || c.departmentId === deptId).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
           <label>Proposed fee (₹)<input name="fee" type="number" min="0" placeholder="0" /></label>
           <p className="form-legend">Call outcome</p>
-          <LeadGrid lead={lead} set={setLead} />
+          <LeadGrid lead={lead} set={setLead} categories={catalogs.leadCategories} />
           {!isDead(lead) && <QuickDate label="Next follow-up date" value={followUp} onChange={setFollowUp} picks={[0, 1, 3, 7]} />}
         </div>
         <LeadRest lead={lead} set={setLead} />
@@ -245,7 +261,7 @@ function CallView({ row, canEdit, canPromote, onEdit, onFollowUp, onVisited, onC
     ['Department', row.department ?? '—'], ['Course', row.course ?? '—'], ['Proposed fee', row.proposedFee ? `₹${(row.proposedFee / 100).toLocaleString('en-IN')}` : '—'],
     ['Status', row.status ?? '—'], ['Interest', <Interest key="i" r={row} />], ['Next follow-up', fmt(row.followUpDate)],
     ...(row.expectedVisitDate ? [['Expected visit', fmt(row.expectedVisitDate)] as [string, React.ReactNode]] : []),
-    ['Visited', row.enquiryId ? 'Yes — now an enquiry' : 'Not visited yet'],
+    ['Lead category', row.category ?? '—'], ['Visited', row.enquiryId ? 'Yes — now an enquiry' : 'Not visited yet'],
   ]
   return (
     <Modal title="Call details" onClose={onClose}>
@@ -277,7 +293,7 @@ function CallView({ row, canEdit, canPromote, onEdit, onFollowUp, onVisited, onC
 }
 
 /** A follow-up call: what was said this time and when to call next. The call row then shows this latest state. */
-function FollowUpForm({ row, onClose, onDone }: { row: CallRow; onClose: () => void; onDone: (m: string, visit?: Visit) => void }) {
+function FollowUpForm({ row, categories, onClose, onDone }: { row: CallRow; categories: { id: string; value: string }[]; onClose: () => void; onDone: (m: string, visit?: Visit) => void }) {
   const [lead, setLead] = useState<Lead>({ ...leadOf(row), callRemark: '' })
   const [calledAt, setCalledAt] = useState(localInput(new Date()))
   const [next, setNext] = useState('')
@@ -302,7 +318,7 @@ function FollowUpForm({ row, onClose, onDone }: { row: CallRow; onClose: () => v
         <p className="section-hint" style={{ margin: '0 0 14px' }}>{row.name} · {row.phone} · first called {fmt(row.calledAt)}{row.followUps ? ` · ${row.followUps} follow-up${row.followUps > 1 ? 's' : ''} so far` : ''}</p>
         <div className="form-grid">
           <QuickDate label="When did you call?" time value={calledAt} onChange={setCalledAt} picks={[-1, 0]} max={localInput(new Date())} />
-          <LeadGrid lead={lead} set={setLead} required />
+          <LeadGrid lead={lead} set={setLead} required categories={categories} />
           {needsNext && <QuickDate label="Next follow-up date" required value={next} onChange={setNext} picks={[0, 1, 3, 7]} />}
         </div>
         <LeadRest lead={lead} set={setLead} />
@@ -341,7 +357,7 @@ function CallEdit({ row, catalogs, onClose, onDone }: { row: CallRow; catalogs: 
           <label>Department<select value={deptId} onChange={(e) => setDeptId(e.target.value)}><option value="">—</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
           <label>Course<select name="courseId" defaultValue={row.courseId ?? ''}><option value="">—</option>{catalogs.courses.filter((c) => !deptId || c.departmentId === deptId).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
           <label>Proposed fee (₹)<input name="fee" type="number" min="0" defaultValue={row.proposedFee ? row.proposedFee / 100 : ''} /></label>
-          <LeadGrid lead={lead} set={setLead} />
+          <LeadGrid lead={lead} set={setLead} categories={catalogs.leadCategories} />
           {!isDead(lead) && <QuickDate label="Next follow-up date" value={followUp} onChange={setFollowUp} picks={[0, 1, 3, 7]} />}
         </div>
         <LeadRest lead={lead} set={setLead} />

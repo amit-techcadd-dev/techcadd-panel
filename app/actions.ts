@@ -206,7 +206,7 @@ export async function applyDiscountAction(input: DiscountInput) {
 // ---- Academics & certificates ---------------------------------------------
 import { addAssessment, addBatchMember, approveCapstone, batchRoster, createBatch, createSession, markAttendance, type CreateBatchInput } from '@/modules/academics/service'
 import { approveCertificate, clearCertificateFees, rejectCertificate, requestCertificate, revokeCertificate } from '@/modules/certificates/service'
-import { createCourse, type CreateCourseInput } from '@/modules/catalog/service'
+import { addLeadCategory, createCourse, updateLeadCategory, type CreateCourseInput } from '@/modules/catalog/service'
 
 export async function createCourseAction(input: CreateCourseInput) {
   const { actor } = await getActor()
@@ -332,6 +332,20 @@ export async function createUserAction(input: CreateUserInput): Promise<ActionRe
 export async function setUserActiveAction(userId: string, active: boolean) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => { await setUserActive(tx, actor, userId, active) }))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+export async function addLeadCategoryAction(name: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => addLeadCategory(tx, actor, name)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+export async function updateLeadCategoryAction(input: { id: string; name?: string; isActive?: boolean }) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => updateLeadCategory(tx, actor, input)))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }

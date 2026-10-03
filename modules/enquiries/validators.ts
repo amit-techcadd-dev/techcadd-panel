@@ -36,6 +36,7 @@ export const leadInput = z.object({
   callRemark: optText,
   location: z.string().trim().max(200).optional().nullable(),
   interestedBranchId: optUuid,
+  categoryId: optUuid, // lead category
 }).refine((l) => l.interested !== true || l.interestPct != null, 'Enter how interested the lead is (percentage)')
 export type LeadInput = z.input<typeof leadInput>
 
@@ -76,6 +77,7 @@ const callLead = {
   interestPct: z.number().int().min(0).max(100).optional().nullable(),
   expectedVisitDate: isoDate.optional().nullable(), // status "Will visit"
   deadReason: optText, // status "Dead lead"
+  categoryId: optUuid, // lead category
 }
 
 /** One follow-up call on a random call. */
@@ -124,5 +126,6 @@ export const followUpLeadInput = z.object({
   interested: z.boolean().optional().nullable(),
   interestPct: z.number().int().min(0).max(100).optional().nullable(),
   callRemark: optText, // what the person said
+  categoryId: optUuid, // left out = keep the lead's category
 }).refine((l) => l.interested !== true || l.interestPct != null, 'Enter how interested the lead is (percentage)')
 export type FollowUpLeadInput = z.infer<typeof followUpLeadInput>

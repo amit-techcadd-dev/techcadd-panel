@@ -145,6 +145,16 @@ export const lookups = pgTable(
   (t) => [uniqueIndex('lookups_kind_value_uq').on(t.kind, t.value)],
 )
 
+// Lead categories: head office keeps this list (Settings); set on random calls, leads and visited enquiries.
+// Names are unique ignoring case (index lead_categories_name_uq in migration 0037).
+export const leadCategories = pgTable('lead_categories', {
+  id: id(),
+  name: text('name').notNull(),
+  sortOrder: integer('sort_order').notNull().default(0),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
 // ---- Rules as config (global default when branch_id IS NULL) --------------
 export const settings = pgTable(
   'settings',

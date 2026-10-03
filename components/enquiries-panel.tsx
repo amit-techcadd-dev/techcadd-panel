@@ -35,16 +35,18 @@ export type EnquiryRow = {
   location: string | null
   interestedBranchId: string | null
   interestedBranch: string | null // branch code
+  categoryId: string | null
+  category: string | null // lead category
 }
 
 /** The lead details as the form holds them. */
-type Lead = { visited: boolean; interested: boolean | null; interestPct: number; callDone: boolean; callAt: string; callRemark: string; location: string; interestedBranchId: string }
-const NEW_LEAD: Lead = { visited: false, interested: null, interestPct: 50, callDone: false, callAt: '', callRemark: '', location: '', interestedBranchId: '' }
+type Lead = { visited: boolean; interested: boolean | null; interestPct: number; callDone: boolean; callAt: string; callRemark: string; location: string; interestedBranchId: string; categoryId: string }
+const NEW_LEAD: Lead = { visited: false, interested: null, interestPct: 50, callDone: false, callAt: '', callRemark: '', location: '', interestedBranchId: '', categoryId: '' }
 const leadPayload = (l: Lead) => ({
   visited: l.visited,
   interested: l.interested, interestPct: l.interested ? l.interestPct : null, callDone: l.callDone,
   callAt: l.callDone && l.callAt ? new Date(l.callAt).toISOString() : null,
-  callRemark: l.callRemark.trim() || null, location: l.location.trim() || null, interestedBranchId: l.interestedBranchId || null,
+  callRemark: l.callRemark.trim() || null, location: l.location.trim() || null, interestedBranchId: l.interestedBranchId || null, categoryId: l.categoryId || null,
 })
 /** Hot / warm / cold, from the percentage. */
 export const heat = (pct: number) => (pct >= 70 ? ['Hot', 'status-green'] : pct >= 40 ? ['Warm', 'status-amber'] : ['Cold', 'status-slate'])
@@ -94,7 +96,7 @@ export function EnquiriesPanel({
   const [pending, start] = useTransition()
   // The lead came to the office: it becomes a visited enquiry and moves to the Enquiries screen.
   const markVisited = (r: EnquiryRow) => start(async () => {
-    const res = await updateLeadAction({ enquiryId: r.id, lead: { visited: true, interested: r.interested, interestPct: r.interestPct, callDone: r.callDone, callAt: r.callAt, callRemark: r.callRemark, location: r.location, interestedBranchId: r.interestedBranchId } })
+    const res = await updateLeadAction({ enquiryId: r.id, lead: { visited: true, interested: r.interested, interestPct: r.interestPct, callDone: r.callDone, callAt: r.callAt, callRemark: r.callRemark, location: r.location, interestedBranchId: r.interestedBranchId, categoryId: r.categoryId } })
     notify(res.ok ? `${r.name} visited: ${r.enquiryNo} is now a visited enquiry` : res.error)
   })
   const [adding, setAdding] = useState(false)
@@ -110,7 +112,7 @@ export function EnquiriesPanel({
         <div>
           <p className="eyebrow">{mode === 'leads' ? 'Overview / Leads' : `Admissions / ${mode === 'update' ? 'Enquiry update' : mode === 'mine' ? 'My leads' : 'Visited enquiries'}`}</p>
           <h1>{mode === 'update' ? 'Enquiry update' : mode === 'mine' ? 'My leads' : mode === 'leads' ? 'Leads' : 'Visited enquiries'}</h1>
-          <p className="subheading">{mode === 'update' ? 'Search by phone number, then update the status.' : mode === 'mine' ? 'Leads assigned to you (any branch). Call, then record the outcome.' : mode === 'leads' ? 'People who reached you through the website, e-mail or another source and have not visited yet. Open View to add a follow-up or mark the visit.' : 'People who came to the office. Track, follow up and convert them.'}</p>
+          <p className="subheading">{mode === 'update' ? 'Search by phone number, then update the status.' : mode === 'mine' ? 'Leads assigned to you (any branch). Call, then record the outcome.' : mode === 'leads' ? 'People who reached you through the website, e-mail or another source and have not visited yet. Open View to add a follow-up or mark the visit.' : 'People who came to the office. Open View to see every follow-up and add the next one until they register.'}</p>
         </div>
         <div className="heading-actions">
           {canCreate && (
@@ -138,6 +140,7 @@ export function EnquiriesPanel({
             { key: 'mode', label: 'Mode', options: opts(catalogs.classModes, (o) => o.id, (o) => o.value) },
             { key: 'interest', label: 'Interest', options: [{ value: 'yes', label: 'Interested' }, { value: 'no', label: 'Not interested' }, { value: 'unset', label: 'Not asked yet' }] },
             ...(mode === 'mine' || mode === 'update' ? [{ key: 'visited', label: 'Visit', options: [{ value: 'yes', label: 'Visited' }, { value: 'no', label: 'Not visited yet' }] }] : []),
+            { key: 'category', label: 'Category', options: opts(catalogs.leadCategories, (o) => o.id, (o) => o.value) },
             { key: 'call', label: 'Call', options: [{ value: 'pending', label: 'Call pending' }, { value: 'done', label: 'Call done' }] },
             { key: 'wants', label: 'Wants branch', options: opts(catalogs.branches, (b) => b.id, (b) => `${b.code} — ${b.name}`) },
             ...(mode === 'mine' ? [] : [{ key: 'assigned', label: 'Assigned', options: [{ value: 'me', label: 'Assigned to me' }, { value: 'none', label: 'Unassigned' }] }]),
@@ -151,7 +154,7 @@ export function EnquiriesPanel({
         <div className="table-scroll">
           <table>
             <thead>
-              <tr><SortTh list={list} k="created" first="desc">Enquiry no.</SortTh><SortTh list={list} k="name">Student</SortTh><th>Course</th><th>Source</th><SortTh list={list} k="interest" first="desc">Interest</SortTh><th>Call</th><th>Assigned</th><SortTh list={list} k="status">Status</SortTh><SortTh list={list} k="followup">Next follow-up</SortTh><th /></tr>
+              <tr><SortTh list={list} k="created" first="desc">Enquiry no.</SortTh><SortTh list={list} k="name">Student</SortTh><th>Course</th><th>Source</th><SortTh list={list} k="interest" first="desc">Interest / category</SortTh><th>Call</th><th>Assigned</th><SortTh list={list} k="status">Status</SortTh><SortTh list={list} k="followup">Next follow-up</SortTh><th /></tr>
             </thead>
             <tbody>
               {list.rows.map((r) => (
@@ -160,7 +163,7 @@ export function EnquiriesPanel({
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span>{r.location && <small className="lead-loc"><MapPin size={11} /> {r.location}</small>}</div></td>
                   <td>{r.course ?? r.department ?? '—'}</td>
                   <td>{r.source ?? '—'}</td>
-                  <td><Interest r={r} />{r.interestedBranch && <small>Wants {r.interestedBranch}</small>}</td>
+                  <td><Interest r={r} />{r.category && <small><strong>{r.category}</strong></small>}{r.interestedBranch && <small>Wants {r.interestedBranch}</small>}</td>
                   <td><span className={`status-badge ${r.callDone ? 'status-green' : 'status-amber'}`}><PhoneCall size={11} /> {r.callDone ? 'Done' : 'Pending'}</span>{r.callAt && <small>{fmtDateTime(r.callAt)}</small>}{r.callRemark && <small className="lead-remark" title={r.callRemark}>{r.callRemark}</small>}</td>
                   <td>{r.staff ?? '—'}</td>
                   <td><Badge status={r.status} />{(mode === 'mine' || mode === 'update') && <small className={r.visited ? 'text-green' : ''}>{r.visited ? 'Visited' : 'Not visited yet'}</small>}</td>
@@ -174,6 +177,7 @@ export function EnquiriesPanel({
                       </div>
                     ) : (
                     <div className="row-actions">
+                      <button className="filter-button" onClick={() => setViewing(r)} aria-label={`View details of ${r.name}`}><Eye size={13} /> View</button>
                       {canUpdate && !r.visited && <button className="filter-button" disabled={pending} title="The person came to the office: make this a visited enquiry" onClick={() => markVisited(r)}>Mark visited</button>}
                       {canUpdate && <button className="filter-button" onClick={() => setLead(r)} aria-label={`Lead details of ${r.name}`}>Lead</button>}
                       {canUpdate && TRANSITIONS[r.status].length > 0 && <button className="filter-button" onClick={() => setEditing(r)}>Update</button>}
@@ -242,6 +246,9 @@ function LeadFields({ lead, set, catalogs }: { lead: Lead; set: (l: Lead) => voi
         <label>Interested in which branch
           <select value={lead.interestedBranchId} onChange={(e) => set({ ...lead, interestedBranchId: e.target.value })}><option value="">Not decided</option>{catalogs.branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</select>
         </label>
+        <label>Lead category
+          <select value={lead.categoryId} onChange={(e) => set({ ...lead, categoryId: e.target.value })}><option value="">{catalogs.leadCategories.length ? '—' : 'No categories yet (add in Settings)'}</option>{catalogs.leadCategories.map((c) => <option key={c.id} value={c.id}>{c.value}</option>)}</select>
+        </label>
       </div>
       <label className="full-label">Call remark<textarea value={lead.callRemark} maxLength={500} onChange={(e) => set({ ...lead, callRemark: e.target.value })} placeholder="What did the person say on the call?" /></label>
     </div>
@@ -249,7 +256,7 @@ function LeadFields({ lead, set, catalogs }: { lead: Lead; set: (l: Lead) => voi
 }
 
 function LeadForm({ row, catalogs, onClose, onDone }: { row: EnquiryRow; catalogs: Catalogs; onClose: () => void; onDone: (m: string) => void }) {
-  const [lead, setLead] = useState<Lead>({ visited: row.visited, interested: row.interested, interestPct: row.interestPct ?? 50, callDone: row.callDone, callAt: row.callAt ? localInput(new Date(row.callAt)) : '', callRemark: row.callRemark ?? '', location: row.location ?? '', interestedBranchId: row.interestedBranchId ?? '' })
+  const [lead, setLead] = useState<Lead>({ visited: row.visited, interested: row.interested, interestPct: row.interestPct ?? 50, callDone: row.callDone, callAt: row.callAt ? localInput(new Date(row.callAt)) : '', callRemark: row.callRemark ?? '', location: row.location ?? '', interestedBranchId: row.interestedBranchId ?? '', categoryId: row.categoryId ?? '' })
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   const save = () => start(async () => {
@@ -284,17 +291,18 @@ function LeadView({ row, canUpdate, onClose, onEdit, onFollowUp, onStatus, onVis
     return () => { live = false }
   }, [row.id])
   const items: [string, React.ReactNode][] = [
-    ['Name', row.name], ['Contact no.', row.phone], ['Lead no.', row.enquiryNo],
+    ['Name', row.name], ['Contact no.', row.phone], [row.visited ? 'Enquiry no.' : 'Lead no.', row.enquiryNo],
     ['Added on', fmtDateTime(row.createdAt)], ['Came from', row.source ?? '—'], ['Assigned to', row.staff ?? '—'],
     ['Course', row.course ?? row.department ?? '—'], ['Fee', row.fee ? `₹${(row.fee / 100).toLocaleString('en-IN')}` : '—'], ['Status', <Badge key="s" status={row.status} />],
     ['Interest', <Interest key="i" r={row} />], ['Last call', row.callDone ? fmtDateTime(row.callAt) : 'Not called yet'], ['Next follow-up', fmtDate(row.nextFollowUp)],
     ['Location', row.location ?? '—'], ['Wants branch', row.interestedBranch ?? '—'], ['Visited', row.visited ? 'Yes' : 'Not visited yet'],
+    ['Lead category', row.category ?? '—'],
   ]
   return (
-    <Modal title={`Lead — ${row.name}`} onClose={onClose}>
+    <Modal title={`${row.visited ? 'Visited enquiry' : 'Lead'} — ${row.name}`} onClose={onClose}>
       <dl className="detail-list">{items.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       <div className="detail-note"><span>Call remark</span>{row.callRemark ?? '—'}</div>
-      <p className="eyebrow" style={{ margin: '18px 0 0' }}>History</p>
+      <p className="eyebrow" style={{ margin: '18px 0 0' }}>Follow-ups and history</p>
       {!history && !error && <p className="section-hint" style={{ margin: '8px 0 0' }}>Loading…</p>}
       {history?.map((h) => (
         <div className="detail-note" key={h.id} style={{ marginTop: 8 }}>

@@ -5,7 +5,7 @@ import { audit } from '@/lib/audit'
 import type { ListQuery } from '@/lib/list-query'
 import { cleanQuery, inRange, orderFrom } from '@/lib/list-query-sql'
 import { assertCan } from '@/lib/auth/permissions'
-import { branches, callFollowups, calls, courses, departments, enquiries, enquiryEvents, lookups, personOccupations, persons, users } from '@/lib/db/schema'
+import { branches, callFollowups, calls, courses, departments, enquiries, enquiryEvents, leadCategories, lookups, personOccupations, persons, users } from '@/lib/db/schema'
 import type { EnquiryStatus } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { nextEnquiryNo } from '@/lib/numbering'
@@ -28,7 +28,7 @@ const needBranch = (actor: Actor) => {
 const leadColumns = (l: z.infer<typeof leadInput>, visitedAt: Date | null = null) => ({
   visited: l.visited, visitedAt: l.visited ? visitedAt ?? new Date() : null, // the first time it is marked visited is kept
   interested: l.interested ?? null, interestPct: l.interested === true ? l.interestPct ?? null : null,
-  callDone: l.callDone, callAt: l.callDone ? (l.callAt ? new Date(l.callAt) : new Date()) : null, callRemark: l.callRemark ?? null, location: l.location || null, interestedBranchId: l.interestedBranchId ?? null,
+  callDone: l.callDone, callAt: l.callDone ? (l.callAt ? new Date(l.callAt) : new Date()) : null, callRemark: l.callRemark ?? null, location: l.location || null, interestedBranchId: l.interestedBranchId ?? null, categoryId: l.categoryId ?? null,
 })
 
 export async function createEnquiry(tx: Tx, actor: Actor, raw: CreateEnquiryInput) {
@@ -100,7 +100,7 @@ export async function updateLead(tx: Tx, actor: Actor, raw: UpdateLeadInput) {
   await tx.update(enquiries).set({ ...after, updatedAt: new Date() }).where(eq(enquiries.id, enq.id))
   await audit(tx, actor, {
     action: 'update_lead', entity: 'enquiry', entityId: enq.id,
-    before: { visited: enq.visited, interested: enq.interested, interestPct: enq.interestPct, callDone: enq.callDone, callAt: enq.callAt, callRemark: enq.callRemark, location: enq.location, interestedBranchId: enq.interestedBranchId },
+    before: { visited: enq.visited, interested: enq.interested, interestPct: enq.interestPct, callDone: enq.callDone, callAt: enq.callAt, callRemark: enq.callRemark, location: enq.location, interestedBranchId: enq.interestedBranchId, categoryId: enq.categoryId },
     after,
   })
 }
@@ -121,6 +121,7 @@ export async function followUpLead(tx: Tx, actor: Actor, raw: FollowUpLeadInput)
     status: 'follow_up', nextFollowUp: input.nextFollowUp, notJoinedReasonId: null,
     callDone: true, callAt: calledAt, callRemark: input.callRemark ?? enq.callRemark,
     ...(input.interested === undefined ? {} : { interested: input.interested, interestPct: input.interested === true ? input.interestPct ?? null : null }),
+    ...(input.categoryId === undefined ? {} : { categoryId: input.categoryId }),
     updatedAt: new Date(),
   }).where(eq(enquiries.id, enq.id))
   await audit(tx, actor, { action: 'follow_up', entity: 'enquiry', entityId: enq.id, before: { status: enq.status, nextFollowUp: enq.nextFollowUp }, after: { status: 'follow_up', nextFollowUp: input.nextFollowUp } })
@@ -199,7 +200,7 @@ export async function followUpCall(tx: Tx, actor: Actor, raw: FollowUpCallInput)
     status: lead.status, callRemark: lead.callRemark, remarks: input.remarks ?? null, interested: lead.interested, interestPct: lead.interestPct,
     nextFollowUp: lead.followUpDate, expectedVisitDate: lead.expectedVisitDate, deadReason: lead.deadReason,
   })
-  await tx.update(calls).set({ ...lead, remarks: input.remarks ?? call.remarks }).where(eq(calls.id, call.id))
+  await tx.update(calls).set({ ...lead, remarks: input.remarks ?? call.remarks, ...(input.categoryId === undefined ? {} : { categoryId: input.categoryId }) }).where(eq(calls.id, call.id))
   await audit(tx, actor, { action: 'follow_up', entity: 'call', entityId: call.id, before: { status: call.status, followUpDate: call.followUpDate }, after: { status: lead.status, followUpDate: lead.followUpDate } })
 }
 
@@ -229,7 +230,7 @@ export async function logCall(tx: Tx, actor: Actor, raw: LogCallInput) {
     .insert(calls)
     .values({
       branchId, personId: person.id, receivedBy: actor.userId, departmentId: input.departmentId,
-      courseId: input.courseId, proposedFee: input.proposedFee, remarks: input.remarks,
+      courseId: input.courseId, proposedFee: input.proposedFee, remarks: input.remarks, categoryId: input.categoryId ?? null,
       ...callLeadColumns(input, input.followUpDate),
     })
     .returning()
@@ -243,7 +244,7 @@ export async function updateCall(tx: Tx, actor: Actor, raw: UpdateCallInput) {
   const { id, ...input } = updateCallInput.parse(raw)
   const [before] = await tx.select().from(calls).where(eq(calls.id, id)).for('update')
   if (!before) throw new Error('Call not found')
-  const after = { departmentId: input.departmentId ?? null, courseId: input.courseId ?? null, proposedFee: input.proposedFee ?? null, remarks: input.remarks ?? null, ...callLeadColumns(input, input.followUpDate) }
+  const after = { departmentId: input.departmentId ?? null, courseId: input.courseId ?? null, proposedFee: input.proposedFee ?? null, remarks: input.remarks ?? null, categoryId: input.categoryId ?? null, ...callLeadColumns(input, input.followUpDate) }
   await tx.update(calls).set(after).where(eq(calls.id, id))
   await audit(tx, actor, { action: 'update', entity: 'call', entityId: id, before: { departmentId: before.departmentId, courseId: before.courseId, proposedFee: before.proposedFee, status: before.status, remarks: before.remarks, followUpDate: before.followUpDate }, after })
 }
@@ -261,7 +262,7 @@ function followUpWhere(col: typeof enquiries.nextFollowUp | typeof calls.followU
 
 /**
  * Filters (query.f): status, dept, course, source, mode, follow (overdue|today|upcoming|none), assigned (me|none),
- * interest (yes|no|unset), call (done|pending), visited (yes|no), wants (branch id). Date range = enquiry date.
+ * interest (yes|no|unset), call (done|pending), visited (yes|no), wants (branch id), category. Date range = enquiry date.
  * Sort: created, no, name, followup, status, fee, interest.
  */
 export async function listEnquiries(
@@ -300,6 +301,7 @@ export async function listEnquiries(
     call ? eq(enquiries.callDone, call === 'done') : undefined,
     visited ? eq(enquiries.visited, visited === 'yes') : undefined,
     c.id('wants') ? eq(enquiries.interestedBranchId, c.id('wants')!) : undefined,
+    c.id('category') ? eq(enquiries.categoryId, c.id('category')!) : undefined,
     followUpWhere(enquiries.nextFollowUp, c.f('follow')),
     inRange(enquiries.createdAt, c.from, c.to),
   )
@@ -324,6 +326,7 @@ export async function listEnquiries(
       staff: users.name,
       visited: enquiries.visited, interested: enquiries.interested, interestPct: enquiries.interestPct, callDone: enquiries.callDone, callAt: enquiries.callAt, callRemark: enquiries.callRemark,
       location: enquiries.location, interestedBranchId: enquiries.interestedBranchId,
+      categoryId: enquiries.categoryId, category: leadCategories.name,
       interestedBranch: sql<string | null>`(select bo.code from branch_options() bo where bo.id = ${enquiries.interestedBranchId})`,
     })
     .from(enquiries)
@@ -332,6 +335,7 @@ export async function listEnquiries(
     .leftJoin(departments, eq(departments.id, enquiries.departmentId))
     .leftJoin(src, eq(src.id, enquiries.sourceId))
     .leftJoin(users, eq(users.id, enquiries.assignedTo))
+    .leftJoin(leadCategories, eq(leadCategories.id, enquiries.categoryId))
     .where(where)
     .orderBy(order)
     .limit(opts.limit ?? 25)
@@ -365,7 +369,7 @@ export async function promoteCall(tx: Tx, actor: Actor, callId: string, extra: {
     sourceId: src?.id, departmentId, courseId: call.courseId, classModeId: extra.classModeId,
     proposedFee: call.proposedFee, followUpDate: call.followUpDate, remarks: call.remarks,
     // The call turns into an enquiry when the person visits: carry the call over as the lead's call.
-    lead: { visited: true, callDone: true, callAt: call.calledAt.toISOString(), callRemark: call.remarks },
+    lead: { visited: true, callDone: true, callAt: call.calledAt.toISOString(), callRemark: call.callRemark ?? call.remarks, interested: call.interested, interestPct: call.interestPct, categoryId: call.categoryId },
   })
   await tx.update(calls).set({ enquiryId: r.enquiry.id, status: 'Visited' }).where(eq(calls.id, call.id))
   return r.enquiry
@@ -373,7 +377,7 @@ export async function promoteCall(tx: Tx, actor: Actor, callId: string, extra: {
 
 /**
  * Filters (query.f): converted (yes|no), status (exact), branch, dept, course, follow (overdue|today|upcoming|none), mine (yes),
- * interest (yes|no|unset). Date range = call date. Sort: date, name, followup, fee, interest.
+ * interest (yes|no|unset), category. Date range = call date. Sort: date, name, followup, fee, interest.
  */
 function callsWhere(actor: Actor, query: ListQuery) {
   const c = cleanQuery(query)
@@ -393,6 +397,7 @@ function callsWhere(actor: Actor, query: ListQuery) {
       c.id('branch') ? eq(calls.branchId, c.id('branch')!) : undefined,
       c.id('dept') ? eq(calls.departmentId, c.id('dept')!) : undefined,
       c.id('course') ? eq(calls.courseId, c.id('course')!) : undefined,
+      c.id('category') ? eq(calls.categoryId, c.id('category')!) : undefined,
       c.f('mine') === 'yes' ? eq(calls.receivedBy, actor.userId) : undefined,
       interest === 'yes' ? eq(calls.interested, true) : interest === 'no' ? eq(calls.interested, false) : interest === 'unset' ? isNull(calls.interested) : undefined,
       followUpWhere(calls.followUpDate, c.f('follow')),
@@ -413,6 +418,7 @@ export async function listCalls(tx: Tx, actor: Actor, opts: { q?: string; limit?
       branchCode: branches.code, branchName: branches.name,
       callRemark: calls.callRemark, interested: calls.interested, interestPct: calls.interestPct, expectedVisitDate: calls.expectedVisitDate, deadReason: calls.deadReason,
       followUps: sql<number>`(select count(*)::int from call_followups f where f.call_id = ${calls.id})`,
+      categoryId: calls.categoryId, category: leadCategories.name,
     })
     .from(calls)
     .leftJoin(branches, eq(branches.id, calls.branchId))
@@ -420,6 +426,7 @@ export async function listCalls(tx: Tx, actor: Actor, opts: { q?: string; limit?
     .leftJoin(departments, eq(departments.id, calls.departmentId))
     .leftJoin(courses, eq(courses.id, calls.courseId))
     .leftJoin(users, eq(users.id, calls.receivedBy))
+    .leftJoin(leadCategories, eq(leadCategories.id, calls.categoryId))
     .where(where)
     .orderBy(orderFrom({ date: calls.calledAt, name: sql`lower(${name})`, followup: calls.followUpDate, fee: calls.proposedFee, interest: calls.interestPct }, c.sort, c.dir, 'date', calls.id))
     .limit(opts.limit ?? 25)

@@ -5,6 +5,7 @@ import { branches, departments, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor } from '../lib/db/withTenant'
 import type { ListQuery } from '../lib/list-query'
 import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, followUpCall, followUpLead, listCallsPage, listEnquiries, logCall, promoteCall, transitionEnquiry } from '../modules/enquiries/service'
+import { addLeadCategory, listLeadCategories, loadCatalogs, updateLeadCategory } from '../modules/catalog/service'
 import { createRegistration, listRegistrations } from '../modules/registrations/service'
 import { listFeesPage } from '../modules/fees/service'
 import { certificatePage } from '../modules/certificates/service'
@@ -69,7 +70,28 @@ async function main() {
       const hist = await callFollowUps(tx, act, c1.call.id)
       check('follow-up: history keeps every call', hist.length === 2 && hist.some((h) => h.status === 'Will visit' && h.callRemark === 'will come Saturday') && hist.some((h) => h.status === 'Dead lead'))
 
-      const lead = await createEnquiry(tx, act, { person: { firstName: 'Hina', phone: '9811100008' }, departmentId: d1.id, lead: { visited: false } })
+      // Lead categories: head office keeps the list; calls, leads and visited enquiries carry one.
+      const hq: Actor = { userId: u.id, role: 'super_admin', branchId: a.id }
+      await applyTenant(tx, hq)
+      const catId = await addLeadCategory(tx, hq, 'Walk-in Promise')
+      check('category: no duplicate name (any case)', await fails(() => addLeadCategory(tx, hq, 'walk-in promise')))
+      await applyTenant(tx, act)
+      check('category: branch staff cannot add one', await fails(() => addLeadCategory(tx, act, 'Mine')))
+      check('category: offered in the dropdowns', (await loadCatalogs(tx)).leadCategories.some((c) => c.id === catId))
+      const c3 = await logCall(tx, act, { person: { firstName: 'Ishan', phone: '9811100009' }, departmentId: d1.id, categoryId: catId })
+      check('category: saved on a call and filterable', (await calls({ f: { category: catId } })).rows.map((r) => `${r.name}:${r.category}`).join() === 'Ishan:Walk-in Promise')
+      const visitedEnq = await promoteCall(tx, act, c3.call.id)
+      check('category: carried from the call to the visited enquiry', (await enq({ f: { category: catId } })).rows.map((r) => r.id).join() === visitedEnq.id)
+      await followUpLead(tx, act, { enquiryId: visitedEnq.id, nextFollowUp: '2030-03-01', callRemark: 'visited, will decide' })
+      const ish = (await enq({ q: 'Ishan' })).rows[0]
+      check('visited enquiry: follow-up keeps the category and sets the next date', ish.visited && ish.status === 'follow_up' && ish.nextFollowUp === '2030-03-01' && ish.category === 'Walk-in Promise', JSON.stringify(ish))
+      await applyTenant(tx, hq)
+      await updateLeadCategory(tx, hq, { id: catId, isActive: false })
+      check('category: switched off = not offered, but kept on records', !(await loadCatalogs(tx)).leadCategories.some((c) => c.id === catId) && (await listLeadCategories(tx)).some((c) => c.id === catId && !c.isActive))
+      await applyTenant(tx, act)
+      check('category: records keep a switched-off category', (await enq({ q: 'Ishan' })).rows[0].category === 'Walk-in Promise')
+
+      const lead = await createEnquiry(tx, act, { person: { firstName: 'Hina', phone: '9811100008' }, departmentId: d1.id, lead: { visited: false, callDone: false } })
       const leads = (query: ListQuery = {}) => listEnquiries(tx, act, { visited: false, query })
       check('lead: shows on the Leads list only', (await leads()).rows.map((r) => r.name).join() === 'Hina' && (await listEnquiries(tx, act, { visited: true })).rows.every((r) => r.name !== 'Hina'))
       await followUpLead(tx, act, { enquiryId: lead.enquiry.id, calledAt: new Date(Date.now() - 864e5).toISOString(), nextFollowUp: '2030-02-01', interested: true, interestPct: 60, callRemark: 'call back next week' })
