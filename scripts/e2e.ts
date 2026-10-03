@@ -328,7 +328,7 @@ async function main() {
     await ok('convert the enquiry into a registration (nothing retyped)', async () => {
       await go(cp, 'Registration')
       await cp.getByRole('button', { name: 'New registration' }).click()
-      const m = cp.locator('.modal-card')
+      const m = cp.locator('.reg-new'); await m.waitFor() // its own page now
       await m.locator('input[aria-label="From enquiry search"]').fill(STUDENT.phone)
       const enqSel = m.locator('select[aria-label="From enquiry"]')
       await enqSel.locator('option', { hasText: `${STUDENT.phone} · ₹20,000` }).first().waitFor({ state: 'attached' })

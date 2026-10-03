@@ -2,18 +2,17 @@
 
 import { AddButton } from '@/components/branch-gate'
 import { useEffect, useRef, useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
 import { Plus, X } from 'lucide-react'
-import { createRegistrationAction, deleteDocumentAction, findEnquiriesToRegisterAction, findStudentsAction, listDocumentsAction, queryRegistrationsAction, transitionRegistrationAction } from '@/app/actions'
+import { deleteDocumentAction, listDocumentsAction, queryRegistrationsAction, transitionRegistrationAction } from '@/app/actions'
 import { DOC_KINDS, type DocumentRow } from '@/modules/documents/kinds'
 import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
-import { Picker } from '@/components/picker'
 import { usePagedList } from '@/components/use-paged-list'
 import type { Summaries } from '@/modules/reports/service'
 import { REG_STATUS_LABEL, REG_TRANSITIONS, type RegistrationStatus } from '@/modules/registrations/status'
 import type { Catalogs } from '@/modules/catalog/service'
 import type { EnquiryRow } from '@/components/enquiries-panel'
-import { DateInput } from '@/components/date-input'
 
 export type RegistrationRow = {
   id: string
@@ -61,7 +60,7 @@ export function RegistrationsPanel({
   notify: (m: string) => void
 }) {
   const list = usePagedList({ rows, total }, queryRegistrationsAction)
-  const [adding, setAdding] = useState(false)
+  const router = useRouter() // New registration is its own page
   const [editing, setEditing] = useState<RegistrationRow | null>(null)
   const [docsFor, setDocsFor] = useState<RegistrationRow | null>(null)
   return (
@@ -73,7 +72,7 @@ export function RegistrationsPanel({
           <p className="subheading">{mode === 'update' ? 'Search by registration ID, then set Active, On Hold or Discontinue.' : 'Enrol students from enquiries or directly.'}</p>
         </div>
         <div className="heading-actions">
-          {canCreate && <AddButton needsBranch={needsBranch} branches={catalogs.branches} onGo={() => setAdding(true)}><Plus size={17} /> New registration</AddButton>}
+          {canCreate && <AddButton needsBranch={needsBranch} branches={catalogs.branches} onGo={() => router.push('/registrations/new')}><Plus size={17} /> New registration</AddButton>}
         </div>
       </div>
       <div className="table-summary">
@@ -121,89 +120,9 @@ export function RegistrationsPanel({
         </div>
         <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="registrations" />
       </div>
-      {adding && <RegistrationForm catalogs={catalogs} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
       {docsFor && <DocumentsModal row={docsFor} canEdit={canUpdate} onClose={() => setDocsFor(null)} />}
       {editing && <StatusForm row={editing} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
     </section>
-  )
-}
-
-type FoundEnquiry = { id: string; enquiryNo: string; name: string; phone: string; fee: number | null }
-
-function RegistrationForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClose: () => void; onDone: (m: string) => void }) {
-  const [enquiryId, setEnquiryId] = useState('')
-  const [previousId, setPreviousId] = useState('')
-  const found = useRef(new Map<string, FoundEnquiry>())
-  const [kind, setKind] = useState<'new' | 'upgrade'>('new')
-  const [deptId, setDeptId] = useState('')
-  const [error, setError] = useState('')
-  const [pending, start] = useTransition()
-  const enq = found.current.get(enquiryId)
-  const courses = catalogs.courses.filter((c) => !deptId || c.departmentId === deptId)
-  const today = new Date().toISOString().slice(0, 10)
-
-  function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const fd = new FormData(e.currentTarget)
-    const fee = val(fd, 'totalFee')
-    start(async () => {
-      const res = await createRegistrationAction({
-        enquiryId: enquiryId || null,
-        person: enquiryId ? undefined : { firstName: val(fd, 'firstName') ?? '', lastName: val(fd, 'lastName'), phone: val(fd, 'phone') ?? '' },
-        profile: { fatherName: val(fd, 'fatherName'), dob: val(fd, 'dob'), altPhone: val(fd, 'altPhone'), guardianPhone: val(fd, 'guardianPhone'), email: val(fd, 'email'), address: val(fd, 'address') },
-        departmentId: deptId || null, courseId: val(fd, 'courseId'), classModeId: val(fd, 'classModeId'),
-        enrollmentDate: val(fd, 'enrollmentDate') ?? today,
-        totalFee: fee ? Math.round(Number(fee) * 100) : null,
-        kind, previousRegistrationId: kind === 'upgrade' ? previousId || null : null,
-      })
-      if (!res.ok) return setError(res.error)
-      onDone(`Registered as ${res.data}`)
-    })
-  }
-
-  return (
-    <Modal title="New registration" onClose={onClose}>
-      <form onSubmit={submit}>
-        <div className="form-grid">
-          <div style={{ gridColumn: '1 / -1' }}>
-            <span style={{ fontSize: 10, fontWeight: 600, color: '#58677c' }}>From enquiry (search by name, phone or enquiry no.; leave empty for a direct registration)</span>
-            <Picker
-              ariaLabel="From enquiry" placeholder="Search enquiries…" emptyLabel="— none (direct registration) —"
-              search={async (q) => (await findEnquiriesToRegisterAction(q)).map((e) => { found.current.set(e.id, e); return { id: e.id, label: `${e.enquiryNo} · ${e.name} · ${e.phone} · ${e.fee != null ? inr(e.fee) : 'no fee yet'}` } })}
-              onPick={(id) => setEnquiryId(id)}
-            />
-          </div>
-          {enq ? (
-            <div style={{ gridColumn: '1 / -1', fontSize: 11, color: '#58677c' }}>Student, contact, course and fee are taken from <strong>{enq.enquiryNo}</strong>. Fill only what is new.</div>
-          ) : (
-            <>
-              <label>First name<span className="required-mark">*</span><input name="firstName" required /></label>
-              <label>Last name<input name="lastName" /></label>
-              <label>Contact no.<span className="required-mark">*</span><input name="phone" type="tel" required /></label>
-            </>
-          )}
-          <label>Enrollment date<DateInput name="enrollmentDate" type="date" defaultValue={today} required /></label>
-          <label>Father name<input name="fatherName" /></label>
-          <label>Date of birth<DateInput name="dob" type="date" /></label>
-          <label>Alternate no.<input name="altPhone" type="tel" /></label>
-          <label>Parent/guardian no.<input name="guardianPhone" type="tel" /></label>
-          <label>Email ID<input name="email" type="email" /></label>
-          <label>Department{!enq && <span className="required-mark">*</span>}
-            <select value={deptId} onChange={(e) => setDeptId(e.target.value)} required={!enq}><option value="">{enq ? 'Same as enquiry' : 'Select department'}</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
-          </label>
-          <label>Course<select name="courseId" defaultValue=""><option value="">{enq ? 'Same as enquiry' : courses.length ? '—' : 'No courses defined yet'}</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
-          <label>Mode of classes<select name="classModeId" defaultValue=""><option value="">{enq ? 'Same as enquiry' : '—'}</option>{catalogs.classModes.map((m) => <option key={m.id} value={m.id}>{m.value}</option>)}</select></label>
-          <label>Total fees (₹){(!enq || enq.fee == null) && <span className="required-mark">*</span>}<input name="totalFee" type="number" min="1" step="1" required={!enq || enq.fee == null} placeholder={enq ? (enq.fee != null ? `Same as enquiry (${inr(enq.fee)})` : 'This enquiry has no fee yet — enter it') : ''} /></label>
-          <label>Registration type
-            <select value={kind} onChange={(e) => setKind(e.target.value as 'new' | 'upgrade')}><option value="new">New registration</option><option value="upgrade">Upgrade</option></select>
-          </label>
-          {kind === 'upgrade' && <div style={{ gridColumn: '1 / -1' }}><span style={{ fontSize: 10, fontWeight: 600, color: '#58677c' }}>Upgrading from *</span><Picker ariaLabel="Upgrading from" placeholder="Search student…" search={findStudentsAction} onPick={(id) => setPreviousId(id)} /></div>}
-        </div>
-        <label className="full-label">Contact address<textarea name="address" /></label>
-        {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11, marginTop: 10 }}>{error}</p>}
-        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Register student'}</button></div>
-      </form>
-    </Modal>
   )
 }
 

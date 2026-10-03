@@ -7,6 +7,8 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 
 export const profileInput = z.object({
   fatherName: optText,
+  motherName: optText,
+  gender: z.enum(['male', 'female', 'other']).optional().nullable(),
   dob: isoDate.optional().nullable(),
   altPhone: optText,
   guardianPhone: optText,

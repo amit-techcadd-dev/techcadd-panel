@@ -68,7 +68,7 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
   const prof = input.profile
   if (prof) {
     const patch = Object.fromEntries(
-      Object.entries({ fatherName: prof.fatherName, dob: prof.dob, altPhone: prof.altPhone, guardianPhone: prof.guardianPhone, email: prof.email, address: prof.address })
+      Object.entries({ fatherName: prof.fatherName, motherName: prof.motherName, gender: prof.gender, dob: prof.dob, altPhone: prof.altPhone, guardianPhone: prof.guardianPhone, email: prof.email, address: prof.address })
         .filter(([, v]) => v != null && v !== ''),
     )
     if (Object.keys(patch).length) await tx.update(persons).set(patch).where(eq(persons.id, personId))
@@ -172,4 +172,36 @@ export async function searchActiveRegistrations(tx: Tx, actor: Actor, q: string)
     where r.status = 'active' and (${q.trim() === ''} or p.first_name ilike ${like} or p.last_name ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like} or r.legacy_reg_no ilike ${like})
     order by r.created_at desc limit 20`)
   return res.rows.map((r) => ({ id: r.id, label: `${r.reg_no} · ${r.name}` }))
+}
+
+export type EnquiryForRegistration = {
+  id: string; enquiryNo: string; status: string; visited: boolean; visitedAt: string | null; createdAt: string
+  firstName: string; lastName: string | null; phone: string; altPhone: string | null; email: string | null; dob: string | null; gender: string | null; address: string | null
+  fatherName: string | null; motherName: string | null; guardianPhone: string | null
+  departmentId: string | null; department: string | null; courseId: string | null; course: string | null; classModeId: string | null; classMode: string | null
+  courseFee: number | null; proposedFee: number | null; source: string | null; category: string | null; assignedTo: string | null; callRemark: string | null
+}
+
+/** Everything known about a lead or enquiry that can still be registered: shown on the registration page and used to fill it. */
+export async function enquiryForRegistration(tx: Tx, actor: Actor, rawId: string): Promise<EnquiryForRegistration | null> {
+  assertCan(actor, 'create', 'registration')
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawId)) return null
+  const res = await tx.execute<Record<string, never>>(sql`
+    select e.id, e.enquiry_no, e.status::text as status, e.visited, e.visited_at, e.created_at, e.department_id, e.course_id, e.class_mode_id, e.course_fee, e.proposed_fee, e.call_remark,
+      p.first_name, p.last_name, p.phone, p.alt_phone, p.email, p.dob::text as dob, p.gender, p.address, p.father_name, p.mother_name, p.guardian_phone,
+      d.name as department, c.title as course, md.value as class_mode, src.value as source, lc.name as category, u.name as assigned_to,
+      exists (select 1 from registrations r where r.enquiry_id = e.id) as registered
+    from enquiries e join persons p on p.id = e.person_id left join departments d on d.id = e.department_id left join courses c on c.id = e.course_id
+      left join lookups md on md.id = e.class_mode_id left join lookups src on src.id = e.source_id left join lead_categories lc on lc.id = e.category_id left join users u on u.id = e.assigned_to
+    where e.id = ${rawId}`)
+  const r = res.rows[0] as Record<string, never> | undefined
+  if (!r || r.registered || r.status === 'dead') return null
+  const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null)
+  return {
+    id: r.id, enquiryNo: r.enquiry_no, status: r.status, visited: r.visited, visitedAt: iso(r.visited_at), createdAt: iso(r.created_at)!,
+    firstName: r.first_name, lastName: r.last_name, phone: r.phone, altPhone: r.alt_phone, email: r.email, dob: r.dob, gender: r.gender, address: r.address,
+    fatherName: r.father_name, motherName: r.mother_name, guardianPhone: r.guardian_phone,
+    departmentId: r.department_id, department: r.department, courseId: r.course_id, course: r.course, classModeId: r.class_mode_id, classMode: r.class_mode,
+    courseFee: r.course_fee, proposedFee: r.proposed_fee, source: r.source, category: r.category, assignedTo: r.assigned_to, callRemark: r.call_remark,
+  }
 }

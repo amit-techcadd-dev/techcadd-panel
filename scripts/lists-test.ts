@@ -7,7 +7,7 @@ import type { ListQuery } from '../lib/list-query'
 import { visitSummary, callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, followUpCall, followUpLead, leadRecord, listCallsPage, listDeleted, restoreDeleted, listEnquiries, logCall, promoteCall, transitionEnquiry } from '../modules/enquiries/service'
 import { addLeadCategory, leadCategoryCounts, leadCategoryMembers, listLeadCategories, loadCatalogs, updateLeadCategory } from '../modules/catalog/service'
 import { describeChange, listLogs, logFilters } from '../modules/audit/service'
-import { createRegistration, listRegistrations } from '../modules/registrations/service'
+import { createRegistration, enquiryForRegistration, listRegistrations } from '../modules/registrations/service'
 import { listFeesPage } from '../modules/fees/service'
 import { certificatePage } from '../modules/certificates/service'
 import { eq } from 'drizzle-orm'
@@ -170,7 +170,12 @@ async function main() {
       const old1 = await createEnquiry(tx, act, { person: { firstName: 'Mohan', phone: '9811100021' }, departmentId: d1.id, proposedFee: 500000 })
       const old2 = await createEnquiry(tx, act, { person: { firstName: 'Nita', phone: '9811100022' }, departmentId: d1.id, proposedFee: 500000 })
       await tx.execute(sql`update enquiries set created_at = ${lm}::date + interval '10 hours', visited_at = ${lm}::date + interval '10 hours' where id in (${old1.enquiry.id}, ${old2.enquiry.id})`)
-      await createRegistration(tx, act, { enquiryId: old1.enquiry.id, person: { firstName: 'Mohan', phone: '9811100021' }, departmentId: d1.id, totalFee: 500000, enrollmentDate: today })
+      const forReg = await enquiryForRegistration(tx, act, old1.enquiry.id)
+      check('registration page: an enquiry brings its details to fill the form', forReg?.firstName === 'Mohan' && forReg.phone === '9811100021' && forReg.proposedFee === 500000 && forReg.departmentId === d1.id && forReg.visited === true, JSON.stringify(forReg))
+      const madeReg = await createRegistration(tx, act, { enquiryId: old1.enquiry.id, departmentId: d1.id, totalFee: 500000, enrollmentDate: today, profile: { fatherName: 'Ram Lal', motherName: 'Sita Devi', guardianPhone: '9811100099', gender: 'male', dob: '2004-05-06' } })
+      const parent = (await tx.execute<{ father_name: string; mother_name: string; guardian_phone: string; gender: string }>(sql`select father_name, mother_name, guardian_phone, gender from persons where id = ${madeReg.personId}`)).rows[0]
+      check('registration: father, mother, parent mobile and gender are saved on the student', parent.father_name === 'Ram Lal' && parent.mother_name === 'Sita Devi' && parent.guardian_phone === '9811100099' && parent.gender === 'male', JSON.stringify(parent))
+      check('registration page: an enquiry that is already registered (or a junk id) is not offered', (await enquiryForRegistration(tx, act, old1.enquiry.id)) === null && (await enquiryForRegistration(tx, act, 'nope')) === null)
       const last = await visitSummary(tx, act, { from: lmFrom, to: lmTo }), now = await visitSummary(tx, act, { from: thisFrom, to: today })
       check('visit summary: last month counts the 2 visits, no registration made then, both still unregistered at month end', last.visited === vBefore.last.visited + 2 && last.registered === vBefore.last.registered && last.notRegistered === vBefore.last.notRegistered + 2, JSON.stringify(last))
       check('visit summary: this month counts no new visit but the registration, marked as from an earlier visit', now.visited === vBefore.now.visited && now.registered === vBefore.now.registered + 1 && now.registeredFromEarlier === vBefore.now.registeredFromEarlier + 1, JSON.stringify(now))

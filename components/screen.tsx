@@ -12,6 +12,7 @@ import { FeesPanel } from '@/components/fees-panel'
 import { LeadCategoriesPanel, LeadCategoryView } from '@/components/lead-categories'
 import { LeadDistribution } from '@/components/lead-distribution'
 import { useNotify } from '@/components/panel-shell'
+import { RegistrationNew } from '@/components/registration-new'
 import { RegistrationsPanel } from '@/components/registrations-panel'
 import { ReportsPanel } from '@/components/reports-panel'
 import { RoleHome } from '@/components/role-home'
@@ -44,6 +45,7 @@ export type ScreenProps =
   | { name: 'leadCategories'; props: P<typeof LeadCategoriesPanel> }
   | { name: 'leadCategory'; props: P<typeof LeadCategoryView> }
   | { name: 'logs'; props: P<typeof LogsPanel> }
+  | { name: 'registrationNew'; props: P<typeof RegistrationNew> }
 
 export function Screen(s: ScreenProps) {
   const notify = useNotify()
@@ -68,5 +70,6 @@ export function Screen(s: ScreenProps) {
     case 'leadCategories': return <LeadCategoriesPanel {...s.props} notify={notify} />
     case 'leadCategory': return <LeadCategoryView {...s.props} />
     case 'logs': return <LogsPanel {...s.props} notify={notify} />
+    case 'registrationNew': return <RegistrationNew {...s.props} notify={notify} />
   }
 }

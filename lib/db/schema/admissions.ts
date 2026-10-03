@@ -13,6 +13,8 @@ export const persons = pgTable(
     firstName: text('first_name').notNull(),
     lastName: text('last_name'),
     fatherName: text('father_name'),
+    motherName: text('mother_name'),
+    gender: text('gender'), // male | female | other
     dob: date('dob'),
     phone: text('phone').notNull(),
     phoneNorm: text('phone_norm').notNull(), // last 10 digits — dedup key

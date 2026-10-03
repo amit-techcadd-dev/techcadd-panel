@@ -13,7 +13,7 @@ import { appOrigin } from '@/lib/app-url'
 import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, visitSummary, followUpCall, followUpLead, leadRecord, logCall, restoreDeleted, transitionEnquiry, updateCall, updateLead } from '@/modules/enquiries/service'
 import type { CreateEnquiryInput, FollowUpCallInput, FollowUpLeadInput, LogCallInput, TransitionInput, UpdateCallInput, UpdateLeadInput } from '@/modules/enquiries/validators'
 import { applyDiscount, listReceipts, recordPayment, type DiscountInput, type RecordPaymentInput } from '@/modules/fees/service'
-import { createRegistration, transitionRegistration } from '@/modules/registrations/service'
+import { createRegistration, enquiryForRegistration, transitionRegistration } from '@/modules/registrations/service'
 import type { CreateRegistrationInput, RegTransitionInput } from '@/modules/registrations/validators'
 
 export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
@@ -187,6 +187,20 @@ export async function createRegistrationAction(input: CreateRegistrationInput) {
   const res = await run(() => withTenant(actor, async (tx) => (await createRegistration(tx, actor, input)).regNo))
   if (res.ok) revalidatePath('/', 'layout')
   return res
+}
+
+/** Registers a student and returns the new registration's id too (the page then saves the photo against it). */
+export async function registerStudentAction(input: CreateRegistrationInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => { const r = await createRegistration(tx, actor, input); return { id: r.id, regNo: r.regNo } }))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+/** Everything known about an enquiry, to show and to fill the registration form with. */
+export async function enquiryForRegistrationAction(enquiryId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => enquiryForRegistration(tx, actor, enquiryId)))
 }
 
 export async function transitionRegistrationAction(input: RegTransitionInput) {

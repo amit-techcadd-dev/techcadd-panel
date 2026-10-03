@@ -2,6 +2,7 @@
 
 import { AddButton } from '@/components/branch-gate'
 import { useEffect, useState, useTransition } from 'react'
+import Link from 'next/link'
 import { Eye, MapPin, Pencil, PhoneCall, Plus, Trash2, X } from 'lucide-react'
 import { createEnquiryAction, visitSummaryAction, deleteLeadAction, enquiryTimelineAction, followUpLeadAction, queryAllEnquiriesAction, queryEnquiriesAction, queryLeadsAction, queryMyLeadsAction, transitionEnquiryAction, updateLeadAction } from '@/app/actions'
 import { FOLLOW, ListToolbar, opts, SortTh } from '@/components/list-toolbar'
@@ -354,6 +355,7 @@ function LeadView({ row, canUpdate, onClose, onEdit, onFollowUp, onStatus, onVis
         {canUpdate && <button type="button" className="button secondary" onClick={onEdit}><Pencil size={14} /> Edit</button>}
         {canUpdate && TRANSITIONS[row.status].length > 0 && <button type="button" className="button secondary" onClick={onStatus}>Change status</button>}
         {canUpdate && !row.visited && <button type="button" className="button secondary" title="The person came to the office: make this a visited enquiry" onClick={onVisited}>Mark visited</button>}
+        {!row.registeredAt && row.status !== 'dead' && <Link className="button secondary" href={`/registrations/new?enquiry=${row.id}`} prefetch={false} title="Open the registration page with this person's details filled in">Register</Link>}
         {canUpdate && row.status !== 'joined' && <button type="button" className="button primary" onClick={onFollowUp}><PhoneCall size={14} /> Add follow-up</button>}
       </div>
     </Modal>

@@ -319,6 +319,21 @@ td input, th input { accent-color: var(--indigo); }
 .quick-picks button { height: 26px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--muted); font-size: 11.5px; font-weight: 600; }
 .quick-picks button.on { border-color: var(--navy); background: var(--navy); color: #fff; }
 .button.danger { background: #dc2626; color: #fff; }
+/* New registration page */
+.reg-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+.reg-main { display: grid; gap: 16px; }
+.reg-side { position: sticky; top: 10px; display: grid; gap: 16px; }
+.reg-enq { margin-top: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--tint-2); }
+.reg-enq-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.reg-enq-head strong { color: var(--ink); font-size: 15px; }
+.reg-enq-head .link-button { margin-left: auto; }
+.reg-photo { display: grid; place-items: center; aspect-ratio: 1; border: 1px dashed var(--line); border-radius: 18px; background: var(--tint-2); overflow: hidden; }
+.reg-photo img, .reg-photo video { width: 100%; height: 100%; object-fit: cover; }
+.reg-photo video { transform: scaleX(-1); }
+.reg-photo-empty { display: grid; justify-items: center; gap: 6px; color: var(--faint); font-size: 12px; font-weight: 600; }
+.reg-photo-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.reg-photo-actions .button { height: 38px; padding: 0 14px; }
+@media (max-width: 980px) { .reg-grid { grid-template-columns: 1fr; } .reg-side { position: static; } }
 /* Lead distribution */
 .ld-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .ld-label { margin: 16px 0 8px; color: var(--text); font-size: 12.5px; font-weight: 600; }
