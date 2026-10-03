@@ -6,6 +6,9 @@
 
 :root { --background: #f3f4fc; --foreground: #0f1437; --card: #ffffff; --card-foreground: #172033; --primary: #10186a; --primary-foreground: #fff; --muted: #f1f4f8; --muted-foreground: #728096; --border: #ebedf3; --radius: .7rem; }
 @theme inline { --color-background: var(--background); --color-foreground: var(--foreground); --color-card: var(--card); --color-card-foreground: var(--card-foreground); --color-primary: var(--primary); --color-primary-foreground: var(--primary-foreground); --color-muted: var(--muted); --color-muted-foreground: var(--muted-foreground); --color-border: var(--border); }
+/* The panel is a light design. Without this, a computer set to dark mode draws the browser's own pop-ups (calendar, time list,
+   dropdown lists, scrollbars) dark, and the browser's calendar button white on a white field. accent-color = the brand indigo. */
+:root { color-scheme: light; accent-color: #4a4af4; }
 * { box-sizing: border-box; border-color: var(--border); }
 body { margin: 0; background: var(--background); color: var(--foreground); font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 13px; }
 button, input, select, textarea { font: inherit; }
