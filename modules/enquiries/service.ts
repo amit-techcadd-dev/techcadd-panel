@@ -347,7 +347,8 @@ export async function listEnquiries(
     c.id('wants') ? eq(enquiries.interestedBranchId, c.id('wants')!) : undefined,
     c.id('category') ? eq(enquiries.categoryId, c.id('category')!) : undefined,
     followUpWhere(enquiries.nextFollowUp, c.f('follow')),
-    inRange(enquiries.createdAt, c.from, c.to),
+    // The Visited enquiries screen works by the date of the visit; everywhere else by the date the enquiry was added.
+    inRange(opts.visited === true ? sql`coalesce(${enquiries.visitedAt}, ${enquiries.createdAt})` : enquiries.createdAt, c.from, c.to),
   )
   const fee = sql<number | null>`coalesce(${enquiries.actualFee}, ${enquiries.proposedFee})`
   const order = orderFrom(
@@ -372,6 +373,9 @@ export async function listEnquiries(
       visited: enquiries.visited, interested: enquiries.interested, interestPct: enquiries.interestPct, callDone: enquiries.callDone, callAt: enquiries.callAt, callRemark: enquiries.callRemark,
       location: enquiries.location, interestedBranchId: enquiries.interestedBranchId,
       categoryId: enquiries.categoryId, category: leadCategories.name,
+      // Registered = an admission exists for this enquiry. The date is when it was registered (not when the person visited).
+      registeredAt: sql<string | null>`(select to_char(r.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') from registrations r where r.enquiry_id = ${enquiries.id})`,
+      regNo: sql<string | null>`(select r.reg_no from registrations r where r.enquiry_id = ${enquiries.id})`,
       interestedBranch: sql<string | null>`(select bo.code from branch_options() bo where bo.id = ${enquiries.interestedBranchId})`,
     })
     .from(enquiries)
@@ -391,6 +395,30 @@ export async function listEnquiries(
     .innerJoin(persons, eq(persons.id, enquiries.personId))
     .where(where)
   return { rows, total: n }
+}
+
+export type VisitSummary = { visited: number; registered: number; registeredFromEarlier: number; notRegistered: number }
+
+/**
+ * Headline numbers for the Visited enquiries screen, for a period (or all time when no dates are given).
+ * A visit counts in the period it happened; a registration counts in the period it was made, even when the person
+ * visited earlier. Example: 20 visits last month, 17 registered then, 2 more registered this month ->
+ * last month = 20 visited / 17 registered / 3 not registered; this month = 0 visited / 2 registered (2 from earlier visits).
+ */
+export async function visitSummary(tx: Tx, actor: Actor, range: { from?: string | null; to?: string | null } = {}): Promise<VisitSummary> {
+  assertCan(actor, 'read', 'enquiry')
+  const c = cleanQuery({ from: range.from ?? undefined, to: range.to ?? undefined })
+  const visitAt = sql`coalesce(e.visited_at, e.created_at)`
+  const res = await tx.execute<{ visited: number; registered: number; earlier: number; not_registered: number }>(sql`
+    select
+      (select count(*)::int from enquiries e where e.visited and ${inRange(visitAt, c.from, c.to) ?? sql`true`}) as visited,
+      (select count(*)::int from registrations r join enquiries e on e.id = r.enquiry_id where e.visited and ${inRange(sql`r.created_at`, c.from, c.to) ?? sql`true`}) as registered,
+      (select count(*)::int from registrations r join enquiries e on e.id = r.enquiry_id where e.visited and ${inRange(sql`r.created_at`, c.from, c.to) ?? sql`true`}
+         and ${c.from ? sql`${visitAt} < ${c.from}::date` : sql`false`}) as earlier,
+      (select count(*)::int from enquiries e where e.visited and ${inRange(visitAt, c.from, c.to) ?? sql`true`}
+         and not exists (select 1 from registrations r where r.enquiry_id = e.id and ${c.to ? sql`r.created_at < ${c.to}::date + 1` : sql`true`})) as not_registered`)
+  const r = res.rows[0]
+  return { visited: r.visited, registered: r.registered, registeredFromEarlier: r.earlier, notRegistered: r.not_registered }
 }
 
 export async function enquiryHistory(tx: Tx, actor: Actor, enquiryId: string) {

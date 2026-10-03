@@ -200,6 +200,10 @@ button.top-avatar:hover { transform: scale(1.05); }
 .table-scroll th:last-child, .table-scroll td:last-child { position: sticky; right: 0; padding-right: 18px; }
 .table-scroll td:last-child { background: #fff; box-shadow: -14px 0 14px -10px #10186a1f; }
 .table-scroll tbody tr:hover td:last-child { background: var(--tint-2); }
+/* An enquiry that has been registered (admission made). */
+tbody tr.row-registered td, .table-scroll tbody tr.row-registered td:last-child { background: #effbf3; }
+tbody tr.row-registered:hover td, .table-scroll tbody tr.row-registered:hover td:last-child { background: #e2f7ea; }
+tbody tr.row-registered td:first-child { box-shadow: inset 3px 0 0 #12a150; }
 table { width: 100%; min-width: 950px; border-collapse: collapse; }
 th { padding: 12px 10px; background: var(--tint-2); border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; font-weight: 700; text-align: left; white-space: nowrap; }
 th::first-letter { text-transform: uppercase; }

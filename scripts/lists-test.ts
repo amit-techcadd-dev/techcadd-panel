@@ -4,7 +4,7 @@ import { db, pool } from '../lib/db/client'
 import { branches, departments, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor } from '../lib/db/withTenant'
 import type { ListQuery } from '../lib/list-query'
-import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, followUpCall, followUpLead, leadRecord, listCallsPage, listDeleted, restoreDeleted, listEnquiries, logCall, promoteCall, transitionEnquiry } from '../modules/enquiries/service'
+import { visitSummary, callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, followUpCall, followUpLead, leadRecord, listCallsPage, listDeleted, restoreDeleted, listEnquiries, logCall, promoteCall, transitionEnquiry } from '../modules/enquiries/service'
 import { addLeadCategory, leadCategoryCounts, leadCategoryMembers, listLeadCategories, loadCatalogs, updateLeadCategory } from '../modules/catalog/service'
 import { describeChange, listLogs, logFilters } from '../modules/audit/service'
 import { createRegistration, listRegistrations } from '../modules/registrations/service'
@@ -161,6 +161,23 @@ async function main() {
       check('enquiry fees: the actual fee and the discounted fee are both kept', kiran.courseFee === 2500000 && kiran.proposedFee === 2000000 && kiran.fee === 2000000)
       check('enquiry fees: shown in the record view with the discount', (await leadRecord(tx, act, 'enquiry', feeEnq.enquiry.id)).fields.some(([k, v]) => k === 'Discount' && v === '₹5,000'))
       check('enquiry fees: a discounted fee above the actual fee is refused', await fails(() => createEnquiry(tx, act, { person: { firstName: 'Lata', phone: '9811100012' }, departmentId: d1.id, courseFee: 1000000, proposedFee: 1200000 })))
+
+      // Visits count in the month of the visit; registrations in the month they were made, even for an earlier visit.
+      const lastMonth = new Date(Date.now() - 31 * 864e5), lm = lastMonth.toISOString().slice(0, 10)
+      const lmFrom = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10), lmTo = new Date(Date.now() - 20 * 864e5).toISOString().slice(0, 10)
+      const thisFrom = new Date(Date.now() - 10 * 864e5).toISOString().slice(0, 10)
+      const vBefore = { last: await visitSummary(tx, act, { from: lmFrom, to: lmTo }), now: await visitSummary(tx, act, { from: thisFrom, to: today }) }
+      const old1 = await createEnquiry(tx, act, { person: { firstName: 'Mohan', phone: '9811100021' }, departmentId: d1.id, proposedFee: 500000 })
+      const old2 = await createEnquiry(tx, act, { person: { firstName: 'Nita', phone: '9811100022' }, departmentId: d1.id, proposedFee: 500000 })
+      await tx.execute(sql`update enquiries set created_at = ${lm}::date + interval '10 hours', visited_at = ${lm}::date + interval '10 hours' where id in (${old1.enquiry.id}, ${old2.enquiry.id})`)
+      await createRegistration(tx, act, { enquiryId: old1.enquiry.id, person: { firstName: 'Mohan', phone: '9811100021' }, departmentId: d1.id, totalFee: 500000, enrollmentDate: today })
+      const last = await visitSummary(tx, act, { from: lmFrom, to: lmTo }), now = await visitSummary(tx, act, { from: thisFrom, to: today })
+      check('visit summary: last month counts the 2 visits, no registration made then, both still unregistered at month end', last.visited === vBefore.last.visited + 2 && last.registered === vBefore.last.registered && last.notRegistered === vBefore.last.notRegistered + 2, JSON.stringify(last))
+      check('visit summary: this month counts no new visit but the registration, marked as from an earlier visit', now.visited === vBefore.now.visited && now.registered === vBefore.now.registered + 1 && now.registeredFromEarlier === vBefore.now.registeredFromEarlier + 1, JSON.stringify(now))
+      const lmRows = (await listEnquiries(tx, act, { visited: true, query: { from: lmFrom, to: lmTo } })).rows
+      check('visited list: filtered by visit date, and the registered one is marked (green) in the month it visited', lmRows.map((r) => r.name).sort().join() === 'Mohan,Nita' && !!lmRows.find((r) => r.name === 'Mohan')?.registeredAt && !lmRows.find((r) => r.name === 'Nita')?.registeredAt)
+      const allTime = await visitSummary(tx, act)
+      check('visit summary: all time adds up', allTime.visited >= 2 && allTime.registered >= 1 && allTime.registeredFromEarlier === 0)
 
       const logs = (query: ListQuery = {}) => listLogs(tx, act, { query, limit: 200 })
       const allLogs = await logs()

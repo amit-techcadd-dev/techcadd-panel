@@ -3,7 +3,7 @@
 import { AddButton } from '@/components/branch-gate'
 import { useEffect, useState, useTransition } from 'react'
 import { Eye, MapPin, Pencil, PhoneCall, Plus, Trash2, X } from 'lucide-react'
-import { createEnquiryAction, deleteLeadAction, enquiryTimelineAction, followUpLeadAction, queryAllEnquiriesAction, queryEnquiriesAction, queryLeadsAction, queryMyLeadsAction, transitionEnquiryAction, updateLeadAction } from '@/app/actions'
+import { createEnquiryAction, visitSummaryAction, deleteLeadAction, enquiryTimelineAction, followUpLeadAction, queryAllEnquiriesAction, queryEnquiriesAction, queryLeadsAction, queryMyLeadsAction, transitionEnquiryAction, updateLeadAction } from '@/app/actions'
 import { FOLLOW, ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { ConfirmDelete, QuickDate } from '@/components/modal'
 import { Pager } from '@/components/pager'
@@ -11,6 +11,7 @@ import { usePagedList } from '@/components/use-paged-list'
 import type { Summaries } from '@/modules/reports/service'
 import { STATUS_LABEL, TRANSITIONS, type EnquiryStatus } from '@/modules/enquiries/status'
 import type { Catalogs } from '@/modules/catalog/service'
+import type { VisitSummary } from '@/modules/enquiries/service'
 import { DateInput } from '@/components/date-input'
 
 export type EnquiryRow = {
@@ -40,6 +41,8 @@ export type EnquiryRow = {
   interestedBranch: string | null // branch code
   categoryId: string | null
   category: string | null // lead category
+  registeredAt: string | null // when the admission was made (null = not registered)
+  regNo: string | null
 }
 
 /** The lead details as the form holds them. */
@@ -82,11 +85,12 @@ const val = (fd: FormData, k: string) => {
 }
 
 export function EnquiriesPanel({
-  rows, total, summary, catalogs, canCreate, canUpdate, canDelete = false, needsBranch, mode, notify,
+  rows, total, summary, visits, catalogs, canCreate, canUpdate, canDelete = false, needsBranch, mode, notify,
 }: {
   rows: EnquiryRow[]
   total: number
   summary: Summaries['enquiries']
+  visits?: VisitSummary // Visited enquiries screen: the numbers for all time (the screen re-counts for a chosen period)
   catalogs: Catalogs
   canCreate: boolean
   canUpdate: boolean
@@ -98,6 +102,18 @@ export function EnquiriesPanel({
 }) {
   const list = usePagedList({ rows, total }, mode === 'mine' ? queryMyLeadsAction : mode === 'leads' ? queryLeadsAction : mode === 'update' ? queryAllEnquiriesAction : queryEnquiriesAction)
   const [pending, start] = useTransition()
+  // Visited enquiries: the headline numbers follow the chosen visit dates. A visit counts in the period it happened,
+  // a registration in the period it was made (even when the person visited earlier).
+  const [period, setPeriod] = useState<VisitSummary | null>(null)
+  const from = list.query.from, to = list.query.to
+  useEffect(() => {
+    if (mode !== 'list') return
+    if (!from && !to) { setPeriod(null); return }
+    let live = true
+    visitSummaryAction(from, to).then((r) => { if (live && r.ok && r.data) setPeriod(r.data) })
+    return () => { live = false }
+  }, [mode, from, to, rows])
+  const v = period ?? visits
   // The lead came to the office: it becomes a visited enquiry and moves to the Enquiries screen.
   const markVisited = (r: EnquiryRow) => start(async () => {
     const res = await updateLeadAction({ enquiryId: r.id, lead: { visited: true, interested: r.interested, interestPct: r.interestPct, callDone: r.callDone, callAt: r.callAt, callRemark: r.callRemark, location: r.location, interestedBranchId: r.interestedBranchId, categoryId: r.categoryId } })
@@ -126,7 +142,20 @@ export function EnquiriesPanel({
       </div>
 
 
-      <div className="table-summary" style={mode === 'leads' ? { display: 'none' } : undefined}>
+      {mode === 'list' && v && (
+        <>
+          <div className="table-summary">
+            <div><strong>{v.visited.toLocaleString('en-IN')}</strong><span>Visited</span></div>
+            <div><strong className="text-green">{v.registered.toLocaleString('en-IN')}</strong><span>Registered{v.registeredFromEarlier ? ` (${v.registeredFromEarlier} from earlier visits)` : ''}</span></div>
+            <div><strong className="text-amber">{v.notRegistered.toLocaleString('en-IN')}</strong><span>Visited, not registered</span></div>
+            <div><strong className="text-blue">{summary.followUp}</strong><span>In follow-up now</span></div>
+          </div>
+          <p className="section-hint" style={{ margin: '-4px 0 14px' }}>
+            {from || to ? `Period: ${from ? fmtDate(from) : 'start'} – ${to ? fmtDate(to) : 'today'}.` : 'All time.'} A visit is counted in the month of the visit; a registration is counted in the month it was made, even if the person visited earlier. Registered rows are shown in green.
+          </p>
+        </>
+      )}
+      <div className="table-summary" style={mode === 'leads' || mode === 'list' ? { display: 'none' } : undefined}>
         <div><strong>{summary.total.toLocaleString('en-IN')}</strong><span>Total enquiries</span></div>
         <div><strong className="text-blue">{summary.new}</strong><span>New</span></div>
         <div><strong className="text-amber">{summary.followUp}</strong><span>Follow-ups</span></div>
@@ -134,7 +163,7 @@ export function EnquiriesPanel({
       </div>
 
       <div className="panel table-panel">
-        <ListToolbar list={list} placeholder={mode === 'update' ? 'Search by phone no.…' : 'Search name, phone or enquiry no.…'} autoFocus={mode === 'update'} dateLabel="Enquiry date"
+        <ListToolbar list={list} placeholder={mode === 'update' ? 'Search by phone no.…' : 'Search name, phone or enquiry no.…'} autoFocus={mode === 'update'} dateLabel={mode === 'list' ? 'Visit date' : 'Enquiry date'}
           filters={[
             { key: 'status', label: 'Status', options: (Object.keys(STATUS_LABEL) as EnquiryStatus[]).map((k) => ({ value: k, label: STATUS_LABEL[k] })) },
             { key: 'follow', label: 'Follow-up', options: FOLLOW },
@@ -162,7 +191,7 @@ export function EnquiriesPanel({
             </thead>
             <tbody>
               {list.rows.map((r) => (
-                <tr key={r.id}>
+                <tr key={r.id} className={r.registeredAt ? 'row-registered' : undefined}>
                   <td><strong className="id-text" title={r.enquiryNo}>{r.enquiryNo.slice(-4)}</strong><small>{fmtDateTime(r.createdAt)}</small></td>
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span>{r.location && <small className="lead-loc"><MapPin size={11} /> {r.location}</small>}</div></td>
                   <td>{r.course ?? r.department ?? '—'}</td>
@@ -170,7 +199,7 @@ export function EnquiriesPanel({
                   <td><Interest r={r} />{r.category && <small><strong>{r.category}</strong></small>}{r.interestedBranch && <small>Wants {r.interestedBranch}</small>}</td>
                   <td><span className={`status-badge ${r.callDone ? 'status-green' : 'status-amber'}`}><PhoneCall size={11} /> {r.callDone ? 'Done' : 'Pending'}</span>{r.callAt && <small>{fmtDateTime(r.callAt)}</small>}{r.callRemark && <small className="lead-remark" title={r.callRemark}>{r.callRemark}</small>}</td>
                   <td>{r.staff ?? '—'}</td>
-                  <td><Badge status={r.status} />{(mode === 'mine' || mode === 'update') && <small className={r.visited ? 'text-green' : ''}>{r.visited ? 'Visited' : 'Not visited yet'}</small>}</td>
+                  <td><Badge status={r.status} />{r.registeredAt && <small className="text-green" title={r.regNo ?? ''}>Registered {fmtDate(r.registeredAt)}</small>}{(mode === 'mine' || mode === 'update') && <small className={r.visited ? 'text-green' : ''}>{r.visited ? 'Visited' : 'Not visited yet'}</small>}</td>
                   <td>{fmtDate(r.nextFollowUp)}</td>
                   <td>
                     <div className="row-actions">
@@ -304,6 +333,7 @@ function LeadView({ row, canUpdate, onClose, onEdit, onFollowUp, onStatus, onVis
     ['Status', <Badge key="s" status={row.status} />],
     ['Interest', <Interest key="i" r={row} />], ['Last call', row.callDone ? fmtDateTime(row.callAt) : 'Not called yet'], ['Next follow-up', fmtDate(row.nextFollowUp)],
     ['Location', row.location ?? '—'], ['Wants branch', row.interestedBranch ?? '—'], ['Visited', row.visited ? 'Yes' : 'Not visited yet'],
+    ['Registered', row.registeredAt ? `${fmtDate(row.registeredAt)}${row.regNo ? ` · ${row.regNo}` : ''}` : 'Not registered'],
     ['Lead category', row.category ?? '—'],
   ]
   return (

@@ -10,7 +10,7 @@ import { mailLogins, type Mailed } from '@/modules/branches/welcome'
 import { eq } from 'drizzle-orm'
 import { branches } from '@/lib/db/schema'
 import { appOrigin } from '@/lib/app-url'
-import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, followUpCall, followUpLead, leadRecord, logCall, restoreDeleted, transitionEnquiry, updateCall, updateLead } from '@/modules/enquiries/service'
+import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, visitSummary, followUpCall, followUpLead, leadRecord, logCall, restoreDeleted, transitionEnquiry, updateCall, updateLead } from '@/modules/enquiries/service'
 import type { CreateEnquiryInput, FollowUpCallInput, FollowUpLeadInput, LogCallInput, TransitionInput, UpdateCallInput, UpdateLeadInput } from '@/modules/enquiries/validators'
 import { applyDiscount, listReceipts, recordPayment, type DiscountInput, type RecordPaymentInput } from '@/modules/fees/service'
 import { createRegistration, transitionRegistration } from '@/modules/registrations/service'
@@ -137,6 +137,11 @@ export async function followUpLeadAction(input: FollowUpLeadInput) {
   const res = await run(() => withTenant(actor, (tx) => followUpLead(tx, actor, input)))
   if (res.ok) revalidatePath('/', 'layout')
   return res
+}
+
+export async function visitSummaryAction(from?: string, to?: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => visitSummary(tx, actor, { from, to })))
 }
 
 export async function enquiryTimelineAction(enquiryId: string) {
