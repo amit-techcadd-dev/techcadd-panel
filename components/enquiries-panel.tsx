@@ -103,8 +103,8 @@ export function EnquiriesPanel({
     notify(res.ok ? `${r.name} visited: ${r.enquiryNo} is now a visited enquiry` : res.error)
   })
   const [adding, setAdding] = useState(false)
-  const [editing, setEditing] = useState<EnquiryRow | null>(null)
-  const [lead, setLead] = useState<EnquiryRow | null>(null)
+  // One Edit dialog with two tabs: the lead details, and the status.
+  const [edit, setEdit] = useState<{ row: EnquiryRow; tab: 'details' | 'status' } | null>(null)
   const [viewing, setViewing] = useState<EnquiryRow | null>(null)
   const [following, setFollowing] = useState<EnquiryRow | null>(null)
   const [deleting, setDeleting] = useState<EnquiryRow | null>(null)
@@ -172,20 +172,11 @@ export function EnquiriesPanel({
                   <td><Badge status={r.status} />{(mode === 'mine' || mode === 'update') && <small className={r.visited ? 'text-green' : ''}>{r.visited ? 'Visited' : 'Not visited yet'}</small>}</td>
                   <td>{fmtDate(r.nextFollowUp)}</td>
                   <td>
-                    {mode === 'leads' ? (
-                      <div className="row-actions">
-                        <button className="filter-button" onClick={() => setViewing(r)} aria-label={`View lead ${r.name}`}><Eye size={13} /> View</button>
-                        {canUpdate && <button className="filter-button" onClick={() => setLead(r)} aria-label={`Edit lead ${r.name}`}><Pencil size={13} /> Edit</button>}
-                        {canDelete && <button className="filter-button danger" onClick={() => setDeleting(r)} aria-label={`Delete lead ${r.name}`}><Trash2 size={13} /> Delete</button>}
-                      </div>
-                    ) : (
                     <div className="row-actions">
-                      <button className="filter-button" onClick={() => setViewing(r)} aria-label={`View details of ${r.name}`}><Eye size={13} /> View</button>
-                      {canUpdate && !r.visited && <button className="filter-button" disabled={pending} title="The person came to the office: make this a visited enquiry" onClick={() => markVisited(r)}>Mark visited</button>}
-                      {canUpdate && <button className="filter-button" onClick={() => setLead(r)} aria-label={`Lead details of ${r.name}`}>Lead</button>}
-                      {canUpdate && TRANSITIONS[r.status].length > 0 && <button className="filter-button" onClick={() => setEditing(r)}>Update</button>}
+                      <button className="filter-button" onClick={() => setViewing(r)} aria-label={`View ${r.name}`}><Eye size={13} /> View</button>
+                      {canUpdate && <button className="filter-button" onClick={() => setEdit({ row: r, tab: mode === 'update' && TRANSITIONS[r.status].length ? 'status' : 'details' })} aria-label={`Edit ${r.name}`}><Pencil size={13} /> Edit</button>}
+                      {mode === 'leads' && canDelete && <button className="filter-button danger" onClick={() => setDeleting(r)} aria-label={`Delete lead ${r.name}`}><Trash2 size={13} /> Delete</button>}
                     </div>
-                    )}
                   </td>
                 </tr>
               ))}
@@ -197,14 +188,25 @@ export function EnquiriesPanel({
       </div>
 
       {adding && <EnquiryForm asLead={mode === 'leads'} catalogs={catalogs} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
-      {lead && <LeadForm row={lead} catalogs={catalogs} onClose={() => setLead(null)} onDone={(m) => { setLead(null); notify(m) }} />}
       {viewing && <LeadView row={viewing} canUpdate={canUpdate} onClose={() => setViewing(null)}
-        onEdit={() => { setLead(viewing); setViewing(null) }} onFollowUp={() => { setFollowing(viewing); setViewing(null) }}
-        onStatus={() => { setEditing(viewing); setViewing(null) }} onVisited={() => { markVisited(viewing); setViewing(null) }} />}
+        onEdit={() => { setEdit({ row: viewing, tab: 'details' }); setViewing(null) }} onFollowUp={() => { setFollowing(viewing); setViewing(null) }}
+        onStatus={() => { setEdit({ row: viewing, tab: 'status' }); setViewing(null) }} onVisited={() => { markVisited(viewing); setViewing(null) }} />}
       {following && <LeadFollowUpForm row={following} onClose={() => setFollowing(null)} onDone={(m) => { setFollowing(null); notify(m) }} />}
       {deleting && <ConfirmDelete title={`Delete lead — ${deleting.enquiryNo}`} text={`${deleting.name} (${deleting.phone}) will be removed from every list and report.`} onClose={() => setDeleting(null)}
         onConfirm={async () => { const res = await deleteLeadAction(deleting.id); if (!res.ok) return res.error; setDeleting(null); notify(`Lead ${deleting.enquiryNo} deleted`) }} />}
-      {editing && <TransitionForm row={editing} catalogs={catalogs} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
+      {edit && (() => {
+        const canStatus = TRANSITIONS[edit.row.status].length > 0
+        const tabs = canStatus && (
+          <div className="seg" style={{ marginBottom: 16 }}>
+            <button type="button" className={edit.tab === 'details' ? 'on' : ''} aria-pressed={edit.tab === 'details'} onClick={() => setEdit({ ...edit, tab: 'details' })}>Lead details</button>
+            <button type="button" className={edit.tab === 'status' ? 'on' : ''} aria-pressed={edit.tab === 'status'} onClick={() => setEdit({ ...edit, tab: 'status' })}>Status</button>
+          </div>
+        )
+        const done = (m: string) => { setEdit(null); notify(m) }
+        return edit.tab === 'status' && canStatus
+          ? <TransitionForm row={edit.row} catalogs={catalogs} tabs={tabs} onClose={() => setEdit(null)} onDone={done} />
+          : <LeadForm row={edit.row} catalogs={catalogs} tabs={tabs} onClose={() => setEdit(null)} onDone={done} />
+      })()}
     </section>
   )
 }
@@ -258,7 +260,7 @@ function LeadFields({ lead, set, catalogs }: { lead: Lead; set: (l: Lead) => voi
   )
 }
 
-function LeadForm({ row, catalogs, onClose, onDone }: { row: EnquiryRow; catalogs: Catalogs; onClose: () => void; onDone: (m: string) => void }) {
+function LeadForm({ row, catalogs, tabs, onClose, onDone }: { row: EnquiryRow; catalogs: Catalogs; tabs?: React.ReactNode; onClose: () => void; onDone: (m: string) => void }) {
   const [lead, setLead] = useState<Lead>({ visited: row.visited, interested: row.interested, interestPct: row.interestPct ?? 50, callDone: row.callDone, callAt: row.callAt ? localInput(new Date(row.callAt)) : '', callRemark: row.callRemark ?? '', location: row.location ?? '', interestedBranchId: row.interestedBranchId ?? '', categoryId: row.categoryId ?? '' })
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
@@ -268,8 +270,9 @@ function LeadForm({ row, catalogs, onClose, onDone }: { row: EnquiryRow; catalog
     onDone(`Lead details saved: ${row.enquiryNo}`)
   })
   return (
-    <Modal title={`Lead details — ${row.enquiryNo}`} onClose={onClose}>
+    <Modal title={`Edit — ${row.enquiryNo}`} onClose={onClose}>
       <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name} · {row.phone} · {row.course ?? row.department ?? 'no course yet'} · <strong>{STATUS_LABEL[row.status]}</strong></p>
+      {tabs}
       <LeadFields lead={lead} set={setLead} catalogs={catalogs} />
       {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11, marginTop: 10 }}>{error}</p>}
       <div className="modal-actions">
@@ -455,7 +458,7 @@ function EnquiryForm({ asLead, catalogs, onClose, onDone }: { asLead: boolean; c
   )
 }
 
-function TransitionForm({ row, catalogs, onClose, onDone }: { row: EnquiryRow; catalogs: Catalogs; onClose: () => void; onDone: (m: string) => void }) {
+function TransitionForm({ row, catalogs, tabs, onClose, onDone }: { row: EnquiryRow; catalogs: Catalogs; tabs?: React.ReactNode; onClose: () => void; onDone: (m: string) => void }) {
   const options = TRANSITIONS[row.status]
   const [to, setTo] = useState<EnquiryStatus>(options[0])
   const [error, setError] = useState('')
@@ -475,8 +478,9 @@ function TransitionForm({ row, catalogs, onClose, onDone }: { row: EnquiryRow; c
   }
 
   return (
-    <Modal title={`Update ${row.enquiryNo}`} onClose={onClose}>
+    <Modal title={`Edit — ${row.enquiryNo}`} onClose={onClose}>
       <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name} · {row.phone} · now <strong>{STATUS_LABEL[row.status]}</strong></p>
+      {tabs}
       <form onSubmit={submit}>
         <div className="form-grid">
           <label>New status<span className="required-mark">*</span>

@@ -290,7 +290,7 @@ async function main() {
     await ok('Enquiry Update: move to Follow-up (needs a date)', async () => {
       await go(cp, 'Enquiry Update')
       const row = cp.locator('tr', { hasText: STUDENT.phone }).first()
-      await row.getByRole('button', { name: 'Update' }).click()
+      await row.getByRole('button', { name: /^Edit/ }).click()
       const m = cp.locator('.modal-card')
       await m.locator('select').first().selectOption({ label: 'Follow-up' })
       await m.getByLabel('Follow-up date').fill(iso(3))
