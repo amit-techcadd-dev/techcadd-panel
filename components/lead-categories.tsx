@@ -33,8 +33,8 @@ export function LeadCategoriesPanel({ categories, canEdit, notify }: { categorie
       <div className="panel table-panel">
         {canEdit && (
           <form style={{ display: 'flex', gap: 8, padding: '16px 18px 4px' }} onSubmit={(e) => { e.preventDefault(); add() }}>
-            <input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="New category name" aria-label="New lead category" style={{ flex: '0 1 300px', height: 40, padding: '0 14px', border: '1px solid #e1e7ee', borderRadius: 12 }} />
-            <button className="button primary" disabled={pending || name.trim().length < 2}><Plus size={16} /> Add category</button>
+            <input value={name} required minLength={2} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Type a category name, e.g. Hot lead" aria-label="New lead category" style={{ flex: '0 1 300px', height: 40, padding: '0 14px', border: '1px solid #e1e7ee', borderRadius: 12 }} />
+            <button className="button primary" disabled={pending}><Plus size={16} /> {pending ? 'Adding…' : 'Add category'}</button>
           </form>
         )}
         <div className="table-scroll">
