@@ -72,6 +72,8 @@ export const calls = pgTable(
     interestPct: integer('interest_pct'),
     expectedVisitDate: date('expected_visit_date'), // status "Will visit"
     deadReason: text('dead_reason'), // status "Dead lead"
+    deletedAt: timestamp('deleted_at', { withTimezone: true }), // deleted calls are hidden by the database (policy not_deleted)
+    deletedBy: uuid('deleted_by').references(() => users.id),
     createdAt: createdAt(),
   },
   (t) => [index('calls_branch_at_idx').on(t.branchId, t.calledAt)],
@@ -130,6 +132,8 @@ export const enquiries = pgTable(
     callRemark: text('call_remark'),
     location: text('location'), // where the person is (area / city)
     interestedBranchId: uuid('interested_branch_id').references(() => branches.id), // the branch they want to join
+    deletedAt: timestamp('deleted_at', { withTimezone: true }), // deleted leads are hidden by the database (policy not_deleted)
+    deletedBy: uuid('deleted_by').references(() => users.id),
     legacyRef: text('legacy_ref'), // key from the old records, set only by the importer (insti.md §11)
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: createdAt(),

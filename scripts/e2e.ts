@@ -250,7 +250,8 @@ async function main() {
     }, cp)
 
     await ok('turn the call into an enquiry (one click)', async () => {
-      await cp.locator('tr', { hasText: CALLER.phone }).getByRole('button', { name: 'Mark visited' }).click()
+      await cp.locator('tr', { hasText: CALLER.phone }).getByRole('button', { name: /^View/ }).click()
+      await cp.locator('.modal-card').getByRole('button', { name: 'Mark visited' }).click()
       await cp.locator('.modal-card').getByRole('button', { name: 'Create enquiry' }).click()
       await toast(cp, /Enquiry ENQ-/)
       await cp.locator('tr', { hasText: CALLER.phone }).getByText('Visited · enquiry', { exact: true }).waitFor()

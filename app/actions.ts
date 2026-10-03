@@ -10,8 +10,8 @@ import { mailLogins, type Mailed } from '@/modules/branches/welcome'
 import { eq } from 'drizzle-orm'
 import { branches } from '@/lib/db/schema'
 import { appOrigin } from '@/lib/app-url'
-import { callFollowUps, createEnquiry, followUpCall, logCall, transitionEnquiry, updateCall, updateLead } from '@/modules/enquiries/service'
-import type { CreateEnquiryInput, FollowUpCallInput, LogCallInput, TransitionInput, UpdateCallInput, UpdateLeadInput } from '@/modules/enquiries/validators'
+import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, followUpCall, followUpLead, logCall, transitionEnquiry, updateCall, updateLead } from '@/modules/enquiries/service'
+import type { CreateEnquiryInput, FollowUpCallInput, FollowUpLeadInput, LogCallInput, TransitionInput, UpdateCallInput, UpdateLeadInput } from '@/modules/enquiries/validators'
 import { applyDiscount, listReceipts, recordPayment, type DiscountInput, type RecordPaymentInput } from '@/modules/fees/service'
 import { createRegistration, transitionRegistration } from '@/modules/registrations/service'
 import type { CreateRegistrationInput, RegTransitionInput } from '@/modules/registrations/validators'
@@ -130,6 +130,32 @@ export async function followUpCallAction(input: FollowUpCallInput) {
 export async function callFollowUpsAction(callId: string) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => (await callFollowUps(tx, actor, callId)).map((f) => ({ ...f, calledAt: f.calledAt.toISOString() }))))
+}
+
+export async function followUpLeadAction(input: FollowUpLeadInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => followUpLead(tx, actor, input)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+export async function enquiryTimelineAction(enquiryId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, async (tx) => (await enquiryTimeline(tx, actor, enquiryId)).map((ev) => ({ ...ev, at: ev.at.toISOString() }))))
+}
+
+export async function deleteLeadAction(enquiryId: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => deleteLead(tx, actor, enquiryId)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+export async function deleteCallAction(callId: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => deleteCall(tx, actor, callId)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
 }
 
 export async function updateCallAction(input: UpdateCallInput) {

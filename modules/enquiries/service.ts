@@ -12,8 +12,8 @@ import { nextEnquiryNo } from '@/lib/numbering'
 import type { z } from 'zod'
 import { upsertPerson } from '../people/upsert'
 import {
-  createEnquiryInput, followUpCallInput, leadInput, logCallInput, transitionInput, updateCallInput, updateLeadInput,
-  type CreateEnquiryInput, type LogCallInput, type TransitionInput, type FollowUpCallInput, type UpdateCallInput, type UpdateLeadInput,
+  createEnquiryInput, followUpCallInput, followUpLeadInput, leadInput, logCallInput, transitionInput, updateCallInput, updateLeadInput,
+  type CreateEnquiryInput, type LogCallInput, type TransitionInput, type FollowUpCallInput, type FollowUpLeadInput, type UpdateCallInput, type UpdateLeadInput,
 } from './validators'
 
 export { TRANSITIONS } from './status'
@@ -103,6 +103,68 @@ export async function updateLead(tx: Tx, actor: Actor, raw: UpdateLeadInput) {
     before: { visited: enq.visited, interested: enq.interested, interestPct: enq.interestPct, callDone: enq.callDone, callAt: enq.callAt, callRemark: enq.callRemark, location: enq.location, interestedBranchId: enq.interestedBranchId },
     after,
   })
+}
+
+/** A follow-up call on a lead: kept in the enquiry history; the lead takes the new call details and the next follow-up date. */
+export async function followUpLead(tx: Tx, actor: Actor, raw: FollowUpLeadInput) {
+  assertCan(actor, 'update', 'enquiry')
+  const input = followUpLeadInput.parse(raw)
+  const [enq] = await tx.select().from(enquiries).where(eq(enquiries.id, input.enquiryId)).for('update')
+  if (!enq) throw new Error('Enquiry not found')
+  if (enq.status === 'joined') throw new Error('This person has already joined')
+  const calledAt = input.calledAt ? new Date(input.calledAt) : new Date()
+  await tx.insert(enquiryEvents).values({
+    enquiryId: enq.id, branchId: enq.branchId, byUser: actor.userId, at: calledAt,
+    fromStatus: enq.status, toStatus: 'follow_up', followUpDate: input.nextFollowUp, note: input.callRemark ?? null,
+  })
+  await tx.update(enquiries).set({
+    status: 'follow_up', nextFollowUp: input.nextFollowUp, notJoinedReasonId: null,
+    callDone: true, callAt: calledAt, callRemark: input.callRemark ?? enq.callRemark,
+    ...(input.interested === undefined ? {} : { interested: input.interested, interestPct: input.interested === true ? input.interestPct ?? null : null }),
+    updatedAt: new Date(),
+  }).where(eq(enquiries.id, enq.id))
+  await audit(tx, actor, { action: 'follow_up', entity: 'enquiry', entityId: enq.id, before: { status: enq.status, nextFollowUp: enq.nextFollowUp }, after: { status: 'follow_up', nextFollowUp: input.nextFollowUp } })
+}
+
+/** The history of an enquiry or lead (status changes and follow-up calls), newest first. */
+export async function enquiryTimeline(tx: Tx, actor: Actor, enquiryId: string) {
+  assertCan(actor, 'read', 'enquiry')
+  return tx
+    .select({ id: enquiryEvents.id, at: enquiryEvents.at, by: users.name, fromStatus: enquiryEvents.fromStatus, toStatus: enquiryEvents.toStatus, followUpDate: enquiryEvents.followUpDate, note: enquiryEvents.note })
+    .from(enquiryEvents).leftJoin(users, eq(users.id, enquiryEvents.byUser))
+    .where(eq(enquiryEvents.enquiryId, enquiryId)).orderBy(desc(enquiryEvents.at))
+}
+
+/**
+ * Deleting hides the row (database policy not_deleted) and keeps who did it. The row being deleted must stay visible
+ * to its own update, so app.show_deleted is on just for that statement.
+ */
+async function hide(tx: Tx, run: () => Promise<unknown>) {
+  await tx.execute(sql`select set_config('app.show_deleted', 'on', true)`)
+  await run()
+  await tx.execute(sql`select set_config('app.show_deleted', '', true)`)
+}
+
+/** Delete a lead that has not visited yet (added by mistake, duplicate, junk). */
+export async function deleteLead(tx: Tx, actor: Actor, enquiryId: string) {
+  assertCan(actor, 'delete', 'enquiry')
+  const [enq] = await tx.select().from(enquiries).where(eq(enquiries.id, enquiryId)).for('update')
+  if (!enq) throw new Error('Lead not found')
+  if (enq.visited) throw new Error('This person already visited: a visited enquiry cannot be deleted')
+  const reg = await tx.execute(sql`select 1 from registrations where enquiry_id = ${enq.id} limit 1`)
+  if (reg.rows.length) throw new Error('This lead is already registered and cannot be deleted')
+  await hide(tx, () => tx.update(enquiries).set({ deletedAt: new Date(), deletedBy: actor.userId }).where(eq(enquiries.id, enq.id)))
+  await audit(tx, actor, { action: 'delete', entity: 'enquiry', entityId: enq.id, before: { enquiryNo: enq.enquiryNo, personId: enq.personId, status: enq.status } })
+}
+
+/** Delete a random call logged by mistake. A call that became an enquiry stays. */
+export async function deleteCall(tx: Tx, actor: Actor, callId: string) {
+  assertCan(actor, 'delete', 'call')
+  const [call] = await tx.select().from(calls).where(eq(calls.id, callId)).for('update')
+  if (!call) throw new Error('Call not found')
+  if (call.enquiryId) throw new Error('This call is already an enquiry and cannot be deleted')
+  await hide(tx, () => tx.update(calls).set({ deletedAt: new Date(), deletedBy: actor.userId }).where(eq(calls.id, call.id)))
+  await audit(tx, actor, { action: 'delete', entity: 'call', entityId: call.id, before: { personId: call.personId, status: call.status } })
 }
 
 /**

@@ -115,3 +115,14 @@ export const updateCallInput = z.object({
   followUpDate: isoDate.optional().nullable(),
 })
 export type UpdateCallInput = z.infer<typeof updateCallInput>
+
+/** One follow-up call on a lead (an enquiry that has not visited yet). */
+export const followUpLeadInput = z.object({
+  enquiryId: uuid,
+  calledAt: z.string().datetime({ offset: true }).optional().nullable(), // defaults to now
+  nextFollowUp: isoDate,
+  interested: z.boolean().optional().nullable(),
+  interestPct: z.number().int().min(0).max(100).optional().nullable(),
+  callRemark: optText, // what the person said
+}).refine((l) => l.interested !== true || l.interestPct != null, 'Enter how interested the lead is (percentage)')
+export type FollowUpLeadInput = z.infer<typeof followUpLeadInput>

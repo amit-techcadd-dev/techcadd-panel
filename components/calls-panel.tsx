@@ -2,14 +2,14 @@
 
 import { AddButton } from '@/components/branch-gate'
 import { useEffect, useState, useTransition } from 'react'
-import { Eye, Pencil, PhoneCall, Plus } from 'lucide-react'
-import { callFollowUpsAction, followUpCallAction, logCallAction, promoteCallAction, queryCallsAction, updateCallAction } from '@/app/actions'
+import { Eye, Pencil, PhoneCall, Plus, Trash2 } from 'lucide-react'
+import { callFollowUpsAction, deleteCallAction, followUpCallAction, logCallAction, promoteCallAction, queryCallsAction, updateCallAction } from '@/app/actions'
 import { fmtDateTime, heat, Interest, localInput } from '@/components/enquiries-panel'
 import { FOLLOW, ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { PAGE_SIZE, usePagedList } from '@/components/use-paged-list'
 import type { Summaries } from '@/modules/reports/service'
-import { Err, Modal } from '@/components/modal'
+import { ConfirmDelete, Err, Modal, QuickDate } from '@/components/modal'
 import type { Catalogs } from '@/modules/catalog/service'
 
 export type CallRow = {
@@ -41,7 +41,7 @@ function StatusPick({ value, onChange, required }: { value: string; onChange: (v
     <>
       <label>Status{required && <span className="required-mark">*</span>}
         <select value={manual ? '__other' : value} required={required && !manual} onChange={(e) => { const v = e.target.value; setManual(v === '__other'); onChange(v === '__other' ? '' : v) }}>
-          <option value="">—</option>
+          <option value="">Select status</option>
           {CALL_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
           <option value="__other">Other (type it)…</option>
         </select>
@@ -93,9 +93,9 @@ const g = (fd: FormData, k: string) => { const v = fd.get(k); return typeof v ==
 /** What the "visited" step needs to turn a call into an enquiry. */
 type Visit = Pick<CallRow, 'id' | 'name' | 'departmentId'>
 
-export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate, canEdit, canPromote, needsBranch, notify }: {
+export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate, canEdit, canDelete, canPromote, needsBranch, notify }: {
   rows: CallRow[]; total: number; summary: Summaries['calls']; catalogs: Catalogs; branches: { id: string; code: string; name: string }[]
-  canCreate: boolean; canEdit: boolean; canPromote: boolean; needsBranch: boolean; notify: (m: string) => void
+  canCreate: boolean; canEdit: boolean; canDelete: boolean; canPromote: boolean; needsBranch: boolean; notify: (m: string) => void
 }) {
   const showBranch = branches.length > 0 // head office: calls of every branch
   const list = usePagedList({ rows, total }, queryCallsAction)
@@ -104,10 +104,11 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
   const [viewing, setViewing] = useState<CallRow | null>(null)
   const [editing, setEditing] = useState<CallRow | null>(null)
   const [following, setFollowing] = useState<CallRow | null>(null)
+  const [deleting, setDeleting] = useState<CallRow | null>(null)
   return (
     <section className="page-container table-page">
       <div className="page-heading">
-        <div><p className="eyebrow">Overview / Random call</p><h1>Random calls</h1><p className="subheading">Log every call; turn the interested ones into enquiries in one click.</p></div>
+        <div><p className="eyebrow">Overview / Random call</p><h1>Random calls</h1><p className="subheading">Log every call and its follow-ups. Open View to add a follow-up or mark the visit.</p></div>
         <div className="heading-actions">{canCreate && <AddButton needsBranch={needsBranch} branches={catalogs.branches} onGo={() => setAdding(true)}><Plus size={17} /> Log call</AddButton>}</div>
       </div>
       <div className="table-summary">
@@ -143,7 +144,7 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
                   <td>{fmt(r.calledAt)}</td>
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span></div></td>
                   <td>{r.course ?? r.department ?? '—'}{r.proposedFee ? <small>₹{(r.proposedFee / 100).toLocaleString('en-IN')} proposed</small> : null}</td>
-                  <td>{r.status ?? '—'}{r.expectedVisitDate && <small>Visit on {fmt(r.expectedVisitDate)}</small>}{r.deadReason && <small className="lead-remark" title={r.deadReason}>{r.deadReason}</small>}{r.remarks ? <small>{r.remarks}</small> : null}</td>
+                  <td>{r.enquiryId ? <span className="status-badge status-green"><span className="status-dot" />Visited · enquiry</span> : r.status ?? '—'}{r.expectedVisitDate && <small>Visit on {fmt(r.expectedVisitDate)}</small>}{r.deadReason && <small className="lead-remark" title={r.deadReason}>{r.deadReason}</small>}{r.remarks ? <small>{r.remarks}</small> : null}</td>
                   <td><Interest r={r} />{r.callRemark && <small className="lead-remark" title={r.callRemark}>{r.callRemark}</small>}</td>
                   <td>{fmt(r.followUpDate)}{r.followUps > 0 && <small>{r.followUps} follow-up{r.followUps > 1 ? 's' : ''} done</small>}</td>
                   <td>{r.receivedBy ?? '—'}</td>
@@ -151,8 +152,7 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
                     <div className="row-actions">
                       <button className="filter-button" onClick={() => setViewing(r)} aria-label={`View call of ${r.name}`}><Eye size={13} /> View</button>
                       {canEdit && <button className="filter-button" onClick={() => setEditing(r)} aria-label={`Edit call of ${r.name}`}><Pencil size={13} /> Edit</button>}
-                      {canEdit && !r.enquiryId && <button className="filter-button" title="Called again: save what was said and the next follow-up" onClick={() => setFollowing(r)} aria-label={`Follow up with ${r.name}`}><PhoneCall size={13} /> Follow up</button>}
-                      {r.enquiryId ? <span className="status-badge status-green"><span className="status-dot" />Visited · enquiry</span> : canPromote && <button className="filter-button" title="The person came to the branch: make this call an enquiry" onClick={() => setPromoting(r)}>Mark visited</button>}
+                      {canDelete && !r.enquiryId && <button className="filter-button danger" onClick={() => setDeleting(r)} aria-label={`Delete call of ${r.name}`}><Trash2 size={13} /> Delete</button>}
                     </div>
                   </td>
                 </tr>
@@ -164,7 +164,10 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
         <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="calls" />
       </div>
       {adding && <CallForm catalogs={catalogs} onClose={() => setAdding(false)} onDone={(m, visit) => { setAdding(false); notify(m); if (visit && canPromote) setPromoting(visit) }} />}
-      {viewing && <CallView row={viewing} canEdit={canEdit} onEdit={() => { setEditing(viewing); setViewing(null) }} onClose={() => setViewing(null)} />}
+      {viewing && <CallView row={viewing} canEdit={canEdit} canPromote={canPromote} onEdit={() => { setEditing(viewing); setViewing(null) }}
+        onFollowUp={() => { setFollowing(viewing); setViewing(null) }} onVisited={() => { setPromoting(viewing); setViewing(null) }} onClose={() => setViewing(null)} />}
+      {deleting && <ConfirmDelete title={`Delete call — ${deleting.name}`} text={`The call of ${deleting.name} (${deleting.phone}) and its follow-ups will be removed from every list and report.`} onClose={() => setDeleting(null)}
+        onConfirm={async () => { const res = await deleteCallAction(deleting.id); if (!res.ok) return res.error; setDeleting(null); notify('Call deleted') }} />}
       {editing && <CallEdit row={editing} catalogs={catalogs} onClose={() => setEditing(null)} onDone={(m, visit) => { setEditing(null); notify(m); if (visit && canPromote) setPromoting(visit) }} />}
       {following && <FollowUpForm row={following} onClose={() => setFollowing(null)} onDone={(m, visit) => { setFollowing(null); notify(m); if (visit && canPromote) setPromoting(visit) }} />}
       {promoting && <PromoteForm row={promoting} catalogs={catalogs} onClose={() => setPromoting(null)} onDone={(m) => { setPromoting(null); notify(m) }} />}
@@ -175,6 +178,7 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
 function CallForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClose: () => void; onDone: (m: string, visit?: Visit) => void }) {
   const [deptId, setDeptId] = useState('')
   const [lead, setLead] = useState<Lead>(NEW_LEAD)
+  const [followUp, setFollowUp] = useState('')
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -186,7 +190,7 @@ function CallForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClose: 
         person: { firstName: g(fd, 'firstName') ?? '', lastName: g(fd, 'lastName'), phone: g(fd, 'phone') ?? '', altPhone: g(fd, 'altPhone') },
         qualification: g(fd, 'qualification'), collegeName: g(fd, 'college'),
         departmentId: deptId || null, courseId: g(fd, 'courseId'), proposedFee: fee ? Math.round(Number(fee) * 100) : null,
-        ...leadPayload(lead), remarks: g(fd, 'remarks'), followUpDate: g(fd, 'followUp'),
+        ...leadPayload(lead), remarks: g(fd, 'remarks'), followUpDate: followUp || null,
       })
       if (!res.ok) return setError(res.error)
       // Saved as "Visited": go straight on to making the enquiry.
@@ -197,17 +201,20 @@ function CallForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClose: 
     <Modal title="Log random call" onClose={onClose}>
       <form onSubmit={submit}>
         <div className="form-grid">
-          <label>First name<span className="required-mark">*</span><input name="firstName" required /></label>
+          <p className="form-legend">Caller</p>
+          <label>First name<span className="required-mark">*</span><input name="firstName" required autoFocus placeholder="e.g. Aman" /></label>
           <label>Last name<input name="lastName" placeholder="Optional" /></label>
-          <label>Contact no.<span className="required-mark">*</span><input name="phone" type="tel" required /></label>
+          <label>Contact no.<span className="required-mark">*</span><input name="phone" type="tel" required placeholder="10-digit mobile" /></label>
           <label>Alternate no.<input name="altPhone" type="tel" placeholder="Optional" /></label>
-          <label>Qualification<input name="qualification" /></label>
+          <label>Qualification<input name="qualification" placeholder="e.g. B.Tech, 12th" /></label>
           <label>College / school name<input name="college" placeholder="Optional" /></label>
-          <label>Department<select value={deptId} onChange={(e) => setDeptId(e.target.value)}><option value="">—</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
-          <label>Course<select name="courseId" defaultValue=""><option value="">—</option>{catalogs.courses.filter((c) => !deptId || c.departmentId === deptId).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
-          <label>Proposed fee (₹)<input name="fee" type="number" min="0" /></label>
+          <p className="form-legend">Interested in</p>
+          <label>Department<select value={deptId} onChange={(e) => setDeptId(e.target.value)}><option value="">Select department</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+          <label>Course<select name="courseId" defaultValue=""><option value="">Select course</option>{catalogs.courses.filter((c) => !deptId || c.departmentId === deptId).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
+          <label>Proposed fee (₹)<input name="fee" type="number" min="0" placeholder="0" /></label>
+          <p className="form-legend">Call outcome</p>
           <LeadGrid lead={lead} set={setLead} />
-          {!isDead(lead) && <label>Next follow-up date<input name="followUp" type="date" /></label>}
+          {!isDead(lead) && <QuickDate label="Next follow-up date" value={followUp} onChange={setFollowUp} picks={[0, 1, 3, 7]} />}
         </div>
         <LeadRest lead={lead} set={setLead} />
         <label className="full-label">Your remark<textarea name="remarks" placeholder="Your own note about this call" /></label>
@@ -223,7 +230,7 @@ type FollowUp = {
   interested: boolean | null; interestPct: number | null; nextFollowUp: string | null; expectedVisitDate: string | null; deadReason: string | null
 }
 
-function CallView({ row, canEdit, onEdit, onClose }: { row: CallRow; canEdit: boolean; onEdit: () => void; onClose: () => void }) {
+function CallView({ row, canEdit, canPromote, onEdit, onFollowUp, onVisited, onClose }: { row: CallRow; canEdit: boolean; canPromote: boolean; onEdit: () => void; onFollowUp: () => void; onVisited: () => void; onClose: () => void }) {
   const [history, setHistory] = useState<FollowUp[] | null>(row.followUps ? null : [])
   const [error, setError] = useState('')
   useEffect(() => {
@@ -259,7 +266,12 @@ function CallView({ row, canEdit, onEdit, onClose }: { row: CallRow; canEdit: bo
           <Err msg={error} />
         </>
       )}
-      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button>{canEdit && <button type="button" className="button primary" onClick={onEdit}><Pencil size={14} /> Edit</button>}</div>
+      <div className="modal-actions">
+        <button type="button" className="button secondary" onClick={onClose}>Close</button>
+        {canEdit && <button type="button" className="button secondary" onClick={onEdit}><Pencil size={14} /> Edit</button>}
+        {canPromote && !row.enquiryId && <button type="button" className="button secondary" title="The person came to the branch: make this call an enquiry" onClick={onVisited}>Mark visited</button>}
+        {canEdit && !row.enquiryId && <button type="button" className="button primary" onClick={onFollowUp}><PhoneCall size={14} /> Add follow-up</button>}
+      </div>
     </Modal>
   )
 }
@@ -268,6 +280,7 @@ function CallView({ row, canEdit, onEdit, onClose }: { row: CallRow; canEdit: bo
 function FollowUpForm({ row, onClose, onDone }: { row: CallRow; onClose: () => void; onDone: (m: string, visit?: Visit) => void }) {
   const [lead, setLead] = useState<Lead>({ ...leadOf(row), callRemark: '' })
   const [calledAt, setCalledAt] = useState(localInput(new Date()))
+  const [next, setNext] = useState('')
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   const needsNext = !isDead(lead) && lead.status !== 'Visited'
@@ -277,7 +290,7 @@ function FollowUpForm({ row, onClose, onDone }: { row: CallRow; onClose: () => v
     start(async () => {
       const res = await followUpCallAction({
         callId: row.id, calledAt: calledAt ? new Date(calledAt).toISOString() : null, ...leadPayload(lead), status: lead.status.trim(),
-        remarks: g(fd, 'remarks'), nextFollowUp: needsNext ? g(fd, 'next') : null,
+        remarks: g(fd, 'remarks'), nextFollowUp: needsNext ? next || null : null,
       })
       if (!res.ok) return setError(res.error)
       onDone('Follow-up saved', lead.status === 'Visited' ? { id: row.id, name: row.name, departmentId: row.departmentId } : undefined)
@@ -288,9 +301,9 @@ function FollowUpForm({ row, onClose, onDone }: { row: CallRow; onClose: () => v
       <form onSubmit={submit}>
         <p className="section-hint" style={{ margin: '0 0 14px' }}>{row.name} · {row.phone} · first called {fmt(row.calledAt)}{row.followUps ? ` · ${row.followUps} follow-up${row.followUps > 1 ? 's' : ''} so far` : ''}</p>
         <div className="form-grid">
-          <label>Call date &amp; time<input type="datetime-local" value={calledAt} max={localInput(new Date())} onChange={(e) => setCalledAt(e.target.value)} /></label>
+          <QuickDate label="When did you call?" time value={calledAt} onChange={setCalledAt} picks={[-1, 0]} max={localInput(new Date())} />
           <LeadGrid lead={lead} set={setLead} required />
-          {needsNext && <label>Next follow-up date<span className="required-mark">*</span><input name="next" type="date" required /></label>}
+          {needsNext && <QuickDate label="Next follow-up date" required value={next} onChange={setNext} picks={[0, 1, 3, 7]} />}
         </div>
         <LeadRest lead={lead} set={setLead} />
         <label className="full-label">Your remark<textarea name="remarks" placeholder="Your own note about this call" /></label>
@@ -304,6 +317,7 @@ function FollowUpForm({ row, onClose, onDone }: { row: CallRow; onClose: () => v
 function CallEdit({ row, catalogs, onClose, onDone }: { row: CallRow; catalogs: Catalogs; onClose: () => void; onDone: (m: string, visit?: Visit) => void }) {
   const [deptId, setDeptId] = useState(row.departmentId ?? '')
   const [lead, setLead] = useState<Lead>(leadOf(row))
+  const [followUp, setFollowUp] = useState(row.followUpDate ?? '')
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -313,7 +327,7 @@ function CallEdit({ row, catalogs, onClose, onDone }: { row: CallRow; catalogs: 
     start(async () => {
       const res = await updateCallAction({
         id: row.id, departmentId: deptId || null, courseId: g(fd, 'courseId'), proposedFee: fee ? Math.round(Number(fee) * 100) : null,
-        ...leadPayload(lead), remarks: g(fd, 'remarks'), followUpDate: g(fd, 'followUp'),
+        ...leadPayload(lead), remarks: g(fd, 'remarks'), followUpDate: followUp || null,
       })
       if (!res.ok) return setError(res.error)
       onDone('Call updated', lead.status === 'Visited' && !row.enquiryId ? { id: row.id, name: row.name, departmentId: deptId || null } : undefined)
@@ -328,7 +342,7 @@ function CallEdit({ row, catalogs, onClose, onDone }: { row: CallRow; catalogs: 
           <label>Course<select name="courseId" defaultValue={row.courseId ?? ''}><option value="">—</option>{catalogs.courses.filter((c) => !deptId || c.departmentId === deptId).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
           <label>Proposed fee (₹)<input name="fee" type="number" min="0" defaultValue={row.proposedFee ? row.proposedFee / 100 : ''} /></label>
           <LeadGrid lead={lead} set={setLead} />
-          {!isDead(lead) && <label>Next follow-up date<input name="followUp" type="date" defaultValue={row.followUpDate ?? ''} /></label>}
+          {!isDead(lead) && <QuickDate label="Next follow-up date" value={followUp} onChange={setFollowUp} picks={[0, 1, 3, 7]} />}
         </div>
         <LeadRest lead={lead} set={setLead} />
         <label className="full-label">Your remark<textarea name="remarks" defaultValue={row.remarks ?? ''} /></label>

@@ -4,7 +4,7 @@ import { db, pool } from '../lib/db/client'
 import { branches, departments, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor } from '../lib/db/withTenant'
 import type { ListQuery } from '../lib/list-query'
-import { callFollowUps, createEnquiry, followUpCall, listCallsPage, listEnquiries, logCall, promoteCall, transitionEnquiry } from '../modules/enquiries/service'
+import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, followUpCall, followUpLead, listCallsPage, listEnquiries, logCall, promoteCall, transitionEnquiry } from '../modules/enquiries/service'
 import { createRegistration, listRegistrations } from '../modules/registrations/service'
 import { listFeesPage } from '../modules/fees/service'
 import { certificatePage } from '../modules/certificates/service'
@@ -68,6 +68,27 @@ async function main() {
       check('follow-up: a dead lead has no follow-up, visit date or interest', row.status === 'Dead lead' && row.followUpDate === null && row.expectedVisitDate === null && row.interested === false && row.interestPct === null && row.deadReason === 'joined elsewhere', JSON.stringify(row))
       const hist = await callFollowUps(tx, act, c1.call.id)
       check('follow-up: history keeps every call', hist.length === 2 && hist.some((h) => h.status === 'Will visit' && h.callRemark === 'will come Saturday') && hist.some((h) => h.status === 'Dead lead'))
+
+      const lead = await createEnquiry(tx, act, { person: { firstName: 'Hina', phone: '9811100008' }, departmentId: d1.id, lead: { visited: false } })
+      const leads = (query: ListQuery = {}) => listEnquiries(tx, act, { visited: false, query })
+      check('lead: shows on the Leads list only', (await leads()).rows.map((r) => r.name).join() === 'Hina' && (await listEnquiries(tx, act, { visited: true })).rows.every((r) => r.name !== 'Hina'))
+      await followUpLead(tx, act, { enquiryId: lead.enquiry.id, calledAt: new Date(Date.now() - 864e5).toISOString(), nextFollowUp: '2030-02-01', interested: true, interestPct: 60, callRemark: 'call back next week' })
+      const hina = (await leads()).rows[0]
+      check('lead follow-up: status, next date, call and interest are updated', hina.status === 'follow_up' && hina.nextFollowUp === '2030-02-01' && hina.callDone && hina.interestPct === 60 && hina.callRemark === 'call back next week', JSON.stringify(hina))
+      const tl = await enquiryTimeline(tx, act, lead.enquiry.id)
+      check('lead follow-up: kept in the history with who and when', tl.length === 2 && tl.some((h) => h.toStatus === 'follow_up' && h.followUpDate === '2030-02-01' && h.note === 'call back next week' && h.by === 'Lister'))
+      const before = { enq: (await enq({})).total, calls: (await calls({})).total }
+      check('delete: a visited enquiry cannot be deleted', await fails(() => deleteLead(tx, act, e1.enquiry.id)))
+      check('delete: a call that became an enquiry cannot be deleted', await fails(() => deleteCall(tx, act, c2.call.id)))
+      check('delete: needs the delete permission', await fails(() => deleteLead(tx, { ...act, role: 'counselor' }, lead.enquiry.id)) && await fails(() => deleteCall(tx, { ...act, role: 'counselor' }, c1.call.id)))
+      await deleteLead(tx, act, lead.enquiry.id)
+      await deleteCall(tx, act, c1.call.id)
+      check('delete: the lead is gone from every list and count', (await leads()).total === 0 && (await enq({})).total === before.enq - 1 && (await enq({ q: 'Hina' })).total === 0)
+      check('delete: the call is gone from the list', (await calls({})).total === before.calls - 1 && (await calls({ q: 'Dev' })).total === 0)
+      check('delete: a deleted row cannot be changed or deleted again', await fails(() => deleteLead(tx, act, lead.enquiry.id)) && await fails(() => followUpCall(tx, act, { callId: c1.call.id, status: 'In process', nextFollowUp: today })))
+      const kept = await tx.execute(sql`select set_config('app.show_deleted', 'on', true), (select count(*)::int from enquiries where id = ${lead.enquiry.id} and deleted_by = ${u.id}) as n`)
+      await tx.execute(sql`select set_config('app.show_deleted', '', true)`)
+      check('delete: the row is kept in the database with who deleted it', Number(kept.rows[0].n) === 1)
 
       await createRegistration(tx, act, { person: { firstName: 'Farah', phone: '9811100006' }, departmentId: d1.id, totalFee: 500000, enrollmentDate: '2026-01-15' })
       await createRegistration(tx, act, { person: { firstName: 'Gagan', phone: '9811100007' }, departmentId: d1.id, totalFee: 900000, enrollmentDate: '2026-03-10', kind: 'new' })

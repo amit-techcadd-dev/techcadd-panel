@@ -253,6 +253,13 @@
       "when": 1790939089600,
       "tag": "0035_call_followups",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1790939189600,
+      "tag": "0036_soft_delete",
+      "breakpoints": true
     }
   ]
 }

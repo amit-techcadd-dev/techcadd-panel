@@ -1,10 +1,11 @@
 'use client'
 
 import { AddButton } from '@/components/branch-gate'
-import { useState, useTransition } from 'react'
-import { MapPin, PhoneCall, Plus, X } from 'lucide-react'
-import { createEnquiryAction, queryAllEnquiriesAction, queryEnquiriesAction, queryLeadsAction, queryMyLeadsAction, transitionEnquiryAction, updateLeadAction } from '@/app/actions'
+import { useEffect, useState, useTransition } from 'react'
+import { Eye, MapPin, Pencil, PhoneCall, Plus, Trash2, X } from 'lucide-react'
+import { createEnquiryAction, deleteLeadAction, enquiryTimelineAction, followUpLeadAction, queryAllEnquiriesAction, queryEnquiriesAction, queryLeadsAction, queryMyLeadsAction, transitionEnquiryAction, updateLeadAction } from '@/app/actions'
 import { FOLLOW, ListToolbar, opts, SortTh } from '@/components/list-toolbar'
+import { ConfirmDelete, QuickDate } from '@/components/modal'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
 import type { Summaries } from '@/modules/reports/service'
@@ -75,7 +76,7 @@ const val = (fd: FormData, k: string) => {
 }
 
 export function EnquiriesPanel({
-  rows, total, summary, catalogs, canCreate, canUpdate, needsBranch, mode, notify,
+  rows, total, summary, catalogs, canCreate, canUpdate, canDelete = false, needsBranch, mode, notify,
 }: {
   rows: EnquiryRow[]
   total: number
@@ -83,6 +84,7 @@ export function EnquiriesPanel({
   catalogs: Catalogs
   canCreate: boolean
   canUpdate: boolean
+  canDelete?: boolean // leads only: a lead that has not visited can be deleted
   needsBranch: boolean
   /** list = visited enquiries · leads = not visited yet (web, e-mail, other) · update = search any by phone · mine = assigned to me */
   mode: 'list' | 'leads' | 'update' | 'mine'
@@ -98,6 +100,9 @@ export function EnquiriesPanel({
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<EnquiryRow | null>(null)
   const [lead, setLead] = useState<EnquiryRow | null>(null)
+  const [viewing, setViewing] = useState<EnquiryRow | null>(null)
+  const [following, setFollowing] = useState<EnquiryRow | null>(null)
+  const [deleting, setDeleting] = useState<EnquiryRow | null>(null)
 
   return (
     <section className="page-container table-page">
@@ -105,7 +110,7 @@ export function EnquiriesPanel({
         <div>
           <p className="eyebrow">{mode === 'leads' ? 'Overview / Leads' : `Admissions / ${mode === 'update' ? 'Enquiry update' : mode === 'mine' ? 'My leads' : 'Visited enquiries'}`}</p>
           <h1>{mode === 'update' ? 'Enquiry update' : mode === 'mine' ? 'My leads' : mode === 'leads' ? 'Leads' : 'Visited enquiries'}</h1>
-          <p className="subheading">{mode === 'update' ? 'Search by phone number, then update the status.' : mode === 'mine' ? 'Leads assigned to you (any branch). Call, then record the outcome.' : mode === 'leads' ? 'People who reached you through the website, e-mail or another source and have not visited yet. Mark them visited when they come to the office.' : 'People who came to the office. Track, follow up and convert them.'}</p>
+          <p className="subheading">{mode === 'update' ? 'Search by phone number, then update the status.' : mode === 'mine' ? 'Leads assigned to you (any branch). Call, then record the outcome.' : mode === 'leads' ? 'People who reached you through the website, e-mail or another source and have not visited yet. Open View to add a follow-up or mark the visit.' : 'People who came to the office. Track, follow up and convert them.'}</p>
         </div>
         <div className="heading-actions">
           {canCreate && (
@@ -161,11 +166,19 @@ export function EnquiriesPanel({
                   <td><Badge status={r.status} />{(mode === 'mine' || mode === 'update') && <small className={r.visited ? 'text-green' : ''}>{r.visited ? 'Visited' : 'Not visited yet'}</small>}</td>
                   <td>{fmtDate(r.nextFollowUp)}</td>
                   <td>
+                    {mode === 'leads' ? (
+                      <div className="row-actions">
+                        <button className="filter-button" onClick={() => setViewing(r)} aria-label={`View lead ${r.name}`}><Eye size={13} /> View</button>
+                        {canUpdate && <button className="filter-button" onClick={() => setLead(r)} aria-label={`Edit lead ${r.name}`}><Pencil size={13} /> Edit</button>}
+                        {canDelete && <button className="filter-button danger" onClick={() => setDeleting(r)} aria-label={`Delete lead ${r.name}`}><Trash2 size={13} /> Delete</button>}
+                      </div>
+                    ) : (
                     <div className="row-actions">
                       {canUpdate && !r.visited && <button className="filter-button" disabled={pending} title="The person came to the office: make this a visited enquiry" onClick={() => markVisited(r)}>Mark visited</button>}
                       {canUpdate && <button className="filter-button" onClick={() => setLead(r)} aria-label={`Lead details of ${r.name}`}>Lead</button>}
                       {canUpdate && TRANSITIONS[r.status].length > 0 && <button className="filter-button" onClick={() => setEditing(r)}>Update</button>}
                     </div>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -178,6 +191,12 @@ export function EnquiriesPanel({
 
       {adding && <EnquiryForm asLead={mode === 'leads'} catalogs={catalogs} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
       {lead && <LeadForm row={lead} catalogs={catalogs} onClose={() => setLead(null)} onDone={(m) => { setLead(null); notify(m) }} />}
+      {viewing && <LeadView row={viewing} canUpdate={canUpdate} onClose={() => setViewing(null)}
+        onEdit={() => { setLead(viewing); setViewing(null) }} onFollowUp={() => { setFollowing(viewing); setViewing(null) }}
+        onStatus={() => { setEditing(viewing); setViewing(null) }} onVisited={() => { markVisited(viewing); setViewing(null) }} />}
+      {following && <LeadFollowUpForm row={following} onClose={() => setFollowing(null)} onDone={(m) => { setFollowing(null); notify(m) }} />}
+      {deleting && <ConfirmDelete title={`Delete lead — ${deleting.enquiryNo}`} text={`${deleting.name} (${deleting.phone}) will be removed from every list and report.`} onClose={() => setDeleting(null)}
+        onConfirm={async () => { const res = await deleteLeadAction(deleting.id); if (!res.ok) return res.error; setDeleting(null); notify(`Lead ${deleting.enquiryNo} deleted`) }} />}
       {editing && <TransitionForm row={editing} catalogs={catalogs} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
     </section>
   )
@@ -247,6 +266,99 @@ function LeadForm({ row, catalogs, onClose, onDone }: { row: EnquiryRow; catalog
         <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
         <button type="button" className="button primary" disabled={pending} onClick={save}>{pending ? 'Saving…' : 'Save lead details'}</button>
       </div>
+    </Modal>
+  )
+}
+
+type TimelineRow = { id: string; at: string; by: string | null; fromStatus: EnquiryStatus | null; toStatus: EnquiryStatus; followUpDate: string | null; note: string | null }
+
+/** Everything about one lead, its follow-up history, and what can be done next. */
+function LeadView({ row, canUpdate, onClose, onEdit, onFollowUp, onStatus, onVisited }: {
+  row: EnquiryRow; canUpdate: boolean; onClose: () => void; onEdit: () => void; onFollowUp: () => void; onStatus: () => void; onVisited: () => void
+}) {
+  const [history, setHistory] = useState<TimelineRow[] | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let live = true
+    enquiryTimelineAction(row.id).then((res) => { if (!live) return; if (res.ok) setHistory(res.data ?? []); else setError(res.error) })
+    return () => { live = false }
+  }, [row.id])
+  const items: [string, React.ReactNode][] = [
+    ['Name', row.name], ['Contact no.', row.phone], ['Lead no.', row.enquiryNo],
+    ['Added on', fmtDateTime(row.createdAt)], ['Came from', row.source ?? '—'], ['Assigned to', row.staff ?? '—'],
+    ['Course', row.course ?? row.department ?? '—'], ['Fee', row.fee ? `₹${(row.fee / 100).toLocaleString('en-IN')}` : '—'], ['Status', <Badge key="s" status={row.status} />],
+    ['Interest', <Interest key="i" r={row} />], ['Last call', row.callDone ? fmtDateTime(row.callAt) : 'Not called yet'], ['Next follow-up', fmtDate(row.nextFollowUp)],
+    ['Location', row.location ?? '—'], ['Wants branch', row.interestedBranch ?? '—'], ['Visited', row.visited ? 'Yes' : 'Not visited yet'],
+  ]
+  return (
+    <Modal title={`Lead — ${row.name}`} onClose={onClose}>
+      <dl className="detail-list">{items.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      <div className="detail-note"><span>Call remark</span>{row.callRemark ?? '—'}</div>
+      <p className="eyebrow" style={{ margin: '18px 0 0' }}>History</p>
+      {!history && !error && <p className="section-hint" style={{ margin: '8px 0 0' }}>Loading…</p>}
+      {history?.map((h) => (
+        <div className="detail-note" key={h.id} style={{ marginTop: 8 }}>
+          <span>{fmtDateTime(h.at)}{h.by ? ` · ${h.by}` : ''} · {h.fromStatus && h.fromStatus !== h.toStatus ? `${STATUS_LABEL[h.fromStatus]} → ` : ''}{STATUS_LABEL[h.toStatus]}</span>
+          {[h.note, h.followUpDate && `Next follow-up: ${fmtDate(h.followUpDate)}`].filter(Boolean).join('\n') || '—'}
+        </div>
+      ))}
+      {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11, marginTop: 10 }}>{error}</p>}
+      <div className="modal-actions">
+        <button type="button" className="button secondary" onClick={onClose}>Close</button>
+        {canUpdate && <button type="button" className="button secondary" onClick={onEdit}><Pencil size={14} /> Edit</button>}
+        {canUpdate && TRANSITIONS[row.status].length > 0 && <button type="button" className="button secondary" onClick={onStatus}>Change status</button>}
+        {canUpdate && !row.visited && <button type="button" className="button secondary" title="The person came to the office: make this a visited enquiry" onClick={onVisited}>Mark visited</button>}
+        {canUpdate && row.status !== 'joined' && <button type="button" className="button primary" onClick={onFollowUp}><PhoneCall size={14} /> Add follow-up</button>}
+      </div>
+    </Modal>
+  )
+}
+
+/** A follow-up call on a lead: when you called, what was said, and when to call next. */
+function LeadFollowUpForm({ row, onClose, onDone }: { row: EnquiryRow; onClose: () => void; onDone: (m: string) => void }) {
+  const [calledAt, setCalledAt] = useState(localInput(new Date()))
+  const [next, setNext] = useState('')
+  const [interested, setInterested] = useState<boolean | null>(row.interested)
+  const [pct, setPct] = useState(row.interestPct ?? 50)
+  const [remark, setRemark] = useState('')
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  const choice = (label: string, on: boolean, pick: () => void) => <button type="button" className={on ? 'on' : ''} aria-pressed={on} onClick={pick}>{label}</button>
+  function submit(e: React.FormEvent) {
+    e.preventDefault()
+    start(async () => {
+      const res = await followUpLeadAction({ enquiryId: row.id, calledAt: calledAt ? new Date(calledAt).toISOString() : null, nextFollowUp: next, interested, interestPct: interested ? pct : null, callRemark: remark.trim() || null })
+      if (!res.ok) return setError(res.error)
+      onDone(`Follow-up saved: ${row.enquiryNo}`)
+    })
+  }
+  return (
+    <Modal title={`Follow-up call — ${row.name}`} onClose={onClose}>
+      <form onSubmit={submit}>
+        <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name} · {row.phone} · {row.enquiryNo}{row.nextFollowUp ? ` · follow-up was due ${fmtDate(row.nextFollowUp)}` : ''}</p>
+        <div className="form-grid">
+          <QuickDate label="When did you call?" time value={calledAt} onChange={setCalledAt} picks={[-1, 0]} max={localInput(new Date())} />
+          <QuickDate label="Next follow-up date" required value={next} onChange={setNext} picks={[0, 1, 3, 7]} />
+        </div>
+        <div className="lead-fields" style={{ marginTop: 15 }}>
+          <div className="lead-q">
+            <span>Interested?</span>
+            <div className="seg">{choice('Yes', interested === true, () => setInterested(true))}{choice('No', interested === false, () => setInterested(false))}{choice('Not asked yet', interested === null, () => setInterested(null))}</div>
+          </div>
+          {interested === true && (
+            <div className="lead-q">
+              <span>How interested? <strong>{pct}% · {heat(pct)[0]}</strong></span>
+              <input type="range" min={0} max={100} step={5} value={pct} onChange={(e) => setPct(Number(e.target.value))} aria-label="Interest percentage" />
+            </div>
+          )}
+          <label className="full-label" style={{ marginTop: 0 }}>Call remark<textarea value={remark} maxLength={500} onChange={(e) => setRemark(e.target.value)} placeholder="What did the person say on this call?" /></label>
+        </div>
+        {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11, marginTop: 10 }}>{error}</p>}
+        <div className="modal-actions">
+          <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
+          <button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save follow-up'}</button>
+        </div>
+      </form>
     </Modal>
   )
 }
