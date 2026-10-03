@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { ArrowLeft, Eye, Plus } from 'lucide-react'
 import { addLeadCategoryAction, updateLeadCategoryAction } from '@/app/actions'
 import { Interest } from '@/components/enquiries-panel'
+import { Err, Modal } from '@/components/modal'
 import type { LeadCategoryCount, LeadCategoryMember } from '@/modules/catalog/service'
 import { STATUS_LABEL, type EnquiryStatus } from '@/modules/enquiries/status'
 
@@ -13,30 +14,20 @@ const KIND: Record<LeadCategoryMember['kind'], [string, string]> = { call: ['Ran
 
 /** The lead categories with how many calls, leads and visited enquiries sit in each. Head office adds and switches them off. */
 export function LeadCategoriesPanel({ categories, canEdit, notify }: { categories: LeadCategoryCount[]; canEdit: boolean; notify: (m: string) => void }) {
-  const [name, setName] = useState('')
+  const [adding, setAdding] = useState(false)
   const [pending, start] = useTransition()
-  const add = () => start(async () => {
-    const res = await addLeadCategoryAction(name)
-    if (res.ok) setName('')
-    notify(res.ok ? 'Lead category added' : res.error)
-  })
   const total = categories.reduce((n, c) => n + c.total, 0)
   return (
     <section className="page-container table-page">
       <div className="page-heading">
         <div><p className="eyebrow">Overview / Lead categories</p><h1>Lead categories</h1><p className="subheading">Each random call, lead or visited enquiry sits in one category at a time. Open View to see everyone in a category.</p></div>
+        <div className="heading-actions">{canEdit && <button className="button primary" onClick={() => setAdding(true)}><Plus size={17} /> Add category</button>}</div>
       </div>
       <div className="table-summary">
         <div><strong>{categories.filter((c) => c.isActive).length}</strong><span>Categories in use</span></div>
         <div><strong className="text-blue">{total.toLocaleString('en-IN')}</strong><span>Leads with a category</span></div>
       </div>
       <div className="panel table-panel">
-        {canEdit && (
-          <form style={{ display: 'flex', gap: 8, padding: '16px 18px 4px' }} onSubmit={(e) => { e.preventDefault(); add() }}>
-            <input value={name} required minLength={2} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Type a category name, e.g. Hot lead" aria-label="New lead category" style={{ flex: '0 1 300px', height: 40, padding: '0 14px', border: '1px solid #e1e7ee', borderRadius: 12 }} />
-            <button className="button primary" disabled={pending}><Plus size={16} /> {pending ? 'Adding…' : 'Add category'}</button>
-          </form>
-        )}
         <div className="table-scroll">
           <table>
             <thead><tr><th>S.No.</th><th>Category</th><th>Random calls</th><th>Leads</th><th>Visited enquiries</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead>
@@ -58,12 +49,39 @@ export function LeadCategoriesPanel({ categories, canEdit, notify }: { categorie
                   </td>
                 </tr>
               ))}
-              {!categories.length && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{canEdit ? 'No lead categories yet. Add the first one above.' : 'No lead categories yet. Head office adds them.'}</td></tr>}
+              {!categories.length && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{canEdit ? 'No lead categories yet. Click Add category to make the first one.' : 'No lead categories yet. Head office adds them.'}</td></tr>}
             </tbody>
           </table>
         </div>
       </div>
+      {adding && <AddCategory onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
     </section>
+  )
+}
+
+function AddCategory({ onClose, onDone }: { onClose: () => void; onDone: (m: string) => void }) {
+  const [name, setName] = useState('')
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  function submit(e: React.FormEvent) {
+    e.preventDefault()
+    start(async () => {
+      const res = await addLeadCategoryAction(name)
+      if (!res.ok) return setError(res.error)
+      onDone(`Lead category "${name.trim()}" added`)
+    })
+  }
+  return (
+    <Modal title="Add lead category" onClose={onClose}>
+      <form onSubmit={submit}>
+        <p className="section-hint" style={{ margin: '-8px 0 14px' }}>Staff can then pick this category on random calls, leads and visited enquiries.</p>
+        <div className="form-grid" style={{ gridTemplateColumns: '1fr' }}>
+          <label>Category name<span className="required-mark">*</span><input value={name} autoFocus required minLength={2} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="e.g. Hot lead" /></label>
+        </div>
+        <Err msg={error} />
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save category'}</button></div>
+      </form>
+    </Modal>
   )
 }
 
