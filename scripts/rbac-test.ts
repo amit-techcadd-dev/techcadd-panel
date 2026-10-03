@@ -7,7 +7,7 @@ import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { loadUserStateIn } from '../modules/auth/account'
 import { createEnquiry, followUpCall, listCallsPage, listEnquiries, logCall, transitionEnquiry } from '../modules/enquiries/service'
 import { addLeadCategory } from '../modules/catalog/service'
-import { distributeLeads, leadPool, leadProgress, listTelecallers, personLeads } from '../modules/leads/service'
+import { distributeLeads, leadPool, leadProgress, listTelecallers, personLeads, poolList } from '../modules/leads/service'
 import { deleteRole, listRoles, saveRole } from '../modules/roles/service'
 import { createUser, setUserRoles } from '../modules/users/service'
 
@@ -158,6 +158,19 @@ async function main() {
       await as(tx, telB)
       await throws(tx, 'a telecaller cannot distribute leads', () => distributeLeads(tx, telB, { statuses: ['new'], telecallerIds: [uTelB.id], perPerson: 1 }), /Forbidden/)
 
+      await as(tx, headA)
+      // Ticked leads: the list shows who holds each one; sending ticked leads moves them even when already assigned.
+      await as(tx, cou)
+      const extra = (await createEnquiry(tx, cou, { person: { firstName: 'Extra', phone: '9811100077' }, departmentId: dept.id, assignedTo: null })).enquiry
+      await tx.execute(sql`update enquiries set assigned_to = null where id = ${extra.id}`)
+      await as(tx, sup)
+      const listAll = await poolList(tx, sup, { branchId: A.id, statuses: ['new', 'follow_up'], unassignedOnly: false })
+      const held = listAll.filter((l) => l.assignedToId === uTelB.id), loose = listAll.filter((l) => !l.assignedToId), others = listAll.filter((l) => l.assignedToId === uMulti.id)
+      check('lead list: shows every matching lead with its current owner', listAll.length >= 4 && held.length >= 1 && held.every((l) => l.assignedTo === 'telB') && loose.length >= 1, JSON.stringify(listAll.map((l) => [l.name, l.assignedTo])))
+      check('lead list: "unassigned only" leaves out the ones somebody holds', (await poolList(tx, sup, { branchId: A.id, statuses: ['new', 'follow_up'], unassignedOnly: true })).every((l) => !l.assignedToId))
+      const moved = await distributeLeads(tx, sup, { branchId: A.id, statuses: ['new', 'follow_up'], unassignedOnly: true, telecallerIds: [uMulti.id], perPerson: 50, leadIds: [held[0].id, extra.id] })
+      const afterMove = await poolList(tx, sup, { branchId: A.id, statuses: ['new', 'follow_up'], unassignedOnly: false })
+      check('ticked leads: exactly those are sent, an already-assigned one is transferred', moved.total === 2 && [held[0].id, extra.id].every((id) => afterMove.find((l) => l.id === id)?.assignedToId === uMulti.id) && afterMove.filter((l) => l.assignedToId === uMulti.id).length === others.length + 2)
       await as(tx, headA)
       await throws(tx, 'a branch head cannot hand leads to another branch’s telecaller', () => distributeLeads(tx, headA, { statuses: ['new'], unassignedOnly: true, telecallerIds: [uTelB.id], perPerson: 1 }), /Pick telecallers from the list/)
       const r2 = await distributeLeads(tx, headA, { statuses: ['new'], unassignedOnly: true, telecallerIds: [uMulti.id], perPerson: 10 })

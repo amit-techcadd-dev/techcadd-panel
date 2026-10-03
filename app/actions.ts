@@ -642,7 +642,12 @@ export async function deleteRoleAction(key: string) {
 }
 
 // ---- Lead distribution & "My leads" ------------------------------------------------------------
-import { distributeLeads, leadPool, personLeads, type DistributeInput, type PoolInput } from '@/modules/leads/service'
+import { distributeLeads, leadPool, personLeads, poolList, type DistributeInput, type PoolInput } from '@/modules/leads/service'
+
+export async function poolListAction(input: PoolInput) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => poolList(tx, actor, input)))
+}
 
 export async function personLeadsAction(userId: string) {
   const { actor } = await getActor()

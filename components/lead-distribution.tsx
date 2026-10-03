@@ -4,10 +4,10 @@
 // Super admin: any branch or all; branch head: own branch.
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import { Check, PhoneCall, Search, Send, Users } from 'lucide-react'
-import { distributeLeadsAction, leadPoolAction, personLeadsAction } from '@/app/actions'
+import { distributeLeadsAction, leadPoolAction, personLeadsAction, poolListAction } from '@/app/actions'
 import { Interest } from '@/components/enquiries-panel'
 import { Err, Modal } from '@/components/modal'
-import type { LeadProgress, PersonLeads, Telecaller } from '@/modules/leads/service'
+import type { LeadProgress, PersonLeads, PoolLead, Telecaller } from '@/modules/leads/service'
 
 const STATUS_LABEL = { new: 'New', contacted: 'Contacted', follow_up: 'Follow-up', not_joined: 'Not joined', dead: 'Dead (re-try)' } as const
 type St = keyof typeof STATUS_LABEL
@@ -35,6 +35,9 @@ export function LeadDistribution({ telecallers, progress, branches, categories, 
   const [find, setFind] = useState('')
   const [perPerson, setPerPerson] = useState(25)
   const [pool, setPool] = useState<Pool | null>(null)
+  const [rows, setRows] = useState<PoolLead[]>([]) // the matching leads, for ticking
+  const [sel, setSel] = useState<string[]>([])
+  const [asking, setAsking] = useState(false) // some ticked leads already belong to someone: ask before moving them
   const [error, setError] = useState('')
   const [result, setResult] = useState<{ total: number; result: { name: string; assigned: number }[] } | null>(null)
   const [viewing, setViewing] = useState<LeadProgress | null>(null)
@@ -43,8 +46,10 @@ export function LeadDistribution({ telecallers, progress, branches, categories, 
 
   useEffect(() => {
     let live = true
-    if (!statuses.length && kind !== 'call') { setPool({ available: 0, byBranch: [], byCategory: [] }); return }
-    leadPoolAction({ ...filters, statuses: statuses.length ? statuses : ['new'] }).then((r) => { if (!live) return; if (r.ok) { setPool(r.data!); setError('') } else setError(r.error) })
+    if (!statuses.length && kind !== 'call') { setPool({ available: 0, byBranch: [], byCategory: [] }); setRows([]); setSel([]); return }
+    const payload = { ...filters, statuses: statuses.length ? statuses : ['new' as St] }
+    leadPoolAction(payload).then((r) => { if (!live) return; if (r.ok) { setPool(r.data!); setError('') } else setError(r.error) })
+    poolListAction(payload).then((r) => { if (!live || !r.ok) return; const list = r.data ?? []; setRows(list); setSel((cur) => cur.filter((id) => list.some((x) => x.id === id))) })
     return () => { live = false }
   }, [kind, branchId, categoryId, statuses.join(), unassignedOnly, olderThanDays, result]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -54,7 +59,19 @@ export function LeadDistribution({ telecallers, progress, branches, categories, 
   }, [find, telecallers])
   const toggle = (id: string) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]))
   const allShownPicked = shown.length > 0 && shown.every((t) => picked.includes(t.id))
-  const willAssign = Math.min(pool?.available ?? 0, perPerson * picked.length)
+  const chosen = rows.filter((r) => sel.includes(r.id))
+  const taken = chosen.filter((r) => r.assignedToId) // ticked leads somebody already holds
+  const free = chosen.filter((r) => !r.assignedToId)
+  const takenBy = Object.entries(taken.reduce<Record<string, number>>((m, r) => ({ ...m, [r.assignedTo ?? '—']: (m[r.assignedTo ?? '—'] ?? 0) + 1 }), {}))
+  const allTicked = rows.length > 0 && rows.every((r) => sel.includes(r.id))
+  const willAssign = Math.min(sel.length ? chosen.length : pool?.available ?? 0, perPerson * picked.length)
+  /** ids = hand out exactly these; none = the oldest matching leads. */
+  const assign = (ids?: string[]) => start(async () => {
+    const r = await distributeLeadsAction({ ...filters, statuses: statuses.length ? statuses : ['new'], telecallerIds: picked, perPerson, ...(ids ? { leadIds: ids } : {}) })
+    setAsking(false)
+    if (!r.ok) return setError(r.error)
+    setResult(r.data!); setError(''); setSel([]); notify(`${r.data!.total} leads assigned`)
+  })
 
   return (
     <section className="page-container table-page">
@@ -89,6 +106,24 @@ export function LeadDistribution({ telecallers, progress, branches, categories, 
             {pool && pool.byBranch.length > 0 && <p>By branch: {pool.byBranch.map((b) => `${b.code} ${b.n}`).join(' · ')}</p>}
             {pool && pool.byCategory.length > 0 && <p>By category: {pool.byCategory.map((c) => `${c.name} ${c.n}`).join(' · ')}</p>}
           </div>
+          <div className="ld-list-head">
+            <label className="ld-check" style={{ margin: 0 }}><input type="checkbox" checked={allTicked} disabled={!rows.length} onChange={(e) => setSel(e.target.checked ? rows.map((r) => r.id) : [])} aria-label="Tick all leads" />{sel.length ? `${sel.length} ticked` : 'Tick all'}</label>
+            <span>{sel.length ? 'Only the ticked leads will be sent.' : 'Tick leads to send only those, or leave unticked to send the oldest first.'}</span>
+          </div>
+          <div className="ld-list">
+            {rows.map((r) => (
+              <label key={r.id} className={`ld-lead ${sel.includes(r.id) ? 'on' : ''}`}>
+                <input type="checkbox" checked={sel.includes(r.id)} onChange={(e) => setSel(e.target.checked ? [...sel, r.id] : sel.filter((x) => x !== r.id))} aria-label={`Lead ${r.name}`} />
+                <span className="ld-who"><strong>{r.name}</strong><small>{[r.phone, r.ref, r.branch, r.category].filter(Boolean).join(' · ')}</small></span>
+                <span className="ld-lead-side">
+                  <span className={`status-badge ${ENQ_TONE[r.status ?? ''] ?? 'status-slate'}`}>{ENQ_LABEL[r.status ?? ''] ?? r.status ?? 'No status'}</span>
+                  <small className={r.assignedTo ? 'text-amber' : ''}>{r.assignedTo ? `With ${r.assignedTo}` : 'Unassigned'}</small>
+                </span>
+              </label>
+            ))}
+            {!rows.length && <p className="section-hint" style={{ margin: '12px 4px' }}>No leads match these filters.</p>}
+            {pool && pool.available > rows.length && rows.length > 0 && <p className="section-hint" style={{ margin: '8px 4px' }}>Showing the oldest {rows.length} of {pool.available}. Narrow the filters to see the rest.</p>}
+          </div>
         </div>
 
         <div className="panel">
@@ -121,11 +156,7 @@ export function LeadDistribution({ telecallers, progress, branches, categories, 
           </div>
           <Err msg={error} />
           <div className="modal-actions">
-            <button className="button primary" disabled={pending || !picked.length || !willAssign} onClick={() => start(async () => {
-              const r = await distributeLeadsAction({ ...filters, statuses: statuses.length ? statuses : ['new'], telecallerIds: picked, perPerson })
-              if (!r.ok) return setError(r.error)
-              setResult(r.data!); setError(''); notify(`${r.data!.total} leads assigned`)
-            })}><Send size={15} /> {pending ? 'Assigning…' : `Assign ${willAssign} lead${willAssign === 1 ? '' : 's'}`}</button>
+            <button className="button primary" disabled={pending || !picked.length || !willAssign} onClick={() => (sel.length ? (taken.length ? setAsking(true) : assign(sel)) : assign())}><Send size={15} /> {pending ? 'Assigning…' : `Assign ${willAssign} lead${willAssign === 1 ? '' : 's'}`}</button>
           </div>
           {result && <p role="status" className="section-hint" style={{ margin: '10px 0 0' }}>Assigned {result.total}: {result.result.map((x) => `${x.name} ${x.assigned}`).join(' · ')}</p>}
         </div>
@@ -155,6 +186,23 @@ export function LeadDistribution({ telecallers, progress, branches, categories, 
             </button>
           ))}
         </div>
+      )}
+      {asking && (
+        <Modal title="Some leads already have an owner" onClose={() => setAsking(false)}>
+          <p className="section-hint" style={{ margin: 0, fontSize: 13 }}>
+            {taken.length} of the {chosen.length} ticked lead{chosen.length === 1 ? '' : 's'} {taken.length === 1 ? 'is' : 'are'} already assigned: {takenBy.map(([n, c]) => `${n} (${c})`).join(', ')}.
+            Do you want to transfer {taken.length === 1 ? 'it' : 'them'} as well, or send only the unassigned ones?
+          </p>
+          <ul className="acct-points" style={{ marginTop: 12 }}>
+            <li><strong>Transfer all</strong>: all {chosen.length} go to the people you picked; the current owners lose {taken.length === 1 ? 'that lead' : `those ${taken.length}`}.</li>
+            <li><strong>Only unassigned</strong>: {free.length} lead{free.length === 1 ? '' : 's'} {free.length === 1 ? 'is' : 'are'} sent; the {taken.length} already assigned stay where they are.</li>
+          </ul>
+          <div className="modal-actions">
+            <button type="button" className="button secondary" onClick={() => setAsking(false)}>Cancel</button>
+            <button type="button" className="button secondary" disabled={pending || !free.length} onClick={() => assign(free.map((r) => r.id))}>Only unassigned ({free.length})</button>
+            <button type="button" className="button primary" disabled={pending} onClick={() => assign(sel)}>{pending ? 'Assigning…' : `Transfer all (${chosen.length})`}</button>
+          </div>
+        </Modal>
       )}
       {viewing && <PersonProgress person={viewing} onClose={() => setViewing(null)} />}
     </section>

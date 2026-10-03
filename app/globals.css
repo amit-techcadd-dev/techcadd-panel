@@ -346,6 +346,14 @@ td input, th input { accent-color: var(--indigo); }
 .ld-stats div { display: grid; gap: 2px; padding: 8px 4px; border-radius: 12px; background: var(--tint-2); text-align: center; }
 .ld-stats strong { color: var(--ink); font-size: 15px; }
 .ld-stats span { color: var(--muted); font-size: 10.5px; line-height: 1.2; }
+.ld-list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 18px; }
+.ld-list-head > span { color: var(--muted); font-size: 11.5px; }
+.ld-list { display: grid; gap: 6px; max-height: 360px; margin-top: 10px; padding-right: 4px; overflow-y: auto; }
+.ld-lead { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 14px; background: #fff; cursor: pointer; }
+.ld-lead:hover { border-color: var(--indigo); }
+.ld-lead.on { border-color: var(--indigo); background: var(--tint-2); }
+.ld-lead-side { display: grid; justify-items: end; gap: 3px; }
+.ld-lead-side small { color: var(--muted); font-size: 11px; white-space: nowrap; }
 @media (max-width: 900px) { .ld-grid { grid-template-columns: 1fr; } }
 .filter-button.danger { color: #dc2626; }
 .filter-button.danger:hover:not(:disabled) { border-color: #dc2626; background: #dc2626; color: #fff; }

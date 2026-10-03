@@ -71,7 +71,32 @@ export async function leadPool(tx: Tx, actor: Actor, raw: PoolInput): Promise<{ 
   return { available: rows.reduce((s, r) => s + Number(r.n), 0), byBranch: rows.map((r) => ({ code: r.code, n: Number(r.n) })), byCategory: cats.map((r) => ({ name: r.name, n: Number(r.n) })) }
 }
 
+export type PoolLead = {
+  id: string; ref: string | null; name: string; phone: string | null; branch: string | null; category: string | null; status: string | null
+  assignedToId: string | null; assignedTo: string | null; touchedAt: string
+}
+
+/** The matching leads themselves (oldest first, the order they are handed out in), for ticking on the screen. */
+export async function poolList(tx: Tx, actor: Actor, raw: PoolInput): Promise<PoolLead[]> {
+  assertCan(actor, 'assign', 'lead')
+  const i = poolInput.parse(raw)
+  type Row = { id: string; ref: string | null; name: string | null; phone: string | null; branch: string | null; category: string | null; status: string | null; assigned_to: string | null; assigned_name: string | null; touched: Date }
+  const res = await tx.execute<Row>(i.kind === 'call'
+    ? sql`select k.id, null as ref, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, b.code as branch, lc.name as category, k.status, k.assigned_to, u.name as assigned_name, k.called_at as touched
+        from calls k left join persons p on p.id = k.person_id left join branches b on b.id = k.branch_id left join lead_categories lc on lc.id = k.category_id left join users u on u.id = k.assigned_to
+        where ${callPoolWhere(i, actor)} order by k.called_at limit 500`
+    : sql`select e.id, e.enquiry_no as ref, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, b.code as branch, lc.name as category, e.status::text as status, e.assigned_to, u.name as assigned_name, e.updated_at as touched
+        from enquiries e join persons p on p.id = e.person_id left join branches b on b.id = e.branch_id left join lead_categories lc on lc.id = e.category_id left join users u on u.id = e.assigned_to
+        where ${poolWhere(i, actor)} order by e.updated_at, e.created_at limit 500`)
+  return res.rows.map((r) => ({
+    id: r.id, ref: r.ref, name: r.name ?? '—', phone: r.phone, branch: r.branch, category: r.category, status: r.status, assignedToId: r.assigned_to,
+    assignedTo: r.assigned_to ? r.assigned_name ?? 'Staff of another branch' : null, touchedAt: new Date(r.touched).toISOString(),
+  }))
+}
+
 export const distributeInput = poolInput.extend({
+  /** Hand out exactly these leads (ticked on the screen), whoever holds them now. Left out = the oldest matching leads. */
+  leadIds: z.array(z.string().uuid()).max(1000).optional(),
   telecallerIds: z.array(z.string().uuid()).min(1, 'Pick at least one telecaller'),
   perPerson: z.number().int().min(1).max(500),
 })
@@ -84,9 +109,12 @@ export async function distributeLeads(tx: Tx, actor: Actor, raw: DistributeInput
   const people = await listTelecallers(tx, actor)
   const chosen = [...new Set(i.telecallerIds)].map((id) => people.find((p) => p.id === id))
   if (chosen.some((p) => !p)) throw new Error('Pick telecallers from the list (someone chosen cannot work leads, or is not in your branch)')
+  // Ticked leads are handed out as chosen, including ones somebody already holds (the screen asks before sending those).
+  const ids = i.leadIds?.length ? `{${[...new Set(i.leadIds)].join(',')}}` : null
+  const scope = ids ? { ...i, unassignedOnly: false } : i
   const leads = (await tx.execute<{ id: string }>(i.kind === 'call'
-    ? sql`select k.id from calls k where ${callPoolWhere(i, actor)} order by k.called_at limit ${i.perPerson * chosen.length} for update skip locked`
-    : sql`select e.id from enquiries e where ${poolWhere(i, actor)} order by e.updated_at, e.created_at limit ${i.perPerson * chosen.length} for update skip locked`)).rows
+    ? sql`select k.id from calls k where ${callPoolWhere(scope, actor)} and (${ids}::uuid[] is null or k.id = any(${ids}::uuid[])) order by k.called_at limit ${i.perPerson * chosen.length} for update skip locked`
+    : sql`select e.id from enquiries e where ${poolWhere(scope, actor)} and (${ids}::uuid[] is null or e.id = any(${ids}::uuid[])) order by e.updated_at, e.created_at limit ${i.perPerson * chosen.length} for update skip locked`)).rows
   if (!leads.length) throw new Error('No leads match these filters')
   const counts: Record<string, number> = {}
   for (let n = 0; n < leads.length; n++) {
