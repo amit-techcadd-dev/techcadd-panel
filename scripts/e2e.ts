@@ -229,7 +229,7 @@ async function main() {
     const co = await login(browser, creds.counselor.email, creds.counselor.pw, 'counselor')
     const cp = co.page
     await ok('counselor menu shows admissions but NOT fees / users / reports', async () => {
-      await nav(cp, 'Random Call').waitFor(); await nav(cp, 'Enquiry').waitFor()
+      await nav(cp, 'Random Call').waitFor(); await nav(cp, 'Visited Enquiry').waitFor()
       for (const hidden of ['Fees', 'Users & Staff', 'Reports']) if (await nav(cp, hidden).count()) throw new Error(`${hidden} should be hidden`)
       // every section is its own page; opening one that is not yours by address sends you back to your dashboard
       await cp.goto(`${BASE}/roles`); await cp.waitForURL((u) => u.pathname === '/dashboard')
@@ -257,7 +257,7 @@ async function main() {
     }, cp)
 
     await ok('add a direct enquiry for the student', async () => {
-      await go(cp, 'Enquiry')
+      await go(cp, 'Visited Enquiry')
       await cp.getByRole('button', { name: 'Add visited enquiry' }).click()
       const m = cp.locator('.modal-card')
       await m.getByLabel('First name').fill(STUDENT.first); await m.getByLabel('Last name').fill(STUDENT.last)
@@ -380,9 +380,9 @@ async function main() {
     const ac = await login(browser, creds.accountant.email, creds.accountant.pw, 'accountant')
     const ap = ac.page
     await ok('accountant sees Fees and (read-only) Enquiries, but not Random Call / Users / Roles', async () => {
-      await nav(ap, 'Fees').waitFor(); await nav(ap, 'Enquiry').waitFor()
+      await nav(ap, 'Fees').waitFor(); await nav(ap, 'Visited Enquiry').waitFor()
       for (const hidden of ['Random Call', 'Users & Staff', 'Roles & Permissions', 'Lead Distribution']) if (await nav(ap, hidden).count()) throw new Error(`${hidden} should be hidden`)
-      await go(ap, 'Enquiry')
+      await go(ap, 'Visited Enquiry')
       if (await ap.getByRole('button', { name: 'Add visited enquiry' }).count()) throw new Error('accountant must not add enquiries')
     }, ap)
 
@@ -625,7 +625,7 @@ async function main() {
     await ok('names with HTML/script are shown as plain text and never executed (XSS probe)', async () => {
       const dialogs: string[] = []
       cp.on('dialog', (d) => { dialogs.push(d.message()); void d.dismiss() })
-      await cp.reload({ waitUntil: 'networkidle' }); await go(cp, 'Enquiry')
+      await cp.reload({ waitUntil: 'networkidle' }); await go(cp, 'Visited Enquiry')
       await cp.getByRole('button', { name: 'Add visited enquiry' }).click()
       const m = cp.locator('.modal-card'); const evil = '<img src=x onerror="window.__xss=1;alert(1)">'
       await m.getByLabel('First name').fill(evil); await m.getByLabel('Contact no.').fill(`96${RUN}22`.slice(0, 10))

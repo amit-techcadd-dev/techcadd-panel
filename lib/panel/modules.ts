@@ -27,5 +27,8 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Branches', path: '/branches', group: 'Administration', allowed: (ok) => ok('read', 'branch') },
   { key: 'Settings', path: '/settings', group: 'Administration', allowed: () => true },
 ]
+/** What the menu and the breadcrumb show, where it differs from the key. */
+export const LABEL: Partial<Record<ModuleKey, string>> = { Enquiry: 'Visited Enquiry' }
+export const labelOf = (k: ModuleKey) => LABEL[k] ?? k
 export const PATH = Object.fromEntries(MODULES.map((m) => [m.key, m.path])) as Record<ModuleKey, string>
 export const moduleForPath = (p: string) => [...MODULES].sort((a, b) => b.path.length - a.path.length).find((m) => p === m.path || p.startsWith(m.path + '/'))?.key

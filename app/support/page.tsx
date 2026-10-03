@@ -32,7 +32,7 @@ const FEATURES = [
 ]
 
 const GUIDES = [
-  { title: 'Take a new enquiry', menu: 'Enquiry', steps: ['Open Enquiry from the menu', 'Add the person, the course they want and a follow-up date', 'Use Enquiry Update to record each follow-up'] },
+  { title: 'Take a new enquiry', menu: 'Visited Enquiry', steps: ['Open Visited Enquiry from the menu', 'Add the person, the course they want and a follow-up date', 'Use Enquiry Update to record each follow-up'] },
   { title: 'Register a student', menu: 'Registration', steps: ['Open Registration from the menu', 'Pick the enquiry or enter the student details', 'Set the course, total fee and enrolment date'] },
   { title: 'Collect a fee', menu: 'Fees', steps: ['Open Fees and find the student', 'Enter the amount received and how it was paid', 'Print or share the receipt that is created'] },
   { title: 'Mark attendance', menu: 'Attendance', steps: ['Open Attendance and choose the batch', 'Pick the class date', 'Mark each student and save'] },

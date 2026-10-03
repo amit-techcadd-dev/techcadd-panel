@@ -11,7 +11,7 @@ import {
 } from 'lucide-react'
 import { setActingBranchAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
-import { MODULES, moduleForPath, type ModuleKey } from '@/lib/panel/modules'
+import { labelOf, MODULES, moduleForPath, type ModuleKey } from '@/lib/panel/modules'
 
 const ICON: Record<ModuleKey, typeof Phone> = {
   Dashboard: LayoutDashboard, 'Random Call': Phone, Leads: Inbox, 'My Leads': Phone, 'Lead Distribution': Users, Enquiry: ClipboardList,
@@ -80,7 +80,7 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, n
                     const Icon = ICON[key]
                     return (
                       <Link key={key} href={path} prefetch={false} className={`nav-item ${active === key ? 'active' : ''}`} aria-current={active === key ? 'page' : undefined} onClick={() => setSidebarOpen(false)}>
-                        <Icon size={17} /><span>{key}</span>
+                        <Icon size={17} /><span>{labelOf(key)}</span>
                         {key === 'Enquiry' && newEnquiries > 0 && <b>{newEnquiries}</b>}
                       </Link>
                     )
@@ -102,7 +102,7 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, n
             <button className="mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open navigation"><Menu size={21} /></button>
             <div className="global-search"><Search size={16} /><input placeholder="Search anything..." aria-label="Search anything" /></div>
             <div className="top-actions">
-              <div className="breadcrumb"><span>Workspace</span><strong>{active}</strong></div>
+              <div className="breadcrumb"><span>Workspace</span><strong>{labelOf(active)}</strong></div>
               <button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><i /></button>
               <div className="top-avatar">{user.initials}</div>
             </div>
