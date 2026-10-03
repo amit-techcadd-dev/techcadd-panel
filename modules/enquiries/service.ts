@@ -34,6 +34,7 @@ const leadColumns = (l: z.infer<typeof leadInput>, visitedAt: Date | null = null
 export async function createEnquiry(tx: Tx, actor: Actor, raw: CreateEnquiryInput) {
   assertCan(actor, 'create', 'enquiry')
   const input = createEnquiryInput.parse(raw)
+  if (input.courseFee != null && input.proposedFee != null && input.proposedFee > input.courseFee) throw new Error('The discounted fee cannot be more than the actual fee')
   const branchId = needBranch(actor)
   const [branch] = await tx.select().from(branches).where(eq(branches.id, branchId))
   if (!branch) throw new Error('Branch not found')
@@ -47,7 +48,7 @@ export async function createEnquiry(tx: Tx, actor: Actor, raw: CreateEnquiryInpu
     .values({
       enquiryNo, branchId, personId: person.id,
       sourceId: input.sourceId, departmentId: input.departmentId, courseId: input.courseId, classModeId: input.classModeId,
-      proposedFee: input.proposedFee, actualFee: input.actualFee, demoBy: input.demoBy,
+      courseFee: input.courseFee, proposedFee: input.proposedFee, actualFee: input.actualFee, demoBy: input.demoBy,
       assignedTo: input.assignedTo ?? actor.userId,
       expectedJoinDate: input.expectedJoinDate, nextFollowUp: input.followUpDate,
       createdBy: actor.userId,
@@ -361,6 +362,7 @@ export async function listEnquiries(
       createdAt: enquiries.createdAt,
       nextFollowUp: enquiries.nextFollowUp,
       fee,
+      courseFee: enquiries.courseFee, proposedFee: enquiries.proposedFee,
       name,
       phone: persons.phone,
       course: courses.title,
@@ -573,7 +575,8 @@ export async function leadRecord(tx: Tx, actor: Actor, kind: 'call' | 'enquiry',
       ['Name', q.name ?? '—'], ['Contact no.', q.phone ?? '—'], ['Alternate no.', q.alt_phone ?? '—'],
       [q.visited ? 'Enquiry no.' : 'Lead no.', q.enquiry_no], ['Branch', q.branch_code ? `${q.branch_code} — ${q.branch_name}` : '—'], ['Added on', dayTime(q.created_at)],
       ['Came from', q.source ?? '—'], ['Assigned to', q.assigned ?? '—'], ['Mode of classes', q.class_mode ?? '—'],
-      ['Department', q.department ?? '—'], ['Course', q.course ?? '—'], ['Fee', rupees(q.actual_fee ?? q.proposed_fee)],
+      ['Department', q.department ?? '—'], ['Course', q.course ?? '—'], ['Actual fee', rupees(q.course_fee)],
+      ['Discounted / proposed fee', rupees(q.proposed_fee)], ['Discount', q.course_fee && q.proposed_fee ? rupees(q.course_fee - q.proposed_fee) : '—'], ['Fee agreed at registration', rupees(q.actual_fee)],
       ['Status', `${ENQ_LABEL[q.status] ?? q.status}${q.not_joined_reason ? ` (${q.not_joined_reason})` : ''}`], ['Interest', interestText(q.interested, q.interest_pct)], ['Lead category', q.category ?? '—'],
       ['Last call', q.call_done ? dayTime(q.call_at) : 'Not called yet'], ['Next follow-up', day(q.next_follow_up)], ['Expected to join', day(q.expected_join_date)],
       ['Location', q.location ?? '—'], ['Wants branch', q.wants_branch ?? '—'], ['Visited', q.visited ? `Yes${q.visited_at ? ` — ${day(q.visited_at)}` : ''}` : 'Not visited yet'],

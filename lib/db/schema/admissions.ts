@@ -115,8 +115,9 @@ export const enquiries = pgTable(
     departmentId: uuid('department_id').references(() => departments.id),
     courseId: uuid('course_id').references(() => courses.id),
     classModeId: uuid('class_mode_id').references(() => lookups.id),
-    proposedFee: integer('proposed_fee'), // paise
-    actualFee: integer('actual_fee'), // paise
+    courseFee: integer('course_fee'), // paise: the course's actual (full) fee quoted
+    proposedFee: integer('proposed_fee'), // paise: the discounted / proposed fee offered
+    actualFee: integer('actual_fee'), // paise: the fee agreed at registration
     demoBy: uuid('demo_by').references(() => users.id),
     assignedTo: uuid('assigned_to').references(() => users.id),
     assignedAt: timestamp('assigned_at', { withTimezone: true }), // when a lead was last handed to someone (lead distribution)

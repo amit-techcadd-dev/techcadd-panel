@@ -51,7 +51,8 @@ export const createEnquiryInput = z.object({
   departmentId: optUuid,
   courseId: optUuid,
   classModeId: optUuid,
-  proposedFee: paise,
+  courseFee: paise, // the course's actual (full) fee
+  proposedFee: paise, // the discounted / proposed fee
   actualFee: paise,
   demoBy: optUuid,
   assignedTo: optUuid,

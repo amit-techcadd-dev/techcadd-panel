@@ -281,6 +281,13 @@
       "when": 1790939489600,
       "tag": "0039_call_assignment",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1790939589600,
+      "tag": "0040_enquiry_course_fee",
+      "breakpoints": true
     }
   ]
 }

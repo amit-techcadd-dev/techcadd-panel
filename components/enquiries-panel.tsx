@@ -25,6 +25,8 @@ export type EnquiryRow = {
   source: string | null
   staff: string | null
   fee: number | null // paise: agreed fee, else the proposed fee
+  courseFee: number | null // paise: the course's actual (full) fee
+  proposedFee: number | null // paise: the discounted / proposed fee
   // Lead details
   visited: boolean // came to the branch
   interested: boolean | null // null = not asked yet
@@ -71,6 +73,7 @@ function Badge({ status }: { status: EnquiryStatus }) {
 /** Value for a date-and-time input, in the viewer's own time zone. */
 export const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 export const fmtDateTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—')
+const money = (paise: number | null) => (paise ? `₹${(paise / 100).toLocaleString('en-IN')}` : '—')
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const val = (fd: FormData, k: string) => {
   const v = fd.get(k)
@@ -161,7 +164,7 @@ export function EnquiriesPanel({
                 <tr key={r.id}>
                   <td><strong className="id-text">{r.enquiryNo}</strong><small>{fmtDateTime(r.createdAt)}</small></td>
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span>{r.location && <small className="lead-loc"><MapPin size={11} /> {r.location}</small>}</div></td>
-                  <td>{r.course ?? r.department ?? '—'}</td>
+                  <td>{r.course ?? r.department ?? '—'}{r.proposedFee ? <small>{money(r.proposedFee)} proposed</small> : null}{r.courseFee ? <small>{money(r.courseFee)} actual</small> : null}</td>
                   <td>{r.source ?? '—'}</td>
                   <td><Interest r={r} />{r.category && <small><strong>{r.category}</strong></small>}{r.interestedBranch && <small>Wants {r.interestedBranch}</small>}</td>
                   <td><span className={`status-badge ${r.callDone ? 'status-green' : 'status-amber'}`}><PhoneCall size={11} /> {r.callDone ? 'Done' : 'Pending'}</span>{r.callAt && <small>{fmtDateTime(r.callAt)}</small>}{r.callRemark && <small className="lead-remark" title={r.callRemark}>{r.callRemark}</small>}</td>
@@ -293,7 +296,8 @@ function LeadView({ row, canUpdate, onClose, onEdit, onFollowUp, onStatus, onVis
   const items: [string, React.ReactNode][] = [
     ['Name', row.name], ['Contact no.', row.phone], [row.visited ? 'Enquiry no.' : 'Lead no.', row.enquiryNo],
     ['Added on', fmtDateTime(row.createdAt)], ['Came from', row.source ?? '—'], ['Assigned to', row.staff ?? '—'],
-    ['Course', row.course ?? row.department ?? '—'], ['Fee', row.fee ? `₹${(row.fee / 100).toLocaleString('en-IN')}` : '—'], ['Status', <Badge key="s" status={row.status} />],
+    ['Course', row.course ?? row.department ?? '—'], ['Actual fee', money(row.courseFee)], ['Discounted / proposed fee', money(row.proposedFee)],
+    ['Status', <Badge key="s" status={row.status} />],
     ['Interest', <Interest key="i" r={row} />], ['Last call', row.callDone ? fmtDateTime(row.callAt) : 'Not called yet'], ['Next follow-up', fmtDate(row.nextFollowUp)],
     ['Location', row.location ?? '—'], ['Wants branch', row.interestedBranch ?? '—'], ['Visited', row.visited ? 'Yes' : 'Not visited yet'],
     ['Lead category', row.category ?? '—'],
@@ -377,6 +381,9 @@ function EnquiryForm({ asLead, catalogs, onClose, onDone }: { asLead: boolean; c
   const [pending, start] = useTransition()
   const [deptId, setDeptId] = useState('')
   const [occId, setOccId] = useState('')
+  const [courseId, setCourseId] = useState('')
+  const [actual, setActual] = useState('') // the course's actual fee, in rupees; filled from the course, editable
+  const [offer, setOffer] = useState('') // the discounted / proposed fee, in rupees
   const [lead, setLead] = useState<Lead>(NEW_LEAD)
   const occName = catalogs.occupationTypes.find((o) => o.id === occId)?.value
   const courses = catalogs.courses.filter((c) => !deptId || c.departmentId === deptId)
@@ -384,7 +391,7 @@ function EnquiryForm({ asLead, catalogs, onClose, onDone }: { asLead: boolean; c
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const fd = new FormData(e.currentTarget)
-    const fee = val(fd, 'proposedFee')
+    if (actual && offer && Number(offer) > Number(actual)) return setError('The discounted fee cannot be more than the actual fee')
     start(async () => {
       const res = await createEnquiryAction({
         person: { firstName: val(fd, 'firstName') ?? '', lastName: val(fd, 'lastName'), phone: val(fd, 'phone') ?? '', altPhone: val(fd, 'altPhone') },
@@ -392,8 +399,8 @@ function EnquiryForm({ asLead, catalogs, onClose, onDone }: { asLead: boolean; c
         occupation: occId
           ? { typeId: occId, schoolOrCollege: val(fd, 'school'), qualification: val(fd, 'qualification'), semester: val(fd, 'semester'), jobRole: val(fd, 'jobRole'), company: val(fd, 'company'), skills: val(fd, 'skills'), country: val(fd, 'country') }
           : undefined,
-        sourceId: val(fd, 'sourceId'), departmentId: deptId || null, courseId: val(fd, 'courseId'), classModeId: val(fd, 'classModeId'),
-        proposedFee: fee ? Math.round(Number(fee) * 100) : null,
+        sourceId: val(fd, 'sourceId'), departmentId: deptId || null, courseId: courseId || null, classModeId: val(fd, 'classModeId'),
+        courseFee: actual ? Math.round(Number(actual) * 100) : null, proposedFee: offer ? Math.round(Number(offer) * 100) : null,
         followUpDate: val(fd, 'followUpDate'), expectedJoinDate: val(fd, 'expectedJoin'), remarks: val(fd, 'remarks'),
       })
       if (!res.ok) return setError(res.error)
@@ -425,10 +432,13 @@ function EnquiryForm({ asLead, catalogs, onClose, onDone }: { asLead: boolean; c
           {sel('classModeId', 'Mode of classes', catalogs.classModes, !asLead)}
           {sel('sourceId', asLead ? 'Lead came from' : 'Source of enquiry', asLead ? catalogs.sources.filter((s) => !['Random call', 'Direct visit'].includes(s.value)) : catalogs.sources, true)}
           <label>Department{!asLead && <span className="required-mark">*</span>}
-            <select value={deptId} onChange={(e) => setDeptId(e.target.value)} required={!asLead}><option value="" disabled={!asLead}>{asLead ? '—' : 'Select department'}</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+            <select value={deptId} onChange={(e) => { setDeptId(e.target.value); setCourseId('') }} required={!asLead}><option value="" disabled={!asLead}>{asLead ? '—' : 'Select department'}</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
           </label>
-          <label>Course<select name="courseId" defaultValue=""><option value="">{courses.length ? '—' : 'No courses defined yet'}</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
-          <label>Proposed fee (₹)<input name="proposedFee" type="number" min="0" step="1" /></label>
+          <label>Course<select name="courseId" value={courseId} onChange={(e) => { const c = courses.find((x) => x.id === e.target.value); setCourseId(e.target.value); if (c?.baseFee) setActual(String(c.baseFee / 100)) }}><option value="">{courses.length ? '—' : 'No courses defined yet'}</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
+          <label>Actual fee (₹)<input name="courseFee" type="number" min="0" step="1" value={actual} onChange={(e) => setActual(e.target.value)} placeholder="Full course fee" /></label>
+          <label>Discounted / proposed fee (₹)<input name="proposedFee" type="number" min="0" step="1" value={offer} onChange={(e) => setOffer(e.target.value)} placeholder="Fee offered to the student" />
+            {actual && offer && Number(actual) >= Number(offer) && <small style={{ color: 'var(--muted)', fontWeight: 400 }}>Discount: ₹{(Number(actual) - Number(offer)).toLocaleString('en-IN')}{Number(actual) > 0 ? ` (${Math.round(((Number(actual) - Number(offer)) / Number(actual)) * 100)}%)` : ''}</small>}
+          </label>
           <label>Follow-up date<input name="followUpDate" type="date" /></label>
           <label>Expected to join<input name="expectedJoin" type="date" /></label>
         </div>

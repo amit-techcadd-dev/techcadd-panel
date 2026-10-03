@@ -156,6 +156,12 @@ async function main() {
       await tx.execute(sql`select set_config('app.show_deleted', '', true)`)
       check('deleted list: gone after 30 days and no longer restorable', !(await listDeleted(tx, act)).some((r) => r.name === 'Dev') && await fails(() => restoreDeleted(tx, act, 'call', c1.call.id)))
 
+      const feeEnq = await createEnquiry(tx, act, { person: { firstName: 'Kiran', phone: '9811100011' }, departmentId: d1.id, courseFee: 2500000, proposedFee: 2000000 })
+      const kiran = (await enq({ q: 'Kiran' })).rows[0]
+      check('enquiry fees: the actual fee and the discounted fee are both kept', kiran.courseFee === 2500000 && kiran.proposedFee === 2000000 && kiran.fee === 2000000)
+      check('enquiry fees: shown in the record view with the discount', (await leadRecord(tx, act, 'enquiry', feeEnq.enquiry.id)).fields.some(([k, v]) => k === 'Discount' && v === '₹5,000'))
+      check('enquiry fees: a discounted fee above the actual fee is refused', await fails(() => createEnquiry(tx, act, { person: { firstName: 'Lata', phone: '9811100012' }, departmentId: d1.id, courseFee: 1000000, proposedFee: 1200000 })))
+
       const logs = (query: ListQuery = {}) => listLogs(tx, act, { query, limit: 200 })
       const allLogs = await logs()
       check('logs: every action of this branch is listed, newest first', allLogs.total > 10 && allLogs.rows.every((r, i, arr) => i === 0 || arr[i - 1].at >= r.at) && allLogs.rows.every((r) => r.by === 'Lister'))
