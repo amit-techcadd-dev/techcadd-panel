@@ -1,11 +1,11 @@
 'use client'
-// New registration as its own page (/registrations/new, or /registrations/new?enquiry=<id> to start from a lead or
-// visited enquiry). Picking an enquiry shows everything known about it and fills the form; the student's photo is
-// taken with the camera (or uploaded) and saved with the registration.
+// New registration as a page of its own, with no side menu: the tablet can be handed to the student to fill in.
+// (/registrations/new, or /registrations/new?enquiry=<id> to start from a lead or visited enquiry.) The student fills
+// their own and their parents' details and takes their photo; the office part (enquiry, course, fee) comes last.
 import { useEffect, useRef, useState, useTransition } from 'react'
+import Image from 'next/image'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
-import { ArrowLeft, Camera, ImageUp, RefreshCw, Trash2, UserRound } from 'lucide-react'
+import { ArrowLeft, Camera, CheckCircle2, ImageUp, RefreshCw, Trash2, UserRound } from 'lucide-react'
 import { enquiryForRegistrationAction, findEnquiriesToRegisterAction, findStudentsAction, registerStudentAction } from '@/app/actions'
 import { DateInput } from '@/components/date-input'
 import { Err } from '@/components/modal'
@@ -32,8 +32,8 @@ const fromEnquiry = (e: EnquiryForRegistration, keep: F): F => ({
   totalFee: e.proposedFee ?? e.courseFee ? String((e.proposedFee ?? e.courseFee)! / 100) : '',
 })
 
-export function RegistrationNew({ catalogs, enquiry, notify }: { catalogs: Catalogs; enquiry: EnquiryForRegistration | null; notify: (m: string) => void }) {
-  const router = useRouter()
+export function RegistrationNew({ catalogs, enquiry, branchName }: { catalogs: Catalogs; enquiry: EnquiryForRegistration | null; branchName: string | null }) {
+  const [done, setDone] = useState<{ regNo: string; name: string; note: string } | null>(null)
   const [enq, setEnq] = useState<EnquiryForRegistration | null>(enquiry)
   const [f, setF] = useState<F>(() => (enquiry ? fromEnquiry(enquiry, { ...EMPTY, enrollmentDate: today() }) : { ...EMPTY, enrollmentDate: today() }))
   const [kind, setKind] = useState<'new' | 'upgrade'>('new')
@@ -68,111 +68,142 @@ export function RegistrationNew({ catalogs, enquiry, notify }: { catalogs: Catal
         kind, previousRegistrationId: kind === 'upgrade' ? previousId || null : null,
       })
       if (!res.ok || !res.data) return setError(res.ok ? 'Could not register' : res.error)
-      let note = `Registered as ${res.data.regNo}`
+      let note = ''
       if (photo) {
         // The photo is saved as the registration's "Photo" document.
         const fd = new FormData()
         fd.set('registrationId', res.data.id); fd.set('kind', 'photo'); fd.set('file', new File([photo], `photo-${res.data.regNo}.jpg`, { type: photo.type || 'image/jpeg' }))
         const up = await fetch('/api/documents', { method: 'POST', body: fd }).then((r) => r.json()).catch(() => ({ ok: false, error: 'Upload failed' }))
-        if (!up.ok) note += ` — but the photo was not saved (${up.error}). Add it from Documents.`
+        if (!up.ok) note = `The photo was not saved (${up.error}). The office can add it from Documents.`
       }
-      notify(note)
-      router.push('/registrations')
+      setDone({ regNo: res.data.regNo, name: [f.firstName, f.lastName].filter(Boolean).join(' '), note })
+      window.scrollTo({ top: 0 })
     })
   }
 
-  return (
-    <section className="page-container reg-new">
-      <div className="page-heading">
-        <div><p className="eyebrow">Admissions / Registration</p><h1>New registration</h1><p className="subheading">Search a lead or visited enquiry to bring in everything already known, or fill the form for a direct admission.</p></div>
-        <div className="heading-actions"><Link className="button secondary" href="/registrations" prefetch={false}><ArrowLeft size={16} /> Back to registrations</Link></div>
-      </div>
+  const reset = () => { setDone(null); setEnq(null); setF({ ...EMPTY, enrollmentDate: today() }); setPhoto(null); setKind('new'); setPreviousId(''); setError('') }
+  const bar = (
+    <header className="kiosk-bar">
+      <Image src="/tce.webp" alt="techcadd" width={940} height={270} priority />
+      <div><strong>Student registration</strong><span>{branchName ?? 'Admission form'}</span></div>
+      <Link className="button secondary" href="/registrations" prefetch={false}><ArrowLeft size={16} /> Back to panel</Link>
+    </header>
+  )
 
-      <div className="panel" style={{ marginBottom: 16 }}>
-        <div className="panel-header"><div><h2>From a lead or enquiry</h2><span>Search by name, phone or enquiry no. Leave empty for a direct registration.</span></div></div>
-        <Picker
-          ariaLabel="From enquiry" placeholder="Search enquiries…" emptyLabel="— none (direct registration) —"
-          search={async (q) => (await findEnquiriesToRegisterAction(q)).map((e) => ({ id: e.id, label: `${e.enquiryNo} · ${e.name} · ${e.phone} · ${e.fee != null ? inr(e.fee) : 'no fee yet'}` }))}
-          onPick={pick}
-        />
-        {enq && (
-          <div className="reg-enq">
-            <div className="reg-enq-head"><strong>{enq.enquiryNo}</strong><span className="status-badge status-blue">{enq.visited ? 'Visited enquiry' : 'Lead (not visited yet)'}</span><span className="status-badge status-slate">{STATUS[enq.status] ?? enq.status}</span>
-              <button type="button" className="link-button" onClick={() => { setEnq(null); setF({ ...EMPTY, enrollmentDate: f.enrollmentDate }) }}>Remove</button></div>
-            <dl className="detail-list">
-              <div><dt>Name</dt><dd>{[enq.firstName, enq.lastName].filter(Boolean).join(' ')}</dd></div>
-              <div><dt>Contact no.</dt><dd>{enq.phone}</dd></div>
-              <div><dt>Came from</dt><dd>{enq.source ?? '—'}</dd></div>
-              <div><dt>Department</dt><dd>{enq.department ?? '—'}</dd></div>
-              <div><dt>Course</dt><dd>{enq.course ?? '—'}</dd></div>
-              <div><dt>Mode of classes</dt><dd>{enq.classMode ?? '—'}</dd></div>
-              <div><dt>Actual fee</dt><dd>{inr(enq.courseFee)}</dd></div>
-              <div><dt>Discounted / proposed fee</dt><dd>{inr(enq.proposedFee)}</dd></div>
-              <div><dt>Lead category</dt><dd>{enq.category ?? '—'}</dd></div>
-              <div><dt>Enquiry date</dt><dd>{fmtDay(enq.createdAt)}</dd></div>
-              <div><dt>Visited on</dt><dd>{enq.visited ? fmtDay(enq.visitedAt) : 'Not visited yet'}</dd></div>
-              <div><dt>Handled by</dt><dd>{enq.assignedTo ?? '—'}</dd></div>
-            </dl>
-            {enq.callRemark && <div className="detail-note"><span>Last call remark</span>{enq.callRemark}</div>}
-          </div>
-        )}
-      </div>
-
-      <form onSubmit={submit} className="reg-grid">
-        <div className="reg-main">
-          <div className="panel">
-            <div className="panel-header"><div><h2>Student details</h2><span>{enq ? 'Name and contact number come from the enquiry. Fill in what is missing.' : 'As on the student’s ID proof.'}</span></div></div>
-            <div className="form-grid">
-              <label>First name<span className="required-mark">*</span><input name="firstName" required value={f.firstName} disabled={!!enq} onChange={(e) => set({ firstName: e.target.value })} /></label>
-              <label>Last name<input name="lastName" value={f.lastName} disabled={!!enq} onChange={(e) => set({ lastName: e.target.value })} /></label>
-              <label>Contact no.<span className="required-mark">*</span><input name="phone" type="tel" required value={f.phone} disabled={!!enq} placeholder="10-digit mobile" onChange={(e) => set({ phone: e.target.value })} /></label>
-              <label>Alternate no.<input name="altPhone" type="tel" value={f.altPhone} onChange={(e) => set({ altPhone: e.target.value })} /></label>
-              <label>Email ID<input name="email" type="email" value={f.email} onChange={(e) => set({ email: e.target.value })} /></label>
-              <label>Date of birth<DateInput name="dob" type="date" value={f.dob} max={today()} onChange={(e) => set({ dob: e.target.value })} /></label>
-              <label>Gender<select name="gender" value={f.gender} onChange={(e) => set({ gender: e.target.value })}><option value="">—</option><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option></select></label>
-            </div>
-            <label className="full-label">Contact address<textarea name="address" value={f.address} onChange={(e) => set({ address: e.target.value })} placeholder="House no., street, area, city, PIN code" /></label>
-          </div>
-
-          <div className="panel">
-            <div className="panel-header"><div><h2>Parent / guardian details</h2><span>Who to contact about the student.</span></div></div>
-            <div className="form-grid">
-              <label>Father name<input name="fatherName" value={f.fatherName} onChange={(e) => set({ fatherName: e.target.value })} /></label>
-              <label>Mother name<input name="motherName" value={f.motherName} onChange={(e) => set({ motherName: e.target.value })} /></label>
-              <label>Parent / guardian mobile no.<input name="guardianPhone" type="tel" value={f.guardianPhone} placeholder="10-digit mobile" onChange={(e) => set({ guardianPhone: e.target.value })} /></label>
-            </div>
-          </div>
-
-          <div className="panel">
-            <div className="panel-header"><div><h2>Course and fee</h2><span>{enq ? 'Taken from the enquiry; change it if the student decided otherwise.' : 'What the student is joining.'}</span></div></div>
-            <div className="form-grid">
-              <label>Department<span className="required-mark">*</span>
-                <select value={f.deptId} required onChange={(e) => set({ deptId: e.target.value, courseId: '' })}><option value="" disabled>Select department</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
-              </label>
-              <label>Course<select name="courseId" value={f.courseId} onChange={(e) => { const c = courses.find((x) => x.id === e.target.value); set({ courseId: e.target.value, ...(c?.baseFee && !f.totalFee ? { totalFee: String(c.baseFee / 100) } : {}) }) }}><option value="">{courses.length ? '—' : 'No courses defined yet'}</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
-              <label>Mode of classes<select name="classModeId" value={f.classModeId} onChange={(e) => set({ classModeId: e.target.value })}><option value="">—</option>{catalogs.classModes.map((m) => <option key={m.id} value={m.id}>{m.value}</option>)}</select></label>
-              <label>Enrollment date<span className="required-mark">*</span><DateInput name="enrollmentDate" type="date" required value={f.enrollmentDate} onChange={(e) => set({ enrollmentDate: e.target.value })} /></label>
-              <label>Total fees (₹)<span className="required-mark">*</span><input name="totalFee" type="number" min="1" step="1" required value={f.totalFee} onChange={(e) => set({ totalFee: e.target.value })} />
-                {enq && (enq.courseFee || enq.proposedFee) ? <small style={{ color: 'var(--muted)', fontWeight: 400 }}>Enquiry: actual {inr(enq.courseFee)} · proposed {inr(enq.proposedFee)}</small> : null}
-              </label>
-              <label>Registration type
-                <select value={kind} onChange={(e) => setKind(e.target.value as 'new' | 'upgrade')}><option value="new">New registration</option><option value="upgrade">Upgrade</option></select>
-              </label>
-              {kind === 'upgrade' && <div style={{ gridColumn: '1 / -1' }}><span className="ld-label" style={{ display: 'block', margin: '0 0 8px' }}>Upgrading from *</span><Picker ariaLabel="Upgrading from" placeholder="Search student…" search={findStudentsAction} onPick={(id) => setPreviousId(id)} /></div>}
+  if (done) {
+    return (
+      <main className="kiosk reg-new">
+        {bar}
+        <div className="kiosk-body">
+          <div className="panel kiosk-done">
+            <CheckCircle2 size={56} />
+            <h1>Registration complete</h1>
+            <p>{done.name ? `${done.name} is registered.` : 'The student is registered.'} Registration no. <strong>{done.regNo}</strong></p>
+            {done.note && <p className="section-hint" style={{ margin: 0 }}>{done.note}</p>}
+            <p className="section-hint" style={{ margin: 0 }}>Please hand the device back to the office.</p>
+            <div className="kiosk-done-actions">
+              <button type="button" className="button secondary" onClick={reset}>Register another student</button>
+              <Link className="button primary" href="/registrations" prefetch={false}>Back to panel</Link>
             </div>
           </div>
         </div>
+      </main>
+    )
+  }
 
-        <aside className="reg-side">
-          <PhotoCard photo={photo} setPhoto={setPhoto} />
-          <div className="panel">
-            <Err msg={error} />
-            <button className="button primary" style={{ width: '100%', justifyContent: 'center' }} disabled={pending}>{pending ? 'Saving…' : 'Register student'}</button>
-            <p className="section-hint" style={{ margin: '10px 0 0' }}>{photo ? 'The photo is saved with the registration.' : 'No photo yet. You can still register and add it later from Documents.'}</p>
+  return (
+    <main className="kiosk reg-new">
+      {bar}
+      <form onSubmit={submit} className="kiosk-body">
+        <div className="kiosk-intro">
+          <h1>{enq ? `Welcome, ${enq.firstName}` : 'Welcome'}</h1>
+          <p>Please fill in your details and take your photo. Fields marked <span className="required-mark">*</span> are needed. The office completes the last section.</p>
+        </div>
+
+        <div className="reg-grid">
+          <div className="reg-main">
+            <div className="panel">
+              <div className="panel-header"><div><h2><i className="kiosk-step">1</i> Your details</h2><span>{enq ? 'Your name and contact number are already on record. Fill in what is missing.' : 'As on your ID proof.'}</span></div></div>
+              <div className="form-grid">
+                <label>First name<span className="required-mark">*</span><input name="firstName" required value={f.firstName} disabled={!!enq} autoComplete="off" onChange={(e) => set({ firstName: e.target.value })} /></label>
+                <label>Last name<input name="lastName" value={f.lastName} disabled={!!enq} autoComplete="off" onChange={(e) => set({ lastName: e.target.value })} /></label>
+                <label>Contact no.<span className="required-mark">*</span><input name="phone" type="tel" required value={f.phone} disabled={!!enq} placeholder="10-digit mobile" autoComplete="off" onChange={(e) => set({ phone: e.target.value })} /></label>
+                <label>Alternate no.<input name="altPhone" type="tel" value={f.altPhone} autoComplete="off" onChange={(e) => set({ altPhone: e.target.value })} /></label>
+                <label>Email ID<input name="email" type="email" value={f.email} autoComplete="off" onChange={(e) => set({ email: e.target.value })} /></label>
+                <label>Date of birth<DateInput name="dob" type="date" value={f.dob} max={today()} onChange={(e) => set({ dob: e.target.value })} /></label>
+                <label>Gender<select name="gender" value={f.gender} onChange={(e) => set({ gender: e.target.value })}><option value="">—</option><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option></select></label>
+              </div>
+              <label className="full-label">Contact address<textarea name="address" value={f.address} onChange={(e) => set({ address: e.target.value })} placeholder="House no., street, area, city, PIN code" /></label>
+            </div>
+
+            <div className="panel">
+              <div className="panel-header"><div><h2><i className="kiosk-step">2</i> Parent / guardian details</h2><span>Who we should contact about you.</span></div></div>
+              <div className="form-grid">
+                <label>Father name<input name="fatherName" value={f.fatherName} autoComplete="off" onChange={(e) => set({ fatherName: e.target.value })} /></label>
+                <label>Mother name<input name="motherName" value={f.motherName} autoComplete="off" onChange={(e) => set({ motherName: e.target.value })} /></label>
+                <label>Parent / guardian mobile no.<input name="guardianPhone" type="tel" value={f.guardianPhone} placeholder="10-digit mobile" autoComplete="off" onChange={(e) => set({ guardianPhone: e.target.value })} /></label>
+              </div>
+            </div>
           </div>
-        </aside>
+
+          <aside className="reg-side">
+            <PhotoCard photo={photo} setPhoto={setPhoto} />
+          </aside>
+        </div>
+
+        <div className="panel kiosk-office">
+          <div className="panel-header"><div><h2><i className="kiosk-step">4</i> For office use</h2><span>Filled by the institute: the enquiry this admission comes from, the course and the fee.</span></div></div>
+          <span className="ld-label" style={{ display: 'block', margin: '0 0 8px' }}>From a lead or enquiry (search by name, phone or enquiry no.; leave empty for a direct registration)</span>
+          <Picker
+            ariaLabel="From enquiry" placeholder="Search enquiries…" emptyLabel="— none (direct registration) —"
+            search={async (q) => (await findEnquiriesToRegisterAction(q)).map((x) => ({ id: x.id, label: `${x.enquiryNo} · ${x.name} · ${x.phone} · ${x.fee != null ? inr(x.fee) : 'no fee yet'}` }))}
+            onPick={pick}
+          />
+          {enq && (
+            <div className="reg-enq">
+              <div className="reg-enq-head"><strong>{enq.enquiryNo}</strong><span className="status-badge status-blue">{enq.visited ? 'Visited enquiry' : 'Lead (not visited yet)'}</span><span className="status-badge status-slate">{STATUS[enq.status] ?? enq.status}</span>
+                <button type="button" className="link-button" onClick={() => { setEnq(null); setF({ ...EMPTY, enrollmentDate: f.enrollmentDate }) }}>Remove</button></div>
+              <dl className="detail-list">
+                <div><dt>Name</dt><dd>{[enq.firstName, enq.lastName].filter(Boolean).join(' ')}</dd></div>
+                <div><dt>Contact no.</dt><dd>{enq.phone}</dd></div>
+                <div><dt>Came from</dt><dd>{enq.source ?? '—'}</dd></div>
+                <div><dt>Department</dt><dd>{enq.department ?? '—'}</dd></div>
+                <div><dt>Course</dt><dd>{enq.course ?? '—'}</dd></div>
+                <div><dt>Mode of classes</dt><dd>{enq.classMode ?? '—'}</dd></div>
+                <div><dt>Actual fee</dt><dd>{inr(enq.courseFee)}</dd></div>
+                <div><dt>Discounted / proposed fee</dt><dd>{inr(enq.proposedFee)}</dd></div>
+                <div><dt>Lead category</dt><dd>{enq.category ?? '—'}</dd></div>
+                <div><dt>Enquiry date</dt><dd>{fmtDay(enq.createdAt)}</dd></div>
+                <div><dt>Visited on</dt><dd>{enq.visited ? fmtDay(enq.visitedAt) : 'Not visited yet'}</dd></div>
+                <div><dt>Handled by</dt><dd>{enq.assignedTo ?? '—'}</dd></div>
+              </dl>
+              {enq.callRemark && <div className="detail-note"><span>Last call remark</span>{enq.callRemark}</div>}
+            </div>
+          )}
+          <div className="form-grid" style={{ marginTop: 18 }}>
+            <label>Department<span className="required-mark">*</span>
+              <select value={f.deptId} required onChange={(e) => set({ deptId: e.target.value, courseId: '' })}><option value="" disabled>Select department</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+            </label>
+            <label>Course<select name="courseId" value={f.courseId} onChange={(e) => { const c = courses.find((x) => x.id === e.target.value); set({ courseId: e.target.value, ...(c?.baseFee && !f.totalFee ? { totalFee: String(c.baseFee / 100) } : {}) }) }}><option value="">{courses.length ? '—' : 'No courses defined yet'}</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
+            <label>Mode of classes<select name="classModeId" value={f.classModeId} onChange={(e) => set({ classModeId: e.target.value })}><option value="">—</option>{catalogs.classModes.map((m) => <option key={m.id} value={m.id}>{m.value}</option>)}</select></label>
+            <label>Enrollment date<span className="required-mark">*</span><DateInput name="enrollmentDate" type="date" required value={f.enrollmentDate} onChange={(e) => set({ enrollmentDate: e.target.value })} /></label>
+            <label>Total fees (₹)<span className="required-mark">*</span><input name="totalFee" type="number" min="1" step="1" required value={f.totalFee} onChange={(e) => set({ totalFee: e.target.value })} />
+              {enq && (enq.courseFee || enq.proposedFee) ? <small style={{ color: 'var(--muted)', fontWeight: 400 }}>Enquiry: actual {inr(enq.courseFee)} · proposed {inr(enq.proposedFee)}</small> : null}
+            </label>
+            <label>Registration type
+              <select value={kind} onChange={(e) => setKind(e.target.value as 'new' | 'upgrade')}><option value="new">New registration</option><option value="upgrade">Upgrade</option></select>
+            </label>
+            {kind === 'upgrade' && <div style={{ gridColumn: '1 / -1' }}><span className="ld-label" style={{ display: 'block', margin: '0 0 8px' }}>Upgrading from *</span><Picker ariaLabel="Upgrading from" placeholder="Search student…" search={findStudentsAction} onPick={(id) => setPreviousId(id)} /></div>}
+          </div>
+        </div>
+
+        <div className="kiosk-submit">
+          <Err msg={error} />
+          <p className="section-hint" style={{ margin: 0 }}>{photo ? 'Your photo will be saved with the registration.' : 'No photo taken yet. You can still register; the office can add it later.'}</p>
+          <button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Register student'}</button>
+        </div>
       </form>
-    </section>
+    </main>
   )
 }
 
@@ -222,7 +253,7 @@ function PhotoCard({ photo, setPhoto }: { photo: Blob | null; setPhoto: (b: Blob
   function fromFile(file: File | undefined) {
     if (!file) return
     setError('')
-    const img = new Image()
+    const img = new window.Image()
     const u = URL.createObjectURL(file)
     img.onload = () => { toSquare(img, img.naturalWidth, img.naturalHeight); URL.revokeObjectURL(u) }
     img.onerror = () => { setError('That file is not a picture. Choose a JPG or PNG.'); URL.revokeObjectURL(u) }
@@ -231,7 +262,7 @@ function PhotoCard({ photo, setPhoto }: { photo: Blob | null; setPhoto: (b: Blob
 
   return (
     <div className="panel">
-      <div className="panel-header"><div><h2>Student photo</h2><span>Take it now with the camera, or upload one.</span></div></div>
+      <div className="panel-header"><div><h2><i className="kiosk-step">3</i> Your photo</h2><span>Look at the camera and take your photo, or upload one.</span></div></div>
       <div className="reg-photo">
         {live ? <video ref={video} playsInline muted /> : url ? <img src={url} alt="Student" /> : <div className="reg-photo-empty"><UserRound size={54} /><span>No photo</span></div>}
       </div>

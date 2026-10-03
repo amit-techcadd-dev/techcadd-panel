@@ -320,6 +320,26 @@ td input, th input { accent-color: var(--indigo); }
 .quick-picks button.on { border-color: var(--navy); background: var(--navy); color: #fff; }
 .button.danger { background: #dc2626; color: #fff; }
 /* New registration page */
+.kiosk { min-height: 100vh; background: radial-gradient(40% 30% at 100% 0%, #dfe3ff 0%, transparent 70%), var(--page); }
+.kiosk-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 16px; padding: 12px 28px; border-bottom: 1px solid var(--line); background: #ffffffee; backdrop-filter: blur(10px); }
+.kiosk-bar img { width: auto; height: 38px; }
+.kiosk-bar > div { flex: 1; display: grid; min-width: 0; padding-left: 16px; border-left: 1px solid var(--line); }
+.kiosk-bar strong { color: var(--ink); font-size: 16px; font-weight: 800; }
+.kiosk-bar span { color: var(--muted); font-size: 12px; }
+.kiosk-body { max-width: 1180px; margin: 0 auto; padding: 26px 28px 60px; }
+.kiosk-intro { margin-bottom: 20px; }
+.kiosk-intro h1 { margin: 0 0 6px; color: var(--ink); font-size: 30px; font-weight: 800; letter-spacing: -.8px; }
+.kiosk-intro p { margin: 0; color: var(--text); font-size: 14.5px; }
+.kiosk-step { display: inline-grid; place-items: center; width: 26px; height: 26px; margin-right: 8px; border-radius: 50%; background: var(--navy); color: #fff; font-size: 13px; font-style: normal; font-weight: 700; vertical-align: 1px; }
+.kiosk .panel { border-radius: 22px; }
+.kiosk-office { margin-top: 16px; border: 1px dashed #c3c8e6; background: #fbfbff; }
+.kiosk-submit { display: flex; align-items: center; justify-content: flex-end; gap: 16px; flex-wrap: wrap; margin-top: 20px; }
+.kiosk-submit .button { height: 52px; padding: 0 34px; font-size: 15px; }
+.kiosk-done { display: grid; justify-items: center; gap: 12px; max-width: 560px; margin: 8vh auto 0; padding: 44px 32px; text-align: center; color: #12a150; }
+.kiosk-done h1 { margin: 0; color: var(--ink); font-size: 28px; font-weight: 800; }
+.kiosk-done p { margin: 0; color: var(--text); font-size: 15px; }
+.kiosk-done-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
+@media (max-width: 700px) { .kiosk-bar { padding: 10px 16px; } .kiosk-bar > div { display: none; } .kiosk-body { padding: 18px 16px 48px; } .kiosk-intro h1 { font-size: 24px; } .kiosk-submit .button { width: 100%; justify-content: center; } }
 .reg-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
 .reg-main { display: grid; gap: 16px; }
 .reg-side { position: sticky; top: 10px; display: grid; gap: 16px; }

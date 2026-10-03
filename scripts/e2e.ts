@@ -338,7 +338,9 @@ async function main() {
       await m.getByLabel('Date of birth').fill('2005-04-09')
       await m.getByLabel('Email ID').fill(STUDENT.email)
       await m.getByRole('button', { name: 'Register student' }).click()
-      // confirm from the table (the toast only shows for 3 seconds)
+      await m.getByText('Registration complete').waitFor({ timeout: 20000 })
+      await m.getByRole('link', { name: 'Back to panel' }).last().click()
+      // confirm from the table
       const row = cp.locator('tr', { hasText: STUDENT.phone }).filter({ hasText: /REG-/ }).first()
       await row.waitFor({ state: 'visible', timeout: 20000 })
       regNo = (await row.innerText()).match(/REG-[\w-]+/)![0]
