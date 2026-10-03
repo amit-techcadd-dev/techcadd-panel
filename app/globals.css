@@ -378,7 +378,8 @@ td .status-badge + small { display: block; margin-top: 4px; }
 .modal-head .icon-button { width: 34px; height: 34px; border-radius: 50%; background: var(--tint-2); }
 .step-modal { width: min(720px, 100%); max-height: min(820px, calc(100vh - 32px)); overflow: auto; padding: 28px 32px 24px; }
 /* The title and the buttons stay in view while the form scrolls between them. */
-.step-modal .modal-head { position: sticky; top: 0; z-index: 2; align-items: center; margin: -28px -32px 22px; padding: 22px 32px 18px; border-bottom: 1px solid var(--line); background: #fff; }
+/* top is minus the card's top padding: a sticky offset is measured from inside the padding, so top: 0 pushed the title 28px down over the first line of the dialog. */
+.step-modal .modal-head { position: sticky; top: -28px; z-index: 2; align-items: center; margin: -28px -32px 22px; padding: 22px 32px 18px; border-bottom: 1px solid var(--line); background: #fff; }
 .step-modal .modal-head h2 { font-size: 21px; letter-spacing: -.4px; }
 /* The button row is the dialog's bottom edge. No negative bottom margin: that left a few scrollable pixels, so focusing a field slid the text under the title. */
 .step-modal:has(.modal-actions) { padding-bottom: 0; }
