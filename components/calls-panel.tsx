@@ -11,6 +11,7 @@ import { PAGE_SIZE, usePagedList } from '@/components/use-paged-list'
 import type { Summaries } from '@/modules/reports/service'
 import { ConfirmDelete, Err, Modal, QuickDate } from '@/components/modal'
 import type { Catalogs } from '@/modules/catalog/service'
+import { DateInput } from '@/components/date-input'
 
 export type CallRow = {
   id: string; calledAt: string; status: string | null; remarks: string | null; followUpDate: string | null; proposedFee: number | null
@@ -70,7 +71,7 @@ function LeadGrid({ lead, set, required, categories }: { lead: Lead; set: (l: Le
   return (
     <>
       <StatusPick value={lead.status} onChange={(status) => set({ ...lead, status })} required={required} />
-      {lead.status === 'Will visit' && <label>Expected visit date<span className="required-mark">*</span><input type="date" required value={lead.expectedVisitDate} onChange={(e) => set({ ...lead, expectedVisitDate: e.target.value })} /></label>}
+      {lead.status === 'Will visit' && <label>Expected visit date<span className="required-mark">*</span><DateInput type="date" required value={lead.expectedVisitDate} onChange={(e) => set({ ...lead, expectedVisitDate: e.target.value })} /></label>}
       <CategoryPick value={lead.categoryId} onChange={(categoryId) => set({ ...lead, categoryId })} categories={categories} />
     </>
   )

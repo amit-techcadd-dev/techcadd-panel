@@ -13,6 +13,7 @@ import type { Summaries } from '@/modules/reports/service'
 import { REG_STATUS_LABEL, REG_TRANSITIONS, type RegistrationStatus } from '@/modules/registrations/status'
 import type { Catalogs } from '@/modules/catalog/service'
 import type { EnquiryRow } from '@/components/enquiries-panel'
+import { DateInput } from '@/components/date-input'
 
 export type RegistrationRow = {
   id: string
@@ -181,9 +182,9 @@ function RegistrationForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; o
               <label>Contact no.<span className="required-mark">*</span><input name="phone" type="tel" required /></label>
             </>
           )}
-          <label>Enrollment date<input name="enrollmentDate" type="date" defaultValue={today} required /></label>
+          <label>Enrollment date<DateInput name="enrollmentDate" type="date" defaultValue={today} required /></label>
           <label>Father name<input name="fatherName" /></label>
-          <label>Date of birth<input name="dob" type="date" /></label>
+          <label>Date of birth<DateInput name="dob" type="date" /></label>
           <label>Alternate no.<input name="altPhone" type="tel" /></label>
           <label>Parent/guardian no.<input name="guardianPhone" type="tel" /></label>
           <label>Email ID<input name="email" type="email" /></label>

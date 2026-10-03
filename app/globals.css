@@ -403,10 +403,38 @@ td .status-badge + small { display: block; margin-top: 4px; }
 .form-grid input:hover, .form-grid select:hover, .full-label textarea:hover { border-color: #c3c8e6; }
 .form-grid input:focus, .form-grid select:focus, .full-label textarea:focus { border-color: var(--indigo); box-shadow: 0 0 0 3px #4a4af41f; }
 .form-grid input:disabled, .form-grid select:disabled { opacity: .6; background-color: var(--tint-2); }
-/* Date fields always show a calendar icon (the browser's own one is missing in some browsers). The browser's picker
-   button is stretched invisibly over the icon, so clicking the icon opens the calendar. */
-input[type='date'], input[type='datetime-local'] { position: relative; padding-right: 42px !important; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%234a4af4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='18' rx='3'/%3E%3Cpath d='M16 2v4M8 2v4M3 10h18'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 13px center; background-size: 18px; }
-input[type='date']::-webkit-calendar-picker-indicator, input[type='datetime-local']::-webkit-calendar-picker-indicator { position: absolute; top: 0; right: 0; width: 44px; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+/* Date fields (components/date-input.tsx): our own calendar button and pop-up; the browser's is switched off. */
+.date-field { position: relative; display: inline-block; vertical-align: middle; }
+.date-field input { padding-right: 42px !important; }
+.date-field input::-webkit-calendar-picker-indicator { display: none; }
+.date-field > button { position: absolute; top: 50%; right: 7px; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--indigo); transform: translateY(-50%); }
+.date-field > button:hover:not(:disabled) { background: var(--tint-2); }
+.form-grid .date-field { display: block; margin-top: 8px; }
+.form-grid .date-field input { margin-top: 0 !important; }
+.cal { position: fixed; z-index: 60; width: 296px; padding: 14px; border: 1px solid var(--line); border-radius: 20px; background: #fff; box-shadow: 0 24px 60px #060a3033; color: var(--ink); font-size: 13px; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 10px; }
+.cal-head > button { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 50%; background: #fff; color: var(--navy); }
+.cal-head > button:hover { border-color: var(--navy); background: var(--navy); color: #fff; }
+.cal-title { display: flex; gap: 4px; }
+.cal select { height: 32px; padding: 0 6px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--ink); font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.cal select:hover, .cal select:focus { border-color: var(--line); outline: none; background: var(--tint-2); }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.cal-days { margin-bottom: 4px; }
+.cal-days span { display: grid; place-items: center; height: 26px; color: var(--muted); font-size: 11px; font-weight: 700; }
+.cal-grid > button { display: grid; place-items: center; height: 36px; border: 0; border-radius: 50%; background: transparent; color: var(--ink); font-size: 13px; font-weight: 600; }
+.cal-grid > button:hover:not(:disabled) { background: var(--tint-2); }
+.cal-grid > button.other { color: var(--faint); font-weight: 400; }
+.cal-grid > button.today { box-shadow: inset 0 0 0 1.5px var(--indigo); }
+.cal-grid > button.on, .cal-grid > button.on:hover { background: var(--indigo); color: #fff; box-shadow: 0 6px 14px #4a4af44d; }
+.cal-grid > button:disabled { color: var(--faint); opacity: .45; cursor: default; }
+.cal-time { display: flex; align-items: center; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.cal-time span { flex: 1; color: var(--muted); font-size: 12px; font-weight: 600; }
+.cal-time select { border-color: var(--line); background: var(--tint-2); }
+.cal-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.cal-foot button { height: 30px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--indigo-600); font-size: 12.5px; font-weight: 700; }
+.cal-foot button:hover:not(:disabled) { background: var(--tint-2); }
+.cal-foot button:disabled { opacity: .4; cursor: default; }
+.cal-foot button.done, .cal-foot button.done:hover { background: var(--navy); color: #fff; }
 .form-grid select { padding-right: 34px; appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b7394' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; }
 .full-label { margin-top: 18px; }
 .full-label textarea { height: 92px; padding: 12px 14px; line-height: 1.45; resize: vertical; }

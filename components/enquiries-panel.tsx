@@ -11,6 +11,7 @@ import { usePagedList } from '@/components/use-paged-list'
 import type { Summaries } from '@/modules/reports/service'
 import { STATUS_LABEL, TRANSITIONS, type EnquiryStatus } from '@/modules/enquiries/status'
 import type { Catalogs } from '@/modules/catalog/service'
+import { DateInput } from '@/components/date-input'
 
 export type EnquiryRow = {
   id: string
@@ -243,7 +244,7 @@ function LeadFields({ lead, set, catalogs }: { lead: Lead; set: (l: Lead) => voi
       </div>
       {lead.callDone && (
         <div className="form-grid" style={{ gridTemplateColumns: '1fr' }}>
-          <label>Call date &amp; time<input type="datetime-local" value={lead.callAt} max={localInput(new Date())} onChange={(e) => set({ ...lead, callAt: e.target.value })} /></label>
+          <label>Call date &amp; time<DateInput type="datetime-local" value={lead.callAt} max={localInput(new Date())} onChange={(e) => set({ ...lead, callAt: e.target.value })} /></label>
         </div>
       )}
       <div className="form-grid">
@@ -442,8 +443,8 @@ function EnquiryForm({ asLead, catalogs, onClose, onDone }: { asLead: boolean; c
           <label>Discounted / proposed fee (₹)<input name="proposedFee" type="number" min="0" step="1" value={offer} onChange={(e) => setOffer(e.target.value)} placeholder="Fee offered to the student" />
             {actual && offer && Number(actual) >= Number(offer) && <small style={{ color: 'var(--muted)', fontWeight: 400 }}>Discount: ₹{(Number(actual) - Number(offer)).toLocaleString('en-IN')}{Number(actual) > 0 ? ` (${Math.round(((Number(actual) - Number(offer)) / Number(actual)) * 100)}%)` : ''}</small>}
           </label>
-          <label>Follow-up date<input name="followUpDate" type="date" /></label>
-          <label>Expected to join<input name="expectedJoin" type="date" /></label>
+          <label>Follow-up date<DateInput name="followUpDate" type="date" /></label>
+          <label>Expected to join<DateInput name="expectedJoin" type="date" /></label>
         </div>
         <label className="full-label">Remarks<textarea name="remarks" /></label>
         <h3 className="form-section">Lead details</h3>
@@ -486,7 +487,7 @@ function TransitionForm({ row, catalogs, tabs, onClose, onDone }: { row: Enquiry
           <label>New status<span className="required-mark">*</span>
             <select value={to} onChange={(e) => setTo(e.target.value as EnquiryStatus)}>{options.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}</select>
           </label>
-          {(to === 'follow_up' || to === 'demo') && <label>{to === 'demo' ? 'Demo date' : 'Follow-up date'}{to === 'follow_up' && <span className="required-mark">*</span>}<input name="followUpDate" type="date" required={to === 'follow_up'} /></label>}
+          {(to === 'follow_up' || to === 'demo') && <label>{to === 'demo' ? 'Demo date' : 'Follow-up date'}{to === 'follow_up' && <span className="required-mark">*</span>}<DateInput name="followUpDate" type="date" required={to === 'follow_up'} /></label>}
           {to === 'not_joined' && <label>Reason<span className="required-mark">*</span><select name="reason" required defaultValue=""><option value="" disabled>Select reason</option>{catalogs.notJoinedReasons.map((r) => <option key={r.id} value={r.id}>{r.value}</option>)}</select></label>}
         </div>
         <label className="full-label">Note<textarea name="note" placeholder="What was discussed?" /></label>

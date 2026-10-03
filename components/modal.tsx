@@ -1,6 +1,7 @@
 'use client'
 import { useState, useTransition } from 'react'
 import { X } from 'lucide-react'
+import { DateInput } from '@/components/date-input'
 
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
@@ -25,7 +26,7 @@ export function QuickDate({ label, value, onChange, picks, required, time, max }
   const pick = (o: number) => onChange(time ? `${dayIso(o)}T${value.slice(11, 16) || '10:00'}` : dayIso(o))
   return (
     <label>{label}{required && <span className="required-mark">*</span>}
-      <input type={time ? 'datetime-local' : 'date'} value={value} required={required} max={max} onChange={(e) => onChange(e.target.value)} />
+      <DateInput type={time ? 'datetime-local' : 'date'} value={value} required={required} max={max} onChange={(e) => onChange(e.target.value)} />
       <span className="quick-picks">{picks.map((o) => <button type="button" key={o} className={value.slice(0, 10) === dayIso(o) ? 'on' : ''} onClick={() => pick(o)}>{dayName(o)}</button>)}</span>
     </label>
   )

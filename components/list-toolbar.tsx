@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, Search, X } from 'lucide-react'
 import type { ListQuery } from '@/lib/list-query'
+import { DateInput } from '@/components/date-input'
 
 export type FilterDef = { key: string; label: string; options: { value: string; label: string }[] }
 export type SortDef = { key: string; label: string; dir: 'asc' | 'desc' }
@@ -88,9 +89,9 @@ export function ListToolbar({ list, placeholder, autoFocus, filters = [], dateLa
             </label>
             {rangeValue === 'custom' && (
               <span className="toolbar-range">
-                <input type="date" value={from} max={to || undefined} onChange={(e) => list.setRange(e.target.value, to)} aria-label={`${dateLabel} from`} />
+                <DateInput type="date" value={from} max={to || undefined} onChange={(e) => list.setRange(e.target.value, to)} aria-label={`${dateLabel} from`} />
                 <span>to</span>
-                <input type="date" value={to} min={from || undefined} onChange={(e) => list.setRange(from, e.target.value)} aria-label={`${dateLabel} to`} />
+                <DateInput type="date" value={to} min={from || undefined} onChange={(e) => list.setRange(from, e.target.value)} aria-label={`${dateLabel} to`} />
               </span>
             )}
           </>

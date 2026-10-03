@@ -8,6 +8,7 @@ import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
 import type { Summaries } from '@/modules/reports/service'
 import type { FeeRow } from '@/modules/fees/service'
+import { DateInput } from '@/components/date-input'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -131,7 +132,7 @@ function PaymentForm({ row, modes, onClose, onDone }: { row: FeeRow; modes: { id
           <label>Transaction / cheque ref<input name="txnRef" placeholder="Optional" /></label>
           {needsNext && amount && (
             <>
-              <label>Next installment date<span className="required-mark">*</span><input name="nextDate" type="date" required /></label>
+              <label>Next installment date<span className="required-mark">*</span><DateInput name="nextDate" type="date" required /></label>
               <label>Next installment amount (₹)<span className="required-mark">*</span><input name="nextAmount" type="number" min="1" step="0.01" required max={remaining / 100} /></label>
             </>
           )}

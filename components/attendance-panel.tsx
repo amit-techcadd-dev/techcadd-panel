@@ -9,6 +9,7 @@ import { Err, Modal } from '@/components/modal'
 import { Picker } from '@/components/picker'
 import type { RosterRow } from '@/modules/academics/service'
 import type { Catalogs } from '@/modules/catalog/service'
+import { DateInput } from '@/components/date-input'
 
 export type BatchRow = { id: string; name: string; department: string; course: string | null; trainer: string | null; timing: string | null; capacity: number | null; members: number }
 export type StudentOpt = { id: string; label: string }
@@ -58,7 +59,7 @@ export function AttendancePanel({
         <div className="panel table-panel">
           <div className="table-toolbar" style={{ gap: 12, flexWrap: 'wrap' }}>
             <select value={batchId} onChange={(e) => setPickedBatch(e.target.value)} aria-label="Batch">{batches.map((b) => <option key={b.id} value={b.id}>{b.name} — {b.course ?? b.department} ({b.members}{b.capacity ? `/${b.capacity}` : ''})</option>)}</select>
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Class date" />
+            <DateInput type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Class date" />
             {batch && <span style={{ fontSize: 11, color: '#8b98aa' }}>{batch.trainer ? `Trainer: ${batch.trainer}` : 'No trainer'} {batch.timing ? `· ${batch.timing}` : ''}</span>}
           </div>
           {canCreateBatch && (
@@ -132,7 +133,7 @@ function BatchForm({ catalogs, trainers, onClose, onDone }: { catalogs: Catalogs
           <label>Ends at<input name="endTime" type="time" /></label>
           <label>Room<input name="room" placeholder="e.g. Lab 2" /></label>
           <label>Timing note<input name="timing" placeholder="optional, e.g. alternate Saturdays" /></label>
-          <label>Start date<input name="startDate" type="date" /></label>
+          <label>Start date<DateInput name="startDate" type="date" /></label>
           <label>Capacity<input name="capacity" type="number" min="1" /></label>
         </div>
         <Err msg={error} />
