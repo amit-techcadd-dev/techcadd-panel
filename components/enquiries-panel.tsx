@@ -162,9 +162,9 @@ export function EnquiriesPanel({
             <tbody>
               {list.rows.map((r) => (
                 <tr key={r.id}>
-                  <td><strong className="id-text">{r.enquiryNo}</strong><small>{fmtDateTime(r.createdAt)}</small></td>
+                  <td><strong className="id-text" title={r.enquiryNo}>-{r.enquiryNo.slice(-4)}</strong><small>{fmtDateTime(r.createdAt)}</small></td>
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span>{r.location && <small className="lead-loc"><MapPin size={11} /> {r.location}</small>}</div></td>
-                  <td>{r.course ?? r.department ?? '—'}{r.proposedFee ? <small>{money(r.proposedFee)} proposed</small> : null}{r.courseFee ? <small>{money(r.courseFee)} actual</small> : null}</td>
+                  <td>{r.course ?? r.department ?? '—'}</td>
                   <td>{r.source ?? '—'}</td>
                   <td><Interest r={r} />{r.category && <small><strong>{r.category}</strong></small>}{r.interestedBranch && <small>Wants {r.interestedBranch}</small>}</td>
                   <td><span className={`status-badge ${r.callDone ? 'status-green' : 'status-amber'}`}><PhoneCall size={11} /> {r.callDone ? 'Done' : 'Pending'}</span>{r.callAt && <small>{fmtDateTime(r.callAt)}</small>}{r.callRemark && <small className="lead-remark" title={r.callRemark}>{r.callRemark}</small>}</td>
