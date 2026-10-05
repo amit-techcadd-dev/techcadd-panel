@@ -4,7 +4,7 @@ import { alias } from 'drizzle-orm/pg-core'
 import { audit } from '@/lib/audit'
 import type { ListQuery } from '@/lib/list-query'
 import { cleanQuery, inRange, orderFrom } from '@/lib/list-query-sql'
-import { assertCan } from '@/lib/auth/permissions'
+import { assertCan, can } from '@/lib/auth/permissions'
 import { branches, courses, departments, enquiries, lookups, personOccupations, persons, registrationEvents, registrations } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { nextRegNo, peekRegNo } from '@/lib/numbering'
@@ -85,7 +85,9 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
       departmentId, courseId, classModeId,
       customCourseTitle: custom?.title ?? null,
       customCourse: custom ? { durationWeeks: custom.durationWeeks ?? null, feeMode: custom.feeMode, modules: custom.modules.map((m) => ({ name: m.name, fee: m.fee ?? null })) } : null,
-      enrollmentDate: input.enrollmentDate, totalFee, listFee: input.listFee ?? null, courseFee: input.courseFee ?? null, gstAmount: input.gstAmount ?? null, createdBy: actor.userId,
+      enrollmentDate: input.enrollmentDate, joiningDate: input.joiningDate ?? null,
+      classMinutesPerDay: input.classMinutesPerDay ?? null, classDaysPerWeek: input.classDaysPerWeek ?? null, classStartTime: input.classStartTime ?? null,
+      courseHours: input.courseHours ?? null, expectedEndDate: input.expectedEndDate ?? null, totalFee, listFee: input.listFee ?? null, courseFee: input.courseFee ?? null, gstAmount: input.gstAmount ?? null, createdBy: actor.userId,
     })
     .returning()
   await postCharge(tx, actor, { id: reg.id, branchId, totalFee })
@@ -220,5 +222,119 @@ export async function enquiryForRegistration(tx: Tx, actor: Actor, rawId: string
     aadhaarNo: r.aadhaar_no, occupationTypeId: r.occupation_type_id, qualification: r.qualification, schoolOrCollege: r.school_or_college,
     departmentId: r.department_id, department: r.department, courseId: r.course_id, course: r.course, classModeId: r.class_mode_id, classMode: r.class_mode,
     courseFee: r.course_fee, proposedFee: r.proposed_fee, source: r.source, category: r.category, assignedTo: r.assigned_to, callRemark: r.call_remark,
+  }
+}
+
+// ---- Where a registration can start from: a random call, a lead, a visited enquiry, or (an upgrade) an older registration ----
+
+/** The student's details that fill the registration form, whatever they were fetched from. */
+export type StudentPrefill = Pick<EnquiryForRegistration,
+  'firstName' | 'lastName' | 'phone' | 'altPhone' | 'email' | 'dob' | 'gender' | 'address' | 'fatherName' | 'motherName' | 'guardianPhone' | 'aadhaarNo' |
+  'occupationTypeId' | 'qualification' | 'schoolOrCollege' | 'departmentId' | 'courseId' | 'classModeId' | 'courseFee' | 'proposedFee'>
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const PERSON_COLS = sql`p.first_name, p.last_name, p.phone, p.alt_phone, p.email, p.dob::text as dob, p.gender, p.address, p.father_name, p.mother_name, p.guardian_phone, p.aadhaar_no,
+  occ.type_id as occupation_type_id, occ.qualification, occ.school_or_college`
+const LATEST_OCC = sql`left join lateral (select o.type_id, o.qualification, o.school_or_college from person_occupations o where o.person_id = p.id order by o.valid_from desc limit 1) occ on true`
+const personOf = (r: Record<string, never>) => ({
+  firstName: r.first_name, lastName: r.last_name, phone: r.phone, altPhone: r.alt_phone, email: r.email, dob: r.dob, gender: r.gender, address: r.address,
+  fatherName: r.father_name, motherName: r.mother_name, guardianPhone: r.guardian_phone, aadhaarNo: r.aadhaar_no,
+  occupationTypeId: r.occupation_type_id, qualification: r.qualification, schoolOrCollege: r.school_or_college,
+}) as Pick<StudentPrefill, 'firstName' | 'lastName' | 'phone' | 'altPhone' | 'email' | 'dob' | 'gender' | 'address' | 'fatherName' | 'motherName' | 'guardianPhone' | 'aadhaarNo' | 'occupationTypeId' | 'qualification' | 'schoolOrCollege'>
+
+export type SourceFilter = 'all' | 'call' | 'lead' | 'visited'
+/** kind: a random call (not yet an enquiry), a lead (enquiry, not visited), a visited enquiry, or a registration (for upgrades). */
+export type SourceHit = { id: string; kind: 'call' | 'lead' | 'visited' | 'registration'; ref: string; name: string; phone: string; fee: number | null }
+
+/** Students a new registration can start from, by name, phone or enquiry no. Max 20, newest first. */
+export async function searchRegistrationSources(tx: Tx, actor: Actor, q: string, filter: SourceFilter = 'all'): Promise<SourceHit[]> {
+  assertCan(actor, 'create', 'registration')
+  const term = q.trim()
+  if (!term) return []
+  const like = `%${term}%`
+  const name = sql`trim(p.first_name || ' ' || coalesce(p.last_name, ''))`
+  const hits: (SourceHit & { at: string })[] = []
+  if (filter !== 'call' && can(actor, 'read', 'enquiry')) {
+    const res = await tx.execute<Record<string, never>>(sql`
+      select e.id, e.enquiry_no, e.visited, ${name} as name, p.phone, coalesce(e.actual_fee, e.proposed_fee, e.course_fee) as fee, e.created_at
+      from enquiries e join persons p on p.id = e.person_id
+      where e.status <> 'dead' and not exists (select 1 from registrations r where r.enquiry_id = e.id)
+        and (${filter === 'all'} or e.visited = ${filter === 'visited'})
+        and (p.first_name ilike ${like} or p.last_name ilike ${like} or ${name} ilike ${like} or p.phone ilike ${like} or e.enquiry_no ilike ${like})
+      order by e.created_at desc limit 20`)
+    for (const r of res.rows) hits.push({ id: r.id, kind: r.visited ? 'visited' : 'lead', ref: r.enquiry_no, name: r.name, phone: r.phone, fee: r.fee, at: new Date(r.created_at).toISOString() })
+  }
+  if ((filter === 'all' || filter === 'call') && can(actor, 'read', 'call')) {
+    // Random calls that have not been made into an enquiry yet.
+    const res = await tx.execute<Record<string, never>>(sql`
+      select k.id, ${name} as name, p.phone, k.proposed_fee as fee, k.called_at
+      from calls k join persons p on p.id = k.person_id
+      where k.enquiry_id is null and k.deleted_at is null
+        and (p.first_name ilike ${like} or p.last_name ilike ${like} or ${name} ilike ${like} or p.phone ilike ${like})
+      order by k.called_at desc limit 20`)
+    for (const r of res.rows) hits.push({ id: r.id, kind: 'call', ref: 'Random call', name: r.name, phone: r.phone, fee: r.fee, at: new Date(r.called_at).toISOString() })
+  }
+  return hits.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 20).map(({ at: _at, ...h }) => h)
+}
+
+export type CallForRegistration = StudentPrefill & { id: string; calledAt: string; department: string | null; course: string | null; status: string | null; callRemark: string | null; receivedBy: string | null }
+
+/** A random call's student and what they asked about, to start a (direct) registration from. */
+export async function callForRegistration(tx: Tx, actor: Actor, rawId: string): Promise<CallForRegistration | null> {
+  assertCan(actor, 'create', 'registration')
+  assertCan(actor, 'read', 'call')
+  if (!UUID.test(rawId)) return null
+  const res = await tx.execute<Record<string, never>>(sql`
+    select k.id, k.called_at, k.department_id, k.course_id, k.proposed_fee, k.status, k.call_remark, ${PERSON_COLS},
+      d.name as department, c.title as course, c.base_fee, u.name as received_by
+    from calls k join persons p on p.id = k.person_id left join departments d on d.id = k.department_id left join courses c on c.id = k.course_id
+      left join users u on u.id = k.received_by ${LATEST_OCC}
+    where k.id = ${rawId} and k.enquiry_id is null and k.deleted_at is null`)
+  const r = res.rows[0]
+  if (!r) return null
+  return {
+    ...personOf(r), id: r.id, calledAt: new Date(r.called_at).toISOString(), departmentId: r.department_id, courseId: r.course_id, classModeId: null,
+    courseFee: r.base_fee || null, proposedFee: r.proposed_fee, department: r.department, course: r.course, status: r.status, callRemark: r.call_remark, receivedBy: r.received_by,
+  }
+}
+
+/** Registrations of any status, for "upgrading from". Max 20. */
+export async function searchRegistrationsToUpgrade(tx: Tx, actor: Actor, q: string): Promise<SourceHit[]> {
+  assertCan(actor, 'create', 'registration')
+  const term = q.trim()
+  if (!term) return []
+  const like = `%${term}%`
+  const res = await tx.execute<Record<string, never>>(sql`
+    select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, r.total_fee
+    from registrations r join persons p on p.id = r.person_id
+    where p.first_name ilike ${like} or p.last_name ilike ${like} or trim(p.first_name || ' ' || coalesce(p.last_name, '')) ilike ${like}
+      or p.phone ilike ${like} or r.reg_no ilike ${like} or r.legacy_reg_no ilike ${like}
+    order by r.created_at desc limit 20`)
+  return res.rows.map((r) => ({ id: r.id, kind: 'registration' as const, ref: r.reg_no, name: r.name, phone: r.phone, fee: r.total_fee }))
+}
+
+export type RegistrationForUpgrade = StudentPrefill & {
+  id: string; regNo: string; status: string; kind: string; department: string | null; course: string | null; classMode: string | null
+  enrollmentDate: string; joiningDate: string | null; expectedEndDate: string | null; totalFee: number; paid: number; balance: number
+}
+
+/** The older registration an upgrade continues from: the student (same person) and everything about that registration. */
+export async function registrationForUpgrade(tx: Tx, actor: Actor, rawId: string): Promise<RegistrationForUpgrade | null> {
+  assertCan(actor, 'create', 'registration')
+  if (!UUID.test(rawId)) return null
+  const res = await tx.execute<Record<string, never>>(sql`
+    select r.id, r.reg_no, r.status::text as status, r.kind::text as kind, r.department_id, r.class_mode_id, r.enrollment_date::text as enrollment_date,
+      r.joining_date::text as joining_date, r.expected_end_date::text as expected_end_date, r.total_fee, ${PERSON_COLS},
+      d.name as department, coalesce(c.title, r.custom_course_title) as course, md.value as class_mode,
+      coalesce(b.paid, 0)::int as paid, coalesce(b.balance, 0)::int as balance
+    from registrations r join persons p on p.id = r.person_id left join departments d on d.id = r.department_id left join courses c on c.id = r.course_id
+      left join lookups md on md.id = r.class_mode_id left join v_fee_balance b on b.registration_id = r.id ${LATEST_OCC}
+    where r.id = ${rawId}`)
+  const r = res.rows[0]
+  if (!r) return null
+  return {
+    ...personOf(r), id: r.id, regNo: r.reg_no, status: r.status, kind: r.kind, departmentId: r.department_id, courseId: null, classModeId: r.class_mode_id,
+    courseFee: null, proposedFee: null, department: r.department, course: r.course, classMode: r.class_mode,
+    enrollmentDate: r.enrollment_date, joiningDate: r.joining_date, expectedEndDate: r.expected_end_date, totalFee: r.total_fee, paid: r.paid, balance: r.balance,
   }
 }

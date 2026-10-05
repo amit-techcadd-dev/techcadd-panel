@@ -302,6 +302,13 @@
       "when": 1791026089600,
       "tag": "0042_registration_fee_parts_aadhaar",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1791029689600,
+      "tag": "0043_registration_schedule",
+      "breakpoints": true
     }
   ]
 }

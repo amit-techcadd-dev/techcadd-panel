@@ -2,19 +2,25 @@
 import { useEffect, useId, useState } from 'react'
 import { Search, X } from 'lucide-react'
 
-export type EnquiryHit = { id: string; enquiryNo: string; name: string; phone: string; fee: number | null }
+/** One match: `ref` is its number (enquiry no., registration no.), `tag` an optional label such as "Visited". */
+export type EnquiryHit = { id: string; ref: string; name: string; phone: string; fee: number | null; tag?: string }
 
 const inr = (paise: number | null) => (paise ? `₹${(paise / 100).toLocaleString('en-IN')}` : 'No fee yet')
 
 /** One search box: type a name, phone or enquiry no. and the matching students are listed under it to pick from. */
-export function EnquirySearch({ search, onPick, disabled }: {
-  search: (q: string) => Promise<EnquiryHit[]>
-  onPick: (id: string) => void
+export function EnquirySearch<H extends EnquiryHit>({ search, onPick, disabled, searchKey = '', placeholder = "Type the student's name, phone or enquiry no.", label = "Search the student's lead or enquiry", none = 'No lead or enquiry found' }: {
+  search: (q: string) => Promise<H[]>
+  onPick: (id: string, hit: H) => void
   disabled?: boolean
+  /** Changing it (e.g. another filter) searches again. */
+  searchKey?: string
+  placeholder?: string
+  label?: string
+  none?: string
 }) {
   const listId = useId()
   const [q, setQ] = useState('')
-  const [hits, setHits] = useState<EnquiryHit[]>([])
+  const [hits, setHits] = useState<H[]>([])
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [active, setActive] = useState(0)
@@ -30,9 +36,9 @@ export function EnquirySearch({ search, onPick, disabled }: {
     }, 250)
     return () => { live = false; clearTimeout(t) }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [term])
+  }, [term, searchKey])
 
-  const choose = (h: EnquiryHit) => { setOpen(false); setQ(''); onPick(h.id) }
+  const choose = (h: H) => { setOpen(false); setQ(''); onPick(h.id, h) }
   function onKey(e: React.KeyboardEvent) {
     if (e.key === 'Enter') { e.preventDefault(); if (open && hits[active]) choose(hits[active]) } // never submits the form
     else if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setActive((a) => Math.min(a + 1, hits.length - 1)) }
@@ -45,8 +51,8 @@ export function EnquirySearch({ search, onPick, disabled }: {
     <div className="enq-search">
       <Search size={18} aria-hidden />
       <input
-        type="search" value={q} disabled={disabled} autoComplete="off" placeholder="Type the student's name, phone or enquiry no."
-        role="combobox" aria-label="Search the student's lead or enquiry" aria-expanded={show} aria-controls={listId} aria-autocomplete="list"
+        type="search" value={q} disabled={disabled} autoComplete="off" placeholder={placeholder}
+        role="combobox" aria-label={label} aria-expanded={show} aria-controls={listId} aria-autocomplete="list"
         aria-activedescendant={show && hits[active] ? `${listId}-${active}` : undefined}
         onChange={(e) => { setQ(e.target.value); setOpen(true) }} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onKeyDown={onKey}
       />
@@ -57,11 +63,11 @@ export function EnquirySearch({ search, onPick, disabled }: {
           {hits.map((h, i) => (
             <li key={h.id} id={`${listId}-${i}`} role="option" aria-selected={i === active} className={i === active ? 'active' : ''} onMouseEnter={() => setActive(i)} onClick={() => choose(h)}>
               <i aria-hidden>{(h.name[0] ?? '?').toUpperCase()}</i>
-              <span><strong>{h.name || 'No name'}</strong><small>{h.phone} · {h.enquiryNo}</small></span>
-              <em>{inr(h.fee)}</em>
+              <span><strong>{h.name || 'No name'}</strong><small>{h.phone} · {h.ref}</small></span>
+              {h.tag && <b>{h.tag}</b>}<em>{inr(h.fee)}</em>
             </li>
           ))}
-          {!hits.length && <li className="enq-search-note" role="presentation">{busy ? 'Searching…' : `No lead or enquiry found for “${term}”. Check the spelling, or go on as a direct registration.`}</li>}
+          {!hits.length && <li className="enq-search-note" role="presentation">{busy ? 'Searching…' : `${none} for “${term}”. Check the spelling.`}</li>}
         </ul>
       )}
     </div>

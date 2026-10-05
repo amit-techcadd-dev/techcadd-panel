@@ -36,6 +36,12 @@ export const createRegistrationInput = z
     customCourse: customCourseInput.optional().nullable(), // instead of courseId
     classModeId: optUuid,
     enrollmentDate: isoDate,
+    joiningDate: isoDate.optional().nullable(),
+    classMinutesPerDay: z.number().int().min(15).max(720).optional().nullable(),
+    classDaysPerWeek: z.number().int().min(1).max(7).optional().nullable(),
+    classStartTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional().nullable(),
+    courseHours: z.number().int().positive().max(20000).optional().nullable(),
+    expectedEndDate: isoDate.optional().nullable(),
     totalFee: z.number().int().positive('Total fee is required').optional().nullable(),
     // The total in its parts (paise). Given together; they must add up to totalFee.
     listFee: z.number().int().positive().optional().nullable(), // the fee before the offer (with GST); never below totalFee
@@ -47,6 +53,7 @@ export const createRegistrationInput = z
   .refine((v) => v.enquiryId || v.person, { message: 'Pick an enquiry or enter the student details' })
   .refine((v) => (v.courseFee == null) === (v.gstAmount == null) && (v.courseFee == null || v.courseFee + v.gstAmount! === v.totalFee), { message: 'Course fee and GST must add up to the total fee' })
   .refine((v) => !(v.courseId && v.customCourse), { message: 'Choose a course from the list or a customized course, not both' })
+  .refine((v) => !v.joiningDate || v.joiningDate >= v.enrollmentDate, { message: 'The joining date cannot be before the registration date' })
   .refine((v) => v.listFee == null || v.totalFee == null || v.listFee >= v.totalFee, { message: 'The offer fee cannot be more than the total fees' })
 export type CreateRegistrationInput = z.input<typeof createRegistrationInput>
 

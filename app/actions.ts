@@ -13,7 +13,7 @@ import { appOrigin } from '@/lib/app-url'
 import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, visitSummary, followUpCall, followUpLead, leadRecord, logCall, restoreDeleted, transitionEnquiry, updateCall, updateLead } from '@/modules/enquiries/service'
 import type { CreateEnquiryInput, FollowUpCallInput, FollowUpLeadInput, LogCallInput, TransitionInput, UpdateCallInput, UpdateLeadInput } from '@/modules/enquiries/validators'
 import { applyDiscount, listReceipts, recordPayment, type DiscountInput, type RecordPaymentInput } from '@/modules/fees/service'
-import { createRegistration, enquiryForRegistration, transitionRegistration } from '@/modules/registrations/service'
+import { callForRegistration, createRegistration, enquiryForRegistration, registrationForUpgrade, searchRegistrationSources, searchRegistrationsToUpgrade, transitionRegistration, type SourceFilter } from '@/modules/registrations/service'
 import type { CreateRegistrationInput, RegTransitionInput } from '@/modules/registrations/validators'
 
 export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
@@ -201,6 +201,30 @@ export async function registerStudentAction(input: CreateRegistrationInput) {
 export async function enquiryForRegistrationAction(enquiryId: string) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, (tx) => enquiryForRegistration(tx, actor, enquiryId)))
+}
+
+/** Students a new registration can start from (random calls, leads, visited enquiries), for the search on the registration page. */
+export async function findRegistrationSourcesAction(q: string, filter: SourceFilter) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => searchRegistrationSources(tx, actor, q, filter)))
+  return r.ok ? r.data ?? [] : []
+}
+
+export async function callForRegistrationAction(callId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => callForRegistration(tx, actor, callId)))
+}
+
+/** Older registrations (any status) an upgrade can continue from. */
+export async function findRegistrationsToUpgradeAction(q: string) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => searchRegistrationsToUpgrade(tx, actor, q)))
+  return r.ok ? r.data ?? [] : []
+}
+
+export async function registrationForUpgradeAction(registrationId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => registrationForUpgrade(tx, actor, registrationId)))
 }
 
 export async function transitionRegistrationAction(input: RegTransitionInput) {

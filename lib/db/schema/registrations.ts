@@ -25,6 +25,13 @@ export const registrations = pgTable(
     customCourse: jsonb('custom_course').$type<CustomCourse>(),
     classModeId: uuid('class_mode_id').references(() => lookups.id),
     enrollmentDate: date('enrollment_date').notNull(),
+    joiningDate: date('joining_date'), // the day classes start (may be later than the registration)
+    // How the classes run, and from that when the course should finish (worked out on the registration form).
+    classMinutesPerDay: integer('class_minutes_per_day'),
+    classDaysPerWeek: integer('class_days_per_week'),
+    classStartTime: text('class_start_time'), // 'HH:MM'
+    courseHours: integer('course_hours'), // the whole course, in hours
+    expectedEndDate: date('expected_end_date'),
     totalFee: integer('total_fee').notNull().default(0), // paise
     listFee: integer('list_fee'), // paise: the course's fee with GST before any offer; the discount given = listFee - totalFee
     courseFee: integer('course_fee'), // paise, before GST; with gstAmount it adds up to totalFee (both NULL on older records)
