@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { occupationInput, personInput } from '../enquiries/validators'
 import { cleanAadhaar, isValidAadhaar } from '../people/aadhaar'
+import { feePlanInput } from '../fees/service'
 
 const optUuid = z.string().uuid().optional().nullable()
 const optText = z.string().trim().max(500).optional().nullable()
@@ -47,6 +48,7 @@ export const createRegistrationInput = z
     listFee: z.number().int().positive().optional().nullable(), // the fee before the offer (with GST); never below totalFee
     courseFee: z.number().int().positive().optional().nullable(),
     gstAmount: z.number().int().nonnegative().optional().nullable(),
+    feePlan: feePlanInput.optional().nullable(), // paid in full or in installments; without it the next installment is asked for with each payment
     kind: z.enum(['new', 'upgrade']).default('new'),
     previousRegistrationId: optUuid,
   })
@@ -63,3 +65,15 @@ export const regTransitionInput = z.object({
   note: optText,
 })
 export type RegTransitionInput = z.infer<typeof regTransitionInput>
+
+/** Back-dating: the dates of a registration, corrected afterwards (e.g. so that a certificate can be made earlier). */
+export const regDatesInput = z.object({
+  registrationId: z.string().uuid(),
+  enrollmentDate: isoDate,
+  joiningDate: isoDate.optional().nullable(),
+  expectedEndDate: isoDate.optional().nullable(),
+  note: z.string().trim().min(3, 'Say why the dates are changed').max(300),
+})
+  .refine((v) => !v.joiningDate || v.joiningDate >= v.enrollmentDate, { message: 'The joining date cannot be before the registration date' })
+  .refine((v) => !v.expectedEndDate || v.expectedEndDate >= (v.joiningDate ?? v.enrollmentDate), { message: 'The finish date cannot be before the joining date' })
+export type RegDatesInput = z.infer<typeof regDatesInput>

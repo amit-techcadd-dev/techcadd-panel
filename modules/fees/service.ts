@@ -3,7 +3,8 @@ import { and, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
-import { branches, feeLedger, installments, lookups, payments, receipts, registrations, settings } from '@/lib/db/schema'
+import { branches, feeChangeRequests, feeLedger, installments, lookups, payments, receipts, registrations, settings } from '@/lib/db/schema'
+import { buildPlan, MAX_INSTALLMENTS, MIN_FIRST_PAYMENT, planProblem, type FeePlan, type PlanLine } from './plan'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { nextReceiptNo } from '@/lib/numbering'
 import { parseReceiptToken, receiptToken, receiptTokenValid } from '@/lib/receipt-token'
@@ -79,8 +80,14 @@ export async function recordPayment(tx: Tx, actor: Actor, raw: RecordPaymentInpu
   if (balance <= 0) throw new Error('Nothing is due on this registration')
   if (input.amount > balance) throw new Error('Amount is more than the outstanding balance')
 
+  // The first payment activates the student: it cannot be a token amount.
+  const { charged, discounted } = await getBalance(tx, reg.id)
+  const firstMin = Math.min(MIN_FIRST_PAYMENT, balance)
+  if (charged - discounted - balance <= 0 && input.amount < firstMin) throw new Error(`The first payment must be at least ₹${(firstMin / 100).toLocaleString('en-IN')}`)
+
   const remaining = balance - input.amount
-  if (remaining > 0) {
+  const planned = !!reg.feePlan // a payment plan decides the coming installments; without one the next installment is asked for
+  if (remaining > 0 && !planned) {
     // fildes.md: next installment date + amount are mandatory whenever a balance is left.
     if (!input.nextInstallmentDate || !input.nextInstallmentAmount) throw new Error('Next installment date and amount are mandatory')
     if (input.nextInstallmentAmount > remaining) throw new Error('Next installment cannot exceed the remaining balance')
@@ -95,13 +102,170 @@ export async function recordPayment(tx: Tx, actor: Actor, raw: RecordPaymentInpu
   const receiptNo = await nextReceiptNo(tx, reg.branchId, branch.code)
   const [receipt] = await tx.insert(receipts).values({ receiptNo, branchId: reg.branchId, paymentId: pay.id }).returning()
 
-  // The payment settles whatever was scheduled; the next one (if any) replaces it.
-  await tx.update(installments).set({ status: 'paid' }).where(and(eq(installments.registrationId, reg.id), eq(installments.status, 'scheduled')))
-  if (remaining > 0) {
-    await tx.insert(installments).values({ branchId: reg.branchId, registrationId: reg.id, dueDate: input.nextInstallmentDate!, amount: input.nextInstallmentAmount! })
+  if (planned) {
+    // The money goes to the installments in the order they fall due; one paid in part stays scheduled for the rest.
+    await settleInstallments(tx, reg, remaining)
+  } else {
+    // The payment settles whatever was scheduled; the next one (if any) replaces it.
+    await tx.update(installments).set({ status: 'paid' }).where(and(eq(installments.registrationId, reg.id), eq(installments.status, 'scheduled')))
+    if (remaining > 0) {
+      await tx.insert(installments).values({ branchId: reg.branchId, registrationId: reg.id, dueDate: input.nextInstallmentDate!, amount: input.nextInstallmentAmount! })
+    }
   }
   await audit(tx, actor, { action: 'create', entity: 'payment', entityId: pay.id, after: { receiptNo, amount: input.amount, registrationId: reg.id } })
   return { payment: pay, receipt, balanceAfter: remaining }
+}
+
+type RegRef = { id: string; branchId: string }
+
+/**
+ * Makes the scheduled installments add up to what is still to be paid (`balance`), keeping their dates.
+ * Less to pay (a payment, a lower fee): the earliest installments are paid off first. More to pay (a higher fee):
+ * the difference goes on the last installment, or a new one a month from now when none is left.
+ */
+async function settleInstallments(tx: Tx, reg: RegRef, balance: number, why: 'payment' | 'fee_cut' = 'payment') {
+  const rows = await tx.select().from(installments).where(and(eq(installments.registrationId, reg.id), eq(installments.status, 'scheduled'))).orderBy(installments.dueDate, installments.createdAt)
+  let over = rows.reduce((n, r) => n + r.amount, 0) - balance
+  // A payment pays off the earliest installments; a lower fee comes off the last ones (and nothing was paid for those).
+  for (const r of why === 'payment' ? rows : [...rows].reverse()) {
+    if (over <= 0) break
+    if (r.amount <= over) { await tx.update(installments).set({ status: why === 'payment' ? 'paid' : 'cancelled' }).where(eq(installments.id, r.id)); over -= r.amount }
+    else { await tx.update(installments).set({ amount: r.amount - over }).where(eq(installments.id, r.id)); over = 0 }
+  }
+  if (over < 0) {
+    const last = rows[rows.length - 1]
+    if (last) await tx.update(installments).set({ amount: last.amount - over }).where(eq(installments.id, last.id))
+    else await tx.insert(installments).values({ branchId: reg.branchId, registrationId: reg.id, dueDate: sql`(current_date + 30)`, amount: -over })
+  }
+}
+
+export const feePlanInput = z.object({
+  type: z.enum(['full', 'installments']),
+  count: z.number().int().min(1).max(MAX_INSTALLMENTS),
+  pattern: z.enum(['monthly', 'alternate', 'custom']),
+  firstDue: isoDate,
+  /** Only for pattern 'custom': the installments as typed. */
+  lines: z.array(z.object({ dueDate: isoDate, amount: paise })).max(MAX_INSTALLMENTS).optional().nullable(),
+})
+export type FeePlanInput = z.infer<typeof feePlanInput>
+
+/** Replaces the coming installments of a registration by those of the plan, for what is still to be paid. No permission check: callers decide who may. */
+export async function writeFeePlan(tx: Tx, reg: RegRef, balance: number, raw: FeePlanInput) {
+  const input = feePlanInput.parse(raw)
+  const plan: FeePlan = { type: input.type, count: input.type === 'full' ? 1 : input.count, pattern: input.type === 'full' ? 'monthly' : input.pattern, firstDue: input.firstDue }
+  const lines: PlanLine[] = plan.type === 'installments' && plan.pattern === 'custom' ? input.lines ?? [] : buildPlan(balance, plan)
+  if (balance > 0) {
+    const problem = planProblem(balance, lines)
+    if (problem) throw new Error(problem)
+  }
+  await tx.update(installments).set({ status: 'cancelled' }).where(and(eq(installments.registrationId, reg.id), eq(installments.status, 'scheduled')))
+  if (balance > 0) await tx.insert(installments).values(lines.map((l) => ({ branchId: reg.branchId, registrationId: reg.id, dueDate: l.dueDate, amount: l.amount })))
+  await tx.update(registrations).set({ feePlan: { ...plan, count: plan.type === 'full' ? 1 : lines.length || plan.count } }).where(eq(registrations.id, reg.id))
+  return lines
+}
+
+/** Accounts sets or changes how the rest of a student's fee is paid. */
+export async function setFeePlan(tx: Tx, actor: Actor, raw: { registrationId: string; plan: FeePlanInput }) {
+  assertCan(actor, 'create', 'fee')
+  const [reg] = await tx.select().from(registrations).where(eq(registrations.id, z.string().uuid().parse(raw.registrationId))).for('update')
+  if (!reg) throw new Error('Registration not found')
+  const { balance } = await getBalance(tx, reg.id)
+  if (balance <= 0) throw new Error('Nothing is left to pay on this registration')
+  const lines = await writeFeePlan(tx, reg, balance, raw.plan)
+  await audit(tx, actor, { action: 'update', entity: 'fee_plan', entityId: reg.id, before: { plan: reg.feePlan }, after: { plan: raw.plan.type, installments: lines.length, balance } })
+  return lines
+}
+
+export type InstallmentRow = { id: string; dueDate: string; amount: number; status: 'scheduled' | 'paid' | 'cancelled' }
+/** What is still to come (and what was paid) for one registration, with its plan. */
+export async function feeSchedule(tx: Tx, actor: Actor, registrationId: string): Promise<{ plan: FeePlan | null; balance: FeeBalance; installments: InstallmentRow[] }> {
+  assertCan(actor, 'read', 'fee')
+  const [reg] = await tx.select({ id: registrations.id, feePlan: registrations.feePlan }).from(registrations).where(eq(registrations.id, z.string().uuid().parse(registrationId)))
+  if (!reg) throw new Error('Registration not found')
+  const rows = await tx.select().from(installments).where(and(eq(installments.registrationId, reg.id), sql`${installments.status} <> 'cancelled'`)).orderBy(installments.dueDate, installments.createdAt)
+  return { plan: reg.feePlan, balance: await getBalance(tx, reg.id), installments: rows.map((r) => ({ id: r.id, dueDate: String(r.dueDate), amount: r.amount, status: r.status })) }
+}
+
+// ---- Changing a student's total fees: only accounts does it; admissions sends a request ----
+
+export const feeChangeInput = z.object({
+  registrationId: z.string().uuid(),
+  newTotal: paise,
+  reason: z.string().trim().min(3, 'A reason is required').max(300),
+  /** A request may also (or only) ask for another payment plan. */
+  plan: feePlanInput.optional().nullable(),
+})
+export type FeeChangeInput = z.infer<typeof feeChangeInput>
+
+/** Changes the total fees of a registration. A rise is a further charge, a cut a discount, so the ledger stays the record. */
+export async function changeTotalFee(tx: Tx, actor: Actor, raw: FeeChangeInput) {
+  assertCan(actor, 'create', 'fee')
+  const input = feeChangeInput.parse(raw)
+  const [reg] = await tx.select().from(registrations).where(eq(registrations.id, input.registrationId)).for('update')
+  if (!reg) throw new Error('Registration not found')
+  const delta = input.newTotal - reg.totalFee
+  if (delta === 0) throw new Error('That is already the total fees')
+  const { balance } = await getBalance(tx, reg.id)
+  if (balance + delta < 0) throw new Error(`The student has already paid more than that: the total cannot go below ₹${((reg.totalFee - balance) / 100).toLocaleString('en-IN')}`)
+
+  await tx.insert(feeLedger).values({ branchId: reg.branchId, registrationId: reg.id, entryType: delta > 0 ? 'charge' : 'discount', amount: delta, note: `Total fees changed: ${input.reason}`, createdBy: actor.userId })
+  // The fee's parts follow in the same proportion (course fee + GST = total; the list fee is never below it).
+  const gst = reg.courseFee != null && reg.gstAmount != null && reg.totalFee > 0 ? Math.round(input.newTotal * reg.gstAmount / reg.totalFee) : null
+  await tx.update(registrations).set({
+    totalFee: input.newTotal, updatedAt: new Date(),
+    ...(gst != null ? { gstAmount: gst, courseFee: input.newTotal - gst } : {}),
+    ...(reg.listFee != null && reg.listFee < input.newTotal ? { listFee: input.newTotal } : {}),
+  }).where(eq(registrations.id, reg.id))
+  await settleInstallments(tx, reg, balance + delta, 'fee_cut')
+  await audit(tx, actor, { action: 'update', entity: 'registration_fee', entityId: reg.id, before: { totalFee: reg.totalFee }, after: { totalFee: input.newTotal, reason: input.reason } })
+  return { totalFee: input.newTotal, balance: balance + delta }
+}
+
+/** Admissions asks accounts to change a student's total fees. One open request per registration. */
+export async function requestFeeChange(tx: Tx, actor: Actor, raw: FeeChangeInput) {
+  if (!can(actor, 'update', 'registration') && !can(actor, 'create', 'registration')) throw new Error('Forbidden: request a fee change')
+  const input = feeChangeInput.parse(raw)
+  const [reg] = await tx.select().from(registrations).where(eq(registrations.id, input.registrationId))
+  if (!reg) throw new Error('Registration not found')
+  if (input.newTotal === reg.totalFee && !input.plan) throw new Error('Nothing is asked to change: give new total fees or a new payment plan')
+  const [open] = await tx.select({ id: feeChangeRequests.id }).from(feeChangeRequests).where(and(eq(feeChangeRequests.registrationId, reg.id), eq(feeChangeRequests.status, 'pending')))
+  if (open) throw new Error('A fee change is already waiting with accounts for this student')
+  const [row] = await tx.insert(feeChangeRequests).values({ branchId: reg.branchId, registrationId: reg.id, currentTotal: reg.totalFee, newTotal: input.newTotal, requestedPlan: input.plan ?? null, reason: input.reason, requestedBy: actor.userId }).returning()
+  await audit(tx, actor, { action: 'create', entity: 'fee_change_request', entityId: row.id, after: { registrationId: reg.id, from: reg.totalFee, to: input.newTotal } })
+  return row
+}
+
+export type FeeChangeRequestRow = { id: string; registrationId: string; regNo: string; name: string; currentTotal: number; newTotal: number; plan: FeePlanInput | null; reason: string; requestedBy: string | null; requestedAt: string }
+/** Fee changes waiting for accounts, oldest first. */
+export async function listFeeChangeRequests(tx: Tx, actor: Actor): Promise<FeeChangeRequestRow[]> {
+  assertCan(actor, 'read', 'fee')
+  const res = await tx.execute<Record<string, never>>(sql`
+    select q.id, q.registration_id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, r.total_fee, q.new_total, q.requested_plan, q.reason, u.name as requested_by, q.requested_at
+    from fee_change_requests q join registrations r on r.id = q.registration_id join persons p on p.id = r.person_id left join users u on u.id = q.requested_by
+    where q.status = 'pending' order by q.requested_at limit 100`)
+  return res.rows.map((r) => ({ id: r.id, registrationId: r.registration_id, regNo: r.reg_no, name: r.name, currentTotal: r.total_fee, newTotal: r.new_total, plan: r.requested_plan, reason: r.reason, requestedBy: r.requested_by, requestedAt: new Date(r.requested_at).toISOString() }))
+}
+
+/** Accounts approves (the total fees are then changed) or rejects a request. */
+export async function decideFeeChange(tx: Tx, actor: Actor, raw: { requestId: string; approve: boolean; note?: string | null }) {
+  assertCan(actor, 'create', 'fee')
+  const [q] = await tx.select().from(feeChangeRequests).where(eq(feeChangeRequests.id, z.string().uuid().parse(raw.requestId))).for('update')
+  if (!q || q.status !== 'pending') throw new Error('This request is no longer waiting')
+  const note = raw.note?.trim().slice(0, 300) || null
+  if (!raw.approve && !note) throw new Error('Say why the request is rejected')
+  if (raw.approve) {
+    const [reg] = await tx.select().from(registrations).where(eq(registrations.id, q.registrationId)).for('update')
+    if (q.newTotal !== reg.totalFee) await changeTotalFee(tx, actor, { registrationId: q.registrationId, newTotal: q.newTotal, reason: q.reason })
+    if (q.requestedPlan) {
+      const { balance } = await getBalance(tx, reg.id)
+      // The plan was drawn up for the balance at the time: set dates are kept only when they still add up.
+      const plan = q.requestedPlan.lines && q.requestedPlan.lines.reduce((n, l) => n + l.amount, 0) !== balance ? { ...q.requestedPlan, pattern: 'monthly' as const, lines: null } : q.requestedPlan
+      if (balance > 0) await writeFeePlan(tx, reg, balance, plan)
+    }
+  }
+  await tx.update(feeChangeRequests).set({ status: raw.approve ? 'approved' : 'rejected', decidedBy: actor.userId, decidedAt: new Date(), decisionNote: note }).where(eq(feeChangeRequests.id, q.id))
+  await audit(tx, actor, { action: raw.approve ? 'approve' : 'reject', entity: 'fee_change_request', entityId: q.id, after: { registrationId: q.registrationId, newTotal: q.newTotal, note } })
+  return { approved: raw.approve }
 }
 
 export async function applyDiscount(tx: Tx, actor: Actor, raw: DiscountInput) {
@@ -138,6 +302,10 @@ export type FeeRow = {
   nextDue: string | null
   nextDueAmount: number | null
   daysOverdue: number
+  /** How the fee is paid; null = no plan (the next installment is asked for with each payment). */
+  plan: FeePlan | null
+  /** Installments still to come. */
+  scheduled: number
 }
 
 const FEES_FROM = sql`
@@ -185,12 +353,13 @@ export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?:
   const res = await tx.execute<{
     registration_id: string; reg_no: string; name: string; phone: string; course: string; status: string
     charged: number; discounted: number; paid: number; balance: number
-    next_due: string | null; next_due_amount: number | null; days_overdue: number | null
+    next_due: string | null; next_due_amount: number | null; days_overdue: number | null; fee_plan: FeePlan | null; scheduled: number
   }>(sql`
     select r.id as registration_id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone,
       coalesce(c.title, r.custom_course_title, d.name) as course, r.status,
       b.charged, b.discounted, b.paid, b.balance,
-      nx.due_date::text as next_due, nx.amount as next_due_amount, greatest(current_date - nx.due_date, 0) as days_overdue
+      nx.due_date::text as next_due, nx.amount as next_due_amount, greatest(current_date - nx.due_date, 0) as days_overdue, r.fee_plan,
+      (select count(*)::int from installments i where i.registration_id = r.id and i.status = 'scheduled') as scheduled
     ${FEES_FROM}
     where ${where}
     order by ${order}
@@ -198,7 +367,7 @@ export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?:
   return res.rows.map((r) => ({
     registrationId: r.registration_id, regNo: r.reg_no, name: r.name, phone: r.phone, course: r.course, status: r.status,
     charged: r.charged, discounted: r.discounted, paid: r.paid, balance: r.balance,
-    nextDue: r.next_due, nextDueAmount: r.next_due_amount, daysOverdue: Number(r.days_overdue ?? 0),
+    nextDue: r.next_due, nextDueAmount: r.next_due_amount, daysOverdue: Number(r.days_overdue ?? 0), plan: r.fee_plan, scheduled: r.scheduled,
   }))
 }
 
@@ -281,4 +450,50 @@ export async function listFeesPage(tx: Tx, actor: Actor, opts: { q?: string; lim
   const { where } = feesWhere({ ...opts.query, q: opts.query?.q ?? opts.q })
   const [{ n }] = (await tx.execute<{ n: number }>(sql`select count(*)::int as n ${FEES_FROM} where ${where}`)).rows
   return { rows, total: n }
+}
+
+export type StudentFees = {
+  row: FeeRow
+  branch: string; department: string | null; enrollmentDate: string; listFee: number | null; gstAmount: number | null; totalFee: number
+  installments: InstallmentRow[]
+  receipts: { receiptNo: string; amount: number; paidAt: string; mode: string; txnRef: string | null }[]
+  ledger: { at: string; type: string; amount: number; note: string | null; by: string | null }[]
+  requests: { id: string; status: string; currentTotal: number; newTotal: number; plan: FeePlanInput | null; reason: string; requestedBy: string | null; requestedAt: string; decidedBy: string | null; decidedAt: string | null; decisionNote: string | null }[]
+}
+
+/** Everything about one student's fees, for their fees page. Open to accounts and to admissions (who can only send requests). */
+export async function studentFees(tx: Tx, actor: Actor, rawId: string): Promise<StudentFees | null> {
+  if (!can(actor, 'read', 'fee') && !can(actor, 'read', 'registration')) throw new Error('Forbidden: read fee')
+  const id = z.string().uuid().safeParse(rawId)
+  if (!id.success) return null
+  const res = await tx.execute<Record<string, never>>(sql`
+    select r.id as registration_id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone,
+      coalesce(c.title, r.custom_course_title, d.name) as course, r.status, b.charged, b.discounted, b.paid, b.balance,
+      nx.due_date::text as next_due, nx.amount as next_due_amount, greatest(current_date - nx.due_date, 0) as days_overdue, r.fee_plan,
+      (select count(*)::int from installments i where i.registration_id = r.id and i.status = 'scheduled') as scheduled,
+      br.name as branch, d.name as department, r.enrollment_date::text as enrollment_date, r.list_fee, r.gst_amount, r.total_fee
+    ${FEES_FROM} join branches br on br.id = r.branch_id
+    where r.id = ${id.data}`)
+  const r = res.rows[0]
+  if (!r) return null
+  const inst = await tx.select().from(installments).where(and(eq(installments.registrationId, id.data), sql`${installments.status} <> 'cancelled'`)).orderBy(installments.dueDate, installments.createdAt)
+  const rec = can(actor, 'read', 'receipt') ? await listReceipts(tx, actor, id.data) : []
+  const led = await tx.execute<Record<string, never>>(sql`
+    select l.created_at, l.entry_type::text as type, l.amount, l.note, u.name as by from fee_ledger l left join users u on u.id = l.created_by where l.registration_id = ${id.data} order by l.seq`)
+  const req = await tx.execute<Record<string, never>>(sql`
+    select q.id, q.status, q.current_total, q.new_total, q.requested_plan, q.reason, q.requested_at, q.decided_at, q.decision_note, u.name as requested_by, du.name as decided_by
+    from fee_change_requests q left join users u on u.id = q.requested_by left join users du on du.id = q.decided_by where q.registration_id = ${id.data} order by q.requested_at desc`)
+  const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null)
+  return {
+    row: {
+      registrationId: r.registration_id, regNo: r.reg_no, name: r.name, phone: r.phone, course: r.course, status: r.status,
+      charged: r.charged, discounted: r.discounted, paid: r.paid, balance: r.balance,
+      nextDue: r.next_due, nextDueAmount: r.next_due_amount, daysOverdue: Number(r.days_overdue ?? 0), plan: r.fee_plan, scheduled: r.scheduled,
+    },
+    branch: r.branch, department: r.department, enrollmentDate: r.enrollment_date, listFee: r.list_fee, gstAmount: r.gst_amount, totalFee: r.total_fee,
+    installments: inst.map((i) => ({ id: i.id, dueDate: String(i.dueDate), amount: i.amount, status: i.status })),
+    receipts: rec.map((x) => ({ receiptNo: x.receiptNo, amount: x.amount, paidAt: x.paidAt.toISOString(), mode: x.mode, txnRef: x.txnRef })),
+    ledger: led.rows.map((l) => ({ at: iso(l.created_at)!, type: l.type, amount: l.amount, note: l.note, by: l.by })),
+    requests: req.rows.map((q) => ({ id: q.id, status: q.status, currentTotal: q.current_total, newTotal: q.new_total, plan: q.requested_plan, reason: q.reason, requestedBy: q.requested_by, requestedAt: iso(q.requested_at)!, decidedBy: q.decided_by, decidedAt: iso(q.decided_at), decisionNote: q.decision_note })),
+  }
 }

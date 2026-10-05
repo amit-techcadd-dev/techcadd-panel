@@ -3,7 +3,9 @@
 import { AddButton } from '@/components/branch-gate'
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { Plus, X } from 'lucide-react'
+import { CalendarClock, Eye, FolderOpen, IdCard, IndianRupee, Plus, RefreshCw, X } from 'lucide-react'
+import { DatesForm, DetailsModal } from '@/components/registration-modals'
+import { MIN_FIRST_PAYMENT } from '@/modules/fees/plan'
 import { deleteDocumentAction, listDocumentsAction, queryRegistrationsAction, transitionRegistrationAction } from '@/app/actions'
 import { DOC_KINDS, type DocumentRow } from '@/modules/documents/kinds'
 import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
@@ -21,7 +23,13 @@ export type RegistrationRow = {
   status: RegistrationStatus
   kind: 'new' | 'upgrade'
   enrollmentDate: string
+  joiningDate: string | null
+  expectedEndDate: string | null
   totalFee: number // paise
+  /** Paid so far (paise). Under the minimum first payment the student is not active yet. */
+  settled: number
+  /** A fee change is waiting with accounts. */
+  feeRequest: boolean
   name: string
   phone: string
   department: string
@@ -63,6 +71,10 @@ export function RegistrationsPanel({
   const router = useRouter() // New registration is its own page
   const [editing, setEditing] = useState<RegistrationRow | null>(null)
   const [docsFor, setDocsFor] = useState<RegistrationRow | null>(null)
+  const [viewing, setViewing] = useState<RegistrationRow | null>(null)
+  const [dating, setDating] = useState<RegistrationRow | null>(null)
+  // A registered student is "inactive" until the first fee (at least the minimum) is received.
+  const inactive = (r: RegistrationRow) => r.status === 'active' && r.settled < MIN_FIRST_PAYMENT
   return (
     <section className="page-container table-page">
       <div className="page-heading">
@@ -107,10 +119,19 @@ export function RegistrationsPanel({
                   <td>{r.mode ?? '—'}</td>
                   <td>{inr(r.totalFee)}</td>
                   <td>{fmt(r.enrollmentDate)}</td>
-                  <td><span className={`status-badge ${STYLE[r.status]}`}><span className="status-dot" />{REG_STATUS_LABEL[r.status]}</span></td>
-                  <td><div style={{ display: 'flex', gap: 6 }}>
-                    <button className="filter-button" onClick={() => setDocsFor(r)}>Documents</button>
-                    {canUpdate && REG_TRANSITIONS[r.status].length > 0 && (r.status !== 'discontinued' || canReactivate) && <button className="filter-button" onClick={() => setEditing(r)}>Update</button>}
+                  <td>
+                    {inactive(r)
+                      ? <span className="status-badge status-slate" title={`Becomes active when at least ₹${MIN_FIRST_PAYMENT / 100} of the fee is received`}><span className="status-dot" />Inactive</span>
+                      : <span className={`status-badge ${STYLE[r.status]}`}><span className="status-dot" />{REG_STATUS_LABEL[r.status]}</span>}
+                    {r.feeRequest && <small>Fee change with accounts</small>}
+                  </td>
+                  <td><div className="row-actions">
+                    <button className="filter-button icon-only" title="View full details" aria-label={`View ${r.regNo}`} onClick={() => setViewing(r)}><Eye size={15} /></button>
+                    <a className="filter-button icon-only" title="ID card" aria-label={`ID card of ${r.regNo}`} href={`/registrations/${r.id}/id-card`} target="_blank" rel="noreferrer"><IdCard size={15} /></a>
+                    <button className="filter-button icon-only" title="Documents" aria-label={`Documents of ${r.regNo}`} onClick={() => setDocsFor(r)}><FolderOpen size={15} /></button>
+                    {canUpdate && <button className="filter-button icon-only" title="Edit dates (back-date)" aria-label={`Edit dates of ${r.regNo}`} onClick={() => setDating(r)}><CalendarClock size={15} /></button>}
+                    <a className="filter-button icon-only" title="Fees: details, installments and fee update request" aria-label={`Fees of ${r.regNo}`} href={`/fees/${r.id}`}><IndianRupee size={15} /></a>
+                    {canUpdate && REG_TRANSITIONS[r.status].length > 0 && (r.status !== 'discontinued' || canReactivate) && <button className="filter-button icon-only" title="Update status" aria-label={`Update status of ${r.regNo}`} onClick={() => setEditing(r)}><RefreshCw size={15} /></button>}
                   </div></td>
                 </tr>
               ))}
@@ -121,6 +142,8 @@ export function RegistrationsPanel({
         <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="registrations" />
       </div>
       {docsFor && <DocumentsModal row={docsFor} canEdit={canUpdate} onClose={() => setDocsFor(null)} />}
+      {viewing && <DetailsModal row={viewing} onClose={() => setViewing(null)} />}
+      {dating && <DatesForm row={dating} onClose={() => setDating(null)} onDone={(m) => { setDating(null); notify(m) }} />}
       {editing && <StatusForm row={editing} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
     </section>
   )

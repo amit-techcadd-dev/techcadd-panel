@@ -13,7 +13,9 @@ import { appOrigin } from '@/lib/app-url'
 import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, visitSummary, followUpCall, followUpLead, leadRecord, logCall, restoreDeleted, transitionEnquiry, updateCall, updateLead } from '@/modules/enquiries/service'
 import type { CreateEnquiryInput, FollowUpCallInput, FollowUpLeadInput, LogCallInput, TransitionInput, UpdateCallInput, UpdateLeadInput } from '@/modules/enquiries/validators'
 import { applyDiscount, listReceipts, recordPayment, type DiscountInput, type RecordPaymentInput } from '@/modules/fees/service'
-import { callForRegistration, createRegistration, enquiryForRegistration, registrationForUpgrade, searchRegistrationSources, searchRegistrationsToUpgrade, transitionRegistration, type SourceFilter } from '@/modules/registrations/service'
+import { studentFees, changeTotalFee, decideFeeChange, feeSchedule, requestFeeChange, setFeePlan, type FeeChangeInput, type FeePlanInput } from '@/modules/fees/service'
+import type { RegDatesInput } from '@/modules/registrations/validators'
+import { callForRegistration, registrationDetails, updateRegistrationDates, createRegistration, enquiryForRegistration, registrationForUpgrade, searchRegistrationSources, searchRegistrationsToUpgrade, transitionRegistration, type SourceFilter } from '@/modules/registrations/service'
 import type { CreateRegistrationInput, RegTransitionInput } from '@/modules/registrations/validators'
 
 export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
@@ -232,6 +234,55 @@ export async function transitionRegistrationAction(input: RegTransitionInput) {
   const res = await run(() => withTenant(actor, async (tx) => (await transitionRegistration(tx, actor, input)).status))
   if (res.ok) revalidatePath('/', 'layout')
   return res
+}
+
+/** Everything about one registration, for the details view. */
+export async function registrationDetailsAction(registrationId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => registrationDetails(tx, actor, registrationId)))
+}
+
+/** Back-dating: corrects a registration's dates. */
+export async function updateRegistrationDatesAction(input: RegDatesInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => updateRegistrationDates(tx, actor, input)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+/** Admissions asks accounts to change a student's total fees. */
+export async function requestFeeChangeAction(input: FeeChangeInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => (await requestFeeChange(tx, actor, input)).id))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+/** Accounts changes a student's total fees directly. */
+export async function changeTotalFeeAction(input: FeeChangeInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => changeTotalFee(tx, actor, input)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+export async function decideFeeChangeAction(input: { requestId: string; approve: boolean; note?: string | null }) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => decideFeeChange(tx, actor, input)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+export async function setFeePlanAction(input: { registrationId: string; plan: FeePlanInput }) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => (await setFeePlan(tx, actor, input)).length))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+export async function feeScheduleAction(registrationId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => feeSchedule(tx, actor, registrationId)))
 }
 
 export async function recordPaymentAction(input: RecordPaymentInput) {

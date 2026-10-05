@@ -1,4 +1,5 @@
-import { bigint, date, index, integer, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { bigint, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import type { FeePlanInput } from '@/modules/fees/service'
 import { branches, lookups, users } from './core'
 import { registrations } from './registrations'
 
@@ -66,4 +67,25 @@ export const receipts = pgTable(
     pdfObjectKey: text('pdf_object_key'), // filled by the receipt-PDF job (later)
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
+)
+
+// A request to change a student's total fees: admissions asks, accounts approves (the change is then made) or rejects.
+export const feeChangeRequests = pgTable(
+  'fee_change_requests',
+  {
+    id: id(),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    registrationId: uuid('registration_id').notNull().references(() => registrations.id),
+    currentTotal: integer('current_total').notNull(), // paise, when it was asked
+    newTotal: integer('new_total').notNull(), // the same as currentTotal when only the payment plan is to change
+    requestedPlan: jsonb('requested_plan').$type<FeePlanInput>(), // a new payment plan, when one is asked for
+    reason: text('reason').notNull(),
+    status: text('status').notNull().default('pending'), // pending | approved | rejected
+    requestedBy: uuid('requested_by').references(() => users.id),
+    requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+    decidedBy: uuid('decided_by').references(() => users.id),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    decisionNote: text('decision_note'),
+  },
+  (t) => [index('fee_change_requests_branch_idx').on(t.branchId, t.status, t.requestedAt)],
 )

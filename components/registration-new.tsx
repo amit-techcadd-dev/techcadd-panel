@@ -7,10 +7,13 @@ import { useEffect, useRef, useState, useTransition } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { IdCard as IdCardIcon } from 'lucide-react'
 import { ArrowLeft, ArrowRight, Camera, Check, CheckCircle2, ImageUp, ListPlus, Plus, RefreshCw, ScanFace, Trash2, UserRound, X } from 'lucide-react'
 import { callForRegistrationAction, enquiryForRegistrationAction, findRegistrationSourcesAction, findRegistrationsToUpgradeAction, registerStudentAction, registrationForUpgradeAction } from '@/app/actions'
 import { DateInput } from '@/components/date-input'
 import { EnquirySearch, type EnquiryHit } from '@/components/enquiry-search'
+import { FeePlanEditor, newPlanState, planLines, planPayload, planStateProblem, type PlanState } from '@/components/fee-plan-editor'
+import { planLabel } from '@/modules/fees/plan'
 import { Err } from '@/components/modal'
 import { checkFace, loadFaceDetector, type FaceCheck } from '@/lib/face-check'
 import type { Catalogs } from '@/modules/catalog/service'
@@ -95,7 +98,8 @@ const STEPS = [
 
 export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { catalogs: Catalogs; enquiry: EnquiryForRegistration | null; regNo: string | null; branchName: string | null }) {
   const router = useRouter()
-  const [done, setDone] = useState<{ regNo: string; name: string; note: string } | null>(null)
+  const [done, setDone] = useState<{ id: string; regNo: string; name: string; note: string } | null>(null)
+  const [plan, setPlan] = useState<PlanState>(() => newPlanState(today())) // how the fee is paid
   const [enq, setEnq] = useState<EnquiryForRegistration | null>(enquiry)
   const blank = (): F => ({ ...EMPTY, enrollmentDate: today(), joiningDate: today() })
   const [f, setF] = useState<F>(() => (enquiry ? fromEnquiry(enquiry, blank()) : blank()))
@@ -188,6 +192,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
     if (step === 0 && payPaise <= 0) return 'Enter the offer fee, or leave it empty when there is no discount.'
     if (step === 0 && payPaise > totalPaise) return `The offer fee cannot be more than the total fees (${inr(totalPaise)}).`
     if (step === 0 && (!f.enrollmentDate || !f.joiningDate)) return 'Choose the registration date and the joining date.'
+    if (step === 0 && planStateProblem(plan, payPaise)) return `Payment plan: ${planStateProblem(plan, payPaise)}`
     if (step === 1 && !f.dob) return 'Choose the date of birth.'
     if (step === 1 && !isValidAadhaar(f.aadhaar)) return 'The Aadhaar number is not valid. Check the 12 digits on the card.'
     return ''
@@ -220,7 +225,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
         customCourse: custom.on ? { title: custom.title, durationWeeks: custom.weeks ? Number(custom.weeks) : null, feeMode: custom.feeMode, modules: custom.modules.filter((m) => m.name.trim()).map((m) => ({ name: m.name, fee: byModule ? rupees(m.fee) : null })) } : null,
         enrollmentDate: f.enrollmentDate || today(), joiningDate: f.joiningDate || null,
         classMinutesPerDay: Number(f.dailyMin), classDaysPerWeek: Number(f.daysPerWeek), classStartTime: f.classStart || null, courseHours: totalHours || null, expectedEndDate: endDate || null,
-        totalFee: payPaise, listFee: totalPaise, courseFee: payBase, gstAmount: payGst,
+        totalFee: payPaise, feePlan: planPayload(plan, payPaise), listFee: totalPaise, courseFee: payBase, gstAmount: payGst,
         kind, previousRegistrationId: kind === 'upgrade' ? prev?.id ?? null : null,
       })
       if (!res.ok || !res.data) return setError(res.ok ? 'Could not register' : res.error)
@@ -238,12 +243,12 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
         const up = await fetch('/api/documents', { method: 'POST', body: fd }).then((r) => r.json()).catch(() => ({ ok: false, error: 'Upload failed' }))
         if (!up.ok) note = `${note} The Aadhaar card file was not saved (${up.error}). The office can add it from Documents.`.trim()
       }
-      setDone({ regNo: res.data.regNo, name: [f.firstName, f.lastName].filter(Boolean).join(' '), note })
+      setDone({ id: res.data.id, regNo: res.data.regNo, name: [f.firstName, f.lastName].filter(Boolean).join(' '), note })
       window.scrollTo({ top: 0 })
     })
   }
 
-  const reset = () => { setDone(null); setEnq(null); setCall(null); setPrev(null); setOwnSlot(false); setFilter('all'); setF(blank()); setPhoto(null); setIdCard(null); setCustom(NO_CUSTOM); setKind('new'); setError(''); setStep(0); setReached(0); router.refresh() /* the next registration no. */ }
+  const reset = () => { setDone(null); setEnq(null); setCall(null); setPrev(null); setOwnSlot(false); setFilter('all'); setF(blank()); setPhoto(null); setIdCard(null); setPlan(newPlanState(today())); setCustom(NO_CUSTOM); setKind('new'); setError(''); setStep(0); setReached(0); router.refresh() /* the next registration no. */ }
   const bar = (
     <header className="kiosk-bar">
       <Image src="/tce.webp" alt="techcadd" width={940} height={270} priority />
@@ -264,8 +269,9 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
             {done.note && <p className="section-hint" style={{ margin: 0 }}>{done.note}</p>}
             <p className="section-hint" style={{ margin: 0 }}>Please hand the device back to the office.</p>
             <div className="kiosk-done-actions">
+              <a className="button primary" href={`/registrations/${done.id}/id-card`} target="_blank" rel="noreferrer"><IdCardIcon size={16} /> Print ID card</a>
               <button type="button" className="button secondary" onClick={reset}>Register another student</button>
-              <Link className="button primary" href="/registrations" prefetch={false}>Back to panel</Link>
+              <Link className="button secondary" href="/registrations" prefetch={false}>Back to panel</Link>
             </div>
           </div>
         </div>
@@ -479,6 +485,10 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
               <div><dt>Discount{discountPaise > 0 && totalPaise ? ` (${Math.round(discountPaise * 1000 / totalPaise) / 10}%)` : ''}</dt><dd className={discountPaise > 0 ? 'off' : ''}>{!feePaise || offerTooHigh ? '—' : discountPaise > 0 ? `− ${inr(discountPaise)}` : 'No discount'}</dd></div>
               <div className="sum"><dt>Fees to pay</dt><dd>{offerTooHigh ? 'Fix the offer fee' : feePaise && payPaise > 0 ? inr(payPaise) : '—'}</dd></div>
             </dl>
+
+            <h3 className="reg-sub">Payment plan</h3>
+            <p className="section-hint" style={{ margin: '-6px 0 14px' }}>How the fees to pay are collected: all at once, or in installments. Accounts can change the plan later on the Fees page.</p>
+            <FeePlanEditor total={offerTooHigh ? 0 : payPaise} value={plan} onChange={setPlan} />
           </div>
         )}
 
@@ -533,6 +543,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
                   ['Course hours', totalHours ? `${totalHours} hours` : '—'], ['Expected to finish', endDate ? `${fmtDay(endDate)} (${span(runDays)})` : '—'],
                   ['Course fee', inr(feePaise)], [`GST (${f.gstPct}%)`, money(totalPaise - feePaise)], ['Total fees', inr(totalPaise)],
                   ['Discount', discountPaise > 0 ? `${inr(discountPaise)} (${Math.round(discountPaise * 1000 / totalPaise) / 10}%)` : 'No discount'], ['Fees to pay', inr(payPaise)],
+                  ['Payment plan', `${planLabel(planPayload(plan, payPaise))}${planLines(plan, payPaise)[0] ? `, first ${inr(planLines(plan, payPaise)[0].amount)} on ${fmtDay(planLines(plan, payPaise)[0].dueDate)}` : ''}`],
                 ]} />
                 <Review title="Student profile" onEdit={() => go(1)} rows={[
                   ['Name', name || '—'], ['Father\'s name', f.fatherName || '—'], ['Mother\'s name', f.motherName || '—'], ['Date of birth', fmtDay(f.dob || null)],

@@ -3,11 +3,11 @@ import { Screen } from '@/components/screen'
 import { requirePage } from '@/lib/panel/base'
 import { withTenant } from '@/lib/db/withTenant'
 import { loadCatalogs } from '@/modules/catalog/service'
-import { listFeesPage } from '@/modules/fees/service'
+import { listFeeChangeRequests, listFeesPage } from '@/modules/fees/service'
 import { summaries } from '@/modules/reports/service'
 
 export default async function Page() {
   const { actor, ok } = await requirePage('Fees')
-  const d = await withTenant(actor, async (tx) => ({ fees: await listFeesPage(tx, actor, { limit: 25 }), catalogs: await loadCatalogs(tx), sums: await summaries(tx, actor) }))
-  return <Screen name="fees" props={{ rows: d.fees.rows, total: d.fees.total, summary: d.sums.fees, paymentModes: d.catalogs.paymentModes, departments: d.catalogs.departments, canCollect: ok('create', 'fee'), canDiscount: ok('create', 'fee') || ok('approve', 'fee') }} />
+  const d = await withTenant(actor, async (tx) => ({ fees: await listFeesPage(tx, actor, { limit: 25 }), catalogs: await loadCatalogs(tx), sums: await summaries(tx, actor), requests: await listFeeChangeRequests(tx, actor) }))
+  return <Screen name="fees" props={{ rows: d.fees.rows, total: d.fees.total, summary: d.sums.fees, paymentModes: d.catalogs.paymentModes, departments: d.catalogs.departments, requests: d.requests, canCollect: ok('create', 'fee'), canDiscount: ok('create', 'fee') || ok('approve', 'fee') }} />
 }

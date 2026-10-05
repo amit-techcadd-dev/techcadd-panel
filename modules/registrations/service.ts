@@ -9,12 +9,13 @@ import { branches, courses, departments, enquiries, lookups, personOccupations, 
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { nextRegNo, peekRegNo } from '@/lib/numbering'
 import { transitionEnquiry } from '../enquiries/service'
-import { postCharge } from '../fees/service'
+import { postCharge, writeFeePlan } from '../fees/service'
+import { MIN_FIRST_PAYMENT, type FeePlan } from '../fees/plan'
 import { upsertPerson } from '../people/upsert'
 import { REG_TRANSITIONS } from './status'
 import {
-  createRegistrationInput, regTransitionInput,
-  type CreateRegistrationInput, type RegTransitionInput,
+  createRegistrationInput, regDatesInput, regTransitionInput,
+  type CreateRegistrationInput, type RegDatesInput, type RegTransitionInput,
 } from './validators'
 
 export { REG_TRANSITIONS } from './status'
@@ -91,6 +92,7 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
     })
     .returning()
   await postCharge(tx, actor, { id: reg.id, branchId, totalFee })
+  if (input.feePlan) await writeFeePlan(tx, { id: reg.id, branchId }, totalFee, input.feePlan)
   await tx.insert(registrationEvents).values({ registrationId: reg.id, branchId, byUser: actor.userId, fromStatus: null, toStatus: 'active', note: enquiryId ? 'Converted from enquiry' : 'Direct registration' })
 
   if (enquiryId) {
@@ -153,6 +155,10 @@ export async function listRegistrations(
     .select({
       id: registrations.id, enquiryId: registrations.enquiryId, regNo: registrations.regNo, status: registrations.status, kind: registrations.kind,
       enrollmentDate: registrations.enrollmentDate, totalFee: registrations.totalFee,
+      joiningDate: sql<string | null>`${registrations.joiningDate}::text`, expectedEndDate: sql<string | null>`${registrations.expectedEndDate}::text`,
+      // Paid so far (anything that brought the balance down other than a discount). Below the minimum the student is not active yet.
+      settled: sql<number>`coalesce((select b.charged - b.discounted - b.balance from v_fee_balance b where b.registration_id = ${registrations.id}), 0)::int`,
+      feeRequest: sql<boolean>`exists (select 1 from fee_change_requests q where q.registration_id = ${registrations.id} and q.status = 'pending')`,
       name,
       phone: persons.phone, department: departments.name, course: sql<string | null>`coalesce(${courses.title}, ${registrations.customCourseTitle})`, mode: mode.value,
     })
@@ -336,5 +342,69 @@ export async function registrationForUpgrade(tx: Tx, actor: Actor, rawId: string
     ...personOf(r), id: r.id, regNo: r.reg_no, status: r.status, kind: r.kind, departmentId: r.department_id, courseId: null, classModeId: r.class_mode_id,
     courseFee: null, proposedFee: null, department: r.department, course: r.course, classMode: r.class_mode,
     enrollmentDate: r.enrollment_date, joiningDate: r.joining_date, expectedEndDate: r.expected_end_date, totalFee: r.total_fee, paid: r.paid, balance: r.balance,
+  }
+}
+
+/** Corrects the dates of a registration afterwards (back-dating), with the reason kept in the history and the audit log. */
+export async function updateRegistrationDates(tx: Tx, actor: Actor, raw: RegDatesInput) {
+  assertCan(actor, 'update', 'registration')
+  const input = regDatesInput.parse(raw)
+  const [reg] = await tx.select().from(registrations).where(eq(registrations.id, input.registrationId)).for('update')
+  if (!reg) throw new Error('Registration not found')
+  const before = { enrollmentDate: String(reg.enrollmentDate), joiningDate: reg.joiningDate ? String(reg.joiningDate) : null, expectedEndDate: reg.expectedEndDate ? String(reg.expectedEndDate) : null }
+  const after = { enrollmentDate: input.enrollmentDate, joiningDate: input.joiningDate ?? null, expectedEndDate: input.expectedEndDate ?? null }
+  if (JSON.stringify(before) === JSON.stringify(after)) throw new Error('No date was changed')
+  await tx.update(registrations).set({ ...after, updatedAt: new Date() }).where(eq(registrations.id, reg.id))
+  await tx.insert(registrationEvents).values({ registrationId: reg.id, branchId: reg.branchId, byUser: actor.userId, fromStatus: reg.status, toStatus: reg.status, note: `Dates changed: ${input.note}` })
+  await audit(tx, actor, { action: 'update', entity: 'registration_dates', entityId: reg.id, before, after: { ...after, note: input.note } })
+  return after
+}
+
+export type RegistrationDetails = {
+  id: string; regNo: string; status: string; kind: string; active: boolean
+  branch: string; branchCity: string | null
+  name: string; firstName: string; lastName: string | null; phone: string; altPhone: string | null; guardianPhone: string | null; email: string | null
+  fatherName: string | null; motherName: string | null; dob: string | null; gender: string | null; address: string | null; aadhaarNo: string | null
+  occupation: string | null; qualification: string | null; schoolOrCollege: string | null
+  department: string | null; course: string | null; customModules: string[]; classMode: string | null
+  enrollmentDate: string; joiningDate: string | null; expectedEndDate: string | null
+  classMinutesPerDay: number | null; classDaysPerWeek: number | null; classStartTime: string | null; courseHours: number | null
+  listFee: number | null; courseFee: number | null; gstAmount: number | null; totalFee: number; paid: number; balance: number
+  feePlan: FeePlan | null; installments: { dueDate: string; amount: number; status: string }[]
+  enquiryNo: string | null; upgradedFrom: string | null; photoId: string | null; createdBy: string | null; createdAt: string
+}
+
+/** Everything about one registration and its student: the details view of the registrations table and the ID card. */
+export async function registrationDetails(tx: Tx, actor: Actor, rawId: string): Promise<RegistrationDetails | null> {
+  assertCan(actor, 'read', 'registration')
+  if (!UUID.test(rawId)) return null
+  const res = await tx.execute<Record<string, never>>(sql`
+    select r.id, r.reg_no, r.status::text as status, r.kind::text as kind, r.enrollment_date::text as enrollment_date, r.joining_date::text as joining_date,
+      r.expected_end_date::text as expected_end_date, r.class_minutes_per_day, r.class_days_per_week, r.class_start_time, r.course_hours,
+      r.list_fee, r.course_fee, r.gst_amount, r.total_fee, r.fee_plan, r.custom_course, r.created_at, ${PERSON_COLS},
+      br.name as branch, br.city as branch_city, d.name as department, coalesce(c.title, r.custom_course_title) as course, md.value as class_mode, ot.value as occupation,
+      coalesce(b.charged - b.discounted - b.balance, 0)::int as paid, coalesce(b.balance, 0)::int as balance,
+      e.enquiry_no, pr.reg_no as upgraded_from, u.name as created_by,
+      (select dc.id from registration_documents dc where dc.registration_id = r.id and dc.kind = 'photo' order by dc.uploaded_at desc limit 1) as photo_id
+    from registrations r join persons p on p.id = r.person_id join branches br on br.id = r.branch_id
+      left join departments d on d.id = r.department_id left join courses c on c.id = r.course_id left join lookups md on md.id = r.class_mode_id
+      left join v_fee_balance b on b.registration_id = r.id left join enquiries e on e.id = r.enquiry_id
+      left join registrations pr on pr.id = r.previous_registration_id left join users u on u.id = r.created_by
+      ${LATEST_OCC} left join lookups ot on ot.id = occ.type_id
+    where r.id = ${rawId}`)
+  const r = res.rows[0]
+  if (!r) return null
+  const inst = await tx.execute<{ due_date: string; amount: number; status: string }>(sql`
+    select due_date::text as due_date, amount, status::text as status from installments where registration_id = ${rawId} and status <> 'cancelled' order by due_date, created_at`)
+  const custom = r.custom_course as { modules?: { name: string }[] } | null
+  return {
+    ...personOf(r), id: r.id, regNo: r.reg_no, status: r.status, kind: r.kind, active: (r.paid as number) >= MIN_FIRST_PAYMENT,
+    branch: r.branch, branchCity: r.branch_city, name: [r.first_name, r.last_name].filter(Boolean).join(' '),
+    occupation: r.occupation, department: r.department, course: r.course, customModules: custom?.modules?.map((m) => m.name) ?? [], classMode: r.class_mode,
+    enrollmentDate: r.enrollment_date, joiningDate: r.joining_date, expectedEndDate: r.expected_end_date,
+    classMinutesPerDay: r.class_minutes_per_day, classDaysPerWeek: r.class_days_per_week, classStartTime: r.class_start_time, courseHours: r.course_hours,
+    listFee: r.list_fee, courseFee: r.course_fee, gstAmount: r.gst_amount, totalFee: r.total_fee, paid: r.paid, balance: r.balance,
+    feePlan: r.fee_plan, installments: inst.rows.map((i) => ({ dueDate: i.due_date, amount: i.amount, status: i.status })),
+    enquiryNo: r.enquiry_no, upgradedFrom: r.upgraded_from, photoId: r.photo_id, createdBy: r.created_by, createdAt: new Date(r.created_at).toISOString(),
   }
 }

@@ -1,6 +1,7 @@
 import { date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
 import { branches, courses, departments, lookups, users } from './core'
 import { enquiries, persons } from './admissions'
+import type { FeePlan } from '@/modules/fees/plan'
 
 const id = () => uuid('id').primaryKey().defaultRandom()
 
@@ -33,6 +34,7 @@ export const registrations = pgTable(
     courseHours: integer('course_hours'), // the whole course, in hours
     expectedEndDate: date('expected_end_date'),
     totalFee: integer('total_fee').notNull().default(0), // paise
+    feePlan: jsonb('fee_plan').$type<FeePlan>(), // paid in full or in installments, and on what schedule (the installments table has the dates)
     listFee: integer('list_fee'), // paise: the course's fee with GST before any offer; the discount given = listFee - totalFee
     courseFee: integer('course_fee'), // paise, before GST; with gstAmount it adds up to totalFee (both NULL on older records)
     gstAmount: integer('gst_amount'), // paise

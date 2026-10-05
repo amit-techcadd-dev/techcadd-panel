@@ -17,6 +17,7 @@ import { ReportsPanel } from '@/components/reports-panel'
 import { RoleHome } from '@/components/role-home'
 import { RolesPanel } from '@/components/roles-panel'
 import { SettingsPanel } from '@/components/settings-panel'
+import { StudentFeesPage } from '@/components/student-fees'
 import { StudentsPanel } from '@/components/students-panel'
 import { TimetablePanel } from '@/components/timetable'
 import { UsersPanel } from '@/components/users-panel'
@@ -31,6 +32,7 @@ export type ScreenProps =
   | { name: 'enquiries'; props: P<typeof EnquiriesPanel> }
   | { name: 'registrations'; props: P<typeof RegistrationsPanel> }
   | { name: 'fees'; props: P<typeof FeesPanel> }
+  | { name: 'studentFees'; props: P<typeof StudentFeesPage> }
   | { name: 'students'; props: P<typeof StudentsPanel> }
   | { name: 'attendance'; props: P<typeof AttendancePanel> }
   | { name: 'timetable'; props: P<typeof TimetablePanel> }
@@ -55,6 +57,7 @@ export function Screen(s: ScreenProps) {
     case 'enquiries': return <EnquiriesPanel {...s.props} notify={notify} />
     case 'registrations': return <RegistrationsPanel {...s.props} notify={notify} />
     case 'fees': return <FeesPanel {...s.props} notify={notify} />
+    case 'studentFees': return <StudentFeesPage {...s.props} notify={notify} />
     case 'students': return <StudentsPanel {...s.props} notify={notify} />
     case 'attendance': return <AttendancePanel {...s.props} notify={notify} />
     case 'timetable': return <TimetablePanel {...s.props} />

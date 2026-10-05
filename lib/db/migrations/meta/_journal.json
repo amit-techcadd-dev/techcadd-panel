@@ -309,6 +309,13 @@
       "when": 1791029689600,
       "tag": "0043_registration_schedule",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1791033289600,
+      "tag": "0044_fee_plan_requests",
+      "breakpoints": true
     }
   ]
 }

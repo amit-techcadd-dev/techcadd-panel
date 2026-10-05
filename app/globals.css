@@ -395,6 +395,49 @@ td input, th input { accent-color: var(--indigo); }
 .reg-wizard [data-error] input, .reg-wizard [data-error] select, .reg-wizard [data-error] textarea { border-color: #dc2626; box-shadow: 0 0 0 3px #dc26261a; }
 .reg-wizard [data-error] .reg-note { display: none; }
 .reg-error { flex: 1 1 100%; margin: 0; padding: 12px 16px; border: 1px solid #f3b4b4; border-radius: 14px; background: #fef2f2; color: #b91c1c; font-size: 14px; font-weight: 600; }
+.plan-editor .form-grid + .plan-lines { margin-top: 16px; }
+.plan-lines { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.plan-line { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--tint-2); color: var(--text); font-size: 13.5px; }
+.plan-line.edit { grid-template-columns: 26px minmax(0, 1fr) 150px auto; padding: 8px 10px; background: #fff; }
+.plan-line i { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #fff; color: var(--muted); font-size: 12px; font-style: normal; font-weight: 700; }
+.plan-line.edit i { background: var(--tint-2); }
+.plan-line strong { color: var(--ink); font-size: 14.5px; }
+.plan-line.edit input { height: 42px; padding: 0 12px; border: 1px solid #dcdff0; border-radius: 10px; font-size: 14px; width: 100%; }
+.plan-line.edit .date-field { display: block; }
+.plan-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; font-weight: 600; }
+.plan-foot .button { height: 38px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; }
+.plan-foot .ok { color: #12a150; }
+.plan-foot .bad { color: #dc2626; }
+.form-problem { margin: 12px 0 0; padding: 10px 14px; border: 1px solid #f3b4b4; border-radius: 12px; background: #fef2f2; color: #b91c1c; font-size: 13px; font-weight: 600; }
+.modal-card.step-modal.wide { width: min(920px, 100%); }
+.reg-view { display: grid; gap: 18px; }
+.reg-view-top { display: flex; gap: 18px; align-items: center; }
+.reg-view-top > div:last-child { display: grid; gap: 6px; justify-items: start; min-width: 0; }
+.reg-view-top strong { color: var(--ink); font-size: 19px; font-weight: 800; }
+.reg-view-top span { color: var(--text); font-size: 13.5px; }
+.reg-view-top .button { height: 36px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; }
+.reg-view-photo { flex: none; display: grid; place-items: center; width: 108px; height: 108px; border: 1px solid var(--line); border-radius: 18px; background: var(--tint-2); color: var(--faint); overflow: hidden; }
+.reg-view-photo img { width: 100%; height: 100%; object-fit: cover; }
+.reg-view-badges { display: flex; gap: 6px; flex-wrap: wrap; }
+.reg-view-block { padding-top: 16px; border-top: 1px solid var(--line); }
+.reg-view-block h3 { margin: 0 0 12px; color: var(--ink); font-size: 14.5px; font-weight: 800; }
+.fee-requests { margin-bottom: 16px; border: 1px solid #f1dca8; background: #fffdf5; }
+.kiosk-done-actions .button { display: inline-flex; align-items: center; gap: 8px; }
+@media (max-width: 600px) { .plan-line.edit { grid-template-columns: 26px minmax(0, 1fr) auto; } .plan-line.edit > input { grid-column: 2; grid-row: 2; } .reg-view-top { align-items: flex-start; } }
+.fee-page { display: grid; gap: 16px; }
+.fee-page .page-heading, .fee-page .table-summary { margin-bottom: 0; }
+.fee-back { display: inline-flex; align-items: center; gap: 6px; width: fit-content; color: var(--muted); font-size: 13px; font-weight: 600; text-decoration: none; }
+.fee-back:hover { color: var(--ink); }
+.fee-page .heading-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.fee-page .heading-actions .button, .fee-action-row .button { display: inline-flex; align-items: center; gap: 8px; }
+.fee-action-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.fee-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.fee-note { margin: 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--tint-2); color: var(--text); font-size: 13.5px; }
+.fee-page .fee-requests { margin-bottom: 0; }
+.fee-page .full-label { margin-top: 16px; }
+.plan-line.paid { opacity: .7; }
+.plan-line.paid strong { color: #12a150; }
+@media (max-width: 980px) { .fee-grid { grid-template-columns: 1fr; } }
 .reg-total dd.off { color: #12a150; }
 .reg-total .sum { background: var(--navy); }
 .reg-total .sum dt { color: #ffffffb3; }
