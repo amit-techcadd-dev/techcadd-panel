@@ -503,7 +503,7 @@ export type StudentFees = {
   row: FeeRow
   branch: string; department: string | null; enrollmentDate: string; listFee: number | null; gstAmount: number | null; totalFee: number
   installments: InstallmentRow[]
-  receipts: { receiptNo: string; amount: number; paidAt: string; mode: string; txnRef: string | null; paperSlip: boolean; receivedBy: string | null; proofs: { id: string; fileName: string; slip: boolean }[] }[]
+  receipts: { receiptNo: string; amount: number; paidAt: string; mode: string; txnRef: string | null; paperSlip: boolean; receivedBy: string | null; proofs: { id: string; fileName: string; mime: string; slip: boolean }[] }[]
   ledger: { at: string; type: string; amount: number; note: string | null; by: string | null }[]
   requests: { id: string; status: string; currentTotal: number; newTotal: number; plan: FeePlanInput | null; reason: string; requestedBy: string | null; requestedAt: string; decidedBy: string | null; decidedAt: string | null; decisionNote: string | null }[]
 }
@@ -526,7 +526,7 @@ export async function studentFees(tx: Tx, actor: Actor, rawId: string): Promise<
   const inst = await tx.select().from(installments).where(and(eq(installments.registrationId, id.data), sql`${installments.status} <> 'cancelled'`)).orderBy(installments.dueDate, installments.createdAt)
   const rec = can(actor, 'read', 'receipt') ? (await tx.execute<Record<string, never>>(sql`
     select rc.receipt_no, pay.amount, pay.paid_at, m.value as mode, pay.txn_ref, pay.manual_slip_no, u.name as received_by,
-      coalesce((select json_agg(json_build_object('id', dc.id, 'fileName', dc.file_name, 'slip', dc.kind = 'payment_slip') order by dc.kind desc, dc.uploaded_at) from registration_documents dc where dc.payment_id = pay.id), '[]'::json) as proofs
+      coalesce((select json_agg(json_build_object('id', dc.id, 'fileName', dc.file_name, 'mime', dc.mime, 'slip', dc.kind = 'payment_slip') order by dc.kind desc, dc.uploaded_at) from registration_documents dc where dc.payment_id = pay.id), '[]'::json) as proofs
     from receipts rc join payments pay on pay.id = rc.payment_id join lookups m on m.id = pay.mode_id left join users u on u.id = pay.received_by
     where pay.registration_id = ${id.data} order by pay.paid_at desc, rc.receipt_no desc`)).rows : []
   const led = await tx.execute<Record<string, never>>(sql`

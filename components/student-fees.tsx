@@ -3,7 +3,7 @@
 // history, and everything that can be done about them. Accounts changes the fees here; admissions sends a request.
 import { useState, useTransition } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { ArrowLeft, Banknote, CalendarRange, CircleDollarSign, FilePenLine, History, IdCard, LayoutList, Paperclip, Percent, ReceiptText, Send, SlidersHorizontal, Undo2, FileImage, Printer } from 'lucide-react'
+import { ArrowLeft, Banknote, CalendarRange, CircleDollarSign, FilePenLine, History, IdCard, LayoutList, Paperclip, Percent, ReceiptText, Send, SlidersHorizontal, Undo2, FileImage, Printer, X } from 'lucide-react'
 import { decideFeeChangeAction, requestFeeChangeAction } from '@/app/actions'
 import { FeePlanEditor, newPlanState, planPayload, planStateProblem, type PlanState } from '@/components/fee-plan-editor'
 import { DiscountForm, PlanForm, TotalForm } from '@/components/fees-panel'
@@ -49,6 +49,7 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
   const asked = useSearchParams().get('tab')
   const [tab, setTab] = useState<Tab>(() => tabs.find((t) => t[0] === asked)?.[0] ?? 'overview')
   const [ver, setVer] = useState(0) // a saved form starts empty again
+  const [preview, setPreview] = useState<{ r: StudentFees['receipts'][number]; show: 'receipt' | 'proof' } | null>(null) // a receipt or proof, shown in a small pop-up
   const pending = d.requests.find((q) => q.status === 'pending')
   const inactive = r.status === 'active' && total - r.balance < MIN_FIRST_PAYMENT
   const done = (m: string) => { setVer((v) => v + 1); notify(m) }
@@ -155,12 +156,12 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
                   <td>{x.mode}<small>{online ? 'Online' : 'Offline'}{x.txnRef ? ` · ${x.txnRef}` : ''}</small></td>
                   {/* what the student holds: the uploaded paper slip, the e-receipt (online) or the printed receipt */}
                   <td>
-                    <a className="filter-button" href={`/receipts/${encodeURIComponent(x.receiptNo)}`} target="_blank" rel="noreferrer">{x.paperSlip ? <><FileImage size={14} /> Uploaded receipt</> : online ? <><ReceiptText size={14} /> E-receipt</> : <><Printer size={14} /> Receipt</>}</a>
+                    <button type="button" className="filter-button" onClick={() => setPreview({ r: x, show: 'receipt' })}>{x.paperSlip ? <><FileImage size={14} /> Uploaded receipt</> : online ? <><ReceiptText size={14} /> E-receipt</> : <><Printer size={14} /> Receipt</>}</button>
                     <small>{x.paperSlip ? 'Paper slip, as uploaded' : online ? 'Made automatically' : 'To print and sign'}</small>
                   </td>
                   <td>
                     {proofs.length
-                      ? proofs.map((pf) => <a key={pf.id} className="filter-button" href={`/documents/${pf.id}`} target="_blank" rel="noreferrer" title={pf.fileName}><Paperclip size={14} /> View proof</a>)
+                      ? proofs.map((pf) => <button key={pf.id} type="button" className="filter-button" title={pf.fileName} onClick={() => setPreview({ r: x, show: 'proof' })}><Paperclip size={14} /> View proof</button>)
                       : <span style={{ color: 'var(--faint)' }}>{channel === 'cash' ? 'Not needed (cash)' : 'Not uploaded'}</span>}
                   </td>
                   <td>{x.receivedBy ?? '—'}</td><td style={{ textAlign: 'right' }}><strong>{inr(x.amount)}</strong></td>
@@ -217,6 +218,7 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
 
         </>
       )}
+      {preview && <ReceiptPreview r={preview.r} show={preview.show} name={r.name} onClose={() => setPreview(null)} />}
     </section>
   )
 }
@@ -297,5 +299,39 @@ function RequestForm({ d, notify }: { d: StudentFees; notify: (m: string) => voi
       {error && <p role="alert" className="form-problem">{error}</p>}
       <div className="fee-action-row" style={{ marginTop: 14 }}><button className="button primary" disabled={pending}><Send size={16} /> {pending ? 'Sending…' : 'Send request to accounts'}</button></div>
     </form>
+  )
+}
+
+/** A receipt or a proof of payment in a small pop-up: the uploaded picture, or the receipt's main lines. */
+function ReceiptPreview({ r, show, name, onClose }: { r: StudentFees['receipts'][number]; show: 'receipt' | 'proof'; name: string; onClose: () => void }) {
+  const online = paymentChannel(r.mode) === 'online'
+  // the uploaded paper slip is the receipt of an offline-slip payment; the proof is the payment's own screenshot or cheque
+  const files = r.proofs.filter((p) => (show === 'proof' ? !p.slip : p.slip))
+  const title = show === 'proof' ? 'Proof of payment' : r.paperSlip ? 'Uploaded receipt (paper slip)' : online ? 'E-receipt' : 'Receipt'
+  const full = `/receipts/${encodeURIComponent(r.receiptNo)}`
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.currentTarget === e.target && onClose()}>
+      <div className="modal-card rc-pop" role="dialog" aria-label={title}>
+        <div className="modal-head"><div><h2>{title}</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
+        <dl className="rc-pop-lines">
+          <div><dt>{r.paperSlip ? 'Slip ID' : 'Receipt no.'}</dt><dd>{r.receiptNo}</dd></div>
+          <div><dt>Amount</dt><dd><strong>{inr(r.amount)}</strong></dd></div>
+          <div><dt>Date</dt><dd>{fmt(r.paidAt)}</dd></div>
+          <div><dt>Mode</dt><dd>{r.mode}{r.txnRef ? ` · ${r.txnRef}` : ''}</dd></div>
+          <div><dt>Received from</dt><dd>{name}</dd></div>
+          <div><dt>Received by</dt><dd>{r.receivedBy ?? '—'}</dd></div>
+        </dl>
+        {files.map((f) => (f.mime === 'application/pdf'
+          ? <a key={f.id} className="button secondary" href={`/documents/${f.id}`}>Download {f.fileName}</a>
+          // eslint-disable-next-line @next/next/no-img-element
+          : <img key={f.id} className="rc-pop-img" src={`/documents/${f.id}`} alt={title} />))}
+        {show === 'receipt' && !r.paperSlip && <p className="section-hint" style={{ margin: '12px 0 0' }}>{online ? 'Made automatically for the online payment. Non-refundable.' : 'To print and sign. Non-refundable.'}</p>}
+        {show !== 'receipt' && !files.length && <p className="section-hint" style={{ margin: '12px 0 0' }}>No proof was uploaded for this payment.</p>}
+        <div className="modal-actions">
+          <button type="button" className="button secondary" onClick={onClose}>Close</button>
+          {show === 'receipt' && !r.paperSlip && <a className="button primary" href={full} target="_blank" rel="noreferrer"><Printer size={15} /> Print</a>}
+        </div>
+      </div>
+    </div>
   )
 }
