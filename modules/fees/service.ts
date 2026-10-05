@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
-import { branches, feeChangeRequests, feeLedger, installments, lookups, payments, receipts, registrations, settings } from '@/lib/db/schema'
+import { branches, feeChangeRequests, feeLedger, installments, lookups, payments, receipts, registrationDocuments, registrations, settings } from '@/lib/db/schema'
 import { buildPlan, MAX_INSTALLMENTS, MIN_FIRST_PAYMENT, paymentChannel, paymentProblem, planProblem, type FeePlan, type PlanLine } from './plan'
 import { attachPaymentProof } from '../documents/service'
 import type { Actor, Tx } from '@/lib/db/withTenant'
@@ -24,8 +24,8 @@ export const recordPaymentInput = z.object({
   /** The day the money was received, when not today (never in the future). */
   paidOn: isoDate.optional().nullable(),
   remark: z.string().trim().max(200).optional().nullable(),
-  /** The number of the paper slip already given to the student; the receipt made here is then its e-slip. */
-  manualSlipNo: z.string().trim().max(60).optional().nullable(),
+  /** A paper slip was given at the desk: it gets a slip ID and is kept as uploaded; no e-receipt is made. */
+  paperSlip: z.boolean().optional(),
   nextInstallmentDate: isoDate.optional().nullable(),
   nextInstallmentAmount: paise.optional().nullable(),
 })
@@ -90,11 +90,6 @@ export async function recordPayment(tx: Tx, actor: Actor, raw: RecordPaymentInpu
     const dup = await tx.execute<{ receipt_no: string }>(sql`select rc.receipt_no from payments p join receipts rc on rc.payment_id = p.id where p.mode_id = ${mode.id} and lower(p.txn_ref) = lower(${input.txnRef}) limit 1`)
     if (dup.rows[0]) throw new Error(`This reference is already recorded on receipt ${dup.rows[0].receipt_no}`)
   }
-  if (input.manualSlipNo) {
-    const dup = await tx.execute<{ receipt_no: string }>(sql`select rc.receipt_no from payments p join receipts rc on rc.payment_id = p.id where p.branch_id = ${reg.branchId} and lower(p.manual_slip_no) = lower(${input.manualSlipNo}) limit 1`)
-    if (dup.rows[0]) throw new Error(`Paper slip ${input.manualSlipNo} is already entered (e-slip ${dup.rows[0].receipt_no})`)
-  }
-
   const { balance } = await getBalance(tx, reg.id)
   if (balance <= 0) throw new Error('Nothing is due on this registration')
   if (input.amount > balance) throw new Error('Amount is more than the outstanding balance')
@@ -113,12 +108,12 @@ export async function recordPayment(tx: Tx, actor: Actor, raw: RecordPaymentInpu
   }
 
   const [branch] = await tx.select().from(branches).where(eq(branches.id, reg.branchId))
+  const receiptNo = await nextReceiptNo(tx, reg.branchId, branch.code) // also the slip ID of a paper slip
   const [pay] = await tx
     .insert(payments)
-    .values({ branchId: reg.branchId, registrationId: reg.id, amount: input.amount, modeId: input.modeId, txnRef: input.txnRef, manualSlipNo: input.manualSlipNo || null, receivedBy: actor.userId, ...(input.paidOn && input.paidOn !== today ? { paidAt: new Date(`${input.paidOn}T12:00:00+05:30`) } : {}) })
+    .values({ branchId: reg.branchId, registrationId: reg.id, amount: input.amount, modeId: input.modeId, txnRef: input.txnRef, manualSlipNo: input.paperSlip ? receiptNo : null, receivedBy: actor.userId, ...(input.paidOn && input.paidOn !== today ? { paidAt: new Date(`${input.paidOn}T12:00:00+05:30`) } : {}) })
     .returning()
   await tx.insert(feeLedger).values({ branchId: reg.branchId, registrationId: reg.id, entryType: 'payment', amount: -input.amount, refId: pay.id, note: input.remark ? `${mode.value} · ${input.remark}` : mode.value, createdBy: actor.userId })
-  const receiptNo = await nextReceiptNo(tx, reg.branchId, branch.code)
   const [receipt] = await tx.insert(receipts).values({ receiptNo, branchId: reg.branchId, paymentId: pay.id }).returning()
 
   if (planned) {
@@ -296,7 +291,7 @@ export async function recordPaymentWithProof(tx: Tx, actor: Actor, raw: RecordPa
   const [mode] = await tx.select().from(lookups).where(and(eq(lookups.id, z.string().uuid('Choose the mode of payment').parse(raw.modeId)), eq(lookups.kind, 'payment_mode')))
   if (!mode) throw new Error('Choose the mode of payment')
   if (!Number.isInteger(raw.amount) || raw.amount <= 0) throw new Error('Enter the amount received')
-  const problem = paymentProblem(mode.value, raw.txnRef, proofs.length, { given: !!raw.manualSlipNo?.trim(), no: raw.manualSlipNo })
+  const problem = paymentProblem(mode.value, raw.txnRef, proofs.length, !!raw.paperSlip)
   if (problem) throw new Error(problem)
   // Less than the installment that is due now: the reason has to be written down.
   const due = await tx.execute<{ amount: number }>(sql`select amount from installments where registration_id = ${z.string().uuid().parse(raw.registrationId)} and status = 'scheduled' order by due_date, created_at limit 1`)
@@ -412,7 +407,7 @@ export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?:
 export async function listReceipts(tx: Tx, actor: Actor, registrationId: string) {
   assertCan(actor, 'read', 'receipt')
   return tx
-    .select({ receiptNo: receipts.receiptNo, amount: payments.amount, paidAt: payments.paidAt, mode: lookups.value, txnRef: payments.txnRef })
+    .select({ receiptNo: receipts.receiptNo, amount: payments.amount, paidAt: payments.paidAt, mode: lookups.value, txnRef: payments.txnRef, slipId: payments.manualSlipNo })
     .from(receipts)
     .innerJoin(payments, eq(payments.id, receipts.paymentId))
     .innerJoin(lookups, eq(lookups.id, payments.modeId))
@@ -420,10 +415,19 @@ export async function listReceipts(tx: Tx, actor: Actor, registrationId: string)
     .orderBy(payments.paidAt)
 }
 
+/** One uploaded picture (or PDF) of a paper slip. Whoever may see the receipt may see it. */
+export async function paperSlipFile(tx: Tx, actor: Actor, receiptNo: string, docId: string) {
+  const r = await getReceipt(tx, actor, receiptNo) // the access check
+  if (!r.slips.some((s) => s.id === docId)) return null
+  const [d] = await tx.select().from(registrationDocuments).where(eq(registrationDocuments.id, docId))
+  return d ?? null
+}
+
 export type ReceiptView = {
   receiptNo: string; token: string; paidAt: string; amount: number; mode: string; txnRef: string | null
-  /** The paper slip this receipt is the e-slip of, if one was given at the desk. */
-  manualSlipNo: string | null
+  /** A paper slip was given at the desk: it is shown as uploaded (`slips`), under this number as its slip ID. */
+  paperSlip: boolean
+  slips: { id: string; mime: string; fileName: string }[]
   studentName: string; phone: string; regNo: string; course: string
   branchName: string; branchAddress: string | null; branchPhone: string | null; gstin: string | null
   charged: number; discounted: number; paidToDate: number; balanceAfter: number; receivedBy: string | null
@@ -460,8 +464,9 @@ export async function getReceipt(tx: Tx, actor: Actor, receiptNo: string): Promi
     group by rc.receipt_no, pay.id, pay.amount, pay.paid_at, m.value, pay.txn_ref, pay.manual_slip_no, p.first_name, p.last_name, p.phone, r.reg_no, c.title, r.custom_course_title, d.name, b.name, b.address, b.phone, b.gstin, u.name`);
   const r = res.rows[0];
   if (!r) throw new Error('Receipt not found');
+  const slips = r.manual_slip_no ? await tx.select({ id: registrationDocuments.id, mime: registrationDocuments.mime, fileName: registrationDocuments.fileName }).from(registrationDocuments).where(eq(registrationDocuments.paymentId, r.payment_id)).orderBy(registrationDocuments.uploadedAt) : []
   return {
-    receiptNo: r.receipt_no, token: receiptToken(r.receipt_no, r.payment_id, r.amount), paidAt: r.paid_at, amount: r.amount, mode: r.mode, txnRef: r.txn_ref, manualSlipNo: r.manual_slip_no,
+    receiptNo: r.receipt_no, token: receiptToken(r.receipt_no, r.payment_id, r.amount), paidAt: r.paid_at, amount: r.amount, mode: r.mode, txnRef: r.txn_ref, paperSlip: !!r.manual_slip_no, slips,
     studentName: r.name, phone: r.phone, regNo: r.reg_no, course: r.course,
     branchName: r.bname, branchAddress: r.baddr, branchPhone: r.bphone, gstin: r.gstin,
     charged: r.charged, discounted: r.discounted, paidToDate: r.paid_to_date, balanceAfter: r.balance_after, receivedBy: r.received_by,
@@ -496,7 +501,7 @@ export type StudentFees = {
   row: FeeRow
   branch: string; department: string | null; enrollmentDate: string; listFee: number | null; gstAmount: number | null; totalFee: number
   installments: InstallmentRow[]
-  receipts: { receiptNo: string; amount: number; paidAt: string; mode: string; txnRef: string | null; manualSlipNo: string | null; receivedBy: string | null; proofs: { id: string; fileName: string }[] }[]
+  receipts: { receiptNo: string; amount: number; paidAt: string; mode: string; txnRef: string | null; paperSlip: boolean; receivedBy: string | null; proofs: { id: string; fileName: string }[] }[]
   ledger: { at: string; type: string; amount: number; note: string | null; by: string | null }[]
   requests: { id: string; status: string; currentTotal: number; newTotal: number; plan: FeePlanInput | null; reason: string; requestedBy: string | null; requestedAt: string; decidedBy: string | null; decidedAt: string | null; decisionNote: string | null }[]
 }
@@ -536,7 +541,7 @@ export async function studentFees(tx: Tx, actor: Actor, rawId: string): Promise<
     },
     branch: r.branch, department: r.department, enrollmentDate: r.enrollment_date, listFee: r.list_fee, gstAmount: r.gst_amount, totalFee: r.total_fee,
     installments: inst.map((i) => ({ id: i.id, dueDate: String(i.dueDate), amount: i.amount, status: i.status })),
-    receipts: rec.map((x) => ({ receiptNo: x.receipt_no, amount: x.amount, paidAt: new Date(x.paid_at).toISOString(), mode: x.mode, txnRef: x.txn_ref, manualSlipNo: x.manual_slip_no, receivedBy: x.received_by, proofs: x.proofs })),
+    receipts: rec.map((x) => ({ receiptNo: x.receipt_no, amount: x.amount, paidAt: new Date(x.paid_at).toISOString(), mode: x.mode, txnRef: x.txn_ref, paperSlip: !!x.manual_slip_no, receivedBy: x.received_by, proofs: x.proofs })),
     ledger: led.rows.map((l) => ({ at: iso(l.created_at)!, type: l.type, amount: l.amount, note: l.note, by: l.by })),
     requests: req.rows.map((q) => ({ id: q.id, status: q.status, currentTotal: q.current_total, newTotal: q.new_total, plan: q.requested_plan, reason: q.reason, requestedBy: q.requested_by, requestedAt: iso(q.requested_at)!, decidedBy: q.decided_by, decidedAt: iso(q.decided_at), decisionNote: q.decision_note })),
   }

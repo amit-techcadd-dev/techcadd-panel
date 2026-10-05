@@ -3,7 +3,7 @@
 // history, and everything that can be done about them. Accounts changes the fees here; admissions sends a request.
 import { useState, useTransition } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { ArrowLeft, CalendarRange, CircleDollarSign, FilePenLine, History, IdCard, LayoutList, Paperclip, Percent, Send } from 'lucide-react'
+import { ArrowLeft, Banknote, CalendarRange, CircleDollarSign, FilePenLine, History, IdCard, LayoutList, Paperclip, Percent, ReceiptText, Send, SlidersHorizontal, Undo2 } from 'lucide-react'
 import { decideFeeChangeAction, requestFeeChangeAction } from '@/app/actions'
 import { FeePlanEditor, newPlanState, planPayload, planStateProblem, type PlanState } from '@/components/fee-plan-editor'
 import { DiscountForm, PlanForm, TotalForm } from '@/components/fees-panel'
@@ -15,6 +15,12 @@ const inr = (paise: number | null) => (paise == null ? '—' : '₹' + (paise / 
 const fmt = (d: string | null) => (d ? new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 const LEDGER: Record<string, string> = { charge: 'Fee charged', discount: 'Discount', payment: 'Payment', refund: 'Refund', adjustment: 'Adjustment' }
+// How each kind of entry is drawn in the fee history: its name, colour and icon.
+const LEDGER_LOOK: Record<string, [string, string, typeof Banknote]> = {
+  charge: ['Fee charged', 'indigo', ReceiptText], discount: ['Discount', 'violet', Percent], payment: ['Payment received', 'green', Banknote],
+  refund: ['Refund', 'red', Undo2], adjustment: ['Adjustment', 'amber', SlidersHorizontal],
+}
+const fmtTime = (d: string) => new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 const REQ: Record<string, [string, string]> = { pending: ['Waiting with accounts', 'status-amber'], approved: ['Approved', 'status-green'], rejected: ['Rejected', 'status-red'] }
 const REG: Record<string, string> = { active: 'Active', on_hold: 'On hold', discontinued: 'Discontinued', completed: 'Completed' }
 
@@ -31,6 +37,8 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
 }) {
   const r = d.row
   const total = r.charged - r.discounted
+  // the ledger is in the order it was written, so the balance after each entry is the sum so far
+  const history = d.ledger.map((l, k) => ({ ...l, balance: d.ledger.slice(0, k + 1).reduce((sum, x) => sum + x.amount, 0) }))
   // The page is worked through tabs (also reachable as /fees/<id>?tab=pay): nothing opens in a pop-up.
   const tabs = ([
     ['overview', 'Overview', LayoutList, true], ['pay', 'Record payment', CircleDollarSign, canCollect], ['plan', 'Payment plan', CalendarRange, canCollect],
@@ -140,11 +148,11 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
               const online = paymentChannel(x.mode) === 'online'
               return (
                 <tr key={x.receiptNo}>
-                  <td><strong className="id-text">{x.receiptNo}</strong><small>{x.manualSlipNo ? `E-slip of paper slip ${x.manualSlipNo}` : online ? 'E-receipt' : 'Receipt'}</small></td><td>{fmt(x.paidAt)}</td>
+                  <td><strong className="id-text">{x.receiptNo}</strong><small>{x.paperSlip ? 'Paper slip (slip ID)' : online ? 'E-receipt' : 'Receipt'}</small></td><td>{fmt(x.paidAt)}</td>
                   <td>{x.mode}<small>{online ? 'Online' : 'Offline'}</small></td><td>{x.txnRef ?? '—'}</td>
                   <td>{x.proofs.length ? x.proofs.map((pf, k) => <a key={pf.id} className="proof-link" href={`/documents/${pf.id}`} target="_blank" rel="noreferrer" title={pf.fileName}><Paperclip size={13} /> Proof {x.proofs.length > 1 ? k + 1 : ''}</a>) : <span style={{ color: 'var(--faint)' }}>None</span>}</td>
                   <td>{x.receivedBy ?? '—'}</td><td style={{ textAlign: 'right' }}>{inr(x.amount)}</td>
-                  <td style={{ textAlign: 'right' }}><a className="filter-button" href={`/receipts/${encodeURIComponent(x.receiptNo)}`} target="_blank" rel="noreferrer">{online ? 'E-receipt' : 'Print'}</a></td>
+                  <td style={{ textAlign: 'right' }}><a className="filter-button" href={`/receipts/${encodeURIComponent(x.receiptNo)}`} target="_blank" rel="noreferrer">{x.paperSlip ? 'View slip' : online ? 'E-receipt' : 'Print'}</a></td>
                 </tr>
               )
             })}
@@ -155,11 +163,27 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
 
       <div className="fee-grid">
         <div className="panel table-panel">
-          <div className="panel-header"><div><h2>Fee history</h2><span>Every entry that changed what is owed.</span></div></div>
-          <div className="table-scroll"><table style={{ minWidth: 0 }}>
-            <thead><tr><th>Date</th><th>Entry</th><th>Note</th><th>By</th><th style={{ textAlign: 'right' }}>Amount</th></tr></thead>
-            <tbody>{d.ledger.map((l, k) => <tr key={k}><td>{fmt(l.at)}</td><td>{LEDGER[l.type] ?? l.type}</td><td style={{ maxWidth: 240 }}>{l.note ?? '—'}</td><td>{l.by ?? '—'}</td><td style={{ textAlign: 'right' }} className={l.amount < 0 ? 'text-green' : ''}>{l.amount < 0 ? `− ${inr(-l.amount)}` : inr(l.amount)}</td></tr>)}</tbody>
-          </table></div>
+          <div className="panel-header"><div><h2>Fee history</h2><span>Every entry that changed what is owed, oldest first, with the balance after each.</span></div></div>
+          <ol className="fee-log">
+            {history.map((l, k) => {
+              const [label, tone, Icon] = LEDGER_LOOK[l.type] ?? [LEDGER[l.type] ?? l.type, 'slate', SlidersHorizontal]
+              return (
+                <li key={k} className={tone}>
+                  <i aria-hidden><Icon size={16} /></i>
+                  <div>
+                    <strong>{label}</strong>
+                    {l.note && <p>{l.note}</p>}
+                    <small>{fmtTime(l.at)}{l.by ? ` · ${l.by}` : ''}</small>
+                  </div>
+                  <div className="fee-log-amt">
+                    <b>{l.amount < 0 ? `− ${inr(-l.amount)}` : `+ ${inr(l.amount)}`}</b>
+                    <small>Balance {inr(Math.max(l.balance, 0))}</small>
+                  </div>
+                </li>
+              )
+            })}
+            {!history.length && <li className="fee-log-none">Nothing has been charged or paid yet.</li>}
+          </ol>
         </div>
         <div className="panel table-panel">
           <div className="panel-header"><div><h2>Fee update requests</h2><span>What admissions asked accounts to change.</span></div></div>

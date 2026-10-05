@@ -7,7 +7,7 @@ import { listFees, listReceipts, type FeeRow } from '../fees/service'
 export type PortalItem = {
   fee: FeeRow
   cert: CertOverviewRow | null
-  receipts: { receiptNo: string; amount: number; paidAt: string; mode: string }[]
+  receipts: { receiptNo: string; amount: number; paidAt: string; mode: string; paperSlip: boolean }[]
 }
 
 export async function myPortal(tx: Tx, actor: Actor): Promise<PortalItem[]> {
@@ -20,7 +20,7 @@ export async function myPortal(tx: Tx, actor: Actor): Promise<PortalItem[]> {
     items.push({
       fee,
       cert: certs.find((c) => c.registrationId === fee.registrationId) ?? null,
-      receipts: receipts.map((r) => ({ receiptNo: r.receiptNo, amount: r.amount, paidAt: r.paidAt.toISOString(), mode: r.mode })),
+      receipts: receipts.map((r) => ({ receiptNo: r.receiptNo, amount: r.amount, paidAt: r.paidAt.toISOString(), mode: r.mode, paperSlip: !!r.slipId })),
     })
   }
   return items

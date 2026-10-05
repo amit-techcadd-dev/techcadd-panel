@@ -37,12 +37,12 @@ export function StudentPortal({ name, items, classes = [] }: { name: string; ite
                 <div key={r.receiptNo} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontSize: 13, padding: '9px 0', borderTop: '1px solid #eef2f7' }}>
                   <span>
                     <strong>{inr(r.amount)}</strong> · {fmt(r.paidAt)}
-                    <span style={{ marginLeft: 8, padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700, background: online ? '#dbeafe' : '#f1f5f9', color: online ? '#1d4ed8' : '#475569' }}>{online ? 'E-receipt · online' : `Receipt · ${r.mode}`}</span>
+                    <span style={{ marginLeft: 8, padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700, background: online ? '#dbeafe' : '#f1f5f9', color: online ? '#1d4ed8' : '#475569' }}>{r.paperSlip ? `Paper slip · ${r.mode}` : online ? 'E-receipt · online' : `Receipt · ${r.mode}`}</span>
                     <br /><span style={{ color: '#64748b' }}>{r.receiptNo} · {r.course}</span>
                   </span>
                   <span style={{ display: 'flex', gap: 8 }}>
                     <a className="filter-button" href={`/receipts/${encodeURIComponent(r.receiptNo)}`} target="_blank" rel="noreferrer">View</a>
-                    <a className="filter-button" href={`/receipts/${encodeURIComponent(r.receiptNo)}/pdf`}>Download PDF</a>
+                    <a className="filter-button" href={`/receipts/${encodeURIComponent(r.receiptNo)}/pdf`}>{r.paperSlip ? 'Download slip' : 'Download PDF'}</a>
                   </span>
                 </div>
               )

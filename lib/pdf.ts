@@ -81,7 +81,6 @@ export async function receiptPdf(r: ReceiptView, verifyUrl: string): Promise<Uin
   rows([
     ['Received from', r.studentName, true], ['Registration ID', r.regNo], ['Course', r.course], ['Contact', r.phone],
     ['Mode of payment', r.mode + (r.txnRef ? ` (${online ? 'Txn' : channel === 'cheque' ? 'Chq' : 'Slip'} ${r.txnRef})` : '')],
-    ...(r.manualSlipNo ? [['Paper slip no.', `${r.manualSlipNo} (this is its e-slip)`] as [string, string]] : []),
   ], L, y)
   rows([
     ['Total course fee', rs(r.charged)], ...(r.discounted > 0 ? [['Discount', '- ' + rs(r.discounted)] as [string, string]] : []),

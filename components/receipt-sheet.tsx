@@ -105,7 +105,6 @@ export function ReceiptSheet({ r, qr, verifyUrl }: { r: ReceiptView; qr: string;
               {row('Course', r.course)}
               {row('Contact', r.phone)}
               {row('Mode of payment', r.mode)}
-              {r.manualSlipNo && row('Paper slip no.', `${r.manualSlipNo} (this is its e-slip)`)}
               {r.txnRef && row(online ? 'Transaction / UTR no.' : channel === 'cheque' ? 'Cheque / draft no.' : 'Slip no.', r.txnRef)}
             </dl>
           </section>

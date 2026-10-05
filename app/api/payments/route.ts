@@ -23,7 +23,7 @@ export async function POST(req: Request) {
     const files = fd.getAll('proof').filter((f): f is File => f instanceof File && f.size > 0)
     const proofs = await Promise.all(files.map(async (f) => ({ fileName: f.name, bytes: Buffer.from(await f.arrayBuffer()) })))
     const r = await withTenant(actor, (tx) => recordPaymentWithProof(tx, actor, {
-      registrationId: text('registrationId') ?? '', amount: num('amount') ?? 0, modeId: text('modeId') ?? '', txnRef: text('txnRef'), paidOn: text('paidOn'), remark: text('remark'), manualSlipNo: text('manualSlipNo'),
+      registrationId: text('registrationId') ?? '', amount: num('amount') ?? 0, modeId: text('modeId') ?? '', txnRef: text('txnRef'), paidOn: text('paidOn'), remark: text('remark'), paperSlip: text('paperSlip') === '1',
       nextInstallmentDate: text('nextDate'), nextInstallmentAmount: num('nextAmount'),
     }, proofs))
     revalidatePath('/', 'layout')

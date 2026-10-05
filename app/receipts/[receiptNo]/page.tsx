@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation'
+import { PaperSlip } from '@/components/paper-slip'
 import { ReceiptSheet } from '@/components/receipt-sheet'
 import { appOrigin, qrSvg } from '@/lib/app-url'
 import { getActor } from '@/lib/auth/current'
@@ -14,6 +15,7 @@ export default async function ReceiptPage({ params }: { params: Promise<{ receip
   const { actor } = await getActor()
   const r = await withTenant(actor, (tx) => getReceipt(tx, actor, decodeURIComponent(receiptNo))).catch(() => null)
   if (!r) notFound()
+  if (r.paperSlip) return <PaperSlip r={r} /> // a paper slip is shown as it was uploaded: no e-receipt is made from it
   const verifyUrl = `${await appOrigin()}/verify/receipt/${r.token}`
   return <ReceiptSheet r={r} qr={await qrSvg(verifyUrl)} verifyUrl={verifyUrl} />
 }
