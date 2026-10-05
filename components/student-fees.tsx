@@ -150,7 +150,7 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
                 <tr key={x.receiptNo}>
                   <td><strong className="id-text">{x.receiptNo}</strong><small>{x.paperSlip ? 'Paper slip (slip ID)' : online ? 'E-receipt' : 'Receipt'}</small></td><td>{fmt(x.paidAt)}</td>
                   <td>{x.mode}<small>{online ? 'Online' : 'Offline'}</small></td><td>{x.txnRef ?? '—'}</td>
-                  <td>{x.proofs.length ? x.proofs.map((pf, k) => <a key={pf.id} className="proof-link" href={`/documents/${pf.id}`} target="_blank" rel="noreferrer" title={pf.fileName}><Paperclip size={13} /> Proof {x.proofs.length > 1 ? k + 1 : ''}</a>) : <span style={{ color: 'var(--faint)' }}>None</span>}</td>
+                  <td>{x.proofs.length ? x.proofs.map((pf, k) => <a key={pf.id} className="proof-link" href={`/documents/${pf.id}`} target="_blank" rel="noreferrer" title={pf.fileName}><Paperclip size={13} /> {pf.slip ? 'Slip' : 'Proof'}{x.proofs.filter((o) => o.slip === pf.slip).length > 1 ? ` ${x.proofs.filter((o) => o.slip === pf.slip).indexOf(pf) + 1}` : ''}</a>) : <span style={{ color: 'var(--faint)' }}>None</span>}</td>
                   <td>{x.receivedBy ?? '—'}</td><td style={{ textAlign: 'right' }}>{inr(x.amount)}</td>
                   <td style={{ textAlign: 'right' }}><a className="filter-button" href={`/receipts/${encodeURIComponent(x.receiptNo)}`} target="_blank" rel="noreferrer">{x.paperSlip ? 'View slip' : online ? 'E-receipt' : 'Print'}</a></td>
                 </tr>

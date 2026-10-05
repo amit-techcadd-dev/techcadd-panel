@@ -4,7 +4,7 @@ import type { Action, Resource } from '@/lib/auth/permissions'
 type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
   | 'Dashboard' | 'Random Call' | 'Leads' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'Registration Update' | 'My Leads' | 'Lead Distribution'
-  | 'Fees' | 'Students' | 'Attendance' | 'Timetable' | 'Courses' | 'Reports' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Settings'
+  | 'Fees' | 'Collection' | 'Students' | 'Attendance' | 'Timetable' | 'Courses' | 'Reports' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Settings'
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
   { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
@@ -18,6 +18,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Enquiry Update', path: '/enquiries/update', group: 'Admissions', allowed: (ok) => ok('read', 'enquiry') },
   { key: 'Registration Update', path: '/registrations/update', group: 'Admissions', allowed: (ok) => ok('read', 'registration') },
   { key: 'Fees', path: '/fees', group: 'Management', allowed: (ok) => ok('read', 'fee') },
+  { key: 'Collection', path: '/collection', group: 'Management', allowed: (ok) => ok('read', 'fee') },
   { key: 'Students', path: '/students', group: 'Management', allowed: (ok) => ok('read', 'certificate') },
   { key: 'Attendance', path: '/attendance', group: 'Management', allowed: (ok) => ok('read', 'batch') },
   { key: 'Timetable', path: '/timetable', group: 'Management', allowed: (ok) => ok('read', 'batch') },

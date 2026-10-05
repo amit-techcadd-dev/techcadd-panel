@@ -7,8 +7,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
   Activity, BookOpen, Building2, CalendarDays, Check, ChevronDown, Clock3, ClipboardList, FileText, GraduationCap, LayoutDashboard,
-  Inbox, LogOut, Menu, Phone, ScrollText, Settings, ShieldCheck, SlidersHorizontal, Tags, Target, Users, WalletCards, X,
-} from 'lucide-react'
+  Inbox, LogOut, Menu, Phone, ScrollText, Settings, ShieldCheck, SlidersHorizontal, Tags, Target, Users, WalletCards, X, ChartColumn } from 'lucide-react'
 import { setActingBranchAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
 import { GlobalSearch, NotificationBell, ProfileMenu } from '@/components/topbar'
@@ -16,7 +15,7 @@ import { labelOf, MODULES, moduleForPath, type ModuleKey } from '@/lib/panel/mod
 
 const ICON: Record<ModuleKey, typeof Phone> = {
   Dashboard: LayoutDashboard, 'Random Call': Phone, Leads: Inbox, 'Lead Categories': Tags, 'My Leads': Phone, 'Lead Distribution': Users, Enquiry: ClipboardList,
-  Registration: FileText, 'Enquiry Update': Activity, 'Registration Update': SlidersHorizontal, Fees: WalletCards,
+  Registration: FileText, 'Enquiry Update': Activity, 'Registration Update': SlidersHorizontal, Fees: WalletCards, Collection: ChartColumn,
   Students: GraduationCap, Attendance: CalendarDays, Timetable: Clock3, Courses: BookOpen, Reports: Target,
   'Users & Staff': Users, 'Roles & Permissions': ShieldCheck, Branches: Building2, Logs: ScrollText, Settings,
 }

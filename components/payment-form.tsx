@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Camera, CheckCircle2, FileText, ImageUp, Printer, SwitchCamera, Trash2 } from 'lucide-react'
 import { DateInput } from '@/components/date-input'
-import { CHANNEL, MAX_PROOFS, MIN_FIRST_PAYMENT, paymentChannel, paymentProblem, planLabel } from '@/modules/fees/plan'
+import { CHANNEL, MAX_PROOFS, MAX_SLIPS, MIN_FIRST_PAYMENT, paymentChannel, paymentProblem, planLabel } from '@/modules/fees/plan'
 import type { FeeRow } from '@/modules/fees/service'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
@@ -26,7 +26,8 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
   const [remark, setRemark] = useState('')
   const [nextDate, setNextDate] = useState('')
   const [nextAmount, setNextAmount] = useState('')
-  const [proofs, setProofs] = useState<Proof[]>([])
+  const [proofs, setProofs] = useState<Proof[]>([]) // proof of the payment itself: screenshot, card slip, cheque
+  const [slips, setSlips] = useState<Proof[]>([]) // the paper slip given at the desk (offline only)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState<{ receiptNo: string; amount: number; online: boolean; balanceAfter: number; paperSlip: boolean } | null>(null)
@@ -51,7 +52,7 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
     if (paidOn > today()) return 'The payment date cannot be in the future.'
     if (paidOn < enrolledOn) return `The payment date cannot be before the registration date (${fmt(enrolledOn)}).`
     if (!given) return 'Choose the receipt given to the student: an offline paper slip, or the online e-receipt.'
-    const p = paymentProblem(mode.value, txnRef, proofs.length, given === 'offline')
+    const p = paymentProblem(mode.value, txnRef, proofs.length, given === 'offline', given === 'offline' ? slips.length : 0)
     if (p) return p
     if (short && remark.trim().length < 3) return `This is ${inr(current - paise)} less than the current installment (${inr(current)}). Write in the remarks why less is paid.`
     if (needsNext && (!nextDate || !nextAmount)) return 'Enter the date and amount of the next installment.'
@@ -71,10 +72,11 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
     if (remark.trim()) fd.set('remark', remark.trim())
     if (needsNext) { fd.set('nextDate', nextDate); fd.set('nextAmount', String(Number(nextAmount) * 100)) }
     for (const pr of proofs) fd.append('proof', pr.file)
+    if (given === 'offline') for (const sl of slips) fd.append('slip', sl.file)
     const res = await fetch('/api/payments', { method: 'POST', body: fd }).then((r) => r.json()).catch(() => ({ ok: false, error: 'The payment could not be sent. Check the connection and try again.' }))
     setSaving(false)
     if (!res.ok) return setError(res.error)
-    proofs.forEach((x) => x.url && URL.revokeObjectURL(x.url))
+    for (const x of [...proofs, ...slips]) if (x.url) URL.revokeObjectURL(x.url)
     setSaved({ receiptNo: res.receiptNo, amount: paise, online: channel === 'online', balanceAfter: res.balanceAfter, paperSlip: given === 'offline' })
     onDone(`Receipt ${res.receiptNo} issued`)
   }
@@ -89,7 +91,7 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
           : <>{saved.online ? 'E-receipt' : 'Receipt'} no. <strong>{saved.receiptNo}</strong> is made automatically{saved.online ? ' for the online payment' : ''}.</>} {saved.balanceAfter > 0 ? `Balance left: ${inr(saved.balanceAfter)}.` : 'The fee is fully paid.'}</p>
         <div className="fee-action-row" style={{ justifyContent: 'center' }}>
           <a className="button primary" href={`/receipts/${encodeURIComponent(saved.receiptNo)}`} target="_blank" rel="noreferrer"><Printer size={16} /> {saved.paperSlip ? 'View the slip' : saved.online ? 'Open e-receipt' : 'Print receipt'}</a>
-          {saved.balanceAfter > 0 && <button type="button" className="button secondary" onClick={() => { setSaved(null); setAmount(''); setTxnRef(''); setGiven(''); setRemark(''); setProofs([]); setNextDate(''); setNextAmount('') }}>Record another payment</button>}
+          {saved.balanceAfter > 0 && <button type="button" className="button secondary" onClick={() => { setSaved(null); setAmount(''); setTxnRef(''); setGiven(''); setRemark(''); setProofs([]); setSlips([]); setNextDate(''); setNextAmount('') }}>Record another payment</button>}
         </div>
       </div>
     )
@@ -115,12 +117,12 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
           {paidOn && paidOn < today() && <small className="reg-note">Back-dated: the receipt carries this date.</small>}
         </label>
         <label>Receipt given to the student<span className="required-mark">*</span>
-          <select name="given" value={given} onChange={(e) => { setGiven(e.target.value as typeof given); setError('') }}>
+          <select name="given" value={given} onChange={(e) => { setGiven(e.target.value as typeof given); if (e.target.value !== 'offline') setSlips([]); setError('') }}>
             <option value="" disabled>Select</option>
             <option value="offline">Offline: a paper slip was given at the desk</option>
             <option value="online">Online: only the e-receipt made here</option>
           </select>
-          <small className="reg-note">{given === 'offline' ? 'Upload or photograph the slip below (needed). It is kept and shown as it is, under an automatic slip ID; no e-receipt is made.' : given === 'online' ? 'No paper slip. The e-receipt made here is what the student gets.' : 'What the student holds for this payment.'}</small>
+          <small className="reg-note">{given === 'offline' ? `Upload the slip below (needed)${rule?.proofNeeded ? ', and the proof of the payment as it is not cash' : ''}. The slip is kept and shown as it is, under an automatic slip ID.` : given === 'online' ? 'No paper slip. The e-receipt made here is what the student gets.' : 'What the student holds for this payment.'}</small>
         </label>
         <label>{given === 'offline' ? 'Slip ID' : 'E-receipt no.'}
           <input className="reg-fixed" value="Made automatically when saved" readOnly tabIndex={-1} />
@@ -140,11 +142,19 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
       </div>
       <label className="full-label">Remarks{short && <span className="required-mark">*</span>}<textarea name="remark" value={remark} maxLength={200} className={short && remark.trim().length < 3 ? 'reg-bad' : undefined} onChange={(e) => { setRemark(e.target.value); setError('') }} placeholder={short ? 'Why is less than the current installment paid? (needed)' : 'Optional: who paid, which installment, anything to remember'} style={{ minHeight: 64 }} /></label>
 
-      <div className="pay-proof">
-        <div className="pay-proof-head"><strong>{given === 'offline' ? 'Paper slip and proof of payment' : 'Proof of payment'}{(rule?.proofNeeded || given === 'offline') && <span className="required-mark">*</span>}</strong>
-          <span>{given === 'offline' ? `A clear photo or scan of the paper slip (needed).${rule?.proofNeeded ? ` Also: ${rule.proofHint.charAt(0).toLowerCase()}${rule.proofHint.slice(1)}` : ''}` : rule ? rule.proofHint : 'A screenshot, slip or photo. Needed for online payments, cheques and paper slips.'}</span></div>
-        <ProofPicker proofs={proofs} setProofs={(p) => { setProofs(p); setError('') }} setError={setError} />
-      </div>
+      {given === 'offline' && (
+        <div className="pay-proof">
+          <div className="pay-proof-head"><strong>Paper slip<span className="required-mark">*</span></strong><span>One clear photo or scan of the slip given to the student. It is kept and shown as it is.</span></div>
+          <ProofPicker name="paper-slip" max={MAX_SLIPS} upload="Upload file" proofs={slips} setProofs={(p) => { setSlips(p); setError('') }} setError={setError} />
+        </div>
+      )}
+      {/* The payment's own proof: asked for whenever the money did not come in cash. For cash it stays optional, and is not offered next to a paper slip. */}
+      {(rule?.proofNeeded || given !== 'offline') && (
+        <div className="pay-proof">
+          <div className="pay-proof-head"><strong>Proof of payment{rule?.proofNeeded && <span className="required-mark">*</span>}</strong><span>{rule ? rule.proofHint : 'A screenshot, slip or photo. Needed for online payments and cheques; not for cash.'}</span></div>
+          <ProofPicker name="payment-proof" max={MAX_PROOFS} upload="Upload file" proofs={proofs} setProofs={(p) => { setProofs(p); setError('') }} setError={setError} />
+        </div>
+      )}
 
       <div className="pay-summary">
         {firstMin > 0 && <span>First payment: at least {inr(firstMin)}; the student becomes active with it.</span>}
@@ -157,20 +167,20 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
   )
 }
 
-/** Up to three proofs: files picked from the device, or pictures taken with its back or front camera. */
-function ProofPicker({ proofs, setProofs, setError }: { proofs: Proof[]; setProofs: (p: Proof[]) => void; setError: (m: string) => void }) {
+/** One document (`max`): taken with the camera (back or front), or picked as a file. A new one replaces it after it is removed. */
+function ProofPicker({ proofs, setProofs, setError, max, name, upload }: { proofs: Proof[]; setProofs: (p: Proof[]) => void; setError: (m: string) => void; max: number; name: string; upload: string }) {
   const video = useRef<HTMLVideoElement>(null)
   const stream = useRef<MediaStream | null>(null)
   const [live, setLive] = useState(false)
   const [facing, setFacing] = useState<'environment' | 'user'>('environment')
-  const full = proofs.length >= MAX_PROOFS
+  const full = proofs.length >= max
   const stop = () => { stream.current?.getTracks().forEach((t) => t.stop()); stream.current = null; setLive(false) }
   useEffect(() => stop, [])
 
   function add(files: File[]) {
     const ok: Proof[] = []
     for (const f of files) {
-      if (proofs.length + ok.length >= MAX_PROOFS) { setError(`At most ${MAX_PROOFS} proof files.`); break }
+      if (proofs.length + ok.length >= max) { setError(max === 1 ? 'Only one document here. Remove it first to put another.' : `At most ${max} files here.`); break }
       if (!/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(f.type)) { setError('The proof must be a picture (JPG, PNG, WebP) or a PDF.'); continue }
       if (f.size > MAX_BYTES) { setError(`${f.name} is larger than 5 MB.`); continue }
       ok.push({ file: f, url: f.type.startsWith('image/') ? URL.createObjectURL(f) : null })
@@ -193,7 +203,7 @@ function ProofPicker({ proofs, setProofs, setError }: { proofs: Proof[]; setProo
     const c = document.createElement('canvas')
     c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k)
     c.getContext('2d')!.drawImage(v, 0, 0, c.width, c.height)
-    c.toBlob((b) => { if (b) add([new File([b], `payment-proof-${proofs.length + 1}.jpg`, { type: 'image/jpeg' })]) }, 'image/jpeg', 0.88)
+    c.toBlob((b) => { if (b) add([new File([b], `${name}-${proofs.length + 1}.jpg`, { type: 'image/jpeg' })]) }, 'image/jpeg', 0.88)
     stop()
   }
   const remove = (i: number) => { if (proofs[i].url) URL.revokeObjectURL(proofs[i].url!); setProofs(proofs.filter((_, k) => k !== i)) }
@@ -222,12 +232,11 @@ function ProofPicker({ proofs, setProofs, setError }: { proofs: Proof[]; setProo
           ))}
         </ul>
       )}
-      {!live && (
+      {!live && !full && (
         <div className="fee-action-row">
-          <label className={`button secondary${full ? ' disabled' : ''}`} style={{ cursor: full ? 'default' : 'pointer' }}><ImageUp size={16} /> Upload screenshot / file<input type="file" hidden multiple disabled={full} accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => { add([...(e.target.files ?? [])]); e.target.value = '' }} /></label>
-          <button type="button" className="button secondary" disabled={full} onClick={() => open('environment')}><Camera size={16} /> Take a picture (back camera)</button>
-          <button type="button" className="button secondary" disabled={full} onClick={() => open('user')}><Camera size={16} /> Front camera</button>
-          <span className="reg-note" style={{ margin: 0 }}>{proofs.length} of {MAX_PROOFS} · JPG, PNG, WebP or PDF, 5 MB each</span>
+          <button type="button" className="button secondary" onClick={() => open('environment')}><Camera size={16} /> Open camera</button>
+          <label className="button secondary" style={{ cursor: 'pointer' }}><ImageUp size={16} /> {upload}<input type="file" hidden accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => { add([...(e.target.files ?? [])].slice(0, 1)); e.target.value = '' }} /></label>
+          <span className="reg-note" style={{ margin: 0 }}>One document: a picture (JPG, PNG, WebP) or a PDF, up to 5 MB</span>
         </div>
       )}
     </>

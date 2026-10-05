@@ -330,6 +330,13 @@
       "when": 1791040489600,
       "tag": "0046_manual_slip",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1791044089600,
+      "tag": "0047_paper_slip_kind",
+      "breakpoints": true
     }
   ]
 }

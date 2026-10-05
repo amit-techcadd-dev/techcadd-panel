@@ -7,12 +7,13 @@ import { requestCertificateAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
 import { ChangePasswordForm } from '@/components/change-password'
 import { paymentChannel } from '@/modules/fees/plan'
-import type { PortalItem } from '@/modules/portal/service'
+import { PortalProfile } from '@/components/portal-profile'
+import type { MyProfile, PortalItem } from '@/modules/portal/service'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 
-export function StudentPortal({ name, items, classes = [] }: { name: string; items: PortalItem[]; classes?: TimetableEntry[] }) {
+export function StudentPortal({ name, items, classes = [], profile = null }: { name: string; items: PortalItem[]; classes?: TimetableEntry[]; profile?: MyProfile | null }) {
   const [msg, setMsg] = useState('')
   const [pending, start] = useTransition()
   // every receipt of every course, newest first: shown on top
@@ -27,6 +28,7 @@ export function StudentPortal({ name, items, classes = [] }: { name: string; ite
         </header>
         {msg && <div role="status" style={{ ...card, padding: 12, background: '#eff6ff', color: '#1d4ed8', fontSize: 13 }}>{msg}</div>}
         {!items.length && <div style={card}>No enrolments found on your account yet. Please contact your branch.</div>}
+        {profile && <PortalProfile name={name} profile={profile} card={card} onMsg={setMsg} />}
         {receipts.length > 0 && (
           <section style={card} aria-label="My fee receipts">
             <h2 style={{ margin: '0 0 4px', fontSize: 16 }}>My fee receipts</h2>

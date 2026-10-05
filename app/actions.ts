@@ -15,6 +15,7 @@ import type { CreateEnquiryInput, FollowUpCallInput, FollowUpLeadInput, LogCallI
 import { applyDiscount, listReceipts, recordPayment, type DiscountInput, type RecordPaymentInput } from '@/modules/fees/service'
 import { studentFees, changeTotalFee, decideFeeChange, feeSchedule, requestFeeChange, setFeePlan, type FeeChangeInput, type FeePlanInput } from '@/modules/fees/service'
 import type { RegDatesInput } from '@/modules/registrations/validators'
+import { setMyAadhaar } from '@/modules/portal/service'
 import { callForRegistration, registrationDetails, updateRegistrationDates, createRegistration, enquiryForRegistration, registrationForUpgrade, searchRegistrationSources, searchRegistrationsToUpgrade, transitionRegistration, type SourceFilter } from '@/modules/registrations/service'
 import type { CreateRegistrationInput, RegTransitionInput } from '@/modules/registrations/validators'
 
@@ -766,4 +767,12 @@ export async function queryMyLeadsAction(query: ListQuery, page: number) {
     const r = await listEnquiries(tx, actor, { query, mine: true, limit: PAGE, offset: page * PAGE })
     return { total: r.total, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null, callAt: x.callAt?.toISOString() ?? null })) }
   }))
+}
+
+/** Student portal: the student adds their own Aadhaar number. */
+export async function setMyAadhaarAction(aadhaar: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => setMyAadhaar(tx, actor, aadhaar)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
 }

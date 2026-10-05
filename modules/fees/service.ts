@@ -286,17 +286,19 @@ export async function decideFeeChange(tx: Tx, actor: Actor, raw: { requestId: st
  * A payment taken at the desk, with its proof: an online payment or a cheque needs its reference number and a
  * picture of it; cash may have one. Everything is saved together.
  */
-export async function recordPaymentWithProof(tx: Tx, actor: Actor, raw: RecordPaymentInput, proofs: { fileName: string; bytes: Buffer }[]) {
+export async function recordPaymentWithProof(tx: Tx, actor: Actor, raw: RecordPaymentInput, proofs: { fileName: string; bytes: Buffer }[], slips: { fileName: string; bytes: Buffer }[] = []) {
   assertCan(actor, 'create', 'fee')
   const [mode] = await tx.select().from(lookups).where(and(eq(lookups.id, z.string().uuid('Choose the mode of payment').parse(raw.modeId)), eq(lookups.kind, 'payment_mode')))
   if (!mode) throw new Error('Choose the mode of payment')
   if (!Number.isInteger(raw.amount) || raw.amount <= 0) throw new Error('Enter the amount received')
-  const problem = paymentProblem(mode.value, raw.txnRef, proofs.length, !!raw.paperSlip)
+  if (slips.length && !raw.paperSlip) throw new Error('A paper slip was uploaded, but the receipt given is not marked as an offline slip')
+  const problem = paymentProblem(mode.value, raw.txnRef, proofs.length, !!raw.paperSlip, slips.length)
   if (problem) throw new Error(problem)
   // Less than the installment that is due now: the reason has to be written down.
   const due = await tx.execute<{ amount: number }>(sql`select amount from installments where registration_id = ${z.string().uuid().parse(raw.registrationId)} and status = 'scheduled' order by due_date, created_at limit 1`)
   if (due.rows[0] && raw.amount < due.rows[0].amount && (raw.remark?.trim().length ?? 0) < 3) throw new Error(`This is less than the current installment (₹${(due.rows[0].amount / 100).toLocaleString('en-IN')}): write in the remarks why less is paid`)
   const r = await recordPayment(tx, actor, raw)
+  for (const f of slips) await attachPaymentProof(tx, actor, { id: r.payment.registrationId, branchId: r.payment.branchId }, r.payment.id, f, 'payment_slip')
   for (const f of proofs) await attachPaymentProof(tx, actor, { id: r.payment.registrationId, branchId: r.payment.branchId }, r.payment.id, f)
   return r
 }
@@ -464,7 +466,7 @@ export async function getReceipt(tx: Tx, actor: Actor, receiptNo: string): Promi
     group by rc.receipt_no, pay.id, pay.amount, pay.paid_at, m.value, pay.txn_ref, pay.manual_slip_no, p.first_name, p.last_name, p.phone, r.reg_no, c.title, r.custom_course_title, d.name, b.name, b.address, b.phone, b.gstin, u.name`);
   const r = res.rows[0];
   if (!r) throw new Error('Receipt not found');
-  const slips = r.manual_slip_no ? await tx.select({ id: registrationDocuments.id, mime: registrationDocuments.mime, fileName: registrationDocuments.fileName }).from(registrationDocuments).where(eq(registrationDocuments.paymentId, r.payment_id)).orderBy(registrationDocuments.uploadedAt) : []
+  const slips = r.manual_slip_no ? await tx.select({ id: registrationDocuments.id, mime: registrationDocuments.mime, fileName: registrationDocuments.fileName }).from(registrationDocuments).where(and(eq(registrationDocuments.paymentId, r.payment_id), eq(registrationDocuments.kind, 'payment_slip'))).orderBy(registrationDocuments.uploadedAt) : []
   return {
     receiptNo: r.receipt_no, token: receiptToken(r.receipt_no, r.payment_id, r.amount), paidAt: r.paid_at, amount: r.amount, mode: r.mode, txnRef: r.txn_ref, paperSlip: !!r.manual_slip_no, slips,
     studentName: r.name, phone: r.phone, regNo: r.reg_no, course: r.course,
@@ -501,7 +503,7 @@ export type StudentFees = {
   row: FeeRow
   branch: string; department: string | null; enrollmentDate: string; listFee: number | null; gstAmount: number | null; totalFee: number
   installments: InstallmentRow[]
-  receipts: { receiptNo: string; amount: number; paidAt: string; mode: string; txnRef: string | null; paperSlip: boolean; receivedBy: string | null; proofs: { id: string; fileName: string }[] }[]
+  receipts: { receiptNo: string; amount: number; paidAt: string; mode: string; txnRef: string | null; paperSlip: boolean; receivedBy: string | null; proofs: { id: string; fileName: string; slip: boolean }[] }[]
   ledger: { at: string; type: string; amount: number; note: string | null; by: string | null }[]
   requests: { id: string; status: string; currentTotal: number; newTotal: number; plan: FeePlanInput | null; reason: string; requestedBy: string | null; requestedAt: string; decidedBy: string | null; decidedAt: string | null; decisionNote: string | null }[]
 }
@@ -524,7 +526,7 @@ export async function studentFees(tx: Tx, actor: Actor, rawId: string): Promise<
   const inst = await tx.select().from(installments).where(and(eq(installments.registrationId, id.data), sql`${installments.status} <> 'cancelled'`)).orderBy(installments.dueDate, installments.createdAt)
   const rec = can(actor, 'read', 'receipt') ? (await tx.execute<Record<string, never>>(sql`
     select rc.receipt_no, pay.amount, pay.paid_at, m.value as mode, pay.txn_ref, pay.manual_slip_no, u.name as received_by,
-      coalesce((select json_agg(json_build_object('id', dc.id, 'fileName', dc.file_name) order by dc.uploaded_at) from registration_documents dc where dc.payment_id = pay.id), '[]'::json) as proofs
+      coalesce((select json_agg(json_build_object('id', dc.id, 'fileName', dc.file_name, 'slip', dc.kind = 'payment_slip') order by dc.kind desc, dc.uploaded_at) from registration_documents dc where dc.payment_id = pay.id), '[]'::json) as proofs
     from receipts rc join payments pay on pay.id = rc.payment_id join lookups m on m.id = pay.mode_id left join users u on u.id = pay.received_by
     where pay.registration_id = ${id.data} order by pay.paid_at desc, rc.receipt_no desc`)).rows : []
   const led = await tx.execute<Record<string, never>>(sql`
