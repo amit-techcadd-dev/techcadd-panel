@@ -67,7 +67,7 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
     setSaving(true); setError('')
     const fd = new FormData()
     fd.set('registrationId', row.registrationId); fd.set('amount', String(paise)); fd.set('modeId', modeId); fd.set('paidOn', paidOn)
-    if (txnRef.trim() && rule?.refNeeded) fd.set('txnRef', txnRef.trim())
+    if (txnRef.trim() && rule?.hasRef) fd.set('txnRef', txnRef.trim())
     if (given === 'offline') fd.set('paperSlip', '1')
     if (remark.trim()) fd.set('remark', remark.trim())
     if (needsNext) { fd.set('nextDate', nextDate); fd.set('nextAmount', String(Number(nextAmount) * 100)) }
@@ -128,8 +128,8 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
           <input className="reg-fixed" value="Made automatically when saved" readOnly tabIndex={-1} />
           <small className="reg-note">{given === 'offline' ? 'Given to the paper slip automatically. It cannot be typed.' : 'The next number of the branch. It cannot be typed.'}</small>
         </label>
-        {rule?.refNeeded && (
-          <label>{rule.refLabel}<span className="required-mark">*</span>
+        {rule?.hasRef && (
+          <label>{rule.refLabel}
             <input name="txnRef" value={txnRef} autoComplete="off" maxLength={100} placeholder={rule.refHint} onChange={(e) => { setTxnRef(e.target.value); setError('') }} />
           </label>
         )}

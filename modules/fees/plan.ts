@@ -56,10 +56,11 @@ export const paymentChannel = (mode: string): PaymentChannel => (/cash/i.test(mo
 // One document each: the proof of the payment, and (offline) the paper slip.
 export const MAX_PROOFS = 1
 export const MAX_SLIPS = 1
-export const CHANNEL: Record<PaymentChannel, { label: string; refLabel: string; refNeeded: boolean; proofNeeded: boolean; refHint: string; proofHint: string }> = {
-  cash: { label: 'Offline (cash)', refLabel: 'Slip / voucher no.', refNeeded: false, proofNeeded: false, refHint: 'Optional', proofHint: 'Optional: a photo of the signed cash slip or the manual receipt.' },
-  cheque: { label: 'Offline (cheque / draft)', refLabel: 'Cheque / draft no.', refNeeded: true, proofNeeded: true, refHint: 'The number printed on the cheque', proofHint: 'A photo of the cheque or draft.' },
-  online: { label: 'Online', refLabel: 'Transaction / UTR no.', refNeeded: true, proofNeeded: true, refHint: 'UPI reference, UTR or card slip number', proofHint: 'The payment screenshot from the app, the bank message or the card slip.' },
+/** hasRef = the mode has a number of its own (transaction, cheque), asked for but never required. */
+export const CHANNEL: Record<PaymentChannel, { label: string; refLabel: string; hasRef: boolean; refNeeded: boolean; proofNeeded: boolean; refHint: string; proofHint: string }> = {
+  cash: { label: 'Offline (cash)', refLabel: 'Slip / voucher no.', hasRef: false, refNeeded: false, proofNeeded: false, refHint: 'Optional', proofHint: 'Optional: a photo of the signed cash slip or the manual receipt.' },
+  cheque: { label: 'Offline (cheque / draft)', refLabel: 'Cheque / draft no.', hasRef: true, refNeeded: false, proofNeeded: true, refHint: 'Optional: the number printed on the cheque', proofHint: 'A photo of the cheque or draft.' },
+  online: { label: 'Online', refLabel: 'Transaction / UTR no.', hasRef: true, refNeeded: false, proofNeeded: true, refHint: 'Optional: UPI reference, UTR or card slip number', proofHint: 'The payment screenshot from the app, the bank message or the card slip.' },
 }
 
 /** What is missing for a payment of this mode; '' when it can be saved. `paperSlip` = a paper slip was given at the desk: its picture (`slips`) is then needed, besides the proof of payment that the mode asks for (none for cash). */
