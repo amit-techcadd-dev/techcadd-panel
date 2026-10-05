@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, useTransition } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowLeft, ArrowRight, Camera, Check, CheckCircle2, ImageUp, RefreshCw, ScanFace, Trash2, UserRound } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Camera, Check, CheckCircle2, ImageUp, ListPlus, Plus, RefreshCw, ScanFace, Trash2, UserRound, X } from 'lucide-react'
 import { enquiryForRegistrationAction, findEnquiriesToRegisterAction, findStudentsAction, registerStudentAction } from '@/app/actions'
 import { DateInput } from '@/components/date-input'
 import { EnquirySearch } from '@/components/enquiry-search'
@@ -23,7 +23,7 @@ const inr = (paise: number | null) => (paise ? `₹${(paise / 100).toLocaleStrin
 const fmtDay = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const STATUS: Record<string, string> = { new: 'New', contacted: 'Contacted', follow_up: 'Follow-up', demo: 'Demo', joined: 'Joined', not_joined: 'Not joined', dead: 'Dead' }
 const GST_RATES = ['0', '5', '12', '18']
-const MOBILE = '(\\+?91[\\s-]?)?[6-9][0-9]{9}' // a 10-digit Indian mobile, with or without +91
+const MOBILE = '(\\+?91[\\s\\-]?)?[6-9][0-9]{9}' // a 10-digit Indian mobile, with or without +91
 /** "24 weeks (about 6 months)" */
 const duration = (weeks: number | null | undefined) => (weeks ? `${weeks} week${weeks === 1 ? '' : 's'}${weeks >= 8 ? ` (about ${Math.round(weeks / 4.345)} months)` : ''}` : 'Not set for this course')
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) }
@@ -36,6 +36,9 @@ type F = {
   courseFee: string; gstPct: string // the course's fee in rupees before GST, and the GST rate: together the total fees
   offerFee: string // the fee offered to this student, GST included; empty = the total fees (no discount)
 }
+/** A customized course: the student's own choice of modules instead of a course from the list. */
+type Custom = { on: boolean; title: string; weeks: string; feeMode: 'modules' | 'total'; modules: { name: string; fee: string }[] }
+const NO_CUSTOM: Custom = { on: false, title: '', weeks: '', feeMode: 'modules', modules: [{ name: '', fee: '' }] }
 const EMPTY: F = { firstName: '', lastName: '', phone: '', altPhone: '', email: '', dob: '', gender: '', address: '', fatherName: '', motherName: '', guardianPhone: '', aadhaar: '', occTypeId: '', qualification: '', college: '', deptId: '', courseId: '', classModeId: '', enrollmentDate: '', courseFee: '', gstPct: '0', offerFee: '' }
 const fromEnquiry = (e: EnquiryForRegistration, keep: F): F => ({
   ...keep,
@@ -63,6 +66,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
   const [f, setF] = useState<F>(() => (enquiry ? fromEnquiry(enquiry, { ...EMPTY, enrollmentDate: today() }) : { ...EMPTY, enrollmentDate: today() }))
   const [kind, setKind] = useState<'new' | 'upgrade'>('new')
   const [previous, setPrevious] = useState({ id: '', label: '' })
+  const [custom, setCustom] = useState<Custom>(NO_CUSTOM)
   const [photo, setPhoto] = useState<Blob | null>(null)
   const [photoUrl, setPhotoUrl] = useState('')
   const [idCard, setIdCard] = useState<File | null>(null) // a picture or PDF of the Aadhaar card (optional)
@@ -76,9 +80,16 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
   const course = catalogs.courses.find((c) => c.id === f.courseId)
   // Money is kept in paise. Course fee + GST = total fees; the offer fee (the total unless a lower one is typed) is
   // what the student pays, and the difference is the discount. The offer includes GST, so it is split back into its parts.
-  const feePaise = f.courseFee ? Math.round(Number(f.courseFee) * 100) : 0
+  // A customized course priced by module: its course fee is the sum of the module fees.
+  const byModule = custom.on && custom.feeMode === 'modules'
+  const rupees = (v: string) => (v ? Math.round(Number(v) * 100) : 0)
+  const feePaise = byModule ? custom.modules.reduce((n, m) => n + rupees(m.fee), 0) : rupees(f.courseFee)
+  const setModule = (i: number, patch: Partial<Custom['modules'][number]>) => setCustom((c) => ({ ...c, modules: c.modules.map((m, k) => (k === i ? { ...m, ...patch } : m)) }))
+  const courseName = custom.on ? `${custom.title || '—'} (customized)` : course?.title ?? '—'
+  const courseTime = custom.on ? (custom.weeks ? duration(Number(custom.weeks)) : '—') : course ? duration(course.durationWeeks) : '—'
   const totalPaise = feePaise + Math.round(feePaise * Number(f.gstPct) / 100)
   const payPaise = f.offerFee ? Math.round(Number(f.offerFee) * 100) : totalPaise
+  const offerTooHigh = totalPaise > 0 && payPaise > totalPaise
   const discountPaise = totalPaise - payPaise
   const payBase = Math.round(payPaise * 100 / (100 + Number(f.gstPct)))
   const payGst = payPaise - payBase
@@ -103,9 +114,11 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
   /** What still stops this step from being left; '' when it is complete. (Required fields are checked by the browser.) */
   function blocked() {
     if (step === 0 && kind === 'upgrade' && !previous.id) return 'Choose the registration this student is upgrading from.'
+    if (step === 0 && custom.on && !custom.modules.some((m) => m.name.trim())) return 'Add at least one module to the customized course.'
+    if (step === 0 && byModule && custom.modules.some((m) => rupees(m.fee) <= 0)) return 'Enter the fee of every module, or switch to one fee for the whole course.'
     if (step === 0 && feePaise <= 0) return 'Enter the course fee.'
     if (step === 0 && payPaise <= 0) return 'Enter the offer fee, or leave it empty when there is no discount.'
-    if (step === 0 && payPaise > totalPaise) return 'The offer fee cannot be more than the total fees.'
+    if (step === 0 && payPaise > totalPaise) return `The offer fee cannot be more than the total fees (${inr(totalPaise)}).`
     if (step === 1 && !isValidAadhaar(f.aadhaar)) return 'The Aadhaar number is not valid. Check the 12 digits on the card.'
     return ''
   }
@@ -127,7 +140,8 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
           aadhaarNo: f.aadhaar || null,
         },
         occupation: occChanged ? { typeId: f.occTypeId, qualification: f.qualification || null, schoolOrCollege: f.college || null } : undefined,
-        departmentId: f.deptId || null, courseId: f.courseId || null, classModeId: f.classModeId || null,
+        departmentId: f.deptId || null, courseId: custom.on ? null : f.courseId || null, classModeId: f.classModeId || null,
+        customCourse: custom.on ? { title: custom.title, durationWeeks: custom.weeks ? Number(custom.weeks) : null, feeMode: custom.feeMode, modules: custom.modules.filter((m) => m.name.trim()).map((m) => ({ name: m.name, fee: byModule ? rupees(m.fee) : null })) } : null,
         enrollmentDate: f.enrollmentDate || today(), totalFee: payPaise, listFee: totalPaise, courseFee: payBase, gstAmount: payGst,
         kind, previousRegistrationId: kind === 'upgrade' ? previous.id || null : null,
       })
@@ -151,7 +165,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
     })
   }
 
-  const reset = () => { setDone(null); setEnq(null); setF({ ...EMPTY, enrollmentDate: today() }); setPhoto(null); setIdCard(null); setKind('new'); setPrevious({ id: '', label: '' }); setError(''); setStep(0); setReached(0); router.refresh() /* the next registration no. */ }
+  const reset = () => { setDone(null); setEnq(null); setF({ ...EMPTY, enrollmentDate: today() }); setPhoto(null); setIdCard(null); setCustom(NO_CUSTOM); setKind('new'); setPrevious({ id: '', label: '' }); setError(''); setStep(0); setReached(0); router.refresh() /* the next registration no. */ }
   const bar = (
     <header className="kiosk-bar">
       <Image src="/tce.webp" alt="techcadd" width={940} height={270} priority />
@@ -253,13 +267,46 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
               </label>
               <label>Course<span className="required-mark">*</span>
                 {/* Choosing a course brings its fee and its duration with it. */}
-                <select name="courseId" value={f.courseId} required onChange={(e) => { const c = courses.find((x) => x.id === e.target.value); set({ courseId: e.target.value, ...(c?.baseFee ? { courseFee: String(c.baseFee / 100), offerFee: '' } : {}) }) }}><option value="" disabled>{courses.length ? 'Select course' : 'No courses defined yet'}</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select>
+                {custom.on
+                  ? <input name="customTitle" required minLength={2} maxLength={120} value={custom.title} placeholder="Name of the customized course" autoComplete="off" onChange={(e) => setCustom((c) => ({ ...c, title: e.target.value }))} />
+                  : <select name="courseId" value={f.courseId} required onChange={(e) => { const c = courses.find((x) => x.id === e.target.value); set({ courseId: e.target.value, ...(c?.baseFee ? { courseFee: String(c.baseFee / 100), offerFee: '' } : {}) }) }}><option value="" disabled>{courses.length ? 'Select course' : 'No courses defined yet'}</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select>}
+                <button type="button" className="link-button reg-custom-toggle" onClick={() => { setCustom((c) => ({ ...c, on: !c.on })); set({ courseId: '', offerFee: '', ...(custom.on ? {} : { courseFee: '' }) }) }}>
+                  {custom.on ? <><X size={14} /> Choose from the course list instead</> : <><ListPlus size={14} /> Course not in the list? Make a customized course</>}
+                </button>
               </label>
               <label>Mode of classes<span className="required-mark">*</span><select name="classModeId" value={f.classModeId} required onChange={(e) => set({ classModeId: e.target.value })}><option value="" disabled>Select mode</option>{catalogs.classModes.map((m) => <option key={m.id} value={m.id}>{m.value}</option>)}</select></label>
-              <label>Course duration<input className="reg-fixed" value={course ? duration(course.durationWeeks) : '—'} readOnly tabIndex={-1} /><small className="reg-note">Comes from the course.</small></label>
-              <label>Course fee (₹)<span className="required-mark">*</span><input name="courseFee" type="number" inputMode="numeric" min="1" step="1" required value={f.courseFee} onChange={(e) => set({ courseFee: e.target.value })} />
-                <small className="reg-note">{course?.baseFee ? `Course's fee: ${inr(course.baseFee)}` : 'Before GST'}{enq && (enq.courseFee || enq.proposedFee) ? ` · Enquiry: actual ${inr(enq.courseFee)}, proposed ${inr(enq.proposedFee)}` : ''}</small>
-              </label>
+              {custom.on
+                ? <label>Course duration (weeks)<input name="customWeeks" type="number" inputMode="numeric" min="1" max="520" step="1" value={custom.weeks} placeholder="e.g. 12" onChange={(e) => setCustom((c) => ({ ...c, weeks: e.target.value }))} /><small className="reg-note">{custom.weeks ? duration(Number(custom.weeks)) : 'How long the customized course runs.'}</small></label>
+                : <label>Course duration<input className="reg-fixed" value={courseTime} readOnly tabIndex={-1} /><small className="reg-note">Comes from the course.</small></label>}
+              {custom.on && (
+                <div className="reg-modules">
+                  <div className="reg-modules-head">
+                    <strong>Modules of the customized course<span className="required-mark">*</span></strong>
+                    <div className="reg-seg" role="radiogroup" aria-label="How the fee is set">
+                      <button type="button" role="radio" aria-checked={custom.feeMode === 'modules'} className={custom.feeMode === 'modules' ? 'on' : ''} onClick={() => { setCustom((c) => ({ ...c, feeMode: 'modules' })); set({ offerFee: '' }) }}>Fee for each module</button>
+                      <button type="button" role="radio" aria-checked={custom.feeMode === 'total'} className={custom.feeMode === 'total' ? 'on' : ''} onClick={() => { setCustom((c) => ({ ...c, feeMode: 'total' })); set({ offerFee: '' }) }}>One fee for the whole course</button>
+                    </div>
+                  </div>
+                  <p className="reg-note" style={{ margin: '0 0 12px' }}>{byModule ? 'Type each module and its fee: the course fee is added up for you.' : 'List the modules, then type one course fee for all of them below.'}</p>
+                  {custom.modules.map((m, i) => (
+                    <div className="reg-module" key={i}>
+                      <i>{i + 1}</i>
+                      <input aria-label={`Module ${i + 1} name`} required maxLength={120} value={m.name} placeholder="Module name, e.g. Advanced Excel" autoComplete="off" onChange={(e) => setModule(i, { name: e.target.value })} />
+                      {byModule && <input aria-label={`Module ${i + 1} fee`} type="number" inputMode="numeric" min="1" step="1" required value={m.fee} placeholder="Fee (₹)" onChange={(e) => { setModule(i, { fee: e.target.value }); set({ offerFee: '' }) }} />}
+                      <button type="button" className="filter-button icon-only danger" title="Remove module" aria-label={`Remove module ${i + 1}`} disabled={custom.modules.length === 1} onClick={() => { setCustom((c) => ({ ...c, modules: c.modules.filter((_, k) => k !== i) })); set({ offerFee: '' }) }}><Trash2 size={15} /></button>
+                    </div>
+                  ))}
+                  <div className="reg-modules-foot">
+                    <button type="button" className="button secondary" disabled={custom.modules.length >= 40} onClick={() => setCustom((c) => ({ ...c, modules: [...c.modules, { name: '', fee: '' }] }))}><Plus size={15} /> Add module</button>
+                    {byModule && <span>{custom.modules.length} module{custom.modules.length === 1 ? '' : 's'} · course fee <strong>{feePaise ? inr(feePaise) : '—'}</strong></span>}
+                  </div>
+                </div>
+              )}
+              {byModule
+                ? <label>Course fee (₹)<input className="reg-fixed" value={feePaise ? (feePaise / 100).toLocaleString('en-IN') : '—'} readOnly tabIndex={-1} /><small className="reg-note">Added up from the module fees, before GST.</small></label>
+                : <label>Course fee (₹)<span className="required-mark">*</span><input name="courseFee" type="number" inputMode="numeric" min="1" step="1" required value={f.courseFee} onChange={(e) => set({ courseFee: e.target.value })} />
+                  <small className="reg-note">{custom.on ? 'One fee for all the modules, before GST' : course?.baseFee ? `Course's fee: ${inr(course.baseFee)}` : 'Before GST'}{enq && (enq.courseFee || enq.proposedFee) ? ` · Enquiry: actual ${inr(enq.courseFee)}, proposed ${inr(enq.proposedFee)}` : ''}</small>
+                </label>}
               <label>GST<span className="required-mark">*</span><select name="gstPct" value={f.gstPct} required onChange={(e) => set({ gstPct: e.target.value })}>{GST_RATES.map((r) => <option key={r} value={r}>{r === '0' ? 'No GST (0%)' : `${r}%`}</option>)}</select></label>
             </div>
             <dl className="reg-total">
@@ -268,14 +315,16 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
               <div><dt>Total fees</dt><dd>{feePaise ? inr(totalPaise) : '—'}</dd></div>
             </dl>
             <div className="form-grid" style={{ marginTop: 18 }}>
-              <label>Offer fee (₹)<input name="offerFee" type="number" inputMode="numeric" min="1" step="1" max={totalPaise ? totalPaise / 100 : undefined} value={f.offerFee} placeholder={totalPaise ? String(totalPaise / 100) : 'Same as the total fees'} onChange={(e) => set({ offerFee: e.target.value })} />
-                <small className="reg-note">The fee offered to this student, GST included. Leave empty when there is no discount: it is then the same as the total fees.</small>
+              <label>Offer fee (₹)<input name="offerFee" type="number" inputMode="numeric" min="1" step="1" max={totalPaise ? totalPaise / 100 : undefined} aria-invalid={offerTooHigh} className={offerTooHigh ? 'reg-bad' : undefined} value={f.offerFee} placeholder={totalPaise ? String(totalPaise / 100) : 'Same as the total fees'} onChange={(e) => set({ offerFee: e.target.value })} />
+                {offerTooHigh
+                  ? <small className="reg-note bad" role="alert">This is more than the total fees ({inr(totalPaise)}). The offer fee can be the total or less; clear it when there is no discount.</small>
+                  : <small className="reg-note">The fee offered to this student, GST included. Leave empty when there is no discount: it is then the same as the total fees.</small>}
               </label>
             </div>
-            <dl className="reg-total">
+            <dl className={`reg-total${offerTooHigh ? ' bad' : ''}`}>
               <div><dt>Total fees</dt><dd>{feePaise ? inr(totalPaise) : '—'}</dd></div>
-              <div><dt>Discount{discountPaise > 0 && totalPaise ? ` (${Math.round(discountPaise * 1000 / totalPaise) / 10}%)` : ''}</dt><dd className={discountPaise > 0 ? 'off' : ''}>{!feePaise ? '—' : discountPaise > 0 ? `− ${inr(discountPaise)}` : discountPaise < 0 ? 'Offer is above the total' : 'No discount'}</dd></div>
-              <div className="sum"><dt>Fees to pay</dt><dd>{feePaise && payPaise > 0 ? inr(payPaise) : '—'}</dd></div>
+              <div><dt>Discount{discountPaise > 0 && totalPaise ? ` (${Math.round(discountPaise * 1000 / totalPaise) / 10}%)` : ''}</dt><dd className={discountPaise > 0 ? 'off' : ''}>{!feePaise || offerTooHigh ? '—' : discountPaise > 0 ? `− ${inr(discountPaise)}` : 'No discount'}</dd></div>
+              <div className="sum"><dt>Fees to pay</dt><dd>{offerTooHigh ? 'Fix the offer fee' : feePaise && payPaise > 0 ? inr(payPaise) : '—'}</dd></div>
             </dl>
           </div>
         )}
@@ -323,8 +372,9 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
                 <Review title="Office details" onEdit={() => go(0)} rows={[
                   ['Registration no.', regNo ?? '—'], ['From enquiry', enq ? enq.enquiryNo : 'Direct registration'], ['Registration date', fmtDay(f.enrollmentDate)], ['Branch', branchName ?? '—'],
                   ['Type', kind === 'upgrade' ? `Upgrade${previous.label ? ` from ${previous.label}` : ''}` : 'New registration'],
-                  ['Department', catalogs.departments.find((d) => d.id === f.deptId)?.name ?? '—'], ['Course', catalogs.courses.find((c) => c.id === f.courseId)?.title ?? '—'],
-                  ['Course duration', course ? duration(course.durationWeeks) : '—'], ['Mode of classes', lookup(catalogs.classModes, f.classModeId)],
+                  ['Department', catalogs.departments.find((d) => d.id === f.deptId)?.name ?? '—'], ['Course', courseName],
+                  ...(custom.on ? [['Modules', custom.modules.filter((m) => m.name.trim()).map((m) => (byModule ? `${m.name} (${inr(rupees(m.fee))})` : m.name)).join(', ') || '—'] as [string, string]] : []),
+                  ['Course duration', courseTime], ['Mode of classes', lookup(catalogs.classModes, f.classModeId)],
                   ['Course fee', inr(feePaise)], [`GST (${f.gstPct}%)`, money(totalPaise - feePaise)], ['Total fees', inr(totalPaise)],
                   ['Discount', discountPaise > 0 ? `${inr(discountPaise)} (${Math.round(discountPaise * 1000 / totalPaise) / 10}%)` : 'No discount'], ['Fees to pay', inr(payPaise)],
                 ]} />

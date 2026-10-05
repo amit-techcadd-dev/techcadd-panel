@@ -4,7 +4,7 @@ import { RegistrationNew } from '@/components/registration-new'
 import { requirePage } from '@/lib/panel/base'
 import { withTenant } from '@/lib/db/withTenant'
 import { loadCatalogs } from '@/modules/catalog/service'
-import { enquiryForRegistration } from '@/modules/registrations/service'
+import { enquiryForRegistration, upcomingRegNo } from '@/modules/registrations/service'
 
 // New registration as a page of its own, outside the panel frame (no side menu), so the tablet can be handed to the
 // student to fill in. A signed-in staff member with "Admit / register" is still required.
@@ -13,6 +13,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const { actor, ok, user } = await requirePage('Registration')
   if (!ok('create', 'registration')) redirect('/registrations')
   const { enquiry } = await searchParams
-  const d = await withTenant(actor, async (tx) => ({ catalogs: await loadCatalogs(tx), enquiry: enquiry ? await enquiryForRegistration(tx, actor, enquiry) : null }))
-  return <RegistrationNew catalogs={d.catalogs} enquiry={d.enquiry} branchName={user.hasBranch ? user.branchName : null} />
+  const d = await withTenant(actor, async (tx) => ({ catalogs: await loadCatalogs(tx), enquiry: enquiry ? await enquiryForRegistration(tx, actor, enquiry) : null, regNo: await upcomingRegNo(tx, actor) }))
+  return <RegistrationNew catalogs={d.catalogs} enquiry={d.enquiry} regNo={d.regNo} branchName={user.hasBranch ? user.branchName : null} />
 }

@@ -1,4 +1,4 @@
-import { date, index, integer, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
+import { date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
 import { branches, courses, departments, lookups, users } from './core'
 import { enquiries, persons } from './admissions'
 
@@ -20,9 +20,15 @@ export const registrations = pgTable(
     previousRegistrationId: uuid('previous_registration_id'), // set for upgrades
     departmentId: uuid('department_id').notNull().references(() => departments.id),
     courseId: uuid('course_id').references(() => courses.id),
+    // A customized course, made of modules chosen by the student, instead of one from the course list (courseId is then NULL).
+    customCourseTitle: text('custom_course_title'),
+    customCourse: jsonb('custom_course').$type<CustomCourse>(),
     classModeId: uuid('class_mode_id').references(() => lookups.id),
     enrollmentDate: date('enrollment_date').notNull(),
     totalFee: integer('total_fee').notNull().default(0), // paise
+    listFee: integer('list_fee'), // paise: the course's fee with GST before any offer; the discount given = listFee - totalFee
+    courseFee: integer('course_fee'), // paise, before GST; with gstAmount it adds up to totalFee (both NULL on older records)
+    gstAmount: integer('gst_amount'), // paise
     status: registrationStatusEnum('status').notNull().default('active'),
     legacyRegNo: text('legacy_reg_no'), // ID from the old records (Excel/paper), kept as-is on import (insti.md §11)
     createdBy: uuid('created_by').references(() => users.id),
@@ -53,5 +59,8 @@ export const registrationEvents = pgTable(
   },
   (t) => [index('registration_events_reg_idx').on(t.registrationId, t.at)],
 )
+
+/** The modules of a customized course. feeMode 'modules' = each module has its fee and the course fee is their sum; 'total' = one fee for the whole course. Fees in paise. */
+export type CustomCourse = { durationWeeks: number | null; feeMode: 'modules' | 'total'; modules: { name: string; fee: number | null }[] }
 
 export type RegistrationStatus = (typeof registrationStatusEnum.enumValues)[number]

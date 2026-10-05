@@ -22,6 +22,7 @@ export const persons = pgTable(
     guardianPhone: text('guardian_phone'),
     email: text('email'),
     address: text('address'),
+    aadhaarNo: text('aadhaar_no'), // 12 digits, no spaces
     createdAt: createdAt(),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     userId: uuid('user_id').references(() => users.id).unique(), // student portal login, if any

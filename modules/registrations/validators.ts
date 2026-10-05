@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { occupationInput, personInput } from '../enquiries/validators'
+import { cleanAadhaar, isValidAadhaar } from '../people/aadhaar'
 
 const optUuid = z.string().uuid().optional().nullable()
 const optText = z.string().trim().max(500).optional().nullable()
@@ -14,6 +15,14 @@ export const profileInput = z.object({
   guardianPhone: optText,
   email: z.string().email().optional().nullable(),
   address: optText,
+  aadhaarNo: z.string().refine(isValidAadhaar, 'Enter a valid 12-digit Aadhaar number').transform(cleanAadhaar).optional().nullable(),
+})
+
+export const customCourseInput = z.object({
+  title: z.string().trim().min(2, 'Enter the name of the customized course').max(120),
+  durationWeeks: z.number().int().positive().max(520).optional().nullable(),
+  feeMode: z.enum(['modules', 'total']),
+  modules: z.array(z.object({ name: z.string().trim().min(1, 'Every module needs a name').max(120), fee: z.number().int().nonnegative().optional().nullable() })).min(1, 'Add at least one module').max(40),
 })
 
 export const createRegistrationInput = z
@@ -24,13 +33,21 @@ export const createRegistrationInput = z
     occupation: occupationInput.optional(),
     departmentId: optUuid,
     courseId: optUuid,
+    customCourse: customCourseInput.optional().nullable(), // instead of courseId
     classModeId: optUuid,
     enrollmentDate: isoDate,
     totalFee: z.number().int().positive('Total fee is required').optional().nullable(),
+    // The total in its parts (paise). Given together; they must add up to totalFee.
+    listFee: z.number().int().positive().optional().nullable(), // the fee before the offer (with GST); never below totalFee
+    courseFee: z.number().int().positive().optional().nullable(),
+    gstAmount: z.number().int().nonnegative().optional().nullable(),
     kind: z.enum(['new', 'upgrade']).default('new'),
     previousRegistrationId: optUuid,
   })
   .refine((v) => v.enquiryId || v.person, { message: 'Pick an enquiry or enter the student details' })
+  .refine((v) => (v.courseFee == null) === (v.gstAmount == null) && (v.courseFee == null || v.courseFee + v.gstAmount! === v.totalFee), { message: 'Course fee and GST must add up to the total fee' })
+  .refine((v) => !(v.courseId && v.customCourse), { message: 'Choose a course from the list or a customized course, not both' })
+  .refine((v) => v.listFee == null || v.totalFee == null || v.listFee >= v.totalFee, { message: 'The offer fee cannot be more than the total fees' })
 export type CreateRegistrationInput = z.input<typeof createRegistrationInput>
 
 export const regTransitionInput = z.object({

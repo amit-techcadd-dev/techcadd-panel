@@ -6,6 +6,7 @@ import { mkdirSync } from 'fs'
 import { hash } from '@node-rs/argon2'
 import pg from 'pg'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core'
+import { isValidAadhaar } from '../modules/people/aadhaar'
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:3300'
 const ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL!
@@ -329,14 +330,29 @@ async function main() {
       await go(cp, 'Registration')
       await cp.getByRole('button', { name: 'New registration' }).click()
       const m = cp.locator('.reg-new'); await m.waitFor() // its own page now
-      await m.locator('input[aria-label="From enquiry search"]').fill(STUDENT.phone)
-      const enqSel = m.locator('select[aria-label="From enquiry"]')
-      await enqSel.locator('option', { hasText: `${STUDENT.phone} · ₹20,000` }).first().waitFor({ state: 'attached' })
-      const opt = enqSel.locator('option', { hasText: `${STUDENT.phone} · ₹20,000` }).first()
-      await enqSel.selectOption({ value: (await opt.getAttribute('value'))! })
-      await m.getByLabel('Father name').fill('R. Singh')
-      await m.getByLabel('Date of birth').fill('2005-04-09')
-      await m.getByLabel('Email ID').fill(STUDENT.email)
+      // step 1, office: find the enquiry (its course and fee come with it)
+      await m.getByRole('combobox', { name: "Search the student's lead or enquiry" }).fill(STUDENT.phone)
+      await m.getByRole('option').filter({ hasText: STUDENT.phone }).first().click()
+      await m.locator('.reg-enq').waitFor()
+      const mode = m.locator('select[name="classModeId"]')
+      if (!(await mode.inputValue())) await mode.selectOption({ index: 1 })
+      const next = () => m.locator('.reg-nav .button.primary').click()
+      await next()
+      // step 2, student profile
+      await m.locator('input[name="fatherName"]').fill('R. Singh')
+      await m.locator('input[name="dob"]').fill('2005-04-09')
+      await m.locator('select[name="gender"]').selectOption('female')
+      await m.locator('input[name="email"]').fill(STUDENT.email)
+      await m.locator('input[name="aadhaar"]').fill(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => `23456789012${d}`).find(isValidAadhaar)!)
+      await m.locator('select[name="occTypeId"]').selectOption({ index: 1 })
+      await m.locator('input[name="qualification"]').fill('12th pass')
+      await m.locator('input[name="college"]').fill('E2E College')
+      await m.locator('textarea[name="address"]').fill('1 Test Street, Ludhiana 141001')
+      await next()
+      // step 3, contact; step 4, photo (skipped: no camera here); step 5, check
+      await m.locator('input[name="guardianPhone"]').fill('9812345678')
+      await next()
+      await next()
       await m.getByRole('button', { name: 'Register student' }).click()
       await m.getByText('Registration complete').waitFor({ timeout: 20000 })
       await m.getByRole('link', { name: 'Back to panel' }).last().click()

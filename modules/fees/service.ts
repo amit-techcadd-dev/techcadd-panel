@@ -188,7 +188,7 @@ export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?:
     next_due: string | null; next_due_amount: number | null; days_overdue: number | null
   }>(sql`
     select r.id as registration_id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone,
-      coalesce(c.title, d.name) as course, r.status,
+      coalesce(c.title, r.custom_course_title, d.name) as course, r.status,
       b.charged, b.discounted, b.paid, b.balance,
       nx.due_date::text as next_due, nx.amount as next_due_amount, greatest(current_date - nx.due_date, 0) as days_overdue
     ${FEES_FROM}
@@ -230,7 +230,7 @@ export async function getReceipt(tx: Tx, actor: Actor, receiptNo: string): Promi
     charged: number; discounted: number; paid_to_date: number; balance_after: number
   }>(sql`
     select rc.receipt_no, pay.id as payment_id, pay.amount, pay.paid_at::text, m.value as mode, pay.txn_ref,
-      trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, r.reg_no, coalesce(c.title, d.name) as course,
+      trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, r.reg_no, coalesce(c.title, r.custom_course_title, d.name) as course,
       b.name as bname, b.address as baddr, b.phone as bphone, b.gstin, u.name as received_by,
       coalesce(sum(l.amount) filter (where l.entry_type = 'charge'), 0)::int as charged,
       coalesce(-sum(l.amount) filter (where l.entry_type = 'discount'), 0)::int as discounted,
@@ -248,7 +248,7 @@ export async function getReceipt(tx: Tx, actor: Actor, receiptNo: string): Promi
     join fee_ledger pl on pl.ref_id = pay.id and pl.entry_type = 'payment'
     join fee_ledger l on l.registration_id = r.id and l.seq <= pl.seq
     where rc.receipt_no = ${receiptNo}
-    group by rc.receipt_no, pay.id, pay.amount, pay.paid_at, m.value, pay.txn_ref, p.first_name, p.last_name, p.phone, r.reg_no, c.title, d.name, b.name, b.address, b.phone, b.gstin, u.name`);
+    group by rc.receipt_no, pay.id, pay.amount, pay.paid_at, m.value, pay.txn_ref, p.first_name, p.last_name, p.phone, r.reg_no, c.title, r.custom_course_title, d.name, b.name, b.address, b.phone, b.gstin, u.name`);
   const r = res.rows[0];
   if (!r) throw new Error('Receipt not found');
   return {

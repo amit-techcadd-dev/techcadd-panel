@@ -7,7 +7,7 @@ import { cleanQuery, inRange, orderFrom } from '@/lib/list-query-sql'
 import { assertCan } from '@/lib/auth/permissions'
 import { branches, courses, departments, enquiries, lookups, personOccupations, persons, registrationEvents, registrations } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
-import { nextRegNo } from '@/lib/numbering'
+import { nextRegNo, peekRegNo } from '@/lib/numbering'
 import { transitionEnquiry } from '../enquiries/service'
 import { postCharge } from '../fees/service'
 import { upsertPerson } from '../people/upsert'
@@ -55,6 +55,8 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
     personId = (await upsertPerson(tx, branchId, input.person!)).person.id
   }
 
+  const custom = input.customCourse ?? null
+  if (custom) courseId = null // a customized course replaces the one from the list (also the enquiry's)
   if (!departmentId) throw new Error('Department is required')
   if (!totalFee || totalFee <= 0) throw new Error('Total fee is required')
 
@@ -68,7 +70,7 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
   const prof = input.profile
   if (prof) {
     const patch = Object.fromEntries(
-      Object.entries({ fatherName: prof.fatherName, motherName: prof.motherName, gender: prof.gender, dob: prof.dob, altPhone: prof.altPhone, guardianPhone: prof.guardianPhone, email: prof.email, address: prof.address })
+      Object.entries({ fatherName: prof.fatherName, motherName: prof.motherName, gender: prof.gender, dob: prof.dob, altPhone: prof.altPhone, guardianPhone: prof.guardianPhone, email: prof.email, address: prof.address, aadhaarNo: prof.aadhaarNo })
         .filter(([, v]) => v != null && v !== ''),
     )
     if (Object.keys(patch).length) await tx.update(persons).set(patch).where(eq(persons.id, personId))
@@ -80,7 +82,10 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
     .insert(registrations)
     .values({
       regNo, branchId, personId, enquiryId, kind: input.kind, previousRegistrationId: input.previousRegistrationId ?? null,
-      departmentId, courseId, classModeId, enrollmentDate: input.enrollmentDate, totalFee, createdBy: actor.userId,
+      departmentId, courseId, classModeId,
+      customCourseTitle: custom?.title ?? null,
+      customCourse: custom ? { durationWeeks: custom.durationWeeks ?? null, feeMode: custom.feeMode, modules: custom.modules.map((m) => ({ name: m.name, fee: m.fee ?? null })) } : null,
+      enrollmentDate: input.enrollmentDate, totalFee, listFee: input.listFee ?? null, courseFee: input.courseFee ?? null, gstAmount: input.gstAmount ?? null, createdBy: actor.userId,
     })
     .returning()
   await postCharge(tx, actor, { id: reg.id, branchId, totalFee })
@@ -93,6 +98,14 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
   }
   await audit(tx, actor, { action: 'create', entity: 'registration', entityId: reg.id, after: { regNo, personId, totalFee } })
   return reg
+}
+
+/** The registration number the next registration of the actor's branch will get (shown on the form; it is minted on save). */
+export async function upcomingRegNo(tx: Tx, actor: Actor): Promise<string | null> {
+  assertCan(actor, 'create', 'registration')
+  if (!actor.branchId) return null
+  const [branch] = await tx.select({ code: branches.code }).from(branches).where(eq(branches.id, actor.branchId))
+  return branch ? peekRegNo(tx, actor.branchId, branch.code) : null
 }
 
 export async function transitionRegistration(tx: Tx, actor: Actor, raw: RegTransitionInput) {
@@ -139,7 +152,7 @@ export async function listRegistrations(
       id: registrations.id, enquiryId: registrations.enquiryId, regNo: registrations.regNo, status: registrations.status, kind: registrations.kind,
       enrollmentDate: registrations.enrollmentDate, totalFee: registrations.totalFee,
       name,
-      phone: persons.phone, department: departments.name, course: courses.title, mode: mode.value,
+      phone: persons.phone, department: departments.name, course: sql<string | null>`coalesce(${courses.title}, ${registrations.customCourseTitle})`, mode: mode.value,
     })
     .from(registrations)
     .innerJoin(persons, eq(persons.id, registrations.personId))
@@ -178,6 +191,7 @@ export type EnquiryForRegistration = {
   id: string; enquiryNo: string; status: string; visited: boolean; visitedAt: string | null; createdAt: string
   firstName: string; lastName: string | null; phone: string; altPhone: string | null; email: string | null; dob: string | null; gender: string | null; address: string | null
   fatherName: string | null; motherName: string | null; guardianPhone: string | null
+  aadhaarNo: string | null; occupationTypeId: string | null; qualification: string | null; schoolOrCollege: string | null
   departmentId: string | null; department: string | null; courseId: string | null; course: string | null; classModeId: string | null; classMode: string | null
   courseFee: number | null; proposedFee: number | null; source: string | null; category: string | null; assignedTo: string | null; callRemark: string | null
 }
@@ -188,11 +202,13 @@ export async function enquiryForRegistration(tx: Tx, actor: Actor, rawId: string
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawId)) return null
   const res = await tx.execute<Record<string, never>>(sql`
     select e.id, e.enquiry_no, e.status::text as status, e.visited, e.visited_at, e.created_at, e.department_id, e.course_id, e.class_mode_id, e.course_fee, e.proposed_fee, e.call_remark,
-      p.first_name, p.last_name, p.phone, p.alt_phone, p.email, p.dob::text as dob, p.gender, p.address, p.father_name, p.mother_name, p.guardian_phone,
+      p.first_name, p.last_name, p.phone, p.alt_phone, p.email, p.dob::text as dob, p.gender, p.address, p.father_name, p.mother_name, p.guardian_phone, p.aadhaar_no,
+      occ.type_id as occupation_type_id, occ.qualification, occ.school_or_college,
       d.name as department, c.title as course, md.value as class_mode, src.value as source, lc.name as category, u.name as assigned_to,
       exists (select 1 from registrations r where r.enquiry_id = e.id) as registered
     from enquiries e join persons p on p.id = e.person_id left join departments d on d.id = e.department_id left join courses c on c.id = e.course_id
       left join lookups md on md.id = e.class_mode_id left join lookups src on src.id = e.source_id left join lead_categories lc on lc.id = e.category_id left join users u on u.id = e.assigned_to
+      left join lateral (select o.type_id, o.qualification, o.school_or_college from person_occupations o where o.person_id = p.id order by o.valid_from desc limit 1) occ on true
     where e.id = ${rawId}`)
   const r = res.rows[0] as Record<string, never> | undefined
   if (!r || r.registered || r.status === 'dead') return null
@@ -201,6 +217,7 @@ export async function enquiryForRegistration(tx: Tx, actor: Actor, rawId: string
     id: r.id, enquiryNo: r.enquiry_no, status: r.status, visited: r.visited, visitedAt: iso(r.visited_at), createdAt: iso(r.created_at)!,
     firstName: r.first_name, lastName: r.last_name, phone: r.phone, altPhone: r.alt_phone, email: r.email, dob: r.dob, gender: r.gender, address: r.address,
     fatherName: r.father_name, motherName: r.mother_name, guardianPhone: r.guardian_phone,
+    aadhaarNo: r.aadhaar_no, occupationTypeId: r.occupation_type_id, qualification: r.qualification, schoolOrCollege: r.school_or_college,
     departmentId: r.department_id, department: r.department, courseId: r.course_id, course: r.course, classModeId: r.class_mode_id, classMode: r.class_mode,
     courseFee: r.course_fee, proposedFee: r.proposed_fee, source: r.source, category: r.category, assignedTo: r.assigned_to, callRemark: r.call_remark,
   }

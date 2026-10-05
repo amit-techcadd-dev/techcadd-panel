@@ -363,6 +363,26 @@ td input, th input { accent-color: var(--indigo); }
 .reg-total > div + div { border-left: 1px solid var(--line); }
 .reg-total dt { color: var(--muted); font-size: 12px; font-weight: 600; }
 .reg-total dd { margin: 4px 0 0; color: var(--ink); font-size: 17px; font-weight: 700; }
+.form-grid input.reg-bad, .form-grid input.reg-bad:focus { border-color: #dc2626; box-shadow: 0 0 0 3px #dc26261f; }
+.reg-note.bad { color: #dc2626; font-weight: 600; }
+.reg-total.bad { border-color: #f3b4b4; }
+.reg-total.bad .sum { background: #dc2626; }
+.reg-total.bad .sum dd { font-size: 15px; }
+.reg-custom-toggle { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12.5px; }
+.reg-modules { grid-column: 1 / -1; padding: 16px; border: 1px dashed #c3c8e6; border-radius: 16px; background: #fbfbff; }
+.reg-modules-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.reg-modules-head strong { color: var(--ink); font-size: 13.5px; }
+.reg-seg { display: inline-flex; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.reg-seg button { padding: 7px 12px; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.reg-seg button.on { background: var(--navy); color: #fff; }
+.reg-module { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 10px; align-items: center; margin-bottom: 10px; }
+.reg-module:has(input[type='number']) { grid-template-columns: 26px minmax(0, 1fr) 150px auto; }
+.reg-module i { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--tint-2); color: var(--muted); font-size: 12px; font-style: normal; font-weight: 700; }
+.form-grid .reg-module input { margin-top: 0 !important; }
+.reg-modules-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 4px; color: var(--text); font-size: 13px; }
+.reg-modules-foot .button { height: 38px; padding: 0 14px; display: inline-flex; align-items: center; gap: 6px; }
+.reg-modules-foot strong { color: var(--ink); font-size: 15px; }
+@media (max-width: 600px) { .reg-module:has(input[type='number']) { grid-template-columns: 26px minmax(0, 1fr) auto; } .reg-module:has(input[type='number']) input[type='number'] { grid-column: 2; grid-row: 2; } }
 .reg-total dd.off { color: #12a150; }
 .reg-total .sum { background: var(--navy); }
 .reg-total .sum dt { color: #ffffffb3; }

@@ -35,6 +35,12 @@ export async function nextRegNo(tx: Tx, branchId: string, branchCode: string, d 
   const y = d.getFullYear()
   return `REG-${y}-${branchCode}-${pad(await nextSeq(tx, branchId, 'REG', String(y)))}`
 }
+/** The number nextRegNo would mint now, without minting it (two people registering at once: the later one gets the next). */
+export async function peekRegNo(tx: Tx, branchId: string, branchCode: string, d = new Date()) {
+  const y = d.getFullYear()
+  const res = await tx.execute<{ last_value: number }>(sql`select last_value from number_sequences where branch_id = ${branchId} and kind = 'REG' and period = ${String(y)}`)
+  return `REG-${y}-${branchCode}-${pad((res.rows[0]?.last_value ?? 0) + 1)}`
+}
 export async function nextReceiptNo(tx: Tx, branchId: string, branchCode: string, d = new Date()) {
   const fy = financialYear(d)
   return `RCP-${branchCode}-${fy}-${pad(await nextSeq(tx, branchId, 'RCP', fy), 5)}`

@@ -167,7 +167,7 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
     id: string; reg_no: string; name: string; course: string; req_id: string | null; req_status: string | null; req_cleared: boolean | null
     cert_id: string | null; cert_no: string | null; hash: string | null; revoked: boolean | null; user_id: string | null; email: string | null
   }>(sql`
-    select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, coalesce(c.title, d.name) as course,
+    select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, coalesce(c.title, r.custom_course_title, d.name) as course,
       e.fee_balance, e.attendance_pct, e.min_attendance_pct, e.sessions_total, e.capstone_ok, e.registration_status,
       rq.id as req_id, rq.status as req_status, rq.cleared as req_cleared, ce.id as cert_id, ce.cert_no, ce.verification_hash as hash, ce.is_revoked as revoked,
       p.user_id, p.email
@@ -208,7 +208,7 @@ export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verific
     const [c] = await tx.select().from(certificates).where(eq(certificates.verificationHash, hash))
     if (!c || !hashMatches(certHash(c.certNo, c.registrationId, c.issuedAt), hash)) return { found: false } as const
     const [row] = await tx
-      .select({ first: persons.firstName, last: persons.lastName, course: courses.title, dept: departments.name, branch: branches.name })
+      .select({ first: persons.firstName, last: persons.lastName, course: sql<string | null>`coalesce(${courses.title}, ${registrations.customCourseTitle})`, dept: departments.name, branch: branches.name })
       .from(registrations)
       .innerJoin(persons, eq(persons.id, registrations.personId))
       .innerJoin(departments, eq(departments.id, registrations.departmentId))
