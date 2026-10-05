@@ -43,8 +43,8 @@ export function StudentPortal({ name, items, classes = [], profile = null }: { n
                     <br /><span style={{ color: '#64748b' }}>{r.receiptNo} · {r.course}</span>
                   </span>
                   <span style={{ display: 'flex', gap: 8 }}>
-                    <a className="filter-button" href={`/receipts/${encodeURIComponent(r.receiptNo)}`} target="_blank" rel="noreferrer">View</a>
-                    <a className="filter-button" href={`/receipts/${encodeURIComponent(r.receiptNo)}/pdf`}>{r.paperSlip ? 'Download slip' : 'Download PDF'}</a>
+                    <a className="filter-button" href={`/receipts/${encodeURIComponent(r.receiptNo)}`} target="_blank" rel="noreferrer">View receipt</a>
+                    <a className="filter-button" href={`/receipts/${encodeURIComponent(r.receiptNo)}/pdf`}>Download</a>
                   </span>
                 </div>
               )

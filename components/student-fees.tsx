@@ -3,7 +3,7 @@
 // history, and everything that can be done about them. Accounts changes the fees here; admissions sends a request.
 import { useState, useTransition } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { ArrowLeft, Banknote, CalendarRange, CircleDollarSign, FilePenLine, History, IdCard, LayoutList, Paperclip, Percent, ReceiptText, Send, SlidersHorizontal, Undo2 } from 'lucide-react'
+import { ArrowLeft, Banknote, CalendarRange, CircleDollarSign, FilePenLine, History, IdCard, LayoutList, Paperclip, Percent, ReceiptText, Send, SlidersHorizontal, Undo2, FileImage, Printer } from 'lucide-react'
 import { decideFeeChangeAction, requestFeeChangeAction } from '@/app/actions'
 import { FeePlanEditor, newPlanState, planPayload, planStateProblem, type PlanState } from '@/components/fee-plan-editor'
 import { DiscountForm, PlanForm, TotalForm } from '@/components/fees-panel'
@@ -140,23 +140,34 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
       {tab === 'history' && (
         <>
       <div className="panel table-panel">
-        <div className="panel-header"><div><h2>Receipts</h2><span>Payments received from this student.</span></div></div>
+        <div className="panel-header"><div><h2>Receipts</h2><span>Every payment with its receipt (uploaded paper slip, e-receipt or printed receipt) and the proof of payment. The student sees only the receipt.</span></div></div>
         <div className="table-scroll"><table style={{ minWidth: 0 }}>
-          <thead><tr><th>Receipt</th><th>Date</th><th>Mode</th><th>Reference</th><th>Proof</th><th>Received by</th><th style={{ textAlign: 'right' }}>Amount</th><th /></tr></thead>
+          <thead><tr><th>No.</th><th>Date</th><th>Mode</th><th>Receipt</th><th>Proof of payment</th><th>Received by</th><th style={{ textAlign: 'right' }}>Amount</th></tr></thead>
           <tbody>
             {d.receipts.map((x) => {
-              const online = paymentChannel(x.mode) === 'online'
+              const channel = paymentChannel(x.mode)
+              const online = channel === 'online'
+              const proofs = x.proofs.filter((pf) => !pf.slip)
               return (
                 <tr key={x.receiptNo}>
-                  <td><strong className="id-text">{x.receiptNo}</strong><small>{x.paperSlip ? 'Paper slip (slip ID)' : online ? 'E-receipt' : 'Receipt'}</small></td><td>{fmt(x.paidAt)}</td>
-                  <td>{x.mode}<small>{online ? 'Online' : 'Offline'}</small></td><td>{x.txnRef ?? '—'}</td>
-                  <td>{x.proofs.length ? x.proofs.map((pf, k) => <a key={pf.id} className="proof-link" href={`/documents/${pf.id}`} target="_blank" rel="noreferrer" title={pf.fileName}><Paperclip size={13} /> {pf.slip ? 'Slip' : 'Proof'}{x.proofs.filter((o) => o.slip === pf.slip).length > 1 ? ` ${x.proofs.filter((o) => o.slip === pf.slip).indexOf(pf) + 1}` : ''}</a>) : <span style={{ color: 'var(--faint)' }}>None</span>}</td>
-                  <td>{x.receivedBy ?? '—'}</td><td style={{ textAlign: 'right' }}>{inr(x.amount)}</td>
-                  <td style={{ textAlign: 'right' }}><a className="filter-button" href={`/receipts/${encodeURIComponent(x.receiptNo)}`} target="_blank" rel="noreferrer">{x.paperSlip ? 'View slip' : online ? 'E-receipt' : 'Print'}</a></td>
+                  <td><strong className="id-text">{x.receiptNo}</strong><small>{x.paperSlip ? 'Slip ID' : online ? 'E-receipt no.' : 'Receipt no.'}</small></td>
+                  <td>{fmt(x.paidAt)}</td>
+                  <td>{x.mode}<small>{online ? 'Online' : 'Offline'}{x.txnRef ? ` · ${x.txnRef}` : ''}</small></td>
+                  {/* what the student holds: the uploaded paper slip, the e-receipt (online) or the printed receipt */}
+                  <td>
+                    <a className="filter-button" href={`/receipts/${encodeURIComponent(x.receiptNo)}`} target="_blank" rel="noreferrer">{x.paperSlip ? <><FileImage size={14} /> Uploaded receipt</> : online ? <><ReceiptText size={14} /> E-receipt</> : <><Printer size={14} /> Receipt</>}</a>
+                    <small>{x.paperSlip ? 'Paper slip, as uploaded' : online ? 'Made automatically' : 'To print and sign'}</small>
+                  </td>
+                  <td>
+                    {proofs.length
+                      ? proofs.map((pf) => <a key={pf.id} className="filter-button" href={`/documents/${pf.id}`} target="_blank" rel="noreferrer" title={pf.fileName}><Paperclip size={14} /> View proof</a>)
+                      : <span style={{ color: 'var(--faint)' }}>{channel === 'cash' ? 'Not needed (cash)' : 'Not uploaded'}</span>}
+                  </td>
+                  <td>{x.receivedBy ?? '—'}</td><td style={{ textAlign: 'right' }}><strong>{inr(x.amount)}</strong></td>
                 </tr>
               )
             })}
-            {!d.receipts.length && <tr><td colSpan={8} style={{ padding: 18, color: '#8b98aa' }}>No payment received yet.</td></tr>}
+            {!d.receipts.length && <tr><td colSpan={7} style={{ padding: 18, color: '#8b98aa' }}>No payment received yet.</td></tr>}
           </tbody>
         </table></div>
       </div>

@@ -82,6 +82,7 @@ export async function getDocument(tx: Tx, actor: Actor, id: string) {
   if (!student && !can(actor, 'read', 'registration') && !can(actor, 'read', 'fee')) throw new Error('Forbidden: read registration')
   if (!z.string().uuid().safeParse(id).success) return null
   const [d] = await tx.select().from(registrationDocuments).where(eq(registrationDocuments.id, id))
+  if (d && student && (d.kind === 'payment_proof' || d.kind === 'payment_slip')) return null // the proof of payment is the office's record; the slip is shown through the receipt
   if (d && !student && !can(actor, 'read', 'registration') && d.kind !== 'payment_proof' && d.kind !== 'payment_slip' && d.kind !== 'photo') return null // accounts: payment proofs, paper slips and the photo only
   return d ?? null
 }
