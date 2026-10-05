@@ -20,6 +20,9 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
   const [amount, setAmount] = useState('')
   const [modeId, setModeId] = useState('')
   const [txnRef, setTxnRef] = useState('')
+  // What the student holds for this payment: a paper slip written at the desk (then turned into an e-slip here), or only the receipt made here.
+  const [given, setGiven] = useState<'' | 'offline' | 'online'>('')
+  const [slipNo, setSlipNo] = useState('')
   const [paidOn, setPaidOn] = useState(today())
   const [remark, setRemark] = useState('')
   const [nextDate, setNextDate] = useState('')
@@ -27,7 +30,7 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
   const [proofs, setProofs] = useState<Proof[]>([])
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState<{ receiptNo: string; amount: number; online: boolean; balanceAfter: number } | null>(null)
+  const [saved, setSaved] = useState<{ receiptNo: string; amount: number; online: boolean; balanceAfter: number; slipNo: string } | null>(null)
 
   const mode = modes.find((m) => m.id === modeId)
   const channel = mode ? paymentChannel(mode.value) : null
@@ -48,7 +51,8 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
     if (!paidOn) return 'Choose the date the payment was received.'
     if (paidOn > today()) return 'The payment date cannot be in the future.'
     if (paidOn < enrolledOn) return `The payment date cannot be before the registration date (${fmt(enrolledOn)}).`
-    const p = paymentProblem(mode.value, txnRef, proofs.length)
+    if (!given) return 'Choose the receipt given to the student: an offline paper slip, or the online e-receipt.'
+    const p = paymentProblem(mode.value, txnRef, proofs.length, { given: given === 'offline', no: slipNo })
     if (p) return p
     if (short && remark.trim().length < 3) return `This is ${inr(current - paise)} less than the current installment (${inr(current)}). Write in the remarks why less is paid.`
     if (needsNext && (!nextDate || !nextAmount)) return 'Enter the date and amount of the next installment.'
@@ -63,7 +67,8 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
     setSaving(true); setError('')
     const fd = new FormData()
     fd.set('registrationId', row.registrationId); fd.set('amount', String(paise)); fd.set('modeId', modeId); fd.set('paidOn', paidOn)
-    if (txnRef.trim()) fd.set('txnRef', txnRef.trim())
+    if (txnRef.trim() && rule?.refNeeded) fd.set('txnRef', txnRef.trim())
+    if (given === 'offline') fd.set('manualSlipNo', slipNo.trim())
     if (remark.trim()) fd.set('remark', remark.trim())
     if (needsNext) { fd.set('nextDate', nextDate); fd.set('nextAmount', String(Number(nextAmount) * 100)) }
     for (const pr of proofs) fd.append('proof', pr.file)
@@ -71,7 +76,7 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
     setSaving(false)
     if (!res.ok) return setError(res.error)
     proofs.forEach((x) => x.url && URL.revokeObjectURL(x.url))
-    setSaved({ receiptNo: res.receiptNo, amount: paise, online: channel === 'online', balanceAfter: res.balanceAfter })
+    setSaved({ receiptNo: res.receiptNo, amount: paise, online: channel === 'online', balanceAfter: res.balanceAfter, slipNo: given === 'offline' ? slipNo.trim() : '' })
     onDone(`Receipt ${res.receiptNo} issued`)
   }
 
@@ -80,10 +85,12 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
       <div className="pay-done">
         <CheckCircle2 size={44} />
         <h3>{inr(saved.amount)} received</h3>
-        <p>{saved.online ? 'E-receipt' : 'Receipt'} <strong>{saved.receiptNo}</strong> is issued{saved.online ? ' automatically for the online payment' : ''}. {saved.balanceAfter > 0 ? `Balance left: ${inr(saved.balanceAfter)}.` : 'The fee is fully paid.'}</p>
+        <p>{saved.slipNo
+          ? <>Paper slip <strong>{saved.slipNo}</strong> is now e-slip no. <strong>{saved.receiptNo}</strong> (made automatically).</>
+          : <>{saved.online ? 'E-receipt' : 'Receipt'} no. <strong>{saved.receiptNo}</strong> is made automatically{saved.online ? ' for the online payment' : ''}.</>} {saved.balanceAfter > 0 ? `Balance left: ${inr(saved.balanceAfter)}.` : 'The fee is fully paid.'}</p>
         <div className="fee-action-row" style={{ justifyContent: 'center' }}>
           <a className="button primary" href={`/receipts/${encodeURIComponent(saved.receiptNo)}`} target="_blank" rel="noreferrer"><Printer size={16} /> {saved.online ? 'Open e-receipt' : 'Print receipt'}</a>
-          {saved.balanceAfter > 0 && <button type="button" className="button secondary" onClick={() => { setSaved(null); setAmount(''); setTxnRef(''); setRemark(''); setProofs([]); setNextDate(''); setNextAmount('') }}>Record another payment</button>}
+          {saved.balanceAfter > 0 && <button type="button" className="button secondary" onClick={() => { setSaved(null); setAmount(''); setTxnRef(''); setGiven(''); setSlipNo(''); setRemark(''); setProofs([]); setNextDate(''); setNextAmount('') }}>Record another payment</button>}
         </div>
       </div>
     )
@@ -108,9 +115,28 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
         <label>Received on<span className="required-mark">*</span><DateInput name="paidOn" type="date" max={today()} min={enrolledOn} value={paidOn} onChange={(e) => { setPaidOn(e.target.value); setError('') }} />
           {paidOn && paidOn < today() && <small className="reg-note">Back-dated: the receipt carries this date.</small>}
         </label>
-        <label>{rule?.refLabel ?? 'Transaction / cheque / slip no.'}{rule?.refNeeded && <span className="required-mark">*</span>}
-          <input name="txnRef" value={txnRef} autoComplete="off" maxLength={100} placeholder={rule?.refHint ?? 'Choose the mode first'} onChange={(e) => { setTxnRef(e.target.value); setError('') }} />
+        <label>Receipt given to the student<span className="required-mark">*</span>
+          <select name="given" value={given} onChange={(e) => { setGiven(e.target.value as typeof given); setError('') }}>
+            <option value="" disabled>Select</option>
+            <option value="offline">Offline: a paper slip was given at the desk</option>
+            <option value="online">Online: only the e-receipt made here</option>
+          </select>
+          <small className="reg-note">{given === 'offline' ? 'Enter the slip\'s number and upload its photo below: it is turned into an e-slip.' : given === 'online' ? 'No paper slip. The e-receipt made here is what the student gets.' : 'What the student holds for this payment.'}</small>
         </label>
+        {given === 'offline' && (
+          <label>Paper slip no.<span className="required-mark">*</span>
+            <input name="slipNo" value={slipNo} autoComplete="off" maxLength={60} placeholder="The number printed or written on the slip" onChange={(e) => { setSlipNo(e.target.value); setError('') }} />
+          </label>
+        )}
+        <label>{given === 'offline' ? 'E-slip no.' : 'E-receipt no.'}
+          <input className="reg-fixed" value="Made automatically when saved" readOnly tabIndex={-1} />
+          <small className="reg-note">{given === 'offline' ? 'The next number of the branch, tied to the paper slip.' : 'The next number of the branch. It cannot be typed.'}</small>
+        </label>
+        {rule?.refNeeded && (
+          <label>{rule.refLabel}<span className="required-mark">*</span>
+            <input name="txnRef" value={txnRef} autoComplete="off" maxLength={100} placeholder={rule.refHint} onChange={(e) => { setTxnRef(e.target.value); setError('') }} />
+          </label>
+        )}
         {needsNext && paise > 0 && (
           <>
             <label>Next installment date<span className="required-mark">*</span><DateInput name="nextDate" type="date" min={today()} value={nextDate} onChange={(e) => { setNextDate(e.target.value); setError('') }} /></label>
@@ -121,7 +147,8 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
       <label className="full-label">Remarks{short && <span className="required-mark">*</span>}<textarea name="remark" value={remark} maxLength={200} className={short && remark.trim().length < 3 ? 'reg-bad' : undefined} onChange={(e) => { setRemark(e.target.value); setError('') }} placeholder={short ? 'Why is less than the current installment paid? (needed)' : 'Optional: who paid, which installment, anything to remember'} style={{ minHeight: 64 }} /></label>
 
       <div className="pay-proof">
-        <div className="pay-proof-head"><strong>Proof of payment{rule?.proofNeeded && <span className="required-mark">*</span>}</strong><span>{rule ? rule.proofHint : 'A screenshot, slip or photo. Needed for online payments and cheques.'}</span></div>
+        <div className="pay-proof-head"><strong>{given === 'offline' ? 'Paper slip and proof of payment' : 'Proof of payment'}{(rule?.proofNeeded || given === 'offline') && <span className="required-mark">*</span>}</strong>
+          <span>{given === 'offline' ? `A clear photo or scan of the paper slip (needed).${rule?.proofNeeded ? ` Also: ${rule.proofHint.charAt(0).toLowerCase()}${rule.proofHint.slice(1)}` : ''}` : rule ? rule.proofHint : 'A screenshot, slip or photo. Needed for online payments, cheques and paper slips.'}</span></div>
         <ProofPicker proofs={proofs} setProofs={(p) => { setProofs(p); setError('') }} setError={setError} />
       </div>
 
@@ -131,7 +158,7 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
         {paise > 0 && <span><strong>{remaining > 0 ? `Balance after this payment: ${inr(remaining)}` : remaining === 0 ? 'This clears the fee.' : 'The amount is more than the balance.'}</strong></span>}
       </div>
       {error && <p role="alert" className="form-problem">{error}</p>}
-      <div className="fee-action-row" style={{ marginTop: 16 }}><button className="button primary" disabled={saving}>{saving ? 'Saving…' : channel === 'online' ? 'Save and make e-receipt' : 'Save and issue receipt'}</button></div>
+      <div className="fee-action-row" style={{ marginTop: 16 }}><button className="button primary" disabled={saving}>{saving ? 'Saving…' : given === 'offline' ? 'Save and make e-slip' : channel === 'online' ? 'Save and make e-receipt' : 'Save and issue receipt'}</button></div>
     </form>
   )
 }

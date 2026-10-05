@@ -60,9 +60,11 @@ export const CHANNEL: Record<PaymentChannel, { label: string; refLabel: string; 
   online: { label: 'Online', refLabel: 'Transaction / UTR no.', refNeeded: true, proofNeeded: true, refHint: 'UPI reference, UTR or card slip number', proofHint: 'The payment screenshot from the app, the bank message or the card slip.' },
 }
 
-/** What is missing for a payment of this mode; '' when it can be saved. */
-export function paymentProblem(mode: string, txnRef: string | null | undefined, proofs: number): string {
+/** What is missing for a payment of this mode; '' when it can be saved. `slipNo` = the paper slip given to the student, if any. */
+export function paymentProblem(mode: string, txnRef: string | null | undefined, proofs: number, slip?: { given: boolean; no: string | null | undefined }): string {
   const c = CHANNEL[paymentChannel(mode)]
+  if (slip?.given && !slip.no?.trim()) return 'Enter the number of the paper slip given to the student.'
+  if (slip?.given && proofs < 1) return 'Upload or photograph the paper slip: it is turned into an e-slip.'
   if (c.refNeeded && !txnRef?.trim()) return `${c.refLabel.replace(/\.$/, '')} is required for this mode of payment.`
   if (c.proofNeeded && proofs < 1) return paymentChannel(mode) === 'cheque' ? 'Add a photo of the cheque or draft as proof.' : 'Add the proof of the online payment (screenshot or slip).'
   if (proofs > MAX_PROOFS) return `At most ${MAX_PROOFS} proof files.`

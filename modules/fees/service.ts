@@ -24,6 +24,8 @@ export const recordPaymentInput = z.object({
   /** The day the money was received, when not today (never in the future). */
   paidOn: isoDate.optional().nullable(),
   remark: z.string().trim().max(200).optional().nullable(),
+  /** The number of the paper slip already given to the student; the receipt made here is then its e-slip. */
+  manualSlipNo: z.string().trim().max(60).optional().nullable(),
   nextInstallmentDate: isoDate.optional().nullable(),
   nextInstallmentAmount: paise.optional().nullable(),
 })
@@ -88,6 +90,10 @@ export async function recordPayment(tx: Tx, actor: Actor, raw: RecordPaymentInpu
     const dup = await tx.execute<{ receipt_no: string }>(sql`select rc.receipt_no from payments p join receipts rc on rc.payment_id = p.id where p.mode_id = ${mode.id} and lower(p.txn_ref) = lower(${input.txnRef}) limit 1`)
     if (dup.rows[0]) throw new Error(`This reference is already recorded on receipt ${dup.rows[0].receipt_no}`)
   }
+  if (input.manualSlipNo) {
+    const dup = await tx.execute<{ receipt_no: string }>(sql`select rc.receipt_no from payments p join receipts rc on rc.payment_id = p.id where p.branch_id = ${reg.branchId} and lower(p.manual_slip_no) = lower(${input.manualSlipNo}) limit 1`)
+    if (dup.rows[0]) throw new Error(`Paper slip ${input.manualSlipNo} is already entered (e-slip ${dup.rows[0].receipt_no})`)
+  }
 
   const { balance } = await getBalance(tx, reg.id)
   if (balance <= 0) throw new Error('Nothing is due on this registration')
@@ -109,7 +115,7 @@ export async function recordPayment(tx: Tx, actor: Actor, raw: RecordPaymentInpu
   const [branch] = await tx.select().from(branches).where(eq(branches.id, reg.branchId))
   const [pay] = await tx
     .insert(payments)
-    .values({ branchId: reg.branchId, registrationId: reg.id, amount: input.amount, modeId: input.modeId, txnRef: input.txnRef, receivedBy: actor.userId, ...(input.paidOn && input.paidOn !== today ? { paidAt: new Date(`${input.paidOn}T12:00:00+05:30`) } : {}) })
+    .values({ branchId: reg.branchId, registrationId: reg.id, amount: input.amount, modeId: input.modeId, txnRef: input.txnRef, manualSlipNo: input.manualSlipNo || null, receivedBy: actor.userId, ...(input.paidOn && input.paidOn !== today ? { paidAt: new Date(`${input.paidOn}T12:00:00+05:30`) } : {}) })
     .returning()
   await tx.insert(feeLedger).values({ branchId: reg.branchId, registrationId: reg.id, entryType: 'payment', amount: -input.amount, refId: pay.id, note: input.remark ? `${mode.value} · ${input.remark}` : mode.value, createdBy: actor.userId })
   const receiptNo = await nextReceiptNo(tx, reg.branchId, branch.code)
@@ -290,7 +296,7 @@ export async function recordPaymentWithProof(tx: Tx, actor: Actor, raw: RecordPa
   const [mode] = await tx.select().from(lookups).where(and(eq(lookups.id, z.string().uuid('Choose the mode of payment').parse(raw.modeId)), eq(lookups.kind, 'payment_mode')))
   if (!mode) throw new Error('Choose the mode of payment')
   if (!Number.isInteger(raw.amount) || raw.amount <= 0) throw new Error('Enter the amount received')
-  const problem = paymentProblem(mode.value, raw.txnRef, proofs.length)
+  const problem = paymentProblem(mode.value, raw.txnRef, proofs.length, { given: !!raw.manualSlipNo?.trim(), no: raw.manualSlipNo })
   if (problem) throw new Error(problem)
   // Less than the installment that is due now: the reason has to be written down.
   const due = await tx.execute<{ amount: number }>(sql`select amount from installments where registration_id = ${z.string().uuid().parse(raw.registrationId)} and status = 'scheduled' order by due_date, created_at limit 1`)
@@ -416,6 +422,8 @@ export async function listReceipts(tx: Tx, actor: Actor, registrationId: string)
 
 export type ReceiptView = {
   receiptNo: string; token: string; paidAt: string; amount: number; mode: string; txnRef: string | null
+  /** The paper slip this receipt is the e-slip of, if one was given at the desk. */
+  manualSlipNo: string | null
   studentName: string; phone: string; regNo: string; course: string
   branchName: string; branchAddress: string | null; branchPhone: string | null; gstin: string | null
   charged: number; discounted: number; paidToDate: number; balanceAfter: number; receivedBy: string | null
@@ -425,12 +433,12 @@ export type ReceiptView = {
 export async function getReceipt(tx: Tx, actor: Actor, receiptNo: string): Promise<ReceiptView> {
   assertCan(actor, 'read', 'receipt')
   const res = await tx.execute<{
-    receipt_no: string; payment_id: string; amount: number; paid_at: string; mode: string; txn_ref: string | null
+    receipt_no: string; payment_id: string; amount: number; paid_at: string; mode: string; txn_ref: string | null; manual_slip_no: string | null
     name: string; phone: string; reg_no: string; course: string
     bname: string; baddr: string | null; bphone: string | null; gstin: string | null; received_by: string | null
     charged: number; discounted: number; paid_to_date: number; balance_after: number
   }>(sql`
-    select rc.receipt_no, pay.id as payment_id, pay.amount, pay.paid_at::text, m.value as mode, pay.txn_ref,
+    select rc.receipt_no, pay.id as payment_id, pay.amount, pay.paid_at::text, m.value as mode, pay.txn_ref, pay.manual_slip_no,
       trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, r.reg_no, coalesce(c.title, r.custom_course_title, d.name) as course,
       b.name as bname, b.address as baddr, b.phone as bphone, b.gstin, u.name as received_by,
       coalesce(sum(l.amount) filter (where l.entry_type = 'charge'), 0)::int as charged,
@@ -449,11 +457,11 @@ export async function getReceipt(tx: Tx, actor: Actor, receiptNo: string): Promi
     join fee_ledger pl on pl.ref_id = pay.id and pl.entry_type = 'payment'
     join fee_ledger l on l.registration_id = r.id and l.seq <= pl.seq
     where rc.receipt_no = ${receiptNo}
-    group by rc.receipt_no, pay.id, pay.amount, pay.paid_at, m.value, pay.txn_ref, p.first_name, p.last_name, p.phone, r.reg_no, c.title, r.custom_course_title, d.name, b.name, b.address, b.phone, b.gstin, u.name`);
+    group by rc.receipt_no, pay.id, pay.amount, pay.paid_at, m.value, pay.txn_ref, pay.manual_slip_no, p.first_name, p.last_name, p.phone, r.reg_no, c.title, r.custom_course_title, d.name, b.name, b.address, b.phone, b.gstin, u.name`);
   const r = res.rows[0];
   if (!r) throw new Error('Receipt not found');
   return {
-    receiptNo: r.receipt_no, token: receiptToken(r.receipt_no, r.payment_id, r.amount), paidAt: r.paid_at, amount: r.amount, mode: r.mode, txnRef: r.txn_ref,
+    receiptNo: r.receipt_no, token: receiptToken(r.receipt_no, r.payment_id, r.amount), paidAt: r.paid_at, amount: r.amount, mode: r.mode, txnRef: r.txn_ref, manualSlipNo: r.manual_slip_no,
     studentName: r.name, phone: r.phone, regNo: r.reg_no, course: r.course,
     branchName: r.bname, branchAddress: r.baddr, branchPhone: r.bphone, gstin: r.gstin,
     charged: r.charged, discounted: r.discounted, paidToDate: r.paid_to_date, balanceAfter: r.balance_after, receivedBy: r.received_by,
@@ -488,7 +496,7 @@ export type StudentFees = {
   row: FeeRow
   branch: string; department: string | null; enrollmentDate: string; listFee: number | null; gstAmount: number | null; totalFee: number
   installments: InstallmentRow[]
-  receipts: { receiptNo: string; amount: number; paidAt: string; mode: string; txnRef: string | null; receivedBy: string | null; proofs: { id: string; fileName: string }[] }[]
+  receipts: { receiptNo: string; amount: number; paidAt: string; mode: string; txnRef: string | null; manualSlipNo: string | null; receivedBy: string | null; proofs: { id: string; fileName: string }[] }[]
   ledger: { at: string; type: string; amount: number; note: string | null; by: string | null }[]
   requests: { id: string; status: string; currentTotal: number; newTotal: number; plan: FeePlanInput | null; reason: string; requestedBy: string | null; requestedAt: string; decidedBy: string | null; decidedAt: string | null; decisionNote: string | null }[]
 }
@@ -510,7 +518,7 @@ export async function studentFees(tx: Tx, actor: Actor, rawId: string): Promise<
   if (!r) return null
   const inst = await tx.select().from(installments).where(and(eq(installments.registrationId, id.data), sql`${installments.status} <> 'cancelled'`)).orderBy(installments.dueDate, installments.createdAt)
   const rec = can(actor, 'read', 'receipt') ? (await tx.execute<Record<string, never>>(sql`
-    select rc.receipt_no, pay.amount, pay.paid_at, m.value as mode, pay.txn_ref, u.name as received_by,
+    select rc.receipt_no, pay.amount, pay.paid_at, m.value as mode, pay.txn_ref, pay.manual_slip_no, u.name as received_by,
       coalesce((select json_agg(json_build_object('id', dc.id, 'fileName', dc.file_name) order by dc.uploaded_at) from registration_documents dc where dc.payment_id = pay.id), '[]'::json) as proofs
     from receipts rc join payments pay on pay.id = rc.payment_id join lookups m on m.id = pay.mode_id left join users u on u.id = pay.received_by
     where pay.registration_id = ${id.data} order by pay.paid_at desc, rc.receipt_no desc`)).rows : []
@@ -528,7 +536,7 @@ export async function studentFees(tx: Tx, actor: Actor, rawId: string): Promise<
     },
     branch: r.branch, department: r.department, enrollmentDate: r.enrollment_date, listFee: r.list_fee, gstAmount: r.gst_amount, totalFee: r.total_fee,
     installments: inst.map((i) => ({ id: i.id, dueDate: String(i.dueDate), amount: i.amount, status: i.status })),
-    receipts: rec.map((x) => ({ receiptNo: x.receipt_no, amount: x.amount, paidAt: new Date(x.paid_at).toISOString(), mode: x.mode, txnRef: x.txn_ref, receivedBy: x.received_by, proofs: x.proofs })),
+    receipts: rec.map((x) => ({ receiptNo: x.receipt_no, amount: x.amount, paidAt: new Date(x.paid_at).toISOString(), mode: x.mode, txnRef: x.txn_ref, manualSlipNo: x.manual_slip_no, receivedBy: x.received_by, proofs: x.proofs })),
     ledger: led.rows.map((l) => ({ at: iso(l.created_at)!, type: l.type, amount: l.amount, note: l.note, by: l.by })),
     requests: req.rows.map((q) => ({ id: q.id, status: q.status, currentTotal: q.current_total, newTotal: q.new_total, plan: q.requested_plan, reason: q.reason, requestedBy: q.requested_by, requestedAt: iso(q.requested_at)!, decidedBy: q.decided_by, decidedAt: iso(q.decided_at), decisionNote: q.decision_note })),
   }

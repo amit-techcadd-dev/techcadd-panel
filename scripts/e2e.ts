@@ -411,6 +411,7 @@ async function main() {
       const m = ap.locator('.pay-form'); await m.waitFor()
       await m.locator('input[name="amount"]').fill('5000')
       await m.locator('select[name="mode"]').selectOption({ label: 'Cash' })
+      await m.locator('select[name="given"]').selectOption('online')
       await m.locator('textarea[name="remark"]').fill('Rest next month') // less than the installment due: a reason is needed
       await m.getByRole('button', { name: 'Save and issue receipt' }).click()
       await toast(ap, /Receipt RCP-/)
@@ -528,6 +529,7 @@ async function main() {
       await ap.locator('tr', { hasText: regNo }).getByRole('link', { name: 'Record payment' }).click()
       const m = ap.locator('.pay-form'); await m.waitFor()
       await m.locator('input[name="amount"]').fill('15000'); await m.locator('select[name="mode"]').selectOption({ label: 'Online' })
+      await m.locator('select[name="given"]').selectOption('online')
       // an online payment needs its transaction number and a proof (here a one-pixel PNG)
       await m.locator('input[name="txnRef"]').fill(`UTR${RUN}`)
       await m.locator('.pay-proof input[type=file]').setInputFiles({ name: 'upi.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') })

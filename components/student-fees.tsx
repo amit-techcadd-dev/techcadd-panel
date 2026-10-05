@@ -140,7 +140,7 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
               const online = paymentChannel(x.mode) === 'online'
               return (
                 <tr key={x.receiptNo}>
-                  <td><strong className="id-text">{x.receiptNo}</strong><small>{online ? 'E-receipt' : 'Receipt'}</small></td><td>{fmt(x.paidAt)}</td>
+                  <td><strong className="id-text">{x.receiptNo}</strong><small>{x.manualSlipNo ? `E-slip of paper slip ${x.manualSlipNo}` : online ? 'E-receipt' : 'Receipt'}</small></td><td>{fmt(x.paidAt)}</td>
                   <td>{x.mode}<small>{online ? 'Online' : 'Offline'}</small></td><td>{x.txnRef ?? '—'}</td>
                   <td>{x.proofs.length ? x.proofs.map((pf, k) => <a key={pf.id} className="proof-link" href={`/documents/${pf.id}`} target="_blank" rel="noreferrer" title={pf.fileName}><Paperclip size={13} /> Proof {x.proofs.length > 1 ? k + 1 : ''}</a>) : <span style={{ color: 'var(--faint)' }}>None</span>}</td>
                   <td>{x.receivedBy ?? '—'}</td><td style={{ textAlign: 'right' }}>{inr(x.amount)}</td>

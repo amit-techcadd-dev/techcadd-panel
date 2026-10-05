@@ -49,6 +49,7 @@ export const payments = pgTable(
     amount: integer('amount').notNull(), // paise, > 0
     modeId: uuid('mode_id').notNull().references(() => lookups.id), // lookups.kind = payment_mode
     txnRef: text('txn_ref'),
+    manualSlipNo: text('manual_slip_no'), // the paper slip already given to the student, when there was one (the receipt is then its e-slip)
     paidAt: timestamp('paid_at', { withTimezone: true }).notNull().defaultNow(),
     receivedBy: uuid('received_by').references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

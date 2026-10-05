@@ -323,6 +323,13 @@
       "when": 1791036889600,
       "tag": "0045_payment_proof",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1791040489600,
+      "tag": "0046_manual_slip",
+      "breakpoints": true
     }
   ]
 }
