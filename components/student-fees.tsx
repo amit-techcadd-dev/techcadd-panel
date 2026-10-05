@@ -2,11 +2,13 @@
 // One student's fees on a page of its own: what is charged, paid and still due, the installments, receipts and
 // history, and everything that can be done about them. Accounts changes the fees here; admissions sends a request.
 import { useState, useTransition } from 'react'
-import { ArrowLeft, CalendarRange, CircleDollarSign, FilePenLine, IdCard, Percent, Send } from 'lucide-react'
+import { useSearchParams } from 'next/navigation'
+import { ArrowLeft, CalendarRange, CircleDollarSign, FilePenLine, History, IdCard, LayoutList, Paperclip, Percent, Send } from 'lucide-react'
 import { decideFeeChangeAction, requestFeeChangeAction } from '@/app/actions'
 import { FeePlanEditor, newPlanState, planPayload, planStateProblem, type PlanState } from '@/components/fee-plan-editor'
-import { DiscountForm, PaymentForm, PlanForm, TotalForm } from '@/components/fees-panel'
-import { MIN_FIRST_PAYMENT, planLabel } from '@/modules/fees/plan'
+import { DiscountForm, PlanForm, TotalForm } from '@/components/fees-panel'
+import { PaymentForm } from '@/components/payment-form'
+import { MIN_FIRST_PAYMENT, paymentChannel, planLabel } from '@/modules/fees/plan'
 import type { StudentFees } from '@/modules/fees/service'
 
 const inr = (paise: number | null) => (paise == null ? '—' : '₹' + (paise / 100).toLocaleString('en-IN'))
@@ -29,10 +31,19 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
 }) {
   const r = d.row
   const total = r.charged - r.discounted
-  const [open, setOpen] = useState<'pay' | 'plan' | 'total' | 'discount' | null>(null)
+  // The page is worked through tabs (also reachable as /fees/<id>?tab=pay): nothing opens in a pop-up.
+  const tabs = ([
+    ['overview', 'Overview', LayoutList, true], ['pay', 'Record payment', CircleDollarSign, canCollect], ['plan', 'Payment plan', CalendarRange, canCollect],
+    ['total', 'Change total fees', FilePenLine, canCollect], ['discount', 'Discount', Percent, canDiscount], ['request', 'Request fee update', Send, !canCollect && canRequest],
+    ['history', 'Receipts and history', History, true],
+  ] as const).filter((t) => t[3])
+  type Tab = (typeof tabs)[number][0]
+  const asked = useSearchParams().get('tab')
+  const [tab, setTab] = useState<Tab>(() => tabs.find((t) => t[0] === asked)?.[0] ?? 'overview')
+  const [ver, setVer] = useState(0) // a saved form starts empty again
   const pending = d.requests.find((q) => q.status === 'pending')
   const inactive = r.status === 'active' && total - r.balance < MIN_FIRST_PAYMENT
-  const done = (m: string) => { setOpen(null); notify(m) }
+  const done = (m: string) => { setVer((v) => v + 1); notify(m) }
 
   return (
     <section className="page-container fee-page">
@@ -57,21 +68,14 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
       </div>
       {inactive && <p className="fee-note">This student is not active yet. They become active once at least {inr(MIN_FIRST_PAYMENT)} of the fee is received.</p>}
 
-      {(canCollect || canDiscount) && (
-        <div className="panel fee-actions">
-          <div className="panel-header"><div><h2>Update fees</h2><span>Accounts only. Every change is kept in the history below.</span></div></div>
-          <div className="fee-action-row">
-            {canCollect && <button className="button primary" disabled={r.balance <= 0} onClick={() => setOpen('pay')}><CircleDollarSign size={16} /> Record payment</button>}
-            {canCollect && <button className="button secondary" disabled={r.balance <= 0} onClick={() => setOpen('plan')}><CalendarRange size={16} /> Payment plan / installments</button>}
-            {canCollect && <button className="button secondary" onClick={() => setOpen('total')}><FilePenLine size={16} /> Change total fees</button>}
-            {canDiscount && <button className="button secondary" disabled={r.balance <= 0} onClick={() => setOpen('discount')}><Percent size={16} /> Discount</button>}
-          </div>
-        </div>
-      )}
-
       {pending && <PendingRequest q={pending} total={total} canDecide={canCollect} notify={notify} />}
-      {!canCollect && canRequest && !pending && <RequestForm d={d} notify={notify} />}
 
+      <div className="fee-tabs" role="tablist" aria-label="Fees">
+        {tabs.map(([k, label, Icon]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><Icon size={16} /> {label}</button>)}
+      </div>
+
+      {tab === 'overview' && (
+        <>
       <div className="fee-grid">
         <div className="panel">
           <div className="panel-header"><div><h2>Fee details</h2><span>How the fee was arrived at.</span></div></div>
@@ -94,13 +98,57 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
         </div>
       </div>
 
+        </>
+      )}
+
+      {tab === 'pay' && (
+        <div className="panel">
+          <div className="panel-header"><div><h2>Record payment</h2><span>Outstanding <strong>{inr(Math.max(r.balance, 0))}</strong>. Choose how the money came in: what to fill in and the kind of receipt follow from it.</span></div></div>
+          <PaymentForm key={ver} row={r} modes={paymentModes} enrolledOn={d.enrollmentDate} onDone={notify} />
+        </div>
+      )}
+      {tab === 'plan' && (
+        <div className="panel">
+          <div className="panel-header"><div><h2>Payment plan</h2><span>How the rest of the fee is paid: in full or in installments. The new plan replaces the installments still to come.</span></div></div>
+          {r.balance > 0 ? <PlanForm key={ver} inline row={r} onClose={() => setTab('overview')} onDone={done} /> : <p className="section-hint" style={{ margin: 0 }}>Nothing is left to pay, so there is nothing to plan.</p>}
+        </div>
+      )}
+      {tab === 'total' && (
+        <div className="panel">
+          <div className="panel-header"><div><h2>Change total fees</h2><span>Raises or lowers what this student has to pay in all. The coming installments are adjusted.</span></div></div>
+          <TotalForm key={ver} inline row={r} onClose={() => setTab('overview')} onDone={done} />
+        </div>
+      )}
+      {tab === 'discount' && (
+        <div className="panel">
+          <div className="panel-header"><div><h2>Discount</h2><span>Takes an amount off the balance, with a reason.</span></div></div>
+          {r.balance > 0 ? <DiscountForm key={ver} inline row={r} onClose={() => setTab('overview')} onDone={done} /> : <p className="section-hint" style={{ margin: 0 }}>Nothing is left to pay, so no discount can be given.</p>}
+        </div>
+      )}
+      {tab === 'request' && (pending
+        ? <p className="fee-note">A request is already waiting with accounts (shown above). A new one can be sent once it is decided.</p>
+        : <RequestForm key={ver} d={d} notify={done} />)}
+
+      {tab === 'history' && (
+        <>
       <div className="panel table-panel">
         <div className="panel-header"><div><h2>Receipts</h2><span>Payments received from this student.</span></div></div>
         <div className="table-scroll"><table style={{ minWidth: 0 }}>
-          <thead><tr><th>Receipt</th><th>Date</th><th>Mode</th><th>Reference</th><th style={{ textAlign: 'right' }}>Amount</th><th /></tr></thead>
+          <thead><tr><th>Receipt</th><th>Date</th><th>Mode</th><th>Reference</th><th>Proof</th><th>Received by</th><th style={{ textAlign: 'right' }}>Amount</th><th /></tr></thead>
           <tbody>
-            {d.receipts.map((x) => <tr key={x.receiptNo}><td><strong className="id-text">{x.receiptNo}</strong></td><td>{fmt(x.paidAt)}</td><td>{x.mode}</td><td>{x.txnRef ?? '—'}</td><td style={{ textAlign: 'right' }}>{inr(x.amount)}</td><td style={{ textAlign: 'right' }}><a className="filter-button" href={`/receipts/${encodeURIComponent(x.receiptNo)}`} target="_blank" rel="noreferrer">Print</a></td></tr>)}
-            {!d.receipts.length && <tr><td colSpan={6} style={{ padding: 18, color: '#8b98aa' }}>No payment received yet.</td></tr>}
+            {d.receipts.map((x) => {
+              const online = paymentChannel(x.mode) === 'online'
+              return (
+                <tr key={x.receiptNo}>
+                  <td><strong className="id-text">{x.receiptNo}</strong><small>{online ? 'E-receipt' : 'Receipt'}</small></td><td>{fmt(x.paidAt)}</td>
+                  <td>{x.mode}<small>{online ? 'Online' : 'Offline'}</small></td><td>{x.txnRef ?? '—'}</td>
+                  <td>{x.proofs.length ? x.proofs.map((pf, k) => <a key={pf.id} className="proof-link" href={`/documents/${pf.id}`} target="_blank" rel="noreferrer" title={pf.fileName}><Paperclip size={13} /> Proof {x.proofs.length > 1 ? k + 1 : ''}</a>) : <span style={{ color: 'var(--faint)' }}>None</span>}</td>
+                  <td>{x.receivedBy ?? '—'}</td><td style={{ textAlign: 'right' }}>{inr(x.amount)}</td>
+                  <td style={{ textAlign: 'right' }}><a className="filter-button" href={`/receipts/${encodeURIComponent(x.receiptNo)}`} target="_blank" rel="noreferrer">{online ? 'E-receipt' : 'Print'}</a></td>
+                </tr>
+              )
+            })}
+            {!d.receipts.length && <tr><td colSpan={8} style={{ padding: 18, color: '#8b98aa' }}>No payment received yet.</td></tr>}
           </tbody>
         </table></div>
       </div>
@@ -132,10 +180,8 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
         </div>
       </div>
 
-      {open === 'pay' && <PaymentForm row={r} modes={paymentModes} onClose={() => setOpen(null)} onDone={done} />}
-      {open === 'plan' && <PlanForm row={r} onClose={() => setOpen(null)} onDone={done} />}
-      {open === 'total' && <TotalForm row={r} onClose={() => setOpen(null)} onDone={done} />}
-      {open === 'discount' && <DiscountForm row={r} onClose={() => setOpen(null)} onDone={done} />}
+        </>
+      )}
     </section>
   )
 }

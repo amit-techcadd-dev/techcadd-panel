@@ -4,7 +4,7 @@ import { createHash } from 'crypto'
 import { desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
-import { assertCan } from '@/lib/auth/permissions'
+import { assertCan, can } from '@/lib/auth/permissions'
 import { registrationDocuments, registrations } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 
@@ -47,6 +47,25 @@ export async function uploadDocument(tx: Tx, actor: Actor, raw: { registrationId
   return doc
 }
 
+/**
+ * Keeps the proof of a payment with the registration's documents. Called by the fees module in the transaction that
+ * records the payment (which has already checked who may take payments).
+ */
+export async function attachPaymentProof(tx: Tx, actor: Actor, reg: { id: string; branchId: string }, paymentId: string, file: { fileName: string; bytes: Buffer }) {
+  const bytes = file.bytes
+  if (!bytes.length) throw new Error('A proof file is empty')
+  if (bytes.length > MAX_DOC_BYTES) throw new Error('Proof files must be 5 MB or smaller')
+  const mime = sniffMime(bytes)
+  if (!mime) throw new Error('The proof must be a picture (JPG, PNG, WebP) or a PDF')
+  const fileName = (file.fileName.trim() || 'proof').slice(0, 200).replace(/[\/\r\n"]/g, '_')
+  const [doc] = await tx.insert(registrationDocuments).values({
+    branchId: reg.branchId, registrationId: reg.id, kind: 'payment_proof', paymentId, fileName, mime, sizeBytes: bytes.length,
+    sha256: createHash('sha256').update(bytes).digest('hex'), data: bytes, uploadedBy: actor.userId,
+  }).returning({ id: registrationDocuments.id })
+  await audit(tx, actor, { action: 'create', entity: 'document', entityId: doc.id, after: { registrationId: reg.id, kind: 'payment_proof', paymentId, fileName, mime, sizeBytes: bytes.length } })
+  return doc
+}
+
 export async function listDocuments(tx: Tx, actor: Actor, registrationId: string): Promise<DocumentRow[]> {
   assertCan(actor, 'read', 'registration')
   const rows = await tx.select({
@@ -58,14 +77,18 @@ export async function listDocuments(tx: Tx, actor: Actor, registrationId: string
 
 /** The file itself, for download. Not found = not visible to this actor (other branch / not theirs). */
 export async function getDocument(tx: Tx, actor: Actor, id: string) {
-  assertCan(actor, 'read', 'registration')
+  if (!can(actor, 'read', 'registration') && !can(actor, 'read', 'fee')) throw new Error('Forbidden: read registration')
   if (!z.string().uuid().safeParse(id).success) return null
   const [d] = await tx.select().from(registrationDocuments).where(eq(registrationDocuments.id, id))
+  if (d && !can(actor, 'read', 'registration') && d.kind !== 'payment_proof' && d.kind !== 'photo') return null // accounts: payment proofs and the photo only
   return d ?? null
 }
 
 export async function deleteDocument(tx: Tx, actor: Actor, id: string) {
   assertCan(actor, 'update', 'registration')
+  // The proof of a payment is part of the money record: only someone who approves fees may remove it.
+  const [target] = await tx.select({ kind: registrationDocuments.kind }).from(registrationDocuments).where(eq(registrationDocuments.id, id))
+  if (target?.kind === 'payment_proof' && !can(actor, 'approve', 'fee')) throw new Error('A payment proof can only be removed by a manager')
   const [d] = await tx.delete(registrationDocuments).where(eq(registrationDocuments.id, id))
     .returning({ id: registrationDocuments.id, registrationId: registrationDocuments.registrationId, fileName: registrationDocuments.fileName, sha256: registrationDocuments.sha256 })
   if (!d) throw new Error('Document not found')

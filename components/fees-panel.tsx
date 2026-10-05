@@ -2,15 +2,14 @@
 
 import { useEffect, useState, useTransition } from 'react'
 import { X } from 'lucide-react'
-import { applyDiscountAction, changeTotalFeeAction, decideFeeChangeAction, feeScheduleAction, loadReceiptsAction, queryFeesAction, recordPaymentAction, setFeePlanAction } from '@/app/actions'
+import { applyDiscountAction, changeTotalFeeAction, decideFeeChangeAction, feeScheduleAction, loadReceiptsAction, queryFeesAction, setFeePlanAction } from '@/app/actions'
 import { FeePlanEditor, newPlanState, planPayload, planStateProblem, type PlanState } from '@/components/fee-plan-editor'
-import { MIN_FIRST_PAYMENT, planLabel } from '@/modules/fees/plan'
+import { planLabel } from '@/modules/fees/plan'
 import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
 import type { Summaries } from '@/modules/reports/service'
 import type { FeeChangeRequestRow, FeeRow, InstallmentRow } from '@/modules/fees/service'
-import { DateInput } from '@/components/date-input'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -28,22 +27,25 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
   )
 }
 
+/** A form's frame: a pop-up, or (inline) straight in the page. */
+function Frame({ inline, title, onClose, children }: { inline?: boolean; title: string; onClose: () => void; children: React.ReactNode }) {
+  return inline ? <div className="inline-form">{children}</div> : <Modal title={title} onClose={onClose}>{children}</Modal>
+}
+
 export function FeesPanel({
-  rows, total, summary, paymentModes, departments, requests, canCollect, canDiscount, notify,
+  rows, total, summary, departments, requests, canCollect, canDiscount, notify,
 }: {
   /** Fee changes asked for by admissions, waiting for accounts. */
   requests: FeeChangeRequestRow[]
   rows: FeeRow[]
   total: number
   summary: Summaries['fees']
-  paymentModes: { id: string; value: string }[]
   departments: { id: string; name: string }[]
   canCollect: boolean
   canDiscount: boolean
   notify: (m: string) => void
 }) {
   const list = usePagedList({ rows, total }, queryFeesAction)
-  const [paying, setPaying] = useState<FeeRow | null>(null)
   const [discounting, setDiscounting] = useState<FeeRow | null>(null)
   const [receiptsFor, setReceiptsFor] = useState<FeeRow | null>(null)
   const [planning, setPlanning] = useState<FeeRow | null>(null)
@@ -89,7 +91,7 @@ export function FeesPanel({
                     <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                       <a className="filter-button" href={`/fees/${r.registrationId}`}>Open</a>
                       {r.paid > 0 && <button className="filter-button" onClick={() => setReceiptsFor(r)}>Receipts</button>}
-                      {canCollect && r.balance > 0 && <button className="filter-button" onClick={() => setPaying(r)}>Record payment</button>}
+                      {canCollect && r.balance > 0 && <a className="filter-button" href={`/fees/${r.registrationId}?tab=pay`}>Record payment</a>}
                       {canCollect && r.balance > 0 && <button className="filter-button" onClick={() => setPlanning(r)}>Plan</button>}
                       {canCollect && <button className="filter-button" onClick={() => setChanging(r)}>Change total</button>}
                       {canDiscount && r.balance > 0 && <button className="filter-button" onClick={() => setDiscounting(r)}>Discount</button>}
@@ -103,60 +105,11 @@ export function FeesPanel({
         </div>
         <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="registrations" />
       </div>
-      {paying && <PaymentForm row={paying} modes={paymentModes} onClose={() => setPaying(null)} onDone={(m) => { const row = paying; setPaying(null); notify(m); setReceiptsFor(row) }} />}
       {planning && <PlanForm row={planning} onClose={() => setPlanning(null)} onDone={(m) => { setPlanning(null); notify(m) }} />}
       {changing && <TotalForm row={changing} onClose={() => setChanging(null)} onDone={(m) => { setChanging(null); notify(m) }} />}
       {receiptsFor && <ReceiptsList row={receiptsFor} onClose={() => setReceiptsFor(null)} />}
       {discounting && <DiscountForm row={discounting} onClose={() => setDiscounting(null)} onDone={(m) => { setDiscounting(null); notify(m) }} />}
     </section>
-  )
-}
-
-export function PaymentForm({ row, modes, onClose, onDone }: { row: FeeRow; modes: { id: string; value: string }[]; onClose: () => void; onDone: (m: string) => void }) {
-  const [amount, setAmount] = useState('')
-  const [error, setError] = useState('')
-  const [pending, start] = useTransition()
-  const remaining = row.balance - toPaise(amount)
-  const needsNext = remaining > 0 && !row.plan // with a payment plan the coming installments are already set
-  const firstMin = row.paid <= 0 ? Math.min(MIN_FIRST_PAYMENT, row.balance) : 0
-
-  function submit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const fd = new FormData(e.currentTarget)
-    start(async () => {
-      const res = await recordPaymentAction({
-        registrationId: row.registrationId, amount: toPaise(amount), modeId: val(fd, 'mode') ?? '',
-        txnRef: val(fd, 'txnRef'),
-        nextInstallmentDate: needsNext ? val(fd, 'nextDate') : null,
-        nextInstallmentAmount: needsNext ? toPaise(val(fd, 'nextAmount')) : null,
-      })
-      if (!res.ok) return setError(res.error)
-      onDone(`Receipt ${res.data?.receiptNo} issued`)
-    })
-  }
-
-  return (
-    <Modal title={`Record payment — ${row.regNo}`} onClose={onClose}>
-      <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name} · outstanding <strong>{inr(row.balance)}</strong></p>
-      <form onSubmit={submit}>
-        <div className="form-grid">
-          <label>Amount received (₹)<span className="required-mark">*</span><input type="number" min="1" step="0.01" required value={amount} onChange={(e) => setAmount(e.target.value)} /></label>
-          <label>Mode of payment<span className="required-mark">*</span><select name="mode" required defaultValue=""><option value="" disabled>Select mode</option>{modes.map((m) => <option key={m.id} value={m.id}>{m.value}</option>)}</select></label>
-          <label>Transaction / cheque ref<input name="txnRef" placeholder="Optional" /></label>
-          {needsNext && amount && (
-            <>
-              <label>Next installment date<span className="required-mark">*</span><DateInput name="nextDate" type="date" required /></label>
-              <label>Next installment amount (₹)<span className="required-mark">*</span><input name="nextAmount" type="number" min="1" step="0.01" required max={remaining / 100} /></label>
-            </>
-          )}
-        </div>
-        {firstMin > 0 && <p className="section-hint" style={{ margin: '12px 0 0' }}>First payment: at least {inr(firstMin)}. The student becomes active with it.</p>}
-        {row.plan && <p className="section-hint" style={{ margin: '12px 0 0' }}>Plan: {planLabel(row.plan)}. The money goes to the installments in the order they fall due{row.nextDue ? `; next ${inr(row.nextDueAmount ?? 0)} on ${fmt(row.nextDue)}` : ''}.</p>}
-        {amount && <p className="section-hint" style={{ margin: '12px 0 0' }}>{remaining > 0 ? `Balance after this payment: ${inr(remaining)}` : remaining === 0 ? 'This clears the fee.' : 'Amount is more than the balance.'}</p>}
-        {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11, marginTop: 10 }}>{error}</p>}
-        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save & issue receipt'}</button></div>
-      </form>
-    </Modal>
   )
 }
 
@@ -206,7 +159,7 @@ function FeeRequests({ requests, canDecide, notify }: { requests: FeeChangeReque
 }
 
 /** Accounts sets how the rest of the fee is paid: in full, or in installments on a schedule. */
-export function PlanForm({ row, onClose, onDone }: { row: FeeRow; onClose: () => void; onDone: (m: string) => void }) {
+export function PlanForm({ row, onClose, onDone, inline }: { row: FeeRow; onClose: () => void; onDone: (m: string) => void; inline?: boolean }) {
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)
   const [plan, setPlan] = useState<PlanState>(() => (row.plan ? { ...newPlanState(row.nextDue ?? today), type: row.plan.type, pattern: row.plan.pattern === 'custom' ? 'monthly' : row.plan.pattern, count: String(Math.max(2, row.scheduled || row.plan.count)) } : newPlanState(row.nextDue ?? today)))
   const [now, setNow] = useState<InstallmentRow[] | null>(null)
@@ -224,7 +177,7 @@ export function PlanForm({ row, onClose, onDone }: { row: FeeRow; onClose: () =>
     })
   }
   return (
-    <Modal title={`Payment plan — ${row.regNo}`} onClose={onClose}>
+    <Frame inline={inline} title={`Payment plan — ${row.regNo}`} onClose={onClose}>
       <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name} · still to pay <strong>{inr(row.balance)}</strong> · now: {planLabel(row.plan)}. The new plan replaces the installments that are still to come.</p>
       {now && now.length > 0 && (
         <ol className="plan-lines" style={{ marginBottom: 16 }}>{now.map((i, k) => <li className="plan-line" key={i.id}><i>{k + 1}</i><span>{i.status === 'paid' ? 'Paid' : 'To pay (now)'}</span><span>{fmt(i.dueDate)}</span><strong>{inr(i.amount)}</strong></li>)}</ol>
@@ -234,12 +187,12 @@ export function PlanForm({ row, onClose, onDone }: { row: FeeRow; onClose: () =>
         {error && <p role="alert" className="form-problem">{error}</p>}
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save plan'}</button></div>
       </form>
-    </Modal>
+    </Frame>
   )
 }
 
 /** Accounts changes a student's total fees (admissions can only ask for it). */
-export function TotalForm({ row, onClose, onDone }: { row: FeeRow; onClose: () => void; onDone: (m: string) => void }) {
+export function TotalForm({ row, onClose, onDone, inline }: { row: FeeRow; onClose: () => void; onDone: (m: string) => void; inline?: boolean }) {
   const total = row.charged - row.discounted
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
@@ -257,7 +210,7 @@ export function TotalForm({ row, onClose, onDone }: { row: FeeRow; onClose: () =
     })
   }
   return (
-    <Modal title={`Change total fees — ${row.regNo}`} onClose={onClose}>
+    <Frame inline={inline} title={`Change total fees — ${row.regNo}`} onClose={onClose}>
       <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name} · total fees now <strong>{inr(total)}</strong>, paid {inr(row.paid)}, balance {inr(Math.max(row.balance, 0))}. The coming installments are adjusted to the new balance.</p>
       <form onSubmit={submit} noValidate>
         <div className="form-grid">
@@ -269,11 +222,11 @@ export function TotalForm({ row, onClose, onDone }: { row: FeeRow; onClose: () =
         {error && <p role="alert" className="form-problem">{error}</p>}
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Change total fees'}</button></div>
       </form>
-    </Modal>
+    </Frame>
   )
 }
 
-export function DiscountForm({ row, onClose, onDone }: { row: FeeRow; onClose: () => void; onDone: (m: string) => void }) {
+export function DiscountForm({ row, onClose, onDone, inline }: { row: FeeRow; onClose: () => void; onDone: (m: string) => void; inline?: boolean }) {
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -286,7 +239,7 @@ export function DiscountForm({ row, onClose, onDone }: { row: FeeRow; onClose: (
     })
   }
   return (
-    <Modal title={`Discount — ${row.regNo}`} onClose={onClose}>
+    <Frame inline={inline} title={`Discount — ${row.regNo}`} onClose={onClose}>
       <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name} · outstanding <strong>{inr(row.balance)}</strong>. Above 25% of the fee needs a manager.</p>
       <form onSubmit={submit}>
         <div className="form-grid"><label>Discount amount (₹)<span className="required-mark">*</span><input name="amount" type="number" min="1" step="0.01" required /></label></div>
@@ -294,7 +247,7 @@ export function DiscountForm({ row, onClose, onDone }: { row: FeeRow; onClose: (
         {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11, marginTop: 10 }}>{error}</p>}
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Apply discount'}</button></div>
       </form>
-    </Modal>
+    </Frame>
   )
 }
 

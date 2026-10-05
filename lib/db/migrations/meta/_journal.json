@@ -316,6 +316,13 @@
       "when": 1791033289600,
       "tag": "0044_fee_plan_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1791036889600,
+      "tag": "0045_payment_proof",
+      "breakpoints": true
     }
   ]
 }

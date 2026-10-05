@@ -4,6 +4,7 @@ import 'server-only'
 import { PDFDocument, rgb, StandardFonts, degrees, type PDFFont, type PDFPage, type RGB } from 'pdf-lib'
 import QRCode from 'qrcode'
 import { rupeesInWords } from '@/lib/money'
+import { paymentChannel } from '@/modules/fees/plan'
 import type { ReceiptView } from '@/modules/fees/service'
 
 const MM = 72 / 25.4
@@ -45,8 +46,14 @@ export async function receiptPdf(r: ReceiptView, verifyUrl: string): Promise<Uin
   const L = 12 * MM, R = W - 12 * MM
   let y = H - 16 * MM
 
+  const channel = paymentChannel(r.mode)
+  const online = channel === 'online'
+  // Watermark, drawn first so that everything else is on top of it.
+  page.drawText('NON-REFUNDABLE', { x: W / 2 - 150, y: H / 2 - 75, size: 46, font: bold, color: rgb(0.86, 0.15, 0.15), opacity: 0.09, rotate: degrees(24) })
+
   text(page, 'TECHCADD', L, y, bold, 18)
-  text(page, 'FEE RECEIPT', R, y, bold, 14, { align: 'right' })
+  text(page, online ? 'E-RECEIPT' : 'FEE RECEIPT', R, y, bold, 14, { align: 'right' })
+  text(page, online ? 'ONLINE PAYMENT' : channel === 'cheque' ? 'OFFLINE - CHEQUE / DRAFT' : 'OFFLINE - CASH', R, y + 13, bold, 7, { align: 'right', color: online ? rgb(0.11, 0.31, 0.85) : grey })
   y -= 14
   text(page, r.branchName, L, y, bold, 10)
   text(page, `No. ${r.receiptNo}`, R, y, reg, 10, { align: 'right' })
@@ -73,7 +80,7 @@ export async function receiptPdf(r: ReceiptView, verifyUrl: string): Promise<Uin
   y -= 18
   rows([
     ['Received from', r.studentName, true], ['Registration ID', r.regNo], ['Course', r.course], ['Contact', r.phone],
-    ['Mode of payment', r.mode + (r.txnRef ? ` (${r.txnRef})` : '')],
+    ['Mode of payment', r.mode + (r.txnRef ? ` (${online ? 'Txn' : channel === 'cheque' ? 'Chq' : 'Slip'} ${r.txnRef})` : '')],
   ], L, y)
   rows([
     ['Total course fee', rs(r.charged)], ...(r.discounted > 0 ? [['Discount', '- ' + rs(r.discounted)] as [string, string]] : []),
@@ -89,9 +96,15 @@ export async function receiptPdf(r: ReceiptView, verifyUrl: string): Promise<Uin
   text(page, 'Scan to verify', R - 14 * MM, boxY - 3.5 * MM, reg, 7, { color: grey, align: 'center' })
 
   text(page, `Received by: ${r.receivedBy ?? '-'}`, L, 16 * MM, reg, 8.5, { color: grey })
-  text(page, 'Fees once paid are non-refundable unless stated otherwise.', L, 12 * MM, reg, 8.5, { color: grey })
-  page.drawLine({ start: { x: R - 50 * MM, y: 17 * MM }, end: { x: R, y: 17 * MM }, thickness: 0.8 })
-  text(page, 'Authorised signatory', R - 25 * MM, 12.5 * MM, reg, 8.5, { align: 'center' })
+  text(page, `Fees once paid are non-refundable and non-transferable.${channel === 'cheque' ? ' Subject to the cheque / draft being cleared.' : ''}`, L, 12 * MM, bold, 8.5, { color: rgb(0.73, 0.11, 0.11) })
+  if (online) {
+    // an e-receipt is made by the system and carries no signature
+    text(page, 'Computer-generated e-receipt for an online payment.', R, 16 * MM, reg, 8, { color: grey, align: 'right' })
+    text(page, 'Valid without a signature; scan the code to verify it.', R, 12 * MM, reg, 8, { color: grey, align: 'right' })
+  } else {
+    page.drawLine({ start: { x: R - 50 * MM, y: 17 * MM }, end: { x: R, y: 17 * MM }, thickness: 0.8 })
+    text(page, 'Authorised signatory', R - 25 * MM, 12.5 * MM, reg, 8.5, { align: 'center' })
+  }
   return doc.save()
 }
 

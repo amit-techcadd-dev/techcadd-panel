@@ -12,7 +12,8 @@ export const registrationDocuments = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     branchId: uuid('branch_id').notNull().references(() => branches.id),
     registrationId: uuid('registration_id').notNull().references(() => registrations.id),
-    kind: text('kind').notNull(), // photo | id_proof | marksheet | other
+    kind: text('kind').notNull(), // photo | id_proof | marksheet | payment_proof | other
+    paymentId: uuid('payment_id'), // payment_proof only: the payment it proves
     fileName: text('file_name').notNull(),
     mime: text('mime').notNull(),
     sizeBytes: integer('size_bytes').notNull(),

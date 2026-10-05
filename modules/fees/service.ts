@@ -4,7 +4,8 @@ import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { branches, feeChangeRequests, feeLedger, installments, lookups, payments, receipts, registrations, settings } from '@/lib/db/schema'
-import { buildPlan, MAX_INSTALLMENTS, MIN_FIRST_PAYMENT, planProblem, type FeePlan, type PlanLine } from './plan'
+import { buildPlan, MAX_INSTALLMENTS, MIN_FIRST_PAYMENT, paymentChannel, paymentProblem, planProblem, type FeePlan, type PlanLine } from './plan'
+import { attachPaymentProof } from '../documents/service'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { nextReceiptNo } from '@/lib/numbering'
 import { parseReceiptToken, receiptToken, receiptTokenValid } from '@/lib/receipt-token'
@@ -20,6 +21,9 @@ export const recordPaymentInput = z.object({
   amount: paise,
   modeId: z.string().uuid(),
   txnRef: z.string().trim().max(100).optional().nullable(),
+  /** The day the money was received, when not today (never in the future). */
+  paidOn: isoDate.optional().nullable(),
+  remark: z.string().trim().max(200).optional().nullable(),
   nextInstallmentDate: isoDate.optional().nullable(),
   nextInstallmentAmount: paise.optional().nullable(),
 })
@@ -76,6 +80,15 @@ export async function recordPayment(tx: Tx, actor: Actor, raw: RecordPaymentInpu
   const [mode] = await tx.select().from(lookups).where(and(eq(lookups.id, input.modeId), eq(lookups.kind, 'payment_mode')))
   if (!mode) throw new Error('Invalid payment mode')
 
+  const today = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10) // the date in India
+  if (input.paidOn && input.paidOn > today) throw new Error('The payment date cannot be in the future')
+  if (input.paidOn && input.paidOn < String(reg.enrollmentDate)) throw new Error('The payment date cannot be before the registration date')
+  // The same transfer or cheque is not taken twice.
+  if (input.txnRef && paymentChannel(mode.value) !== 'cash') {
+    const dup = await tx.execute<{ receipt_no: string }>(sql`select rc.receipt_no from payments p join receipts rc on rc.payment_id = p.id where p.mode_id = ${mode.id} and lower(p.txn_ref) = lower(${input.txnRef}) limit 1`)
+    if (dup.rows[0]) throw new Error(`This reference is already recorded on receipt ${dup.rows[0].receipt_no}`)
+  }
+
   const { balance } = await getBalance(tx, reg.id)
   if (balance <= 0) throw new Error('Nothing is due on this registration')
   if (input.amount > balance) throw new Error('Amount is more than the outstanding balance')
@@ -96,9 +109,9 @@ export async function recordPayment(tx: Tx, actor: Actor, raw: RecordPaymentInpu
   const [branch] = await tx.select().from(branches).where(eq(branches.id, reg.branchId))
   const [pay] = await tx
     .insert(payments)
-    .values({ branchId: reg.branchId, registrationId: reg.id, amount: input.amount, modeId: input.modeId, txnRef: input.txnRef, receivedBy: actor.userId })
+    .values({ branchId: reg.branchId, registrationId: reg.id, amount: input.amount, modeId: input.modeId, txnRef: input.txnRef, receivedBy: actor.userId, ...(input.paidOn && input.paidOn !== today ? { paidAt: new Date(`${input.paidOn}T12:00:00+05:30`) } : {}) })
     .returning()
-  await tx.insert(feeLedger).values({ branchId: reg.branchId, registrationId: reg.id, entryType: 'payment', amount: -input.amount, refId: pay.id, note: mode.value, createdBy: actor.userId })
+  await tx.insert(feeLedger).values({ branchId: reg.branchId, registrationId: reg.id, entryType: 'payment', amount: -input.amount, refId: pay.id, note: input.remark ? `${mode.value} · ${input.remark}` : mode.value, createdBy: actor.userId })
   const receiptNo = await nextReceiptNo(tx, reg.branchId, branch.code)
   const [receipt] = await tx.insert(receipts).values({ receiptNo, branchId: reg.branchId, paymentId: pay.id }).returning()
 
@@ -266,6 +279,25 @@ export async function decideFeeChange(tx: Tx, actor: Actor, raw: { requestId: st
   await tx.update(feeChangeRequests).set({ status: raw.approve ? 'approved' : 'rejected', decidedBy: actor.userId, decidedAt: new Date(), decisionNote: note }).where(eq(feeChangeRequests.id, q.id))
   await audit(tx, actor, { action: raw.approve ? 'approve' : 'reject', entity: 'fee_change_request', entityId: q.id, after: { registrationId: q.registrationId, newTotal: q.newTotal, note } })
   return { approved: raw.approve }
+}
+
+/**
+ * A payment taken at the desk, with its proof: an online payment or a cheque needs its reference number and a
+ * picture of it; cash may have one. Everything is saved together.
+ */
+export async function recordPaymentWithProof(tx: Tx, actor: Actor, raw: RecordPaymentInput, proofs: { fileName: string; bytes: Buffer }[]) {
+  assertCan(actor, 'create', 'fee')
+  const [mode] = await tx.select().from(lookups).where(and(eq(lookups.id, z.string().uuid('Choose the mode of payment').parse(raw.modeId)), eq(lookups.kind, 'payment_mode')))
+  if (!mode) throw new Error('Choose the mode of payment')
+  if (!Number.isInteger(raw.amount) || raw.amount <= 0) throw new Error('Enter the amount received')
+  const problem = paymentProblem(mode.value, raw.txnRef, proofs.length)
+  if (problem) throw new Error(problem)
+  // Less than the installment that is due now: the reason has to be written down.
+  const due = await tx.execute<{ amount: number }>(sql`select amount from installments where registration_id = ${z.string().uuid().parse(raw.registrationId)} and status = 'scheduled' order by due_date, created_at limit 1`)
+  if (due.rows[0] && raw.amount < due.rows[0].amount && (raw.remark?.trim().length ?? 0) < 3) throw new Error(`This is less than the current installment (₹${(due.rows[0].amount / 100).toLocaleString('en-IN')}): write in the remarks why less is paid`)
+  const r = await recordPayment(tx, actor, raw)
+  for (const f of proofs) await attachPaymentProof(tx, actor, { id: r.payment.registrationId, branchId: r.payment.branchId }, r.payment.id, f)
+  return r
 }
 
 export async function applyDiscount(tx: Tx, actor: Actor, raw: DiscountInput) {
@@ -456,7 +488,7 @@ export type StudentFees = {
   row: FeeRow
   branch: string; department: string | null; enrollmentDate: string; listFee: number | null; gstAmount: number | null; totalFee: number
   installments: InstallmentRow[]
-  receipts: { receiptNo: string; amount: number; paidAt: string; mode: string; txnRef: string | null }[]
+  receipts: { receiptNo: string; amount: number; paidAt: string; mode: string; txnRef: string | null; receivedBy: string | null; proofs: { id: string; fileName: string }[] }[]
   ledger: { at: string; type: string; amount: number; note: string | null; by: string | null }[]
   requests: { id: string; status: string; currentTotal: number; newTotal: number; plan: FeePlanInput | null; reason: string; requestedBy: string | null; requestedAt: string; decidedBy: string | null; decidedAt: string | null; decisionNote: string | null }[]
 }
@@ -477,7 +509,11 @@ export async function studentFees(tx: Tx, actor: Actor, rawId: string): Promise<
   const r = res.rows[0]
   if (!r) return null
   const inst = await tx.select().from(installments).where(and(eq(installments.registrationId, id.data), sql`${installments.status} <> 'cancelled'`)).orderBy(installments.dueDate, installments.createdAt)
-  const rec = can(actor, 'read', 'receipt') ? await listReceipts(tx, actor, id.data) : []
+  const rec = can(actor, 'read', 'receipt') ? (await tx.execute<Record<string, never>>(sql`
+    select rc.receipt_no, pay.amount, pay.paid_at, m.value as mode, pay.txn_ref, u.name as received_by,
+      coalesce((select json_agg(json_build_object('id', dc.id, 'fileName', dc.file_name) order by dc.uploaded_at) from registration_documents dc where dc.payment_id = pay.id), '[]'::json) as proofs
+    from receipts rc join payments pay on pay.id = rc.payment_id join lookups m on m.id = pay.mode_id left join users u on u.id = pay.received_by
+    where pay.registration_id = ${id.data} order by pay.paid_at desc, rc.receipt_no desc`)).rows : []
   const led = await tx.execute<Record<string, never>>(sql`
     select l.created_at, l.entry_type::text as type, l.amount, l.note, u.name as by from fee_ledger l left join users u on u.id = l.created_by where l.registration_id = ${id.data} order by l.seq`)
   const req = await tx.execute<Record<string, never>>(sql`
@@ -492,7 +528,7 @@ export async function studentFees(tx: Tx, actor: Actor, rawId: string): Promise<
     },
     branch: r.branch, department: r.department, enrollmentDate: r.enrollment_date, listFee: r.list_fee, gstAmount: r.gst_amount, totalFee: r.total_fee,
     installments: inst.map((i) => ({ id: i.id, dueDate: String(i.dueDate), amount: i.amount, status: i.status })),
-    receipts: rec.map((x) => ({ receiptNo: x.receiptNo, amount: x.amount, paidAt: x.paidAt.toISOString(), mode: x.mode, txnRef: x.txnRef })),
+    receipts: rec.map((x) => ({ receiptNo: x.receipt_no, amount: x.amount, paidAt: new Date(x.paid_at).toISOString(), mode: x.mode, txnRef: x.txn_ref, receivedBy: x.received_by, proofs: x.proofs })),
     ledger: led.rows.map((l) => ({ at: iso(l.created_at)!, type: l.type, amount: l.amount, note: l.note, by: l.by })),
     requests: req.rows.map((q) => ({ id: q.id, status: q.status, currentTotal: q.current_total, newTotal: q.new_total, plan: q.requested_plan, reason: q.reason, requestedBy: q.requested_by, requestedAt: iso(q.requested_at)!, decidedBy: q.decided_by, decidedAt: iso(q.decided_at), decisionNote: q.decision_note })),
   }

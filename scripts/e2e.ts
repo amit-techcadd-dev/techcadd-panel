@@ -405,17 +405,16 @@ async function main() {
       if (await ap.getByRole('button', { name: 'Add visited enquiry' }).count()) throw new Error('accountant must not add enquiries')
     }, ap)
 
-    await ok('record a part payment; next installment fields are required', async () => {
+    await ok('record a part payment in cash on the student\'s fees page (its own tab, no pop-up)', async () => {
       await go(ap, 'Fees')
-      await ap.locator('tr', { hasText: regNo }).getByRole('button', { name: 'Record payment' }).click()
-      const m = ap.locator('.modal-card')
-      await m.getByLabel('Amount received').fill('5000')
-      await m.getByLabel('Mode of payment').selectOption({ label: 'Cash' })
-      await m.getByLabel('Next installment date').waitFor()
-      await m.getByLabel('Next installment date').fill(iso(30)); await m.getByLabel('Next installment amount').fill('15000')
-      await m.getByRole('button', { name: 'Save & issue receipt' }).click()
+      await ap.locator('tr', { hasText: regNo }).getByRole('link', { name: 'Record payment' }).click()
+      const m = ap.locator('.pay-form'); await m.waitFor()
+      await m.locator('input[name="amount"]').fill('5000')
+      await m.locator('select[name="mode"]').selectOption({ label: 'Cash' })
+      await m.locator('textarea[name="remark"]').fill('Rest next month') // less than the installment due: a reason is needed
+      await m.getByRole('button', { name: 'Save and issue receipt' }).click()
       await toast(ap, /Receipt RCP-/)
-      receiptHref = (await ap.locator('a[href^="/receipts/"]').first().getAttribute('href'))!
+      receiptHref = (await ap.locator('.pay-done a[href^="/receipts/"]').first().getAttribute('href'))!
     }, ap)
 
     await ok('receipt prints with amount in words, balance and a QR code', async () => {
@@ -526,11 +525,13 @@ async function main() {
 
     await ok('accountant collects the balance; fee shows Cleared', async () => {
       await ap.reload({ waitUntil: 'networkidle' }); await go(ap, 'Fees')
-      await ap.locator('tr', { hasText: regNo }).getByRole('button', { name: 'Record payment' }).click()
-      const m = ap.locator('.modal-card')
-      await m.getByLabel('Amount received').fill('15000'); await m.getByLabel('Mode of payment').selectOption({ label: 'Online' })
-      await m.getByRole('button', { name: 'Save & issue receipt' }).click(); await toast(ap, /Receipt RCP-/)
-      await ap.getByRole('button', { name: 'Close' }).last().click().catch(() => {})
+      await ap.locator('tr', { hasText: regNo }).getByRole('link', { name: 'Record payment' }).click()
+      const m = ap.locator('.pay-form'); await m.waitFor()
+      await m.locator('input[name="amount"]').fill('15000'); await m.locator('select[name="mode"]').selectOption({ label: 'Online' })
+      // an online payment needs its transaction number and a proof (here a one-pixel PNG)
+      await m.locator('input[name="txnRef"]').fill(`UTR${RUN}`)
+      await m.locator('.pay-proof input[type=file]').setInputFiles({ name: 'upi.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') })
+      await m.getByRole('button', { name: 'Save and make e-receipt' }).click(); await toast(ap, /Receipt RCP-/)
       await ap.reload({ waitUntil: 'networkidle' }); await go(ap, 'Fees'); await expectText(ap, 'Cleared')
     }, ap)
 

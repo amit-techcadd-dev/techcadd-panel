@@ -45,3 +45,26 @@ export function planProblem(total: number, lines: PlanLine[]): string {
 
 /** "Full payment" / "4 installments, every month" */
 export const planLabel = (p: FeePlan | null | undefined) => (!p ? 'No plan set' : p.type === 'full' ? 'Full payment' : `${p.count} installments, ${p.pattern === 'monthly' ? 'every month' : p.pattern === 'alternate' ? 'months 1, 3, 5…' : 'custom dates'}`)
+
+// ---- How a payment came in, and what has to be kept as proof of it ----
+
+/** cash = handed over at the desk; cheque = cheque or demand draft; online = UPI, bank transfer, card and the like. */
+export type PaymentChannel = 'cash' | 'cheque' | 'online'
+/** The channel of a payment mode, from its name (the modes are a list the institute keeps in Settings). */
+export const paymentChannel = (mode: string): PaymentChannel => (/cash/i.test(mode) ? 'cash' : /cheque|check|draft|\bdd\b/i.test(mode) ? 'cheque' : 'online')
+
+export const MAX_PROOFS = 3
+export const CHANNEL: Record<PaymentChannel, { label: string; refLabel: string; refNeeded: boolean; proofNeeded: boolean; refHint: string; proofHint: string }> = {
+  cash: { label: 'Offline (cash)', refLabel: 'Slip / voucher no.', refNeeded: false, proofNeeded: false, refHint: 'Optional', proofHint: 'Optional: a photo of the signed cash slip or the manual receipt.' },
+  cheque: { label: 'Offline (cheque / draft)', refLabel: 'Cheque / draft no.', refNeeded: true, proofNeeded: true, refHint: 'The number printed on the cheque', proofHint: 'A photo of the cheque or draft (front; add the back when it is signed there).' },
+  online: { label: 'Online', refLabel: 'Transaction / UTR no.', refNeeded: true, proofNeeded: true, refHint: 'UPI reference, UTR or card slip number', proofHint: 'The payment screenshot from the app, the bank message or the card slip.' },
+}
+
+/** What is missing for a payment of this mode; '' when it can be saved. */
+export function paymentProblem(mode: string, txnRef: string | null | undefined, proofs: number): string {
+  const c = CHANNEL[paymentChannel(mode)]
+  if (c.refNeeded && !txnRef?.trim()) return `${c.refLabel.replace(/\.$/, '')} is required for this mode of payment.`
+  if (c.proofNeeded && proofs < 1) return paymentChannel(mode) === 'cheque' ? 'Add a photo of the cheque or draft as proof.' : 'Add the proof of the online payment (screenshot or slip).'
+  if (proofs > MAX_PROOFS) return `At most ${MAX_PROOFS} proof files.`
+  return ''
+}
