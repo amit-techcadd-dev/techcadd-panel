@@ -7,7 +7,7 @@ import { CalendarClock, Eye, FolderOpen, IdCard, IndianRupee, Plus, RefreshCw, X
 import { DatesForm, DetailsModal } from '@/components/registration-modals'
 import { MIN_FIRST_PAYMENT } from '@/modules/fees/plan'
 import { deleteDocumentAction, listDocumentsAction, queryRegistrationsAction, transitionRegistrationAction } from '@/app/actions'
-import { DOC_KINDS, type DocumentRow } from '@/modules/documents/kinds'
+import { DOC_KINDS, docLabel, type DocumentRow } from '@/modules/documents/kinds'
 import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
@@ -182,6 +182,7 @@ function DocumentsModal({ row, canEdit, onClose }: { row: RegistrationRow; canEd
   const [docs, setDocs] = useState<DocumentRow[] | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [viewing, setViewing] = useState<DocumentRow | null>(null) // the document shown in place, instead of opening a new page
   const formRef = useRef<HTMLFormElement>(null)
   const load = async () => { const r = await listDocumentsAction(row.id); if (r.ok) setDocs(r.data ?? []); else setError(r.error) }
   useEffect(() => { void load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -213,25 +214,32 @@ function DocumentsModal({ row, canEdit, onClose }: { row: RegistrationRow; canEd
       <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name} · PDF, JPG, PNG or WebP, up to 5 MB each</p>
       {docs === null ? <p style={{ fontSize: 11, color: '#8b98aa' }}>Loading…</p> : docs.length === 0 ? <p style={{ fontSize: 11, color: '#8b98aa' }}>No documents yet.</p> : (
         <table style={{ minWidth: 0 }}>
-          <thead><tr><th>Type</th><th>File</th><th>Size</th><th>Uploaded</th><th /></tr></thead>
+          <thead><tr><th>Document</th><th>Uploaded</th><th /></tr></thead>
           <tbody>{docs.map((d) => (
-            <tr key={d.id}>
-              <td>{DOC_KINDS[d.kind] ?? d.kind}</td>
-              <td style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis' }}><a className="id-text" href={`/documents/${d.id}`} target="_blank" rel="noreferrer">{d.fileName}</a></td>
-              <td>{size(d.sizeBytes)}</td>
-              <td>{fmt(d.uploadedAt)}</td>
-              <td><div style={{ display: 'flex', gap: 6 }}>
-                <a className="filter-button" href={`/documents/${d.id}?download`}>Download</a>
-                {canEdit && <button type="button" className="filter-button" disabled={busy} onClick={() => remove(d)}>Delete</button>}
+            <tr key={d.id} className={viewing?.id === d.id ? 'doc-on' : ''}>
+              <td><strong>{docLabel(d)}</strong>{d.payment && <small>{d.payment.receiptNo} · {inr(d.payment.amount)}</small>}</td>
+              <td>{fmt(d.uploadedAt)}<small>{size(d.sizeBytes)}</small></td>
+              <td><div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                <button type="button" className="filter-button" onClick={() => setViewing(viewing?.id === d.id ? null : d)}><Eye size={14} /> {viewing?.id === d.id ? 'Hide' : 'View'}</button>
+                {canEdit && !d.payment && <button type="button" className="filter-button" disabled={busy} onClick={() => remove(d)}>Delete</button>}
               </div></td>
             </tr>
           ))}</tbody>
         </table>
       )}
+      {viewing && (
+        <div className="doc-view">
+          <div><strong>{docLabel(viewing)}</strong><button type="button" className="link-button" onClick={() => setViewing(null)}>Close</button></div>
+          {viewing.mime === 'application/pdf'
+            ? <p className="section-hint" style={{ margin: 0 }}>This is a PDF, which cannot be shown here. <a href={`/documents/${viewing.id}`}>Download it</a>.</p>
+            // eslint-disable-next-line @next/next/no-img-element
+            : <img src={`/documents/${viewing.id}`} alt={docLabel(viewing)} />}
+        </div>
+      )}
       {canEdit && (
         <form ref={formRef} onSubmit={upload} style={{ marginTop: 16 }}>
           <div className="form-grid">
-            <label>Document type<select name="kind" defaultValue="id_proof">{Object.entries(DOC_KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+            <label>Document type<select name="kind" defaultValue="id_proof">{Object.entries(DOC_KINDS).filter(([k]) => k !== 'payment_proof' && k !== 'payment_slip').map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
             <label>File<input name="file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required /></label>
           </div>
           <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button><button className="button primary" disabled={busy}>{busy ? 'Working…' : 'Upload'}</button></div>

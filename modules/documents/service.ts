@@ -1,7 +1,7 @@
 // Registration documents. Branch scope and student isolation are enforced by RLS; this layer adds roles,
 // a size cap, and a content check (the file's own bytes decide its type, never the name or browser-sent type).
 import { createHash } from 'crypto'
-import { desc, eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
@@ -68,11 +68,17 @@ export async function attachPaymentProof(tx: Tx, actor: Actor, reg: { id: string
 
 export async function listDocuments(tx: Tx, actor: Actor, registrationId: string): Promise<DocumentRow[]> {
   assertCan(actor, 'read', 'registration')
-  const rows = await tx.select({
-    id: registrationDocuments.id, kind: registrationDocuments.kind, fileName: registrationDocuments.fileName, mime: registrationDocuments.mime,
-    sizeBytes: registrationDocuments.sizeBytes, uploadedAt: registrationDocuments.uploadedAt, uploadedBy: registrationDocuments.uploadedBy,
-  }).from(registrationDocuments).where(eq(registrationDocuments.registrationId, registrationId)).orderBy(desc(registrationDocuments.uploadedAt))
-  return rows.map((r) => ({ ...r, kind: r.kind as DocKind, uploadedAt: r.uploadedAt.toISOString() }))
+  if (!z.string().uuid().safeParse(registrationId).success) return []
+  // A proof of payment or paper slip comes with its payment: which one it was (1st, 2nd...), its receipt and amount.
+  const res = await tx.execute<Record<string, never>>(sql`
+    select d.id, d.kind, d.file_name, d.mime, d.size_bytes, d.uploaded_at, d.uploaded_by, rc.receipt_no, pay.amount,
+      (select count(*)::int from payments o where o.registration_id = pay.registration_id and (o.paid_at, o.created_at) <= (pay.paid_at, pay.created_at)) as nth
+    from registration_documents d left join payments pay on pay.id = d.payment_id left join receipts rc on rc.payment_id = pay.id
+    where d.registration_id = ${registrationId} order by d.uploaded_at desc`)
+  return res.rows.map((r) => ({
+    id: r.id, kind: r.kind as DocKind, fileName: r.file_name, mime: r.mime, sizeBytes: r.size_bytes, uploadedAt: new Date(r.uploaded_at).toISOString(), uploadedBy: r.uploaded_by,
+    payment: r.receipt_no ? { receiptNo: r.receipt_no, amount: r.amount, nth: r.nth } : null,
+  }))
 }
 
 /** The file itself, for download. Not found = not visible to this actor (other branch / not theirs). */
