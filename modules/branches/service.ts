@@ -8,6 +8,7 @@ import { passwordProblem } from '@/lib/auth/validity'
 import { codeForCity, nextFreeCode } from '@/lib/branch-code'
 import { branches, certificates, roles, userBranches, userRoles, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
+import { claimSiteLeads, siteHostOf } from '../web-leads/service'
 
 // Branch life cycle (head office only):
 //   1. create  -> status "setup", with its branch admin login (a Branch Manager for the branch e-mail), nobody can sign in
@@ -23,6 +24,8 @@ const details = {
   phone: z.string().trim().transform((v) => digits(v).replace(/^(91|0)(?=\d{10}$)/, '')).refine((v) => /^[6-9]\d{9}$/.test(v), 'Enter a 10-digit mobile number'),
   email: z.string().trim().toLowerCase().email('Enter a valid branch e-mail'),
   certCode: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{2,10}$/, 'Certificate code: 2-10 letters/digits').optional().nullable(), // defaults to the branch code
+  // The branch's own website: the leads its forms send come to this branch (modules/web-leads).
+  websiteUrl: z.string().trim().max(300).optional().nullable().transform((v) => v || null).refine((v) => !v || !!siteHostOf(v), 'Enter the website address, e.g. https://techcaddludhiana.com'),
 }
 export const createBranchInput = z.object({
   ...details,
@@ -41,6 +44,15 @@ const titleCase = (s: string) => s.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (m)
 export const generatePassword = () => `Tc${randomBytes(9).toString('base64url')}7` // always has a letter and a digit
 
 export type Login = { userId: string; name: string; email: string; password: string; roles: string[] }
+
+/** The website's address as stored, and its host (what leads are matched on). One website belongs to one branch. */
+async function websiteOf(tx: Tx, url: string | null | undefined, exceptId?: string) {
+  const host = siteHostOf(url)
+  if (!host) return { websiteUrl: null, websiteHost: null }
+  const [clash] = await tx.select({ name: branches.name }).from(branches).where(and(eq(branches.websiteHost, host), exceptId ? ne(branches.id, exceptId) : undefined))
+  if (clash) throw new Error(`The website ${host} is already set on ${clash.name}`)
+  return { websiteUrl: /^https?:\/\//i.test(url!.trim()) ? url!.trim() : `https://${url!.trim()}`, websiteHost: host }
+}
 
 async function assertCertCodeFree(tx: Tx, certCode: string, exceptId?: string) {
   const [clash] = await tx.select({ id: branches.id }).from(branches).where(and(eq(branches.certCode, certCode), exceptId ? ne(branches.id, exceptId) : undefined))
@@ -69,8 +81,9 @@ export async function createBranch(tx: Tx, actor: Actor, raw: CreateBranchInput)
   const code = nextFreeCode(base, all.map((b) => b.code))
   const certCode = input.certCode || code
   await assertCertCodeFree(tx, certCode)
-  const values = { code, certCode, name: input.name, city, address: input.address, state: titleCase(input.state), pincode: input.pincode, phone: input.phone, email: input.email, status: 'setup' }
+  const values = { code, certCode, name: input.name, city, address: input.address, state: titleCase(input.state), pincode: input.pincode, phone: input.phone, email: input.email, status: 'setup', ...(await websiteOf(tx, input.websiteUrl)) }
   const [b] = await tx.insert(branches).values(values).returning()
+  if (b.websiteHost) await claimSiteLeads(tx, b.id, b.websiteHost, actor.userId)
   const admin = await ensureBranchAdmin(tx, { id: b.id, name: b.name, email: input.email }, input.adminName)
   await audit(tx, actor, { action: 'create', entity: 'branch', entityId: b.id, after: { ...values, adminUserId: admin.id } })
   return { branch: b, adminUserId: admin.id }
@@ -88,7 +101,8 @@ export async function updateBranch(tx: Tx, actor: Actor, raw: UpdateBranchInput)
     if (issued) throw new Error('The certificate code cannot change after certificates have been issued')
     await assertCertCodeFree(tx, certCode, b.id)
   }
-  const after = { name: input.name, address: input.address, state: titleCase(input.state), pincode: input.pincode, phone: input.phone, email: input.email, certCode }
+  const after = { name: input.name, address: input.address, state: titleCase(input.state), pincode: input.pincode, phone: input.phone, email: input.email, certCode,
+    ...(raw.websiteUrl === undefined ? { websiteUrl: b.websiteUrl, websiteHost: b.websiteHost } : await websiteOf(tx, input.websiteUrl, b.id)) } // not sent = unchanged
   // The branch admin login follows the branch e-mail until that admin has signed in for the first time.
   if (b.email && input.email !== b.email) {
     const [old] = await tx.select().from(users).where(and(eq(users.email, b.email), eq(users.branchId, b.id)))
@@ -98,7 +112,9 @@ export async function updateBranch(tx: Tx, actor: Actor, raw: UpdateBranchInput)
   }
   await tx.update(branches).set(after).where(eq(branches.id, b.id))
   await ensureBranchAdmin(tx, { id: b.id, name: input.name, email: input.email })
-  await audit(tx, actor, { action: 'update', entity: 'branch', entityId: b.id, before: { name: b.name, address: b.address, state: b.state, pincode: b.pincode, phone: b.phone, email: b.email, certCode: b.certCode }, after })
+  // A website newly set on the branch: what it already sent and was waiting comes to the branch now.
+  if (after.websiteHost && after.websiteHost !== b.websiteHost) await claimSiteLeads(tx, b.id, after.websiteHost, actor.userId)
+  await audit(tx, actor, { action: 'update', entity: 'branch', entityId: b.id, before: { name: b.name, address: b.address, state: b.state, pincode: b.pincode, phone: b.phone, email: b.email, certCode: b.certCode, websiteUrl: b.websiteUrl }, after })
   return after
 }
 

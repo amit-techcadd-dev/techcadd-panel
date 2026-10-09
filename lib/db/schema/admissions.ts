@@ -1,4 +1,4 @@
-import { boolean, date, index, integer, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
+import { boolean, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
 import { branches, courses, departments, leadCategories, lookups, users } from './core'
 
 const id = () => uuid('id').primaryKey().defaultRandom()
@@ -143,6 +143,7 @@ export const enquiries = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true }), // deleted leads are hidden by the database (policy not_deleted)
     deletedBy: uuid('deleted_by').references(() => users.id),
     legacyRef: text('legacy_ref'), // key from the old records, set only by the importer (insti.md §11)
+    sourceUrl: text('source_url'), // a website lead: the page its form was sent from
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -174,3 +175,29 @@ export const enquiryEvents = pgTable(
 )
 
 export type EnquiryStatus = (typeof enquiryStatusEnum.enumValues)[number]
+
+// Website leads (migration 0048). Each form sent on a website arrives here first. When the site belongs to a branch
+// (branches.website_host) or the lead's place names one branch, it is placed there at once as a Lead (enquiry_id);
+// otherwise it waits, shown by website, until head office sends it to a branch. Branches see only their own (RLS).
+export const webLeads = pgTable('web_leads', {
+  id: id(),
+  siteHost: text('site_host').notNull(), // e.g. techcaddludhiana.com (no www.)
+  sourceUrl: text('source_url'), // the page the form was on
+  externalId: text('external_id'), // the website's own id for the lead: sending it twice does not add it twice
+  name: text('name').notNull(),
+  phone: text('phone'),
+  phoneNorm: text('phone_norm'),
+  email: text('email'),
+  course: text('course'),
+  location: text('location'),
+  message: text('message'),
+  payload: jsonb('payload'), // everything the website sent, as sent
+  submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow(),
+  branchId: uuid('branch_id').references(() => branches.id),
+  matchedBy: text('matched_by'), // website | location | manual
+  enquiryId: uuid('enquiry_id').references(() => enquiries.id),
+  problem: text('problem'), // why it could not become a lead (e.g. no valid phone number)
+  placedBy: uuid('placed_by').references(() => users.id),
+  placedAt: timestamp('placed_at', { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [index('web_leads_branch_idx').on(t.branchId, t.submittedAt), index('web_leads_site_idx').on(t.siteHost, t.submittedAt)])

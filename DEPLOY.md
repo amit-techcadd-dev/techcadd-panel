@@ -16,6 +16,7 @@ The **Dockerfile has not been built** on this machine (no Docker installed) — 
 | `AUTH_SECRET` | `openssl rand -base64 32` — **new value for production** |
 | `CERT_SECRET` | `openssl rand -base64 32` — signs certificates and receipt QR codes. **Never change it later** (it would invalidate every issued certificate) and back it up |
 | `CRON_SECRET` | random string; used by the daily jobs (reminders, reconciliation) |
+| `WEBLEADS_SECRET` | `openssl rand -base64 32` (at least 24 characters). The institute websites send their form leads to `POST /api/webhooks/web-leads` with `Authorization: Bearer <this>`, from their server only. Unset = the endpoint refuses everything |
 | `EMAIL_USER`, `EMAIL_PASS` | **E-mail (needed for branch logins and "forgot password").** The SMTP mailbox that sends everything; Gmail by default (`EMAIL_PASS` = a Google app password). Optional `EMAIL_HOST`, `EMAIL_PORT`, `MAIL_FROM` |
 | `ALERT_EMAIL` | Optional. Gets an e-mail when a daily job fails or money does not reconcile (needs the SendGrid variables). Alerts always show on the super admin dashboard |
 | `APP_URL` | `https://erc.techcadd.com` |

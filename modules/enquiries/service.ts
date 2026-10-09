@@ -5,7 +5,7 @@ import { audit } from '@/lib/audit'
 import type { ListQuery } from '@/lib/list-query'
 import { cleanQuery, inRange, orderFrom } from '@/lib/list-query-sql'
 import { assertCan } from '@/lib/auth/permissions'
-import { branches, callFollowups, calls, courses, departments, enquiries, enquiryEvents, leadCategories, lookups, personOccupations, persons, users } from '@/lib/db/schema'
+import { auditLogs, branches, callFollowups, calls, courses, departments, enquiries, enquiryEvents, leadCategories, lookups, personOccupations, persons, users } from '@/lib/db/schema'
 import type { EnquiryStatus } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { nextEnquiryNo } from '@/lib/numbering'
@@ -30,6 +30,42 @@ const leadColumns = (l: z.infer<typeof leadInput>, visitedAt: Date | null = null
   interested: l.interested ?? null, interestPct: l.interested === true ? l.interestPct ?? null : null,
   callDone: l.callDone, callAt: l.callDone ? (l.callAt ? new Date(l.callAt) : new Date()) : null, callRemark: l.callRemark ?? null, location: l.location || null, interestedBranchId: l.interestedBranchId ?? null, categoryId: l.categoryId ?? null,
 })
+
+/** A website form, as a Lead of a branch. `byUser` = who sent it there (null: placed on arrival, by the website's address). */
+export type WebEnquiry = { name: string; phone: string; email?: string | null; course?: string | null; location?: string | null; message?: string | null; sourceUrl?: string | null; siteHost: string }
+
+/**
+ * A website lead in this branch: a new Lead (source Website, the page it came from), or, when this phone number already
+ * has a lead or enquiry in the branch, a note on that one, so the same person is never on the list twice.
+ * Called by modules/web-leads only (on arrival, or when head office sends it to a branch).
+ */
+export async function placeWebEnquiry(tx: Tx, branchId: string, w: WebEnquiry, byUser: string | null) {
+  const [branch] = await tx.select().from(branches).where(eq(branches.id, branchId))
+  if (!branch) throw new Error('Branch not found')
+  const [first, ...rest] = w.name.trim().split(/\s+/)
+  const { person } = await upsertPerson(tx, branchId, { firstName: first.slice(0, 100), lastName: rest.join(' ').slice(0, 100) || null, phone: w.phone, email: w.email ?? null })
+  const note = [`Website form: ${w.siteHost}`, w.course && `Course: ${w.course}`, w.message && `Message: ${w.message}`, w.sourceUrl && `Page: ${w.sourceUrl}`].filter(Boolean).join('\n')
+
+  const [open] = await tx.select({ id: enquiries.id, status: enquiries.status }).from(enquiries)
+    .where(and(eq(enquiries.branchId, branchId), eq(enquiries.personId, person.id))).orderBy(desc(enquiries.createdAt)).limit(1)
+  if (open) {
+    await tx.insert(enquiryEvents).values({ enquiryId: open.id, branchId, byUser, fromStatus: open.status, toStatus: open.status, note: `Sent a website form again.\n${note}` })
+    return { enquiryId: open.id, existing: true }
+  }
+
+  const [source] = await tx.select({ id: lookups.id }).from(lookups).where(and(eq(lookups.kind, 'enquiry_source'), eq(lookups.value, 'Website')))
+  // The course they picked on the website, when it is one of ours by name.
+  const [course] = w.course ? await tx.select({ id: courses.id, departmentId: courses.departmentId }).from(courses).where(and(sql`lower(${courses.title}) = lower(${w.course.trim()})`, eq(courses.isActive, true))).limit(1) : []
+  const enquiryNo = await nextEnquiryNo(tx, branchId, branch.code)
+  const [enq] = await tx.insert(enquiries).values({
+    enquiryNo, branchId, personId: person.id, sourceId: source?.id ?? null, sourceUrl: w.sourceUrl ?? null,
+    courseId: course?.id ?? null, departmentId: course?.departmentId ?? null,
+    location: w.location?.slice(0, 200) || null, visited: false, createdBy: byUser,
+  }).returning()
+  await tx.insert(enquiryEvents).values({ enquiryId: enq.id, branchId, byUser, fromStatus: null, toStatus: 'new', note })
+  await tx.insert(auditLogs).values({ userId: byUser, branchId, action: 'create', entity: 'enquiry', entityId: enq.id, after: { enquiryNo, personId: person.id, source: 'website', site: w.siteHost } as never })
+  return { enquiryId: enq.id, existing: false }
+}
 
 export async function createEnquiry(tx: Tx, actor: Actor, raw: CreateEnquiryInput) {
   assertCan(actor, 'create', 'enquiry')
@@ -369,6 +405,7 @@ export async function listEnquiries(
       course: courses.title,
       department: departments.name,
       source: src.value,
+      sourceUrl: enquiries.sourceUrl,
       staff: users.name,
       visited: enquiries.visited, interested: enquiries.interested, interestPct: enquiries.interestPct, callDone: enquiries.callDone, callAt: enquiries.callAt, callRemark: enquiries.callRemark,
       location: enquiries.location, interestedBranchId: enquiries.interestedBranchId,
@@ -602,7 +639,7 @@ export async function leadRecord(tx: Tx, actor: Actor, kind: 'call' | 'enquiry',
     fields: [
       ['Name', q.name ?? '—'], ['Contact no.', q.phone ?? '—'], ['Alternate no.', q.alt_phone ?? '—'],
       [q.visited ? 'Enquiry no.' : 'Lead no.', q.enquiry_no], ['Branch', q.branch_code ? `${q.branch_code} — ${q.branch_name}` : '—'], ['Added on', dayTime(q.created_at)],
-      ['Came from', q.source ?? '—'], ['Assigned to', q.assigned ?? '—'], ['Mode of classes', q.class_mode ?? '—'],
+      ['Came from', q.source_url ? `${q.source ?? 'Website'} (${q.source_url})` : q.source ?? '—'], ['Assigned to', q.assigned ?? '—'], ['Mode of classes', q.class_mode ?? '—'],
       ['Department', q.department ?? '—'], ['Course', q.course ?? '—'], ['Actual fee', rupees(q.course_fee)],
       ['Discounted / proposed fee', rupees(q.proposed_fee)], ['Discount', q.course_fee && q.proposed_fee ? rupees(q.course_fee - q.proposed_fee) : '—'], ['Fee agreed at registration', rupees(q.actual_fee)],
       ['Status', `${ENQ_LABEL[q.status] ?? q.status}${q.not_joined_reason ? ` (${q.not_joined_reason})` : ''}`], ['Interest', interestText(q.interested, q.interest_pct)], ['Lead category', q.category ?? '—'],

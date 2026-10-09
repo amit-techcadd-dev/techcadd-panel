@@ -13,7 +13,7 @@ import { useLocalList } from '@/components/use-local-list'
 
 export type BranchOpt = {
   id: string; code: string; name: string; city: string | null; address: string | null; phone: string | null
-  state: string | null; pincode: string | null; email: string | null; certCode: string | null; status: string; setupPct: number
+  state: string | null; pincode: string | null; email: string | null; certCode: string | null; websiteUrl: string | null; status: string; setupPct: number
 }
 
 const STATES = ['Punjab', 'Chandigarh', 'Haryana', 'Himachal Pradesh', 'Delhi', 'Jammu and Kashmir', 'Rajasthan', 'Uttar Pradesh', 'Uttarakhand']
@@ -33,7 +33,7 @@ export function BranchAdmin({ branches, roles, notify }: { branches: BranchOpt[]
   const [adding, setAdding] = useState(false)
   const [openId, setOpenId] = useState<string | null>(null)
   const list = useLocalList(branches, {
-    text: (b) => [b.code, b.name, b.city, b.address, b.state, b.pincode, b.phone, b.email].filter(Boolean).join(' '),
+    text: (b) => [b.code, b.name, b.city, b.address, b.state, b.pincode, b.phone, b.email, b.websiteUrl].filter(Boolean).join(' '),
     filters: { status: (b, v) => (v === 'active' ? b.status === 'active' : b.status !== 'active'), state: (b, v) => b.state === v },
     sorts: { code: (b) => b.code, name: (b) => b.name, city: (b) => b.city, setup: (b) => (b.status === 'active' ? 101 : b.setupPct) },
   })
@@ -90,6 +90,8 @@ function DetailsFields({ b, cityLocked, preview, certCode, setCertCode }: { b?: 
         <label>PIN code<span className="required-mark">*</span><input name="pincode" required inputMode="numeric" maxLength={6} pattern="[1-9][0-9]{5}" defaultValue={b?.pincode ?? ''} placeholder="141001" /></label>
         <label>Phone<span className="required-mark">*</span><input name="phone" type="tel" required defaultValue={b?.phone ?? ''} placeholder="10-digit mobile" /></label>
         <label>Branch e-mail (branch admin login)<span className="required-mark">*</span><input name="email" type="email" required defaultValue={b?.email ?? ''} placeholder="ludhiana@techcadd.com" /></label>
+        <label>Branch website<input name="websiteUrl" inputMode="url" autoComplete="off" defaultValue={b?.websiteUrl ?? ''} placeholder="https://…" />
+          <small className="reg-note">Leads sent from this website&apos;s forms come to this branch (Web Leads).</small></label>
       </div>
       <label className="full-label">Full address<span className="required-mark">*</span><textarea name="address" required defaultValue={b?.address ?? ''} placeholder="Building, street, area" /></label>
     </>
@@ -107,7 +109,7 @@ function NewBranchForm({ branches, onDone, onCancel }: { branches: BranchOpt[]; 
     e.preventDefault()
     const fd = new FormData(e.currentTarget)
     start(async () => {
-      const r = await createBranchAction({ name: g(fd, 'name') ?? '', city, address: g(fd, 'address') ?? '', state: g(fd, 'state') ?? '', pincode: g(fd, 'pincode') ?? '', phone: g(fd, 'phone') ?? '', email: g(fd, 'email') ?? '', certCode: certCode.trim() || null })
+      const r = await createBranchAction({ name: g(fd, 'name') ?? '', city, address: g(fd, 'address') ?? '', state: g(fd, 'state') ?? '', pincode: g(fd, 'pincode') ?? '', phone: g(fd, 'phone') ?? '', email: g(fd, 'email') ?? '', certCode: certCode.trim() || null, websiteUrl: g(fd, 'websiteUrl') })
       if (!r.ok) return setError(r.error)
       onDone(r.data!.id, r.data!.code)
     })
@@ -169,7 +171,7 @@ function BranchDetail({ branch, roles, notify, onBack }: { branch: BranchOpt; ro
     e.preventDefault()
     const fd = new FormData(e.currentTarget)
     start(async () => {
-      const r = await updateBranchAction({ id: branch.id, name: g(fd, 'name') ?? '', address: g(fd, 'address') ?? '', state: g(fd, 'state') ?? '', pincode: g(fd, 'pincode') ?? '', phone: g(fd, 'phone') ?? '', email: g(fd, 'email') ?? '', certCode: certCode.trim() || null })
+      const r = await updateBranchAction({ id: branch.id, name: g(fd, 'name') ?? '', address: g(fd, 'address') ?? '', state: g(fd, 'state') ?? '', pincode: g(fd, 'pincode') ?? '', phone: g(fd, 'phone') ?? '', email: g(fd, 'email') ?? '', certCode: certCode.trim() || null, websiteUrl: g(fd, 'websiteUrl') })
       if (!r.ok) return setError(r.error)
       setError(''); notify('Branch details saved'); await load()
     })

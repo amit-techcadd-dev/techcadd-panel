@@ -26,6 +26,7 @@ export type EnquiryRow = {
   course: string | null
   department: string | null
   source: string | null
+  sourceUrl?: string | null // a website lead: the page its form was on
   staff: string | null
   fee: number | null // paise: agreed fee, else the proposed fee
   courseFee: number | null // paise: the course's actual (full) fee
@@ -196,7 +197,7 @@ export function EnquiriesPanel({
                   <td><strong className="id-text" title={r.enquiryNo}>{r.enquiryNo.slice(-4)}</strong><small>{fmtDateTime(r.createdAt)}</small></td>
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span>{r.location && <small className="lead-loc"><MapPin size={11} /> {r.location}</small>}</div></td>
                   <td>{r.course ?? r.department ?? '—'}</td>
-                  <td>{r.source ?? '—'}</td>
+                  <td>{r.source ?? '—'}{r.sourceUrl && <small title={r.sourceUrl}>{hostOf(r.sourceUrl)}</small>}</td>
                   <td><Interest r={r} />{r.category && <small><strong>{r.category}</strong></small>}{r.interestedBranch && <small>Wants {r.interestedBranch}</small>}</td>
                   <td><span className={`status-badge ${r.callDone ? 'status-green' : 'status-amber'}`}><PhoneCall size={11} /> {r.callDone ? 'Done' : 'Pending'}</span>{r.callAt && <small>{fmtDateTime(r.callAt)}</small>}{r.callRemark && <small className="lead-remark" title={r.callRemark}>{r.callRemark}</small>}</td>
                   <td>{r.staff ?? '—'}</td>
@@ -329,7 +330,7 @@ function LeadView({ row, canUpdate, onClose, onEdit, onFollowUp, onStatus, onVis
   }, [row.id])
   const items: [string, React.ReactNode][] = [
     ['Name', row.name], ['Contact no.', row.phone], [row.visited ? 'Enquiry no.' : 'Lead no.', row.enquiryNo],
-    ['Added on', fmtDateTime(row.createdAt)], ['Came from', row.source ?? '—'], ['Assigned to', row.staff ?? '—'],
+    ['Added on', fmtDateTime(row.createdAt)], ['Came from', row.sourceUrl ? <span key="src">{row.source ?? 'Website'} · <a href={row.sourceUrl} target="_blank" rel="noreferrer noopener">{row.sourceUrl}</a></span> : row.source ?? '—'], ['Assigned to', row.staff ?? '—'],
     ['Course', row.course ?? row.department ?? '—'], ['Actual fee', money(row.courseFee)], ['Discounted / proposed fee', money(row.proposedFee)],
     ['Status', <Badge key="s" status={row.status} />],
     ['Interest', <Interest key="i" r={row} />], ['Last call', row.callDone ? fmtDateTime(row.callAt) : 'Not called yet'], ['Next follow-up', fmtDate(row.nextFollowUp)],
@@ -531,4 +532,9 @@ function TransitionForm({ row, catalogs, tabs, onClose, onDone }: { row: Enquiry
       </form>
     </Modal>
   )
+}
+
+/** 'https://www.techcaddludhiana.com/x' -> 'techcaddludhiana.com' */
+function hostOf(url: string) {
+  try { return new URL(url).hostname.replace(/^www\./, '') } catch { return url.slice(0, 40) }
 }

@@ -4,7 +4,7 @@
 
 export const RESOURCES = [
   'branch', 'user', 'role', 'catalog', 'setting',
-  'call', 'enquiry', 'lead', 'registration', 'fee', 'receipt',
+  'call', 'enquiry', 'lead', 'weblead', 'registration', 'fee', 'receipt',
   'batch', 'attendance', 'assessment', 'certificate', 'report', 'audit',
 ] as const
 export type Resource = (typeof RESOURCES)[number]
@@ -22,6 +22,7 @@ export const CATALOG: Record<Resource, { label: string; actions: Partial<Record<
   call: { label: 'Random calls', actions: { read: 'See', create: 'Log calls', update: 'Edit / follow up', delete: 'Delete' } },
   enquiry: { label: 'Enquiries', actions: { read: 'See', create: 'Add', update: 'Edit / follow up', approve: 'Approve', delete: 'Delete leads' } },
   lead: { label: 'Lead distribution', actions: { read: 'Work own lead queue', assign: 'Assign leads to telecallers' } },
+  weblead: { label: 'Website leads', actions: { read: 'See website leads', assign: 'Send website leads to a branch' } },
   registration: { label: 'Admissions', actions: { read: 'See students', create: 'Admit / register', update: 'Edit / hold / discontinue / documents', approve: 'Re-activate discontinued' } },
   fee: { label: 'Fees', actions: { read: 'See fees & dues', create: 'Take payments / small discounts', approve: 'Approve large discounts' } },
   receipt: { label: 'Receipts', actions: { read: 'See / print' } },
@@ -44,6 +45,7 @@ export const PERM_HELP: Record<Resource, { about: string; actions: Partial<Recor
   call: { about: 'Phone calls from people who are not yet an enquiry.', actions: { read: 'See the call log.', create: 'Log a new call.', update: 'Edit a logged call and record follow-up calls.', delete: 'Delete a call that was logged by mistake.' } },
   enquiry: { about: 'People who asked about a course, and the follow-ups with them.', actions: { read: 'See enquiries.', create: 'Add a new enquiry.', update: 'Edit an enquiry and record follow-ups.', approve: 'Approve enquiries that need a manager’s approval.', delete: 'Delete a lead that has not visited yet.' } },
   lead: { about: 'Sharing enquiries out to telecallers, and each telecaller’s own queue.', actions: { read: 'Work the leads assigned to this person (My Leads).', assign: 'Hand leads out to telecallers.' } },
+  weblead: { about: 'Forms sent on the institute websites. A website set on a branch sends its leads to that branch; the rest wait for head office.', actions: { read: 'Open Web Leads and see the website leads of this branch (head office: of every website).', assign: 'Send a website lead that has no branch yet to a branch (head office).' } },
   registration: { about: 'Admitted students and their admission records.', actions: { read: 'See students and their admission details.', create: 'Admit / register a new student.', update: 'Edit an admission, put it on hold, discontinue it, or manage documents.', approve: 'Re-activate a student who was discontinued.' } },
   fee: { about: 'Student fees, dues, payments and discounts.', actions: { read: 'See what each student has paid and still owes.', create: 'Take payments and give small discounts.', approve: 'Approve large discounts.' } },
   receipt: { about: 'Payment receipts.', actions: { read: 'See and print receipts.' } },
@@ -66,7 +68,7 @@ export type RoleDef = { key: string; name: string; description: string; kind: Ro
 
 const p = (r: Resource, ...a: Action[]) => a.map((x) => `${r}:${x}` as Perm)
 /** Shared by every branch (the branch list, roles, courses, global rules), so only head office holds these. */
-const HEAD_OFFICE: Perm[] = [...p('branch', 'read', 'create', 'update', 'delete'), ...p('role', 'read', 'update'), ...p('catalog', 'create', 'update'), ...p('setting', 'update')]
+const HEAD_OFFICE: Perm[] = [...p('branch', 'read', 'create', 'update', 'delete'), ...p('role', 'read', 'update'), ...p('catalog', 'create', 'update'), ...p('setting', 'update'), ...p('weblead', 'assign')]
 export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'super_admin', name: 'Super Admin', kind: 'super', locked: true, description: 'Head office. Everything, in every branch.', perms: ALL_PERMS },
   { key: 'branch_manager', name: 'Branch Manager', kind: 'staff', locked: false, description: 'Branch head: everything a super admin can do, inside their own branch.', perms: ALL_PERMS.filter((x) => !HEAD_OFFICE.includes(x)) },

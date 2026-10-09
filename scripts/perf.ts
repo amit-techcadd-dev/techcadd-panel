@@ -1,4 +1,4 @@
-// Times the main page as a specific user against a running server:  pnpm perf  (needs scale-seed data)
+// Times the main page as a specific user against a running server:  pnpm perf  (on the private dev database)
 // Usage: tsx scripts/perf.ts <userId> <role> <branchId|-> [runs]
 import pg from 'pg'
 import { signSession } from '../lib/auth/session'

@@ -18,6 +18,7 @@ import type { RegDatesInput } from '@/modules/registrations/validators'
 import { setMyAadhaar } from '@/modules/portal/service'
 import { callForRegistration, registrationDetails, updateRegistrationDates, createRegistration, enquiryForRegistration, registrationForUpgrade, searchRegistrationSources, searchRegistrationsToUpgrade, transitionRegistration, type SourceFilter } from '@/modules/registrations/service'
 import type { CreateRegistrationInput, RegTransitionInput } from '@/modules/registrations/validators'
+import { assignWebLead, listWebLeads } from '@/modules/web-leads/service'
 
 export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 
@@ -773,6 +774,19 @@ export async function queryMyLeadsAction(query: ListQuery, page: number) {
 export async function setMyAadhaarAction(aadhaar: string) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => setMyAadhaar(tx, actor, aadhaar)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+// ---- Website leads (forms from the institute websites) ----
+export async function listWebLeadsAction(opts: { site?: string; state?: string; q?: string; offset?: number }) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => listWebLeads(tx, actor, { ...opts, limit: 50 })))
+}
+
+export async function assignWebLeadAction(id: string, branchId: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => assignWebLead(tx, actor, { id, branchId })))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }
