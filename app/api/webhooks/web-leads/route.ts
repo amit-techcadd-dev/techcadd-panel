@@ -12,6 +12,7 @@ export const dynamic = 'force-dynamic'
 //     "name": "...", "phone": "...", "email": "...", "course": "...", "location": "...", "message": "...", "submittedAt": "..." }
 // Several at once: send an array (at most 500). Sending the same lead again (same site + externalId) adds nothing.
 const MAX = 500
+const MAX_BYTES = 2_000_000 // 500 ordinary form leads fit easily
 
 function authorized(req: Request) {
   const secret = process.env.WEBLEADS_SECRET
@@ -24,8 +25,11 @@ export async function POST(req: Request) {
   if (!authorized(req)) return Response.json({ error: 'unauthorized' }, { status: 401 })
   const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'unknown'
   if (!(await underLimit(`weblead:${ip}`, 600, 60))) return Response.json({ error: 'too many requests' }, { status: 429 })
+  if (Number(req.headers.get('content-length') ?? 0) > MAX_BYTES) return Response.json({ error: 'too large: send fewer leads at once' }, { status: 413 })
+  const raw = await req.text()
+  if (raw.length > MAX_BYTES) return Response.json({ error: 'too large: send fewer leads at once' }, { status: 413 })
   let body: unknown
-  try { body = await req.json() } catch { return Response.json({ error: 'send JSON' }, { status: 400 }) }
+  try { body = JSON.parse(raw) } catch { return Response.json({ error: 'send JSON' }, { status: 400 }) }
   const items = Array.isArray(body) ? body : [body]
   if (!items.length || items.length > MAX) return Response.json({ error: `send 1 to ${MAX} leads` }, { status: 400 })
 

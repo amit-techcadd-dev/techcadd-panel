@@ -10,7 +10,8 @@ import { assertCan } from '@/lib/auth/permissions'
 import { auditLogs, branches, webLeads } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { placeWebEnquiry } from '../enquiries/service'
-import { isValidPhone, normalizePhone } from '../people/phone'
+import { log } from '@/lib/log'
+import { isMobile, normalizePhone } from '../people/phone'
 
 /** 'https://www.TechcaddLudhiana.com/contact?x=1' -> 'techcaddludhiana.com'. Null when it is not a web address. */
 export function siteHostOf(raw: string | null | undefined): string | null {
@@ -47,28 +48,40 @@ type LeadRow = typeof webLeads.$inferSelect
 export async function matchBranch(tx: Tx, host: string, location: string | null): Promise<{ branchId: string; by: 'website' | 'location' } | null> {
   const [own] = await tx.select({ id: branches.id }).from(branches).where(and(eq(branches.websiteHost, host), eq(branches.isActive, true)))
   if (own) return { branchId: own.id, by: 'website' }
-  // By place: the city of exactly one branch appears in the site's address (techcaddludhiana.com) or the lead's location.
-  const all = await tx.select({ id: branches.id, city: branches.city, name: branches.name }).from(branches).where(eq(branches.isActive, true))
-  const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
-  const hay = [squash(host), squash(location ?? '')]
+  // By place: exactly one branch's city IS the site's name (techcaddludhiana.com, techcadd-ludhiana.in, ludhiana.techcadd.com)
+  // or is a whole word of the lead's location ("Model Town, Ludhiana"). Whole words only: "Zirakpur" is not "Zira".
+  const all = await tx.select({ id: branches.id, city: branches.city }).from(branches).where(eq(branches.isActive, true))
+  const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+  const labels = host.split('.').slice(0, -1) // without the top-level part (.com, .in)
+  const siteNames = new Set(labels.flatMap((l) => [l.replace(/^techcadd-?/, ''), ...l.split('-')]).filter((x) => x && x !== 'techcadd' && x !== 'www'))
+  const place = ` ${words(location ?? '').join(' ')} `
   const hits = all.filter((b) => {
-    const city = squash(b.city ?? '')
-    return city.length >= 4 && hay.some((h) => h.includes(city))
+    const city = words(b.city ?? '')
+    if (city.join('').length < 3) return false
+    return siteNames.has(city.join('')) || siteNames.has(city.join('-')) || place.includes(` ${city.join(' ')} `)
   })
   return hits.length === 1 ? { branchId: hits[0].id, by: 'location' } : null
 }
 
-/** Makes the stored website lead a Lead of `branchId` (or records why it cannot be one). */
+export const NO_MOBILE = 'No valid mobile number, so it could not be made a lead. Call or e-mail them from the details here.'
+
+/**
+ * Makes the stored website lead a Lead of `branchId`, or records why it cannot be one. Making the lead runs in its own
+ * savepoint: if it fails, the website lead is still kept (with the reason) and head office can send it again.
+ */
 async function placeIn(tx: Tx, lead: LeadRow, branchId: string, by: 'website' | 'location' | 'manual', byUser: string | null) {
-  const phoneOk = !!lead.phone && isValidPhone(lead.phone)
-  const placed = phoneOk
-    ? await placeWebEnquiry(tx, branchId, { name: lead.name, phone: lead.phone!, email: lead.email, course: lead.course, location: lead.location, message: lead.message, sourceUrl: lead.sourceUrl, siteHost: lead.siteHost }, byUser)
-    : null
-  await tx.update(webLeads).set({
-    branchId, matchedBy: by, enquiryId: placed?.enquiryId ?? null, placedBy: byUser, placedAt: new Date(),
-    problem: phoneOk ? null : 'No valid 10-digit phone number: it could not be made a lead.',
-  }).where(eq(webLeads.id, lead.id))
-  return placed
+  let placed: Awaited<ReturnType<typeof placeWebEnquiry>> | null = null
+  let problem: string | null = isMobile(lead.phone) ? null : NO_MOBILE
+  if (!problem) {
+    try {
+      placed = await tx.transaction((sp) => placeWebEnquiry(sp as Tx, branchId, { name: lead.name, phone: lead.phone!, email: lead.email, course: lead.course, location: lead.location, message: lead.message, sourceUrl: lead.sourceUrl, siteHost: lead.siteHost }, byUser))
+    } catch (e) {
+      log.error('weblead.place_failed', { id: lead.id, error: e })
+      problem = 'It could not be made a lead (a server error). Head office can send it again.'
+    }
+  }
+  await tx.update(webLeads).set({ branchId, matchedBy: by, enquiryId: placed?.enquiryId ?? null, placedBy: byUser, placedAt: new Date(), problem }).where(eq(webLeads.id, lead.id))
+  return { placed, problem }
 }
 
 /**
@@ -80,16 +93,20 @@ export async function ingestWebLead(tx: Tx, raw: WebLeadInput) {
   const host = siteHostOf(input.site) ?? siteHostOf(input.sourceUrl)
   if (!host) throw new Error('site (the website address) or sourceUrl is required')
   const { site: _s, sourceUrl, externalId, name, phone, email, course, location, message, submittedAt, ...extra } = input
+  // Other fields the form had are kept as sent, up to 8 KB. The page link is kept only when it is a web address.
+  const extraJson = Object.keys(extra).length ? JSON.stringify(extra) : ''
   const [lead] = await tx.insert(webLeads).values({
-    siteHost: host, sourceUrl: sourceUrl ?? null, externalId: externalId ?? null, name, phone: phone ?? null,
+    siteHost: host, sourceUrl: sourceUrl && /^https?:\/\//i.test(sourceUrl) ? sourceUrl : null, externalId: externalId ?? null, name, phone: phone ?? null,
     phoneNorm: phone ? normalizePhone(phone) : null, email: email?.toLowerCase() ?? null, course: course ?? null, location: location ?? null,
-    message: message ?? null, payload: Object.keys(extra).length ? extra : null, ...(submittedAt ? { submittedAt } : {}),
+    message: message ?? null, payload: !extraJson ? null : extraJson.length <= 8192 ? extra : { note: 'other form fields left out (over 8 KB)' },
+    ...(submittedAt && !Number.isNaN(submittedAt.getTime()) ? { submittedAt } : {}),
   }).onConflictDoNothing().returning()
   if (!lead) return { status: 'duplicate' as const, site: host }
   const match = await matchBranch(tx, host, lead.location)
   if (!match) return { status: 'waiting' as const, id: lead.id, site: host }
-  const placed = await placeIn(tx, lead, match.branchId, match.by, null)
-  return { status: placed ? (placed.existing ? 'added_to_existing' as const : 'placed' as const) : 'invalid_phone' as const, id: lead.id, site: host, branchId: match.branchId, matchedBy: match.by }
+  const { placed, problem } = await placeIn(tx, lead, match.branchId, match.by, null)
+  const status = placed ? (placed.existing ? 'added_to_existing' as const : 'placed' as const) : problem === NO_MOBILE ? 'invalid_phone' as const : 'not_placed' as const
+  return { status, id: lead.id, site: host, branchId: match.branchId, matchedBy: match.by }
 }
 
 /** Once a branch's website is set: its leads that were still waiting go to it. Returns how many. */
@@ -155,9 +172,9 @@ export async function assignWebLead(tx: Tx, actor: Actor, raw: { id: string; bra
   if (lead.enquiryId) throw new Error('This website lead is already a lead in a branch')
   const [branch] = await tx.select({ id: branches.id }).from(branches).where(and(eq(branches.id, branchId), eq(branches.isActive, true)))
   if (!branch) throw new Error('Branch not found')
-  const placed = await placeIn(tx, lead, branchId, 'manual', actor.userId)
-  await tx.insert(auditLogs).values({ userId: actor.userId, branchId, action: 'assign', entity: 'web_lead', entityId: id, after: { site: lead.siteHost, branchId, enquiryId: placed?.enquiryId ?? null } as never })
-  if (!placed) throw new Error('Sent to the branch, but it has no valid 10-digit phone number, so it could not be made a lead')
-  return placed
+  if (!isMobile(lead.phone)) throw new Error('This lead has no valid mobile number, so it cannot be made a lead. Contact them from the details shown.')
+  const { placed, problem } = await placeIn(tx, lead, branchId, 'manual', actor.userId)
+  await tx.insert(auditLogs).values({ userId: actor.userId, branchId, action: 'assign', entity: 'web_lead', entityId: id, after: { site: lead.siteHost, branchId, enquiryId: placed?.enquiryId ?? null, problem } as never })
+  return { placed: !!placed, existing: !!placed?.existing, problem }
 }
 

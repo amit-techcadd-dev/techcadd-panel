@@ -10,6 +10,7 @@ import type { EnquiryStatus } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { nextEnquiryNo } from '@/lib/numbering'
 import type { z } from 'zod'
+import { normalizePhone } from '../people/phone'
 import { upsertPerson } from '../people/upsert'
 import {
   createEnquiryInput, followUpCallInput, followUpLeadInput, leadInput, logCallInput, transitionInput, updateCallInput, updateLeadInput,
@@ -36,18 +37,21 @@ export type WebEnquiry = { name: string; phone: string; email?: string | null; c
 
 /**
  * A website lead in this branch: a new Lead (source Website, the page it came from), or, when this phone number already
- * has a lead or enquiry in the branch, a note on that one, so the same person is never on the list twice.
+ * has an open lead or enquiry in the branch, a note on that one, so the same person is never on the list twice.
+ * (A finished one, joined / not joined / dead, is left as it is: the new form is a new lead.)
  * Called by modules/web-leads only (on arrival, or when head office sends it to a branch).
  */
 export async function placeWebEnquiry(tx: Tx, branchId: string, w: WebEnquiry, byUser: string | null) {
   const [branch] = await tx.select().from(branches).where(eq(branches.id, branchId))
   if (!branch) throw new Error('Branch not found')
+  // One at a time per phone number and branch: the same form arriving twice at once must not make two leads.
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`weblead:${branchId}:${normalizePhone(w.phone)}`}))`)
   const [first, ...rest] = w.name.trim().split(/\s+/)
   const { person } = await upsertPerson(tx, branchId, { firstName: first.slice(0, 100), lastName: rest.join(' ').slice(0, 100) || null, phone: w.phone, email: w.email ?? null })
   const note = [`Website form: ${w.siteHost}`, w.course && `Course: ${w.course}`, w.message && `Message: ${w.message}`, w.sourceUrl && `Page: ${w.sourceUrl}`].filter(Boolean).join('\n')
 
   const [open] = await tx.select({ id: enquiries.id, status: enquiries.status }).from(enquiries)
-    .where(and(eq(enquiries.branchId, branchId), eq(enquiries.personId, person.id))).orderBy(desc(enquiries.createdAt)).limit(1)
+    .where(and(eq(enquiries.branchId, branchId), eq(enquiries.personId, person.id), sql`${enquiries.status} not in ('joined', 'not_joined', 'dead')`)).orderBy(desc(enquiries.createdAt)).limit(1)
   if (open) {
     await tx.insert(enquiryEvents).values({ enquiryId: open.id, branchId, byUser, fromStatus: open.status, toStatus: open.status, note: `Sent a website form again.\n${note}` })
     return { enquiryId: open.id, existing: true }

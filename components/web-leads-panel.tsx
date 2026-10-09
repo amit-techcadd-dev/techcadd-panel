@@ -5,14 +5,15 @@ import { useEffect, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { ExternalLink, Globe, Search, Send } from 'lucide-react'
 import { assignWebLeadAction, listWebLeadsAction } from '@/app/actions'
+import { isMobile } from '@/modules/people/phone'
 import type { WebLeadRow, WebSite } from '@/modules/web-leads/service'
 
 type Branch = { id: string; code: string; name: string }
 const fmtTime = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 const MATCHED: Record<string, string> = { website: 'by its website', location: 'by place', manual: 'by head office' }
 
-export function WebLeadsPanel({ rows, total, sites, branches, canAssign, isHeadOffice, notify }: {
-  rows: WebLeadRow[]; total: number; sites: WebSite[]; branches: Branch[]; canAssign: boolean; isHeadOffice: boolean; notify: (m: string) => void
+export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canOpenLead, isHeadOffice, notify }: {
+  rows: WebLeadRow[]; total: number; sites: WebSite[]; branches: Branch[]; canAssign: boolean; canOpenLead: boolean; isHeadOffice: boolean; notify: (m: string) => void
 }) {
   const [data, setData] = useState({ rows, total, sites })
   const [site, setSite] = useState('')
@@ -21,25 +22,40 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, isHeadO
   const [pick, setPick] = useState<Record<string, string>>({})
   const [loading, startLoad] = useTransition()
   const [pending, start] = useTransition()
-  const first = useRef(true)
+  const filters = JSON.stringify([site, state, q.trim()])
+  const shown = useRef(filters) // the filters the rows on screen are for: the server's first page has none
+  const seq = useRef(0)
 
+  /** Fetches the list for the current filters (from `offset` = Show more). A dropped connection is told, not thrown. */
   const load = (offset = 0) => startLoad(async () => {
-    const r = await listWebLeadsAction({ site: site || undefined, state: state || undefined, q: q.trim() || undefined, offset })
-    if (!r.ok) return notify(r.error)
-    setData((cur) => ({ rows: offset ? [...cur.rows, ...r.data!.rows] : r.data!.rows, total: r.data!.total, sites: r.data!.sites }))
+    const my = ++seq.current
+    try {
+      const r = await listWebLeadsAction({ site: site || undefined, state: state || undefined, q: q.trim() || undefined, offset })
+      if (my !== seq.current) return // a newer search superseded this one
+      if (!r.ok) return notify(r.error)
+      // Show more: new arrivals shift the pages, so a lead already on screen is not added twice.
+      setData((cur) => ({ rows: offset ? [...cur.rows, ...r.data!.rows.filter((x) => !cur.rows.some((c) => c.id === x.id))] : r.data!.rows, total: r.data!.total, sites: r.data!.sites }))
+    } catch {
+      notify('Could not load the website leads. Check the connection and try again.')
+    }
   })
   useEffect(() => {
-    if (first.current) { first.current = false; return }
-    const t = setTimeout(() => load(0), 300)
+    if (shown.current === filters) return
+    const t = setTimeout(() => { shown.current = filters; load(0) }, 300)
     return () => clearTimeout(t)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [site, state, q])
+  }, [filters])
 
   const send = (r: WebLeadRow) => start(async () => {
     const branchId = pick[r.id]
     if (!branchId) return notify('Choose the branch first')
-    const res = await assignWebLeadAction(r.id, branchId)
-    notify(res.ok ? `${r.name} sent to ${branches.find((b) => b.id === branchId)?.name ?? 'the branch'}` : res.error)
+    try {
+      const res = await assignWebLeadAction(r.id, branchId)
+      const to = branches.find((b) => b.id === branchId)?.name ?? 'the branch'
+      notify(!res.ok ? res.error : res.data?.problem ? `${r.name} sent to ${to}, but: ${res.data.problem}` : res.data?.existing ? `${r.name} is already a lead in ${to}: the form was added to it` : `${r.name} is now a lead in ${to}`)
+    } catch {
+      notify('Could not send it. Check the connection and try again.')
+    }
     load(0)
   })
 
@@ -83,18 +99,18 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, isHeadO
               <option value="">All</option>
               {isHeadOffice && <option value="waiting">Waiting for a branch</option>}
               <option value="placed">Made a lead</option>
-              <option value="problem">No valid phone</option>
+              <option value="problem">Not made a lead</option>
             </select>
           </div>
         </div>
         <div className="table-scroll">
           <table>
-            <thead><tr><th>Received</th><th>Name</th><th>Course &amp; place</th><th>Website</th><th>Branch</th><th>Lead</th></tr></thead>
+            <thead><tr><th>Received</th><th>Name</th><th>Course &amp; place</th><th>Website</th><th>Branch</th><th>Lead / action</th></tr></thead>
             <tbody>
               {data.rows.map((r) => (
                 <tr key={r.id}>
                   <td style={{ whiteSpace: 'nowrap' }}>{fmtTime(r.submittedAt)}</td>
-                  <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone ?? '—'}{r.email ? ` · ${r.email}` : ''}</span>{r.message && <small style={{ display: 'block', color: 'var(--muted)', maxWidth: 320 }}>{r.message.length > 140 ? `${r.message.slice(0, 140)}…` : r.message}</small>}</div></td>
+                  <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone ?? '—'}{r.email ? ` · ${r.email}` : ''}</span>{r.message && <small style={{ display: 'block', color: 'var(--muted)', maxWidth: 240 }}>{r.message.length > 110 ? `${r.message.slice(0, 110)}…` : r.message}</small>}</div></td>
                   <td>{r.course ?? '—'}{r.location && <small style={{ display: 'block' }}>{r.location}</small>}</td>
                   <td>
                     <strong className="id-text">{r.siteHost}</strong>
@@ -102,19 +118,21 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, isHeadO
                   </td>
                   <td>
                     {r.branchName ? <><strong>{r.branchName}</strong><small style={{ display: 'block' }}>{MATCHED[r.matchedBy ?? ''] ?? ''}</small></>
-                      : canAssign ? (
-                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                          <select className="toolbar-select" value={pick[r.id] ?? ''} onChange={(e) => setPick({ ...pick, [r.id]: e.target.value })} aria-label={`Branch for ${r.name}`}>
+                      : <span className="status-badge status-amber"><span className="status-dot" />Waiting</span>}
+                  </td>
+                  <td>
+                    {r.enquiryNo ? (canOpenLead ? <Link href={`/enquiries/update?q=${encodeURIComponent(r.enquiryNo)}`} className="id-text">{r.enquiryNo}</Link> : <span className="id-text">{r.enquiryNo}</span>)
+                      : !isMobile(r.phone) ? <span className="status-badge status-red" title="Without a valid mobile number it cannot be made a lead. Contact them from the details shown."><span className="status-dot" />No valid mobile</span>
+                      // Waiting for a branch, or it failed to become a lead (r.problem): head office sends it (again).
+                      : (!r.branchId || r.problem) && canAssign ? (
+                        <div style={{ display: 'grid', gap: 6, minWidth: 170 }}>
+                          <select className="toolbar-select" style={{ maxWidth: 'none' }} value={pick[r.id] ?? ''} onChange={(e) => setPick({ ...pick, [r.id]: e.target.value })} aria-label={`Branch for ${r.name}`}>
                             <option value="">Choose branch…</option>
                             {branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}
                           </select>
-                          <button type="button" className="filter-button" disabled={pending || !pick[r.id]} onClick={() => send(r)}><Send size={13} /> Send</button>
+                          <button type="button" className="filter-button" style={{ justifyContent: 'center' }} disabled={pending || !pick[r.id]} onClick={() => send(r)}><Send size={13} /> Send to branch</button>
                         </div>
-                      ) : <span className="status-badge status-amber"><span className="status-dot" />Waiting</span>}
-                  </td>
-                  <td>
-                    {r.enquiryNo ? <Link href={`/leads?q=${encodeURIComponent(r.enquiryNo)}`} className="id-text">{r.enquiryNo}</Link>
-                      : r.problem ? <span className="status-badge status-red" title={r.problem}><span className="status-dot" />No valid phone</span> : '—'}
+                      ) : r.problem ? <span className="status-badge status-red" title={r.problem}><span className="status-dot" />Not made a lead</span> : '—'}
                   </td>
                 </tr>
               ))}

@@ -33,7 +33,7 @@ async function discover(s: SiteIn) {
   const c = new pg.Client({ connectionString: s.db, statement_timeout: 20000 })
   await c.connect()
   try {
-    await c.query('set transaction read only').catch(() => {})
+    await c.query('begin read only') // looks only, never changes the website's data
     const cols = (await c.query<Column>(`select table_schema || '.' || table_name as table, column_name as column, data_type as type
       from information_schema.columns where table_schema not in ('pg_catalog','information_schema') order by table_schema, table_name, ordinal_position`)).rows
     const byTable = new Map<string, Column[]>()
@@ -52,6 +52,7 @@ async function discover(s: SiteIn) {
     tables.sort((a, b) => Number(b.leadLike) - Number(a.leadLike) || b.rows - a.rows)
     // The import reads the URL from this environment variable, so no password is kept in the plan file.
     const dbEnv = `SITE_DB_${(s.project ?? siteName(s.site)).toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`
+    await c.query('rollback')
     return { site: s.site, project: s.project ?? null, dbEnv, tables }
   } finally {
     await c.end()

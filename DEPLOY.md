@@ -19,7 +19,7 @@ The **Dockerfile has not been built** on this machine (no Docker installed) — 
 | `WEBLEADS_SECRET` | `openssl rand -base64 32` (at least 24 characters). The institute websites send their form leads to `POST /api/webhooks/web-leads` with `Authorization: Bearer <this>`, from their server only. Unset = the endpoint refuses everything |
 | `EMAIL_USER`, `EMAIL_PASS` | **E-mail (needed for branch logins and "forgot password").** The SMTP mailbox that sends everything; Gmail by default (`EMAIL_PASS` = a Google app password). Optional `EMAIL_HOST`, `EMAIL_PORT`, `MAIL_FROM` |
 | `ALERT_EMAIL` | Optional. Gets an e-mail when a daily job fails or money does not reconcile (needs the SendGrid variables). Alerts always show on the super admin dashboard |
-| `APP_URL` | `https://erc.techcadd.com` |
+| `APP_URL` | The panel's public address (`https://<your panel domain>`), set once the domain is chosen. Used in QR codes, login e-mails and receipt links. Not set: the address the panel was opened on is used |
 | `RUN_MIGRATIONS` | `true` (default). The container applies pending migrations on start |
 | `FEE_REMINDER_CHANNEL`, `MSG91_*`, `WHATSAPP_*`, `SENDGRID_API_KEY`, `MAIL_FROM` | Optional. Leave blank until you have accounts; reminders then wait in the queue (visible under Reports) |
 

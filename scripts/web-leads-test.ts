@@ -4,6 +4,7 @@ import { db, pool } from '../lib/db/client'
 import { branches, enquiries, enquiryEvents, lookups, userRoles, users, webLeads } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { createBranch, updateBranch, type CreateBranchInput } from '../modules/branches/service'
+import { isMobile } from '../modules/people/phone'
 import { assignWebLead, ingestWebLead, listWebLeads, siteHostOf } from '../modules/web-leads/service'
 
 class Rollback extends Error {}
@@ -25,6 +26,7 @@ const branch = (city: string, o: Partial<CreateBranchInput> = {}): CreateBranchI
 })
 
 async function main() {
+  check('only real mobile numbers count', isMobile('+91 98765 43210') && isMobile('098765 43210') && !isMobile('0000000000') && !isMobile('1234567890') && !isMobile('9999999999') && !isMobile('98765 43210 / 97654 32109') && !isMobile(null))
   check('site address: protocol, www., path and case do not matter', siteHostOf('https://WWW.TechcaddLudhiana.com/contact?x=1') === 'techcaddludhiana.com' && siteHostOf('techcaddludhiana.com') === 'techcaddludhiana.com' && siteHostOf('not a site') === null && siteHostOf('') === null)
 
   try {
@@ -60,6 +62,11 @@ async function main() {
       const count = (await tx.select().from(enquiries).where(eq(enquiries.personId, e1.personId))).length
       check('the same phone again adds to the existing lead (no second lead)', same.status === 'added_to_existing' && count === 1)
 
+      const junk = await ingestWebLead(tx, { site: site1, externalId: '104', name: 'Junk', phone: '1234567890' })
+      check('a made-up number is not made a lead', junk.status === 'invalid_phone')
+      const evil = await ingestWebLead(tx, { site: site1, externalId: '105', name: 'Link', phone: '91234' + s.slice(0, 5), sourceUrl: 'javascript:alert(1)' })
+      const [we] = await tx.select().from(webLeads).where(eq(webLeads.id, evil.id!))
+      check('a page link that is not a web address is not kept', we.sourceUrl === null)
       const bad = await ingestWebLead(tx, { site: site1, externalId: '103', name: 'No Phone', email: 'x@example.com' })
       const [wb] = await tx.select().from(webLeads).where(eq(webLeads.id, bad.id!))
       check('no valid phone: kept for the branch with the reason, not made a lead', bad.status === 'invalid_phone' && wb.branchId === a.id && !wb.enquiryId && !!wb.problem)
@@ -67,6 +74,12 @@ async function main() {
       // ---- by place ----
       const r2 = await ingestWebLead(tx, { site: `techcadd${city2.toLowerCase()}.example`, externalId: '1', name: 'Ravi Kumar', phone: '97000' + s.slice(0, 5) })
       check('a site named after one branch city goes to that branch', r2.status === 'placed' && r2.branchId === b.id && r2.matchedBy === 'location', JSON.stringify(r2))
+
+      // Whole words only: a branch city that is part of another place's name does not match.
+      const { branch: z } = await createBranch(tx, sup, branch(`Zi${s}`))
+      const part = await ingestWebLead(tx, { site: 'some-other-site.example', externalId: 'p1', name: 'Part', phone: '94000' + s.slice(0, 5), location: `Zi${s}pur Road` })
+      const whole = await ingestWebLead(tx, { site: 'some-other-site.example', externalId: 'p2', name: 'Whole', phone: '93000' + s.slice(0, 5), location: `Main Bazaar, Zi${s}` })
+      check('a city inside a longer place name is not matched; the whole word is', part.status === 'waiting' && whole.status === 'placed' && whole.branchId === z.id, `${part.status} ${whole.status}`)
 
       // ---- waiting, then sent on by head office ----
       const r3 = await ingestWebLead(tx, { site: 'https://unknown-site.example', externalId: 'x1', name: 'Meena', phone: '96000' + s.slice(0, 5), location: 'Mumbai' })
@@ -83,8 +96,10 @@ async function main() {
       check('head office sees the waiting ones, by website', all.rows.some((r) => r.id === r3.id) && all.sites.some((x) => x.host === 'unknown-site.example' && x.waiting >= 1 && !x.branchName))
       const placed = await assignWebLead(tx, sup, { id: r3.id!, branchId: b.id })
       const [w3] = await tx.select().from(webLeads).where(eq(webLeads.id, r3.id!))
-      check('head office sends it to a branch: it becomes a Lead there', !placed.existing && w3.branchId === b.id && w3.matchedBy === 'manual' && w3.placedBy === u.id)
+      check('head office sends it to a branch: it becomes a Lead there', placed.placed && !placed.existing && !placed.problem && w3.branchId === b.id && w3.matchedBy === 'manual' && w3.placedBy === u.id)
       await throws(tx, 'a lead already in a branch is not sent again', () => assignWebLead(tx, sup, { id: r3.id!, branchId: a.id }), /already a lead/)
+      const nomob = await ingestWebLead(tx, { site: 'unknown-site.example', externalId: 'x2', name: 'Nomob', email: 'n@example.com' })
+      await throws(tx, 'a waiting lead with no mobile cannot be sent (it stays waiting, clearly)', () => assignWebLead(tx, sup, { id: nomob.id!, branchId: b.id }), /no valid mobile/)
 
       // ---- a website set later collects what it sent before ----
       const r4 = await ingestWebLead(tx, { site: 'later-site.example', externalId: 'l1', name: 'Kiran', phone: '95000' + s.slice(0, 5) })
