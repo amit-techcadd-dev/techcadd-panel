@@ -23,6 +23,9 @@ const nextConfig = {
     unoptimized: true,
   },
   poweredByHeader: false,
+  // `next dev` refuses its scripts to any host but localhost, so a phone or tablet opening http://192.168.x.x:3000
+  // got the page with no JavaScript (menu, pop-ups and buttons dead). Allow the private LAN ranges; dev only.
+  allowedDevOrigins: ['192.168.*.*', '10.*.*.*', ...Array.from({ length: 16 }, (_, i) => `172.${16 + i}.*.*`), '*.local'],
   async headers() {
     return [
       {

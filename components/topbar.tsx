@@ -9,16 +9,17 @@ import { logoutAction } from '@/app/login/actions'
 import { labelOf, MODULES, PATH, type ModuleKey } from '@/lib/panel/modules'
 import type { Alert } from '@/modules/home/service'
 
-/** Closes a dropdown on a click outside it or on Escape. */
+/** Closes a dropdown on a click or tap outside it, or on Escape. Pointer events cover mouse, touch and pen alike. */
 function useDismiss(open: boolean, close: () => void) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
-    const down = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) close() }
+    const down = (e: Event) => { if (!ref.current?.contains(e.target as Node)) close() }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
-    document.addEventListener('mousedown', down)
+    const kind = 'PointerEvent' in window ? 'pointerdown' : 'mousedown'
+    document.addEventListener(kind, down)
     document.addEventListener('keydown', key)
-    return () => { document.removeEventListener('mousedown', down); document.removeEventListener('keydown', key) }
+    return () => { document.removeEventListener(kind, down); document.removeEventListener('keydown', key) }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
   return ref
@@ -131,7 +132,7 @@ export function NotificationBell() {
 
   return (
     <div className="top-menu" ref={ref}>
-      <button className="icon-button notification-button" onClick={toggle} aria-label={unread ? 'Notifications (new)' : 'Notifications'} aria-haspopup="true" aria-expanded={open}><Bell size={18} />{unread && <i />}</button>
+      <button type="button" className="icon-button notification-button" onClick={toggle} aria-label={unread ? 'Notifications (new)' : 'Notifications'} aria-haspopup="true" aria-expanded={open}><Bell size={18} />{unread && <i />}</button>
       {open && (
         <div className="top-pop notif-pop">
           <div className="pop-head"><strong>Notifications</strong>{!!alerts?.length && <span>{alerts.length} waiting</span>}</div>
@@ -155,7 +156,7 @@ export function ProfileMenu({ user }: { user: { name: string; email: string; ini
   const ref = useDismiss(open, () => setOpen(false))
   return (
     <div className="top-menu" ref={ref}>
-      <button className="top-avatar" onClick={() => setOpen((v) => !v)} aria-label="Your account" aria-haspopup="menu" aria-expanded={open}>{user.initials}</button>
+      <button type="button" className="top-avatar" onClick={() => setOpen((v) => !v)} aria-label="Your account" aria-haspopup="menu" aria-expanded={open}>{user.initials}</button>
       {open && (
         <div className="top-pop profile-pop" role="menu">
           <div className="profile-who">

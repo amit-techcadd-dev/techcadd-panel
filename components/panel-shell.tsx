@@ -1,7 +1,7 @@
 'use client'
 // The panel frame: sidebar (one link per page the person may open), top bar, and the shared toast.
 // Each page is its own URL and loads its own data; this frame stays the same between them.
-import { createContext, useContext, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -38,6 +38,14 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, n
   const onAccount = pathname.startsWith('/account') // My account is reached from the profile menu, not the sidebar
   const active = onAccount ? null : moduleForPath(pathname) ?? 'Dashboard'
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  // Phones and tablets show the sidebar as a drawer: it closes on a new page, on Escape, and on a tap outside it (the scrim).
+  useEffect(() => { setSidebarOpen(false) }, [pathname])
+  useEffect(() => {
+    if (!sidebarOpen) return
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setSidebarOpen(false) }
+    document.addEventListener('keydown', key)
+    return () => document.removeEventListener('keydown', key)
+  }, [sidebarOpen])
   const [toast, setToast] = useState('')
   const toastTimer = useRef<number | undefined>(undefined)
   // Each message gets its full 3.2s: a newer message cancels the older one's timer instead of being hidden by it.
@@ -50,10 +58,11 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, n
   return (
     <ToastContext.Provider value={notify}>
       <div className="app-shell">
-        <aside className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
+        {sidebarOpen && <button type="button" className="sidebar-scrim" onClick={() => setSidebarOpen(false)} aria-label="Close navigation" tabIndex={-1} />}
+        <aside id="panel-sidebar" className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
           <div className="brand">
             <Image className="brand-logo" src="/tce.webp" alt="techcadd" width={940} height={270} priority />
-            <button className="sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="Close navigation"><X size={18} /></button>
+            <button type="button" className="sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="Close navigation"><X size={18} /></button>
           </div>
           <div className="branch-select">
             <div className="branch-icon">{user.branchInitials}</div>
@@ -100,7 +109,7 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, n
         </aside>
         <main className="main-content">
           <header className="topbar">
-            <button className="mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open navigation"><Menu size={21} /></button>
+            <button type="button" className="mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open navigation" aria-controls="panel-sidebar" aria-expanded={sidebarOpen}><Menu size={21} /></button>
             <GlobalSearch modules={modules} />
             <div className="top-actions">
               <div className="breadcrumb"><span>Workspace</span><strong>{active ? labelOf(active) : 'My account'}</strong></div>
