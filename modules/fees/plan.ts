@@ -32,14 +32,52 @@ export function buildPlan(total: number, plan: FeePlan): PlanLine[] {
   return Array.from({ length: n }, (_, i) => ({ dueDate: addMonths(plan.firstDue, i * step), amount: i === 0 ? total - part * (n - 1) : part })).filter((l) => l.amount > 0)
 }
 
-/** What is wrong with a set of installments for `total`; '' when it is fine. */
-export function planProblem(total: number, lines: PlanLine[]): string {
+// ---- How long a course gives to pay: installments stop one month before it ends ----
+
+const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** '2027-01-09' -> '9 Jan 2027' (the same on the server and in the browser). */
+export const dayLabel = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return `${d} ${MONTH[m - 1]} ${y}` }
+
+/**
+ * What the course allows: at most one installment fewer than its months (a 3-month course: 2), and the last one
+ * paid a month before it ends (ends 9 Jan: last by 9 Dec). `months` = the course's length, rounded to whole months.
+ */
+export type PlanLimits = { start: string; end: string; months: number; maxCount: number; lastDue: string; late: boolean }
+/** `today` ('YYYY-MM-DD'): when the last date has already gone by (a plan redone late in the course), only one payment of the rest is allowed, on any date. */
+export function planLimits(start: string | null | undefined, end: string | null | undefined, today?: string): PlanLimits | null {
+  if (!start || !end || end <= start) return null
+  const months = Math.max(1, Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000 / 30.4375))
+  const lastDue = addMonths(end, -1)
+  const late = !!today && today > lastDue
+  return { start, end, months, maxCount: late ? 1 : Math.max(1, months - 1), lastDue, late }
+}
+/** "Course ends 9 Jan 2027 (3 months): up to 2 installments, the last by 9 Dec 2026." */
+export function limitsLabel(l: PlanLimits): string {
+  const head = `Course ends ${dayLabel(l.end)} (${l.months} month${l.months === 1 ? '' : 's'})`
+  if (l.late) return `${head}: fees were to be cleared by ${dayLabel(l.lastDue)}, so the rest is paid in one payment.`
+  if (l.maxCount < 2) return `${head}: too short for installments. The full fee is paid by ${dayLabel(l.lastDue)}.`
+  return `${head}: up to ${l.maxCount} installments, the last by ${dayLabel(l.lastDue)}.`
+}
+/** Today in India, 'YYYY-MM-DD' (the server's clock is UTC). */
+export const todayIST = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10)
+
+/** What is wrong with a set of installments for `total`; '' when it is fine. `limits` = what the course allows (none when its dates are not known). */
+export function planProblem(total: number, lines: PlanLine[], limits?: PlanLimits | null): string {
   if (!lines.length) return 'Add at least one installment.'
   if (lines.some((l) => !/^\d{4}-\d{2}-\d{2}$/.test(l.dueDate))) return 'Every installment needs a date.'
   if (lines.some((l) => !Number.isInteger(l.amount) || l.amount <= 0)) return 'Every installment needs an amount.'
   if (lines.some((l, i) => i > 0 && l.dueDate < lines[i - 1].dueDate)) return 'The installment dates must be in order.'
   const sum = lines.reduce((n, l) => n + l.amount, 0)
   if (sum !== total) return `The installments add up to ₹${(sum / 100).toLocaleString('en-IN')}, but ₹${(total / 100).toLocaleString('en-IN')} is to be paid.`
+  if (limits) {
+    if (lines.length > limits.maxCount && lines.length > 1)
+      return limits.late ? `Less than a month of the course is left: the rest is paid in one payment (choose full payment).`
+        : limits.maxCount < 2 ? `A ${limits.months}-month course is too short for installments: choose full payment.`
+        : `A ${limits.months}-month course can have at most ${limits.maxCount} installments.`
+    if (limits.late) return ''
+    const last = lines[lines.length - 1].dueDate
+    if (last > limits.lastDue) return `${lines.length > 1 ? 'The last installment' : 'The fee'} must be paid by ${dayLabel(limits.lastDue)}, one month before the course ends (${dayLabel(limits.end)}).`
+  }
   return ''
 }
 

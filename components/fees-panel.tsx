@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition } from 'react'
 import { X } from 'lucide-react'
 import { applyDiscountAction, changeTotalFeeAction, decideFeeChangeAction, feeScheduleAction, loadReceiptsAction, queryFeesAction, setFeePlanAction } from '@/app/actions'
 import { FeePlanEditor, newPlanState, planPayload, planStateProblem, type PlanState } from '@/components/fee-plan-editor'
-import { planLabel } from '@/modules/fees/plan'
+import { planLabel, planLimits } from '@/modules/fees/plan'
 import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
@@ -163,12 +163,13 @@ export function PlanForm({ row, onClose, onDone, inline }: { row: FeeRow; onClos
   const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)
   const [plan, setPlan] = useState<PlanState>(() => (row.plan ? { ...newPlanState(row.nextDue ?? today), type: row.plan.type, pattern: row.plan.pattern === 'custom' ? 'monthly' : row.plan.pattern, count: String(Math.max(2, row.scheduled || row.plan.count)) } : newPlanState(row.nextDue ?? today)))
   const [now, setNow] = useState<InstallmentRow[] | null>(null)
+  const limits = planLimits(row.courseStart, row.courseEnd, today)
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   useEffect(() => { feeScheduleAction(row.registrationId).then((r) => r.ok && r.data && setNow(r.data.installments)) }, [row.registrationId])
   function submit(e: React.FormEvent) {
     e.preventDefault()
-    const problem = planStateProblem(plan, row.balance)
+    const problem = planStateProblem(plan, row.balance, limits)
     if (problem) return setError(problem)
     start(async () => {
       const res = await setFeePlanAction({ registrationId: row.registrationId, plan: planPayload(plan, row.balance) })
@@ -183,7 +184,7 @@ export function PlanForm({ row, onClose, onDone, inline }: { row: FeeRow; onClos
         <ol className="plan-lines" style={{ marginBottom: 16 }}>{now.map((i, k) => <li className="plan-line" key={i.id}><i>{k + 1}</i><span>{i.status === 'paid' ? 'Paid' : 'To pay (now)'}</span><span>{fmt(i.dueDate)}</span><strong>{inr(i.amount)}</strong></li>)}</ol>
       )}
       <form onSubmit={submit} noValidate>
-        <FeePlanEditor total={row.balance} value={plan} onChange={(s) => { setPlan(s); setError('') }} />
+        <FeePlanEditor total={row.balance} value={plan} limits={limits} onChange={(s) => { setPlan(s); setError('') }} />
         {error && <p role="alert" className="form-problem">{error}</p>}
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save plan'}</button></div>
       </form>

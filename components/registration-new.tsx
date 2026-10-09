@@ -13,7 +13,7 @@ import { callForRegistrationAction, enquiryForRegistrationAction, findRegistrati
 import { DateInput } from '@/components/date-input'
 import { EnquirySearch, type EnquiryHit } from '@/components/enquiry-search'
 import { FeePlanEditor, newPlanState, planLines, planPayload, planStateProblem, type PlanState } from '@/components/fee-plan-editor'
-import { planLabel } from '@/modules/fees/plan'
+import { planLabel, planLimits } from '@/modules/fees/plan'
 import { Err } from '@/components/modal'
 import { PhotoCapture } from '@/components/photo-capture'
 import type { Catalogs } from '@/modules/catalog/service'
@@ -141,6 +141,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
   const classDays = totalHours ? Math.ceil(totalHours * 60 / Number(f.dailyMin)) : 0
   const runDays = classDays ? Math.ceil(classDays / Number(f.daysPerWeek) * 7) : 0
   const endDate = runDays && f.joiningDate ? addDays(f.joiningDate, runDays) : ''
+  const limits = planLimits(f.joiningDate, endDate) // installments: fewer than the course's months, the last a month before it ends
   const classTime = f.classStart ? `${clock(f.classStart)} to ${clock(f.classStart, Number(f.dailyMin))}` : ''
   const locked = !!enq || !!prev // the student is already on record: name and number are not retyped
   const source = enq ?? call ?? prev
@@ -192,7 +193,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
     if (step === 0 && payPaise <= 0) return 'Enter the offer fee, or leave it empty when there is no discount.'
     if (step === 0 && payPaise > totalPaise) return `The offer fee cannot be more than the total fees (${inr(totalPaise)}).`
     if (step === 0 && (!f.enrollmentDate || !f.joiningDate)) return 'Choose the registration date and the joining date.'
-    if (step === 0 && planStateProblem(plan, payPaise)) return `Payment plan: ${planStateProblem(plan, payPaise)}`
+    if (step === 0 && planStateProblem(plan, payPaise, limits)) return `Payment plan: ${planStateProblem(plan, payPaise, limits)}`
     if (step === 1 && !f.dob) return 'Choose the date of birth.'
     if (step === 1 && f.aadhaar && !isValidAadhaar(f.aadhaar)) return 'The Aadhaar number is not valid. Check the 12 digits on the card, or leave it empty for now.'
     return ''
@@ -488,7 +489,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
 
             <h3 className="reg-sub">Payment plan</h3>
             <p className="section-hint" style={{ margin: '-6px 0 14px' }}>How the fees to pay are collected: all at once, or in installments. Accounts can change the plan later on the Fees page.</p>
-            <FeePlanEditor total={offerTooHigh ? 0 : payPaise} value={plan} onChange={setPlan} />
+            <FeePlanEditor total={offerTooHigh ? 0 : payPaise} value={plan} onChange={setPlan} limits={limits} />
           </div>
         )}
 

@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { branches, feeChangeRequests, feeLedger, installments, lookups, payments, receipts, registrationDocuments, registrations, settings } from '@/lib/db/schema'
-import { buildPlan, MAX_INSTALLMENTS, MIN_FIRST_PAYMENT, paymentChannel, paymentProblem, planProblem, type FeePlan, type PlanLine } from './plan'
+import { buildPlan, MAX_INSTALLMENTS, MIN_FIRST_PAYMENT, paymentChannel, dayLabel, paymentProblem, planLimits, planProblem, todayIST, type FeePlan, type PlanLimits, type PlanLine } from './plan'
 import { attachPaymentProof } from '../documents/service'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { nextReceiptNo } from '@/lib/numbering'
@@ -105,6 +105,8 @@ export async function recordPayment(tx: Tx, actor: Actor, raw: RecordPaymentInpu
     // fildes.md: next installment date + amount are mandatory whenever a balance is left.
     if (!input.nextInstallmentDate || !input.nextInstallmentAmount) throw new Error('Next installment date and amount are mandatory')
     if (input.nextInstallmentAmount > remaining) throw new Error('Next installment cannot exceed the remaining balance')
+    const limits = await courseLimits(tx, reg.id)
+    if (limits && !limits.late && input.nextInstallmentDate > limits.lastDue) throw new Error(`The next installment must be on or before ${dayLabel(limits.lastDue)}, one month before the course ends (${dayLabel(limits.end)})`)
   }
 
   const [branch] = await tx.select().from(branches).where(eq(branches.id, reg.branchId))
@@ -163,13 +165,24 @@ export const feePlanInput = z.object({
 })
 export type FeePlanInput = z.infer<typeof feePlanInput>
 
+/** What the registration's course allows a plan (see planLimits): from the joining (else registration) date to the expected finish. */
+async function courseLimits(tx: Tx, registrationId: string): Promise<PlanLimits | null> {
+  const [r] = await tx.select({ start: sql<string | null>`coalesce(${registrations.joiningDate}, ${registrations.enrollmentDate})::text`, end: sql<string | null>`${registrations.expectedEndDate}::text` })
+    .from(registrations).where(eq(registrations.id, registrationId))
+  return r ? planLimits(r.start, r.end, todayIST()) : null
+}
+
+/** The plan as saved, and its installments for `balance`. */
+function planAndLines(input: FeePlanInput, balance: number): { plan: FeePlan; lines: PlanLine[] } {
+  const plan: FeePlan = { type: input.type, count: input.type === 'full' ? 1 : input.count, pattern: input.type === 'full' ? 'monthly' : input.pattern, firstDue: input.firstDue }
+  return { plan, lines: plan.type === 'installments' && plan.pattern === 'custom' ? input.lines ?? [] : buildPlan(balance, plan) }
+}
+
 /** Replaces the coming installments of a registration by those of the plan, for what is still to be paid. No permission check: callers decide who may. */
 export async function writeFeePlan(tx: Tx, reg: RegRef, balance: number, raw: FeePlanInput) {
-  const input = feePlanInput.parse(raw)
-  const plan: FeePlan = { type: input.type, count: input.type === 'full' ? 1 : input.count, pattern: input.type === 'full' ? 'monthly' : input.pattern, firstDue: input.firstDue }
-  const lines: PlanLine[] = plan.type === 'installments' && plan.pattern === 'custom' ? input.lines ?? [] : buildPlan(balance, plan)
+  const { plan, lines } = planAndLines(feePlanInput.parse(raw), balance)
   if (balance > 0) {
-    const problem = planProblem(balance, lines)
+    const problem = planProblem(balance, lines, await courseLimits(tx, reg.id))
     if (problem) throw new Error(problem)
   }
   await tx.update(installments).set({ status: 'cancelled' }).where(and(eq(installments.registrationId, reg.id), eq(installments.status, 'scheduled')))
@@ -244,6 +257,12 @@ export async function requestFeeChange(tx: Tx, actor: Actor, raw: FeeChangeInput
   if (input.newTotal === reg.totalFee && !input.plan) throw new Error('Nothing is asked to change: give new total fees or a new payment plan')
   const [open] = await tx.select({ id: feeChangeRequests.id }).from(feeChangeRequests).where(and(eq(feeChangeRequests.registrationId, reg.id), eq(feeChangeRequests.status, 'pending')))
   if (open) throw new Error('A fee change is already waiting with accounts for this student')
+  if (input.plan) {
+    // Checked now, so accounts is not handed a plan the course does not allow.
+    const balance = (await getBalance(tx, reg.id)).balance + input.newTotal - reg.totalFee
+    const problem = balance > 0 ? planProblem(balance, planAndLines(input.plan, balance).lines, await courseLimits(tx, reg.id)) : ''
+    if (problem) throw new Error(`Payment plan: ${problem}`)
+  }
   const [row] = await tx.insert(feeChangeRequests).values({ branchId: reg.branchId, registrationId: reg.id, currentTotal: reg.totalFee, newTotal: input.newTotal, requestedPlan: input.plan ?? null, reason: input.reason, requestedBy: actor.userId }).returning()
   await audit(tx, actor, { action: 'create', entity: 'fee_change_request', entityId: row.id, after: { registrationId: reg.id, from: reg.totalFee, to: input.newTotal } })
   return row
@@ -341,6 +360,9 @@ export type FeeRow = {
   plan: FeePlan | null
   /** Installments still to come. */
   scheduled: number
+  /** The course runs from courseStart (joining, else registration date) to courseEnd (expected finish); see planLimits. */
+  courseStart: string | null
+  courseEnd: string | null
 }
 
 const FEES_FROM = sql`
@@ -389,12 +411,14 @@ export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?:
     registration_id: string; reg_no: string; name: string; phone: string; course: string; status: string
     charged: number; discounted: number; paid: number; balance: number
     next_due: string | null; next_due_amount: number | null; days_overdue: number | null; fee_plan: FeePlan | null; scheduled: number
+    course_start: string | null; course_end: string | null
   }>(sql`
     select r.id as registration_id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone,
       coalesce(c.title, r.custom_course_title, d.name) as course, r.status,
       b.charged, b.discounted, b.paid, b.balance,
       nx.due_date::text as next_due, nx.amount as next_due_amount, greatest(current_date - nx.due_date, 0) as days_overdue, r.fee_plan,
-      (select count(*)::int from installments i where i.registration_id = r.id and i.status = 'scheduled') as scheduled
+      (select count(*)::int from installments i where i.registration_id = r.id and i.status = 'scheduled') as scheduled,
+      coalesce(r.joining_date, r.enrollment_date)::text as course_start, r.expected_end_date::text as course_end
     ${FEES_FROM}
     where ${where}
     order by ${order}
@@ -403,6 +427,7 @@ export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?:
     registrationId: r.registration_id, regNo: r.reg_no, name: r.name, phone: r.phone, course: r.course, status: r.status,
     charged: r.charged, discounted: r.discounted, paid: r.paid, balance: r.balance,
     nextDue: r.next_due, nextDueAmount: r.next_due_amount, daysOverdue: Number(r.days_overdue ?? 0), plan: r.fee_plan, scheduled: r.scheduled,
+    courseStart: r.course_start, courseEnd: r.course_end,
   }))
 }
 
@@ -518,7 +543,8 @@ export async function studentFees(tx: Tx, actor: Actor, rawId: string): Promise<
       coalesce(c.title, r.custom_course_title, d.name) as course, r.status, b.charged, b.discounted, b.paid, b.balance,
       nx.due_date::text as next_due, nx.amount as next_due_amount, greatest(current_date - nx.due_date, 0) as days_overdue, r.fee_plan,
       (select count(*)::int from installments i where i.registration_id = r.id and i.status = 'scheduled') as scheduled,
-      br.name as branch, d.name as department, r.enrollment_date::text as enrollment_date, r.list_fee, r.gst_amount, r.total_fee
+      br.name as branch, d.name as department, r.enrollment_date::text as enrollment_date, r.list_fee, r.gst_amount, r.total_fee,
+      coalesce(r.joining_date, r.enrollment_date)::text as course_start, r.expected_end_date::text as course_end
     ${FEES_FROM} join branches br on br.id = r.branch_id
     where r.id = ${id.data}`)
   const r = res.rows[0]
@@ -540,6 +566,7 @@ export async function studentFees(tx: Tx, actor: Actor, rawId: string): Promise<
       registrationId: r.registration_id, regNo: r.reg_no, name: r.name, phone: r.phone, course: r.course, status: r.status,
       charged: r.charged, discounted: r.discounted, paid: r.paid, balance: r.balance,
       nextDue: r.next_due, nextDueAmount: r.next_due_amount, daysOverdue: Number(r.days_overdue ?? 0), plan: r.fee_plan, scheduled: r.scheduled,
+      courseStart: r.course_start, courseEnd: r.course_end,
     },
     branch: r.branch, department: r.department, enrollmentDate: r.enrollment_date, listFee: r.list_fee, gstAmount: r.gst_amount, totalFee: r.total_fee,
     installments: inst.map((i) => ({ id: i.id, dueDate: String(i.dueDate), amount: i.amount, status: i.status })),

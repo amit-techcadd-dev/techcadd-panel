@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Camera, CheckCircle2, FileText, ImageUp, Printer, SwitchCamera, Trash2 } from 'lucide-react'
 import { DateInput } from '@/components/date-input'
-import { CHANNEL, MAX_PROOFS, MAX_SLIPS, MIN_FIRST_PAYMENT, paymentChannel, paymentProblem, planLabel } from '@/modules/fees/plan'
+import { CHANNEL, dayLabel, MAX_PROOFS, MAX_SLIPS, MIN_FIRST_PAYMENT, paymentChannel, paymentProblem, planLabel, planLimits } from '@/modules/fees/plan'
 import type { FeeRow } from '@/modules/fees/service'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
@@ -39,6 +39,8 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
   const remaining = row.balance - paise
   const firstMin = row.paid <= 0 ? Math.min(MIN_FIRST_PAYMENT, row.balance) : 0
   const needsNext = remaining > 0 && !row.plan // with a payment plan the coming installments are already set
+  const limits = planLimits(row.courseStart, row.courseEnd, today())
+  const nextBy = limits && !limits.late ? limits.lastDue : undefined // the next installment falls a month before the course ends, at the latest
   // The installment that is due now (never more than the balance). Paying less than it needs a reason.
   const current = row.nextDueAmount ? Math.min(row.nextDueAmount, row.balance) : 0
   const short = current > 0 && paise > 0 && paise < current
@@ -57,6 +59,7 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
     if (short && remark.trim().length < 3) return `This is ${inr(current - paise)} less than the current installment (${inr(current)}). Write in the remarks why less is paid.`
     if (needsNext && (!nextDate || !nextAmount)) return 'Enter the date and amount of the next installment.'
     if (needsNext && Number(nextAmount) * 100 > remaining) return `The next installment cannot be more than what is left (${inr(remaining)}).`
+    if (needsNext && nextBy && nextDate > nextBy) return `The next installment must be on or before ${dayLabel(nextBy)}, one month before the course ends (${dayLabel(limits!.end)}).`
     return ''
   }
 
@@ -135,7 +138,7 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
         )}
         {needsNext && paise > 0 && (
           <>
-            <label>Next installment date<span className="required-mark">*</span><DateInput name="nextDate" type="date" min={today()} value={nextDate} onChange={(e) => { setNextDate(e.target.value); setError('') }} /></label>
+            <label>Next installment date<span className="required-mark">*</span><DateInput name="nextDate" type="date" min={today()} max={nextBy} value={nextDate} onChange={(e) => { setNextDate(e.target.value); setError('') }} />{nextBy && <small className="reg-note">By {dayLabel(nextBy)} at the latest (course ends {dayLabel(limits!.end)})</small>}</label>
             <label>Next installment amount (₹)<span className="required-mark">*</span><input name="nextAmount" inputMode="numeric" value={nextAmount} autoComplete="off" placeholder={`Up to ${remaining / 100}`} onChange={(e) => { setNextAmount(digits(e.target.value).slice(0, 8)); setError('') }} /></label>
           </>
         )}

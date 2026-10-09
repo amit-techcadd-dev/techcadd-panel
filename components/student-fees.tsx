@@ -8,7 +8,7 @@ import { decideFeeChangeAction, requestFeeChangeAction } from '@/app/actions'
 import { FeePlanEditor, newPlanState, planPayload, planStateProblem, type PlanState } from '@/components/fee-plan-editor'
 import { DiscountForm, PlanForm, TotalForm } from '@/components/fees-panel'
 import { PaymentForm } from '@/components/payment-form'
-import { MIN_FIRST_PAYMENT, paymentChannel, planLabel } from '@/modules/fees/plan'
+import { MIN_FIRST_PAYMENT, paymentChannel, planLabel, planLimits } from '@/modules/fees/plan'
 import type { StudentFees } from '@/modules/fees/service'
 
 const inr = (paise: number | null) => (paise == null ? '—' : '₹' + (paise / 100).toLocaleString('en-IN'))
@@ -270,11 +270,12 @@ function RequestForm({ d, notify }: { d: StudentFees; notify: (m: string) => voi
   const [pending, start] = useTransition()
   const next = amount ? Number(amount) * 100 : total
   const balance = r.balance + next - total // what would be left to pay
+  const limits = planLimits(r.courseStart, r.courseEnd, today())
   function submit(e: React.FormEvent) {
     e.preventDefault()
     if (next === total && !withPlan) return setError('Enter new total fees, or ask for another payment plan.')
     if (balance < 0) return setError(`The student has already paid ${inr(r.paid)}: the total cannot be less than that.`)
-    if (withPlan && balance > 0 && planStateProblem(plan, balance)) return setError(`Payment plan: ${planStateProblem(plan, balance)}`)
+    if (withPlan && balance > 0 && planStateProblem(plan, balance, limits)) return setError(`Payment plan: ${planStateProblem(plan, balance, limits)}`)
     if (reason.trim().length < 3) return setError('Say why the fees should change.')
     start(async () => {
       const res = await requestFeeChangeAction({ registrationId: r.registrationId, newTotal: next, reason, plan: withPlan && balance > 0 ? planPayload(plan, balance) : null })
@@ -294,7 +295,7 @@ function RequestForm({ d, notify }: { d: StudentFees; notify: (m: string) => voi
           <select value={withPlan ? 'yes' : 'no'} onChange={(e) => { setWithPlan(e.target.value === 'yes'); setError('') }}><option value="no">Keep as it is ({planLabel(r.plan)})</option><option value="yes">Ask for another plan</option></select>
         </label>
       </div>
-      {withPlan && balance > 0 && <div style={{ marginTop: 16 }}><FeePlanEditor total={balance} value={plan} onChange={(s) => { setPlan(s); setError('') }} /></div>}
+      {withPlan && balance > 0 && <div style={{ marginTop: 16 }}><FeePlanEditor total={balance} value={plan} limits={limits} onChange={(s) => { setPlan(s); setError('') }} /></div>}
       <label className="full-label">Reason<span className="required-mark">*</span><textarea value={reason} onChange={(e) => { setReason(e.target.value); setError('') }} placeholder="Why the fees should change" /></label>
       {error && <p role="alert" className="form-problem">{error}</p>}
       <div className="fee-action-row" style={{ marginTop: 14 }}><button className="button primary" disabled={pending}><Send size={16} /> {pending ? 'Sending…' : 'Send request to accounts'}</button></div>
