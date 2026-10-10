@@ -23,6 +23,8 @@ export const batches = pgTable(
     capacity: integer('capacity'),
     isActive: boolean('is_active').notNull().default(true),
     createdAt: ts('created_at').notNull().defaultNow(),
+    deletedAt: ts('deleted_at'), // in the Recycle Bin
+    deletedBy: uuid('deleted_by'),
   },
   (t) => [unique('batches_branch_name_uq').on(t.branchId, t.name)],
 )

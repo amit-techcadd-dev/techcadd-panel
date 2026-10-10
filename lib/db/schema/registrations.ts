@@ -48,6 +48,8 @@ export const registrations = pgTable(
     legacyRegNo: text('legacy_reg_no'), // ID from the old records (Excel/paper), kept as-is on import (insti.md §11)
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }), // in the Recycle Bin (hidden by the database, policy not_deleted)
+    deletedBy: uuid('deleted_by'),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

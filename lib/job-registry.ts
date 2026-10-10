@@ -7,6 +7,7 @@ import { providerFor } from '@/lib/notify/providers'
 import { deliverPendingWebhooks } from '@/modules/integrations/webhooks'
 import { dispatchQueued, generateFeeReminders } from '@/modules/notifications/service'
 import { reconcile } from '@/modules/ops/reconcile'
+import { purgeExpired } from '@/modules/ops/recycle'
 
 export const JOBS: Record<JobKey, { label: string; what: string; run: () => Promise<{ ok: boolean; summary: Record<string, unknown> }> }> = {
   reminders: {
@@ -27,6 +28,11 @@ export const JOBS: Record<JobKey, { label: string; what: string; run: () => Prom
       const res = await withSystem((tx) => reconcile(tx))
       return { ok: res.problems.length === 0, summary: { branches: res.branches, payments: res.payments, problems: res.problems.slice(0, 50), problemCount: res.problems.length } }
     },
+  },
+  purge: {
+    label: 'Empty the Recycle Bin',
+    what: 'Removes for good what has been in the Recycle Bin for more than 30 days. Anything with payments, receipts or a certificate is never removed.',
+    run: () => purgeExpired(),
   },
 }
 

@@ -200,4 +200,6 @@ export const webLeads = pgTable('web_leads', {
   placedBy: uuid('placed_by').references(() => users.id),
   placedAt: timestamp('placed_at', { withTimezone: true }),
   createdAt: createdAt(),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }), // in the Recycle Bin (hidden by the database)
+  deletedBy: uuid('deleted_by'),
 }, (t) => [index('web_leads_branch_idx').on(t.branchId, t.submittedAt), index('web_leads_site_idx').on(t.siteHost, t.submittedAt)])

@@ -73,6 +73,7 @@ export const users = pgTable(
     lastLoginAt: timestamp('last_login_at', { withTimezone: true }), // null = never signed in (activation mails them their login)
     createdAt: createdAt(),
     deletedAt: deletedAt(),
+    deletedBy: uuid('deleted_by'),
   },
   (t) => [uniqueIndex('users_email_uq').on(t.email), index('users_branch_idx').on(t.branchId)],
 )
@@ -149,6 +150,8 @@ export const courses = pgTable(
     baseFee: integer('base_fee').notNull().default(0), // paise
     durationWeeks: integer('duration_weeks'),
     isActive: boolean('is_active').notNull().default(true),
+    deletedAt: deletedAt(), // in the Recycle Bin (hidden from the course lists)
+    deletedBy: uuid('deleted_by'),
     skills: text('skills'), // tools / skills taught, for {{skills}} in internship letters
   },
   (t) => [uniqueIndex('courses_dept_title_uq').on(t.departmentId, t.title)],

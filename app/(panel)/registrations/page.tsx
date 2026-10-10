@@ -11,6 +11,6 @@ export default async function Page() {
   const d = await withTenant(actor, async (tx) => ({ list: await listRegistrations(tx, actor, { limit: 25 }), catalogs: await loadCatalogs(tx), sums: await summaries(tx, actor) }))
   return <Screen name="registrations" props={{
     mode: 'list', rows: d.list.rows.map((r) => ({ ...r, enrollmentDate: String(r.enrollmentDate) })), total: d.list.total, summary: d.sums.registrations, catalogs: d.catalogs,
-    canCreate: ok('create', 'registration'), canUpdate: ok('update', 'registration'), canReactivate: ok('approve', 'registration'), needsBranch,
+    canCreate: ok('create', 'registration'), canUpdate: ok('update', 'registration'), canReactivate: ok('approve', 'registration'), canDelete: ok('delete', 'registration'), needsBranch,
   }} />
 }

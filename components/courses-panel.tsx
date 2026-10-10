@@ -2,6 +2,9 @@
 
 import { useState, useTransition } from 'react'
 import { Pencil, Plus } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { deleteCourseAction } from '@/app/actions'
+import { DeleteButton } from '@/components/delete-button'
 import { createCourseAction, updateCourseSkillsAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import { ListToolbar, SortTh } from '@/components/list-toolbar'
@@ -13,6 +16,7 @@ export type CourseRow = { id: string; title: string; department: string; baseFee
 
 export function CoursesPanel({ rows, catalogs, canCreate, notify }: { rows: CourseRow[]; catalogs: Catalogs; canCreate: boolean; notify: (m: string) => void }) {
   const [adding, setAdding] = useState(false)
+  const router = useRouter()
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   const list = useLocalList(rows, {
@@ -52,7 +56,7 @@ export function CoursesPanel({ rows, catalogs, canCreate, notify }: { rows: Cour
           <table>
             <thead><tr><SortTh list={list} k="title">Course</SortTh><SortTh list={list} k="dept">Department</SortTh><SortTh list={list} k="fee">Base fee</SortTh><SortTh list={list} k="weeks">Duration</SortTh><th>Skills / tools</th>{canCreate && <th />}</tr></thead>
             <tbody>
-              {list.rows.map((c) => <tr key={c.id}><td><strong>{c.title}</strong></td><td>{c.department}</td><td>₹{(c.baseFee / 100).toLocaleString('en-IN')}</td><td>{c.durationWeeks ? `${c.durationWeeks} weeks` : '—'}</td><td className="cal-remark">{c.skills ?? <span style={{ color: '#8b98aa' }}>Not set</span>}</td>{canCreate && <td><button className="filter-button icon-only" title="Skills / tools taught (for internship letters)" aria-label={`Skills of ${c.title}`} onClick={() => { setSkillsFor(c); setSkillsText(c.skills ?? '') }}><Pencil size={14} /></button></td>}</tr>)}
+              {list.rows.map((c) => <tr key={c.id}><td><strong>{c.title}</strong></td><td>{c.department}</td><td>₹{(c.baseFee / 100).toLocaleString('en-IN')}</td><td>{c.durationWeeks ? `${c.durationWeeks} weeks` : '—'}</td><td className="cal-remark">{c.skills ?? <span style={{ color: '#8b98aa' }}>Not set</span>}</td>{canCreate && <td><div className="row-actions"><button className="filter-button icon-only" title="Skills / tools taught (for internship letters)" aria-label={`Skills of ${c.title}`} onClick={() => { setSkillsFor(c); setSkillsText(c.skills ?? '') }}><Pencil size={14} /></button><DeleteButton what={`Course ${c.title}`} run={() => deleteCourseAction(c.id)} onDone={() => router.refresh()} /></div></td>}</tr>)}
               {!list.rows.length && <tr><td colSpan={canCreate ? 6 : 5} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No courses match these filters.' : 'No courses yet — a super admin can add them here.'}</td></tr>}
             </tbody>
           </table>

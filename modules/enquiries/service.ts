@@ -250,12 +250,11 @@ export async function restoreDeleted(tx: Tx, actor: Actor, kind: 'call' | 'lead'
   await audit(tx, actor, { action: 'restore', entity: kind === 'call' ? 'call' : 'enquiry', entityId: rawId })
 }
 
-/** Delete a lead that has not visited yet (added by mistake, duplicate, junk). */
+/** Delete a lead or enquiry (to the Recycle Bin for 30 days). One already registered stays: delete the registration first. */
 export async function deleteLead(tx: Tx, actor: Actor, enquiryId: string) {
   assertCan(actor, 'delete', 'enquiry')
   const [enq] = await tx.select().from(enquiries).where(eq(enquiries.id, enquiryId)).for('update')
   if (!enq) throw new Error('Lead not found')
-  if (enq.visited) throw new Error('This person already visited: a visited enquiry cannot be deleted')
   const reg = await tx.execute(sql`select 1 from registrations where enquiry_id = ${enq.id} limit 1`)
   if (reg.rows.length) throw new Error('This lead is already registered and cannot be deleted')
   await hide(tx, () => tx.update(enquiries).set({ deletedAt: new Date(), deletedBy: actor.userId }).where(eq(enquiries.id, enq.id)))

@@ -5,6 +5,8 @@ import { useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowLeftRight, Plus } from 'lucide-react'
 import { DayPicks } from '@/components/timetable'
+import { DeleteButton } from '@/components/delete-button'
+import { deleteBatchAction } from '@/app/actions'
 import { addBatchMemberAction, addCapstoneAction, addGradeAction, findStudentsAction, approveCapstoneAction, cancelTrainerRequestAction, createBatchAction, decideTrainerRequestAction, loadRosterAction, otherBranchTrainersAction, requestTrainerAction, saveAttendanceAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import { Picker } from '@/components/picker'
@@ -89,6 +91,7 @@ export function AttendancePanel({
             <select value={batchId} onChange={(e) => setPickedBatch(e.target.value)} aria-label="Batch">{batches.map((b) => <option key={b.id} value={b.id}>{b.name} — {b.course ?? b.department} ({b.members}{b.capacity ? `/${b.capacity}` : ''}){b.otherBranch ? ` · ${b.otherBranch}` : ''}</option>)}</select>
             <DateInput type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Class date" />
             {batch && <span style={{ fontSize: 11, color: '#8b98aa' }}>{batch.otherBranch ? `${batch.otherBranch} batch · ` : ''}{batch.trainer ? `Trainer: ${batch.trainer}` : 'No trainer'} {batch.timing ? `· ${batch.timing}` : ''}</span>}
+            {batch && canCreateBatch && !batch.otherBranch && <DeleteButton what={`Batch ${batch.name}`} run={() => deleteBatchAction(batch.id)} onDone={() => router.refresh()} />}
             {batch && canAskTrainer && !batch.otherBranch && (waiting
               ? <span className="trainer-waiting">Waiting for {waiting.trainer} to accept <button type="button" className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await cancelTrainerRequestAction(waiting.id); notify(r.ok ? 'Request cancelled' : r.error); if (r.ok) router.refresh() })}>Cancel</button></span>
               : <button type="button" className="filter-button" onClick={() => setAsking(true)} title="Ask a trainer of another branch to take this batch"><ArrowLeftRight size={14} /> Trainer from another branch</button>)}

@@ -7,6 +7,7 @@ import { revalidatePath } from 'next/cache'
 import { ACTING_BRANCH_COOKIE, getActor } from '@/lib/auth/current'
 import { withSystem, withTenant, type Actor } from '@/lib/db/withTenant'
 import { audit } from '@/lib/audit'
+import { deleteBatch, deleteCourse, deleteRegistration, deleteUser, deleteWebLeadSoft, purgeItem, restoreItem, type Kind as RecycleKind } from '@/modules/ops/recycle'
 import { z } from 'zod'
 import { dropConfigCache, saveConfig } from '@/lib/config/store'
 import { providerFor } from '@/lib/notify/providers'
@@ -27,7 +28,7 @@ import type { RegDatesInput } from '@/modules/registrations/validators'
 import { setMyAadhaar } from '@/modules/portal/service'
 import { callForRegistration, registrationDetails, updateRegistrationDates, createRegistration, enquiryForRegistration, registrationForUpgrade, searchRegistrationSources, searchRegistrationsToUpgrade, transitionRegistration, type SourceFilter, registrationOptions, updateRegistrationOptions } from '@/modules/registrations/service'
 import type { CreateRegistrationInput, RegTransitionInput } from '@/modules/registrations/validators'
-import { assignWebLead, listWebLeads, editWebLead, deleteWebLead } from '@/modules/web-leads/service'
+import { assignWebLead, listWebLeads, editWebLead } from '@/modules/web-leads/service'
 
 export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 
@@ -812,7 +813,7 @@ export async function editWebLeadAction(input: { id: string; name: string; phone
 
 export async function deleteWebLeadAction(id: string) {
   const { actor } = await getActor()
-  const res = await run(() => withTenant(actor, (tx) => deleteWebLead(tx, actor, id)))
+  const res = await run(() => withTenant(actor, (tx) => deleteWebLeadSoft(tx, actor, id)))
   if (res.ok) revalidatePath('/web-leads')
   return res
 }
@@ -1039,14 +1040,14 @@ export async function saveRemindersAction(config: z.input<typeof remindersSettin
   })
 }
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time like 09:00')
-const jobsSettings = z.object({ scheduler: z.enum(['panel', 'external']), reminders: z.object({ enabled: z.boolean(), time: hhmm }), reconcile: z.object({ enabled: z.boolean(), time: hhmm }) })
+const jobsSettings = z.object({ scheduler: z.enum(['panel', 'external']), reminders: z.object({ enabled: z.boolean(), time: hhmm }), reconcile: z.object({ enabled: z.boolean(), time: hhmm }), purge: z.object({ enabled: z.boolean(), time: hhmm }) })
 export async function saveJobsAction(config: z.input<typeof jobsSettings>) {
   return run(async () => { const a = await headOffice(); await saveConfig('jobs', jobsSettings.parse(config), {}, a.userId); await auditSettings(a, 'jobs'); settingsSaved() })
 }
-export async function runJobNowAction(job: 'reminders' | 'reconcile') {
+export async function runJobNowAction(job: 'reminders' | 'reconcile' | 'purge') {
   return run(async () => {
     await headOffice()
-    const r = await runNamedJob(z.enum(['reminders', 'reconcile']).parse(job))
+    const r = await runNamedJob(z.enum(['reminders', 'reconcile', 'purge']).parse(job))
     revalidatePath('/settings')
     if (r.error) throw new Error(r.error)
     return r.summary
@@ -1076,4 +1077,42 @@ export async function createApiKeyAction(v: { name: string; scopes: string[]; br
 }
 export async function revokeApiKeyAction(id: string) {
   return run(async () => { await headOffice(); await withSystem((tx) => revokeApiKey(tx, id)); revalidatePath('/settings') })
+}
+
+// ---- Recycle Bin: deleting keeps things 30 days (Administration → Recycle Bin), then the daily purge removes them
+export async function deleteRegistrationAction(id: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => deleteRegistration(tx, actor, id)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function deleteCourseAction(id: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => deleteCourse(tx, actor, id)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function deleteBatchAction(id: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => deleteBatch(tx, actor, id)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function deleteUserAction(id: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => deleteUser(tx, actor, id)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function restoreItemAction(kind: RecycleKind, id: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => restoreItem(tx, actor, kind, id)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function purgeItemAction(kind: RecycleKind, id: string) {
+  const { actor } = await getActor()
+  const res = await run(() => purgeItem(actor, kind, id))
+  if (res.ok) revalidatePath('/recycle-bin')
+  return res
 }

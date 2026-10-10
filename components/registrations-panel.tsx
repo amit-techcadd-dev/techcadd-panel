@@ -3,6 +3,8 @@
 import { AddButton } from '@/components/branch-gate'
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
+import { deleteRegistrationAction } from '@/app/actions'
+import { DeleteButton } from '@/components/delete-button'
 import { CalendarClock, Pencil, Eye, FolderOpen, IdCard, IndianRupee, Plus, RefreshCw, X } from 'lucide-react'
 import { RegistrationEditModal } from '@/components/registration-letters'
 import { DatesForm, DetailsModal } from '@/components/registration-modals'
@@ -55,7 +57,7 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 }
 
 export function RegistrationsPanel({
-  rows, total, summary, catalogs, canCreate, canUpdate, canReactivate, needsBranch, mode, notify,
+  rows, total, summary, catalogs, canCreate, canUpdate, canReactivate, canDelete = false, needsBranch, mode, notify,
 }: {
   rows: RegistrationRow[]
   total: number
@@ -63,6 +65,8 @@ export function RegistrationsPanel({
   catalogs: Catalogs
   canCreate: boolean
   canUpdate: boolean
+  /** Delete (to the Recycle Bin): a registration with no payment. */
+  canDelete?: boolean
   canReactivate: boolean
   needsBranch: boolean
   mode: 'list' | 'update'
@@ -132,6 +136,7 @@ export function RegistrationsPanel({
                     <a className="filter-button icon-only" title="ID card" aria-label={`ID card of ${r.regNo}`} href={`/registrations/${r.id}/id-card`} target="_blank" rel="noreferrer"><IdCard size={15} /></a>
                     <button className="filter-button icon-only" title="Documents" aria-label={`Documents of ${r.regNo}`} onClick={() => setDocsFor(r)}><FolderOpen size={15} /></button>
                     {canUpdate && <button className="filter-button icon-only" title="Edit: project certificate, mode of classes, internship letters" aria-label={`Edit ${r.regNo}`} onClick={() => setLettersFor(r)}><Pencil size={15} /></button>}
+                    {canDelete && <DeleteButton what={`Registration ${r.regNo}`} run={() => deleteRegistrationAction(r.id)} onDone={() => router.refresh()} />}
                     {canUpdate && <button className="filter-button icon-only" title="Edit dates (back-date)" aria-label={`Edit dates of ${r.regNo}`} onClick={() => setDating(r)}><CalendarClock size={15} /></button>}
                     <a className="filter-button icon-only" title="Fees: details, installments and fee update request" aria-label={`Fees of ${r.regNo}`} href={`/fees/${r.id}`}><IndianRupee size={15} /></a>
                     {canUpdate && REG_TRANSITIONS[r.status].length > 0 && (r.status !== 'discontinued' || canReactivate) && <button className="filter-button icon-only" title="Update status" aria-label={`Update status of ${r.regNo}`} onClick={() => setEditing(r)}><RefreshCw size={15} /></button>}

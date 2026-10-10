@@ -2,7 +2,9 @@
 
 import { useState, useTransition } from 'react'
 import { Plus } from 'lucide-react'
-import { createUserAction, resetUserPasswordAction, setUserActiveAction, setUserRolesAction, type NewMember } from '@/app/actions'
+import { createUserAction, deleteUserAction, resetUserPasswordAction, setUserActiveAction, setUserRolesAction, type NewMember } from '@/app/actions'
+import { useRouter } from 'next/navigation'
+import { DeleteButton } from '@/components/delete-button'
 import { Err, Modal } from '@/components/modal'
 import { ListToolbar, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
@@ -16,6 +18,7 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
   rows: StaffRow[]; roles: RoleOpt[]; branches: { id: string; code: string; name: string }[]; isSuper: boolean; canCreate: boolean; canEdit: boolean
   currentUserId: string; actingBranchId: string | null; notify: (m: string) => void
 }) {
+  const router = useRouter()
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<StaffRow | null>(null)
   const [created, setCreated] = useState<NewMember | null>(null)
@@ -69,6 +72,7 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
                     {!u.roles.includes('student') && <button className="filter-button" disabled={pending} onClick={() => setEditing(u)}>Edit roles</button>}
                     <button className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await resetUserPasswordAction(u.id); if (r.ok) setResetInfo(r.data!); else notify(r.error) })}>Reset password</button>
                     <button className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await setUserActiveAction(u.id, !u.isActive); notify(r.ok ? (u.isActive ? 'User deactivated' : 'User activated') : r.error) })}>{u.isActive ? 'Deactivate' : 'Activate'}</button>
+                    <DeleteButton what={`Login of ${u.name}`} run={() => deleteUserAction(u.id)} onDone={() => router.refresh()} />
                   </div>)}</td>
                 </tr>
               ))}
