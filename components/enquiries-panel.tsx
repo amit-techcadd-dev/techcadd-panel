@@ -201,8 +201,10 @@ export function EnquiriesPanel({
             <tbody>
               {list.rows.map((r) => (
                 <tr key={r.id} className={r.registeredAt ? 'row-registered' : undefined}>
-                  <td><strong className="id-text" title={r.enquiryNo}>{r.enquiryNo.slice(-4)}</strong><small>{fmtDateTime(r.createdAt)}</small></td>
-                  <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span>{r.location && <small className="lead-loc"><MapPin size={11} /> {r.location}</small>}</div></td>
+                  <td>{mode === 'update'
+                    ? <><strong className="id-text">{r.enquiryNo}</strong>{r.regNo && <small className="text-green" title="Student ID">{r.regNo}</small>}</>
+                    : <strong className="id-text" title={r.enquiryNo}>{r.enquiryNo.slice(-4)}</strong>}<small>{fmtDateTime(r.createdAt)}</small></td>
+                  <td><div><Link href={`/lead-cycle/${r.id}`} className="lead-name-link" title="Open the lead cycle: everything that happened, start to end"><strong>{r.name}</strong></Link><span style={{ display: 'block' }}>{r.phone}</span>{r.location && <small className="lead-loc"><MapPin size={11} /> {r.location}</small>}</div></td>
                   <td>{r.course ?? r.department ?? '—'}</td>
                   <td>{r.source ?? '—'}{r.sourceUrl && <SiteChip url={r.sourceUrl} />}</td>
                   <td><Interest r={r} />{r.category && <small><strong>{r.category}</strong></small>}{r.interestedBranch && <small>Wants {r.interestedBranch}</small>}</td>
