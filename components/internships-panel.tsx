@@ -50,7 +50,7 @@ export function InternshipsPanel({ page, data, fromReg, templates, filters, can,
 
   const tabs: [string, string][] = page === 'requests'
     ? [['from', 'From registrations'], ['offer', 'Selection letter to issue'], ['active', 'Interning now'], ['ending', 'Ending this or next month'], ['requested', 'Completion requested'], ['all', 'All interns']]
-    : [['requested', 'Completion to issue'], ['completed', 'Completed'], ['cancelled', 'Cancelled'], ['all', 'All interns']]
+    : [['from', 'From registrations'], ['requested', 'Completion to issue'], ['completed', 'Completed'], ['cancelled', 'Cancelled'], ['all', 'All interns']]
   const current = filters.tab || tabs[0][0]
 
   return (
