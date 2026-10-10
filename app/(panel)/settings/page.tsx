@@ -1,22 +1,64 @@
 export const dynamic = 'force-dynamic'
+import { sql } from 'drizzle-orm'
 import { CertificateSignatures } from '@/components/certificate-signatures'
-import { Screen } from '@/components/screen'
+import { SettingsTabs, type SettingsData } from '@/components/settings-tabs'
+import { appOrigin } from '@/lib/app-url'
+import { getConfig } from '@/lib/config/store'
+import { JOBS } from '@/lib/job-registry'
 import { requirePage } from '@/lib/panel/base'
-import { withTenant } from '@/lib/db/withTenant'
+import { withSystem, withTenant } from '@/lib/db/withTenant'
 import { authorisedSignatureInfo, getSignatureChoice, signatureImage } from '@/modules/catalog/categories'
+import { DATASETS, listApiKeys } from '@/modules/integrations/api'
+import { EVENTS, listWebhooks } from '@/modules/integrations/webhooks'
+import { integrations } from '@/modules/reports/integrations'
 import { listRules } from '@/modules/settings/service'
 
-export default async function Page() {
+// Settings, in tabs: business rules and certificate signatures for everyone who may see them; e-mail, WhatsApp &
+// SMS, reminders, scheduled jobs, integrations and API access for head office. Passwords and tokens never reach
+// the page: only whether one is saved.
+export default async function Page({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const b = await requirePage('Settings')
-  const d = await withTenant(b.actor, async (tx) => ({
-    rules: await listRules(tx), choice: await getSignatureChoice(tx), signer: await authorisedSignatureInfo(tx), image: await signatureImage(tx, { authorised: true }),
-  }))
+  const { tab } = await searchParams
   const canEdit = b.ok('update', 'setting')
+  const headOffice = b.isSuper
+  const base = await withTenant(b.actor, async (tx) => ({
+    rules: await listRules(tx), choice: await getSignatureChoice(tx), signer: await authorisedSignatureInfo(tx), image: await signatureImage(tx, { authorised: true }),
+    integrations: headOffice ? await integrations(tx, b.actor) : null,
+  }))
+
+  let admin: SettingsData['admin'] = null
+  if (headOffice) {
+    const [email, whatsapp, sms, reminders, jobs] = await Promise.all([getConfig('email'), getConfig('whatsapp'), getConfig('sms'), getConfig('reminders'), getConfig('jobs')])
+    const data = await withSystem(async (tx) => ({
+      webhooks: await listWebhooks(tx),
+      keys: await listApiKeys(tx),
+      branches: (await tx.execute<{ id: string; name: string; code: string }>(sql`select id, name, code from branches where is_active order by name`)).rows,
+      runs: (await tx.execute<{ id: string; job: string; started_at: string; finished_at: string | null; ok: boolean | null; error: string | null; summary: Record<string, unknown> | null }>(sql`
+        select id, job, started_at::text, finished_at::text, ok, error, summary from job_runs order by started_at desc limit 30`)).rows,
+    }))
+    admin = {
+      email: { config: email.config, hasPassword: !!email.secrets.password, saved: email.saved, updatedAt: email.updatedAt },
+      whatsapp: { config: whatsapp.config, hasToken: !!whatsapp.secrets.token, saved: whatsapp.saved, updatedAt: whatsapp.updatedAt },
+      sms: { config: sms.config, hasAuthKey: !!sms.secrets.authKey, saved: sms.saved, updatedAt: sms.updatedAt },
+      reminders: reminders.config,
+      jobs: jobs.config,
+      jobInfo: Object.fromEntries(Object.entries(JOBS).map(([k, j]) => [k, { label: j.label, what: j.what }])),
+      runs: data.runs.map((r) => ({ id: r.id, job: r.job, startedAt: r.started_at, finishedAt: r.finished_at, ok: r.ok, error: r.error, summary: r.summary })),
+      cronSecretSet: !!process.env.CRON_SECRET,
+      webhooks: data.webhooks,
+      events: EVENTS.map((e) => ({ ...e })),
+      keys: data.keys,
+      datasets: Object.entries(DATASETS).map(([key, d]) => ({ key, label: d.label, what: d.what, dateField: d.dateField, fields: d.fields })),
+      branches: data.branches,
+      origin: await appOrigin(),
+    }
+  }
+
   return (
-    <>
-      <Screen name="settings" props={{ rules: d.rules, canEdit }} />
-      {/* head office: which signatures the certificates carry, and the authorised signatory's own */}
-      {(canEdit || b.isSuper) && <div className="page-container" style={{ paddingTop: 0 }}><CertificateSignatures choice={d.choice} signer={d.signer} image={d.image} canEdit={canEdit} /></div>}
-    </>
+    <SettingsTabs
+      tab={tab ?? 'rules'}
+      data={{ rules: base.rules, canEdit, integrations: base.integrations, admin }}
+      signatures={(canEdit || headOffice) ? <CertificateSignatures choice={base.choice} signer={base.signer} image={base.image} canEdit={canEdit} /> : null}
+    />
   )
 }

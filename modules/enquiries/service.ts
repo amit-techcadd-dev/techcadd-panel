@@ -1,4 +1,5 @@
 // The ONLY place enquiries are written. Callers pass an open tenant transaction (withTenant).
+import { emitLead } from '@/modules/integrations/webhooks'
 import { and, desc, eq, ilike, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { audit } from '@/lib/audit'
@@ -68,6 +69,7 @@ export async function placeWebEnquiry(tx: Tx, branchId: string, w: WebEnquiry, b
   }).returning()
   await tx.insert(enquiryEvents).values({ enquiryId: enq.id, branchId, byUser, fromStatus: null, toStatus: 'new', note })
   await tx.insert(auditLogs).values({ userId: byUser, branchId, action: 'create', entity: 'enquiry', entityId: enq.id, after: { enquiryNo, personId: person.id, source: 'website', site: w.siteHost } as never })
+  await emitLead(tx, enq.id, 'website')
   return { enquiryId: enq.id, existing: false }
 }
 
@@ -101,6 +103,7 @@ export async function createEnquiry(tx: Tx, actor: Actor, raw: CreateEnquiryInpu
     followUpDate: input.followUpDate, note: input.remarks,
   })
   await audit(tx, actor, { action: 'create', entity: 'enquiry', entityId: enq.id, after: { enquiryNo, personId: person.id } })
+  await emitLead(tx, enq.id, 'panel')
   return { enquiry: enq, person, personWasExisting: !created }
 }
 

@@ -1,4 +1,5 @@
 // Certificate workflow. Eligibility is NOT stored: it is read from v_certificate_eligibility every time (P6).
+import { emitCertificate } from '@/modules/integrations/webhooks'
 import { and, eq, sql } from 'drizzle-orm'
 import { audit } from '@/lib/audit'
 import { assertCan } from '@/lib/auth/permissions'
@@ -95,6 +96,7 @@ export async function approveCertificate(tx: Tx, actor: Actor, requestId: string
     .returning()
   await tx.update(certificateRequests).set({ status: 'approved', decidedBy: actor.userId, decidedAt: new Date() }).where(eq(certificateRequests.id, req.id))
   await audit(tx, actor, { action: 'issue', entity: 'certificate', entityId: cert.id, after: { certNo } })
+  await emitCertificate(tx, cert.id)
   return cert
 }
 

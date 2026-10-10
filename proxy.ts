@@ -15,5 +15,5 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/|verify/|api/health|api/jobs/|api/webhooks/|favicon|icon|apple-icon|placeholder|.*\\.(?:png|jpg|svg|ico|webp)$).*)'],
+  matcher: ['/((?!_next/|verify/|api/health|api/jobs/|api/webhooks/|api/v1/|favicon|icon|apple-icon|placeholder|.*\\.(?:png|jpg|svg|ico|webp)$).*)'],
 }

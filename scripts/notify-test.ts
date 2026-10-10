@@ -6,6 +6,7 @@ import type { Provider } from '../lib/notify/providers'
 import { applyTenant, type Actor } from '../lib/db/withTenant'
 import { recordPayment } from '../modules/fees/service'
 import { dispatchQueued, generateFeeReminders, listNotifications, reminderText } from '../modules/notifications/service'
+import { DEFAULTS } from '../lib/config/store'
 import { createRegistration, transitionRegistration } from '../modules/registrations/service'
 
 class Rollback extends Error {}
@@ -36,34 +37,34 @@ async function main() {
       const s2 = await mkStudent('Hold', '9200000002')
       await transitionRegistration(tx, mgr, { registrationId: s2.id, to: 'on_hold', note: 'break' })
 
-      const early = await generateFeeReminders(tx, 'sms', day(due, -5))
+      const early = await generateFeeReminders(tx, { ...DEFAULTS.reminders, channels: ['sms'] }, day(due, -5))
       check('nothing due 5 days before -> nothing queued', early.queued === 0)
-      const soon = await generateFeeReminders(tx, 'sms', day(due, -2))
+      const soon = await generateFeeReminders(tx, { ...DEFAULTS.reminders, channels: ['sms'] }, day(due, -2))
       check('2 days before: exactly one reminder (on-hold student skipped)', soon.queued === 1, JSON.stringify(soon))
-      const again = await generateFeeReminders(tx, 'sms', day(due, -2))
+      const again = await generateFeeReminders(tx, { ...DEFAULTS.reminders, channels: ['sms'] }, day(due, -2))
       check('running the job twice queues nothing new (idempotent)', again.queued === 0)
-      const late = await generateFeeReminders(tx, 'sms', day(due, 7))
+      const late = await generateFeeReminders(tx, { ...DEFAULTS.reminders, channels: ['sms'] }, day(due, 7))
       check('7 days overdue queues an overdue reminder', late.queued === 1)
-      const other = await generateFeeReminders(tx, 'email', day(due, -2))
+      const other = await generateFeeReminders(tx, { ...DEFAULTS.reminders, channels: ['email'] }, day(due, -2))
       check('email channel with no email on file queues nothing', other.queued === 0)
 
       const q = await tx.select().from(notifications).where(eq(notifications.branchId, a.id))
       check('message text carries name, amount, date, reg no', q.some((n) => /Dear Ravi/.test(n.body) && n.body.includes('6,000') && n.body.includes(s1.regNo) && /10 Nov 2026/.test(n.body)), q[0]?.body)
       check('overdue text says overdue', q.some((n) => /overdue/.test(n.body)))
-      check('reminderText: due-today wording', /due today/.test(reminderText('due_today', { name: 'A B', amount: 100, dueDate: due, regNo: 'R', branch: 'X' })))
+      check('reminderText: due-today wording', /due today/.test(reminderText(DEFAULTS.reminders.texts.today, { name: 'A B', amount: 100, dueDate: due, regNo: 'R', branch: 'X' })))
 
       const sentLog: string[] = []
       const ok: Provider = { name: 'fake-ok', async send(m) { sentLog.push(m.to); return { ok: true, ref: 'ref-1' } } }
-      const none = await dispatchQueued(tx, () => null)
+      const none = await dispatchQueued(tx, async () => null)
       check('no provider configured -> messages stay queued', none.sent === 0 && none.waiting === 2)
       const flaky: Provider = { name: 'flaky', async send() { return { ok: false, error: 'HTTP 503', retryable: true } } }
-      for (let i = 0; i < 3; i++) await dispatchQueued(tx, () => flaky)
+      for (let i = 0; i < 3; i++) await dispatchQueued(tx, async () => flaky)
       const afterFlaky = await tx.select().from(notifications).where(eq(notifications.branchId, a.id))
       check('retryable failure retried 3 times, then marked failed', afterFlaky.every((n) => n.status === 'failed') && afterFlaky[0].error!.startsWith('[3]'), afterFlaky[0].error ?? '')
 
-      const later = await generateFeeReminders(tx, 'sms', day(due, 15))
+      const later = await generateFeeReminders(tx, { ...DEFAULTS.reminders, channels: ['sms'] }, day(due, 15))
       check('15 days overdue is a new stage -> new message', later.queued === 1)
-      const done = await dispatchQueued(tx, () => ok)
+      const done = await dispatchQueued(tx, async () => ok)
       check('successful delivery marks sent', done.sent === 1 && sentLog.length === 1 && sentLog[0] === '9200000001')
       const sentRow = (await tx.select().from(notifications).where(eq(notifications.status, 'sent')))[0]
       check('sent row has provider ref and timestamp', sentRow.providerRef === 'ref-1' && !!sentRow.sentAt)

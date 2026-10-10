@@ -14,7 +14,7 @@ export type AutoLogin = { status: 'emailed' | 'not_sent' | 'skipped'; email?: st
 /** After a payment: the student's first payment gives them a portal login, mailed to the e-mail on record. */
 export async function loginAfterFirstPayment(actor: Actor, registrationId: string): Promise<AutoLogin> {
   // no e-mail server: no login made by itself (nobody would get its password); Students → Portal login does it
-  if (!providerFor('email')) return { status: 'skipped' }
+  if (!(await providerFor('email'))) return { status: 'skipped' }
   try {
     const made = await withSystem(async (tx) => {
       const [r] = (await tx.execute<{ has_login: boolean; email: string | null; payments: number }>(sql`

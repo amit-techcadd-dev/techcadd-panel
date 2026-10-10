@@ -1,20 +1,21 @@
 // Integrations: one card per outside service (what it does, whether it is on, how to switch it on), then the
-// websites sending leads and the daily jobs. Read-only: settings are changed in the server's environment.
+// websites sending leads and the daily jobs. Read-only: shown in Settings → Integrations, where each service is set up.
 import type { IntegrationsData } from '@/modules/reports/integrations'
 
 const LABEL = { on: 'On', off: 'Off', warn: 'Needs attention' } as const
 const TONE = { on: 'green', off: 'slate', warn: 'amber' } as const
 
-export function IntegrationsPanel({ data: d, isSuper }: { data: IntegrationsData; isSuper: boolean }) {
+export function IntegrationsPanel({ data: d, isSuper, embedded }: { data: IntegrationsData; isSuper: boolean; embedded?: boolean }) {
+  const Wrap = ({ children }: { children: React.ReactNode }) => (embedded ? <div className="col-page">{children}</div> : <section className="page-container table-page col-page">{children}</section>)
   return (
-    <section className="page-container table-page col-page">
-      <div className="page-heading">
+    <Wrap>
+      {!embedded && <div className="page-heading">
         <div>
           <p className="eyebrow">Reports / Integrations</p>
           <h1>Integrations</h1>
           <p className="subheading">The outside services the panel works with. Green is working, grey is switched off, amber needs a look. Each card says what the service does and how to switch it on.</p>
         </div>
-      </div>
+      </div>}
 
       <div className="int-grid">
         {d.items.map((i) => (
@@ -49,7 +50,7 @@ export function IntegrationsPanel({ data: d, isSuper }: { data: IntegrationsData
         </div>
       )}
 
-      {isSuper && (
+      {isSuper && !embedded && (
         <div className="panel table-panel">
           <div className="panel-header"><div><h2>Daily jobs — last run</h2><span>Jobs the server runs by itself every day. A failed or missing run is also shown on the dashboard.</span></div></div>
           {d.jobs.length ? (
@@ -63,6 +64,6 @@ export function IntegrationsPanel({ data: d, isSuper }: { data: IntegrationsData
           ) : <p className="section-hint" style={{ margin: 0 }}>No job has run yet.</p>}
         </div>
       )}
-    </section>
+    </Wrap>
   )
 }

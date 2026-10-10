@@ -1,4 +1,5 @@
 // The ONLY place registrations are written. Callers pass an open tenant transaction (withTenant).
+import { emitRegistration } from '@/modules/integrations/webhooks'
 import { and, eq, ilike, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { audit } from '@/lib/audit'
@@ -104,6 +105,7 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
     if (enq.status !== 'joined') await transitionEnquiry(tx, actor, { enquiryId, to: 'joined', note: `Registered as ${regNo}` })
   }
   await audit(tx, actor, { action: 'create', entity: 'registration', entityId: reg.id, after: { regNo, personId, totalFee, projectCertificate: input.projectCertificate ?? false } })
+  await emitRegistration(tx, reg.id)
   return reg
 }
 

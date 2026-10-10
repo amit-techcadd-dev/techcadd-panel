@@ -1,0 +1,97 @@
+// Settings saved from the panel (Settings → E-mail, WhatsApp & SMS, Reminders, Scheduled jobs), read by the server.
+// Each key has defaults; e-mail, WhatsApp and SMS fall back to the server's environment variables when nothing is
+// saved here, so an existing setup keeps working. Values are cached for 30 seconds (and dropped on save).
+import { sql } from 'drizzle-orm'
+import { seal, unseal } from '@/lib/secret-box'
+import { withSystem } from '@/lib/db/withTenant'
+
+export type Channel = 'whatsapp' | 'sms' | 'email'
+
+export type EmailConfig = { enabled: boolean; host: string; port: number; security: 'ssl' | 'starttls' | 'none'; user: string; fromName: string; fromAddress: string; replyTo: string; alertEmail: string }
+export type EmailSecrets = { password?: string }
+export type WhatsAppConfig = { enabled: boolean; phoneNumberId: string; businessAccountId: string; apiVersion: string; reminderTemplate: string; language: string; countryCode: string }
+export type WhatsAppSecrets = { token?: string }
+export type SmsConfig = { enabled: boolean; provider: 'msg91'; templateId: string; senderId: string; countryCode: string }
+export type SmsSecrets = { authKey?: string }
+export type RemindersConfig = {
+  channels: Channel[]
+  /** Days before the due date a reminder goes out, e.g. [2]. */
+  daysBefore: number[]
+  onDueDay: boolean
+  /** Days after the due date a reminder goes out again, e.g. [3, 7, 15]. */
+  overdueDays: number[]
+  texts: { soon: string; today: string; overdue: string }
+}
+export type JobKey = 'reminders' | 'reconcile'
+export type JobsConfig = Record<JobKey, { enabled: boolean; time: string }> & { scheduler: 'panel' | 'external' }
+
+export type ConfigMap = {
+  email: { config: EmailConfig; secrets: EmailSecrets }
+  whatsapp: { config: WhatsAppConfig; secrets: WhatsAppSecrets }
+  sms: { config: SmsConfig; secrets: SmsSecrets }
+  reminders: { config: RemindersConfig; secrets: Record<string, never> }
+  jobs: { config: JobsConfig; secrets: Record<string, never> }
+}
+export type ConfigKey = keyof ConfigMap
+
+const env = process.env
+export const DEFAULTS: { [K in ConfigKey]: ConfigMap[K]['config'] } = {
+  email: {
+    enabled: !!(env.EMAIL_USER && env.EMAIL_PASS), host: env.EMAIL_HOST ?? 'smtp.gmail.com', port: Number(env.EMAIL_PORT ?? 465),
+    security: Number(env.EMAIL_PORT ?? 465) === 465 ? 'ssl' : 'starttls', user: env.EMAIL_USER ?? '', fromName: 'techcadd',
+    fromAddress: env.MAIL_FROM ?? env.EMAIL_USER ?? '', replyTo: '', alertEmail: env.ALERT_EMAIL ?? '',
+  },
+  whatsapp: {
+    enabled: !!(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID), phoneNumberId: env.WHATSAPP_PHONE_ID ?? '', businessAccountId: '', apiVersion: 'v20.0',
+    reminderTemplate: env.WHATSAPP_TEMPLATE ?? 'fee_reminder', language: 'en', countryCode: '91',
+  },
+  sms: { enabled: !!(env.MSG91_AUTH_KEY && env.MSG91_TEMPLATE_ID), provider: 'msg91', templateId: env.MSG91_TEMPLATE_ID ?? '', senderId: '', countryCode: '91' },
+  reminders: {
+    channels: [env.FEE_REMINDER_CHANNEL === 'whatsapp' || env.FEE_REMINDER_CHANNEL === 'email' ? env.FEE_REMINDER_CHANNEL : 'sms'],
+    daysBefore: [2], onDueDay: true, overdueDays: [3, 7, 15],
+    texts: {
+      soon: 'Dear {{first_name}}, your {{amount}} installment for {{reg_no}} is due on {{due_date}}. - techcadd {{branch}}',
+      today: 'Dear {{first_name}}, your {{amount}} installment for {{reg_no}} is due today. Please pay at the office. - techcadd {{branch}}',
+      overdue: 'Dear {{first_name}}, your {{amount}} installment for {{reg_no}} was due on {{due_date}} and is overdue. Please pay at the earliest. - techcadd {{branch}}',
+    },
+  },
+  jobs: { scheduler: 'panel', reminders: { enabled: true, time: '09:00' }, reconcile: { enabled: true, time: '02:00' } },
+}
+const ENV_SECRETS: { [K in ConfigKey]: ConfigMap[K]['secrets'] } = {
+  email: env.EMAIL_PASS ? { password: env.EMAIL_PASS } : {},
+  whatsapp: env.WHATSAPP_TOKEN ? { token: env.WHATSAPP_TOKEN } : {},
+  sms: env.MSG91_AUTH_KEY ? { authKey: env.MSG91_AUTH_KEY } : {},
+  reminders: {}, jobs: {},
+}
+
+export type Loaded<K extends ConfigKey> = ConfigMap[K] & { saved: boolean; updatedAt: string | null }
+const cache = new Map<ConfigKey, { at: number; value: Loaded<ConfigKey> }>()
+
+/** A setting as the server uses it: saved values over defaults (and over the environment for the channels). */
+export async function getConfig<K extends ConfigKey>(key: K): Promise<Loaded<K>> {
+  const hit = cache.get(key)
+  if (hit && Date.now() - hit.at < 30_000) return hit.value as Loaded<K>
+  const [row] = await withSystem(async (tx) => (await tx.execute<{ config: Record<string, unknown>; secrets: string | null; updated_at: string }>(sql`
+    select config, secrets, updated_at::text from app_config where key = ${key}`)).rows).catch(() => [])
+  const value = {
+    config: { ...DEFAULTS[key], ...(row?.config ?? {}) },
+    secrets: row ? (unseal(row.secrets) ?? {}) : ENV_SECRETS[key],
+    saved: !!row, updatedAt: row?.updated_at ?? null,
+  } as Loaded<K>
+  cache.set(key, { at: Date.now(), value: value as Loaded<ConfigKey> })
+  return value
+}
+
+/** Saves a setting. Secrets left empty keep what was saved before (or what the environment had). */
+export async function saveConfig<K extends ConfigKey>(key: K, config: ConfigMap[K]['config'], secrets: Partial<ConfigMap[K]['secrets']>, userId: string) {
+  const cur = await getConfig(key)
+  cache.delete(key)
+  const merged = { ...cur.secrets } as Record<string, unknown>
+  for (const [k, v] of Object.entries(secrets)) if (typeof v === 'string' && v.trim()) merged[k] = v.trim()
+  await withSystem((tx) => tx.execute(sql`
+    insert into app_config (key, config, secrets, updated_by, updated_at) values (${key}, ${JSON.stringify(config)}::jsonb, ${seal(merged)}, ${userId}, now())
+    on conflict (key) do update set config = excluded.config, secrets = excluded.secrets, updated_by = excluded.updated_by, updated_at = now()`))
+  cache.delete(key)
+}
+
+export const dropConfigCache = () => cache.clear()

@@ -1,0 +1,37 @@
+// The daily jobs, in one place: run by the panel's own scheduler (lib/scheduler.ts) at the times set in
+// Settings → Scheduled jobs, by "Run now" there, or by an outside cron calling /api/jobs/<name>.
+import { getConfig, type JobKey } from '@/lib/config/store'
+import { withSystem } from '@/lib/db/withTenant'
+import { runJob } from '@/lib/jobs'
+import { providerFor } from '@/lib/notify/providers'
+import { deliverPendingWebhooks } from '@/modules/integrations/webhooks'
+import { dispatchQueued, generateFeeReminders } from '@/modules/notifications/service'
+import { reconcile } from '@/modules/ops/reconcile'
+
+export const JOBS: Record<JobKey, { label: string; what: string; run: () => Promise<{ ok: boolean; summary: Record<string, unknown> }> }> = {
+  reminders: {
+    label: 'Fee reminders',
+    what: 'Queues the day’s fee reminders (Settings → Reminders) and sends them on the channels that are set up.',
+    async run() {
+      const cfg = (await getConfig('reminders')).config
+      const gen = await withSystem((tx) => generateFeeReminders(tx, cfg))
+      const sent = await withSystem((tx) => dispatchQueued(tx, providerFor))
+      const ready = await Promise.all(cfg.channels.map(async (c) => [c, !!(await providerFor(c))] as const))
+      return { ok: true, summary: { channels: cfg.channels.join(', '), notSetUp: ready.filter(([, on]) => !on).map(([c]) => c).join(', ') || null, ...gen, ...sent } }
+    },
+  },
+  reconcile: {
+    label: 'Money check',
+    what: 'Checks every branch’s payments, receipts and ledger agree. Read-only; a mismatch marks the run failed and alerts head office.',
+    async run() {
+      const res = await withSystem((tx) => reconcile(tx))
+      return { ok: res.problems.length === 0, summary: { branches: res.branches, payments: res.payments, problems: res.problems.slice(0, 50), problemCount: res.problems.length } }
+    },
+  },
+}
+
+/** Runs a job now, recorded in job_runs (and alerting on failure). */
+export const runNamedJob = (key: JobKey) => runJob(key, JOBS[key].run)
+
+/** Sends webhook deliveries that are due (every minute by the scheduler). Not recorded per run: deliveries keep their own log. */
+export const deliverWebhooks = () => deliverPendingWebhooks()

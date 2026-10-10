@@ -1,4 +1,5 @@
 // The ONLY place money is written (P4). Balance is never stored: it is sum(fee_ledger) via v_fee_balance.
+import { emitPayment } from '@/modules/integrations/webhooks'
 import { and, eq, sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
@@ -129,6 +130,7 @@ export async function recordPayment(tx: Tx, actor: Actor, raw: RecordPaymentInpu
     }
   }
   await audit(tx, actor, { action: 'create', entity: 'payment', entityId: pay.id, after: { receiptNo, amount: input.amount, registrationId: reg.id } })
+  await emitPayment(tx, pay.id, remaining)
   return { payment: pay, receipt, balanceAfter: remaining }
 }
 

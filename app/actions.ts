@@ -5,7 +5,14 @@ import { createCategory, decideCategory, setSignatureChoice, updateCategory, typ
 import { cancelInternship, createInternship, createTemplate, deleteTemplate, issueCompletion, issueOffer, listTemplates, registrationLetters, requestCompletion, resetTemplate, saveTemplate, setRegistrationLetters, updateInternship, type InternInput } from '@/modules/letters/service'
 import { revalidatePath } from 'next/cache'
 import { ACTING_BRANCH_COOKIE, getActor } from '@/lib/auth/current'
-import { withTenant } from '@/lib/db/withTenant'
+import { withSystem, withTenant, type Actor } from '@/lib/db/withTenant'
+import { audit } from '@/lib/audit'
+import { z } from 'zod'
+import { dropConfigCache, saveConfig } from '@/lib/config/store'
+import { providerFor } from '@/lib/notify/providers'
+import { runNamedJob } from '@/lib/job-registry'
+import { createWebhook, deleteWebhook, listDeliveries, testWebhook, updateWebhook, webhookSecret } from '@/modules/integrations/webhooks'
+import { createApiKey, revokeApiKey } from '@/modules/integrations/api'
 import { log } from '@/lib/log'
 import { activateBranch, branchSetup, createBranch, resendLogin, roleNames, shareStaff, staffElsewhere, unshareStaff, updateBranch, type CreateBranchInput, type UpdateBranchInput } from '@/modules/branches/service'
 import { mailLogins, type Mailed } from '@/modules/branches/welcome'
@@ -959,4 +966,114 @@ export async function decideTrainerRequestAction(id: string, accept: boolean, no
   const res = await run(() => decideTrainerRequest(actor, id, accept, note))
   if (res.ok) revalidatePath('/students')
   return res
+}
+
+// ---- Settings (head office): e-mail, WhatsApp, SMS, reminders, scheduled jobs, webhooks and API keys
+async function headOffice() {
+  const { actor } = await getActor()
+  if (actor.role !== 'super_admin') throw new Error('Only head office can change these settings')
+  return actor
+}
+const settingsSaved = () => { dropConfigCache(); revalidatePath('/settings') }
+async function auditSettings(actor: Actor, key: string) {
+  await withSystem((tx) => audit(tx, actor, { action: 'update', entity: 'settings', entityId: key }))
+}
+
+const optEmail = (msg: string) => z.union([z.literal(''), z.string().trim().email(msg)])
+const emailSettings = z.object({
+  enabled: z.boolean(), host: z.string().trim().min(3, 'Enter the mail server, e.g. smtp.gmail.com').max(200), port: z.number().int().min(1).max(65535),
+  security: z.enum(['ssl', 'starttls', 'none']), user: z.string().trim().min(3, 'Enter the login (usually the e-mail address)').max(200),
+  fromName: z.string().trim().max(80), fromAddress: optEmail('The sender address is not an e-mail'), replyTo: optEmail('Reply-to is not an e-mail'), alertEmail: optEmail('The alert address is not an e-mail'),
+})
+export async function saveEmailSettingsAction(config: z.input<typeof emailSettings>, password: string | null) {
+  return run(async () => { const a = await headOffice(); await saveConfig('email', emailSettings.parse(config), { password: password ?? '' }, a.userId); await auditSettings(a, 'email'); settingsSaved() })
+}
+export async function testEmailAction(to: string) {
+  return run(async () => {
+    await headOffice()
+    const addr = z.string().trim().email('Enter the e-mail to send the test to').parse(to)
+    const p = await providerFor('email')
+    if (!p) throw new Error('E-mail is not set up or is switched off: save the settings first')
+    const r = await p.send({ channel: 'email', to: addr, template: 'settings_test', body: 'This is a test from the techcadd panel. E-mail is working.', html: '<p>This is a test from the <b>techcadd</b> panel.</p><p>E-mail is working.</p>' })
+    if (!r.ok) throw new Error(r.error)
+    return `Sent through ${p.name}`
+  })
+}
+
+const waSettings = z.object({
+  enabled: z.boolean(), phoneNumberId: z.string().trim().max(40).regex(/^\d*$/, 'The phone number ID is digits only'), businessAccountId: z.string().trim().max(40),
+  apiVersion: z.string().trim().regex(/^v\d+\.\d+$/, 'The API version looks like v20.0'), reminderTemplate: z.string().trim().max(120),
+  language: z.string().trim().min(2).max(10), countryCode: z.string().trim().regex(/^\d{1,4}$/, 'Country code: digits, e.g. 91'),
+})
+export async function saveWhatsappSettingsAction(config: z.input<typeof waSettings>, token: string | null) {
+  return run(async () => { const a = await headOffice(); await saveConfig('whatsapp', waSettings.parse(config), { token: token ?? '' }, a.userId); await auditSettings(a, 'whatsapp'); settingsSaved() })
+}
+const smsSettings = z.object({ enabled: z.boolean(), provider: z.literal('msg91'), templateId: z.string().trim().max(80), senderId: z.string().trim().max(12), countryCode: z.string().trim().regex(/^\d{1,4}$/, 'Country code: digits, e.g. 91') })
+export async function saveSmsSettingsAction(config: z.input<typeof smsSettings>, authKey: string | null) {
+  return run(async () => { const a = await headOffice(); await saveConfig('sms', smsSettings.parse(config), { authKey: authKey ?? '' }, a.userId); await auditSettings(a, 'sms'); settingsSaved() })
+}
+export async function testMessageAction(channel: 'whatsapp' | 'sms', to: string) {
+  return run(async () => {
+    await headOffice()
+    const phone = z.string().trim().regex(/^\+?[\d\s-]{10,16}$/, 'Enter a mobile number').parse(to)
+    const p = await providerFor(channel)
+    if (!p) throw new Error(`${channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} is not set up or is switched off: save the settings first`)
+    const r = await p.send({ channel, to: phone, template: 'settings_test', body: 'Test from techcadd panel' })
+    if (!r.ok) throw new Error(r.error)
+    return `Sent through ${p.name}`
+  })
+}
+
+const reminderDays = z.array(z.number().int().min(1).max(120)).max(10)
+const remindersSettings = z.object({
+  channels: z.array(z.enum(['sms', 'whatsapp', 'email'])), daysBefore: reminderDays, onDueDay: z.boolean(), overdueDays: reminderDays,
+  texts: z.object({ soon: z.string().trim().min(10).max(600), today: z.string().trim().min(10).max(600), overdue: z.string().trim().min(10).max(600) }),
+})
+export async function saveRemindersAction(config: z.input<typeof remindersSettings>) {
+  return run(async () => {
+    const a = await headOffice()
+    const v = remindersSettings.parse(config)
+    const uniq = (xs: number[]) => [...new Set(xs)].sort((x, y) => x - y)
+    await saveConfig('reminders', { ...v, daysBefore: uniq(v.daysBefore), overdueDays: uniq(v.overdueDays) }, {}, a.userId)
+    await auditSettings(a, 'reminders'); settingsSaved()
+  })
+}
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time like 09:00')
+const jobsSettings = z.object({ scheduler: z.enum(['panel', 'external']), reminders: z.object({ enabled: z.boolean(), time: hhmm }), reconcile: z.object({ enabled: z.boolean(), time: hhmm }) })
+export async function saveJobsAction(config: z.input<typeof jobsSettings>) {
+  return run(async () => { const a = await headOffice(); await saveConfig('jobs', jobsSettings.parse(config), {}, a.userId); await auditSettings(a, 'jobs'); settingsSaved() })
+}
+export async function runJobNowAction(job: 'reminders' | 'reconcile') {
+  return run(async () => {
+    await headOffice()
+    const r = await runNamedJob(z.enum(['reminders', 'reconcile']).parse(job))
+    revalidatePath('/settings')
+    if (r.error) throw new Error(r.error)
+    return r.summary
+  })
+}
+
+export async function createWebhookAction(v: { name: string; url: string; events: string[] }) {
+  return run(async () => { const a = await headOffice(); const r = await withSystem((tx) => createWebhook(tx, a.userId, v)); revalidatePath('/settings'); return r })
+}
+export async function updateWebhookAction(id: string, v: { name: string; url: string; events: string[]; isActive: boolean }) {
+  return run(async () => { await headOffice(); await withSystem((tx) => updateWebhook(tx, id, v)); revalidatePath('/settings') })
+}
+export async function deleteWebhookAction(id: string) {
+  return run(async () => { await headOffice(); await withSystem((tx) => deleteWebhook(tx, id)); revalidatePath('/settings') })
+}
+export async function testWebhookAction(id: string) {
+  return run(async () => { await headOffice(); const r = await withSystem((tx) => testWebhook(tx, id)); revalidatePath('/settings'); return r })
+}
+export async function webhookSecretAction(id: string) {
+  return run(async () => { await headOffice(); return withSystem((tx) => webhookSecret(tx, id)) })
+}
+export async function webhookDeliveriesAction(id: string) {
+  return run(async () => { await headOffice(); return withSystem((tx) => listDeliveries(tx, id)) })
+}
+export async function createApiKeyAction(v: { name: string; scopes: string[]; branchId: string | null; expiresInDays: number }) {
+  return run(async () => { const a = await headOffice(); const key = await withSystem((tx) => createApiKey(tx, a.userId, v)); revalidatePath('/settings'); return key })
+}
+export async function revokeApiKeyAction(id: string) {
+  return run(async () => { await headOffice(); await withSystem((tx) => revokeApiKey(tx, id)); revalidatePath('/settings') })
 }

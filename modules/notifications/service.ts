@@ -4,69 +4,71 @@ import { assertCan } from '@/lib/auth/permissions'
 import { notifications } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import type { Channel, Provider } from '@/lib/notify/providers'
+import type { RemindersConfig } from '@/lib/config/store'
 
-/** Days relative to the due date at which a reminder goes out. Negative = before due. */
-export const REMINDER_STAGES = [
-  { key: 'due_in_2', offset: -2, template: 'fee_due_soon' },
-  { key: 'due_today', offset: 0, template: 'fee_due_today' },
-  { key: 'overdue_3', offset: 3, template: 'fee_overdue' },
-  { key: 'overdue_7', offset: 7, template: 'fee_overdue' },
-  { key: 'overdue_15', offset: 15, template: 'fee_overdue' },
-] as const
+/** The reminder stages from Settings → Reminders: days before the due date, the due date, days overdue. */
+export function reminderStages(c: RemindersConfig) {
+  return [
+    ...c.daysBefore.map((d) => ({ key: `due_in_${d}`, offset: -d, kind: 'soon' as const, template: 'fee_due_soon' })),
+    ...(c.onDueDay ? [{ key: 'due_today', offset: 0, kind: 'today' as const, template: 'fee_due_today' }] : []),
+    ...c.overdueDays.map((d) => ({ key: `overdue_${d}`, offset: d, kind: 'overdue' as const, template: 'fee_overdue' })),
+  ]
+}
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 
-export function reminderText(stage: (typeof REMINDER_STAGES)[number]['key'], v: { name: string; amount: number; dueDate: string; regNo: string; branch: string }) {
-  const who = `Dear ${v.name.split(' ')[0]}`
-  const what = `${inr(v.amount)} installment for ${v.regNo}`
-  if (stage === 'due_in_2') return `${who}, your ${what} is due on ${fmtDate(v.dueDate)}. - techcadd ${v.branch}`
-  if (stage === 'due_today') return `${who}, your ${what} is due today. Please pay at the office. - techcadd ${v.branch}`
-  return `${who}, your ${what} was due on ${fmtDate(v.dueDate)} and is overdue. Please pay at the earliest. - techcadd ${v.branch}`
+/** Fills a reminder text: {{name}} {{first_name}} {{amount}} {{due_date}} {{reg_no}} {{branch}}. */
+export function reminderText(text: string, v: { name: string; amount: number; dueDate: string; regNo: string; branch: string }) {
+  const vars: Record<string, string> = { name: v.name, first_name: v.name.split(' ')[0], amount: inr(v.amount), due_date: fmtDate(v.dueDate), reg_no: v.regNo, branch: v.branch.replace(/^techcadd\s*/i, '') }
+  return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k: string) => vars[k] ?? m)
 }
 
 /**
- * Queues the reminders that are due today. Safe to run any number of times a day: each
- * (installment, stage, channel) has a unique dedupe key, so nothing is ever queued twice.
+ * Queues the reminders that are due today, on each channel set in Settings → Reminders. Safe to run any number of
+ * times a day: each (installment, stage, channel) has a unique dedupe key, so nothing is ever queued twice.
  * Skips students who are on hold / discontinued and installments already paid.
  */
-export async function generateFeeReminders(tx: Tx, channel: Channel, today = new Date().toISOString().slice(0, 10)) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new Error('today must be YYYY-MM-DD') // it is spliced into SQL below
-  const wanted = REMINDER_STAGES.map((s) => `(${s.offset}, '${s.key}', '${s.template}')`).join(',')
+export async function generateFeeReminders(tx: Tx, cfg: RemindersConfig, today = new Date().toISOString().slice(0, 10)) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new Error('today must be YYYY-MM-DD')
+  const stages = reminderStages(cfg).filter((s) => Number.isInteger(s.offset) && Math.abs(s.offset) <= 365)
+  if (!stages.length || !cfg.channels.length) return { considered: 0, queued: 0 }
   const res = await tx.execute<{
     inst_id: string; branch_id: string; person_id: string; registration_id: string; amount: number; due_date: string
-    name: string; phone: string; email: string | null; reg_no: string; branch: string; stage: string; template: string
-  }>(sql.raw(`
+    name: string; phone: string; email: string | null; reg_no: string; branch: string; days: number
+  }>(sql`
     select i.id as inst_id, i.branch_id, r.person_id, r.id as registration_id, i.amount, i.due_date::text,
-      trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, p.email, r.reg_no, b.name as branch, s.key as stage, s.template
+      trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, p.email, r.reg_no, b.name as branch, (${today}::date - i.due_date) as days
     from installments i
     join registrations r on r.id = i.registration_id and r.status = 'active'
     join persons p on p.id = r.person_id
     join branches b on b.id = i.branch_id
-    join (values ${wanted}) as s(off, key, template) on (DATE '${today}' - i.due_date) = s.off
-    where i.status = 'scheduled'`))
+    where i.status = 'scheduled' and (${today}::date - i.due_date) = any(${`{${stages.map((s) => s.offset).join(',')}}`}::int[])`)
 
   let queued = 0
   for (const r of res.rows) {
-    const to = channel === 'email' ? r.email : r.phone
-    if (!to) continue
-    const body = reminderText(r.stage as never, { name: r.name, amount: r.amount, dueDate: r.due_date, regNo: r.reg_no, branch: r.branch })
-    const inserted = await tx
-      .insert(notifications)
-      .values({ branchId: r.branch_id, personId: r.person_id, registrationId: r.registration_id, channel, template: r.template, toAddress: to, body, dedupeKey: `fee:${r.inst_id}:${r.stage}:${channel}` })
-      .onConflictDoNothing({ target: notifications.dedupeKey })
-      .returning({ id: notifications.id })
-    queued += inserted.length
+    const stage = stages.find((s) => s.offset === Number(r.days))!
+    for (const channel of cfg.channels) {
+      const to = channel === 'email' ? r.email : r.phone
+      if (!to) continue
+      const body = reminderText(cfg.texts[stage.kind], { name: r.name, amount: r.amount, dueDate: r.due_date, regNo: r.reg_no, branch: r.branch })
+      const inserted = await tx
+        .insert(notifications)
+        .values({ branchId: r.branch_id, personId: r.person_id, registrationId: r.registration_id, channel, template: stage.template, toAddress: to, body, dedupeKey: `fee:${r.inst_id}:${stage.key}:${channel}` })
+        .onConflictDoNothing({ target: notifications.dedupeKey })
+        .returning({ id: notifications.id })
+      queued += inserted.length
+    }
   }
   return { considered: res.rows.length, queued }
 }
 
 /** Delivers queued messages. No provider for a channel => they simply stay queued. Retryable failures stay queued (max 3 tries). */
-export async function dispatchQueued(tx: Tx, providerFor: (c: Channel) => Provider | null, limit = 100) {
+export async function dispatchQueued(tx: Tx, providerFor: (c: Channel) => Promise<Provider | null>, limit = 100) {
   const rows = await tx.select().from(notifications).where(eq(notifications.status, 'queued')).orderBy(asc(notifications.createdAt)).limit(limit).for('update', { skipLocked: true })
   const out = { sent: 0, failed: 0, waiting: 0 }
   for (const n of rows) {
-    const provider = providerFor(n.channel)
+    const provider = await providerFor(n.channel)
     if (!provider) { out.waiting++; continue }
     const r = await provider.send({ channel: n.channel, to: n.toAddress, body: n.body, template: n.template }).catch((e) => ({ ok: false as const, error: String(e), retryable: true }))
     if (r.ok) {

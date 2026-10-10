@@ -52,7 +52,7 @@ export const maskEmail = (email: string) => email.replace(/^(.)(.*)(@.*)$/, (_, 
 
 /** Mails the code. False when it could not be sent (the caller must then stop: nobody could finish the step). */
 export async function sendCode(to: { id: string; email: string; name: string }, code: string, purpose: Purpose): Promise<boolean> {
-  const provider = providerFor('email')
+  const provider = await providerFor('email')
   if (!provider) {
     log.warn('two_factor_email_not_configured', { userId: to.id })
     // Local development only: without an email provider the code is printed so the flow can still be used.

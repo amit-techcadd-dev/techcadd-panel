@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm'
 import { jobRuns } from '@/lib/db/schema'
 import { withSystem } from '@/lib/db/withTenant'
 import { log } from '@/lib/log'
+import { getConfig } from '@/lib/config/store'
 import { providerFor } from '@/lib/notify/providers'
 
 /** True when the request carries `Authorization: Bearer $CRON_SECRET`. */
@@ -40,9 +41,9 @@ export async function runJob(job: string, fn: () => Promise<JobOutcome>): Promis
 }
 
 async function alert(subject: string, body: string) {
-  const to = process.env.ALERT_EMAIL
-  const email = providerFor('email')
+  const to = (await getConfig('email')).config.alertEmail || process.env.ALERT_EMAIL
+  const email = await providerFor('email')
   if (!to || !email) return
-  const r = await email.send({ channel: 'email', to, body: `${subject}\n\n${body}`, template: 'ops_alert' }).catch((e) => ({ ok: false, error: String(e) }))
+  const r = await email.send({ channel: 'email', to, body: `${subject}\n\n${body}`, template: 'ops_alert' }).catch((e: unknown) => ({ ok: false, error: String(e) }))
   if (!r.ok) log.warn('alert.not_sent', { subject, error: 'error' in r ? r.error : undefined })
 }

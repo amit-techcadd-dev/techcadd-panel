@@ -4,7 +4,8 @@ import 'server-only'
 import { sql } from 'drizzle-orm'
 import { can } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
-import { providerFor, reminderChannel } from '@/lib/notify/providers'
+import { getConfig } from '@/lib/config/store'
+import { providerFor } from '@/lib/notify/providers'
 
 export type Integration = {
   key: string; name: string; what: string
@@ -46,10 +47,14 @@ export async function integrations(tx: Tx, actor: Actor): Promise<IntegrationsDa
 
   const webOn = (process.env.WEBLEADS_SECRET?.length ?? 0) >= 24
   const lastLead = sites.map((s) => s.last).filter(Boolean).sort().at(-1) ?? null
-  const smtp = set('EMAIL_USER', 'EMAIL_PASS'), sendgrid = set('SENDGRID_API_KEY', 'MAIL_FROM')
-  const channel = reminderChannel()
-  const reminderReady = !!providerFor(channel)
-  const cronOn = set('CRON_SECRET')
+  const email = await providerFor('email'), wa = await providerFor('whatsapp'), sms = await providerFor('sms')
+  const smtp = email?.name === 'smtp', sendgrid = email?.name === 'sendgrid'
+  const rem = (await getConfig('reminders')).config
+  const ready = await Promise.all(rem.channels.map(async (c) => [c, !!(await providerFor(c))] as const))
+  const channel = rem.channels.join(', ') || 'no channel'
+  const reminderReady = ready.length > 0 && ready.every(([, on]) => on)
+  const jobsCfg = (await getConfig('jobs')).config
+  const cronOn = jobsCfg.scheduler === 'panel' || set('CRON_SECRET')
   const jobFailed = jobs.some((j) => j.ok === false)
 
   const items: Integration[] = [
@@ -64,35 +69,35 @@ export async function integrations(tx: Tx, actor: Actor): Promise<IntegrationsDa
       key: 'email', name: 'E-mail', state: smtp || sendgrid ? 'on' : 'off',
       what: 'Sends branch logins, “forgot password” links, two-step sign-in codes and, when chosen, fee reminders.',
       status: smtp ? 'On: SMTP mailbox' : sendgrid ? 'On: SendGrid' : 'Off — logins and password resets cannot be e-mailed',
-      setup: 'Set EMAIL_USER and EMAIL_PASS (a Gmail address and its app password), or SENDGRID_API_KEY and MAIL_FROM.',
+      setup: 'Settings → E-mail: the mail server, its login and the sender address. Send a test e-mail there.',
       facts: [{ label: 'Service', value: smtp ? 'SMTP' : sendgrid ? 'SendGrid' : '—' }],
     },
     {
-      key: 'whatsapp', name: 'WhatsApp', state: providerFor('whatsapp') ? 'on' : 'off',
+      key: 'whatsapp', name: 'WhatsApp', state: wa ? 'on' : 'off',
       what: 'Sends fee reminders on WhatsApp (WhatsApp Business Cloud API).',
-      status: providerFor('whatsapp') ? 'On' : 'Off',
-      setup: 'Set WHATSAPP_TOKEN and WHATSAPP_PHONE_ID (and WHATSAPP_TEMPLATE for an approved template).',
+      status: wa ? 'On' : 'Off',
+      setup: 'Settings → WhatsApp & SMS: the WhatsApp Business phone number ID, access token and approved template.',
       facts: [],
     },
     {
-      key: 'sms', name: 'SMS', state: providerFor('sms') ? 'on' : 'off',
+      key: 'sms', name: 'SMS', state: sms ? 'on' : 'off',
       what: 'Sends fee reminders by SMS through MSG91.',
-      status: providerFor('sms') ? 'On' : 'Off',
-      setup: 'Set MSG91_AUTH_KEY and MSG91_TEMPLATE_ID (a DLT-approved template).',
+      status: sms ? 'On' : 'Off',
+      setup: 'Settings → WhatsApp & SMS: the MSG91 auth key and a DLT-approved template ID.',
       facts: [],
     },
     {
       key: 'reminders', name: 'Fee reminders', state: reminderReady ? 'on' : 'warn',
       what: 'Each day, students with an installment due soon or overdue get a reminder on the chosen channel.',
-      status: reminderReady ? `On, by ${channel}` : `Waiting: reminders are set to go by ${channel}, which is not set up, so they stay queued`,
-      setup: 'FEE_REMINDER_CHANNEL chooses sms, whatsapp or email; that channel must be switched on above.',
+      status: reminderReady ? `On, by ${channel}` : `Waiting: reminders go by ${channel}; ${ready.filter(([, on]) => !on).map(([c]) => c).join(', ') || 'a channel'} is not set up, so they stay queued`,
+      setup: 'Settings → Reminders: the channels, the days and the wording. Each channel must be set up above.',
       facts: [{ label: 'Sent (30 days)', value: String(outbox.sent) }, { label: 'Waiting', value: String(outbox.queued) }, { label: 'Failed', value: String(outbox.failed) }],
     },
     {
       key: 'jobs', name: 'Daily jobs', state: !cronOn ? 'off' : jobFailed ? 'warn' : 'on',
       what: 'Run by the server every day: send the fee reminders, and check that every receipt adds up with the fee records.',
-      status: !cronOn ? 'Off: CRON_SECRET is not set' : jobFailed ? 'A job failed — see below' : isSuper ? (jobs.length ? 'Running' : 'Set up, no run recorded yet') : 'Set up',
-      setup: 'Set CRON_SECRET, and scheduled tasks in Coolify that call /api/jobs/reminders and /api/jobs/reconcile once a day. ALERT_EMAIL gets an e-mail when one fails.',
+      status: !cronOn ? 'Off: outside scheduler chosen but CRON_SECRET is not set' : jobFailed ? 'A job failed — see below' : isSuper ? (jobs.length ? `Running (${jobsCfg.scheduler === 'panel' ? 'by the panel' : 'outside scheduler'})` : 'Set up, no run recorded yet') : 'Set up',
+      setup: 'Settings → Scheduled jobs: the daily time of each job, or Run now. The alert e-mail (Settings → E-mail) hears when one fails.',
       facts: jobs.map((j) => ({ label: j.job, value: `${j.when ?? 'never'}${j.ok === false ? ' — failed' : ''}` })),
     },
   ]

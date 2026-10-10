@@ -2,6 +2,7 @@
 //   add intern (= selection letter requested) -> manager issues the selection letter (text frozen)
 //   -> completion requested (with what they did) -> manager issues the completion certificate (text frozen)
 // Who may do what follows the certificate permissions: create = request, approve = issue. Templates: head office.
+import { emitInternshipLetter } from '@/modules/integrations/webhooks'
 import { and, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
@@ -235,6 +236,7 @@ export async function issueOffer(tx: Tx, actor: Actor, id: string) {
   if (text.includes('⟦')) throw new Error(`Fill in the missing details first: ${[...new Set([...text.matchAll(/⟦([A-Za-z_]+)⟧/g)].map((m) => m[1]))].join(', ')}`)
   await tx.update(internships).set({ status: 'offer_issued', offerIssuedBy: actor.userId, offerIssuedAt: new Date(), offerText: text }).where(eq(internships.id, id))
   await audit(tx, actor, { action: 'issue_offer', entity: 'internship', entityId: id })
+  await emitInternshipLetter(tx, id, 'selection')
 }
 
 /** Asks for the completion certificate, with what the intern worked on and achieved. */
@@ -256,6 +258,7 @@ export async function issueCompletion(tx: Tx, actor: Actor, id: string) {
   if (text.includes('⟦')) throw new Error(`Fill in the missing details first: ${[...new Set([...text.matchAll(/⟦([A-Za-z_]+)⟧/g)].map((m) => m[1]))].join(', ')}`)
   await tx.update(internships).set({ status: 'completed', completedBy: actor.userId, completedAt: new Date(), completionText: text }).where(eq(internships.id, id))
   await audit(tx, actor, { action: 'issue_completion', entity: 'internship', entityId: id })
+  await emitInternshipLetter(tx, id, 'completion')
 }
 
 export async function cancelInternship(tx: Tx, actor: Actor, id: string, reason: string) {

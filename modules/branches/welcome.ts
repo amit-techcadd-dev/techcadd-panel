@@ -31,7 +31,7 @@ export type Mailed = { name: string; email: string; emailed: boolean; error?: st
 
 /** Mails each login. The password comes back ONLY for the ones that could not be mailed (to show once on screen). */
 export async function mailLogins(b: BranchInfo | null, logins: Login[], roleNames: Record<string, string>, origin: string): Promise<Mailed[]> {
-  const provider = providerFor('email')
+  const provider = await providerFor('email')
   const out: Mailed[] = []
   for (const l of logins) {
     if (!provider) { out.push({ name: l.name, email: l.email, emailed: false, error: 'No e-mail server is configured (EMAIL_USER / EMAIL_PASS)', password: l.password }); continue }

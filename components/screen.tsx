@@ -15,7 +15,6 @@ import { RegistrationsPanel } from '@/components/registrations-panel'
 import { ReportsPanel } from '@/components/reports-panel'
 import { RoleHome } from '@/components/role-home'
 import { RolesPanel } from '@/components/roles-panel'
-import { SettingsPanel } from '@/components/settings-panel'
 import { StudentFeesPage } from '@/components/student-fees'
 import { StudentsPanel } from '@/components/students-panel'
 import { UsersPanel } from '@/components/users-panel'
@@ -39,7 +38,6 @@ export type ScreenProps =
   | { name: 'leads'; props: P<typeof LeadDistribution> }
   | { name: 'roles'; props: P<typeof RolesPanel> }
   | { name: 'branches'; props: P<typeof BranchAdmin> }
-  | { name: 'settings'; props: P<typeof SettingsPanel> }
   | { name: 'leadCategories'; props: P<typeof LeadCategoriesPanel> }
   | { name: 'leadCategory'; props: P<typeof LeadCategoryView> }
   | { name: 'logs'; props: P<typeof LogsPanel> }
@@ -63,7 +61,6 @@ export function Screen(s: ScreenProps) {
     case 'leads': return <LeadDistribution {...s.props} notify={notify} />
     case 'roles': return <RolesPanel {...s.props} notify={notify} />
     case 'branches': return <BranchAdmin {...s.props} notify={notify} />
-    case 'settings': return <SettingsPanel {...s.props} notify={notify} />
     case 'leadCategories': return <LeadCategoriesPanel {...s.props} notify={notify} />
     case 'leadCategory': return <LeadCategoryView {...s.props} />
     case 'logs': return <LogsPanel {...s.props} notify={notify} />

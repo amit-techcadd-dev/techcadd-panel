@@ -33,7 +33,7 @@ export async function sendResetLink(email: string, origin: string, ip?: string):
   })
   if (!u) return
   const link = `${origin}/login/reset?token=${await signResetToken(u.id, u.passwordChangedAt.getTime())}`
-  const provider = providerFor('email')
+  const provider = await providerFor('email')
   if (!provider) {
     log.warn('password_reset_email_not_configured', { userId: u.id })
     // Local development only: without an email provider the link is printed so the flow can still be used.

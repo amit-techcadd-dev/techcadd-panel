@@ -1,0 +1,565 @@
+'use client'
+// Settings, one topic per tab: Business rules · Certificates · E-mail · WhatsApp & SMS · Reminders · Scheduled jobs ·
+// Integrations (webhooks for n8n / Zapier / Make) · API access (keys for Power BI, Excel, n8n). The tab sits in the
+// address (?tab=). Head office only, except Business rules and Certificates. Your own password is under My account.
+import { useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
+import { BadgeCheck, BellRing, Check, Clock3, Copy, KeyRound, Mail, MessageCircle, Plug, Plus, Send, SlidersHorizontal, Trash2, Webhook } from 'lucide-react'
+import {
+  createApiKeyAction, createWebhookAction, deleteWebhookAction, revokeApiKeyAction, runJobNowAction, saveEmailSettingsAction, saveJobsAction, saveRemindersAction,
+  saveSmsSettingsAction, saveWhatsappSettingsAction, testEmailAction, testMessageAction, testWebhookAction, updateRuleAction, updateWebhookAction, webhookDeliveriesAction, webhookSecretAction,
+} from '@/app/actions'
+import { IntegrationsPanel } from '@/components/integrations-panel'
+import { Err, Modal } from '@/components/modal'
+import { useNotify } from '@/components/panel-shell'
+import type { EmailConfig, JobsConfig, RemindersConfig, SmsConfig, WhatsAppConfig } from '@/lib/config/store'
+import type { ApiKeyRow } from '@/modules/integrations/api'
+import type { DeliveryRow, WebhookRow } from '@/modules/integrations/webhooks'
+import type { IntegrationsData } from '@/modules/reports/integrations'
+import type { RuleRow } from '@/modules/settings/service'
+
+export type SettingsData = {
+  rules: RuleRow[]; canEdit: boolean; integrations: IntegrationsData | null
+  admin: null | {
+    email: { config: EmailConfig; hasPassword: boolean; saved: boolean; updatedAt: string | null }
+    whatsapp: { config: WhatsAppConfig; hasToken: boolean; saved: boolean; updatedAt: string | null }
+    sms: { config: SmsConfig; hasAuthKey: boolean; saved: boolean; updatedAt: string | null }
+    reminders: RemindersConfig
+    jobs: JobsConfig
+    jobInfo: Record<string, { label: string; what: string }>
+    runs: { id: string; job: string; startedAt: string; finishedAt: string | null; ok: boolean | null; error: string | null; summary: Record<string, unknown> | null }[]
+    cronSecretSet: boolean
+    webhooks: WebhookRow[]
+    events: { key: string; label: string; what: string }[]
+    keys: ApiKeyRow[]
+    datasets: { key: string; label: string; what: string; dateField: string; fields: { key: string; about: string }[] }[]
+    branches: { id: string; name: string; code: string }[]
+    origin: string
+  }
+}
+
+const TABS = [
+  { key: 'rules', label: 'Business rules', icon: SlidersHorizontal, admin: false },
+  { key: 'certificates', label: 'Certificates', icon: BadgeCheck, admin: false },
+  { key: 'email', label: 'E-mail', icon: Mail, admin: true },
+  { key: 'messaging', label: 'WhatsApp & SMS', icon: MessageCircle, admin: true },
+  { key: 'reminders', label: 'Reminders', icon: BellRing, admin: true },
+  { key: 'jobs', label: 'Scheduled jobs', icon: Clock3, admin: true },
+  { key: 'integrations', label: 'Integrations', icon: Plug, admin: true },
+  { key: 'api', label: 'API access', icon: KeyRound, admin: true },
+] as const
+type TabKey = (typeof TABS)[number]['key']
+
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }) : '—')
+const Badge = ({ tone, children }: { tone: 'green' | 'slate' | 'amber' | 'red' | 'blue'; children: React.ReactNode }) => <span className={`status-badge status-${tone}`}><span className="status-dot" />{children}</span>
+
+function Toggle({ label, value, set, hint }: { label: string; value: boolean; set: (v: boolean) => void; hint?: string }) {
+  return (
+    <div className="set-toggle">
+      <button type="button" role="switch" aria-checked={value} className={value ? 'on' : ''} onClick={() => set(!value)} aria-label={label}><span /></button>
+      <div><strong>{label}</strong>{hint && <small>{hint}</small>}</div>
+    </div>
+  )
+}
+
+function CopyText({ text, label }: { text: string; label?: string }) {
+  const [done, setDone] = useState(false)
+  return (
+    <span className="set-copy">
+      <code>{text}</code>
+      <button type="button" className="filter-button icon-only" title={label ?? 'Copy'} aria-label={label ?? 'Copy'} onClick={() => { void navigator.clipboard?.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500) }}>{done ? <Check size={14} /> : <Copy size={14} />}</button>
+    </span>
+  )
+}
+
+function Section({ title, about, children, actions }: { title: string; about?: React.ReactNode; children: React.ReactNode; actions?: React.ReactNode }) {
+  return (
+    <div className="panel set-card">
+      <div className="set-card-head"><div><h2>{title}</h2>{about && <p>{about}</p>}</div>{actions && <div className="row-actions">{actions}</div>}</div>
+      {children}
+    </div>
+  )
+}
+
+export function SettingsTabs({ tab, data, signatures }: { tab: string; data: SettingsData; signatures: React.ReactNode }) {
+  const tabs = TABS.filter((t) => (!t.admin || data.admin) && (t.key !== 'certificates' || signatures))
+  const [current, setCurrent] = useState<TabKey>((tabs.find((t) => t.key === tab)?.key ?? 'rules') as TabKey)
+  const go = (k: TabKey) => {
+    setCurrent(k)
+    try { const u = new URL(window.location.href); u.searchParams.set('tab', k); window.history.replaceState(null, '', u) } catch { /* ignore */ }
+  }
+  const active = TABS.find((t) => t.key === current)!
+  return (
+    <section className="page-container set-page">
+      <div className="page-heading"><div><p className="eyebrow">Administration / Settings</p><h1>Settings</h1><p className="subheading">How the panel works for every branch. Pick a topic below. Your own password and profile are under My account.</p></div></div>
+      <div className="set-tabs" role="tablist" aria-label="Settings">
+        {tabs.map((t) => <button key={t.key} type="button" role="tab" aria-selected={current === t.key} className={current === t.key ? 'on' : ''} onClick={() => go(t.key)}><t.icon size={15} /> {t.label}</button>)}
+      </div>
+      <div className="set-body" aria-label={active.label}>
+        {current === 'rules' && <RulesTab rules={data.rules} canEdit={data.canEdit} />}
+        {current === 'certificates' && signatures}
+        {current === 'email' && data.admin && <EmailTab d={data.admin.email} />}
+        {current === 'messaging' && data.admin && <MessagingTab wa={data.admin.whatsapp} sms={data.admin.sms} />}
+        {current === 'reminders' && data.admin && <RemindersTab cfg={data.admin.reminders} ready={{ email: data.admin.email.config.enabled, whatsapp: data.admin.whatsapp.config.enabled, sms: data.admin.sms.config.enabled }} goJobs={() => go('jobs')} />}
+        {current === 'jobs' && data.admin && <JobsTab cfg={data.admin.jobs} info={data.admin.jobInfo} runs={data.admin.runs} cronSecretSet={data.admin.cronSecretSet} origin={data.admin.origin} />}
+        {current === 'integrations' && data.admin && <IntegrationsTab status={data.integrations} hooks={data.admin.webhooks} events={data.admin.events} />}
+        {current === 'api' && data.admin && <ApiTab keys={data.admin.keys} datasets={data.admin.datasets} branches={data.admin.branches} origin={data.admin.origin} />}
+      </div>
+    </section>
+  )
+}
+
+// ---- Business rules
+
+function RulesTab({ rules, canEdit }: { rules: RuleRow[]; canEdit: boolean }) {
+  const notify = useNotify()
+  const [vals, setVals] = useState<Record<string, string>>(Object.fromEntries(rules.map((r) => [r.key, String(r.value)])))
+  const [pending, start] = useTransition()
+  return (
+    <Section title="Business rules" about="These apply to every branch. The panel reads them each time, so a change here takes effect at once.">
+      <div className="set-rules">
+        {rules.map((r) => (
+          <div key={r.key} className="set-rule">
+            <div><strong>{r.label}</strong><small>Allowed: {r.min} to {r.max}</small></div>
+            <div className="row-actions">
+              <input type="number" min={r.min} max={r.max} disabled={!canEdit} value={vals[r.key]} onChange={(e) => setVals((v) => ({ ...v, [r.key]: e.target.value }))} aria-label={r.label} />
+              {canEdit && String(r.value) !== vals[r.key] && <button className="button primary small" disabled={pending} onClick={() => start(async () => { const res = await updateRuleAction(r.key, Number(vals[r.key])); notify(res.ok ? 'Rule updated' : res.error) })}>Save</button>}
+            </div>
+          </div>
+        ))}
+      </div>
+      {!canEdit && <p className="section-hint" style={{ margin: '10px 0 0' }}>Only head office changes these.</p>}
+    </Section>
+  )
+}
+
+// ---- E-mail
+
+const PRESETS: { name: string; host: string; port: number; security: EmailConfig['security']; note: string }[] = [
+  { name: 'Gmail / Google Workspace', host: 'smtp.gmail.com', port: 465, security: 'ssl', note: 'Use a Google “app password” (Google account → Security → 2-Step Verification → App passwords), not the normal password.' },
+  { name: 'Outlook / Microsoft 365', host: 'smtp.office365.com', port: 587, security: 'starttls', note: 'SMTP sending must be allowed for the mailbox in Microsoft 365 admin.' },
+  { name: 'Zoho Mail (India)', host: 'smtp.zoho.in', port: 465, security: 'ssl', note: 'Use an app-specific password if two-factor sign-in is on.' },
+  { name: 'Hostinger', host: 'smtp.hostinger.com', port: 465, security: 'ssl', note: 'The full mailbox address is the login.' },
+]
+
+function EmailTab({ d }: { d: NonNullable<SettingsData['admin']>['email'] }) {
+  const notify = useNotify()
+  const router = useRouter()
+  const [c, setC] = useState<EmailConfig>(d.config)
+  const [password, setPassword] = useState('')
+  const [to, setTo] = useState(d.config.alertEmail || '')
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  const set = (p: Partial<EmailConfig>) => setC({ ...c, ...p })
+  const save = () => start(async () => { setError(''); const r = await saveEmailSettingsAction(c, password || null); if (!r.ok) return setError(r.error); setPassword(''); notify('E-mail settings saved'); router.refresh() })
+  const test = () => start(async () => { setError(''); const r = await testEmailAction(to); if (!r.ok) return setError(r.error); notify(`Test e-mail sent to ${to} (${r.data})`) })
+  const source = d.saved ? `Saved here ${when(d.updatedAt)}` : c.enabled ? 'Taken from the server settings (environment)' : 'Not set up'
+  return (
+    <>
+      <Section title="E-mail (outgoing mail server)" about="Used for staff and student logins, “forgot password” links, sign-in codes, alerts and (when chosen) fee reminders."
+        actions={<>{c.enabled && (d.hasPassword || password) ? <Badge tone="green">On</Badge> : <Badge tone="slate">Off</Badge>}</>}>
+        <p className="section-hint" style={{ margin: '0 0 12px' }}>{source}.</p>
+        <Toggle label="Send e-mail" value={c.enabled} set={(v) => set({ enabled: v })} hint="Off: nothing is e-mailed (logins then show on screen once instead)." />
+        <div className="set-presets"><span>Quick fill:</span>{PRESETS.map((p) => <button key={p.name} type="button" className="filter-button" onClick={() => { set({ host: p.host, port: p.port, security: p.security }); notify(p.note) }}>{p.name}</button>)}</div>
+        <div className="wl-form">
+          <label>Mail server (SMTP host)<input value={c.host} onChange={(e) => set({ host: e.target.value })} placeholder="smtp.gmail.com" /></label>
+          <label>Port<input type="number" value={c.port} onChange={(e) => set({ port: Number(e.target.value) })} /></label>
+          <label>Security<select value={c.security} onChange={(e) => set({ security: e.target.value as EmailConfig['security'] })}><option value="ssl">SSL/TLS (usually port 465)</option><option value="starttls">STARTTLS (usually port 587)</option><option value="none">None (not recommended)</option></select></label>
+          <label>Login (username)<input value={c.user} onChange={(e) => set({ user: e.target.value })} placeholder="office@techcadd.com" autoComplete="off" /></label>
+          <label className="wide">Password{d.hasPassword && <span className="set-saved"> · saved — leave empty to keep it</span>}<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={d.hasPassword ? '••••••••••' : 'The mailbox or app password'} autoComplete="new-password" /></label>
+          <label>Sender name<input value={c.fromName} onChange={(e) => set({ fromName: e.target.value })} placeholder="techcadd" /></label>
+          <label>Sender address<input value={c.fromAddress} onChange={(e) => set({ fromAddress: e.target.value })} placeholder="Same as the login if empty" /></label>
+          <label>Reply-to (optional)<input value={c.replyTo} onChange={(e) => set({ replyTo: e.target.value })} placeholder="admissions@techcadd.com" /></label>
+          <label>Alert e-mail (optional)<input value={c.alertEmail} onChange={(e) => set({ alertEmail: e.target.value })} placeholder="Gets an e-mail when a daily job fails" /></label>
+        </div>
+        <Err msg={error} />
+        <div className="modal-actions"><button type="button" className="button primary" disabled={pending} onClick={save}>{pending ? 'Saving…' : 'Save e-mail settings'}</button></div>
+      </Section>
+      <Section title="Send a test e-mail" about="Save first, then send a test to check the server, login and sender address work.">
+        <div className="set-inline"><input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="you@example.com" aria-label="Test e-mail address" /><button type="button" className="button secondary" disabled={pending || !to} onClick={test}><Send size={14} /> Send test</button></div>
+      </Section>
+    </>
+  )
+}
+
+// ---- WhatsApp & SMS
+
+function MessagingTab({ wa, sms }: { wa: NonNullable<SettingsData['admin']>['whatsapp']; sms: NonNullable<SettingsData['admin']>['sms'] }) {
+  const notify = useNotify()
+  const router = useRouter()
+  const [w, setW] = useState<WhatsAppConfig>(wa.config)
+  const [token, setToken] = useState('')
+  const [s, setS] = useState<SmsConfig>(sms.config)
+  const [authKey, setAuthKey] = useState('')
+  const [waTo, setWaTo] = useState('')
+  const [smsTo, setSmsTo] = useState('')
+  const [error, setError] = useState<{ wa?: string; sms?: string }>({})
+  const [pending, start] = useTransition()
+  const saveWa = () => start(async () => { const r = await saveWhatsappSettingsAction(w, token || null); setError({ ...error, wa: r.ok ? '' : r.error }); if (r.ok) { setToken(''); notify('WhatsApp settings saved'); router.refresh() } })
+  const saveSms = () => start(async () => { const r = await saveSmsSettingsAction(s, authKey || null); setError({ ...error, sms: r.ok ? '' : r.error }); if (r.ok) { setAuthKey(''); notify('SMS settings saved'); router.refresh() } })
+  const test = (ch: 'whatsapp' | 'sms', to: string) => start(async () => { const r = await testMessageAction(ch, to); if (!r.ok) return setError({ ...error, [ch === 'whatsapp' ? 'wa' : 'sms']: r.error }); notify(`Test sent to ${to} (${r.data})`) })
+  const waOn = w.enabled && !!w.phoneNumberId && (wa.hasToken || !!token)
+  const smsOn = s.enabled && !!s.templateId && (sms.hasAuthKey || !!authKey)
+  return (
+    <>
+      <Section title="WhatsApp (Meta WhatsApp Business Cloud API)" about="Sends fee reminders on WhatsApp. You can fill this in later: until it is switched on, WhatsApp reminders simply wait in the queue."
+        actions={waOn ? <Badge tone="green">On</Badge> : <Badge tone="slate">Off</Badge>}>
+        <Toggle label="Send on WhatsApp" value={w.enabled} set={(v) => setW({ ...w, enabled: v })} />
+        <div className="wl-form">
+          <label>Phone number ID<input value={w.phoneNumberId} onChange={(e) => setW({ ...w, phoneNumberId: e.target.value.trim() })} placeholder="e.g. 123456789012345" /></label>
+          <label>WhatsApp Business account ID<input value={w.businessAccountId} onChange={(e) => setW({ ...w, businessAccountId: e.target.value.trim() })} placeholder="e.g. 102938475610293" /></label>
+          <label className="wide">Access token{wa.hasToken && <span className="set-saved"> · saved — leave empty to keep it</span>}<input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={wa.hasToken ? '••••••••••' : 'A permanent token of a System User'} autoComplete="new-password" /></label>
+          <label>Fee reminder template name<input value={w.reminderTemplate} onChange={(e) => setW({ ...w, reminderTemplate: e.target.value.trim() })} placeholder="fee_reminder" /></label>
+          <label>Template language<input value={w.language} onChange={(e) => setW({ ...w, language: e.target.value.trim() })} placeholder="en" /></label>
+          <label>Graph API version<input value={w.apiVersion} onChange={(e) => setW({ ...w, apiVersion: e.target.value.trim() })} placeholder="v20.0" /></label>
+          <label>Country code for numbers<input value={w.countryCode} onChange={(e) => setW({ ...w, countryCode: e.target.value.trim() })} placeholder="91" /></label>
+        </div>
+        <Err msg={error.wa ?? ''} />
+        <div className="modal-actions"><button type="button" className="button primary" disabled={pending} onClick={saveWa}>Save WhatsApp settings</button></div>
+        <div className="set-inline" style={{ marginTop: 10 }}><input value={waTo} onChange={(e) => setWaTo(e.target.value)} placeholder="Mobile number for a test, e.g. 98xxxxxxxx" aria-label="WhatsApp test number" /><button type="button" className="button secondary" disabled={pending || !waTo} onClick={() => test('whatsapp', waTo)}><Send size={14} /> Send test</button></div>
+        <details className="set-help"><summary>How to get these from Meta</summary><ol>
+          <li>In <b>Meta Business Suite → WhatsApp Manager</b>, add and verify the institute’s phone number.</li>
+          <li>In <b>developers.facebook.com → your app → WhatsApp → API Setup</b>, copy the <b>Phone number ID</b> and the <b>WhatsApp Business account ID</b>.</li>
+          <li>In <b>Business Settings → Users → System users</b>, add a system user with the <i>whatsapp_business_messaging</i> permission and generate a <b>permanent token</b>. Paste it as the access token.</li>
+          <li>In <b>WhatsApp Manager → Message templates</b>, create a <i>Utility</i> template whose body is one variable, e.g. <code>{'{{1}}'}</code>. The reminder text (Settings → Reminders) fills it. When it is approved, put its name above.</li>
+          <li>Save, switch on, and send a test to your own number.</li>
+        </ol></details>
+      </Section>
+      <Section title="SMS (MSG91)" about="Sends fee reminders by SMS. Indian SMS needs a DLT-approved template." actions={smsOn ? <Badge tone="green">On</Badge> : <Badge tone="slate">Off</Badge>}>
+        <Toggle label="Send by SMS" value={s.enabled} set={(v) => setS({ ...s, enabled: v })} />
+        <div className="wl-form">
+          <label className="wide">MSG91 auth key{sms.hasAuthKey && <span className="set-saved"> · saved — leave empty to keep it</span>}<input type="password" value={authKey} onChange={(e) => setAuthKey(e.target.value)} placeholder={sms.hasAuthKey ? '••••••••••' : 'MSG91 → API → Auth key'} autoComplete="new-password" /></label>
+          <label>Flow template ID<input value={s.templateId} onChange={(e) => setS({ ...s, templateId: e.target.value.trim() })} placeholder="DLT-approved flow ID" /></label>
+          <label>Sender ID (optional)<input value={s.senderId} onChange={(e) => setS({ ...s, senderId: e.target.value.trim().toUpperCase() })} placeholder="TCADD" /></label>
+          <label>Country code<input value={s.countryCode} onChange={(e) => setS({ ...s, countryCode: e.target.value.trim() })} placeholder="91" /></label>
+        </div>
+        <Err msg={error.sms ?? ''} />
+        <div className="modal-actions"><button type="button" className="button primary" disabled={pending} onClick={saveSms}>Save SMS settings</button></div>
+        <div className="set-inline" style={{ marginTop: 10 }}><input value={smsTo} onChange={(e) => setSmsTo(e.target.value)} placeholder="Mobile number for a test" aria-label="SMS test number" /><button type="button" className="button secondary" disabled={pending || !smsTo} onClick={() => test('sms', smsTo)}><Send size={14} /> Send test</button></div>
+      </Section>
+    </>
+  )
+}
+
+// ---- Reminders
+
+const numList = (s: string) => s.split(/[\s,]+/).map(Number).filter((n) => Number.isInteger(n) && n > 0)
+const SAMPLE = { name: 'Aman Gill', first_name: 'Aman', amount: '₹5,000', due_date: '15 Nov 2026', reg_no: 'REG-2026-MOH-0042', branch: 'Mohali' }
+const fillSample = (t: string) => t.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k: string) => (SAMPLE as Record<string, string>)[k] ?? m)
+
+function RemindersTab({ cfg, ready, goJobs }: { cfg: RemindersConfig; ready: Record<string, boolean>; goJobs: () => void }) {
+  const notify = useNotify()
+  const router = useRouter()
+  const [c, setC] = useState(cfg)
+  const [before, setBefore] = useState(cfg.daysBefore.join(', '))
+  const [after, setAfter] = useState(cfg.overdueDays.join(', '))
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  const toggle = (ch: RemindersConfig['channels'][number]) => setC({ ...c, channels: c.channels.includes(ch) ? c.channels.filter((x) => x !== ch) : [...c.channels, ch] })
+  const save = () => start(async () => { const r = await saveRemindersAction({ ...c, daysBefore: numList(before), overdueDays: numList(after) }); if (!r.ok) return setError(r.error); setError(''); notify('Reminder settings saved'); router.refresh() })
+  const plan = [...numList(before).sort((a, b) => b - a).map((d) => `${d} day${d === 1 ? '' : 's'} before`), ...(c.onDueDay ? ['on the due date'] : []), ...numList(after).sort((a, b) => a - b).map((d) => `${d} day${d === 1 ? '' : 's'} overdue`)]
+  return (
+    <>
+      <Section title="Fee reminders" about={<>Students with an installment coming up or overdue get a reminder, once per step. They go out each day at the time set under <button type="button" className="link-button" onClick={goJobs}>Scheduled jobs</button>. Students on hold or discontinued get none.</>}>
+        <h3 className="set-sub">Send by</h3>
+        <div className="set-checks">
+          {(['sms', 'whatsapp', 'email'] as const).map((ch) => (
+            <label key={ch} className={`set-check${c.channels.includes(ch) ? ' on' : ''}`}><input type="checkbox" checked={c.channels.includes(ch)} onChange={() => toggle(ch)} />{ch === 'sms' ? 'SMS' : ch === 'whatsapp' ? 'WhatsApp' : 'E-mail'}{ready[ch] ? <Badge tone="green">set up</Badge> : <Badge tone="amber">not set up</Badge>}</label>
+          ))}
+        </div>
+        {c.channels.some((ch) => !ready[ch]) && <p className="section-hint">A channel that is not set up keeps its reminders queued; they go once it is set up (WhatsApp & SMS / E-mail tabs).</p>}
+        <h3 className="set-sub">When</h3>
+        <div className="wl-form">
+          <label>Days before the due date<input value={before} onChange={(e) => setBefore(e.target.value)} placeholder="e.g. 3, 1" /><small className="reg-note">Separate with commas. Empty = none before.</small></label>
+          <label>Days after it is overdue<input value={after} onChange={(e) => setAfter(e.target.value)} placeholder="e.g. 3, 7, 15" /><small className="reg-note">Each number is one more reminder.</small></label>
+        </div>
+        <Toggle label="Remind on the due date itself" value={c.onDueDay} set={(v) => setC({ ...c, onDueDay: v })} />
+        <p className="set-plan"><b>Each installment gets:</b> {plan.length ? plan.join(' → ') : 'no reminders'}</p>
+        <h3 className="set-sub">Wording</h3>
+        <p className="section-hint" style={{ margin: '0 0 8px' }}>Fill-ins: <code>{'{{first_name}}'}</code> <code>{'{{name}}'}</code> <code>{'{{amount}}'}</code> <code>{'{{due_date}}'}</code> <code>{'{{reg_no}}'}</code> <code>{'{{branch}}'}</code>. SMS must match the DLT template exactly.</p>
+        {([['soon', 'Before the due date'], ['today', 'On the due date'], ['overdue', 'Overdue']] as const).map(([k, label]) => (
+          <div key={k} className="set-text">
+            <label>{label}<textarea rows={2} value={c.texts[k]} onChange={(e) => setC({ ...c, texts: { ...c.texts, [k]: e.target.value } })} /></label>
+            <small><b>Looks like:</b> {fillSample(c.texts[k])}</small>
+          </div>
+        ))}
+        <Err msg={error} />
+        <div className="modal-actions"><button type="button" className="button primary" disabled={pending} onClick={save}>{pending ? 'Saving…' : 'Save reminder settings'}</button></div>
+      </Section>
+    </>
+  )
+}
+
+// ---- Scheduled jobs
+
+function JobsTab({ cfg, info, runs, cronSecretSet, origin }: { cfg: JobsConfig; info: Record<string, { label: string; what: string }>; runs: NonNullable<SettingsData['admin']>['runs']; cronSecretSet: boolean; origin: string }) {
+  const notify = useNotify()
+  const router = useRouter()
+  const [c, setC] = useState(cfg)
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  const save = () => start(async () => { const r = await saveJobsAction(c); if (!r.ok) return setError(r.error); setError(''); notify('Schedule saved'); router.refresh() })
+  const runNow = (job: 'reminders' | 'reconcile') => start(async () => { const r = await runJobNowAction(job); notify(r.ok ? `${info[job].label}: done — ${Object.entries(r.data ?? {}).filter(([, v]) => v != null && typeof v !== 'object').map(([k, v]) => `${k} ${v}`).join(', ')}` : r.error); router.refresh() })
+  const last = (job: string) => runs.find((r) => r.job === job)
+  return (
+    <>
+      <Section title="Who runs the jobs">
+        <div className="set-checks">
+          <label className={`set-check${c.scheduler === 'panel' ? ' on' : ''}`}><input type="radio" name="sched" checked={c.scheduler === 'panel'} onChange={() => setC({ ...c, scheduler: 'panel' })} /><span><b>The panel itself</b> (recommended) — at the times below, India time. Nothing to set up outside.</span></label>
+          <label className={`set-check${c.scheduler === 'external' ? ' on' : ''}`}><input type="radio" name="sched" checked={c.scheduler === 'external'} onChange={() => setC({ ...c, scheduler: 'external' })} /><span><b>An outside scheduler</b> (Coolify Scheduled Task or cron) calls the job addresses below.</span></label>
+        </div>
+      </Section>
+      {(['reminders', 'reconcile'] as const).map((job) => {
+        const l = last(job)
+        return (
+          <Section key={job} title={info[job].label} about={info[job].what}
+            actions={<>{l ? (l.ok === false ? <Badge tone="red">Last run failed</Badge> : l.ok ? <Badge tone="green">Last run OK</Badge> : <Badge tone="amber">Running</Badge>) : <Badge tone="slate">Never run</Badge>}<button type="button" className="filter-button" disabled={pending} onClick={() => runNow(job)}>Run now</button></>}>
+            <div className="set-job">
+              <Toggle label="Run every day" value={c[job].enabled} set={(v) => setC({ ...c, [job]: { ...c[job], enabled: v } })} />
+              <label>At (India time)<input type="time" value={c[job].time} onChange={(e) => setC({ ...c, [job]: { ...c[job], time: e.target.value } })} disabled={c.scheduler !== 'panel'} /></label>
+              <div className="set-last"><small>Last run</small><strong>{l ? when(l.startedAt) : '—'}</strong>{l?.error && <small className="text-red">{l.error}</small>}</div>
+            </div>
+            {c.scheduler === 'external' && <div className="set-code"><small>Call once a day (needs CRON_SECRET on the server{cronSecretSet ? ', which is set' : ' — not set yet'}):</small><CopyText text={`wget -qO- --header="Authorization: Bearer $CRON_SECRET" --post-data='' ${origin}/api/jobs/${job}`} /></div>}
+          </Section>
+        )
+      })}
+      <Err msg={error} />
+      <div className="modal-actions" style={{ marginBottom: 14 }}><button type="button" className="button primary" disabled={pending} onClick={save}>{pending ? 'Saving…' : 'Save schedule'}</button></div>
+      <Section title="Recent runs" about="Every run, by the panel, Run now or an outside scheduler. Webhooks are sent every minute and keep their own log (Integrations).">
+        <div className="table-scroll"><table>
+          <thead><tr><th>Job</th><th>Started</th><th>Result</th><th>Details</th></tr></thead>
+          <tbody>
+            {runs.map((r) => (
+              <tr key={r.id}>
+                <td><strong>{info[r.job]?.label ?? r.job}</strong></td><td>{when(r.startedAt)}</td>
+                <td>{r.ok === false ? <Badge tone="red">Failed</Badge> : r.ok ? <Badge tone="green">OK</Badge> : <Badge tone="amber">Running</Badge>}</td>
+                <td className="set-summary">{r.error ?? Object.entries(r.summary ?? {}).filter(([, v]) => v != null && typeof v !== 'object').map(([k, v]) => `${k}: ${v}`).join(' · ')}</td>
+              </tr>
+            ))}
+            {!runs.length && <tr><td colSpan={4} style={{ textAlign: 'center', padding: 20, color: '#8b98aa' }}>No run yet.</td></tr>}
+          </tbody>
+        </table></div>
+      </Section>
+    </>
+  )
+}
+
+// ---- Integrations: status, and webhooks for n8n / Zapier / Make
+
+function IntegrationsTab({ status, hooks, events }: { status: IntegrationsData | null; hooks: WebhookRow[]; events: { key: string; label: string; what: string }[] }) {
+  const notify = useNotify()
+  const router = useRouter()
+  const [editing, setEditing] = useState<WebhookRow | 'new' | null>(null)
+  const [log, setLog] = useState<{ hook: WebhookRow; rows: DeliveryRow[] } | null>(null)
+  const [secret, setSecret] = useState<{ name: string; value: string } | null>(null)
+  const [confirm, setConfirm] = useState<string | null>(null)
+  const [pending, start] = useTransition()
+  const label = (k: string) => (k === '*' ? 'Every event' : events.find((e) => e.key === k)?.label ?? k)
+  return (
+    <>
+      <Section title="Webhooks — n8n, Zapier, Make and others" about="When something happens in the panel, it sends the details to your tool’s webhook address, within a minute. Use it to add leads to Google Sheets, message the team, start a follow-up flow, fill a CRM…"
+        actions={<button type="button" className="button primary small" onClick={() => setEditing('new')}><Plus size={14} /> Add webhook</button>}>
+        {!hooks.length && <p className="section-hint" style={{ margin: 0 }}>No webhook yet. Add one with the address your tool gives you (see “How to connect” below).</p>}
+        <div className="set-hooks">
+          {hooks.map((h) => (
+            <div key={h.id} className="set-hook">
+              <div className="set-hook-main">
+                <div className="set-hook-title"><Webhook size={15} /><strong>{h.name}</strong>{h.isActive ? <Badge tone="green">On</Badge> : <Badge tone="slate">Paused</Badge>}{h.lastStatus != null && (h.lastStatus < 300 ? <Badge tone="blue">Last: {h.lastStatus}</Badge> : <Badge tone="red">Last: {h.lastStatus}</Badge>)}</div>
+                <small className="set-url">{h.url}</small>
+                <div className="doc-chips">{h.events.map((e) => <span key={e} className="doc-chip done">{label(e)}</span>)}</div>
+                <small>Sent {h.sent} · waiting {h.pending} · failed {h.failed}{h.lastDeliveryAt ? ` · last ${when(h.lastDeliveryAt)}` : ''}{h.lastError ? ` · ${h.lastError}` : ''}</small>
+              </div>
+              <div className="row-actions">
+                <button type="button" className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await testWebhookAction(h.id); notify(r.ok ? (r.data!.ok ? `Test delivered (HTTP ${r.data!.status})` : `Test failed: ${r.data!.error}`) : r.error); router.refresh() })}><Send size={13} /> Test</button>
+                <button type="button" className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await webhookDeliveriesAction(h.id); if (r.ok) setLog({ hook: h, rows: r.data! }); else notify(r.error) })}>Log</button>
+                <button type="button" className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await webhookSecretAction(h.id); if (r.ok && r.data) setSecret({ name: h.name, value: r.data }); else notify(r.ok ? 'Secret unreadable' : r.error) })}>Secret</button>
+                <button type="button" className="filter-button" onClick={() => setEditing(h)}>Edit</button>
+                {confirm === h.id
+                  ? <button type="button" className="button wl-danger-fill small" disabled={pending} onClick={() => start(async () => { const r = await deleteWebhookAction(h.id); notify(r.ok ? 'Webhook deleted' : r.error); setConfirm(null); router.refresh() })}>Delete for good</button>
+                  : <button type="button" className="filter-button icon-only" title="Delete" aria-label={`Delete ${h.name}`} onClick={() => setConfirm(h.id)}><Trash2 size={14} /></button>}
+              </div>
+            </div>
+          ))}
+        </div>
+      </Section>
+      <Section title="Events" about="What each event sends. Every delivery is a JSON POST: { event, id, occurredAt, data }.">
+        <div className="set-events">{events.map((e) => <div key={e.key}><code>{e.key}</code><strong>{e.label}</strong><small>{e.what}</small></div>)}</div>
+      </Section>
+      <Section title="How to connect">
+        <details className="set-help" open><summary>n8n</summary><ol>
+          <li>Add a <b>Webhook</b> node, method <b>POST</b>; copy its <b>Production URL</b>.</li>
+          <li>Here, <b>Add webhook</b> with that URL and pick the events. Activate the workflow in n8n, then press <b>Test</b> here.</li>
+          <li>The data is under <code>body.data</code> (e.g. <code>{'{{$json.body.data.phone}}'}</code>). Add a Google Sheets, Slack, WhatsApp or HTTP node after it.</li>
+        </ol></details>
+        <details className="set-help"><summary>Zapier</summary><ol><li>Make a Zap with trigger <b>Webhooks by Zapier → Catch Hook</b> and copy the hook URL.</li><li>Add it here, press <b>Test</b>, then in Zapier “Test trigger” to pick up the sample.</li></ol></details>
+        <details className="set-help"><summary>Make (Integromat)</summary><ol><li>Add the <b>Webhooks → Custom webhook</b> module, copy the address.</li><li>Add it here and press <b>Test</b> so Make learns the data structure.</li></ol></details>
+        <details className="set-help"><summary>Checking it really came from the panel (optional)</summary><p>Each request has <code>X-Techcadd-Signature: sha256=…</code>, an HMAC-SHA256 of the raw body using the webhook’s <b>Secret</b>. Compute the same and compare. Also sent: <code>X-Techcadd-Event</code> and <code>X-Techcadd-Delivery</code>.</p><p>Failed deliveries are retried after 1 min, 5 min, 30 min, 2 h and 6 h.</p></details>
+      </Section>
+      {status && <Section title="Connection status" about="Each outside service, whether it is working, and how to set it up."><IntegrationsPanel data={status} isSuper embedded /></Section>}
+      {editing && <WebhookForm hook={editing === 'new' ? null : editing} events={events} onClose={() => setEditing(null)} onDone={(m, s) => { setEditing(null); notify(m); if (s) setSecret(s); router.refresh() }} />}
+      {log && (
+        <Modal title={`Deliveries — ${log.hook.name}`} onClose={() => setLog(null)}>
+          <div className="table-scroll" style={{ maxHeight: 420 }}><table>
+            <thead><tr><th>When</th><th>Event</th><th>Result</th><th>Tries</th></tr></thead>
+            <tbody>
+              {log.rows.map((d) => <tr key={d.id} title={JSON.stringify(d.payload, null, 2)}><td>{when(d.createdAt)}</td><td><code>{d.event}</code></td><td>{d.status === 'sent' ? <Badge tone="green">Sent{d.responseStatus ? ` ${d.responseStatus}` : ''}</Badge> : d.status === 'failed' ? <Badge tone="red">{d.error ?? 'Failed'}</Badge> : <Badge tone="amber">{d.error ? `Retrying: ${d.error}` : 'Waiting'}</Badge>}</td><td>{d.attempts}</td></tr>)}
+              {!log.rows.length && <tr><td colSpan={4} style={{ textAlign: 'center', padding: 20, color: '#8b98aa' }}>Nothing sent yet.</td></tr>}
+            </tbody>
+          </table></div>
+          <p className="section-hint">Point at a row to see what was sent.</p>
+          <div className="modal-actions"><button type="button" className="button secondary" onClick={() => setLog(null)}>Close</button></div>
+        </Modal>
+      )}
+      {secret && (
+        <Modal title={`Signing secret — ${secret.name}`} onClose={() => setSecret(null)}>
+          <p className="section-hint" style={{ margin: '-6px 0 10px' }}>Only needed if your tool checks the signature. Keep it private.</p>
+          <CopyText text={secret.value} label="Copy secret" />
+          <div className="modal-actions"><button type="button" className="button primary" onClick={() => setSecret(null)}>Done</button></div>
+        </Modal>
+      )}
+    </>
+  )
+}
+
+function WebhookForm({ hook, events, onClose, onDone }: { hook: WebhookRow | null; events: { key: string; label: string; what: string }[]; onClose: () => void; onDone: (m: string, secret?: { name: string; value: string }) => void }) {
+  const [name, setName] = useState(hook?.name ?? '')
+  const [url, setUrl] = useState(hook?.url ?? '')
+  const [picked, setPicked] = useState<string[]>(hook?.events ?? ['lead.created'])
+  const [active, setActive] = useState(hook?.isActive ?? true)
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  const all = picked.includes('*')
+  const flip = (k: string) => setPicked(picked.includes(k) ? picked.filter((x) => x !== k) : [...picked.filter((x) => x !== '*'), k])
+  return (
+    <Modal title={hook ? `Edit webhook — ${hook.name}` : 'Add webhook'} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); start(async () => {
+        if (hook) { const r = await updateWebhookAction(hook.id, { name, url, events: picked, isActive: active }); if (!r.ok) return setError(r.error); onDone('Webhook saved') }
+        else { const r = await createWebhookAction({ name, url, events: picked }); if (!r.ok) return setError(r.error); onDone('Webhook added: press Test to check it', { name, value: r.data!.secret }) }
+      }) }}>
+        <div className="wl-form">
+          <label className="wide">Name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. n8n — new leads to Google Sheet" required /></label>
+          <label className="wide">Webhook address (URL)<input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://n8n.yourdomain.com/webhook/…" required /></label>
+        </div>
+        <h3 className="set-sub">Send these events</h3>
+        <div className="set-checks col">
+          <label className={`set-check${all ? ' on' : ''}`}><input type="checkbox" checked={all} onChange={() => setPicked(all ? [] : ['*'])} /><span><b>Every event</b> (also ones added later)</span></label>
+          {events.map((e) => <label key={e.key} className={`set-check${picked.includes(e.key) || all ? ' on' : ''}`}><input type="checkbox" disabled={all} checked={all || picked.includes(e.key)} onChange={() => flip(e.key)} /><span><b>{e.label}</b> <code>{e.key}</code><small>{e.what}</small></span></label>)}
+        </div>
+        {hook && <Toggle label="Active" value={active} set={setActive} hint="Paused webhooks get nothing (events are not kept for them)." />}
+        <Err msg={error} />
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : hook ? 'Save' : 'Add webhook'}</button></div>
+      </form>
+    </Modal>
+  )
+}
+
+// ---- API access
+
+function ApiTab({ keys, datasets, branches, origin }: { keys: ApiKeyRow[]; datasets: NonNullable<SettingsData['admin']>['datasets']; branches: { id: string; name: string; code: string }[]; origin: string }) {
+  const notify = useNotify()
+  const router = useRouter()
+  const [making, setMaking] = useState(false)
+  const [made, setMade] = useState<string | null>(null)
+  const [confirm, setConfirm] = useState<string | null>(null)
+  const [pending, start] = useTransition()
+  const base = `${origin}/api/v1`
+  const live = keys.filter((k) => !k.revokedAt)
+  return (
+    <>
+      <Section title="API keys" about="Read-only keys for business tools: Power BI, Excel, Google Looker Studio, Metabase, n8n, your own scripts. Each key reads only the data you tick, optionally for one branch."
+        actions={<button type="button" className="button primary small" onClick={() => setMaking(true)}><Plus size={14} /> New API key</button>}>
+        <div className="table-scroll"><table>
+          <thead><tr><th>Name</th><th>Key</th><th>Can read</th><th>Branch</th><th>Last used</th><th>Status</th><th /></tr></thead>
+          <tbody>
+            {keys.map((k) => {
+              const expired = !!k.expiresAt && new Date(k.expiresAt) < new Date()
+              return (
+                <tr key={k.id}>
+                  <td><strong>{k.name}</strong><small>Made {when(k.createdAt)}</small></td>
+                  <td><code>{k.prefix}…</code></td>
+                  <td><div className="doc-chips">{k.scopes.map((s) => <span key={s} className="doc-chip done">{s}</span>)}</div></td>
+                  <td>{k.branch ?? 'All branches'}</td>
+                  <td>{k.lastUsedAt ? <>{when(k.lastUsedAt)}<small>{k.useCount} calls{k.lastUsedIp ? ` · ${k.lastUsedIp}` : ''}</small></> : 'Never'}</td>
+                  <td>{k.revokedAt ? <Badge tone="slate">Revoked</Badge> : expired ? <Badge tone="amber">Expired</Badge> : <Badge tone="green">Active</Badge>}{k.expiresAt && !k.revokedAt && <small>until {when(k.expiresAt)}</small>}</td>
+                  <td>{!k.revokedAt && (confirm === k.id
+                    ? <button type="button" className="button wl-danger-fill small" disabled={pending} onClick={() => start(async () => { const r = await revokeApiKeyAction(k.id); notify(r.ok ? 'Key revoked: it stops working at once' : r.error); setConfirm(null); router.refresh() })}>Revoke for good</button>
+                    : <button type="button" className="filter-button" onClick={() => setConfirm(k.id)}>Revoke</button>)}</td>
+                </tr>
+              )
+            })}
+            {!keys.length && <tr><td colSpan={7} style={{ textAlign: 'center', padding: 20, color: '#8b98aa' }}>No API key yet.</td></tr>}
+          </tbody>
+        </table></div>
+        {live.length > 0 && <p className="section-hint" style={{ margin: '8px 0 0' }}>A lost key cannot be shown again: revoke it and make a new one.</p>}
+      </Section>
+
+      <Section title="How to call it" about="One address per dataset. All are GET requests and return JSON (or CSV with format=csv).">
+        <div className="set-code"><small>Base address</small><CopyText text={base} /></div>
+        <div className="set-params">
+          <div><code>Authorization: Bearer tc_live_…</code><small>The key (or send it as <code>X-API-Key</code>).</small></div>
+          <div><code>from=2026-04-01&amp;to=2026-04-30</code><small>Dates (YYYY-MM-DD) on each dataset’s main date.</small></div>
+          <div><code>branch=MOH</code><small>One branch by its code (keys made for one branch always get only that branch).</small></div>
+          <div><code>limit=1000&amp;offset=0</code><small>Up to 5000 rows per call; the answer’s <code>next</code> gives the next offset.</small></div>
+          <div><code>format=csv</code><small>A CSV file instead of JSON (amounts in rupees).</small></div>
+        </div>
+        <div className="set-code"><small>Example</small><CopyText text={`curl -H "Authorization: Bearer tc_live_YOUR_KEY" "${base}/registrations?from=2026-04-01&format=csv"`} /></div>
+      </Section>
+
+      <Section title="Datasets" about="Click one to see its fields.">
+        {datasets.map((d) => (
+          <details key={d.key} className="set-help">
+            <summary><code>/{d.key}</code> — {d.label} <small>({d.what} Dates filter on <code>{d.dateField}</code>.)</small></summary>
+            <div className="set-fields">{d.fields.map((f) => <div key={f.key}><code>{f.key}</code><small>{f.about}</small></div>)}</div>
+            <CopyText text={`${base}/${d.key}?format=csv`} />
+          </details>
+        ))}
+      </Section>
+
+      <Section title="Connect a tool">
+        <details className="set-help" open><summary>Power BI Desktop</summary><ol>
+          <li><b>Get data → Web → Advanced</b>.</li>
+          <li>URL parts: <code>{`${base}/payments?format=csv&limit=5000`}</code></li>
+          <li>HTTP request header: <b>Authorization</b> = <code>Bearer tc_live_YOUR_KEY</code>. OK → Load.</li>
+          <li>Repeat for other datasets; join them on <code>reg_no</code>. In Power BI Service, set the data source credentials to <b>Anonymous</b> (the key is in the header) to schedule refresh.</li>
+        </ol></details>
+        <details className="set-help"><summary>Excel</summary><ol><li><b>Data → From Web → Advanced</b>, URL as above with <code>format=csv</code>.</li><li>Add the header <b>Authorization</b> = <code>Bearer tc_live_YOUR_KEY</code>. Refresh any time with <b>Data → Refresh All</b>.</li></ol></details>
+        <details className="set-help"><summary>n8n</summary><ol><li><b>HTTP Request</b> node, GET <code>{`${base}/leads?from={{$today.minus(1,'day').toFormat('yyyy-MM-dd')}}`}</code></li><li>Authentication: <b>Generic → Header Auth</b>, name <code>Authorization</code>, value <code>Bearer tc_live_YOUR_KEY</code>. Use a Schedule trigger for daily pulls.</li></ol></details>
+        <details className="set-help"><summary>Google Sheets / Looker Studio</summary><p>Sheets’ IMPORTDATA cannot send a header, so pull with n8n (or Apps Script <code>UrlFetchApp.fetch(url, {'{ headers: { Authorization: "Bearer …" } }'})</code>) into a sheet, and point Looker Studio at that sheet.</p></details>
+      </Section>
+      {making && <ApiKeyForm datasets={datasets} branches={branches} onClose={() => setMaking(false)} onDone={(key) => { setMaking(false); setMade(key); router.refresh() }} />}
+      {made && (
+        <Modal title="Your new API key" onClose={() => setMade(null)}>
+          <p className="section-hint" style={{ margin: '-6px 0 10px' }}><b>Copy it now.</b> For safety it is not kept and cannot be shown again.</p>
+          <CopyText text={made} label="Copy key" />
+          <div className="modal-actions"><button type="button" className="button primary" onClick={() => setMade(null)}>I have copied it</button></div>
+        </Modal>
+      )}
+    </>
+  )
+}
+
+function ApiKeyForm({ datasets, branches, onClose, onDone }: { datasets: NonNullable<SettingsData['admin']>['datasets']; branches: { id: string; name: string; code: string }[]; onClose: () => void; onDone: (key: string) => void }) {
+  const [name, setName] = useState('')
+  const [scopes, setScopes] = useState<string[]>([])
+  const [branchId, setBranchId] = useState('')
+  const [expires, setExpires] = useState(0)
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  return (
+    <Modal title="New API key" onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); start(async () => { const r = await createApiKeyAction({ name, scopes, branchId: branchId || null, expiresInDays: expires }); if (!r.ok) return setError(r.error); onDone(r.data!) }) }}>
+        <div className="wl-form">
+          <label className="wide">Name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Power BI — head office dashboard" required /></label>
+          <label>Branch<select value={branchId} onChange={(e) => setBranchId(e.target.value)}><option value="">All branches</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name} ({b.code})</option>)}</select></label>
+          <label>Expires<select value={expires} onChange={(e) => setExpires(Number(e.target.value))}><option value={0}>Never</option><option value={30}>In 30 days</option><option value={90}>In 90 days</option><option value={365}>In a year</option></select></label>
+        </div>
+        <h3 className="set-sub">May read</h3>
+        <div className="set-checks col">
+          {datasets.map((d) => <label key={d.key} className={`set-check${scopes.includes(d.key) ? ' on' : ''}`}><input type="checkbox" checked={scopes.includes(d.key)} onChange={() => setScopes(scopes.includes(d.key) ? scopes.filter((x) => x !== d.key) : [...scopes, d.key])} /><span><b>{d.label}</b> <code>/{d.key}</code><small>{d.what}</small></span></label>)}
+        </div>
+        <Err msg={error} />
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Making…' : 'Make key'}</button></div>
+      </form>
+    </Modal>
+  )
+}

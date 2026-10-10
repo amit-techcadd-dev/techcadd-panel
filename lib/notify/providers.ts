@@ -1,8 +1,9 @@
 // One interface, swapped by configuration (insti.md §7). Adapters call the vendor HTTP API directly.
-// NOTE: these have not been exercised against live vendor accounts (no credentials in this environment);
-// the queue, dedupe and status handling around them are tested with a fake provider.
+// Settings come from Settings → E-mail / WhatsApp & SMS (saved in app_config), falling back to the server's
+// environment variables (EMAIL_USER, WHATSAPP_TOKEN, MSG91_AUTH_KEY...) when nothing is saved there.
+import { getConfig, type Channel, type EmailConfig, type SmsConfig, type WhatsAppConfig } from '@/lib/config/store'
 
-export type Channel = 'whatsapp' | 'sms' | 'email'
+export type { Channel }
 export type Outgoing = { channel: Channel; to: string; body: string; template: string; subject?: string; html?: string }
 export type SendResult = { ok: true; ref?: string } | { ok: false; error: string; retryable: boolean }
 
@@ -11,7 +12,7 @@ export interface Provider {
   send(m: Outgoing): Promise<SendResult>
 }
 
-const digits = (p: string) => p.replace(/\D/g, '').replace(/^0+/, '').replace(/^(?=\d{10}$)/, '91')
+const digits = (p: string, cc = '91') => p.replace(/\D/g, '').replace(/^0+/, '').replace(/^(?=\d{10}$)/, cc)
 
 async function post(url: string, init: RequestInit): Promise<{ status: number; json: unknown }> {
   const res = await fetch(url, { ...init, signal: AbortSignal.timeout(15000) })
@@ -19,80 +20,77 @@ async function post(url: string, init: RequestInit): Promise<{ status: number; j
 }
 
 /** Meta WhatsApp Cloud API. Business-initiated messages must use an approved template. */
-const whatsapp: Provider | null =
-  process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_ID
-    ? {
-        name: 'whatsapp-cloud',
-        async send(m) {
-          const { status, json } = await post(`https://graph.facebook.com/v20.0/${process.env.WHATSAPP_PHONE_ID}/messages`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              messaging_product: 'whatsapp', to: digits(m.to), type: 'template',
-              template: { name: process.env.WHATSAPP_TEMPLATE ?? m.template, language: { code: 'en' }, components: [{ type: 'body', parameters: [{ type: 'text', text: m.body }] }] },
-            }),
-          })
-          const ref = (json as { messages?: { id: string }[] } | null)?.messages?.[0]?.id
-          return status < 300 && ref ? { ok: true, ref } : { ok: false, error: `WhatsApp HTTP ${status}`, retryable: status >= 500 || status === 429 }
-        },
-      }
-    : null
+function whatsapp(c: WhatsAppConfig, token: string): Provider {
+  return {
+    name: 'whatsapp-cloud',
+    async send(m) {
+      const { status, json } = await post(`https://graph.facebook.com/${c.apiVersion || 'v20.0'}/${c.phoneNumberId}/messages`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp', to: digits(m.to, c.countryCode), type: 'template',
+          template: { name: c.reminderTemplate || m.template, language: { code: c.language || 'en' }, components: [{ type: 'body', parameters: [{ type: 'text', text: m.body }] }] },
+        }),
+      })
+      const ref = (json as { messages?: { id: string }[] } | null)?.messages?.[0]?.id
+      const why = (json as { error?: { message?: string } } | null)?.error?.message
+      return status < 300 && ref ? { ok: true, ref } : { ok: false, error: `WhatsApp HTTP ${status}${why ? `: ${why}` : ''}`, retryable: status >= 500 || status === 429 }
+    },
+  }
+}
 
 /** MSG91 transactional SMS (Flow API). */
-const sms: Provider | null =
-  process.env.MSG91_AUTH_KEY && process.env.MSG91_TEMPLATE_ID
-    ? {
-        name: 'msg91',
-        async send(m) {
-          const { status, json } = await post('https://control.msg91.com/api/v5/flow/', {
-            method: 'POST',
-            headers: { authkey: process.env.MSG91_AUTH_KEY!, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ template_id: process.env.MSG91_TEMPLATE_ID, recipients: [{ mobiles: digits(m.to), message: m.body }] }),
-          })
-          const ok = status < 300 && (json as { type?: string } | null)?.type === 'success'
-          return ok ? { ok: true, ref: (json as { message?: string }).message } : { ok: false, error: `MSG91 HTTP ${status}`, retryable: status >= 500 || status === 429 }
-        },
-      }
-    : null
+function sms(c: SmsConfig, authKey: string): Provider {
+  return {
+    name: 'msg91',
+    async send(m) {
+      const { status, json } = await post('https://control.msg91.com/api/v5/flow/', {
+        method: 'POST',
+        headers: { authkey: authKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ template_id: c.templateId, ...(c.senderId ? { sender: c.senderId } : {}), recipients: [{ mobiles: digits(m.to, c.countryCode), message: m.body }] }),
+      })
+      const ok = status < 300 && (json as { type?: string } | null)?.type === 'success'
+      return ok ? { ok: true, ref: (json as { message?: string }).message } : { ok: false, error: `MSG91 HTTP ${status}`, retryable: status >= 500 || status === 429 }
+    },
+  }
+}
 
-const SUBJECT: Record<string, string> = { ops_alert: 'techcadd — system alert', password_reset: 'techcadd — reset your password', branch_welcome: 'techcadd — your branch login' }
+const SUBJECT: Record<string, string> = { ops_alert: 'techcadd — system alert', password_reset: 'techcadd — reset your password', branch_welcome: 'techcadd — your login', settings_test: 'techcadd — test e-mail' }
 const subjectOf = (m: Outgoing) => m.subject ?? SUBJECT[m.template] ?? 'techcadd — fee reminder'
 
-/**
- * Any SMTP mailbox (EMAIL_USER / EMAIL_PASS; Gmail by default: use a Google "app password", not the account password).
- * EMAIL_HOST / EMAIL_PORT override the server; MAIL_FROM overrides the sender address.
- */
-const smtp: Provider | null =
-  process.env.EMAIL_USER && process.env.EMAIL_PASS
-    ? (() => {
-        let transport: import('nodemailer').Transporter | null = null
-        const port = Number(process.env.EMAIL_PORT ?? 465)
-        return {
-          name: 'smtp',
-          async send(m: Outgoing): Promise<SendResult> {
-            try {
-              const nodemailer = await import('nodemailer')
-              transport ??= nodemailer.createTransport({
-                host: process.env.EMAIL_HOST ?? 'smtp.gmail.com', port, secure: port === 465,
-                auth: { user: process.env.EMAIL_USER!, pass: process.env.EMAIL_PASS! },
-                connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 20000,
-              })
-              const info = await transport.sendMail({
-                from: { name: 'techcadd', address: process.env.MAIL_FROM || process.env.EMAIL_USER! },
-                to: m.to, subject: subjectOf(m), text: m.body, ...(m.html ? { html: m.html } : {}),
-              })
-              return { ok: true, ref: info.messageId }
-            } catch (e) {
-              const code = (e as { responseCode?: number }).responseCode
-              // 5xx = rejected for good (bad address, bad login); anything else (network, 4xx) is worth retrying
-              return { ok: false, error: `SMTP: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300), retryable: !(code && code >= 500) }
-            }
-          },
+/** Any SMTP mailbox (Gmail: use a Google "app password", not the account password). One transport per setting. */
+const transports = new Map<string, import('nodemailer').Transporter>()
+function smtp(c: EmailConfig, password: string): Provider {
+  return {
+    name: 'smtp',
+    async send(m: Outgoing): Promise<SendResult> {
+      try {
+        const id = JSON.stringify([c.host, c.port, c.security, c.user, password])
+        let t = transports.get(id)
+        if (!t) {
+          const nodemailer = await import('nodemailer')
+          t = nodemailer.createTransport({
+            host: c.host, port: c.port, secure: c.security === 'ssl', requireTLS: c.security === 'starttls', ignoreTLS: c.security === 'none',
+            auth: { user: c.user, pass: password }, connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 20000,
+          })
+          transports.clear()
+          transports.set(id, t)
         }
-      })()
-    : null
+        const info = await t.sendMail({
+          from: { name: c.fromName || 'techcadd', address: c.fromAddress || c.user }, ...(c.replyTo ? { replyTo: c.replyTo } : {}),
+          to: m.to, subject: subjectOf(m), text: m.body, ...(m.html ? { html: m.html } : {}),
+        })
+        return { ok: true, ref: info.messageId }
+      } catch (e) {
+        const code = (e as { responseCode?: number }).responseCode
+        // 5xx = rejected for good (bad address, bad login); anything else (network, 4xx) is worth retrying
+        return { ok: false, error: `SMTP: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300), retryable: !(code && code >= 500) }
+      }
+    },
+  }
+}
 
-/** SendGrid transactional email. */
+/** SendGrid transactional email (environment only: SENDGRID_API_KEY + MAIL_FROM), used when no SMTP is set. */
 const sendgrid: Provider | null =
   process.env.SENDGRID_API_KEY && process.env.MAIL_FROM
     ? {
@@ -108,13 +106,21 @@ const sendgrid: Provider | null =
       }
     : null
 
-/** The provider for a channel, or null when that channel is not configured (message stays queued). */
-// E-mail: an SMTP mailbox when configured, otherwise SendGrid.
-const email = smtp ?? sendgrid
-export const providerFor = (channel: Channel): Provider | null => ({ whatsapp, sms, email })[channel]
+/** The provider for a channel, or null when that channel is not set up or switched off (messages then stay queued). */
+export async function providerFor(channel: Channel): Promise<Provider | null> {
+  if (channel === 'email') {
+    const { config: c, secrets: s } = await getConfig('email')
+    return c.enabled && c.host && c.user && s.password ? smtp(c, s.password) : sendgrid
+  }
+  if (channel === 'whatsapp') {
+    const { config: c, secrets: s } = await getConfig('whatsapp')
+    return c.enabled && c.phoneNumberId && s.token ? whatsapp(c, s.token) : null
+  }
+  const { config: c, secrets: s } = await getConfig('sms')
+  return c.enabled && c.templateId && s.authKey ? sms(c, s.authKey) : null
+}
 
-/** Which channel fee reminders use: FEE_REMINDER_CHANNEL, default sms. */
-export const reminderChannel = (): Channel => {
-  const c = process.env.FEE_REMINDER_CHANNEL
-  return c === 'whatsapp' || c === 'email' ? c : 'sms'
+/** The channels fee reminders go out on (Settings → Reminders). */
+export async function reminderChannels(): Promise<Channel[]> {
+  return (await getConfig('reminders')).config.channels
 }
