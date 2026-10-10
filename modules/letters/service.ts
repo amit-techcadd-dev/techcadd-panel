@@ -344,7 +344,7 @@ export async function lettersFromRegistrations(tx: Tx, actor: Actor, q: { q?: st
       coalesce(r.joining_date, r.enrollment_date)::text as from_date, coalesce(r.expected_end_date, coalesce(r.joining_date, r.enrollment_date))::text as to_date,
       trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.gender, p.phone, p.email, p.address, co.title as course, co.skills, br.name as branch
     from registrations r join persons p on p.id = r.person_id join branches br on br.id = r.branch_id left join courses co on co.id = r.course_id
-    where (r.internship_offer or r.internship_completion) and r.status in ('active', 'completed')
+    where (r.internship_offer or r.internship_completion) and r.status <> 'discontinued'
       and not exists (select 1 from internships i where i.registration_id = r.id and i.status <> 'cancelled')
       and (${q.branchId}::uuid is null or r.branch_id = ${q.branchId}::uuid)
       ${like ? sql`and (p.first_name || ' ' || coalesce(p.last_name, '') ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like})` : sql``}

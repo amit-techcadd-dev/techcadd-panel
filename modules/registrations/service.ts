@@ -375,6 +375,9 @@ export type RegistrationDetails = {
   listFee: number | null; courseFee: number | null; gstAmount: number | null; totalFee: number; paid: number; balance: number
   feePlan: FeePlan | null; installments: { dueDate: string; amount: number; status: string }[]
   enquiryNo: string | null; upgradedFrom: string | null; photoId: string | null; createdBy: string | null; createdAt: string
+  // certificates and internship letters
+  projectCertificate: boolean
+  letters: RegistrationLettersView
 }
 
 /** Everything about one registration and its student: the details view of the registrations table and the ID card. */
@@ -384,7 +387,7 @@ export async function registrationDetails(tx: Tx, actor: Actor, rawId: string): 
   const res = await tx.execute<Record<string, never>>(sql`
     select r.id, r.reg_no, r.status::text as status, r.kind::text as kind, r.enrollment_date::text as enrollment_date, r.joining_date::text as joining_date,
       r.expected_end_date::text as expected_end_date, r.class_minutes_per_day, r.class_days_per_week, r.class_start_time, r.course_hours,
-      r.list_fee, r.course_fee, r.gst_amount, r.total_fee, r.fee_plan, r.custom_course, r.created_at, ${PERSON_COLS},
+      r.list_fee, r.course_fee, r.gst_amount, r.total_fee, r.fee_plan, r.custom_course, r.project_certificate, r.created_at, ${PERSON_COLS},
       br.name as branch, br.city as branch_city, d.name as department, coalesce(c.title, r.custom_course_title) as course, md.value as class_mode, ot.value as occupation,
       coalesce(b.charged - b.discounted - b.balance, 0)::int as paid, coalesce(b.balance, 0)::int as balance,
       e.enquiry_no, pr.reg_no as upgraded_from, u.name as created_by,
@@ -409,6 +412,28 @@ export async function registrationDetails(tx: Tx, actor: Actor, rawId: string): 
     listFee: r.list_fee, courseFee: r.course_fee, gstAmount: r.gst_amount, totalFee: r.total_fee, paid: r.paid, balance: r.balance,
     feePlan: r.fee_plan, installments: inst.rows.map((i) => ({ dueDate: i.due_date, amount: i.amount, status: i.status })),
     enquiryNo: r.enquiry_no, upgradedFrom: r.upgraded_from, photoId: r.photo_id, createdBy: r.created_by, createdAt: new Date(r.created_at).toISOString(),
+    projectCertificate: !!r.project_certificate, letters: await lettersView(tx, rawId),
+  }
+}
+
+/** The registration's internship letters and certificate, for the View window. */
+export type RegistrationLettersView = {
+  offer: boolean; completion: boolean; offerTemplate: string; completionTemplate: string
+  intern: { id: string; refNo: string; status: string; designation: string; offerIssuedAt: string | null; completedAt: string | null; wantsOffer: boolean } | null
+  certificate: { certNo: string; hash: string; issuedAt: string; revoked: boolean } | null
+}
+async function lettersView(tx: Tx, id: string): Promise<RegistrationLettersView> {
+  const [r] = (await tx.execute<Record<string, unknown>>(sql`
+    select r.internship_offer, r.internship_completion, ot.name as offer_tpl, ct.name as completion_tpl
+    from registrations r left join letter_templates ot on ot.id = r.offer_template_id left join letter_templates ct on ct.id = r.completion_template_id where r.id = ${id}`)).rows
+  const [i] = (await tx.execute<Record<string, unknown>>(sql`
+    select id, ref_no, status, designation, offer_issued_at, completed_at, wants_offer from internships where registration_id = ${id} and status <> 'cancelled' order by created_at desc limit 1`)).rows
+  const [c] = (await tx.execute<Record<string, unknown>>(sql`select cert_no, verification_hash, issued_at, is_revoked from certificates where registration_id = ${id}`)).rows
+  const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null)
+  return {
+    offer: !!r?.internship_offer, completion: !!r?.internship_completion, offerTemplate: (r?.offer_tpl as string) ?? 'Standard', completionTemplate: (r?.completion_tpl as string) ?? 'Standard',
+    intern: i ? { id: String(i.id), refNo: String(i.ref_no), status: String(i.status), designation: String(i.designation), offerIssuedAt: iso(i.offer_issued_at), completedAt: iso(i.completed_at), wantsOffer: !!i.wants_offer } : null,
+    certificate: c ? { certNo: String(c.cert_no), hash: String(c.verification_hash), issuedAt: iso(c.issued_at)!, revoked: !!c.is_revoked } : null,
   }
 }
 

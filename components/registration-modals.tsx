@@ -78,6 +78,16 @@ export function DetailsModal({ row, onClose }: { row: RegistrationRow; onClose: 
               <ol className="plan-lines">{d.installments.map((i, k) => <li className="plan-line" key={k}><i>{k + 1}</i><span>{i.status === 'paid' ? 'Paid' : 'To pay'}</span><span>{fmt(i.dueDate)}</span><strong>{inr(i.amount)}</strong></li>)}</ol>
             </section>
           )}
+          <section className="reg-view-block"><h3>Certificates and internship letters</h3>
+            <dl className="detail-list">
+              <div><dt>Course certificate</dt><dd>{d.letters.certificate ? <>{d.letters.certificate.revoked ? 'Revoked' : 'Issued'} {fmt(d.letters.certificate.issuedAt.slice(0, 10))} · <a href={`/verify/${d.letters.certificate.hash}/certificate`} target="_blank" rel="noreferrer">{d.letters.certificate.certNo}</a></> : 'Not issued yet'}</dd></div>
+              <div><dt>Project certificate</dt><dd>{d.projectCertificate ? (d.letters.certificate ? <a href={`/verify/${d.letters.certificate.hash}/certificate?kind=project`} target="_blank" rel="noreferrer">Included — open</a> : 'Included (with the course certificate)') : 'Not included'}</dd></div>
+              <div><dt>Internship selection letter</dt><dd>{!d.letters.offer && !(d.letters.intern?.wantsOffer) ? 'Not needed' : !d.letters.intern ? `Needed (${d.letters.offerTemplate}) — not set up yet` : d.letters.intern.offerIssuedAt ? <>Issued {fmt(d.letters.intern.offerIssuedAt.slice(0, 10))} · <a href={`/letters/${d.letters.intern.id}/internship_offer`} target="_blank" rel="noreferrer">Open letter</a></> : <>Waiting to be issued · <a href={`/letters/${d.letters.intern.id}/internship_offer`} target="_blank" rel="noreferrer">See draft</a></>}</dd></div>
+              <div><dt>Internship completion letter</dt><dd>{!d.letters.completion && !d.letters.intern ? 'Not needed' : !d.letters.intern ? `Needed (${d.letters.completionTemplate}) — not set up yet` : d.letters.intern.completedAt ? <>Issued {fmt(d.letters.intern.completedAt.slice(0, 10))} · <a href={`/letters/${d.letters.intern.id}/internship_completion`} target="_blank" rel="noreferrer">Open letter</a></> : d.letters.intern.status === 'completion_requested' ? <>Requested, waiting to be issued · <a href={`/letters/${d.letters.intern.id}/internship_completion`} target="_blank" rel="noreferrer">See draft</a></> : 'After the internship ends'}</dd></div>
+              {d.letters.intern && <div><dt>Internship</dt><dd>{d.letters.intern.designation} · {d.letters.intern.refNo}</dd></div>}
+            </dl>
+            {(d.letters.offer || d.letters.completion) && !d.letters.intern && <p className="section-hint" style={{ margin: '8px 0 0' }}>Set up the letters in Documents → Internship Requests → From registrations.</p>}
+          </section>
           {d.status === 'active' && !d.active && <p className="section-hint" style={{ margin: 0 }}>This student becomes active once at least {inr(MIN_FIRST_PAYMENT)} of the fee is received.</p>}
         </div>
       )}
