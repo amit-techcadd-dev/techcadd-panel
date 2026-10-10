@@ -1,5 +1,5 @@
 // The ONLY place money is written (P4). Balance is never stored: it is sum(fee_ledger) via v_fee_balance.
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
@@ -363,6 +363,16 @@ export type FeeRow = {
   /** The course runs from courseStart (joining, else registration date) to courseEnd (expected finish); see planLimits. */
   courseStart: string | null
   courseEnd: string | null
+  /** With the "Due in" month filter: what falls due in that month (or is overdue). */
+  monthDue: number | null
+}
+
+/** "Due in" filter: 'overdue' (an installment past its date) or a month 'YYYY-MM' (from today on, for this month). */
+function dueMonth(c: ReturnType<typeof cleanQuery>): SQL | null {
+  const m = c.f('month')
+  if (m === 'overdue') return sql`i.due_date < current_date`
+  if (m && /^\d{4}-(0[1-9]|1[0-2])$/.test(m)) return sql`i.due_date >= greatest(${m + '-01'}::date, current_date) and i.due_date < ${m + '-01'}::date + interval '1 month'`
+  return null
 }
 
 const FEES_FROM = sql`
@@ -393,6 +403,8 @@ function feesWhere(query: ListQuery) {
   if (c.id('dept')) parts.push(sql`r.department_id = ${c.id('dept')}`)
   const range = inRange(sql`nx.due_date`, c.from, c.to)
   if (range) parts.push(range)
+  const month = dueMonth(c)
+  if (month) parts.push(sql`exists (select 1 from installments i where i.registration_id = r.id and i.status = 'scheduled' and ${month})`)
   return { c, where: sql.join(parts, sql` and `) }
 }
 
@@ -404,6 +416,7 @@ const FEE_SORTS: Record<string, string> = {
 export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number; query?: ListQuery } = {}): Promise<FeeRow[]> {
   assertCan(actor, 'read', 'fee')
   const { c, where } = feesWhere({ ...opts.query, q: opts.query?.q ?? opts.q })
+  const month = dueMonth(c)
   const order = FEE_SORTS[c.sort]
     ? sql.raw(`${FEE_SORTS[c.sort]} ${c.dir} nulls last, r.created_at desc`)
     : sql`(b.balance > 0) desc, nx.due_date nulls last, r.created_at desc`
@@ -411,14 +424,15 @@ export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?:
     registration_id: string; reg_no: string; name: string; phone: string; course: string; status: string
     charged: number; discounted: number; paid: number; balance: number
     next_due: string | null; next_due_amount: number | null; days_overdue: number | null; fee_plan: FeePlan | null; scheduled: number
-    course_start: string | null; course_end: string | null
+    course_start: string | null; course_end: string | null; month_due: number | null
   }>(sql`
     select r.id as registration_id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone,
       coalesce(c.title, r.custom_course_title, d.name) as course, r.status,
       b.charged, b.discounted, b.paid, b.balance,
       nx.due_date::text as next_due, nx.amount as next_due_amount, greatest(current_date - nx.due_date, 0) as days_overdue, r.fee_plan,
       (select count(*)::int from installments i where i.registration_id = r.id and i.status = 'scheduled') as scheduled,
-      coalesce(r.joining_date, r.enrollment_date)::text as course_start, r.expected_end_date::text as course_end
+      coalesce(r.joining_date, r.enrollment_date)::text as course_start, r.expected_end_date::text as course_end,
+      ${month ? sql`(select sum(i.amount)::bigint from installments i where i.registration_id = r.id and i.status = 'scheduled' and ${month})` : sql`null::bigint`} as month_due
     ${FEES_FROM}
     where ${where}
     order by ${order}
@@ -427,8 +441,25 @@ export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?:
     registrationId: r.registration_id, regNo: r.reg_no, name: r.name, phone: r.phone, course: r.course, status: r.status,
     charged: r.charged, discounted: r.discounted, paid: r.paid, balance: r.balance,
     nextDue: r.next_due, nextDueAmount: r.next_due_amount, daysOverdue: Number(r.days_overdue ?? 0), plan: r.fee_plan, scheduled: r.scheduled,
-    courseStart: r.course_start, courseEnd: r.course_end,
+    courseStart: r.course_start, courseEnd: r.course_end, monthDue: r.month_due == null ? null : Number(r.month_due),
   }))
+}
+
+export type MonthDue = { key: string; amount: number; students: number }
+
+/** Installments still to collect: overdue, then this month (from today) and the next five months. Active and on-hold students. */
+export async function duesByMonth(tx: Tx, actor: Actor): Promise<MonthDue[]> {
+  assertCan(actor, 'read', 'fee')
+  const rows = (await tx.execute<{ k: string; amount: number; students: number }>(sql`
+    select case when i.due_date < current_date then 'overdue' else to_char(i.due_date, 'YYYY-MM') end as k,
+      sum(i.amount)::bigint as amount, count(distinct i.registration_id)::int as students
+    from installments i join registrations r on r.id = i.registration_id
+    where i.status = 'scheduled' and r.status in ('active', 'on_hold') and i.due_date < date_trunc('month', current_date) + interval '6 months'
+    group by 1`)).rows
+  const [m0] = (await tx.execute<{ m: string }>(sql`select to_char(current_date, 'YYYY-MM') as m`)).rows
+  const [y, mo] = m0.m.split('-').map(Number)
+  const keys = ['overdue', ...Array.from({ length: 6 }, (_, k) => { const d = new Date(Date.UTC(y, mo - 1 + k, 1)); return d.toISOString().slice(0, 7) })]
+  return keys.map((key) => { const r = rows.find((x) => x.k === key); return { key, amount: Number(r?.amount ?? 0), students: Number(r?.students ?? 0) } })
 }
 
 export async function listReceipts(tx: Tx, actor: Actor, registrationId: string) {
@@ -566,7 +597,7 @@ export async function studentFees(tx: Tx, actor: Actor, rawId: string): Promise<
       registrationId: r.registration_id, regNo: r.reg_no, name: r.name, phone: r.phone, course: r.course, status: r.status,
       charged: r.charged, discounted: r.discounted, paid: r.paid, balance: r.balance,
       nextDue: r.next_due, nextDueAmount: r.next_due_amount, daysOverdue: Number(r.days_overdue ?? 0), plan: r.fee_plan, scheduled: r.scheduled,
-      courseStart: r.course_start, courseEnd: r.course_end,
+      courseStart: r.course_start, courseEnd: r.course_end, monthDue: null,
     },
     branch: r.branch, department: r.department, enrollmentDate: r.enrollment_date, listFee: r.list_fee, gstAmount: r.gst_amount, totalFee: r.total_fee,
     installments: inst.map((i) => ({ id: i.id, dueDate: String(i.dueDate), amount: i.amount, status: i.status })),

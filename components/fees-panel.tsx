@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState, useTransition } from 'react'
-import { X } from 'lucide-react'
+import { Eye, X } from 'lucide-react'
 import { applyDiscountAction, changeTotalFeeAction, decideFeeChangeAction, feeScheduleAction, loadReceiptsAction, queryFeesAction, setFeePlanAction } from '@/app/actions'
 import { FeePlanEditor, newPlanState, planPayload, planStateProblem, type PlanState } from '@/components/fee-plan-editor'
 import { planLabel, planLimits } from '@/modules/fees/plan'
@@ -9,12 +9,31 @@ import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
 import type { Summaries } from '@/modules/reports/service'
-import type { FeeChangeRequestRow, FeeRow, InstallmentRow } from '@/modules/fees/service'
+import type { FeeChangeRequestRow, FeeRow, InstallmentRow, MonthDue } from '@/modules/fees/service'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const val = (fd: FormData, k: string) => { const v = fd.get(k); return typeof v === 'string' && v.trim() !== '' ? v.trim() : null }
 const toPaise = (v: string | null) => (v ? Math.round(Number(v) * 100) : 0)
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** 'overdue' or 'YYYY-MM' -> 'Overdue' / 'Nov 2026'. */
+const monthName = (key: string) => (key === 'overdue' ? 'Overdue' : `${MONTHS[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}`)
+
+/** Dues still to collect, month by month (overdue first); a click filters the list to that month. */
+function DueMonths({ dues, active, pick }: { dues: MonthDue[]; active: string | null; pick: (key: string) => void }) {
+  return (
+    <div className="due-months" role="group" aria-label="Dues by month">
+      {dues.map((m, i) => (
+        <button key={m.key} type="button" className={`due-month${m.key === 'overdue' ? ' overdue' : ''}${active === m.key ? ' on' : ''}`} aria-pressed={active === m.key} onClick={() => pick(active === m.key ? '' : m.key)}
+          title={active === m.key ? 'Show every student again' : `Show the students with fees due ${m.key === 'overdue' ? 'and overdue' : 'in ' + monthName(m.key)}`}>
+          <span>{m.key === 'overdue' ? 'Overdue' : i === 1 ? `This month · ${monthName(m.key)}` : i === 2 ? `Next month · ${monthName(m.key)}` : monthName(m.key)}</span>
+          <strong>{inr(m.amount)}</strong>
+          <small>{m.students ? `${m.students} student${m.students === 1 ? '' : 's'}` : 'Nothing due'}</small>
+        </button>
+      ))}
+    </div>
+  )
+}
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
@@ -33,10 +52,12 @@ function Frame({ inline, title, onClose, children }: { inline?: boolean; title: 
 }
 
 export function FeesPanel({
-  rows, total, summary, departments, requests, canCollect, canDiscount, notify,
+  rows, total, summary, departments, requests, dues, canCollect, canDiscount, notify,
 }: {
   /** Fee changes asked for by admissions, waiting for accounts. */
   requests: FeeChangeRequestRow[]
+  /** Dues by month: overdue, this month and the next five. */
+  dues: MonthDue[]
   rows: FeeRow[]
   total: number
   summary: Summaries['fees']
@@ -62,9 +83,11 @@ export function FeesPanel({
         <div><strong>{summary.registrations.toLocaleString('en-IN')}</strong><span>Registrations</span></div>
       </div>
       {requests.length > 0 && <FeeRequests requests={requests} canDecide={canCollect} notify={notify} />}
+      <DueMonths dues={dues} active={list.filter('month') || null} pick={(k) => list.setFilter('month', k)} />
       <div className="panel table-panel">
         <ListToolbar list={list} placeholder="Search by registration ID, name or phone…" dateLabel="Next due" dateFuture
           filters={[
+            { key: 'month', label: 'Due in', options: dues.map((m) => ({ value: m.key, label: monthName(m.key) })) },
             { key: 'balance', label: 'Balance', options: [{ value: 'due', label: 'Has dues' }, { value: 'overdue', label: 'Overdue' }, { value: 'cleared', label: 'Cleared' }] },
             { key: 'status', label: 'Registration', options: [{ value: 'active', label: 'Active' }, { value: 'on_hold', label: 'On hold' }, { value: 'discontinued', label: 'Discontinued' }, { value: 'completed', label: 'Completed' }] },
             { key: 'dept', label: 'Department', options: opts(departments, (d) => d.id, (d) => d.name) },
@@ -86,10 +109,11 @@ export function FeesPanel({
                   <td>{inr(r.charged - r.discounted)}{r.discounted > 0 && <small>after {inr(r.discounted)} discount</small>}</td>
                   <td>{inr(r.paid)}</td>
                   <td><strong className={r.balance > 0 ? 'text-amber' : 'text-green'}>{r.balance > 0 ? inr(r.balance) : 'Cleared'}</strong></td>
-                  <td>{r.nextDue ? <span className={r.daysOverdue > 0 ? 'due-text' : ''}>{fmt(r.nextDue)} · {inr(r.nextDueAmount ?? 0)}{r.daysOverdue > 0 ? ` · ${r.daysOverdue}d overdue` : ''}</span> : '—'}</td>
+                  <td>{r.nextDue ? <span className={r.daysOverdue > 0 ? 'due-text' : ''}>{fmt(r.nextDue)} · {inr(r.nextDueAmount ?? 0)}{r.daysOverdue > 0 ? ` · ${r.daysOverdue}d overdue` : ''}</span> : '—'}
+                    {list.filter('month') && r.monthDue ? <small className="month-due">{list.filter('month') === 'overdue' ? 'Overdue in all' : `Due in ${monthName(list.filter('month'))}`}: <strong>{inr(r.monthDue)}</strong></small> : null}</td>
                   <td>
                     <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-                      <a className="filter-button" href={`/fees/${r.registrationId}`}>Open</a>
+                      <a className="filter-button icon-only" href={`/fees/${r.registrationId}`} title="View this student's fees" aria-label={`View fees of ${r.name}`}><Eye size={15} /></a>
                       {r.paid > 0 && <button className="filter-button" onClick={() => setReceiptsFor(r)}>Receipts</button>}
                       {canCollect && r.balance > 0 && <a className="filter-button" href={`/fees/${r.registrationId}?tab=pay`}>Record payment</a>}
                       {canCollect && r.balance > 0 && <button className="filter-button" onClick={() => setPlanning(r)}>Plan</button>}
