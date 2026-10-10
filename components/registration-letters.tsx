@@ -1,44 +1,62 @@
 'use client'
-// A registration's internship letters, changeable after registering: which letters the student needs and from which
-// template. Letters not issued yet follow the change; issued ones keep their wording.
+// Edit registration (after registering): project certificate, mode of classes, and the internship letters the
+// student needs with their templates. Letters not issued yet follow the change; issued ones keep their wording.
+// Dates have their own window (with a reason), as do status and fees.
 import { useEffect, useState, useTransition } from 'react'
-import { registrationLettersAction, setRegistrationLettersAction } from '@/app/actions'
+import { registrationLettersAction, saveRegistrationEditAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import type { TemplateRef } from '@/modules/letters/service'
 
-type Letters = { offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null }
+type Edit = { projectCertificate: boolean; classModeId: string | null; offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null }
 
-export function RegistrationLettersModal({ registrationId, title, onClose, onSaved }: { registrationId: string; title: string; onClose: () => void; onSaved: () => void }) {
-  const [v, setV] = useState<Letters | null>(null)
+function YesNo({ label, value, set, note }: { label: string; value: boolean; set: (v: boolean) => void; note?: string }) {
+  return (
+    <div className="reg-field wide">
+      <span className="reg-field-label">{label}</span>
+      <div className="reg-seg" role="radiogroup" aria-label={label}>
+        <button type="button" role="radio" aria-checked={!value} className={!value ? 'on' : ''} onClick={() => set(false)}>No</button>
+        <button type="button" role="radio" aria-checked={value} className={value ? 'on' : ''} onClick={() => set(true)}>Yes</button>
+      </div>
+      {note && <small className="reg-note">{note}</small>}
+    </div>
+  )
+}
+
+export function RegistrationEditModal({ registrationId, title, classModes, onClose, onSaved }: {
+  registrationId: string; title: string; classModes: { id: string; value: string }[]; onClose: () => void; onSaved: () => void
+}) {
+  const [v, setV] = useState<Edit | null>(null)
   const [templates, setTemplates] = useState<TemplateRef[]>([])
   const [err, setErr] = useState('')
   const [pending, start] = useTransition()
   useEffect(() => {
     registrationLettersAction(registrationId).then((r) => {
       if (!r.ok) return setErr(r.error)
+      const { letters, options } = r.data!
       setTemplates(r.data!.templates)
-      setV(r.data!.letters ?? { offer: false, completion: false, offerTemplateId: null, completionTemplateId: null })
+      setV({
+        projectCertificate: options?.projectCertificate ?? false, classModeId: options?.classModeId ?? null,
+        offer: letters?.offer ?? false, completion: letters?.completion ?? false, offerTemplateId: letters?.offerTemplateId ?? null, completionTemplateId: letters?.completionTemplateId ?? null,
+      })
     })
   }, [registrationId])
-  const rows: [keyof Letters, keyof Letters, string, TemplateRef['kind']][] = [['offer', 'offerTemplateId', 'Internship selection letter', 'internship_offer'], ['completion', 'completionTemplateId', 'Internship completion letter', 'internship_completion']]
+  const tplSelect = (kind: TemplateRef['kind'], key: 'offerTemplateId' | 'completionTemplateId', label: string) => (
+    <select className="reg-tpl" value={v![key] ?? ''} onChange={(e) => setV({ ...v!, [key]: e.target.value || null })} aria-label={`${label} template`}>
+      {templates.filter((t) => t.kind === kind).map((t) => <option key={t.id ?? 'std'} value={t.id ?? ''}>{t.name}</option>)}
+    </select>
+  )
   return (
-    <Modal title={`Internship letters — ${title}`} onClose={onClose}>
+    <Modal title={`Edit registration — ${title}`} onClose={onClose}>
       {!v ? <p className="section-hint">{err || 'Loading…'}</p> : (
-        <form onSubmit={(e) => { e.preventDefault(); start(async () => { const r = await setRegistrationLettersAction(registrationId, v); if (!r.ok) return setErr(r.error); onSaved() }) }}>
-          <p className="section-hint">Which letters this student needs, and from which template. They are set up in Documents → Internship Requests (From registrations).</p>
+        <form onSubmit={(e) => { e.preventDefault(); start(async () => { const r = await saveRegistrationEditAction(registrationId, v); if (!r.ok) return setErr(r.error); onSaved() }) }}>
+          <p className="section-hint">Change what was chosen at registration. Dates, status and fees have their own buttons in the row.</p>
           <div className="wl-form">
-            {rows.map(([on, tpl, label, kind]) => (
-              <div key={on} className="reg-field wide">
-                <span className="reg-field-label">{label}</span>
-                <div className="reg-seg" role="radiogroup" aria-label={label}>
-                  <button type="button" role="radio" aria-checked={!v[on]} className={!v[on] ? 'on' : ''} onClick={() => setV({ ...v, [on]: false })}>No</button>
-                  <button type="button" role="radio" aria-checked={!!v[on]} className={v[on] ? 'on' : ''} onClick={() => setV({ ...v, [on]: true })}>Yes</button>
-                </div>
-                {v[on] && <select className="reg-tpl" value={(v[tpl] as string | null) ?? ''} onChange={(e) => setV({ ...v, [tpl]: e.target.value || null })} aria-label={`${label} template`}>
-                  {templates.filter((t) => t.kind === kind).map((t) => <option key={t.id ?? 'std'} value={t.id ?? ''}>{t.name}</option>)}
-                </select>}
-              </div>
-            ))}
+            <label className="wide">Mode of classes<select value={v.classModeId ?? ''} onChange={(e) => setV({ ...v, classModeId: e.target.value || null })}><option value="">—</option>{classModes.map((m) => <option key={m.id} value={m.id}>{m.value}</option>)}</select></label>
+            <YesNo label="Project certificate included" value={v.projectCertificate} set={(x) => setV({ ...v, projectCertificate: x })} note="Yes: a project certificate comes with the course certificate (signed by the category head)." />
+            <YesNo label="Internship selection letter" value={v.offer} set={(x) => setV({ ...v, offer: x })} />
+            {v.offer && <div className="wide" style={{ marginTop: -6 }}>{tplSelect('internship_offer', 'offerTemplateId', 'Selection letter')}</div>}
+            <YesNo label="Internship completion letter" value={v.completion} set={(x) => setV({ ...v, completion: x })} note={v.offer || v.completion ? 'The letters are set up in Documents → Internship Requests (From registrations), where the role, stipend and hours are added.' : undefined} />
+            {v.completion && <div className="wide" style={{ marginTop: -6 }}>{tplSelect('internship_completion', 'completionTemplateId', 'Completion letter')}</div>}
           </div>
           <Err msg={err} />
           <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save'}</button></div>

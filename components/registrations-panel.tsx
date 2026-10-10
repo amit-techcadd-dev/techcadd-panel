@@ -3,8 +3,8 @@
 import { AddButton } from '@/components/branch-gate'
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { BriefcaseBusiness, CalendarClock, Eye, FolderOpen, IdCard, IndianRupee, Plus, RefreshCw, X } from 'lucide-react'
-import { RegistrationLettersModal } from '@/components/registration-letters'
+import { CalendarClock, Pencil, Eye, FolderOpen, IdCard, IndianRupee, Plus, RefreshCw, X } from 'lucide-react'
+import { RegistrationEditModal } from '@/components/registration-letters'
 import { DatesForm, DetailsModal } from '@/components/registration-modals'
 import { MIN_FIRST_PAYMENT } from '@/modules/fees/plan'
 import { deleteDocumentAction, listDocumentsAction, queryRegistrationsAction, transitionRegistrationAction } from '@/app/actions'
@@ -131,7 +131,7 @@ export function RegistrationsPanel({
                     <button className="filter-button icon-only" title="View full details" aria-label={`View ${r.regNo}`} onClick={() => setViewing(r)}><Eye size={15} /></button>
                     <a className="filter-button icon-only" title="ID card" aria-label={`ID card of ${r.regNo}`} href={`/registrations/${r.id}/id-card`} target="_blank" rel="noreferrer"><IdCard size={15} /></a>
                     <button className="filter-button icon-only" title="Documents" aria-label={`Documents of ${r.regNo}`} onClick={() => setDocsFor(r)}><FolderOpen size={15} /></button>
-                    {canUpdate && <button className="filter-button icon-only" title="Internship letters: selection and completion, and their templates" aria-label={`Internship letters of ${r.regNo}`} onClick={() => setLettersFor(r)}><BriefcaseBusiness size={15} /></button>}
+                    {canUpdate && <button className="filter-button icon-only" title="Edit: project certificate, mode of classes, internship letters" aria-label={`Edit ${r.regNo}`} onClick={() => setLettersFor(r)}><Pencil size={15} /></button>}
                     {canUpdate && <button className="filter-button icon-only" title="Edit dates (back-date)" aria-label={`Edit dates of ${r.regNo}`} onClick={() => setDating(r)}><CalendarClock size={15} /></button>}
                     <a className="filter-button icon-only" title="Fees: details, installments and fee update request" aria-label={`Fees of ${r.regNo}`} href={`/fees/${r.id}`}><IndianRupee size={15} /></a>
                     {canUpdate && REG_TRANSITIONS[r.status].length > 0 && (r.status !== 'discontinued' || canReactivate) && <button className="filter-button icon-only" title="Update status" aria-label={`Update status of ${r.regNo}`} onClick={() => setEditing(r)}><RefreshCw size={15} /></button>}
@@ -148,7 +148,7 @@ export function RegistrationsPanel({
       {viewing && <DetailsModal row={viewing} onClose={() => setViewing(null)} />}
       {dating && <DatesForm row={dating} onClose={() => setDating(null)} onDone={(m) => { setDating(null); notify(m) }} />}
       {editing && <StatusForm row={editing} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
-      {lettersFor && <RegistrationLettersModal registrationId={lettersFor.id} title={`${lettersFor.name} (${lettersFor.regNo})`} onClose={() => setLettersFor(null)} onSaved={() => { setLettersFor(null); notify('Internship letters saved') }} />}
+      {lettersFor && <RegistrationEditModal registrationId={lettersFor.id} title={`${lettersFor.name} (${lettersFor.regNo})`} classModes={catalogs.classModes} onClose={() => setLettersFor(null)} onSaved={() => { setLettersFor(null); notify('Registration saved'); router.refresh() }} />}
     </section>
   )
 }

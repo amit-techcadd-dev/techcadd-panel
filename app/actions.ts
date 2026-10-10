@@ -18,7 +18,7 @@ import { applyDiscount, listReceipts, recordPayment, type DiscountInput, type Re
 import { studentFees, changeTotalFee, decideFeeChange, feeSchedule, requestFeeChange, setFeePlan, type FeeChangeInput, type FeePlanInput } from '@/modules/fees/service'
 import type { RegDatesInput } from '@/modules/registrations/validators'
 import { setMyAadhaar } from '@/modules/portal/service'
-import { callForRegistration, registrationDetails, updateRegistrationDates, createRegistration, enquiryForRegistration, registrationForUpgrade, searchRegistrationSources, searchRegistrationsToUpgrade, transitionRegistration, type SourceFilter } from '@/modules/registrations/service'
+import { callForRegistration, registrationDetails, updateRegistrationDates, createRegistration, enquiryForRegistration, registrationForUpgrade, searchRegistrationSources, searchRegistrationsToUpgrade, transitionRegistration, type SourceFilter, registrationOptions, updateRegistrationOptions } from '@/modules/registrations/service'
 import type { CreateRegistrationInput, RegTransitionInput } from '@/modules/registrations/validators'
 import { assignWebLead, listWebLeads, editWebLead, deleteWebLead } from '@/modules/web-leads/service'
 
@@ -903,7 +903,17 @@ export async function setRegistrationLettersAction(registrationId: string, v: { 
 }
 export async function registrationLettersAction(registrationId: string) {
   const { actor } = await getActor()
-  return run(() => withTenant(actor, async (tx) => ({ letters: await registrationLetters(tx, registrationId), templates: await listTemplates(tx) })))
+  return run(() => withTenant(actor, async (tx) => ({ letters: await registrationLetters(tx, registrationId), templates: await listTemplates(tx), options: await registrationOptions(tx, registrationId) })))
+}
+/** Edit registration: project certificate, mode of classes and internship letters, saved together. */
+export async function saveRegistrationEditAction(registrationId: string, v: { projectCertificate: boolean; classModeId: string | null; offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null }) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => {
+    await updateRegistrationOptions(tx, actor, registrationId, { projectCertificate: v.projectCertificate, classModeId: v.classModeId })
+    await setRegistrationLetters(tx, actor, registrationId, { offer: v.offer, completion: v.completion, offerTemplateId: v.offerTemplateId, completionTemplateId: v.completionTemplateId })
+  }))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
 }
 export async function updateCourseSkillsAction(id: string, skills: string) {
   const { actor } = await getActor()

@@ -411,3 +411,17 @@ export async function registrationDetails(tx: Tx, actor: Actor, rawId: string): 
     enquiryNo: r.enquiry_no, upgradedFrom: r.upgraded_from, photoId: r.photo_id, createdBy: r.created_by, createdAt: new Date(r.created_at).toISOString(),
   }
 }
+
+/** Options changeable after registering: the project certificate and the mode of classes (letters: see modules/letters). */
+export async function updateRegistrationOptions(tx: Tx, actor: Actor, id: string, v: { projectCertificate: boolean; classModeId: string | null }) {
+  assertCan(actor, 'update', 'registration')
+  const [reg] = await tx.select({ id: registrations.id, projectCertificate: registrations.projectCertificate, classModeId: registrations.classModeId }).from(registrations).where(eq(registrations.id, id)).for('update')
+  if (!reg) throw new Error('Registration not found')
+  await tx.update(registrations).set({ projectCertificate: v.projectCertificate, classModeId: v.classModeId || null, updatedAt: new Date() }).where(eq(registrations.id, id))
+  await audit(tx, actor, { action: 'update', entity: 'registration_options', entityId: id, before: reg, after: v })
+}
+
+export async function registrationOptions(tx: Tx, id: string) {
+  const [r] = await tx.select({ projectCertificate: registrations.projectCertificate, classModeId: registrations.classModeId }).from(registrations).where(eq(registrations.id, id))
+  return r ?? null
+}
