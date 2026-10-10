@@ -9,8 +9,27 @@ import { arcLetters, durationText, fmtCertDate, ring, rosette, SEAL_TOP } from '
 export type CertData = {
   name: string; course: string; branch: string; certNo: string; issuedAt: string; revoked: boolean
   projectCertificate: boolean; department: string; joined: string; ended: string | null; durationWeeks: number | null; hours: number | null; modules: string[]
+  signatures: { course: Signer[]; project: Signer[] }
 }
 export type CertKind = 'course' | 'project'
+type Signer = { image: string | null; name: string | null; title: string }
+
+/** Signature blocks side by side: the signature (or a blank line to sign by hand), the name and the title. */
+function Signers({ list, style }: { list: Signer[]; style: React.CSSProperties }) {
+  return (
+    <div style={{ position: 'absolute', display: 'flex', gap: '12mm', ...style }}>
+      {list.map((s, i) => (
+        <div key={i} style={{ width: '58mm', fontFamily: 'system-ui, sans-serif' }}>
+          <div style={{ height: '14mm', display: 'flex', alignItems: 'flex-end' }}>{s.image && <img src={s.image} alt="" style={{ maxHeight: '14mm', maxWidth: '56mm', objectFit: 'contain' }} />}</div>
+          <div style={{ borderTop: '0.3mm solid #6b7280', paddingTop: '1.5mm', fontSize: '3mm', lineHeight: 1.4, color: '#555b66' }}>
+            {s.name && <div style={{ color: '#2b2f38', fontWeight: 600 }}>{s.name}</div>}
+            <div>{s.title}</div>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
 
 const NAVY = '#1f2a6b'
 const SERIF = '"Cambria", "Georgia", "Times New Roman", serif'
@@ -103,10 +122,7 @@ function CourseSheet({ v, qr, verifyUrl }: { v: CertData; qr: string; verifyUrl:
         </div>
       </div>
 
-      <div style={{ position: 'absolute', left: '22mm', bottom: '26mm', width: '78mm' }}>
-        <div style={{ height: '12mm' }} />
-        <div style={{ borderTop: '0.3mm dotted #6b7280', paddingTop: '2mm', fontSize: '3.2mm', color: '#555b66', lineHeight: 1.5 }}>Authorised Signatory<br />techcadd, {v.branch}</div>
-      </div>
+      <Signers list={v.signatures.course} style={{ left: '22mm', bottom: '22mm' }} />
 
       <div style={{ position: 'absolute', right: '24mm', bottom: '18mm', display: 'flex', gap: '4mm', alignItems: 'flex-end', textAlign: 'right', fontFamily: 'system-ui, sans-serif' }}>
         <div style={{ fontSize: '2.8mm', color: '#555b66', lineHeight: 1.6 }}>
@@ -163,6 +179,7 @@ function ProjectSheet({ v, qr, verifyUrl }: { v: CertData; qr: string; verifyUrl
         </div>
       </div>
 
+      <Signers list={v.signatures.project} style={{ left: '84mm', bottom: '22mm' }} />
       <div style={{ position: 'absolute', left: '84mm', bottom: '12mm', width: '95mm', fontFamily: 'system-ui, sans-serif', fontSize: '2.1mm', color: '#6b7280', lineHeight: 1.45 }}>
         This certificate is issued by techcadd, {v.branch}, for project work done during the course named above. It does not confer a university degree or academic credit.
       </div>

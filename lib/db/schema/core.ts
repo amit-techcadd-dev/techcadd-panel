@@ -1,5 +1,6 @@
 import {
   boolean,
+  customType,
   index,
   integer,
   jsonb,
@@ -12,6 +13,9 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
+
+/** Binary data (signature images), stored in the database so a redeploy cannot lose it. */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' })
 
 export const lookupKindEnum = pgEnum('lookup_kind', [
   'enquiry_source',
@@ -117,6 +121,19 @@ export const departments = pgTable(
     name: text('name').notNull(),
     sortOrder: integer('sort_order').notNull().default(0),
     isActive: boolean('is_active').notNull().default(true),
+    // As a course category: a remark, its head (the instructor whose signature goes on certificates), and approval:
+    // head office adds approved ones; a branch admin asks for one (pending) and head office approves it.
+    remark: text('remark'),
+    headName: text('head_name'),
+    headSignature: bytea('head_signature'),
+    headSignatureMime: text('head_signature_mime'), // image/png | image/jpeg
+    status: text('status').notNull().default('approved'), // approved | pending | rejected
+    requestedBy: uuid('requested_by'),
+    requestedBranchId: uuid('requested_branch_id'),
+    requestedAt: timestamp('requested_at', { withTimezone: true }),
+    decidedBy: uuid('decided_by'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    rejectionReason: text('rejection_reason'),
   },
   (t) => [uniqueIndex('departments_name_uq').on(t.name)],
 )

@@ -6,6 +6,7 @@ import { certHash, hashMatches } from '@/lib/certificate-hash'
 import { branches, certificateRequests, certificates, courses, departments, persons, registrations } from '@/lib/db/schema'
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
 import { nextCertNo } from '@/lib/numbering'
+import { authorisedSignatureInfo, getSignatureChoice, signatureImage } from '@/modules/catalog/categories'
 import type { ListQuery } from '@/lib/list-query'
 import { cleanQuery, inRange } from '@/lib/list-query-sql'
 
@@ -195,12 +196,20 @@ export async function certificateOverview(tx: Tx, actor: Actor): Promise<CertOve
   return (await certificatePage(tx, actor, { limit: 100000 })).rows
 }
 
+/** The signatures a certificate carries: the course one per the head office choice; the project one only the category head. */
+export type CertSignatures = {
+  course: CertSigner[]
+  project: CertSigner[]
+}
+export type CertSigner = { image: string | null; name: string | null; title: string }
+
 export type Verification =
   | { found: false }
   | {
       found: true; revoked: boolean; certNo: string; name: string; course: string; branch: string; issuedAt: string; revokedReason: string | null
       // for the two certificate designs (course completion, and the project certificate when the registration includes one)
       projectCertificate: boolean; department: string; joined: string; ended: string | null; durationWeeks: number | null; hours: number | null; modules: string[]
+      signatures: CertSignatures
     }
 
 /** Public check (no login). Looks up by hash, then re-derives the HMAC so a tampered row cannot pass. */
@@ -216,6 +225,7 @@ export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verific
         first: persons.firstName, last: persons.lastName, course: sql<string | null>`coalesce(${courses.title}, ${registrations.customCourseTitle})`, dept: departments.name, branch: branches.name,
         project: registrations.projectCertificate, joined: sql<string>`coalesce(${registrations.joiningDate}, ${registrations.enrollmentDate})::text`, ended: sql<string | null>`${registrations.expectedEndDate}::text`,
         weeks: sql<number | null>`coalesce(${courses.durationWeeks}, (${registrations.customCourse}->>'durationWeeks')::int)`, hours: registrations.courseHours, custom: registrations.customCourse,
+        deptId: departments.id, headName: departments.headName,
       })
       .from(registrations)
       .innerJoin(persons, eq(persons.id, registrations.personId))
@@ -228,6 +238,16 @@ export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verific
       name: `${row.first} ${row.last ?? ''}`.trim(), course: row.course ?? row.dept, branch: row.branch, issuedAt: c.issuedAt.toISOString(),
       projectCertificate: row.project, department: row.dept, joined: row.joined, ended: row.ended, durationWeeks: row.weeks, hours: row.hours,
       modules: (row.custom?.modules ?? []).map((m) => m.name).filter(Boolean),
+      signatures: await certSignatures(tx, row.deptId, row.dept, row.headName),
     } as const
   }
+}
+
+/** Who signs: the authorised signatory and/or the instructor (the head of the course's category), per Settings. */
+async function certSignatures(tx: Tx, deptId: string, dept: string, headName: string | null): Promise<CertSignatures> {
+  const choice = await getSignatureChoice(tx)
+  const info = await authorisedSignatureInfo(tx)
+  const authorised: CertSigner = { image: await signatureImage(tx, { authorised: true }), name: info?.name ?? null, title: info?.title || 'Authorised Signatory' }
+  const instructor: CertSigner = { image: await signatureImage(tx, { departmentId: deptId }), name: headName, title: `Instructor · ${dept}` }
+  return { course: choice === 'authorised' ? [authorised] : choice === 'instructor' ? [instructor] : [authorised, instructor], project: [{ ...instructor, title: `Category Head · ${dept}` }] }
 }

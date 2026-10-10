@@ -1,6 +1,7 @@
 'use server'
 // Thin server actions: authenticate -> validate -> call the module service inside withTenant.
 import { cookies, headers } from 'next/headers'
+import { createCategory, decideCategory, setSignatureChoice, updateCategory, type CategoryInput } from '@/modules/catalog/categories'
 import { cancelInternship, createInternship, issueCompletion, issueOffer, requestCompletion, resetTemplate, saveTemplate, updateInternship, type InternInput } from '@/modules/letters/service'
 import { revalidatePath } from 'next/cache'
 import { ACTING_BRANCH_COOKIE, getActor } from '@/lib/auth/current'
@@ -854,5 +855,31 @@ export async function resetLetterTemplateAction(kind: string) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => resetTemplate(tx, actor, kind)))
   if (res.ok) revalidatePath('/letter-templates')
+  return res
+}
+
+// ---- Course categories and certificate signatures
+export async function createCategoryAction(input: CategoryInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => createCategory(tx, actor, input)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function updateCategoryAction(id: string, input: CategoryInput & { isActive?: boolean }) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => updateCategory(tx, actor, id, input)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function decideCategoryAction(id: string, approve: boolean, reason?: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => decideCategory(tx, actor, id, approve, reason)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function setSignatureChoiceAction(choice: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => setSignatureChoice(tx, actor, choice)))
+  if (res.ok) revalidatePath('/settings')
   return res
 }

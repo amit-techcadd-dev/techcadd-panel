@@ -1,5 +1,5 @@
 // Read side of the catalogs (P3): every dropdown in the UI comes from here.
-import { asc, eq, sql } from 'drizzle-orm'
+import { and, asc, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan } from '@/lib/auth/permissions'
@@ -24,7 +24,7 @@ export async function loadCatalogs(tx: Tx): Promise<Catalogs> {
   const all = await tx.select().from(lookups).where(eq(lookups.isActive, true)).orderBy(asc(lookups.sortOrder))
   const of = (kind: string) => all.filter((l) => l.kind === kind).map((l) => ({ id: l.id, value: l.value }))
   return {
-    departments: (await tx.select().from(departments).where(eq(departments.isActive, true)).orderBy(asc(departments.sortOrder))).map((d) => ({ id: d.id, name: d.name })),
+    departments: (await tx.select().from(departments).where(and(eq(departments.isActive, true), eq(departments.status, 'approved'))).orderBy(asc(departments.sortOrder))).map((d) => ({ id: d.id, name: d.name })),
     courses: (await tx.select().from(courses).where(eq(courses.isActive, true)).orderBy(asc(courses.title))).map((c) => ({ id: c.id, title: c.title, departmentId: c.departmentId, baseFee: c.baseFee, durationWeeks: c.durationWeeks })),
     sources: of('enquiry_source'),
     classModes: of('class_mode'),

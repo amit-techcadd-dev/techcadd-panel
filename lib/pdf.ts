@@ -112,6 +112,7 @@ export async function receiptPdf(r: ReceiptView, verifyUrl: string): Promise<Uin
 export type CertPdfData = {
   name: string; course: string; branch: string; certNo: string; issuedAt: string; revoked: boolean
   department: string; joined: string; ended: string | null; durationWeeks: number | null; hours: number | null; modules: string[]
+  signatures?: { course: PdfSigner[]; project: PdfSigner[] }
 }
 
 /** Text wrapped to a width, line by line from the top (y is the first line's baseline). Returns the y after the last line. */
@@ -143,6 +144,27 @@ function sealPdf(page: PDFPage, H: number, cx: number, cy: number, r: number, co
   }
   text(page, 'techcadd', cx * MM, H - (cy - 1) * MM, sans, r * 0.19 * MM, { align: 'center', color: navy })
   text(page, 'CERTIFIED', cx * MM, H - (cy + r * 0.2) * MM, sans, r * 0.1 * MM, { align: 'center', color })
+}
+
+type PdfSigner = { image: string | null; name: string | null; title: string }
+/** Signature blocks side by side from (x, lineY): the image above the line (or a blank line), the name and title below. */
+async function signersPdf(doc: PDFDocument, page: PDFPage, list: PdfSigner[], x: number, lineY: number, font: PDFFont, bold: PDFFont, grey: RGB, ink: RGB) {
+  for (const [i, s] of list.entries()) {
+    const left = x + i * 70 * MM
+    if (s.image) {
+      const m = /^data:(image\/(?:png|jpeg));base64,(.+)$/.exec(s.image)
+      if (m) {
+        const bytes = Buffer.from(m[2], 'base64')
+        const img = m[1] === 'image/png' ? await doc.embedPng(bytes) : await doc.embedJpg(bytes)
+        const h = Math.min(14 * MM, (56 * MM * img.height) / img.width), w = (h * img.width) / img.height
+        page.drawImage(img, { x: left, y: lineY + 1 * MM, width: w, height: h })
+      }
+    }
+    page.drawLine({ start: { x: left, y: lineY }, end: { x: left + 58 * MM, y: lineY }, thickness: 0.7, color: hex('#6b7280') })
+    let ty = lineY - 4.2 * MM
+    if (s.name) { text(page, s.name, left, ty, bold, 8.5, { color: ink, maxWidth: 58 * MM }); ty -= 3.8 * MM }
+    text(page, s.title, left, ty, font, 8, { color: grey, maxWidth: 58 * MM })
+  }
 }
 
 const certLogo = async (doc: PDFDocument) => {
@@ -187,9 +209,7 @@ export async function certificatePdf(v: CertPdfData, _hash: string, verifyUrl: s
     text(page, v.course, 22 * MM, y(108), serif, 19, { color: navy, maxWidth: 170 * MM })
     para(page, `a ${dur ? `${dur} ` : ''}course in ${v.department} at techcadd, ${v.branch}${span ? `, ${span}` : ''}.`, 22 * MM, y(118), serif, 10, 165 * MM, 15, grey)
 
-    page.drawLine({ start: { x: 22 * MM, y: 44 * MM }, end: { x: 100 * MM, y: 44 * MM }, thickness: 0.6, color: hex('#6b7280'), dashArray: [1.5, 1.5] })
-    text(page, 'Authorised Signatory', 22 * MM, 39 * MM, serif, 9, { color: grey })
-    text(page, `techcadd, ${v.branch}`, 22 * MM, 34 * MM, serif, 9, { color: grey })
+    await signersPdf(doc, page, v.signatures?.course ?? [], 22 * MM, 36 * MM, sans, sansB, grey, ink)
 
     drawQr(page, verifyUrl, W - 44 * MM, 18 * MM, 20 * MM)
     const R = W - 48 * MM
@@ -229,6 +249,7 @@ export async function certificatePdf(v: CertPdfData, _hash: string, verifyUrl: s
     const after = para(page, v.course, 84 * MM, y(92), sansB, 26, 120 * MM, 30, hex('#1f2433'))
     para(page, 'Students who earn the techcadd Project Certificate have planned, built and presented a practical project using the skills of this course, under the guidance of their techcadd trainers. The project was reviewed and approved before this certificate was issued.',
       84 * MM, after - 8, sans, 9.2, 112 * MM, 13.5, grey)
+    await signersPdf(doc, page, v.signatures?.project ?? [], 84 * MM, 36 * MM, sans, sansB, grey, ink)
     para(page, `This certificate is issued by techcadd, ${v.branch}, for project work done during the course named above. It does not confer a university degree or academic credit.`, 84 * MM, 20 * MM, sans, 6, 95 * MM, 8, hex('#6b7280'))
 
     drawQr(page, verifyUrl, W - 32 * MM, 12 * MM, 18 * MM)

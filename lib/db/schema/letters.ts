@@ -1,4 +1,4 @@
-import { date, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { customType, date, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
 import { branches, users } from './core'
 import { registrations } from './registrations'
 
@@ -48,4 +48,17 @@ export const internships = pgTable('internships', {
   completedAt: timestamp('completed_at', { withTimezone: true }),
   completionText: text('completion_text'), // the certificate as issued (frozen)
   cancelReason: text('cancel_reason'),
+})
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' })
+
+// The authorised signatory's signature for the certificates (key 'authorised'), uploaded by head office in Settings.
+export const signatureImages = pgTable('signature_images', {
+  key: text('key').primaryKey(),
+  signerName: text('signer_name'),
+  signerTitle: text('signer_title'),
+  mime: text('mime').notNull(), // image/png | image/jpeg
+  data: bytea('data').notNull(),
+  updatedBy: uuid('updated_by').references(() => users.id),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
