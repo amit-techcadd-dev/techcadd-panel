@@ -31,7 +31,7 @@ const Section = ({ title, rows }: { title: string; rows: [string, React.ReactNod
 )
 
 /** Everything on record about the student and this registration. */
-export function DetailsModal({ row, onClose }: { row: RegistrationRow; onClose: () => void }) {
+export function DetailsModal({ row, onClose }: { row: Pick<RegistrationRow, 'id' | 'regNo' | 'name'>; onClose: () => void }) {
   const [d, setD] = useState<RegistrationDetails | null>(null)
   const [error, setError] = useState('')
   useEffect(() => { registrationDetailsAction(row.id).then((r) => (r.ok && r.data ? setD(r.data) : setError(r.ok ? 'Not found' : r.error))) }, [row.id])

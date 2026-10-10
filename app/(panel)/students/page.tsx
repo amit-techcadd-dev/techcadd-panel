@@ -11,6 +11,6 @@ export default async function Page() {
   const d = await withTenant(actor, async (tx) => ({ certs: await certificatePage(tx, actor, { limit: 25 }), sums: await summaries(tx, actor), departments: (await loadCatalogs(tx)).departments }))
   return <Screen name="students" props={{
     rows: d.certs.rows, total: d.certs.total, summary: d.sums.students, departments: d.departments,
-    canRequest: ok('create', 'certificate'), canApprove: ok('approve', 'certificate'), canClear: ok('clear', 'certificate'), canCreateLogin: ok('create', 'user'),
+    canCreateLogin: ok('create', 'user'),
   }} />
 }

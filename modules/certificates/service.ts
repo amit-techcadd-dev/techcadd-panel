@@ -123,6 +123,10 @@ export type CertOverviewRow = {
   requestId: string | null; requestStatus: string | null; feeCleared: boolean
   certificateId: string | null; certNo: string | null; verificationHash: string | null; revoked: boolean
   hasLogin: boolean; email: string | null
+  joined: string; ends: string | null
+  /** The student's documents: project certificate and internship letters only when the registration includes them. */
+  projectCertificate: boolean
+  internship: { offer: boolean; completion: boolean; offerIssued: boolean; completionIssued: boolean; completionRequested: boolean }
 }
 
 const CERT_FROM = sql`
@@ -132,7 +136,8 @@ const CERT_FROM = sql`
     left join courses c on c.id = r.course_id
     join v_certificate_eligibility e on e.registration_id = r.id
     left join lateral (select q.id, q.status, q.fee_cleared_at is not null as cleared from certificate_requests q where q.registration_id = r.id order by q.requested_at desc limit 1) rq on true
-    left join certificates ce on ce.registration_id = r.id`
+    left join certificates ce on ce.registration_id = r.id
+    left join lateral (select i.offer_issued_at, i.completed_at, i.status, i.wants_offer from internships i where i.registration_id = r.id and i.status <> 'cancelled' order by i.created_at desc limit 1) it on true`
 
 const ELIGIBLE = sql`(e.registration_status in ('active', 'completed') and e.fee_balance <= 0 and e.sessions_total > 0 and e.attendance_pct >= e.min_attendance_pct and e.capstone_ok)`
 
@@ -167,11 +172,15 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
   const res = await tx.execute<EligibilityRow & {
     id: string; reg_no: string; name: string; course: string; req_id: string | null; req_status: string | null; req_cleared: boolean | null
     cert_id: string | null; cert_no: string | null; hash: string | null; revoked: boolean | null; user_id: string | null; email: string | null
+    joined: string; ends: string | null; project_certificate: boolean; internship_offer: boolean; internship_completion: boolean
+    offer_issued: boolean; completion_issued: boolean; completion_requested: boolean; has_intern: boolean; wants_offer: boolean | null
   }>(sql`
     select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, coalesce(c.title, r.custom_course_title, d.name) as course,
       e.fee_balance, e.attendance_pct, e.min_attendance_pct, e.sessions_total, e.capstone_ok, e.registration_status,
       rq.id as req_id, rq.status as req_status, rq.cleared as req_cleared, ce.id as cert_id, ce.cert_no, ce.verification_hash as hash, ce.is_revoked as revoked,
-      p.user_id, p.email
+      p.user_id, p.email, coalesce(r.joining_date, r.enrollment_date)::text as joined, r.expected_end_date::text as ends,
+      r.project_certificate, r.internship_offer, r.internship_completion, it.status is not null as has_intern, it.wants_offer,
+      it.offer_issued_at is not null as offer_issued, it.completed_at is not null as completion_issued, it.status = 'completion_requested' as completion_requested
     ${CERT_FROM}
     where ${where}
     order by ${order}
@@ -186,7 +195,11 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
     rows: res.rows.map((r) => ({
       registrationId: r.id, regNo: r.reg_no, name: r.name, course: r.course, eligibility: eligibilityFrom(r.id, r),
       requestId: r.req_id, requestStatus: r.req_status, feeCleared: !!r.req_cleared, certificateId: r.cert_id, certNo: r.cert_no, verificationHash: r.hash, revoked: r.revoked ?? false,
-      hasLogin: !!r.user_id, email: r.email,
+      hasLogin: !!r.user_id, email: r.email, joined: r.joined, ends: r.ends, projectCertificate: !!r.project_certificate,
+      internship: {
+        offer: !!r.internship_offer || (!!r.has_intern && !!r.wants_offer), completion: !!r.internship_completion || !!r.has_intern,
+        offerIssued: !!r.offer_issued, completionIssued: !!r.completion_issued, completionRequested: !!r.completion_requested,
+      },
     })),
   }
 }

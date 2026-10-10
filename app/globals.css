@@ -1184,3 +1184,12 @@ html:has(.sp) { scroll-behavior: smooth; }
 @media (max-width: 1100px) { .due-months { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .due-months { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .month-due { display: block; margin-top: 3px; color: var(--muted); font-size: 11.5px; } .month-due strong { color: #b45309; }
+
+/* Students: a chip per document — green issued, orange not made yet, amber asked for and waiting */
+.doc-chips { display: flex; flex-wrap: wrap; gap: 5px; max-width: 360px; white-space: normal; }
+.doc-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; border: 1px solid transparent; }
+.doc-chip .status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.doc-chip.done { background: #ecfdf3; color: #15803d; border-color: #bbf7d0; }
+.doc-chip.todo { background: #fff4e6; color: #c2410c; border-color: #fed7aa; }
+.doc-chip.waiting { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+.doc-chip.off { background: #fef2f2; color: #b91c1c; border-color: #fecaca; text-decoration: line-through; }
