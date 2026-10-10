@@ -379,6 +379,13 @@
       "when": 1791065689600,
       "tag": "0053_hr_role_internship_perms",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1791069289600,
+      "tag": "0054_trainer_requests",
+      "breakpoints": true
     }
   ]
 }

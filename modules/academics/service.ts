@@ -146,13 +146,16 @@ export async function approveCapstone(tx: Tx, actor: Actor, assessmentId: string
 
 export async function listBatches(tx: Tx, actor: Actor) {
   assertCan(actor, 'read', 'batch')
-  const res = await tx.execute<{ id: string; name: string; department: string; course: string | null; trainer: string | null; timing: string | null; capacity: number | null; members: number; trainer_id: string | null }>(sql`
+  const res = await tx.execute<{ id: string; name: string; department: string; course: string | null; trainer: string | null; timing: string | null; capacity: number | null; members: number; trainer_id: string | null; other_branch: string | null; trainer_label: string | null }>(sql`
     select b.id, b.name, d.name as department, c.title as course, u.name as trainer, b.trainer_id, b.timing, b.capacity,
-      (select count(*)::int from batch_members m where m.batch_id = b.id) as members
+      (select count(*)::int from batch_members m where m.batch_id = b.id) as members,
+      -- a batch of another branch that this trainer took on, and a trainer of another branch on this branch's batch
+      case when b.branch_id is distinct from coalesce(app_branch(), b.branch_id) then tr.branch_label end as other_branch, tr.trainer_label
     from batches b join departments d on d.id = b.department_id
     left join courses c on c.id = b.course_id left join users u on u.id = b.trainer_id
+    left join lateral (select x.branch_label, x.trainer_label from trainer_requests x where x.batch_id = b.id and x.trainer_id = b.trainer_id and x.status = 'accepted' order by x.decided_at desc limit 1) tr on true
     where b.is_active order by b.name`)
-  const all = res.rows.map((r) => ({ id: r.id, name: r.name, department: r.department, course: r.course, trainer: r.trainer, trainerId: r.trainer_id, timing: r.timing, capacity: r.capacity, members: r.members }))
+  const all = res.rows.map((r) => ({ id: r.id, name: r.name, department: r.department, course: r.course, trainer: r.trainer_label ?? r.trainer, trainerId: r.trainer_id, timing: r.timing, capacity: r.capacity, members: r.members, otherBranch: r.other_branch }))
   return !can(actor, 'update', 'batch') ? all.filter((b) => b.trainerId === actor.userId) : all
 }
 

@@ -307,6 +307,7 @@ export async function applyDiscountAction(input: DiscountInput) {
 }
 
 // ---- Academics & certificates ---------------------------------------------
+import { cancelTrainerRequest, decideTrainerRequest, otherBranchTrainers, requestTrainer } from '@/modules/academics/trainer-requests'
 import { addAssessment, addBatchMember, approveCapstone, batchRoster, createBatch, createSession, markAttendance, studentAttendance, type CreateBatchInput } from '@/modules/academics/service'
 import { approveCertificate, clearCertificateFees, rejectCertificate, requestCertificate, revokeCertificate } from '@/modules/certificates/service'
 import { addLeadCategory, createCourse, updateLeadCategory, type CreateCourseInput, updateCourseSkills } from '@/modules/catalog/service'
@@ -931,4 +932,28 @@ export async function updateCourseSkillsAction(id: string, skills: string) {
 export async function studentAttendanceAction(registrationId: string, month: string) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, (tx) => studentAttendance(tx, actor, registrationId, month)))
+}
+
+// ---- a trainer of another branch for a batch: the academic manager asks, the trainer accepts or declines
+export async function otherBranchTrainersAction() {
+  const { actor } = await getActor()
+  return run(() => otherBranchTrainers(actor))
+}
+export async function requestTrainerAction(batchId: string, trainerId: string, note: string | null) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => requestTrainer(tx, actor, { batchId, trainerId, note })))
+  if (res.ok) revalidatePath('/students')
+  return res
+}
+export async function cancelTrainerRequestAction(id: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => cancelTrainerRequest(tx, actor, id)))
+  if (res.ok) revalidatePath('/students')
+  return res
+}
+export async function decideTrainerRequestAction(id: string, accept: boolean, note: string | null) {
+  const { actor } = await getActor()
+  const res = await run(() => decideTrainerRequest(actor, id, accept, note))
+  if (res.ok) revalidatePath('/students')
+  return res
 }

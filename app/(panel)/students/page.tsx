@@ -3,6 +3,7 @@ import { Screen } from '@/components/screen'
 import { requirePage } from '@/lib/panel/base'
 import { withTenant } from '@/lib/db/withTenant'
 import { listBatches, listTrainers } from '@/modules/academics/service'
+import { incomingTrainerRequests, outgoingTrainerRequests } from '@/modules/academics/trainer-requests'
 import { loadCatalogs } from '@/modules/catalog/service'
 import { certificatePage } from '@/modules/certificates/service'
 import { summaries } from '@/modules/reports/service'
@@ -22,6 +23,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
       sums: seeStudents ? await summaries(tx, actor) : null,
       batches: seeBatches ? await listBatches(tx, actor) : null,
       trainers: seeBatches ? await listTrainers(tx) : [],
+      requestsOut: seeBatches && ok('update', 'batch') ? await outgoingTrainerRequests(tx) : [],
+      requestsIn: seeBatches ? await incomingTrainerRequests(tx, actor) : [],
     }
   })
   // those who mark attendance but do not admit students (trainers, academic managers) start on the batches
@@ -34,6 +37,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
     } : null,
     batchesView: d.batches ? {
       batches: d.batches, catalogs: d.catalogs, trainers: d.trainers, canCreateBatch: ok('create', 'batch'), canMark: ok('create', 'attendance'), canApproveCapstone: ok('update', 'assessment'), needsBranch,
+      canAskTrainer: ok('update', 'batch'), requestsOut: d.requestsOut, requestsIn: d.requestsIn,
     } : null,
   }} />
 }

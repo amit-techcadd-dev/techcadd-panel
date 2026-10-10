@@ -1214,3 +1214,10 @@ html:has(.sp) { scroll-behavior: smooth; }
 .page-tabs { display: inline-flex; gap: 4px; padding: 4px; margin: 0 0 14px; border-radius: 12px; background: var(--tint-2, #f1f2fa); }
 .page-tabs button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .page-tabs button.on { background: #fff; color: var(--ink, #111827); box-shadow: 0 1px 4px #1f2a6b1f; }
+
+/* Batches: a trainer of another branch */
+.trainer-asks { padding: 14px 16px; margin-bottom: 14px; border: 1px solid #c7d2fe; background: #f5f7ff; }
+.trainer-asks h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 14px; color: var(--ink, #111827); }
+.trainer-ask { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 10px 0; border-top: 1px solid #e0e6ff; font-size: 13px; }
+.trainer-ask:first-of-type { border-top: 0; } .trainer-ask small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 3px; }
+.trainer-waiting { display: inline-flex; align-items: center; gap: 8px; font-size: 11.5px; color: #b45309; font-weight: 600; }

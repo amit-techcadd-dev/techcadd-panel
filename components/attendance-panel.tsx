@@ -2,26 +2,32 @@
 
 import { AddButton } from '@/components/branch-gate'
 import { useEffect, useState, useTransition } from 'react'
-import { Plus } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { ArrowLeftRight, Plus } from 'lucide-react'
 import { DayPicks } from '@/components/timetable'
-import { addBatchMemberAction, addCapstoneAction, addGradeAction, findStudentsAction, approveCapstoneAction, createBatchAction, loadRosterAction, saveAttendanceAction } from '@/app/actions'
+import { addBatchMemberAction, addCapstoneAction, addGradeAction, findStudentsAction, approveCapstoneAction, cancelTrainerRequestAction, createBatchAction, decideTrainerRequestAction, loadRosterAction, otherBranchTrainersAction, requestTrainerAction, saveAttendanceAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import { Picker } from '@/components/picker'
 import type { RosterRow } from '@/modules/academics/service'
 import type { Catalogs } from '@/modules/catalog/service'
+import type { IncomingTrainerRequest, OutgoingTrainerRequest, TrainerOption } from '@/modules/academics/trainer-requests'
 import { DateInput } from '@/components/date-input'
 
-export type BatchRow = { id: string; name: string; department: string; course: string | null; trainer: string | null; timing: string | null; capacity: number | null; members: number }
+export type BatchRow = { id: string; name: string; department: string; course: string | null; trainer: string | null; timing: string | null; capacity: number | null; members: number
+  /** A batch of another branch that this trainer teaches (that branch's name). */
+  otherBranch?: string | null }
 export type StudentOpt = { id: string; label: string }
 export type TrainerOpt = { id: string; name: string }
 
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function AttendancePanel({
-  batches, catalogs, trainers, canCreateBatch, canMark, canApproveCapstone, needsBranch, notify, top,
+  batches, catalogs, trainers, canCreateBatch, canMark, canApproveCapstone, needsBranch, notify, top, canAskTrainer = false, requestsOut = [], requestsIn = [],
 }: {
   batches: BatchRow[]; catalogs: Catalogs; trainers: TrainerOpt[]
   canCreateBatch: boolean; canMark: boolean; canApproveCapstone: boolean; needsBranch: boolean; notify: (m: string) => void
+  /** Asking a trainer of another branch to take a batch (academic manager), the requests waiting, and those to answer (trainer). */
+  canAskTrainer?: boolean; requestsOut?: OutgoingTrainerRequest[]; requestsIn?: IncomingTrainerRequest[]
   /** The Students page's tabs, shown above the heading. */
   top?: React.ReactNode
 }) {
@@ -35,7 +41,15 @@ export function AttendancePanel({
   const [memberPick, setMemberPick] = useState('')
   const [grading, setGrading] = useState<RosterRow | null>(null)
   const [pending, start] = useTransition()
+  const [asking, setAsking] = useState(false)
+  const router = useRouter()
   const batch = batches.find((b) => b.id === batchId)
+  const waiting = requestsOut.find((r) => r.batchId === batchId)
+  const decide = (id: string, accept: boolean) => start(async () => {
+    const r = await decideTrainerRequestAction(id, accept, null)
+    notify(r.ok ? (accept ? 'Accepted: the batch is now in your list' : 'Request declined') : r.error)
+    if (r.ok) router.refresh()
+  })
 
   async function refresh() {
     if (!batchId) return setRoster([])
@@ -56,14 +70,28 @@ export function AttendancePanel({
         <div><p className="eyebrow">Management / Students</p><h1>Batches &amp; attendance</h1><p className="subheading">Attendance % feeds the certificate check automatically.</p></div>
         <div className="heading-actions">{canCreateBatch && <AddButton needsBranch={needsBranch} branches={catalogs.branches} onGo={() => setAdding(true)}><Plus size={17} /> New batch</AddButton>}</div>
       </div>
+      {requestsIn.length > 0 && (
+        <div className="panel trainer-asks">
+          <h3><ArrowLeftRight size={16} /> Asked to teach a batch of another branch</h3>
+          {requestsIn.map((r) => (
+            <div key={r.id} className="trainer-ask">
+              <div><strong>{r.from}</strong> asks you to teach <strong>{r.batch}</strong>{r.note && <small>“{r.note}”</small>}<small>Accept and the batch appears in your list: you mark its attendance and grades.</small></div>
+              <div className="row-actions"><button type="button" className="filter-button" disabled={pending} onClick={() => decide(r.id, false)}>Decline</button><button type="button" className="button primary small" disabled={pending} onClick={() => decide(r.id, true)}>Accept</button></div>
+            </div>
+          ))}
+        </div>
+      )}
       {!batches.length ? (
         <div className="panel" style={{ padding: 28, textAlign: 'center', color: '#8b98aa' }}>No batches yet.</div>
       ) : (
         <div className="panel table-panel">
           <div className="table-toolbar" style={{ gap: 12, flexWrap: 'wrap' }}>
-            <select value={batchId} onChange={(e) => setPickedBatch(e.target.value)} aria-label="Batch">{batches.map((b) => <option key={b.id} value={b.id}>{b.name} — {b.course ?? b.department} ({b.members}{b.capacity ? `/${b.capacity}` : ''})</option>)}</select>
+            <select value={batchId} onChange={(e) => setPickedBatch(e.target.value)} aria-label="Batch">{batches.map((b) => <option key={b.id} value={b.id}>{b.name} — {b.course ?? b.department} ({b.members}{b.capacity ? `/${b.capacity}` : ''}){b.otherBranch ? ` · ${b.otherBranch}` : ''}</option>)}</select>
             <DateInput type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Class date" />
-            {batch && <span style={{ fontSize: 11, color: '#8b98aa' }}>{batch.trainer ? `Trainer: ${batch.trainer}` : 'No trainer'} {batch.timing ? `· ${batch.timing}` : ''}</span>}
+            {batch && <span style={{ fontSize: 11, color: '#8b98aa' }}>{batch.otherBranch ? `${batch.otherBranch} batch · ` : ''}{batch.trainer ? `Trainer: ${batch.trainer}` : 'No trainer'} {batch.timing ? `· ${batch.timing}` : ''}</span>}
+            {batch && canAskTrainer && !batch.otherBranch && (waiting
+              ? <span className="trainer-waiting">Waiting for {waiting.trainer} to accept <button type="button" className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await cancelTrainerRequestAction(waiting.id); notify(r.ok ? 'Request cancelled' : r.error); if (r.ok) router.refresh() })}>Cancel</button></span>
+              : <button type="button" className="filter-button" onClick={() => setAsking(true)} title="Ask a trainer of another branch to take this batch"><ArrowLeftRight size={14} /> Trainer from another branch</button>)}
           </div>
           {canCreateBatch && (
             <div style={{ display: 'flex', gap: 8, padding: '0 16px 12px' }}>
@@ -100,6 +128,7 @@ export function AttendancePanel({
         </div>
       )}
       {grading && <GradeForm row={grading} onClose={() => setGrading(null)} onDone={(m) => { setGrading(null); notify(m); void refresh() }} />}
+      {asking && batch && <AskTrainer batch={batch} onClose={() => setAsking(false)} onDone={(m) => { setAsking(false); notify(m); router.refresh() }} />}
       {adding && <BatchForm catalogs={catalogs} trainers={trainers} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
     </section>
   )
@@ -169,6 +198,35 @@ function GradeForm({ row, onClose, onDone }: { row: RosterRow; onClose: () => vo
         </div>
         <Err msg={error} />
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save grade'}</button></div>
+      </form>
+    </Modal>
+  )
+}
+
+/** Ask a trainer of another branch to take this batch; they accept or decline in their own login. */
+function AskTrainer({ batch, onClose, onDone }: { batch: BatchRow; onClose: () => void; onDone: (m: string) => void }) {
+  const [list, setList] = useState<TrainerOption[] | null>(null)
+  const [trainerId, setTrainerId] = useState('')
+  const [note, setNote] = useState('')
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  useEffect(() => { otherBranchTrainersAction().then((r) => (r.ok ? setList(r.data ?? []) : setError(r.error))) }, [])
+  const branches = [...new Set((list ?? []).map((t) => t.branch))]
+  return (
+    <Modal title={`Trainer from another branch — ${batch.name}`} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); start(async () => { const r = await requestTrainerAction(batch.id, trainerId, note || null); if (!r.ok) return setError(r.error); onDone('Request sent: the trainer accepts it in their login') }) }}>
+        <p className="section-hint" style={{ margin: '-8px 0 12px' }}>The trainer sees this request in their login. Once they accept, they become this batch’s trainer and mark its attendance and grades. Only this batch’s students are shown to them.</p>
+        <div className="wl-form">
+          <label className="wide">Trainer<span className="required-mark">*</span>
+            <select required value={trainerId} onChange={(e) => setTrainerId(e.target.value)} disabled={!list}>
+              <option value="">{list ? (list.length ? 'Choose a trainer…' : 'No trainers in other branches') : 'Loading…'}</option>
+              {branches.map((b) => <optgroup key={b} label={b}>{list!.filter((t) => t.branch === b).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>)}
+            </select>
+          </label>
+          <label className="wide">Note for the trainer<textarea rows={2} maxLength={300} placeholder="e.g. Weekend batch, 6 students, from 15 October" value={note} onChange={(e) => setNote(e.target.value)} /></label>
+        </div>
+        <Err msg={error} />
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending || !trainerId}>{pending ? 'Sending…' : 'Send request'}</button></div>
       </form>
     </Modal>
   )
