@@ -295,8 +295,10 @@ export async function recordPaymentAction(input: RecordPaymentInput) {
     const r = await recordPayment(tx, actor, input)
     return { receiptNo: r.receipt.receiptNo, balanceAfter: r.balanceAfter }
   }))
-  if (res.ok) revalidatePath('/', 'layout')
-  return res
+  if (!res.ok) return res
+  revalidatePath('/', 'layout')
+  // the first (token) fee gives the student a portal login, e-mailed to them
+  return { ...res, data: { ...res.data!, login: await loginAfterFirstPayment(actor, input.registrationId) } }
 }
 
 export async function applyDiscountAction(input: DiscountInput) {
@@ -398,6 +400,7 @@ export async function revokeCertificateAction(certificateId: string, reason: str
 
 // ---- Calls, staff, settings ------------------------------------------------
 import { promoteCall } from '@/modules/enquiries/service'
+import { loginAfterFirstPayment } from '@/modules/users/student-login'
 import { createStudentLogin, createUser, resetUserPassword, setUserActive, setUserRoles, type CreateUserInput } from '@/modules/users/service'
 import { deleteRole, saveRole, type SaveRoleInput } from '@/modules/roles/service'
 import { changeOwnPassword, checkOwnPasswordChange } from '@/modules/auth/account'

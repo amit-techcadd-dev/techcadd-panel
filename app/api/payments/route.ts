@@ -4,6 +4,7 @@ import { withTenant } from '@/lib/db/withTenant'
 import { MAX_DOC_BYTES } from '@/modules/documents/service'
 import { MAX_PROOFS, MAX_SLIPS } from '@/modules/fees/plan'
 import { recordPaymentWithProof } from '@/modules/fees/service'
+import { loginAfterFirstPayment } from '@/modules/users/student-login'
 
 export const dynamic = 'force-dynamic'
 
@@ -27,7 +28,9 @@ export async function POST(req: Request) {
       nextInstallmentDate: text('nextDate'), nextInstallmentAmount: num('nextAmount'),
     }, proofs, slips))
     revalidatePath('/', 'layout')
-    return Response.json({ ok: true, receiptNo: r.receipt.receiptNo, balanceAfter: r.balanceAfter })
+    // the first (token) fee gives the student a portal login, e-mailed to them
+    const login = await loginAfterFirstPayment(actor, text('registrationId') ?? '')
+    return Response.json({ ok: true, receiptNo: r.receipt.receiptNo, balanceAfter: r.balanceAfter, login })
   } catch (e) {
     const zod = (e as { issues?: { message: string }[] }).issues
     return Response.json({ ok: false, error: zod ? zod.map((i) => i.message).join('; ') : e instanceof Error ? e.message : 'Could not save the payment' }, { status: 400 })

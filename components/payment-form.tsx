@@ -81,7 +81,8 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
     if (!res.ok) return setError(res.error)
     for (const x of [...proofs, ...slips]) if (x.url) URL.revokeObjectURL(x.url)
     setSaved({ receiptNo: res.receiptNo, amount: paise, online: channel === 'online', balanceAfter: res.balanceAfter, paperSlip: given === 'offline' })
-    onDone(`Receipt ${res.receiptNo} issued`)
+    const login = res.login as { status: string; email?: string } | undefined
+    onDone(`Receipt ${res.receiptNo} issued${login?.status === 'emailed' ? ` · portal login e-mailed to ${login.email}` : login?.status === 'not_sent' ? ' · portal login made, but the e-mail did not go: the student can use “Forgot password” with their e-mail' : ''}`)
   }
 
   if (saved) {
