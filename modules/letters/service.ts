@@ -175,7 +175,7 @@ async function nextRef(tx: Tx, branchId: string) {
 
 /** A new intern; their selection letter is then waiting to be issued. */
 export async function createInternship(tx: Tx, actor: Actor, raw: InternInput) {
-  assertCan(actor, 'create', 'certificate')
+  assertCan(actor, 'create', 'internship')
   const v = internInput.parse(raw)
   // set up from a registration: the intern belongs to the student's branch, and only once
   let branchId = actor.branchId
@@ -198,7 +198,7 @@ export async function createInternship(tx: Tx, actor: Actor, raw: InternInput) {
 
 /** Corrects an intern's details; an issued letter keeps its frozen text. */
 export async function updateInternship(tx: Tx, actor: Actor, id: string, raw: InternInput) {
-  assertCan(actor, 'create', 'certificate')
+  assertCan(actor, 'create', 'internship')
   const v = internInput.parse(raw)
   const [cur] = await tx.select().from(internships).where(eq(internships.id, id)).for('update')
   if (!cur) throw new Error('Intern not found')
@@ -228,7 +228,7 @@ const lock = async (tx: Tx, id: string) => {
 
 /** Issues the selection letter: its text is made from the template now and kept as it is. */
 export async function issueOffer(tx: Tx, actor: Actor, id: string) {
-  assertCan(actor, 'approve', 'certificate')
+  assertCan(actor, 'approve', 'internship')
   const i = await lock(tx, id)
   if (i.status !== 'offer_requested') throw new Error('The selection letter is already issued')
   const text = await render(tx, i, 'internship_offer')
@@ -239,7 +239,7 @@ export async function issueOffer(tx: Tx, actor: Actor, id: string) {
 
 /** Asks for the completion certificate, with what the intern worked on and achieved. */
 export async function requestCompletion(tx: Tx, actor: Actor, id: string, work: { domain?: string | null; skills?: string | null; project?: string | null }) {
-  assertCan(actor, 'create', 'certificate')
+  assertCan(actor, 'create', 'internship')
   const i = await lock(tx, id)
   if (i.status !== 'offer_issued') throw new Error(i.status === 'offer_requested' ? 'Issue the selection letter first' : 'The completion certificate is already requested')
   const w = z.object({ domain: optText(300), skills: optText(600), project: optText(3000) }).parse(work)
@@ -249,7 +249,7 @@ export async function requestCompletion(tx: Tx, actor: Actor, id: string, work: 
 
 /** Issues the completion certificate (text frozen). */
 export async function issueCompletion(tx: Tx, actor: Actor, id: string) {
-  assertCan(actor, 'approve', 'certificate')
+  assertCan(actor, 'approve', 'internship')
   const i = await lock(tx, id)
   if (i.status !== 'completion_requested') throw new Error(i.status === 'completed' ? 'Already issued' : 'Request the completion certificate first')
   const text = await render(tx, i, 'internship_completion')
@@ -259,7 +259,7 @@ export async function issueCompletion(tx: Tx, actor: Actor, id: string) {
 }
 
 export async function cancelInternship(tx: Tx, actor: Actor, id: string, reason: string) {
-  assertCan(actor, 'approve', 'certificate')
+  assertCan(actor, 'approve', 'internship')
   if (!reason.trim()) throw new Error('A reason is required')
   const i = await lock(tx, id)
   if (i.status === 'completed') throw new Error('A completed internship cannot be cancelled')
@@ -277,7 +277,7 @@ export type InternListRow = {
 }
 
 export async function listInternships(tx: Tx, actor: Actor, q: { tab: string; q?: string; today: string; branchId: string | null }) {
-  assertCan(actor, 'read', 'certificate')
+  assertCan(actor, 'read', 'internship')
   const conds = [sql`(${q.branchId}::uuid is null or i.branch_id = ${q.branchId}::uuid)`]
   const term = q.q?.trim()
   if (term) { const like = `%${term.replace(/[%_\\]/g, (c) => `\\${c}`)}%`; conds.push(sql`(i.name ilike ${like} or i.phone ilike ${like} or i.ref_no ilike ${like} or i.designation ilike ${like})`) }
@@ -323,7 +323,7 @@ export async function listInternships(tx: Tx, actor: Actor, q: { tab: string; q?
 
 /** One letter to print: the issued (frozen) text, or a draft from the template while it is not issued yet. */
 export async function letterFor(tx: Tx, actor: Actor, id: string, rawKind: string) {
-  assertCan(actor, 'read', 'certificate')
+  assertCan(actor, 'read', 'internship')
   const kind = kindOf(rawKind)
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null
   const [i] = await tx.select().from(internships).where(eq(internships.id, id))
@@ -348,7 +348,7 @@ export const branchPlace = (b: { name: string | null; address: string | null; ci
 })
 
 export async function lettersFromRegistrations(tx: Tx, actor: Actor, q: { q?: string; branchId: string | null }): Promise<RegistrationLetterRow[]> {
-  assertCan(actor, 'read', 'certificate')
+  assertCan(actor, 'read', 'internship')
   const term = q.q?.trim()
   const like = term ? `%${term.replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null
   const rows = (await tx.execute<Record<string, unknown>>(sql`

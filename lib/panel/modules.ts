@@ -4,7 +4,7 @@ import type { Action, Resource } from '@/lib/auth/permissions'
 type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
   | 'Dashboard' | 'Random Call' | 'Leads' | 'Web Leads' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution'
-  | 'Fees' | 'Collection' | 'Students' | 'Attendance' | 'Timetable' | 'Courses' | 'Reports' | 'Graphs' | 'Integrations' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Course Categories' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Settings'
+  | 'Fees' | 'Collection' | 'Students' | 'Attendance' | 'Courses' | 'Reports' | 'Graphs' | 'Integrations' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Course Categories' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Settings'
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
   { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
@@ -20,8 +20,8 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   // Documents: certificates, from the request to the certificate in the student's hand.
   { key: 'Certificate Requests', path: '/certificate-requests', group: 'Documents', allowed: (ok) => ok('read', 'certificate') },
   { key: 'Issue Certificate', path: '/issue-certificate', group: 'Documents', allowed: (ok) => ok('read', 'certificate') },
-  { key: 'Internship Requests', path: '/internships', group: 'Documents', allowed: (ok) => ok('read', 'certificate') },
-  { key: 'Internship Complete', path: '/internship-complete', group: 'Documents', allowed: (ok) => ok('read', 'certificate') },
+  { key: 'Internship Requests', path: '/internships', group: 'Documents', allowed: (ok) => ok('read', 'internship') },
+  { key: 'Internship Complete', path: '/internship-complete', group: 'Documents', allowed: (ok) => ok('read', 'internship') },
   { key: 'Letter Templates', path: '/letter-templates', group: 'Documents', allowed: (ok) => ok('update', 'setting') },
   // Reports: the numbers, charts and the day-by-day calendar of the admissions work.
   { key: 'Collection', path: '/collection', group: 'Reports', allowed: (ok) => ok('read', 'fee') },
@@ -32,7 +32,6 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Fees', path: '/fees', group: 'Management', allowed: (ok) => ok('read', 'fee') },
   { key: 'Students', path: '/students', group: 'Management', allowed: (ok) => ok('read', 'certificate') },
   { key: 'Attendance', path: '/attendance', group: 'Management', allowed: (ok) => ok('read', 'batch') },
-  { key: 'Timetable', path: '/timetable', group: 'Management', allowed: (ok) => ok('read', 'batch') },
   { key: 'Courses', path: '/courses', group: 'Management', allowed: () => true },
   { key: 'Course Categories', path: '/course-categories', group: 'Management', allowed: (ok) => ok('read', 'catalog') },
   { key: 'Users & Staff', path: '/users', group: 'Administration', allowed: (ok) => ok('read', 'user') },

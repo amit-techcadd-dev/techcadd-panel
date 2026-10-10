@@ -12,7 +12,7 @@ type Details = { key: string | null; name: string; description: string }
 const GROUPS: { title: string; hint: string; areas: Resource[] }[] = [
   { title: 'Leads & admissions', hint: 'From the first call to an admitted student', areas: ['call', 'enquiry', 'lead', 'weblead', 'registration'] },
   { title: 'Fees', hint: 'Money coming in', areas: ['fee', 'receipt'] },
-  { title: 'Academics', hint: 'Classes, grades and certificates', areas: ['batch', 'attendance', 'assessment', 'certificate'] },
+  { title: 'Academics', hint: 'Classes, grades and certificates', areas: ['batch', 'attendance', 'assessment', 'certificate', 'internship'] },
   { title: 'Administration', hint: 'People, branches and how the panel is set up', areas: ['branch', 'user', 'role', 'catalog', 'setting'] },
   { title: 'Oversight', hint: 'Numbers and history', areas: ['report', 'audit'] },
 ]

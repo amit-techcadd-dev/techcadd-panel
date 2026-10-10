@@ -16,7 +16,7 @@ import { labelOf, MODULES, moduleForPath, type ModuleKey } from '@/lib/panel/mod
 const ICON: Record<ModuleKey, typeof Phone> = {
   Dashboard: LayoutDashboard, 'Random Call': Phone, Leads: Inbox, 'Web Leads': Globe, 'Lead Categories': Tags, 'My Leads': Phone, 'Lead Distribution': Users, Enquiry: ClipboardList,
   Registration: FileText, 'Enquiry Update': Activity, Fees: WalletCards, Collection: ChartColumn,
-  Students: GraduationCap, Attendance: CalendarDays, Timetable: Clock3, Courses: BookOpen, Reports: Target, Graphs: ChartLine, Integrations: Plug, Calendar: CalendarRange, 'Certificate Requests': FileCheck2, 'Issue Certificate': FileBadge, 'Internship Requests': BriefcaseBusiness, 'Internship Complete': Medal, 'Letter Templates': FilePenLine, 'Course Categories': Layers,
+  Students: GraduationCap, Attendance: CalendarDays, Courses: BookOpen, Reports: Target, Graphs: ChartLine, Integrations: Plug, Calendar: CalendarRange, 'Certificate Requests': FileCheck2, 'Issue Certificate': FileBadge, 'Internship Requests': BriefcaseBusiness, 'Internship Complete': Medal, 'Letter Templates': FilePenLine, 'Course Categories': Layers,
   'Users & Staff': Users, 'Roles & Permissions': ShieldCheck, Branches: Building2, Logs: ScrollText, Settings,
 }
 const GROUPS = ['Overview', 'Admissions', 'Documents', 'Reports', 'Management', 'Administration']

@@ -17,5 +17,5 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
     const tab = sp.tab ?? (fromReg.length ? 'from' : 'requested')
     return { tab, fromReg, data: await listInternships(tx, actor, { tab, q, today: todayIST(), branchId: null }), templates: await listTemplates(tx) }
   })
-  return <InternshipsPanel page="complete" data={d.data} fromReg={d.fromReg} templates={d.templates} filters={{ tab: d.tab, q }} showBranch={isSuper} needsBranch={needsBranch} can={{ request: ok('create', 'certificate'), issue: ok('approve', 'certificate') }} />
+  return <InternshipsPanel page="complete" data={d.data} fromReg={d.fromReg} templates={d.templates} filters={{ tab: d.tab, q }} showBranch={isSuper} needsBranch={needsBranch} can={{ request: ok('create', 'internship'), issue: ok('approve', 'internship') }} />
 }

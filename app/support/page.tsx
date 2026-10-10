@@ -25,7 +25,7 @@ const FEATURES = [
   { icon: UserPlus, title: 'Registration', text: 'Turn an enquiry into an admission with course, fee and enrolment date, and update it later if details change.' },
   { icon: Wallet, title: 'Fees', text: 'Collect instalments, apply approved discounts and see what is paid, due and overdue.' },
   { icon: Receipt, title: 'Receipts', text: 'Every payment gets a numbered receipt with a QR code that anyone can scan to confirm it is genuine.' },
-  { icon: CalendarCheck, title: 'Batches & attendance', text: 'Create batches, assign trainers, follow the timetable and mark attendance for each class.' },
+  { icon: CalendarCheck, title: 'Batches & attendance', text: 'Create batches, assign trainers and mark attendance for each class.' },
   { icon: BadgeCheck, title: 'Certificates', text: 'Request and approve certificates. Each one carries a code that can be checked online.' },
   { icon: ChartColumn, title: 'Dashboard & reports', text: 'See enquiries, admissions and collections at a glance, with follow-ups due today.' },
   { icon: GraduationCap, title: 'Student page', text: 'Students see their own fees, receipts, attendance and certificate, and nothing else.' },

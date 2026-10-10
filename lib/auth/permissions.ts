@@ -5,7 +5,7 @@
 export const RESOURCES = [
   'branch', 'user', 'role', 'catalog', 'setting',
   'call', 'enquiry', 'lead', 'weblead', 'registration', 'fee', 'receipt',
-  'batch', 'attendance', 'assessment', 'certificate', 'report', 'audit',
+  'batch', 'attendance', 'assessment', 'certificate', 'internship', 'report', 'audit',
 ] as const
 export type Resource = (typeof RESOURCES)[number]
 export const ACTIONS = ['read', 'create', 'update', 'approve', 'delete', 'clear', 'assign'] as const
@@ -26,10 +26,11 @@ export const CATALOG: Record<Resource, { label: string; actions: Partial<Record<
   registration: { label: 'Admissions', actions: { read: 'See students', create: 'Admit / register', update: 'Edit / hold / discontinue / documents', approve: 'Re-activate discontinued' } },
   fee: { label: 'Fees', actions: { read: 'See fees & dues', create: 'Take payments / small discounts', approve: 'Approve large discounts' } },
   receipt: { label: 'Receipts', actions: { read: 'See / print' } },
-  batch: { label: 'Batches & timetable', actions: { read: 'See', create: 'Add batches', update: 'Edit / add students' } },
+  batch: { label: 'Batches', actions: { read: 'See', create: 'Add batches', update: 'Edit / add students' } },
   attendance: { label: 'Attendance', actions: { read: 'See', create: 'Mark' } },
   assessment: { label: 'Grades & capstone', actions: { read: 'See', create: 'Add grades', update: 'Approve capstone' } },
   certificate: { label: 'Certificates', actions: { read: 'See', create: 'Request', clear: 'Clear fees (accounts)', approve: 'Issue / reject / revoke' } },
+  internship: { label: 'Internship letters', actions: { read: 'See', create: 'Add interns / ask for completion', approve: 'Issue letters / cancel' } },
   report: { label: 'Dashboard & reports', actions: { read: 'See' } },
   audit: { label: 'Audit log', actions: { read: 'See' } },
 }
@@ -49,10 +50,11 @@ export const PERM_HELP: Record<Resource, { about: string; actions: Partial<Recor
   registration: { about: 'Admitted students and their admission records.', actions: { read: 'See students and their admission details.', create: 'Admit / register a new student.', update: 'Edit an admission, put it on hold, discontinue it, or manage documents.', approve: 'Re-activate a student who was discontinued.' } },
   fee: { about: 'Student fees, dues, payments and discounts.', actions: { read: 'See what each student has paid and still owes.', create: 'Take payments and give small discounts.', approve: 'Approve large discounts.' } },
   receipt: { about: 'Payment receipts.', actions: { read: 'See and print receipts.' } },
-  batch: { about: 'Batches (class groups) and the timetable.', actions: { read: 'See batches and the timetable.', create: 'Create new batches.', update: 'Edit a batch and add students to it.' } },
+  batch: { about: 'Batches (class groups) and their class days.', actions: { read: 'See batches.', create: 'Create new batches.', update: 'Edit a batch and add students to it.' } },
   attendance: { about: 'Daily student attendance.', actions: { read: 'See attendance.', create: 'Mark attendance.' } },
   assessment: { about: 'Student grades and the capstone project.', actions: { read: 'See grades.', create: 'Enter grades.', update: 'Approve the capstone project.' } },
-  certificate: { about: 'Course certificates. Order: request, accounts clears the fees, then it is issued.', actions: { read: 'See certificates and requests.', create: 'Request a certificate for a student.', clear: 'Confirm the student’s fees are cleared (accounts).', approve: 'Issue, reject or revoke a certificate.' } },
+  certificate: { about: 'Course and project certificates. Order: request, accounts clears the fees, then it is issued.', actions: { read: 'See certificates and requests.', create: 'Request a certificate for a student.', clear: 'Confirm the student’s fees are cleared (accounts).', approve: 'Issue, reject or revoke a course or project certificate.' } },
+  internship: { about: 'Internship selection letters and completion certificates, on the letterhead.', actions: { read: 'See interns and their letters.', create: 'Add an intern (or set one up from a registration) and ask for the completion certificate.', approve: 'Issue the selection letter and the completion certificate, or cancel an internship.' } },
   report: { about: 'The dashboard numbers and the reports.', actions: { read: 'See the dashboard and reports.' } },
   audit: { about: 'The record of who did what, and when.', actions: { read: 'See the audit log.' } },
 }
@@ -72,25 +74,27 @@ const HEAD_OFFICE: Perm[] = [...p('branch', 'read', 'create', 'update', 'delete'
 export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'super_admin', name: 'Super Admin', kind: 'super', locked: true, description: 'Head office. Everything, in every branch.', perms: ALL_PERMS },
   { key: 'branch_manager', name: 'Branch Manager', kind: 'staff', locked: false, description: 'Branch head: everything a super admin can do, inside their own branch.', perms: ALL_PERMS.filter((x) => !HEAD_OFFICE.includes(x)) },
-  { key: 'academic_manager', name: 'Academic Manager', kind: 'staff', locked: false, description: 'Courses, batches, timetable, trainers, attendance, grades and certificates.', perms: [
+  { key: 'academic_manager', name: 'Academic Manager', kind: 'staff', locked: false, description: 'Courses, batches, trainers, attendance, grades; requests certificates.', perms: [
     ...p('catalog', 'read', 'create', 'update'), ...p('registration', 'read'), ...p('batch', 'read', 'create', 'update'), ...p('attendance', 'read', 'create'),
-    ...p('assessment', 'read', 'create', 'update'), ...p('certificate', 'read', 'create', 'approve'), ...p('report', 'read')] },
-  { key: 'counselor', name: 'Counselor', kind: 'staff', locked: false, description: 'Enquiries and admissions; issues the digital certificate once accounts has cleared the fees.', perms: [
+    ...p('assessment', 'read', 'create', 'update'), ...p('certificate', 'read', 'create'), ...p('internship', 'read', 'create'), ...p('report', 'read')] },
+  { key: 'counselor', name: 'Counselor', kind: 'staff', locked: false, description: 'Enquiries and admissions; requests certificates and internship letters.', perms: [
     ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update'), ...p('enquiry', 'read', 'create', 'update'), ...p('registration', 'read', 'create', 'update'),
-    ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read', 'create', 'approve')] },
+    ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read', 'create'), ...p('internship', 'read', 'create')] },
   { key: 'telecaller', name: 'Telecaller', kind: 'staff', locked: false, description: 'Calls the leads assigned to them (from any branch) and records the outcome.', perms: [
     ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update'), ...p('enquiry', 'read', 'create', 'update'), ...p('lead', 'read')] },
-  { key: 'accountant', name: 'Accountant', kind: 'staff', locked: false, description: 'Fees, payments and receipts; clears fees before a certificate can be issued.', perms: [
+  { key: 'accountant', name: 'Accountant', kind: 'staff', locked: false, description: 'Fees, payments and receipts; clears fees and issues course and project certificates.', perms: [
     ...p('catalog', 'read'), ...p('enquiry', 'read'), ...p('registration', 'read'), ...p('fee', 'read', 'create'), ...p('receipt', 'read'),
-    ...p('certificate', 'read', 'clear'), ...p('report', 'read')] },
+    ...p('certificate', 'read', 'clear', 'approve'), ...p('report', 'read')] },
+  { key: 'hr', name: 'HR', kind: 'staff', locked: false, description: 'Interns: adds them and issues internship selection letters and completion certificates.', perms: [
+    ...p('catalog', 'read'), ...p('registration', 'read'), ...p('internship', 'read', 'create', 'approve')] },
   { key: 'trainer', name: 'Trainer', kind: 'staff', locked: false, description: 'Their own batches: attendance, grades and capstone sign-off.', perms: [
-    ...p('catalog', 'read'), ...p('registration', 'read'), ...p('batch', 'read'), ...p('attendance', 'read', 'create'), ...p('assessment', 'read', 'create', 'update'), ...p('certificate', 'read')] },
+    ...p('catalog', 'read'), ...p('registration', 'read'), ...p('batch', 'read'), ...p('attendance', 'read', 'create'), ...p('assessment', 'read', 'create', 'update'), ...p('certificate', 'read'), ...p('internship', 'read')] },
   { key: 'support', name: 'Support Team', kind: 'staff', locked: false, description: 'Read-only view of students, fees, receipts and certificates to answer questions.', perms: [
     ...p('catalog', 'read'), ...p('enquiry', 'read'), ...p('registration', 'read'), ...p('fee', 'read'), ...p('receipt', 'read'),
-    ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read')] },
+    ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read'), ...p('internship', 'read')] },
   { key: 'helpdesk', name: 'Student Help Desk', kind: 'staff', locked: false, description: 'Helps enrolled students: their fees, receipts, attendance and certificate requests.', perms: [
     ...p('catalog', 'read'), ...p('registration', 'read'), ...p('fee', 'read'), ...p('receipt', 'read'), ...p('batch', 'read'), ...p('attendance', 'read'),
-    ...p('certificate', 'read', 'create')] },
+    ...p('certificate', 'read', 'create'), ...p('internship', 'read', 'create')] },
   { key: 'front_desk', name: 'Front Desk', kind: 'staff', locked: false, description: 'Walk-ins: logs calls and enquiries.', perms: [
     ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update'), ...p('enquiry', 'read', 'create', 'update')] },
   { key: 'student', name: 'Student', kind: 'student', locked: true, description: 'Student portal: own fees, receipts, classes and certificate.', perms: [
