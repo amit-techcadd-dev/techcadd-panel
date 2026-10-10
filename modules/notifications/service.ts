@@ -20,9 +20,9 @@ const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day
 export function reminderText(stage: (typeof REMINDER_STAGES)[number]['key'], v: { name: string; amount: number; dueDate: string; regNo: string; branch: string }) {
   const who = `Dear ${v.name.split(' ')[0]}`
   const what = `${inr(v.amount)} installment for ${v.regNo}`
-  if (stage === 'due_in_2') return `${who}, your ${what} is due on ${fmtDate(v.dueDate)}. - Techcadd ${v.branch}`
-  if (stage === 'due_today') return `${who}, your ${what} is due today. Please pay at the office. - Techcadd ${v.branch}`
-  return `${who}, your ${what} was due on ${fmtDate(v.dueDate)} and is overdue. Please pay at the earliest. - Techcadd ${v.branch}`
+  if (stage === 'due_in_2') return `${who}, your ${what} is due on ${fmtDate(v.dueDate)}. - techcadd ${v.branch}`
+  if (stage === 'due_today') return `${who}, your ${what} is due today. Please pay at the office. - techcadd ${v.branch}`
+  return `${who}, your ${what} was due on ${fmtDate(v.dueDate)} and is overdue. Please pay at the earliest. - techcadd ${v.branch}`
 }
 
 /**

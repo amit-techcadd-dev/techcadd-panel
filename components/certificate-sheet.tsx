@@ -1,8 +1,8 @@
 import { PrintButton } from '@/components/print-button'
 import { arcLetters, durationText, fmtCertDate, ring, rosette, SEAL_TOP } from '@/lib/cert-art'
 
-// The two TechCADD certificates, A4 landscape:
-//   course  — Course Completion Certificate: the student on the left, a grey ribbon with the TechCADD seal on the right.
+// The two techcadd certificates, A4 landscape:
+//   course  — Course Completion Certificate: the student on the left, a grey ribbon with the techcadd seal on the right.
 //   project — Project Certificate: a side column with the seal and the course details, the project on the right.
 // Both carry the logo, the certificate number, the issue date and a QR code that opens the public verification.
 
@@ -41,7 +41,7 @@ export function CertificateSheet({ v, hash, qr, verifyUrl, kind }: { v: CertData
   )
 }
 
-/** The round TechCADD seal: a dotted edge, the words round the top, and the name in the middle. */
+/** The round techcadd seal: a dotted edge, the words round the top, and the name in the middle. */
 function Seal({ cx, cy, r, color }: { cx: number; cy: number; r: number; color: string }) {
   return (
     <g>
@@ -99,13 +99,13 @@ function CourseSheet({ v, qr, verifyUrl }: { v: CertData; qr: string; verifyUrl:
         <div style={{ marginTop: '6mm', fontSize: '3.8mm', color: '#555b66' }}>has successfully completed</div>
         <div style={{ marginTop: '4mm', fontSize: '6.6mm', color: NAVY, lineHeight: 1.2 }}>{v.course}</div>
         <div style={{ marginTop: '4mm', fontSize: '3.6mm', color: '#555b66', lineHeight: 1.6 }}>
-          a {dur ? `${dur} ` : ''}course in {v.department} at TechCADD, {v.branch}{span ? `, ${span}` : ''}.
+          a {dur ? `${dur} ` : ''}course in {v.department} at techcadd, {v.branch}{span ? `, ${span}` : ''}.
         </div>
       </div>
 
       <div style={{ position: 'absolute', left: '22mm', bottom: '26mm', width: '78mm' }}>
         <div style={{ height: '12mm' }} />
-        <div style={{ borderTop: '0.3mm dotted #6b7280', paddingTop: '2mm', fontSize: '3.2mm', color: '#555b66', lineHeight: 1.5 }}>Authorised Signatory<br />TechCADD, {v.branch}</div>
+        <div style={{ borderTop: '0.3mm dotted #6b7280', paddingTop: '2mm', fontSize: '3.2mm', color: '#555b66', lineHeight: 1.5 }}>Authorised Signatory<br />techcadd, {v.branch}</div>
       </div>
 
       <div style={{ position: 'absolute', right: '24mm', bottom: '18mm', display: 'flex', gap: '4mm', alignItems: 'flex-end', textAlign: 'right', fontFamily: 'system-ui, sans-serif' }}>
@@ -113,7 +113,7 @@ function CourseSheet({ v, qr, verifyUrl }: { v: CertData; qr: string; verifyUrl:
           <div>Certificate no. <strong style={{ color: '#2b2f38' }}>{v.certNo}</strong></div>
           <div>Verify at:</div>
           <div style={{ color: '#1d4ed8', textDecoration: 'underline', maxWidth: '80mm', wordBreak: 'break-all' }}>{verifyUrl}</div>
-          <div style={{ maxWidth: '80mm' }}>TechCADD has confirmed the identity of this student and their completion of the course.</div>
+          <div style={{ maxWidth: '80mm' }}>techcadd has confirmed the identity of this student and their completion of the course.</div>
         </div>
         <Qr qr={qr} size={20} />
       </div>
@@ -126,7 +126,7 @@ function CourseSheet({ v, qr, verifyUrl }: { v: CertData; qr: string; verifyUrl:
 function ProjectSheet({ v, qr, verifyUrl }: { v: CertData; qr: string; verifyUrl: string }) {
   const span = [fmtCertDate(v.joined), fmtCertDate(v.ended ?? v.issuedAt)].filter(Boolean).join(' – ')
   const dur = durationText(v.durationWeeks, v.hours)
-  const facts: [string, string][] = [['Course', v.course], ['Department', v.department], ...(dur ? [['Duration', dur] as [string, string]] : []), ...(span ? [['Period', span] as [string, string]] : []), ['Branch', `TechCADD, ${v.branch}`]]
+  const facts: [string, string][] = [['Course', v.course], ['Department', v.department], ...(dur ? [['Duration', dur] as [string, string]] : []), ...(span ? [['Period', span] as [string, string]] : []), ['Branch', `techcadd, ${v.branch}`]]
   return (
     <div className="sheet">
       <svg className="art" viewBox="0 0 297 210" aria-hidden>
@@ -158,13 +158,13 @@ function ProjectSheet({ v, qr, verifyUrl }: { v: CertData; qr: string; verifyUrl
         <div style={{ marginTop: '2mm', fontSize: '3.4mm', color: '#4b5263', maxWidth: '110mm' }}>has successfully completed the project work of the course</div>
         <div style={{ marginTop: '5mm', fontSize: '9.5mm', fontWeight: 800, color: '#1f2433', lineHeight: 1.15, maxWidth: '120mm' }}>{v.course}</div>
         <div style={{ marginTop: '6mm', fontSize: '3.3mm', color: '#4b5263', lineHeight: 1.6, maxWidth: '112mm' }}>
-          Students who earn the TechCADD Project Certificate have planned, built and presented a practical project using the skills of this course,
-          under the guidance of their TechCADD trainers. The project was reviewed and approved before this certificate was issued.
+          Students who earn the techcadd Project Certificate have planned, built and presented a practical project using the skills of this course,
+          under the guidance of their techcadd trainers. The project was reviewed and approved before this certificate was issued.
         </div>
       </div>
 
       <div style={{ position: 'absolute', left: '84mm', bottom: '12mm', width: '95mm', fontFamily: 'system-ui, sans-serif', fontSize: '2.1mm', color: '#6b7280', lineHeight: 1.45 }}>
-        This certificate is issued by TechCADD, {v.branch}, for project work done during the course named above. It does not confer a university degree or academic credit.
+        This certificate is issued by techcadd, {v.branch}, for project work done during the course named above. It does not confer a university degree or academic credit.
       </div>
       <div style={{ position: 'absolute', right: '14mm', bottom: '12mm', display: 'flex', gap: '3mm', alignItems: 'flex-end', fontFamily: 'system-ui, sans-serif', fontSize: '2.7mm', color: '#4b5263', lineHeight: 1.5 }}>
         <div>

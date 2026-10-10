@@ -37,7 +37,7 @@ function text(page: PDFPage, s: string, x: number, y: number, font: PDFFont, siz
 /** A5 landscape fee receipt, same content as the printable page. */
 export async function receiptPdf(r: ReceiptView, verifyUrl: string): Promise<Uint8Array> {
   const doc = await PDFDocument.create()
-  doc.setTitle(`Receipt ${r.receiptNo}`); doc.setAuthor('Techcadd'); doc.setCreator('Techcadd ERP')
+  doc.setTitle(`Receipt ${r.receiptNo}`); doc.setAuthor('techcadd'); doc.setCreator('techcadd ERP')
   const page = doc.addPage([210 * MM, 148 * MM])
   const { width: W, height: H } = page.getSize()
   const reg = await doc.embedFont(StandardFonts.Helvetica)
@@ -52,7 +52,7 @@ export async function receiptPdf(r: ReceiptView, verifyUrl: string): Promise<Uin
   // Watermark, drawn first so that everything else is on top of it.
   page.drawText('NON-REFUNDABLE', { x: W / 2 - 150, y: H / 2 - 75, size: 46, font: bold, color: rgb(0.86, 0.15, 0.15), opacity: 0.09, rotate: degrees(24) })
 
-  text(page, 'TECHCADD', L, y, bold, 18)
+  text(page, 'techcadd', L, y, bold, 18)
   text(page, online ? 'E-RECEIPT' : 'FEE RECEIPT', R, y, bold, 14, { align: 'right' })
   text(page, online ? 'ONLINE PAYMENT' : channel === 'cheque' ? 'OFFLINE - CHEQUE / DRAFT' : 'OFFLINE - CASH', R, y + 13, bold, 7, { align: 'right', color: online ? rgb(0.11, 0.31, 0.85) : grey })
   y -= 14
@@ -126,7 +126,7 @@ function para(page: PDFPage, s: string, x: number, y: number, font: PDFFont, siz
   return y
 }
 
-/** The TechCADD seal, same as on the printable page: dotted edge, words round it, the name in the middle. (cx, cy in mm from the top-left.) */
+/** The techcadd seal, same as on the printable page: dotted edge, words round it, the name in the middle. (cx, cy in mm from the top-left.) */
 function sealPdf(page: PDFPage, H: number, cx: number, cy: number, r: number, color: RGB, navy: RGB, sans: PDFFont) {
   const at = (mmX: number, mmY: number) => ({ x: mmX * MM, y: H - mmY * MM })
   page.drawCircle({ ...at(cx, cy), size: r * MM, color: rgb(1, 1, 1), borderColor: color, borderWidth: 0.5 * MM })
@@ -157,7 +157,7 @@ const certLogo = async (doc: PDFDocument) => {
  */
 export async function certificatePdf(v: CertPdfData, _hash: string, verifyUrl: string, kind: 'course' | 'project' = 'course'): Promise<Uint8Array> {
   const doc = await PDFDocument.create()
-  doc.setTitle(`${kind === 'project' ? 'Project certificate' : 'Certificate'} ${v.certNo}`); doc.setAuthor('Techcadd'); doc.setCreator('Techcadd ERP')
+  doc.setTitle(`${kind === 'project' ? 'Project certificate' : 'Certificate'} ${v.certNo}`); doc.setAuthor('techcadd'); doc.setCreator('techcadd ERP')
   const page = doc.addPage([297 * MM, 210 * MM])
   const { width: W, height: H } = page.getSize()
   const serif = await doc.embedFont(StandardFonts.TimesRoman)
@@ -185,18 +185,18 @@ export async function certificatePdf(v: CertPdfData, _hash: string, verifyUrl: s
     text(page, v.name.toUpperCase(), 22 * MM, y(84), serif, 28, { color: ink, maxWidth: 170 * MM })
     text(page, 'has successfully completed', 22 * MM, y(96), serif, 11, { color: grey })
     text(page, v.course, 22 * MM, y(108), serif, 19, { color: navy, maxWidth: 170 * MM })
-    para(page, `a ${dur ? `${dur} ` : ''}course in ${v.department} at TechCADD, ${v.branch}${span ? `, ${span}` : ''}.`, 22 * MM, y(118), serif, 10, 165 * MM, 15, grey)
+    para(page, `a ${dur ? `${dur} ` : ''}course in ${v.department} at techcadd, ${v.branch}${span ? `, ${span}` : ''}.`, 22 * MM, y(118), serif, 10, 165 * MM, 15, grey)
 
     page.drawLine({ start: { x: 22 * MM, y: 44 * MM }, end: { x: 100 * MM, y: 44 * MM }, thickness: 0.6, color: hex('#6b7280'), dashArray: [1.5, 1.5] })
     text(page, 'Authorised Signatory', 22 * MM, 39 * MM, serif, 9, { color: grey })
-    text(page, `TechCADD, ${v.branch}`, 22 * MM, 34 * MM, serif, 9, { color: grey })
+    text(page, `techcadd, ${v.branch}`, 22 * MM, 34 * MM, serif, 9, { color: grey })
 
     drawQr(page, verifyUrl, W - 44 * MM, 18 * MM, 20 * MM)
     const R = W - 48 * MM
     text(page, `Certificate no. ${v.certNo}`, R, 36 * MM, sans, 8, { align: 'right', color: ink })
     text(page, 'Verify at:', R, 31.5 * MM, sans, 7.5, { align: 'right', color: grey })
     text(page, verifyUrl, R, 27.5 * MM, sans, 7.5, { align: 'right', color: link, maxWidth: 95 * MM })
-    text(page, 'TechCADD has confirmed the identity of this student and their completion of the course.', R, 21 * MM, sans, 6.5, { align: 'right', color: grey })
+    text(page, 'techcadd has confirmed the identity of this student and their completion of the course.', R, 21 * MM, sans, 6.5, { align: 'right', color: grey })
   } else {
     const pattern = hex('#9db7e0')
     page.drawRectangle({ x: 0, y: 0, width: 72 * MM, height: H, color: hex('#eef3f9') })
@@ -210,7 +210,7 @@ export async function certificatePdf(v: CertPdfData, _hash: string, verifyUrl: s
 
     // the side column: the course and its details
     let fy = 96
-    const facts: [string, string][] = [['Course', v.course], ['Department', v.department], ...(dur ? [['Duration', dur] as [string, string]] : []), ...(span ? [['Period', span] as [string, string]] : []), ['Branch', `TechCADD, ${v.branch}`]]
+    const facts: [string, string][] = [['Course', v.course], ['Department', v.department], ...(dur ? [['Duration', dur] as [string, string]] : []), ...(span ? [['Period', span] as [string, string]] : []), ['Branch', `techcadd, ${v.branch}`]]
     for (const [k, val] of facts) {
       text(page, k, 8 * MM, y(fy), sansB, 7.8, { color: hex('#273049') })
       fy = (H - para(page, val, 8 * MM, y(fy + 3.6), sans, 7.8, 58 * MM, 10, hex('#273049'))) / MM + 2.2
@@ -227,9 +227,9 @@ export async function certificatePdf(v: CertPdfData, _hash: string, verifyUrl: s
     text(page, v.name, 84 * MM, y(72), sansB, 18, { color: ink, maxWidth: 170 * MM })
     text(page, 'has successfully completed the project work of the course', 84 * MM, y(79), sans, 9.5, { color: grey })
     const after = para(page, v.course, 84 * MM, y(92), sansB, 26, 120 * MM, 30, hex('#1f2433'))
-    para(page, 'Students who earn the TechCADD Project Certificate have planned, built and presented a practical project using the skills of this course, under the guidance of their TechCADD trainers. The project was reviewed and approved before this certificate was issued.',
+    para(page, 'Students who earn the techcadd Project Certificate have planned, built and presented a practical project using the skills of this course, under the guidance of their techcadd trainers. The project was reviewed and approved before this certificate was issued.',
       84 * MM, after - 8, sans, 9.2, 112 * MM, 13.5, grey)
-    para(page, `This certificate is issued by TechCADD, ${v.branch}, for project work done during the course named above. It does not confer a university degree or academic credit.`, 84 * MM, 20 * MM, sans, 6, 95 * MM, 8, hex('#6b7280'))
+    para(page, `This certificate is issued by techcadd, ${v.branch}, for project work done during the course named above. It does not confer a university degree or academic credit.`, 84 * MM, 20 * MM, sans, 6, 95 * MM, 8, hex('#6b7280'))
 
     drawQr(page, verifyUrl, W - 32 * MM, 12 * MM, 18 * MM)
     const R = W - 35 * MM

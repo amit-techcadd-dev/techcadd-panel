@@ -1,4 +1,4 @@
-// A letter on TechCADD letterhead (A4 portrait): logo, reference and date, then the filled template.
+// A letter on techcadd letterhead (A4 portrait): logo, reference and date, then the filled template.
 // Pure rendering: used by the print page and by the template editor's live preview.
 import { toBlocks, type Inline } from '@/lib/letters/render'
 
@@ -28,7 +28,7 @@ export function LetterSheet({ text, refNo, date, draft, cancelled }: { text: str
         <div><span>Ref. {refNo}</span><span>Date: {date}</span></div>
       </header>
       <LetterBody text={text} />
-      <footer className="lt-foot">Techcadd Computer Education Pvt Ltd · Your Skill &amp; Technology Partner</footer>
+      <footer className="lt-foot">techcadd Computer Education Pvt Ltd · Your Skill &amp; Technology Partner</footer>
       {(draft || cancelled) && <div className="lt-stamp">{cancelled ? 'CANCELLED' : 'DRAFT — NOT ISSUED'}</div>}
     </article>
   )

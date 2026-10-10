@@ -5,7 +5,7 @@ import './globals.css'
 const sans = Plus_Jakarta_Sans({ subsets: ['latin'], variable: '--font-sans', display: 'swap' })
 
 export const metadata: Metadata = {
-  title: 'Techcadd | Institute ERP',
+  title: 'techcadd | Institute ERP',
   description: 'A modern institute ERP and student management dashboard.',
   generator: 'v0.app',
   icons: {

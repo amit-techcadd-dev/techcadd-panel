@@ -55,8 +55,8 @@ const sms: Provider | null =
       }
     : null
 
-const SUBJECT: Record<string, string> = { ops_alert: 'Techcadd — system alert', password_reset: 'techcadd — reset your password', branch_welcome: 'techcadd — your branch login' }
-const subjectOf = (m: Outgoing) => m.subject ?? SUBJECT[m.template] ?? 'Techcadd — fee reminder'
+const SUBJECT: Record<string, string> = { ops_alert: 'techcadd — system alert', password_reset: 'techcadd — reset your password', branch_welcome: 'techcadd — your branch login' }
+const subjectOf = (m: Outgoing) => m.subject ?? SUBJECT[m.template] ?? 'techcadd — fee reminder'
 
 /**
  * Any SMTP mailbox (EMAIL_USER / EMAIL_PASS; Gmail by default: use a Google "app password", not the account password).

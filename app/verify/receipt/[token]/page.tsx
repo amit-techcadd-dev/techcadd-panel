@@ -2,7 +2,7 @@ import { inr } from '@/lib/money'
 import { verifyReceipt } from '@/modules/fees/service'
 
 export const dynamic = 'force-dynamic'
-export const metadata = { title: 'Receipt verification | Techcadd' }
+export const metadata = { title: 'Receipt verification | techcadd' }
 
 // Public. Confirms a receipt is genuine without revealing who paid.
 export default async function VerifyReceiptPage({ params }: { params: Promise<{ token: string }> }) {
@@ -11,11 +11,11 @@ export default async function VerifyReceiptPage({ params }: { params: Promise<{ 
   return (
     <main style={{ minHeight: '100vh', background: '#f5f7fa', padding: 16, fontFamily: 'system-ui, sans-serif' }}>
       <div style={{ maxWidth: 480, margin: '12vh auto', padding: 28, background: '#fff', borderRadius: 14, boxShadow: '0 24px 70px #17203320' }}>
-        <p style={{ fontSize: 11, letterSpacing: '.08em', color: '#64748b', margin: 0 }}>TECHCADD · RECEIPT VERIFICATION</p>
+        <p style={{ fontSize: 11, letterSpacing: '.08em', color: '#64748b', margin: 0 }}>techcadd · RECEIPT VERIFICATION</p>
         {!v.valid ? (
           <>
             <h1 style={{ color: '#b91c1c', fontSize: 22 }}>Not genuine</h1>
-            <p style={{ color: '#475569' }}>This code does not match any receipt issued by Techcadd.</p>
+            <p style={{ color: '#475569' }}>This code does not match any receipt issued by techcadd.</p>
           </>
         ) : (
           <>

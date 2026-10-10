@@ -7,7 +7,7 @@ import { withTenant } from '@/lib/db/withTenant'
 import { getReceipt } from '@/modules/fees/service'
 
 export const dynamic = 'force-dynamic'
-export const metadata = { title: 'Receipt | Techcadd' }
+export const metadata = { title: 'Receipt | techcadd' }
 
 // Login required (proxy.ts) and branch-scoped by RLS: a receipt of another branch simply is not found.
 export default async function ReceiptPage({ params }: { params: Promise<{ receiptNo: string }> }) {

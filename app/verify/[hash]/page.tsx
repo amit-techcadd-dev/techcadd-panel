@@ -1,7 +1,7 @@
 import { verifyCertificate } from '@/modules/certificates/service'
 
 export const dynamic = 'force-dynamic'
-export const metadata = { title: 'Certificate verification | Techcadd' }
+export const metadata = { title: 'Certificate verification | techcadd' }
 
 // Public page: anyone holding the URL/QR can check a certificate. No login, no personal data beyond name + course.
 export default async function VerifyPage({ params }: { params: Promise<{ hash: string }> }) {
@@ -11,7 +11,7 @@ export default async function VerifyPage({ params }: { params: Promise<{ hash: s
   return (
     <main style={{ minHeight: '100vh', background: '#f5f7fa', padding: 16 }}>
       <div style={box}>
-        <p style={{ fontSize: 11, letterSpacing: '.08em', color: '#64748b', margin: 0 }}>TECHCADD · CERTIFICATE VERIFICATION</p>
+        <p style={{ fontSize: 11, letterSpacing: '.08em', color: '#64748b', margin: 0 }}>techcadd · CERTIFICATE VERIFICATION</p>
         {!v.found ? (
           <>
             <h1 style={{ color: '#b91c1c', fontSize: 22 }}>Not found</h1>

@@ -4,7 +4,7 @@ import { appOrigin, qrSvg } from '@/lib/app-url'
 import { verifyCertificate } from '@/modules/certificates/service'
 
 export const dynamic = 'force-dynamic'
-export const metadata = { title: 'Certificate | Techcadd' }
+export const metadata = { title: 'Certificate | techcadd' }
 
 // The course completion certificate; with ?kind=project the project certificate (only when the registration includes one).
 export default async function CertificatePage({ params, searchParams }: { params: Promise<{ hash: string }>; searchParams: Promise<{ kind?: string }> }) {

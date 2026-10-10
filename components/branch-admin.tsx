@@ -82,7 +82,7 @@ function DetailsFields({ b, cityLocked, preview, certCode, setCertCode }: { b?: 
   return (
     <>
       <div className="form-grid">
-        <label>Branch name<span className="required-mark">*</span><input name="name" required defaultValue={b?.name} placeholder="e.g. Techcadd Ludhiana Model Town" /></label>
+        <label>Branch name<span className="required-mark">*</span><input name="name" required defaultValue={b?.name} placeholder="e.g. techcadd Ludhiana Model Town" /></label>
         {cityLocked ? <label>City<input value={b?.city ?? ''} readOnly aria-label="City (fixed)" /></label> : null}
         <label>Certificate code<input value={certCode} onChange={(e) => setCertCode(e.target.value.toUpperCase())} maxLength={10} placeholder={preview || b?.code || 'Same as branch code'} aria-label="Certificate code" /></label>
         <label>State<span className="required-mark">*</span><input name="state" required list="branch-states" defaultValue={b?.state ?? 'Punjab'} /></label>

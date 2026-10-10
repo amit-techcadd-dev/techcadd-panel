@@ -23,7 +23,7 @@ export function StudentPortal({ name, items, classes = [], profile = null }: { n
     <main style={{ minHeight: '100vh', background: '#f5f7fa', padding: '20px 14px', fontFamily: 'system-ui, sans-serif', color: '#1e293b' }}>
       <div style={{ maxWidth: 760, margin: '0 auto' }}>
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18 }}>
-          <div><div style={{ fontSize: 12, letterSpacing: '.08em', color: '#64748b' }}>TECHCADD · STUDENT PORTAL</div><h1 style={{ margin: '4px 0 0', fontSize: 24 }}>Hello, {name.split(' ')[0]}</h1></div>
+          <div><div style={{ fontSize: 12, letterSpacing: '.08em', color: '#64748b' }}>techcadd · STUDENT PORTAL</div><h1 style={{ margin: '4px 0 0', fontSize: 24 }}>Hello, {name.split(' ')[0]}</h1></div>
           <form action={logoutAction}><button className="filter-button" type="submit">Sign out</button></form>
         </header>
         {msg && <div role="status" style={{ ...card, padding: 12, background: '#eff6ff', color: '#1d4ed8', fontSize: 13 }}>{msg}</div>}

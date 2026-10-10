@@ -11,7 +11,7 @@ import type { Actor, Tx } from '@/lib/db/withTenant'
 import { durationWords, fill, longDate, monthYear } from '@/lib/letters/render'
 import { STANDARD, type LetterKind } from '@/lib/letters/standard'
 
-export const COMPANY = 'Techcadd Computer Education Pvt Ltd'
+export const COMPANY = 'techcadd Computer Education Pvt Ltd'
 export const HR_PHONE = '98881-22291'
 export const HR_EMAIL = 'hrmtechcadd@gmail.com'
 
@@ -126,7 +126,7 @@ export async function updateInternship(tx: Tx, actor: Actor, id: string, raw: In
 async function render(tx: Tx, i: InternRow, kind: LetterKind) {
   const [b] = await tx.select({ name: branches.name }).from(branches).where(eq(branches.id, i.branchId))
   const t = await getTemplate(tx, kind)
-  return fill(t.body, variablesFor(i, `Techcadd ${b?.name ?? ''}`.trim(), new Date().toISOString().slice(0, 10)))
+  return fill(t.body, variablesFor(i, `techcadd ${b?.name ?? ''}`.trim(), new Date().toISOString().slice(0, 10)))
 }
 
 const lock = async (tx: Tx, id: string) => {

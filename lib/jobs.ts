@@ -34,7 +34,7 @@ export async function runJob(job: string, fn: () => Promise<JobOutcome>): Promis
   if (outcome.ok) log.info('job.ok', fields)
   else {
     log.error('job.failed', fields)
-    await alert(`Techcadd job "${job}" failed`, JSON.stringify(fields, null, 2))
+    await alert(`techcadd job "${job}" failed`, JSON.stringify(fields, null, 2))
   }
   return outcome
 }
