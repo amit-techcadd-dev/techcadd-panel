@@ -5,6 +5,7 @@ import { after } from 'next/server'
 import { z } from 'zod'
 import { appOrigin } from '@/lib/app-url'
 import { cookieOptions, SESSION_COOKIE, signSession } from '@/lib/auth/session'
+import { httpsRequest } from '@/lib/auth/https-request'
 import { audit } from '@/lib/audit'
 import { withSystem } from '@/lib/db/withTenant'
 import { clearLimit, underLimit } from '@/lib/redis'
@@ -28,10 +29,10 @@ export async function loginAction(_: { error?: string } | undefined, form: FormD
     if (!(await underLimit(`2fa:send:${s.userId}`, 5, 15 * 60))) return { error: 'Too many codes requested. Try again in 15 minutes.' }
     const code = newCode()
     if (!(await sendCode({ id: s.userId, email: s.email, name: s.name }, code, 'login'))) return { error: 'We could not e-mail your verification code. Try again, or ask your administrator.' }
-    jar.set(TWO_FACTOR_COOKIE, await signChallenge({ userId: s.userId, email: s.email, purpose: 'login', code, session: s }), twoFactorCookieOptions)
+    jar.set(TWO_FACTOR_COOKIE, await signChallenge({ userId: s.userId, email: s.email, purpose: 'login', code, session: s }), { ...twoFactorCookieOptions, secure: await httpsRequest() })
     redirect('/login/verify')
   }
-  jar.set(SESSION_COOKIE, await signSession(res.session), cookieOptions)
+  jar.set(SESSION_COOKIE, await signSession(res.session), { ...cookieOptions, secure: await httpsRequest() })
   redirect('/')
 }
 
@@ -51,7 +52,7 @@ export async function verifyTwoFactorAction(_: VerifyState, form: FormData): Pro
   await withSystem((tx) => audit(tx, { userId: c.userId, role: c.session!.role, branchId: c.session!.branchId }, { action: 'login', entity: 'user', entityId: c.userId, ip }))
   jar.delete(TWO_FACTOR_COOKIE)
   // getActor checks the account's live state on the very next request, so a user disabled meanwhile is still shut out.
-  jar.set(SESSION_COOKIE, await signSession(c.session), cookieOptions)
+  jar.set(SESSION_COOKIE, await signSession(c.session), { ...cookieOptions, secure: await httpsRequest() })
   redirect('/')
 }
 
@@ -62,7 +63,7 @@ export async function resendTwoFactorAction(): Promise<VerifyState> {
   if (!(await underLimit(`2fa:send:${c.userId}`, 5, 15 * 60))) return { error: 'Too many codes requested. Try again in 15 minutes.' }
   const code = newCode()
   if (!(await sendCode({ id: c.userId, email: c.email, name: c.session.name }, code, 'login'))) return { error: 'We could not e-mail the code. Try again.' }
-  jar.set(TWO_FACTOR_COOKIE, await signChallenge({ userId: c.userId, email: c.email, purpose: 'login', code, session: c.session }), twoFactorCookieOptions)
+  jar.set(TWO_FACTOR_COOKIE, await signChallenge({ userId: c.userId, email: c.email, purpose: 'login', code, session: c.session }), { ...twoFactorCookieOptions, secure: await httpsRequest() })
   return { sent: true }
 }
 

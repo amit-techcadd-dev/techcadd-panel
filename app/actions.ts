@@ -400,6 +400,7 @@ import { deleteRole, saveRole, type SaveRoleInput } from '@/modules/roles/servic
 import { changeOwnPassword, checkOwnPasswordChange } from '@/modules/auth/account'
 import { listLogs } from '@/modules/audit/service'
 import { cookieOptions, SESSION_COOKIE, signSession } from '@/lib/auth/session'
+import { httpsRequest } from '@/lib/auth/https-request'
 import { updateRule } from '@/modules/settings/service'
 
 export async function promoteCallAction(callId: string, departmentId: string | null, classModeId: string | null) {
@@ -496,7 +497,7 @@ export async function startPasswordChangeAction(current: string, next: string): 
   const code = newCode()
   if (!(await sendCode({ id: session.userId, email: chk.email, name: chk.name }, code, 'password'))) return { ok: false, error: 'We could not e-mail the code, so the password was not changed. Ask your administrator to check the mail settings.' }
   const jar = await cookies()
-  jar.set(TWO_FACTOR_COOKIE, await signChallenge({ userId: session.userId, email: chk.email, purpose: 'password', code }), twoFactorCookieOptions)
+  jar.set(TWO_FACTOR_COOKIE, await signChallenge({ userId: session.userId, email: chk.email, purpose: 'password', code }), { ...twoFactorCookieOptions, secure: await httpsRequest() })
   return { ok: true, data: { email: maskEmail(chk.email) } }
 }
 
@@ -521,7 +522,7 @@ export async function changePasswordAction(current: string, next: string, code?:
   // Every older session of this user is now void; this browser gets a fresh one for the new password version.
   const { iat: _iat, exp: _exp, ...rest } = session as typeof session & { iat?: number; exp?: number }
   const jar = await cookies()
-  jar.set(SESSION_COOKIE, await signSession({ ...rest, pwv: r.pwv }), cookieOptions)
+  jar.set(SESSION_COOKIE, await signSession({ ...rest, pwv: r.pwv }), { ...cookieOptions, secure: await httpsRequest() })
   if (needsCode) jar.delete(TWO_FACTOR_COOKIE)
   revalidatePath('/', 'layout')
   return { ok: true }
@@ -541,7 +542,7 @@ export async function updateProfileAction(input: { name: string; phone: string }
   // The name shown around the panel comes from the session, so this browser gets one with the new name.
   const { iat: _iat, exp: _exp, ...rest } = session as typeof session & { iat?: number; exp?: number }
   const jar = await cookies()
-  jar.set(SESSION_COOKIE, await signSession({ ...rest, name: r.name }), cookieOptions)
+  jar.set(SESSION_COOKIE, await signSession({ ...rest, name: r.name }), { ...cookieOptions, secure: await httpsRequest() })
   revalidatePath('/', 'layout')
   return { ok: true }
 }
@@ -555,7 +556,7 @@ export async function startTwoFactorAction(): Promise<ActionResult> {
   const code = newCode()
   if (!(await sendCode({ id: session.userId, email: p.email, name: p.name }, code, 'enable'))) return { ok: false, error: 'We could not e-mail the code, so two-step sign-in was not turned on. Ask your administrator to check the mail settings.' }
   const jar = await cookies()
-  jar.set(TWO_FACTOR_COOKIE, await signChallenge({ userId: session.userId, email: p.email, purpose: 'enable', code }), twoFactorCookieOptions)
+  jar.set(TWO_FACTOR_COOKIE, await signChallenge({ userId: session.userId, email: p.email, purpose: 'enable', code }), { ...twoFactorCookieOptions, secure: await httpsRequest() })
   return { ok: true }
 }
 
