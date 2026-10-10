@@ -3,8 +3,9 @@
 // straight to that branch as Leads; the rest wait here until head office sends them to a branch.
 import { useEffect, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
-import { ExternalLink, Globe, Search, Send } from 'lucide-react'
-import { assignWebLeadAction, listWebLeadsAction } from '@/app/actions'
+import { Eye, ExternalLink, Globe, Pencil, PhoneCall, Search, Send, Trash2, UserPlus } from 'lucide-react'
+import { assignWebLeadAction, deleteWebLeadAction, editWebLeadAction, listWebLeadsAction } from '@/app/actions'
+import { Err, Modal } from '@/components/modal'
 import { isMobile } from '@/modules/people/phone'
 import type { WebLeadRow, WebSite } from '@/modules/web-leads/service'
 
@@ -22,6 +23,7 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canOpen
   const [pick, setPick] = useState<Record<string, string>>({})
   const [loading, startLoad] = useTransition()
   const [pending, start] = useTransition()
+  const [open, setOpen] = useState<{ row: WebLeadRow; mode: 'view' | 'edit' | 'delete' } | null>(null)
   const filters = JSON.stringify([site, state, q.trim()])
   const shown = useRef(filters) // the filters the rows on screen are for: the server's first page has none
   const seq = useRef(0)
@@ -52,6 +54,7 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canOpen
     try {
       const res = await assignWebLeadAction(r.id, branchId)
       const to = branches.find((b) => b.id === branchId)?.name ?? 'the branch'
+      if (res.ok) setOpen(null)
       notify(!res.ok ? res.error : res.data?.problem ? `${r.name} sent to ${to}, but: ${res.data.problem}` : res.data?.existing ? `${r.name} is already a lead in ${to}: the form was added to it` : `${r.name} is now a lead in ${to}`)
     } catch {
       notify('Could not send it. Check the connection and try again.')
@@ -105,7 +108,7 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canOpen
         </div>
         <div className="table-scroll">
           <table>
-            <thead><tr><th>Received</th><th>Name</th><th>Course &amp; place</th><th>Website</th><th>Branch</th><th>Lead / action</th></tr></thead>
+            <thead><tr><th>Received</th><th>Name</th><th>Course &amp; place</th><th>Website</th><th>Branch</th><th>Lead</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
             <tbody>
               {data.rows.map((r) => (
                 <tr key={r.id}>
@@ -113,8 +116,9 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canOpen
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone ?? '—'}{r.email ? ` · ${r.email}` : ''}</span>{r.message && <small style={{ display: 'block', color: 'var(--muted)', maxWidth: 240 }}>{r.message.length > 110 ? `${r.message.slice(0, 110)}…` : r.message}</small>}</div></td>
                   <td>{r.course ?? '—'}{r.location && <small style={{ display: 'block' }}>{r.location}</small>}</td>
                   <td>
-                    <strong className="id-text">{r.siteHost}</strong>
-                    {r.sourceUrl && <a href={r.sourceUrl} target="_blank" rel="noreferrer noopener" style={{ fontSize: 11, display: 'inline-flex', alignItems: 'center', gap: 3 }}>{pagePath(r.sourceUrl)} <ExternalLink size={11} /></a>}
+                    {/* the website as a badge; point at it for the full address of the page the form was on */}
+                    <span className="wl-site" title={r.sourceUrl ?? `https://${r.siteHost}`}><Globe size={12} /> {r.siteHost}</span>
+                    {r.sourceUrl && <a href={r.sourceUrl} target="_blank" rel="noreferrer noopener" title={r.sourceUrl} className="wl-path">{pagePath(r.sourceUrl)} <ExternalLink size={11} /></a>}
                   </td>
                   <td>
                     {r.branchName ? <><strong>{r.branchName}</strong><small style={{ display: 'block' }}>{MATCHED[r.matchedBy ?? ''] ?? ''}</small></>
@@ -122,21 +126,21 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canOpen
                   </td>
                   <td>
                     {r.enquiryNo ? (canOpenLead ? <Link href={`/enquiries/update?q=${encodeURIComponent(r.enquiryNo)}`} className="id-text">{r.enquiryNo}</Link> : <span className="id-text">{r.enquiryNo}</span>)
-                      : !isMobile(r.phone) ? <span className="status-badge status-red" title="Without a valid mobile number it cannot be made a lead. Contact them from the details shown."><span className="status-dot" />No valid mobile</span>
-                      // Waiting for a branch, or it failed to become a lead (r.problem): head office sends it (again).
-                      : (!r.branchId || r.problem) && canAssign ? (
-                        <div style={{ display: 'grid', gap: 6, minWidth: 170 }}>
-                          <select className="toolbar-select" style={{ maxWidth: 'none' }} value={pick[r.id] ?? ''} onChange={(e) => setPick({ ...pick, [r.id]: e.target.value })} aria-label={`Branch for ${r.name}`}>
-                            <option value="">Choose branch…</option>
-                            {branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}
-                          </select>
-                          <button type="button" className="filter-button" style={{ justifyContent: 'center' }} disabled={pending || !pick[r.id]} onClick={() => send(r)}><Send size={13} /> Send to branch</button>
-                        </div>
-                      ) : r.problem ? <span className="status-badge status-red" title={r.problem}><span className="status-dot" />Not made a lead</span> : '—'}
+                      : !isMobile(r.phone) ? <span className="status-badge status-red" title="Without a valid mobile number it cannot be made a lead. Correct the number (Edit) or contact them from the details."><span className="status-dot" />No valid mobile</span>
+                      : r.problem ? <span className="status-badge status-red" title={r.problem}><span className="status-dot" />Not made a lead</span>
+                      : !r.branchId ? <span className="status-badge status-amber"><span className="status-dot" />Not sent yet</span> : '—'}
+                  </td>
+                  <td>
+                    <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
+                      <button type="button" className="filter-button icon-only" title="View: every detail and the full page address" aria-label={`View ${r.name}`} onClick={() => setOpen({ row: r, mode: 'view' })}><Eye size={15} /></button>
+                      {canAssign && <button type="button" className="filter-button icon-only" title="Edit the form as it arrived" aria-label={`Edit ${r.name}`} onClick={() => setOpen({ row: r, mode: 'edit' })}><Pencil size={15} /></button>}
+                      {r.enquiryNo && canOpenLead && <Link className="filter-button icon-only" title="Follow up: open the lead to call and update it" aria-label={`Follow up ${r.name}`} href={`/enquiries/update?q=${encodeURIComponent(r.enquiryNo)}`}><PhoneCall size={15} /></Link>}
+                      {!r.enquiryNo && canAssign && isMobile(r.phone) && (!r.branchId || r.problem) && <button type="button" className="filter-button icon-only wl-go" title="Send to Leads: choose the branch it goes to" aria-label={`Send ${r.name} to leads`} onClick={() => setOpen({ row: r, mode: 'view' })}><UserPlus size={15} /></button>}
+                    </div>
                   </td>
                 </tr>
               ))}
-              {!data.rows.length && <tr><td colSpan={6} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{loading ? 'Loading…' : 'No website leads yet.'}</td></tr>}
+              {!data.rows.length && <tr><td colSpan={7} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{loading ? 'Loading…' : 'No website leads yet.'}</td></tr>}
             </tbody>
           </table>
         </div>
@@ -146,7 +150,95 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canOpen
           </div>
         )}
       </div>
+
+      {open?.mode === 'view' && (
+        <ViewModal r={open.row} branches={branches} canAssign={canAssign} canOpenLead={canOpenLead}
+          pick={pick[open.row.id] ?? ''} setPick={(v) => setPick({ ...pick, [open.row.id]: v })} sending={pending} onSend={() => send(open.row)}
+          onEdit={() => setOpen({ row: open.row, mode: 'edit' })} onDelete={() => setOpen({ row: open.row, mode: 'delete' })} onClose={() => setOpen(null)} />
+      )}
+      {open?.mode === 'edit' && <EditModal r={open.row} notify={notify} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); load(0) }} />}
+      {open?.mode === 'delete' && <DeleteModal r={open.row} notify={notify} onClose={() => setOpen(null)} onDone={() => { setOpen(null); load(0) }} />}
     </section>
+  )
+}
+
+/** Everything about one website lead, with what can be done next: send it to a branch, edit, delete, or close. */
+function ViewModal({ r, branches, canAssign, canOpenLead, pick, setPick, sending, onSend, onEdit, onDelete, onClose }: {
+  r: WebLeadRow; branches: Branch[]; canAssign: boolean; canOpenLead: boolean
+  pick: string; setPick: (v: string) => void; sending: boolean; onSend: () => void
+  onEdit: () => void; onDelete: () => void; onClose: () => void
+}) {
+  const facts: [string, React.ReactNode][] = [
+    ['Received', fmtTime(r.submittedAt)], ['Name', r.name], ['Phone', r.phone ?? '—'], ['E-mail', r.email ?? '—'],
+    ['Course', r.course ?? '—'], ['Place', r.location ?? '—'],
+    ['Website', <span key="w" className="wl-site" title={r.sourceUrl ?? r.siteHost}><Globe size={12} /> {r.siteHost}</span>],
+    ['Page', r.sourceUrl ? <a key="p" href={r.sourceUrl} target="_blank" rel="noreferrer noopener" className="wl-url">{r.sourceUrl} <ExternalLink size={11} /></a> : '—'],
+    ['Branch', r.branchName ? `${r.branchName} (${MATCHED[r.matchedBy ?? ''] ?? 'set'})` : 'Not set yet — waiting for head office'],
+    ['Lead', r.enquiryNo ? (canOpenLead ? <Link key="l" href={`/enquiries/update?q=${encodeURIComponent(r.enquiryNo)}`} className="id-text">{r.enquiryNo}</Link> : r.enquiryNo) : 'Not a lead yet'],
+  ]
+  const canSend = canAssign && !r.enquiryNo && isMobile(r.phone) && (!r.branchId || !!r.problem)
+  return (
+    <Modal title={`Website lead — ${r.name}`} onClose={onClose}>
+      <dl className="wl-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      {r.message && <div className="wl-message"><strong>Message</strong><p>{r.message}</p></div>}
+      {r.problem && <p className="section-hint" style={{ color: '#b91c1c' }}>{r.problem}</p>}
+      {canSend && (
+        <div className="wl-send">
+          <label>Send to branch<select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Branch">
+            <option value="">Choose the branch…</option>
+            {branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}
+          </select></label>
+          <button type="button" className="button primary" disabled={sending || !pick} onClick={onSend}><Send size={14} /> {sending ? 'Sending…' : 'Send — make it a lead'}</button>
+          <small className="reg-note">It becomes a lead in that branch, ready to call. Set the website on the branch (Branches) and its next leads go there by themselves.</small>
+        </div>
+      )}
+      {!isMobile(r.phone) && !r.enquiryNo && <p className="section-hint">No valid mobile number, so it cannot become a lead until the number is corrected (Edit).</p>}
+      <div className="modal-actions">
+        {canAssign && <button type="button" className="button secondary" onClick={onEdit}><Pencil size={14} /> Edit</button>}
+        {canAssign && !r.enquiryNo && <button type="button" className="button secondary wl-danger" onClick={onDelete}><Trash2 size={14} /> Delete</button>}
+        <button type="button" className="button primary" onClick={onClose}>Close</button>
+      </div>
+    </Modal>
+  )
+}
+
+function EditModal({ r, onClose, onSaved, notify }: { r: WebLeadRow; onClose: () => void; onSaved: () => void; notify: (m: string) => void }) {
+  const [f, setF] = useState({ name: r.name, phone: r.phone ?? '', email: r.email ?? '', course: r.course ?? '', location: r.location ?? '', message: r.message ?? '' })
+  const [err, setErr] = useState('')
+  const [pending, start] = useTransition()
+  const field = (k: keyof typeof f, label: string) => <label>{label}<input value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
+  return (
+    <Modal title={`Edit website lead — ${r.name}`} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); start(async () => {
+        const res = await editWebLeadAction({ id: r.id, ...f })
+        if (!res.ok) return setErr(res.error)
+        notify(res.data?.isLead ? 'Saved. It is already a lead: change the lead itself in Enquiry Update.' : 'Website lead saved')
+        onSaved()
+      }) }}>
+        <p className="section-hint">Correct the form as it arrived — a typo in the name or number, a missing course.{r.enquiryNo ? ' It is already a lead: this does not change the lead.' : ''}</p>
+        <div className="wl-form">
+          {field('name', 'Name')}{field('phone', 'Phone')}{field('email', 'E-mail')}{field('course', 'Course')}{field('location', 'Place')}
+          <label className="wide">Message<textarea rows={3} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} /></label>
+        </div>
+        <Err msg={err} />
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save'}</button></div>
+      </form>
+    </Modal>
+  )
+}
+
+function DeleteModal({ r, onClose, onDone, notify }: { r: WebLeadRow; onClose: () => void; onDone: () => void; notify: (m: string) => void }) {
+  const [err, setErr] = useState('')
+  const [pending, start] = useTransition()
+  return (
+    <Modal title="Delete this website lead?" onClose={onClose}>
+      <p className="section-hint">{r.name} · {r.phone ?? 'no phone'} · from {r.siteHost}. Delete it only when it is spam or a duplicate; it cannot be brought back.</p>
+      <Err msg={err} />
+      <div className="modal-actions">
+        <button type="button" className="button secondary" onClick={onClose}>Keep it</button>
+        <button type="button" className="button primary wl-danger-fill" disabled={pending} onClick={() => start(async () => { const res = await deleteWebLeadAction(r.id); if (!res.ok) return setErr(res.error); notify('Website lead deleted'); onDone() })}>{pending ? 'Deleting…' : 'Delete'}</button>
+      </div>
+    </Modal>
   )
 }
 

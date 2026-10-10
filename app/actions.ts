@@ -18,7 +18,7 @@ import type { RegDatesInput } from '@/modules/registrations/validators'
 import { setMyAadhaar } from '@/modules/portal/service'
 import { callForRegistration, registrationDetails, updateRegistrationDates, createRegistration, enquiryForRegistration, registrationForUpgrade, searchRegistrationSources, searchRegistrationsToUpgrade, transitionRegistration, type SourceFilter } from '@/modules/registrations/service'
 import type { CreateRegistrationInput, RegTransitionInput } from '@/modules/registrations/validators'
-import { assignWebLead, listWebLeads } from '@/modules/web-leads/service'
+import { assignWebLead, listWebLeads, editWebLead, deleteWebLead } from '@/modules/web-leads/service'
 
 export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 
@@ -783,6 +783,20 @@ export async function setMyAadhaarAction(aadhaar: string) {
 export async function listWebLeadsAction(opts: { site?: string; state?: string; q?: string; offset?: number }) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, (tx) => listWebLeads(tx, actor, { ...opts, limit: 50 })))
+}
+
+export async function editWebLeadAction(input: { id: string; name: string; phone?: string | null; email?: string | null; course?: string | null; location?: string | null; message?: string | null }) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => editWebLead(tx, actor, input)))
+  if (res.ok) revalidatePath('/web-leads')
+  return res
+}
+
+export async function deleteWebLeadAction(id: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => deleteWebLead(tx, actor, id)))
+  if (res.ok) revalidatePath('/web-leads')
+  return res
 }
 
 export async function assignWebLeadAction(id: string, branchId: string) {

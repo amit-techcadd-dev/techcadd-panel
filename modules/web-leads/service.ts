@@ -178,3 +178,35 @@ export async function assignWebLead(tx: Tx, actor: Actor, raw: { id: string; bra
   return { placed: !!placed, existing: !!placed?.existing, problem }
 }
 
+
+const editInput = z.object({
+  id: z.string().uuid(),
+  name: z.preprocess((v) => String(v ?? '').trim(), z.string().min(1, 'Name is required').max(200)),
+  phone: text(40), email: text(200), course: text(200), location: text(200), message: text(4000),
+})
+
+/**
+ * Head office corrects a website lead as it arrived (a typo in the name or number, a missing course). When it is
+ * already a lead, the lead is not touched: edit it there.
+ */
+export async function editWebLead(tx: Tx, actor: Actor, raw: z.input<typeof editInput>) {
+  assertCan(actor, 'assign', 'weblead')
+  const v = editInput.parse(raw)
+  const [lead] = await tx.select().from(webLeads).where(eq(webLeads.id, v.id)).for('update')
+  if (!lead) throw new Error('Website lead not found')
+  const after = { name: v.name, phone: v.phone ?? null, phoneNorm: v.phone ? normalizePhone(v.phone) : null, email: v.email?.toLowerCase() ?? null, course: v.course ?? null, location: v.location ?? null, message: v.message ?? null }
+  await tx.update(webLeads).set({ ...after, problem: lead.problem === NO_MOBILE && isMobile(after.phone) ? null : lead.problem }).where(eq(webLeads.id, v.id))
+  await tx.insert(auditLogs).values({ userId: actor.userId, branchId: lead.branchId, action: 'update', entity: 'web_lead', entityId: v.id, before: { name: lead.name, phone: lead.phone, email: lead.email, course: lead.course, location: lead.location } as never, after: after as never })
+  return { isLead: !!lead.enquiryId }
+}
+
+/** Head office removes a website lead that is spam or a duplicate. Only while it is not a lead yet. */
+export async function deleteWebLead(tx: Tx, actor: Actor, id: string) {
+  assertCan(actor, 'assign', 'weblead')
+  if (!z.string().uuid().safeParse(id).success) throw new Error('Website lead not found')
+  const [lead] = await tx.select().from(webLeads).where(eq(webLeads.id, id)).for('update')
+  if (!lead) throw new Error('Website lead not found')
+  if (lead.enquiryId) throw new Error('It is already a lead in a branch. Close or delete the lead there instead.')
+  await tx.delete(webLeads).where(eq(webLeads.id, id))
+  await tx.insert(auditLogs).values({ userId: actor.userId, branchId: lead.branchId, action: 'delete', entity: 'web_lead', entityId: id, before: { site: lead.siteHost, name: lead.name, phone: lead.phone } as never })
+}
