@@ -1,0 +1,100 @@
+import 'server-only'
+// Integrations: the outside services the panel works with, whether each one is set up, and what it did lately.
+// Only yes/no is read from the settings (never a value), so nothing secret reaches the page.
+import { sql } from 'drizzle-orm'
+import { can } from '@/lib/auth/permissions'
+import type { Actor, Tx } from '@/lib/db/withTenant'
+import { providerFor, reminderChannel } from '@/lib/notify/providers'
+
+export type Integration = {
+  key: string; name: string; what: string
+  state: 'on' | 'off' | 'warn'
+  status: string
+  setup: string // how to switch it on or fix it
+  facts: { label: string; value: string }[]
+}
+export type IntegrationsData = {
+  items: Integration[]
+  sites: { host: string; total: number; waiting: number; last: string | null; branch: string | null }[]
+  jobs: { job: string; when: string | null; ok: boolean | null; error: string | null }[]
+  outbox: { queued: number; sent: number; failed: number }
+}
+
+const set = (...names: string[]) => names.every((n) => !!process.env[n]?.trim())
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }) : null)
+
+export async function integrations(tx: Tx, actor: Actor): Promise<IntegrationsData> {
+  const isSuper = actor.role === 'super_admin'
+  const rows = async <T>(q: ReturnType<typeof sql>) => (await tx.execute<T & Record<string, unknown>>(q)).rows
+
+  const sites = can(actor, 'read', 'weblead')
+    ? (await rows<{ host: string; total: number; waiting: number; last: string | null; branch: string | null }>(sql`
+        select w.site_host as host, count(*)::int as total, count(*) filter (where w.branch_id is null)::int as waiting,
+          max(w.submitted_at)::text as last, min(b.name) as branch
+        from web_leads w left join branches b on b.website_host = w.site_host group by w.site_host order by w.site_host`))
+        .map((s) => ({ ...s, total: Number(s.total), waiting: Number(s.waiting), last: when(s.last) }))
+    : []
+  const jobs = isSuper
+    ? (await rows<{ job: string; started_at: string | null; ok: boolean | null; error: string | null }>(sql`
+        select distinct on (job) job, started_at::text, ok, error from job_runs order by job, started_at desc`))
+        .map((j) => ({ job: j.job, when: when(j.started_at), ok: j.ok, error: j.error }))
+    : []
+  const [o] = await rows<{ queued: number; sent: number; failed: number }>(sql`
+    select count(*) filter (where status = 'queued')::int as queued, count(*) filter (where status = 'sent')::int as sent, count(*) filter (where status = 'failed')::int as failed
+    from notifications where created_at > now() - interval '30 days'`)
+  const outbox = { queued: Number(o?.queued ?? 0), sent: Number(o?.sent ?? 0), failed: Number(o?.failed ?? 0) }
+
+  const webOn = (process.env.WEBLEADS_SECRET?.length ?? 0) >= 24
+  const lastLead = sites.map((s) => s.last).filter(Boolean).sort().at(-1) ?? null
+  const smtp = set('EMAIL_USER', 'EMAIL_PASS'), sendgrid = set('SENDGRID_API_KEY', 'MAIL_FROM')
+  const channel = reminderChannel()
+  const reminderReady = !!providerFor(channel)
+  const cronOn = set('CRON_SECRET')
+  const jobFailed = jobs.some((j) => j.ok === false)
+
+  const items: Integration[] = [
+    {
+      key: 'web', name: 'Website leads', state: webOn ? (sites.length ? 'on' : 'warn') : 'off',
+      what: 'Every enquiry form filled on the institute websites comes here by itself, under Web Leads, and becomes a lead in the branch that owns the website.',
+      status: webOn ? (sites.length ? `Receiving from ${sites.length} website${sites.length === 1 ? '' : 's'}` : 'Ready, but no website has sent a lead yet') : 'Off',
+      setup: 'The panel needs WEBLEADS_SECRET (24+ characters). Each website’s CMS needs WEBLEADS_URL (this panel’s address) and the same WEBLEADS_SECRET. Set a branch’s website under Branches so its leads go straight to it.',
+      facts: [{ label: 'Websites', value: String(sites.length) }, { label: 'Leads received', value: sites.reduce((n, s) => n + s.total, 0).toLocaleString('en-IN') }, { label: 'Waiting for a branch', value: String(sites.reduce((n, s) => n + s.waiting, 0)) }, { label: 'Last lead', value: lastLead ?? '—' }],
+    },
+    {
+      key: 'email', name: 'E-mail', state: smtp || sendgrid ? 'on' : 'off',
+      what: 'Sends branch logins, “forgot password” links, two-step sign-in codes and, when chosen, fee reminders.',
+      status: smtp ? 'On: SMTP mailbox' : sendgrid ? 'On: SendGrid' : 'Off — logins and password resets cannot be e-mailed',
+      setup: 'Set EMAIL_USER and EMAIL_PASS (a Gmail address and its app password), or SENDGRID_API_KEY and MAIL_FROM.',
+      facts: [{ label: 'Service', value: smtp ? 'SMTP' : sendgrid ? 'SendGrid' : '—' }],
+    },
+    {
+      key: 'whatsapp', name: 'WhatsApp', state: providerFor('whatsapp') ? 'on' : 'off',
+      what: 'Sends fee reminders on WhatsApp (WhatsApp Business Cloud API).',
+      status: providerFor('whatsapp') ? 'On' : 'Off',
+      setup: 'Set WHATSAPP_TOKEN and WHATSAPP_PHONE_ID (and WHATSAPP_TEMPLATE for an approved template).',
+      facts: [],
+    },
+    {
+      key: 'sms', name: 'SMS', state: providerFor('sms') ? 'on' : 'off',
+      what: 'Sends fee reminders by SMS through MSG91.',
+      status: providerFor('sms') ? 'On' : 'Off',
+      setup: 'Set MSG91_AUTH_KEY and MSG91_TEMPLATE_ID (a DLT-approved template).',
+      facts: [],
+    },
+    {
+      key: 'reminders', name: 'Fee reminders', state: reminderReady ? 'on' : 'warn',
+      what: 'Each day, students with an installment due soon or overdue get a reminder on the chosen channel.',
+      status: reminderReady ? `On, by ${channel}` : `Waiting: reminders are set to go by ${channel}, which is not set up, so they stay queued`,
+      setup: 'FEE_REMINDER_CHANNEL chooses sms, whatsapp or email; that channel must be switched on above.',
+      facts: [{ label: 'Sent (30 days)', value: String(outbox.sent) }, { label: 'Waiting', value: String(outbox.queued) }, { label: 'Failed', value: String(outbox.failed) }],
+    },
+    {
+      key: 'jobs', name: 'Daily jobs', state: !cronOn ? 'off' : jobFailed ? 'warn' : 'on',
+      what: 'Run by the server every day: send the fee reminders, and check that every receipt adds up with the fee records.',
+      status: !cronOn ? 'Off: CRON_SECRET is not set' : jobFailed ? 'A job failed — see below' : isSuper ? (jobs.length ? 'Running' : 'Set up, no run recorded yet') : 'Set up',
+      setup: 'Set CRON_SECRET, and scheduled tasks in Coolify that call /api/jobs/reminders and /api/jobs/reconcile once a day. ALERT_EMAIL gets an e-mail when one fails.',
+      facts: jobs.map((j) => ({ label: j.job, value: `${j.when ?? 'never'}${j.ok === false ? ' — failed' : ''}` })),
+    },
+  ]
+  return { items, sites, jobs, outbox }
+}

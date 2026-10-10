@@ -13,7 +13,7 @@ export function ReportsPanel({ data, showBranches, log }: { data: Reports | null
   const overdueTotal = data.dues.filter((d) => d.bucket !== 'upcoming').reduce((n, d) => n + d.amount, 0)
   return (
     <section className="page-container table-page">
-      <div className="page-heading"><div><p className="eyebrow">Management / Reports</p><h1>Reports</h1><p className="subheading">Every figure is calculated live from the records — nothing is typed in.</p></div></div>
+      <div className="page-heading"><div><p className="eyebrow">Reports / Reports</p><h1>Reports</h1><p className="subheading">Every figure is calculated live from the records — nothing is typed in.</p></div></div>
 
       <div className="table-summary">
         <div><strong>{f.enquiries}</strong><span>Enquiries</span></div>

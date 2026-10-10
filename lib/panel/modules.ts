@@ -4,7 +4,7 @@ import type { Action, Resource } from '@/lib/auth/permissions'
 type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
   | 'Dashboard' | 'Random Call' | 'Leads' | 'Web Leads' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'Registration Update' | 'My Leads' | 'Lead Distribution'
-  | 'Fees' | 'Collection' | 'Students' | 'Attendance' | 'Timetable' | 'Courses' | 'Reports' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Settings'
+  | 'Fees' | 'Collection' | 'Students' | 'Attendance' | 'Timetable' | 'Courses' | 'Reports' | 'Graphs' | 'Integrations' | 'Calendar' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Settings'
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
   { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
@@ -18,13 +18,17 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Registration', path: '/registrations', group: 'Admissions', allowed: (ok) => ok('read', 'registration') },
   { key: 'Enquiry Update', path: '/enquiries/update', group: 'Admissions', allowed: (ok) => ok('read', 'enquiry') },
   { key: 'Registration Update', path: '/registrations/update', group: 'Admissions', allowed: (ok) => ok('read', 'registration') },
+  // Reports: the numbers, charts and the day-by-day calendar of the admissions work.
+  { key: 'Collection', path: '/collection', group: 'Reports', allowed: (ok) => ok('read', 'fee') },
+  { key: 'Reports', path: '/reports', group: 'Reports', allowed: (ok) => ok('read', 'report') },
+  { key: 'Graphs', path: '/graphs', group: 'Reports', allowed: (ok) => ok('read', 'report') },
+  { key: 'Integrations', path: '/integrations', group: 'Reports', allowed: (ok) => ok('read', 'report') },
+  { key: 'Calendar', path: '/calendar', group: 'Reports', allowed: (ok) => ok('read', 'call') || ok('read', 'enquiry') || ok('read', 'registration') || ok('read', 'fee') },
   { key: 'Fees', path: '/fees', group: 'Management', allowed: (ok) => ok('read', 'fee') },
-  { key: 'Collection', path: '/collection', group: 'Management', allowed: (ok) => ok('read', 'fee') },
   { key: 'Students', path: '/students', group: 'Management', allowed: (ok) => ok('read', 'certificate') },
   { key: 'Attendance', path: '/attendance', group: 'Management', allowed: (ok) => ok('read', 'batch') },
   { key: 'Timetable', path: '/timetable', group: 'Management', allowed: (ok) => ok('read', 'batch') },
   { key: 'Courses', path: '/courses', group: 'Management', allowed: () => true },
-  { key: 'Reports', path: '/reports', group: 'Management', allowed: (ok) => ok('read', 'report') },
   { key: 'Users & Staff', path: '/users', group: 'Administration', allowed: (ok) => ok('read', 'user') },
   { key: 'Roles & Permissions', path: '/roles', group: 'Administration', allowed: (ok) => ok('read', 'role') },
   { key: 'Branches', path: '/branches', group: 'Administration', allowed: (ok) => ok('read', 'branch') },
@@ -32,7 +36,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Settings', path: '/settings', group: 'Administration', allowed: () => true },
 ]
 /** What the menu and the breadcrumb show, where it differs from the key. */
-export const LABEL: Partial<Record<ModuleKey, string>> = { Enquiry: 'Visited Enquiry' }
+export const LABEL: Partial<Record<ModuleKey, string>> = { Enquiry: 'Visited Enquiry', Collection: 'Collections' }
 export const labelOf = (k: ModuleKey) => LABEL[k] ?? k
 export const PATH = Object.fromEntries(MODULES.map((m) => [m.key, m.path])) as Record<ModuleKey, string>
 export const moduleForPath = (p: string) => [...MODULES].sort((a, b) => b.path.length - a.path.length).find((m) => p === m.path || p.startsWith(m.path + '/'))?.key
