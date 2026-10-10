@@ -4,7 +4,7 @@
 // address (?tab=). Head office only, except Business rules and Certificates. Your own password is under My account.
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { BadgeCheck, BellRing, Check, Clock3, Copy, KeyRound, Mail, MessageCircle, Plug, Plus, Send, SlidersHorizontal, Trash2, Webhook } from 'lucide-react'
+import { BadgeCheck, BellRing, Check, Clock3, Copy, KeyRound, Mail, MessageCircle, Plug, Plus, Send, SlidersHorizontal, Smartphone, Trash2, Webhook, X } from 'lucide-react'
 import {
   createApiKeyAction, createWebhookAction, deleteWebhookAction, revokeApiKeyAction, runJobNowAction, saveEmailSettingsAction, saveJobsAction, saveRemindersAction,
   saveSmsSettingsAction, saveWhatsappSettingsAction, testEmailAction, testMessageAction, testWebhookAction, updateRuleAction, updateWebhookAction, webhookDeliveriesAction, webhookSecretAction,
@@ -100,7 +100,7 @@ export function SettingsTabs({ tab, data, signatures }: { tab: string; data: Set
         {current === 'certificates' && signatures}
         {current === 'email' && data.admin && <EmailTab d={data.admin.email} />}
         {current === 'messaging' && data.admin && <MessagingTab wa={data.admin.whatsapp} sms={data.admin.sms} />}
-        {current === 'reminders' && data.admin && <RemindersTab cfg={data.admin.reminders} ready={{ email: data.admin.email.config.enabled, whatsapp: data.admin.whatsapp.config.enabled, sms: data.admin.sms.config.enabled }} goJobs={() => go('jobs')} />}
+        {current === 'reminders' && data.admin && <RemindersTab cfg={data.admin.reminders} ready={{ email: data.admin.email.config.enabled, whatsapp: data.admin.whatsapp.config.enabled, sms: data.admin.sms.config.enabled }} goJobs={() => go('jobs')} goChannels={() => go('messaging')} />}
         {current === 'jobs' && data.admin && <JobsTab cfg={data.admin.jobs} info={data.admin.jobInfo} runs={data.admin.runs} cronSecretSet={data.admin.cronSecretSet} origin={data.admin.origin} />}
         {current === 'integrations' && data.admin && <IntegrationsTab status={data.integrations} hooks={data.admin.webhooks} events={data.admin.events} />}
         {current === 'api' && data.admin && <ApiTab keys={data.admin.keys} datasets={data.admin.datasets} branches={data.admin.branches} origin={data.admin.origin} />}
@@ -243,50 +243,119 @@ function MessagingTab({ wa, sms }: { wa: NonNullable<SettingsData['admin']>['wha
 
 // ---- Reminders
 
-const numList = (s: string) => s.split(/[\s,]+/).map(Number).filter((n) => Number.isInteger(n) && n > 0)
 const SAMPLE = { name: 'Aman Gill', first_name: 'Aman', amount: '₹5,000', due_date: '15 Nov 2026', reg_no: 'REG-2026-MOH-0042', branch: 'Mohali' }
 const fillSample = (t: string) => t.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k: string) => (SAMPLE as Record<string, string>)[k] ?? m)
+const FILLINS = ['first_name', 'name', 'amount', 'due_date', 'reg_no', 'branch']
+const CHANNELS = [
+  { key: 'sms', label: 'SMS', icon: Smartphone, note: 'MSG91, DLT template' },
+  { key: 'whatsapp', label: 'WhatsApp', icon: MessageCircle, note: 'Meta Business, approved template' },
+  { key: 'email', label: 'E-mail', icon: Mail, note: 'Your mail server' },
+] as const
 
-function RemindersTab({ cfg, ready, goJobs }: { cfg: RemindersConfig; ready: Record<string, boolean>; goJobs: () => void }) {
+/** Days as removable chips, with a small box to add one. */
+function DayChips({ values, set, tone, unit }: { values: number[]; set: (v: number[]) => void; tone: 'soon' | 'late'; unit: string }) {
+  const [draft, setDraft] = useState('')
+  const add = () => { const n = Number(draft); if (Number.isInteger(n) && n > 0 && n <= 120 && !values.includes(n)) set([...values, n].sort((a, b) => a - b)); setDraft('') }
+  return (
+    <div className="rem-chips">
+      {values.map((d) => <span key={d} className={`rem-chip ${tone}`}>{d} {d === 1 ? 'day' : 'days'} {unit}<button type="button" onClick={() => set(values.filter((x) => x !== d))} aria-label={`Remove ${d} days ${unit}`}><X size={12} /></button></span>)}
+      <span className="rem-add"><input inputMode="numeric" value={draft} onChange={(e) => setDraft(e.target.value.replace(/\D/g, '').slice(0, 3))} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }} placeholder="days" aria-label={`Add days ${unit}`} /><button type="button" onClick={add} disabled={!draft}><Plus size={13} /> Add</button></span>
+    </div>
+  )
+}
+
+function RemindersTab({ cfg, ready, goJobs, goChannels }: { cfg: RemindersConfig; ready: Record<string, boolean>; goJobs: () => void; goChannels: () => void }) {
   const notify = useNotify()
   const router = useRouter()
   const [c, setC] = useState(cfg)
-  const [before, setBefore] = useState(cfg.daysBefore.join(', '))
-  const [after, setAfter] = useState(cfg.overdueDays.join(', '))
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
+  const dirty = JSON.stringify(c) !== JSON.stringify(cfg)
   const toggle = (ch: RemindersConfig['channels'][number]) => setC({ ...c, channels: c.channels.includes(ch) ? c.channels.filter((x) => x !== ch) : [...c.channels, ch] })
-  const save = () => start(async () => { const r = await saveRemindersAction({ ...c, daysBefore: numList(before), overdueDays: numList(after) }); if (!r.ok) return setError(r.error); setError(''); notify('Reminder settings saved'); router.refresh() })
-  const plan = [...numList(before).sort((a, b) => b - a).map((d) => `${d} day${d === 1 ? '' : 's'} before`), ...(c.onDueDay ? ['on the due date'] : []), ...numList(after).sort((a, b) => a - b).map((d) => `${d} day${d === 1 ? '' : 's'} overdue`)]
+  const save = () => start(async () => { const r = await saveRemindersAction(c); if (!r.ok) return setError(r.error); setError(''); notify('Reminder settings saved'); router.refresh() })
+  const steps = [
+    ...[...c.daysBefore].sort((a, b) => b - a).map((d) => ({ key: `b${d}`, tone: 'soon', top: `${d} day${d === 1 ? '' : 's'}`, bottom: 'before' })),
+    ...(c.onDueDay ? [{ key: 'due', tone: 'due', top: 'Due date', bottom: 'same day' }] : []),
+    ...[...c.overdueDays].sort((a, b) => a - b).map((d) => ({ key: `a${d}`, tone: 'late', top: `${d} day${d === 1 ? '' : 's'}`, bottom: 'overdue' })),
+  ]
+  const notReady = c.channels.filter((ch) => !ready[ch])
   return (
-    <>
-      <Section title="Fee reminders" about={<>Students with an installment coming up or overdue get a reminder, once per step. They go out each day at the time set under <button type="button" className="link-button" onClick={goJobs}>Scheduled jobs</button>. Students on hold or discontinued get none.</>}>
-        <h3 className="set-sub">Send by</h3>
-        <div className="set-checks">
-          {(['sms', 'whatsapp', 'email'] as const).map((ch) => (
-            <label key={ch} className={`set-check${c.channels.includes(ch) ? ' on' : ''}`}><input type="checkbox" checked={c.channels.includes(ch)} onChange={() => toggle(ch)} />{ch === 'sms' ? 'SMS' : ch === 'whatsapp' ? 'WhatsApp' : 'E-mail'}{ready[ch] ? <Badge tone="green">set up</Badge> : <Badge tone="amber">not set up</Badge>}</label>
+    <div className="rem">
+      <div className="panel rem-hero">
+        <div className="rem-hero-icon"><BellRing size={22} /></div>
+        <div>
+          <h2>Fee reminders</h2>
+          <p>Every installment that is coming up or overdue gets a reminder at each step below, once. They go out every day at the time set under <button type="button" className="link-button" onClick={goJobs}>Scheduled jobs</button>. Students on hold or discontinued get none.</p>
+        </div>
+        <div className="rem-hero-stat"><strong>{steps.length * Math.max(c.channels.length, 1)}</strong><span>message{steps.length * c.channels.length === 1 ? '' : 's'} per installment at most</span></div>
+      </div>
+
+      <div className="panel set-card">
+        <div className="rem-step-head"><span className="rem-num">1</span><div><h2>Send by</h2><p>Tick one or more. A message goes on each ticked channel.</p></div></div>
+        <div className="rem-channels">
+          {CHANNELS.map((ch) => {
+            const on = c.channels.includes(ch.key)
+            return (
+              <button key={ch.key} type="button" className={`rem-channel${on ? ' on' : ''}`} onClick={() => toggle(ch.key)} aria-pressed={on}>
+                <span className="rem-channel-icon"><ch.icon size={18} /></span>
+                <span className="rem-channel-text"><strong>{ch.label}</strong><small>{ch.note}</small></span>
+                <span className="rem-channel-state">{ready[ch.key] ? <Badge tone="green">Set up</Badge> : <Badge tone="amber">Not set up</Badge>}<span className={`rem-tick${on ? ' on' : ''}`}>{on && <Check size={13} />}</span></span>
+              </button>
+            )
+          })}
+        </div>
+        {notReady.length > 0 && <p className="rem-warn">{notReady.map((x) => CHANNELS.find((k) => k.key === x)!.label).join(' and ')} {notReady.length === 1 ? 'is' : 'are'} not set up yet: those reminders wait in the queue and go once {notReady.length === 1 ? 'it is' : 'they are'} set up. <button type="button" className="link-button" onClick={goChannels}>Set up now</button></p>}
+        {!c.channels.length && <p className="rem-warn">No channel ticked: no reminder will be sent.</p>}
+      </div>
+
+      <div className="panel set-card">
+        <div className="rem-step-head"><span className="rem-num">2</span><div><h2>When</h2><p>The steps each installment goes through. Add or remove days.</p></div></div>
+        <div className="rem-timeline">
+          {steps.length ? steps.map((s, i) => (
+            <div key={s.key} className={`rem-dot ${s.tone}`}>
+              <span className="rem-bullet" />{i < steps.length - 1 && <span className="rem-line" />}
+              <strong>{s.top}</strong><small>{s.bottom}</small>
+            </div>
+          )) : <p className="section-hint" style={{ margin: 0 }}>No step: nothing will be sent.</p>}
+        </div>
+        <div className="rem-when">
+          <div><h3>Before the due date</h3><DayChips values={c.daysBefore} set={(v) => setC({ ...c, daysBefore: v })} tone="soon" unit="before" /></div>
+          <div><h3>On the due date</h3><Toggle label="Remind on the day it is due" value={c.onDueDay} set={(v) => setC({ ...c, onDueDay: v })} /></div>
+          <div><h3>After it is overdue</h3><DayChips values={c.overdueDays} set={(v) => setC({ ...c, overdueDays: v })} tone="late" unit="overdue" /></div>
+        </div>
+      </div>
+
+      <div className="panel set-card">
+        <div className="rem-step-head"><span className="rem-num">3</span><div><h2>Wording</h2><p>Click a fill-in to add it where the cursor is. SMS must match your DLT template word for word.</p></div></div>
+        <div className="rem-messages">
+          {([['soon', 'Before the due date', 'soon'], ['today', 'On the due date', 'due'], ['overdue', 'Overdue', 'late']] as const).map(([k, label, tone]) => (
+            <div key={k} className={`rem-msg ${tone}`}>
+              <div className="rem-msg-head"><span className={`rem-pill ${tone}`}>{label}</span><small>{c.texts[k].length} characters</small></div>
+              <textarea id={`rem-${k}`} rows={4} value={c.texts[k]} onChange={(e) => setC({ ...c, texts: { ...c.texts, [k]: e.target.value } })} aria-label={`${label} message`} />
+              <div className="rem-fillins">
+                {FILLINS.map((f) => (
+                  <button key={f} type="button" onClick={() => {
+                    const el = document.getElementById(`rem-${k}`) as HTMLTextAreaElement | null
+                    const t = c.texts[k], at = el?.selectionStart ?? t.length, ins = `{{${f}}}`
+                    setC({ ...c, texts: { ...c.texts, [k]: t.slice(0, at) + ins + t.slice(el?.selectionEnd ?? at) } })
+                  }}>{f}</button>
+                ))}
+              </div>
+              <div className="rem-bubble"><small>Preview</small><p>{fillSample(c.texts[k])}</p></div>
+            </div>
           ))}
         </div>
-        {c.channels.some((ch) => !ready[ch]) && <p className="section-hint">A channel that is not set up keeps its reminders queued; they go once it is set up (WhatsApp & SMS / E-mail tabs).</p>}
-        <h3 className="set-sub">When</h3>
-        <div className="wl-form">
-          <label>Days before the due date<input value={before} onChange={(e) => setBefore(e.target.value)} placeholder="e.g. 3, 1" /><small className="reg-note">Separate with commas. Empty = none before.</small></label>
-          <label>Days after it is overdue<input value={after} onChange={(e) => setAfter(e.target.value)} placeholder="e.g. 3, 7, 15" /><small className="reg-note">Each number is one more reminder.</small></label>
-        </div>
-        <Toggle label="Remind on the due date itself" value={c.onDueDay} set={(v) => setC({ ...c, onDueDay: v })} />
-        <p className="set-plan"><b>Each installment gets:</b> {plan.length ? plan.join(' → ') : 'no reminders'}</p>
-        <h3 className="set-sub">Wording</h3>
-        <p className="section-hint" style={{ margin: '0 0 8px' }}>Fill-ins: <code>{'{{first_name}}'}</code> <code>{'{{name}}'}</code> <code>{'{{amount}}'}</code> <code>{'{{due_date}}'}</code> <code>{'{{reg_no}}'}</code> <code>{'{{branch}}'}</code>. SMS must match the DLT template exactly.</p>
-        {([['soon', 'Before the due date'], ['today', 'On the due date'], ['overdue', 'Overdue']] as const).map(([k, label]) => (
-          <div key={k} className="set-text">
-            <label>{label}<textarea rows={2} value={c.texts[k]} onChange={(e) => setC({ ...c, texts: { ...c.texts, [k]: e.target.value } })} /></label>
-            <small><b>Looks like:</b> {fillSample(c.texts[k])}</small>
-          </div>
-        ))}
+      </div>
+
+      <div className={`rem-savebar${dirty ? ' dirty' : ''}`}>
+        <span>{dirty ? 'You have unsaved changes.' : 'All changes saved.'}</span>
         <Err msg={error} />
-        <div className="modal-actions"><button type="button" className="button primary" disabled={pending} onClick={save}>{pending ? 'Saving…' : 'Save reminder settings'}</button></div>
-      </Section>
-    </>
+        <div className="row-actions">
+          {dirty && <button type="button" className="button secondary" onClick={() => { setC(cfg); setError('') }}>Undo changes</button>}
+          <button type="button" className="button primary" disabled={pending || !dirty} onClick={save}>{pending ? 'Saving…' : 'Save reminder settings'}</button>
+        </div>
+      </div>
+    </div>
   )
 }
 
