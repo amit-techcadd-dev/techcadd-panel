@@ -13,6 +13,7 @@ export type CertStage = 'none' | 'waiting' | 'approved' | 'rejected' | 'issued' 
 export type CertDeskRow = {
   registrationId: string; regNo: string; name: string; phone: string; course: string; branch: string
   joined: string; expectedEnd: string | null; courseComplete: boolean; projectCertificate: boolean
+  daysLeft: number | null // days until the course ends (0 or less = ended); null when no end date
   totalFee: number; paid: number; balance: number
   stage: CertStage
   requestId: string | null; requestedAt: string | null; requestedBy: string | null
@@ -20,12 +21,12 @@ export type CertDeskRow = {
   certificateId: string | null; certNo: string | null; issuedAt: string | null; verificationHash: string | null
   blockers: string[] // what still stops the certificate being issued (fees, attendance, capstone, course not finished)
 }
-export type CertDesk = { rows: CertDeskRow[]; total: number; counts: Record<CertStage | 'due' | 'clear' | 'ready', number> }
+export type CertDesk = { rows: CertDeskRow[]; total: number; counts: Record<CertStage | 'due' | 'clear' | 'ready' | 'thisMonth' | 'nextMonth' | 'all', number> }
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const LIMIT = 300
 
-export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests' | 'issue'; q?: string; stage?: string; fee?: string; today: string; branchId: string | null }): Promise<CertDesk> {
+export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests' | 'issue'; q?: string; stage?: string; fee?: string; period?: string; today: string; branchId: string | null }): Promise<CertDesk> {
   assertCan(actor, 'read', 'certificate')
   const b = q.branchId
   const term = q.q?.trim()
@@ -45,6 +46,12 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
   ]
   if (like) where.push(sql`(p.first_name || ' ' || coalesce(p.last_name, '') ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like})`)
   if (q.list === 'issue') where.push(sql`(${stageSql} in ('issued', 'revoked') or (${stageSql} = 'approved' and ${complete}))`)
+  // the course-completion tabs: courses ending this calendar month, next month, or all
+  const thisMonth = sql`(r.expected_end_date >= date_trunc('month', ${q.today}::date) and r.expected_end_date < date_trunc('month', ${q.today}::date) + interval '1 month')`
+  const nextMonth = sql`(r.expected_end_date >= date_trunc('month', ${q.today}::date) + interval '1 month' and r.expected_end_date < date_trunc('month', ${q.today}::date) + interval '2 months')`
+  const all = sql.join(where, sql` and `)
+  if (q.period === 'this') where.push(thisMonth)
+  if (q.period === 'next') where.push(nextMonth)
   const base = sql.join(where, sql` and `)
 
   const filters: SQL[] = [base]
@@ -70,12 +77,13 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
     select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, coalesce(co.title, r.custom_course_title, '—') as course, br.name as branch,
       coalesce(r.joining_date, r.enrollment_date)::text as joined, r.expected_end_date::text as expected_end, ${complete} as complete, r.project_certificate,
       r.total_fee, coalesce(fb.balance, 0)::bigint as balance, coalesce(fb.charged - fb.discounted - fb.balance, 0)::bigint as paid,
+      (r.expected_end_date - ${q.today}::date) as days_left,
       ${stageSql} as stage, rq.id as request_id, rq.requested_at::text as requested_at, rb.name as requested_by,
       rq.fee_cleared_at::text as cleared_at, cb.name as cleared_by, rq.rejection_reason,
       ce.id as certificate_id, ce.cert_no, ce.issued_at::text as issued_at, ce.verification_hash,
       r.status::text as reg_status, el.sessions_total, el.attendance_pct, el.min_attendance_pct, el.capstone_ok
     ${FROM} where ${filtered}
-    order by (${stageSql} = 'approved') desc, (${stageSql} = 'waiting') desc, coalesce(r.joining_date, r.enrollment_date) desc
+    order by (${stageSql} = 'approved') desc, (${stageSql} = 'waiting') desc, ${q.period ? sql`r.expected_end_date asc,` : sql``} coalesce(r.joining_date, r.enrollment_date) desc
     limit ${LIMIT}`)).rows
 
   const [c] = (await tx.execute<Record<string, number>>(sql`
@@ -86,11 +94,14 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
       count(*) filter (where coalesce(fb.balance, 0) > 0)::int as due, count(*) filter (where coalesce(fb.balance, 0) <= 0)::int as clear,
       count(*) filter (where ${stageSql} = 'approved' and ${complete})::int as ready
     ${FROM} where ${base}`)).rows
+  const [t] = (await tx.execute<Record<string, number>>(sql`
+    select count(*)::int as all, count(*) filter (where ${thisMonth})::int as this_month, count(*) filter (where ${nextMonth})::int as next_month
+    ${FROM} where ${all}`)).rows
   const num = (v: unknown) => Number(v ?? 0)
 
   return {
     total: num(c?.total),
-    counts: { none: num(c?.none), waiting: num(c?.waiting), approved: num(c?.approved), rejected: num(c?.rejected), issued: num(c?.issued), revoked: num(c?.revoked), due: num(c?.due), clear: num(c?.clear), ready: num(c?.ready) },
+    counts: { none: num(c?.none), waiting: num(c?.waiting), approved: num(c?.approved), rejected: num(c?.rejected), issued: num(c?.issued), revoked: num(c?.revoked), due: num(c?.due), clear: num(c?.clear), ready: num(c?.ready), thisMonth: num(t?.this_month), nextMonth: num(t?.next_month), all: num(t?.all) },
     rows: rows.map((r): CertDeskRow => {
       const balance = num(r.balance)
       const blockers: string[] = []
@@ -103,6 +114,7 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
       return {
         registrationId: String(r.id), regNo: String(r.reg_no), name: String(r.name), phone: String(r.phone ?? ''), course: String(r.course), branch: String(r.branch),
         joined: String(r.joined), expectedEnd: (r.expected_end as string) ?? null, courseComplete: !!r.complete, projectCertificate: !!r.project_certificate,
+        daysLeft: r.days_left == null ? null : num(r.days_left),
         totalFee: num(r.total_fee), paid: num(r.paid), balance,
         stage: r.stage as CertStage,
         requestId: (r.request_id as string) ?? null, requestedAt: (r.requested_at as string) ?? null, requestedBy: (r.requested_by as string) ?? null,

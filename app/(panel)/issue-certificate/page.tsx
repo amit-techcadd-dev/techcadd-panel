@@ -6,10 +6,10 @@ import { certificateDesk } from '@/modules/certificates/documents'
 import { todayIST } from '@/modules/fees/plan'
 
 // Documents / Issue Certificate. Filters in the address: ?q=&stage=&fee=
-export default async function Page({ searchParams }: { searchParams: Promise<{ q?: string; stage?: string; fee?: string }> }) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ q?: string; stage?: string; fee?: string; period?: string }> }) {
   const { actor, ok, isSuper } = await requirePage('Issue Certificate')
   const sp = await searchParams
-  const filters = { q: (sp.q ?? '').slice(0, 80), stage: sp.stage ?? '', fee: sp.fee ?? '' }
+  const filters = { q: (sp.q ?? '').slice(0, 80), stage: sp.stage ?? '', fee: sp.fee ?? '', period: sp.period === 'this' || sp.period === 'next' ? sp.period : '' }
   const data = await withTenant(actor, (tx) => certificateDesk(tx, actor, { list: 'issue', ...filters, today: todayIST(), branchId: actor.branchId }))
   return (
     <CertificateDesk list="issue" data={data} filters={filters} showBranch={isSuper && !actor.branchId}

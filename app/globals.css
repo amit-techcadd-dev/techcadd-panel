@@ -1075,3 +1075,12 @@ html:has(.sp) { scroll-behavior: smooth; }
 .lead-name-link { color: var(--ink); text-decoration: none; border-bottom: 1px dashed #b7bde0; }
 .lead-name-link:hover { color: var(--indigo); border-bottom-color: var(--indigo); }
 @media (max-width: 760px) { .lc-stages { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 14px; } .lc-stages li::before { display: none; } .lc-search { margin: 6px 0 0 !important; width: 100%; } }
+
+/* Certificate requests: course-completion tabs, and the request button with its fees note */
+.cd-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+.cd-tabs button { display: inline-flex; align-items: center; gap: 8px; margin-bottom: -1px; padding: 10px 16px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.cd-tabs button.on { border-bottom-color: var(--navy); color: var(--ink); }
+.cd-tabs b { min-width: 24px; padding: 1px 8px; border-radius: 999px; background: var(--tint-2); color: var(--text); font-size: 12px; text-align: center; }
+.cd-tabs button.on b { background: var(--navy); color: #fff; }
+.cd-req { display: grid; gap: 2px; justify-items: start; }
+.cd-req .button:disabled { opacity: .45; cursor: not-allowed; }

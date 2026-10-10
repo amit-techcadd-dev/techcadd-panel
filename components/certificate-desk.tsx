@@ -27,7 +27,7 @@ const STAGE: Record<CertStage, { label: string; tone: string; what: string }> = 
 export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
   list: 'requests' | 'issue'
   data: CertDesk
-  filters: { q: string; stage: string; fee: string }
+  filters: { q: string; stage: string; fee: string; period: string }
   can: { request: boolean; clear: boolean; issue: boolean }
   showBranch: boolean
 }) {
@@ -90,6 +90,14 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
         </>)}
       </div>
 
+      {!isIssue && (
+        <div className="cd-tabs" role="tablist" aria-label="Course completion">
+          {([['this', 'Completing this month', d.counts.thisMonth], ['next', 'Completing next month', d.counts.nextMonth], ['', 'All students', d.counts.all]] as [string, string, number][]).map(([v, l, n]) => (
+            <button key={l} type="button" role="tab" aria-selected={filters.period === v} className={filters.period === v ? 'on' : ''} onClick={() => go({ period: v })}>{l}<b>{n}</b></button>
+          ))}
+        </div>
+      )}
+
       <div className="panel col-filters">
         <div className="col-presets" role="group" aria-label="Show">{chips.map(([v, l, n]) => <button key={l} type="button" className={filters.stage === v ? 'on' : ''} onClick={() => go({ stage: v })}>{l} · {n}</button>)}</div>
         <div className="col-controls">
@@ -101,7 +109,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
       <div className="panel table-panel">
         <div className="panel-header"><div><h2>{isIssue ? 'Certificates to issue and issued' : 'Students'}</h2><span>{d.rows.length < d.total ? `Showing ${d.rows.length} of ${d.total}. Search or filter to narrow.` : `${d.rows.length} student${d.rows.length === 1 ? '' : 's'}.`} Point at a status for what it means.</span></div></div>
         <div className="table-scroll"><table>
-          <thead><tr><th>Student</th><th>Course</th>{showBranch && <th>Branch</th>}<th>Joined</th><th>Course ends</th><th>Fees</th><th>Certificate</th><th>Next step</th></tr></thead>
+          <thead><tr><th>Student</th><th>Course</th>{showBranch && <th>Branch</th>}<th>Joined</th><th>Course ends</th><th>Days remaining</th><th>Fees</th><th>Certificate</th><th>Next step</th></tr></thead>
           <tbody>
             {d.rows.map((r) => {
               const s = STAGE[r.stage]
@@ -113,6 +121,9 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
                   {showBranch && <td>{r.branch}</td>}
                   <td>{day(r.joined)}</td>
                   <td>{day(r.expectedEnd)}{r.courseComplete ? <small className="text-green">Complete</small> : <small>Running</small>}</td>
+                  <td>{r.daysLeft == null ? <small>No end date</small>
+                    : r.daysLeft <= 0 ? <span className="status-badge status-green"><span className="status-dot" />Completed{r.daysLeft < 0 ? ` ${-r.daysLeft} day${r.daysLeft === -1 ? '' : 's'} ago` : ' today'}</span>
+                    : <span className={`status-badge status-${r.daysLeft <= 7 ? 'amber' : r.daysLeft <= 31 ? 'blue' : 'slate'}`}><span className="status-dot" />{r.daysLeft} day{r.daysLeft === 1 ? '' : 's'} left</span>}</td>
                   <td>{r.balance > 0
                     ? <span className="status-badge status-red" title={`Paid ${inr(r.paid)} of ${inr(r.totalFee)}`}><span className="status-dot" />{inr(r.balance)} due</span>
                     : <span className="status-badge status-green" title={`Paid ${inr(r.paid)}`}><span className="status-dot" />Clear</span>}</td>
@@ -126,7 +137,11 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
                   <td>
                     <div className="row-actions">
                       {(r.stage === 'none' || r.stage === 'rejected') && (can.request
-                        ? <button className="button primary small" disabled={pending} onClick={() => act(r.registrationId, () => requestCertificateAction(r.registrationId), `Certificate requested for ${r.name}`)}>{busy === r.registrationId ? 'Requesting…' : 'Request certificate'}</button>
+                        ? <span className="cd-req">
+                            {/* fees due: the request waits until they are paid */}
+                            <button className="button primary small" disabled={pending || r.balance > 0} title={r.balance > 0 ? `Fees of ${inr(r.balance)} are due. Collect them first.` : 'Ask for this student\'s certificate'} onClick={() => act(r.registrationId, () => requestCertificateAction(r.registrationId), `Certificate requested for ${r.name}`)}>{busy === r.registrationId ? 'Requesting…' : 'Request certificate'}</button>
+                            {r.balance > 0 && <small className="text-red">Fees due: {inr(r.balance)}</small>}
+                          </span>
                         : <small>Branch staff request it</small>)}
                       {r.stage === 'waiting' && (can.clear
                         ? r.balance > 0
@@ -147,7 +162,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
                 </tr>
               )
             })}
-            {!d.rows.length && <tr><td colSpan={showBranch ? 8 : 7} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{isIssue ? 'No certificate is ready to issue yet. Requests approved by accounts appear here once the course is complete.' : 'No students match.'}</td></tr>}
+            {!d.rows.length && <tr><td colSpan={showBranch ? 9 : 8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{isIssue ? 'No certificate is ready to issue yet. Requests approved by accounts appear here once the course is complete.' : 'No students match.'}</td></tr>}
           </tbody>
         </table></div>
       </div>
