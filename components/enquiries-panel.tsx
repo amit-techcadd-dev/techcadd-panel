@@ -302,7 +302,7 @@ function LeadFields({ lead, set, catalogs }: { lead: Lead; set: (l: Lead) => voi
 }
 
 /** Edit a lead: who the person is, the course and fee (a website form brings only a name and a phone), and the lead details. */
-function LeadForm({ row, catalogs, tabs, onClose, onDone }: { row: EnquiryRow; catalogs: Catalogs; tabs?: React.ReactNode; onClose: () => void; onDone: (m: string) => void }) {
+export function LeadForm({ row, catalogs, tabs, onClose, onDone }: { row: EnquiryRow; catalogs: Catalogs; tabs?: React.ReactNode; onClose: () => void; onDone: (m: string) => void }) {
   const [lead, setLead] = useState<Lead>({ visited: row.visited, interested: row.interested, interestPct: row.interestPct ?? 50, callDone: row.callDone, callAt: row.callAt ? localInput(new Date(row.callAt)) : '', callRemark: row.callRemark ?? '', location: row.location ?? '', interestedBranchId: row.interestedBranchId ?? '', categoryId: row.categoryId ?? '' })
   const rupees = (p: number | null) => (p != null ? String(p / 100) : '')
   const [b, setB] = useState({
@@ -422,7 +422,7 @@ function LeadView({ row, canUpdate, onClose, onEdit, onFollowUp, onStatus, onVis
 }
 
 /** A follow-up call on a lead: when you called, what was said, and when to call next. */
-function LeadFollowUpForm({ row, onClose, onDone }: { row: EnquiryRow; onClose: () => void; onDone: (m: string) => void }) {
+export function LeadFollowUpForm({ row, onClose, onDone }: { row: EnquiryRow; onClose: () => void; onDone: (m: string) => void }) {
   const [calledAt, setCalledAt] = useState(localInput(new Date()))
   const [next, setNext] = useState('')
   const [interested, setInterested] = useState<boolean | null>(row.interested)

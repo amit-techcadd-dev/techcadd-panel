@@ -194,7 +194,7 @@ export async function editWebLead(tx: Tx, actor: Actor, raw: z.input<typeof edit
   const v = editInput.parse(raw)
   const [lead] = await tx.select().from(webLeads).where(eq(webLeads.id, v.id)).for('update')
   if (!lead) throw new Error('Website lead not found')
-  const after = { name: v.name, phone: v.phone ?? null, phoneNorm: v.phone ? normalizePhone(v.phone) : null, email: v.email?.toLowerCase() ?? null, course: v.course ?? null, location: v.location ?? null, message: v.message ?? null }
+  const after = { name: v.name, phone: v.phone ?? null, phoneNorm: v.phone ? normalizePhone(v.phone) : null, email: v.email?.toLowerCase() ?? null, course: v.course ?? null, location: v.location ?? null } // the message stays as the website sent it
   await tx.update(webLeads).set({ ...after, problem: lead.problem === NO_MOBILE && isMobile(after.phone) ? null : lead.problem }).where(eq(webLeads.id, v.id))
   await tx.insert(auditLogs).values({ userId: actor.userId, branchId: lead.branchId, action: 'update', entity: 'web_lead', entityId: v.id, before: { name: lead.name, phone: lead.phone, email: lead.email, course: lead.course, location: lead.location } as never, after: after as never })
   return { isLead: !!lead.enquiryId }

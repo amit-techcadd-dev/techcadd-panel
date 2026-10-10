@@ -4,7 +4,9 @@
 import { useEffect, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { Eye, ExternalLink, Globe, Pencil, PhoneCall, Search, Send, Trash2, UserPlus } from 'lucide-react'
-import { assignWebLeadAction, deleteWebLeadAction, editWebLeadAction, listWebLeadsAction } from '@/app/actions'
+import { assignWebLeadAction, deleteWebLeadAction, editWebLeadAction, listWebLeadsAction, queryAllEnquiriesAction } from '@/app/actions'
+import { LeadFollowUpForm, LeadForm, type EnquiryRow } from '@/components/enquiries-panel'
+import type { Catalogs } from '@/modules/catalog/service'
 import { Err, Modal } from '@/components/modal'
 import { isMobile } from '@/modules/people/phone'
 import type { WebLeadRow, WebSite } from '@/modules/web-leads/service'
@@ -13,8 +15,8 @@ type Branch = { id: string; code: string; name: string }
 const fmtTime = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 const MATCHED: Record<string, string> = { website: 'by its website', location: 'by place', manual: 'by head office' }
 
-export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canOpenLead, isHeadOffice, notify }: {
-  rows: WebLeadRow[]; total: number; sites: WebSite[]; branches: Branch[]; canAssign: boolean; canOpenLead: boolean; isHeadOffice: boolean; notify: (m: string) => void
+export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canOpenLead, canEditLead, isHeadOffice, catalogs, notify }: {
+  rows: WebLeadRow[]; total: number; sites: WebSite[]; branches: Branch[]; canAssign: boolean; canOpenLead: boolean; canEditLead: boolean; isHeadOffice: boolean; catalogs: Catalogs; notify: (m: string) => void
 }) {
   const [data, setData] = useState({ rows, total, sites })
   const [site, setSite] = useState('')
@@ -24,6 +26,14 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canOpen
   const [loading, startLoad] = useTransition()
   const [pending, start] = useTransition()
   const [open, setOpen] = useState<{ row: WebLeadRow; mode: 'view' | 'edit' | 'delete' } | null>(null)
+  // a website lead that is already a lead: Edit and Follow up open the lead's own windows (as on the Leads page)
+  const [lead, setLead] = useState<{ row: EnquiryRow; mode: 'edit' | 'follow' } | null>(null)
+  const openLead = (r: WebLeadRow, mode: 'edit' | 'follow') => start(async () => {
+    const res = await queryAllEnquiriesAction({ q: r.enquiryNo! }, 0)
+    const row = res.ok ? (res.data!.rows as unknown as EnquiryRow[]).find((x) => x.enquiryNo === r.enquiryNo) : null
+    if (!row) return notify(res.ok ? `Lead ${r.enquiryNo} was not found` : res.error)
+    setLead({ row, mode })
+  })
   const filters = JSON.stringify([site, state, q.trim()])
   const shown = useRef(filters) // the filters the rows on screen are for: the server's first page has none
   const seq = useRef(0)
@@ -113,7 +123,7 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canOpen
               {data.rows.map((r) => (
                 <tr key={r.id}>
                   <td style={{ whiteSpace: 'nowrap' }}>{fmtTime(r.submittedAt)}</td>
-                  <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone ?? '—'}{r.email ? ` · ${r.email}` : ''}</span>{r.message && <small style={{ display: 'block', color: 'var(--muted)', maxWidth: 240 }}>{r.message.length > 110 ? `${r.message.slice(0, 110)}…` : r.message}</small>}</div></td>
+                  <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone ?? '—'}{r.email ? ` · ${r.email}` : ''}</span></div></td>
                   <td>{r.course ?? '—'}{r.location && <small style={{ display: 'block' }}>{r.location}</small>}</td>
                   <td>
                     {/* the website as a badge; point at it for the full address of the page the form was on */}
@@ -133,8 +143,10 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canOpen
                   <td>
                     <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
                       <button type="button" className="filter-button icon-only" title="View: every detail and the full page address" aria-label={`View ${r.name}`} onClick={() => setOpen({ row: r, mode: 'view' })}><Eye size={15} /></button>
-                      {canAssign && <button type="button" className="filter-button icon-only" title="Edit the form as it arrived" aria-label={`Edit ${r.name}`} onClick={() => setOpen({ row: r, mode: 'edit' })}><Pencil size={15} /></button>}
-                      {r.enquiryNo && canOpenLead && <Link className="filter-button icon-only" title="Follow up: open the lead to call and update it" aria-label={`Follow up ${r.name}`} href={`/enquiries/update?q=${encodeURIComponent(r.enquiryNo)}`}><PhoneCall size={15} /></Link>}
+                      {r.enquiryNo
+                        ? canEditLead && <button type="button" className="filter-button icon-only" title="Edit the lead" aria-label={`Edit ${r.name}`} disabled={pending} onClick={() => openLead(r, 'edit')}><Pencil size={15} /></button>
+                        : canAssign && <button type="button" className="filter-button icon-only" title="Edit the form as it arrived" aria-label={`Edit ${r.name}`} onClick={() => setOpen({ row: r, mode: 'edit' })}><Pencil size={15} /></button>}
+                      {r.enquiryNo && canEditLead && <button type="button" className="filter-button icon-only" title="Follow up: the call and what was said" aria-label={`Follow up ${r.name}`} disabled={pending} onClick={() => openLead(r, 'follow')}><PhoneCall size={15} /></button>}
                       {!r.enquiryNo && canAssign && isMobile(r.phone) && (!r.branchId || r.problem) && <button type="button" className="filter-button icon-only wl-go" title="Send to Leads: choose the branch it goes to" aria-label={`Send ${r.name} to leads`} onClick={() => setOpen({ row: r, mode: 'view' })}><UserPlus size={15} /></button>}
                     </div>
                   </td>
@@ -156,6 +168,8 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canOpen
           pick={pick[open.row.id] ?? ''} setPick={(v) => setPick({ ...pick, [open.row.id]: v })} sending={pending} onSend={() => send(open.row)}
           onEdit={() => setOpen({ row: open.row, mode: 'edit' })} onDelete={() => setOpen({ row: open.row, mode: 'delete' })} onClose={() => setOpen(null)} />
       )}
+      {lead?.mode === 'edit' && <LeadForm row={lead.row} catalogs={catalogs} onClose={() => setLead(null)} onDone={(m) => { setLead(null); notify(m); load(0) }} />}
+      {lead?.mode === 'follow' && <LeadFollowUpForm row={lead.row} onClose={() => setLead(null)} onDone={(m) => { setLead(null); notify(m); load(0) }} />}
       {open?.mode === 'edit' && <EditModal r={open.row} notify={notify} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); load(0) }} />}
       {open?.mode === 'delete' && <DeleteModal r={open.row} notify={notify} onClose={() => setOpen(null)} onDone={() => { setOpen(null); load(0) }} />}
     </section>
@@ -218,7 +232,7 @@ function EditModal({ r, onClose, onSaved, notify }: { r: WebLeadRow; onClose: ()
         <p className="section-hint">Correct the form as it arrived — a typo in the name or number, a missing course.{r.enquiryNo ? ' It is already a lead: this does not change the lead.' : ''}</p>
         <div className="wl-form">
           {field('name', 'Name')}{field('phone', 'Phone')}{field('email', 'E-mail')}{field('course', 'Course')}{field('location', 'Place')}
-          <label className="wide">Message<textarea rows={3} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} /></label>
+          <label className="wide">Message (as sent from the website)<textarea rows={3} value={f.message} readOnly disabled /></label>
         </div>
         <Err msg={err} />
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save'}</button></div>
