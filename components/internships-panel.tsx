@@ -178,7 +178,8 @@ function InternForm({ row, prefill, templates, onClose, onDone }: { row: InternL
           <label className="wide">Address<textarea rows={2} value={f.address ?? ''} onChange={(e) => set({ address: e.target.value })} /></label>
           {txt('designation', 'Designation / role', { req: true, ph: 'e.g. Junior Digital Marketer' })}{txt('domain', 'Work area', { ph: 'e.g. mobile app development' })}
           {txt('trainingFrom', 'Training from', { type: 'date' })}{txt('trainingTo', 'Training to', { type: 'date' })}
-          {txt('trainingLocation', 'Training location', { ph: 'e.g. Jalandhar' })}{txt('workLocation', 'Working location', { ph: 'e.g. Amritsar, Punjab' })}
+          {(prefill?.registrationId || row?.input.registrationId) && <small className="reg-note wide" style={{ marginTop: -6 }}>Training dates come from the registration (joining date to expected end); change them if needed.</small>}
+          {txt('trainingLocation', 'Training location', { ph: 'the branch, e.g. techcadd Jalandhar' })}{txt('workLocation', 'Working location', { ph: 'the branch address, e.g. Amritsar, Punjab' })}
           {txt('fromDate', 'Internship from', { req: true, type: 'date' })}{txt('toDate', 'Internship to', { req: true, type: 'date' })}
           <div className="reg-field">
             <span className="reg-field-label">Stipend</span>

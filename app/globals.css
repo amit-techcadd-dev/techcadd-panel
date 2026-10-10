@@ -1099,30 +1099,40 @@ html:has(.sp) { scroll-behavior: smooth; }
 .wl-send label { font-size: 12.5px; font-weight: 600; } .wl-send select { display: block; width: 100%; height: 40px; margin-top: 6px; padding: 0 10px; border: 1px solid #dcdff0; border-radius: 10px; }
 .wl-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .wl-form label { font-size: 12.5px; font-weight: 600; } .wl-form .wide { grid-column: 1 / -1; }
-.wl-form input, .wl-form textarea { display: block; width: 100%; margin-top: 6px; padding: 9px 11px; border: 1px solid #dcdff0; border-radius: 10px; font: inherit; }
+.wl-form input, .wl-form textarea, .wl-form select { display: block; width: 100%; margin-top: 6px; padding: 9px 11px; border: 1px solid #dcdff0; border-radius: 10px; font: inherit; font-weight: 400; background: #fff; color: inherit; }
+.wl-form select { min-height: 40px; cursor: pointer; } .wl-form select:disabled, .wl-form input:disabled, .wl-form textarea:disabled { background: #f4f5fa; color: #7a8599; cursor: not-allowed; }
+.wl-form input[type='date'] { min-height: 40px; }
 .button.wl-danger { color: #b91c1c; border-color: #f3c4c4; } .button.wl-danger-fill { background: #dc2626; border-color: #dc2626; }
 @media (max-width: 640px) { .wl-facts, .wl-form { grid-template-columns: 1fr; } }
 
 /* Internship letters: A4 portrait letterhead, and the template editor */
-.lt-page { min-height: 100vh; padding: 20px 12px; background: #e5e7eb; display: grid; justify-items: center; gap: 14px; }
+.lt-page { min-height: 100vh; padding: 20px 12px; background: #e5e7eb; display: grid; justify-items: center; gap: 14px; overflow-x: auto; }
 .lt-bar { display: flex; gap: 10px; align-items: center; }
-.lt-sheet { position: relative; width: 210mm; min-height: 297mm; max-width: 100%; box-sizing: border-box; padding: 0 16mm 0 22mm; color: #1f2430; box-shadow: 0 10px 40px #0003;
-  background: #fff url(/letterhead.jpg) top center / 210mm 297mm repeat-y; font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 11pt; line-height: 1.55; }
-.lt-bg { display: none; }
-.lt-flow { width: 100%; border-collapse: collapse; } .lt-flow td { padding: 0; }
-.lt-sp-top { height: 34mm; } .lt-sp-bot { height: 34mm; }
+.lt-doc { display: grid; gap: 14px; justify-items: center; color: #1f2430; font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 11pt; line-height: 1.45; }
+/* one A4 page: the letterhead behind, the text between its header and footer */
+.lt-sheet { position: relative; width: 210mm; height: 297mm; box-sizing: border-box; overflow: hidden; background: #fff; box-shadow: 0 10px 40px #0003; }
+.lt-bg { position: absolute; inset: 0; width: 210mm; height: 297mm; z-index: 0; pointer-events: none; user-select: none; }
+.lt-text { position: absolute; z-index: 1; top: 34mm; left: 22mm; right: 16mm; height: 229mm; overflow: hidden; }
+.lt-pageno { position: absolute; z-index: 1; right: 16mm; bottom: 29mm; font: 8pt system-ui, sans-serif; color: #8b93a5; }
+/* off-screen copy used to measure where the pages break (same width as the text box; .lt-room is one page of text) */
+.lt-measure { position: absolute; left: -10000px; top: 0; width: calc(210mm - 38mm); visibility: hidden; pointer-events: none; }
+.lt-room { height: 229mm; position: absolute; width: 1px; }
+.lt-piece { display: flow-root; }
+.lt-text > .lt-piece:first-child h2 { margin-top: 0; }
 .lt-ref { display: flex; justify-content: space-between; margin-bottom: 6mm; font-family: system-ui, sans-serif; font-size: 9pt; color: #4b5263; }
 @media print {
-  .lt-sheet { width: auto; min-height: 0; padding: 0 16mm 0 22mm; background: none; box-shadow: none; }
-  .lt-bg { display: block; position: fixed; top: 0; left: 0; width: 210mm; height: 297mm; z-index: 0; }
-  .lt-flow { position: relative; z-index: 1; }
-  .lt-flow thead { display: table-header-group; } .lt-flow tfoot { display: table-footer-group; }
-  .lt-body p, .lt-body li { break-inside: avoid; } .lt-body h2 { break-after: avoid; }
+  html:has(.lt-doc), body:has(.lt-doc) { margin: 0 !important; padding: 0 !important; height: auto !important; min-height: 0 !important; }
+  .lt-page { display: block !important; min-height: 0 !important; }
+  .lt-doc { display: block; gap: 0; }
+  .lt-sheet { box-shadow: none; margin: 0; height: 296.6mm; break-after: page; }
+  .lt-sheet:last-child { break-after: auto; }
+  .lt-measure { display: none; }
 }
 .lt-body h1 { margin: 0 0 6mm; text-align: center; font-size: 15pt; letter-spacing: .04em; color: #1f2a6b; }
-.lt-body h2 { margin: 6mm 0 2mm; font-size: 12pt; color: #1f2a6b; }
-.lt-body p { margin: 0 0 3.5mm; text-align: justify; }
-.lt-body ol, .lt-body ul { margin: 0 0 3.5mm; padding-left: 7mm; } .lt-body li { margin-bottom: 1.2mm; }
+.lt-body h2 { margin: 4.5mm 0 1.6mm; font-size: 12pt; color: #1f2a6b; }
+.lt-body p { margin: 0 0 2.8mm; text-align: justify; }
+.lt-body ol, .lt-body ul { margin: 0 0 1.4mm; padding-left: 7mm; } .lt-body li { margin: 0; }
+.lt-piece:has(> ol, > ul) + .lt-piece:not(:has(> ol, > ul)) { margin-top: 2.2mm; }
 .lt-missing { padding: 0 3px; border-radius: 3px; background: #fde68a; color: #92400e; font-family: system-ui, sans-serif; font-size: 9pt; }
 .lt-stamp { position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%) rotate(-24deg); padding: 2mm 8mm; border: 1.2mm solid #dc2626; color: #dc2626; opacity: .2; font: 800 30pt system-ui, sans-serif; letter-spacing: .08em; white-space: nowrap; pointer-events: none; }
 @media print { .lt-missing { background: none; color: inherit; } }

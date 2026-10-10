@@ -1,40 +1,76 @@
-// A letter on techcadd letterhead (A4 portrait): logo, reference and date, then the filled template.
-// Pure rendering: used by the print page and by the template editor's live preview.
+'use client'
+// A letter on techcadd letterhead, laid out as real A4 pages: each page carries the letterhead (public/letterhead.jpg,
+// from the official letterhead PDF) and the text flows between its header and footer. The same pages show on screen
+// and print one per sheet. Used by the print page and by the template editor's live preview.
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { toBlocks, type Inline } from '@/lib/letters/render'
 
 const Line = ({ parts }: { parts: Inline[] }) => (
   <>{parts.map((p, i) => (p.missing ? <mark key={i} className="lt-missing" title="Fill this in on the intern's details">{p.text}</mark> : p.bold ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>))}</>
 )
 
+/** The letter cut into pieces that may go to a new page: headings, paragraphs and single list items (numbering kept). */
+function pieces(text: string): { node: ReactNode; keepWithNext?: boolean }[] {
+  const out: { node: ReactNode; keepWithNext?: boolean }[] = []
+  toBlocks(text).forEach((b, i) => {
+    if (b.type === 'h1') out.push({ node: <h1 key={i}><Line parts={b.lines[0]} /></h1>, keepWithNext: true })
+    else if (b.type === 'h2') out.push({ node: <h2 key={i}><Line parts={b.lines[0]} /></h2>, keepWithNext: true })
+    else if (b.type === 'p') out.push({ node: <p key={i}>{b.lines.map((l, j) => <Fragment key={j}>{j > 0 && <br />}<Line parts={l} /></Fragment>)}</p> })
+    else if (b.type === 'ol') b.items.forEach((it, j) => out.push({ node: <ol key={`${i}-${j}`} start={j + 1}><li><Line parts={it} /></li></ol> }))
+    else b.items.forEach((it, j) => out.push({ node: <ul key={`${i}-${j}`}><li><Line parts={it} /></li></ul> }))
+  })
+  return out
+}
+
 export function LetterBody({ text }: { text: string }) {
-  return (
-    <div className="lt-body">
-      {toBlocks(text).map((b, i) => {
-        if (b.type === 'h1') return <h1 key={i}><Line parts={b.lines[0]} /></h1>
-        if (b.type === 'h2') return <h2 key={i}><Line parts={b.lines[0]} /></h2>
-        if (b.type === 'p') return <p key={i}>{b.lines.map((l, j) => <span key={j}>{j > 0 && <br />}<Line parts={l} /></span>)}</p>
-        if (b.type === 'ol') return <ol key={i}>{b.items.map((it, j) => <li key={j}><Line parts={it} /></li>)}</ol>
-        return <ul key={i}>{b.items.map((it, j) => <li key={j}><Line parts={it} /></li>)}</ul>
-      })}
-    </div>
-  )
+  return <div className="lt-body">{pieces(text).map((p, i) => <div key={i} className="lt-piece">{p.node}</div>)}</div>
 }
 
 export function LetterSheet({ text, refNo, date, draft, cancelled }: { text: string; refNo: string; date: string; draft?: boolean; cancelled?: boolean }) {
-  // On the company letterhead (public/letterhead.jpg, from the official letterhead PDF). When printing, the letterhead
-  // is repeated on every page and the empty table head / foot rows keep the text clear of its header and footer.
+  const all: { node: ReactNode; keepWithNext?: boolean }[] = [{ node: <div className="lt-ref"><span>Ref. {refNo}</span><span>Date: {date}</span></div> }, ...pieces(text)]
+  const measure = useRef<HTMLDivElement>(null)
+  // page breaks: the index of the first piece on each page after the first (null until measured)
+  const [breaks, setBreaks] = useState<number[] | null>(null)
+
+  useLayoutEffect(() => {
+    const run = () => {
+      const box = measure.current
+      if (!box) return
+      const room = (box.firstElementChild as HTMLElement).getBoundingClientRect().height // one page of text, in this context's units
+      const hs = [...box.querySelectorAll<HTMLElement>(':scope > .lt-body > .lt-piece')].map((el) => el.getBoundingClientRect().height)
+      const next: number[] = []
+      let used = 0
+      hs.forEach((h, i) => {
+        if (used > 0 && used + h > room) {
+          // a heading left alone at the foot of a page goes over with its text
+          const start = i > 1 && all[i - 1].keepWithNext && next[next.length - 1] !== i - 1 ? i - 1 : i
+          next.push(start)
+          used = hs.slice(start, i + 1).reduce((a, b) => a + b, 0)
+        } else used += h
+      })
+      setBreaks((prev) => (prev && prev.join() === next.join() ? prev : next))
+    }
+    run()
+    document.fonts?.ready.then(run)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, refNo, date])
+
+  const starts = [0, ...(breaks ?? [])]
+  const ranges = starts.map((s, k) => [s, starts[k + 1] ?? all.length])
   return (
-    <article className="lt-sheet">
-      <img className="lt-bg" src="/letterhead.jpg" alt="" aria-hidden />
-      <table className="lt-flow">
-        <thead><tr><td><div className="lt-sp-top" /></td></tr></thead>
-        <tfoot><tr><td><div className="lt-sp-bot" /></td></tr></tfoot>
-        <tbody><tr><td>
-          <div className="lt-ref"><span>Ref. {refNo}</span><span>Date: {date}</span></div>
-          <LetterBody text={text} />
-        </td></tr></tbody>
-      </table>
-      {(draft || cancelled) && <div className="lt-stamp">{cancelled ? 'CANCELLED' : 'DRAFT — NOT ISSUED'}</div>}
-    </article>
+    <div className="lt-doc">
+      <div ref={measure} className="lt-measure" aria-hidden>
+        <div className="lt-room" />
+        <div className="lt-body">{all.map((p, i) => <div key={i} className="lt-piece">{p.node}</div>)}</div>
+      </div>
+      {ranges.map(([from, to], n) => (
+        <article key={n} className="lt-sheet">
+          <img className="lt-bg" src="/letterhead.jpg" alt="" aria-hidden />
+          <div className="lt-text lt-body">{all.slice(from, to).map((p, i) => <div key={from + i} className="lt-piece">{p.node}</div>)}</div>
+          {ranges.length > 1 && <div className="lt-pageno">Page {n + 1} of {ranges.length}</div>}
+          {n === 0 && (draft || cancelled) && <div className="lt-stamp">{cancelled ? 'CANCELLED' : 'DRAFT — NOT ISSUED'}</div>}
+        </article>
+      ))}
+    </div>
   )
 }

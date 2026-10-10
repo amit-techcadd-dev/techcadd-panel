@@ -209,10 +209,15 @@ export async function updateInternship(tx: Tx, actor: Actor, id: string, raw: In
 }
 
 async function render(tx: Tx, i: InternRow, kind: LetterKind) {
-  const [b] = await tx.select({ name: branches.name }).from(branches).where(eq(branches.id, i.branchId))
+  const [b] = await tx.select({ name: branches.name, address: branches.address, city: branches.city }).from(branches).where(eq(branches.id, i.branchId))
   const body = await templateBody(tx, kind, kind === 'internship_offer' ? i.offerTemplateId : i.completionTemplateId)
-  const [c] = i.registrationId ? await tx.select({ title: courses.title, skills: courses.skills }).from(registrations).leftJoin(courses, eq(courses.id, registrations.courseId)).where(eq(registrations.id, i.registrationId)) : []
-  return fill(body, variablesFor(i, `techcadd ${b?.name ?? ''}`.trim(), new Date().toISOString().slice(0, 10), c))
+  const [c] = i.registrationId ? await tx.select({ title: courses.title, skills: courses.skills, joining: registrations.joiningDate, enrolled: registrations.enrollmentDate, end: registrations.expectedEndDate }).from(registrations).leftJoin(courses, eq(courses.id, registrations.courseId)).where(eq(registrations.id, i.registrationId)) : []
+  // training dates not set on the intern follow the registration (joining or enrollment date to expected end)
+  const dated = c ? { ...i, trainingFrom: i.trainingFrom ?? (c.joining ?? c.enrolled ?? null), trainingTo: i.trainingTo ?? c.end ?? null } : i
+  // training and working location not set on the intern follow the branch
+  const place = b ? branchPlace(b) : null
+  const withDates = place ? { ...dated, trainingLocation: dated.trainingLocation || place.training || null, workLocation: dated.workLocation || place.work || null } : dated
+  return fill(body, variablesFor(withDates as InternRow, `techcadd ${(b?.name ?? '').replace(/^techcadd\s*/i, '')}`.trim(), new Date().toISOString().slice(0, 10), c))
 }
 
 const lock = async (tx: Tx, id: string) => {
@@ -288,8 +293,9 @@ export async function listInternships(tx: Tx, actor: Actor, q: { tab: string; q?
   }
   const tab = tabSql[q.tab] ? q.tab : 'all'
   const rows = (await tx.execute<Record<string, unknown>>(sql`
-    select i.*, b.name as branch_name, (i.to_date - ${q.today}::date) as days_left
-    from internships i join branches b on b.id = i.branch_id where ${where} and ${tabSql[tab]}
+    select i.*, b.name as branch_name, b.address as branch_address, b.city as branch_city, (i.to_date - ${q.today}::date) as days_left,
+      coalesce(i.training_from, coalesce(rg.joining_date, rg.enrollment_date)) as training_from, coalesce(i.training_to, rg.expected_end_date) as training_to
+    from internships i join branches b on b.id = i.branch_id left join registrations rg on rg.id = i.registration_id where ${where} and ${tabSql[tab]}
     order by case i.status when 'offer_requested' then 0 when 'completion_requested' then 1 when 'offer_issued' then 2 else 3 end, i.to_date asc
     limit 300`)).rows
   const [c] = (await tx.execute<Record<string, number>>(sql`
@@ -306,10 +312,10 @@ export async function listInternships(tx: Tx, actor: Actor, q: { tab: string; q?
       offerIssuedAt: ts(r.offer_issued_at), completionRequestedAt: ts(r.completion_requested_at), completedAt: ts(r.completed_at), cancelReason: (r.cancel_reason as string) ?? null,
       input: {
         name: String(r.name), gender: (r.gender as 'male' | 'female' | 'other') ?? null, phone: r.phone as string, email: r.email as string, address: r.address as string,
-        designation: String(r.designation), domain: r.domain as string, trainingFrom: d(r.training_from), trainingTo: d(r.training_to), trainingLocation: r.training_location as string,
-        fromDate: d(r.from_date)!, toDate: d(r.to_date)!, stipend: r.stipend == null ? null : Number(r.stipend), workLocation: r.work_location as string, workingHours: r.working_hours as string,
+        designation: String(r.designation), domain: r.domain as string, trainingFrom: d(r.training_from), trainingTo: d(r.training_to), trainingLocation: (r.training_location as string) || branchPlace({ name: r.branch_name as string, address: r.branch_address as string, city: r.branch_city as string }).training,
+        fromDate: d(r.from_date)!, toDate: d(r.to_date)!, stipend: r.stipend == null ? null : Number(r.stipend), workLocation: (r.work_location as string) || branchPlace({ name: r.branch_name as string, address: r.branch_address as string, city: r.branch_city as string }).work, workingHours: r.working_hours as string,
         workMode: r.work_mode as string, responsibilities: r.responsibilities as string, skills: r.skills as string, project: r.project as string,
-        offerTemplateId: (r.offer_template_id as string) ?? null, completionTemplateId: (r.completion_template_id as string) ?? null, wantsOffer: !!r.wants_offer,
+        offerTemplateId: (r.offer_template_id as string) ?? null, completionTemplateId: (r.completion_template_id as string) ?? null, wantsOffer: !!r.wants_offer, registrationId: (r.registration_id as string) ?? null,
       },
     })),
   }
@@ -335,14 +341,20 @@ export type RegistrationLetterRow = {
   prefill: InternInput // what the registration already knows; the rest is asked when setting up
 }
 
+/** Where a branch is, for the letters: the training location is the branch, the working location its address. */
+export const branchPlace = (b: { name: string | null; address: string | null; city: string | null }) => ({
+  training: b.name ?? '',
+  work: [b.address, b.city && !(b.address ?? '').toLowerCase().includes(b.city.toLowerCase()) ? b.city : null].filter(Boolean).join(', ') || (b.city ?? ''),
+})
+
 export async function lettersFromRegistrations(tx: Tx, actor: Actor, q: { q?: string; branchId: string | null }): Promise<RegistrationLetterRow[]> {
   assertCan(actor, 'read', 'certificate')
   const term = q.q?.trim()
   const like = term ? `%${term.replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null
   const rows = (await tx.execute<Record<string, unknown>>(sql`
     select r.id, r.reg_no, r.internship_offer, r.internship_completion, r.offer_template_id, r.completion_template_id,
-      coalesce(r.joining_date, r.enrollment_date)::text as from_date, coalesce(r.expected_end_date, coalesce(r.joining_date, r.enrollment_date))::text as to_date,
-      trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.gender, p.phone, p.email, p.address, co.title as course, co.skills, br.name as branch
+      coalesce(r.joining_date, r.enrollment_date)::text as from_date, coalesce(r.expected_end_date, coalesce(r.joining_date, r.enrollment_date))::text as to_date, r.expected_end_date::text as end_date,
+      trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.gender, p.phone, p.email, p.address, co.title as course, co.skills, br.name as branch, br.address as branch_address, br.city as branch_city
     from registrations r join persons p on p.id = r.person_id join branches br on br.id = r.branch_id left join courses co on co.id = r.course_id
     where (r.internship_offer or r.internship_completion) and r.status <> 'discontinued'
       and not exists (select 1 from internships i where i.registration_id = r.id and i.status <> 'cancelled')
@@ -355,6 +367,9 @@ export async function lettersFromRegistrations(tx: Tx, actor: Actor, q: { q?: st
     prefill: {
       name: String(r.name), gender: (['male', 'female', 'other'].includes(String(r.gender)) ? r.gender : null) as InternInput['gender'], phone: (r.phone as string) ?? null, email: (r.email as string) ?? null, address: (r.address as string) ?? null,
       designation: r.course ? `${r.course} Intern` : '', domain: (r.course as string) ?? null, fromDate: String(r.from_date), toDate: String(r.to_date), skills: (r.skills as string) ?? null,
+      trainingFrom: String(r.from_date), trainingTo: r.end_date ? String(r.end_date) : null,
+      trainingLocation: branchPlace({ name: r.branch as string, address: r.branch_address as string, city: r.branch_city as string }).training,
+      workLocation: branchPlace({ name: r.branch as string, address: r.branch_address as string, city: r.branch_city as string }).work,
       registrationId: String(r.id), offerTemplateId: (r.offer_template_id as string) ?? null, completionTemplateId: (r.completion_template_id as string) ?? null, wantsOffer: !!r.internship_offer,
     },
   }))
