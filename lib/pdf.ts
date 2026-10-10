@@ -3,6 +3,7 @@ import 'server-only'
 // Built-in PDF fonts only: no font files to ship. They cannot draw "₹", so amounts print as "Rs.".
 import { PDFDocument, rgb, StandardFonts, degrees, type PDFFont, type PDFPage, type RGB } from 'pdf-lib'
 import QRCode from 'qrcode'
+import { arcLetters, durationText, fmtCertDate, ring, rosette, SEAL_TOP } from '@/lib/cert-art'
 import { rupeesInWords } from '@/lib/money'
 import { paymentChannel } from '@/modules/fees/plan'
 import type { ReceiptView } from '@/modules/fees/service'
@@ -108,58 +109,138 @@ export async function receiptPdf(r: ReceiptView, verifyUrl: string): Promise<Uin
   return doc.save()
 }
 
-export type CertPdfData = { name: string; course: string; branch: string; certNo: string; issuedAt: string; revoked: boolean }
+export type CertPdfData = {
+  name: string; course: string; branch: string; certNo: string; issuedAt: string; revoked: boolean
+  department: string; joined: string; ended: string | null; durationWeeks: number | null; hours: number | null; modules: string[]
+}
 
-// Same three looks as the printable page, picked from the certificate's own hash.
-const CERT_THEMES = [
-  { bg: '#fffdf5', frame: '#b8892b', accent: '#8a6414', ink: '#2b2110' },
-  { bg: '#f6f9ff', frame: '#1e3a8a', accent: '#1d4ed8', ink: '#0f1d44' },
-  { bg: '#f5fbf7', frame: '#0f766e', accent: '#047857', ink: '#0b2e2a' },
-]
+/** Text wrapped to a width, line by line from the top (y is the first line's baseline). Returns the y after the last line. */
+function para(page: PDFPage, s: string, x: number, y: number, font: PDFFont, size: number, width: number, lead: number, color: RGB) {
+  const words = safe(s).split(/\s+/)
+  let line = ''
+  for (const w of words) {
+    const t = line ? `${line} ${w}` : w
+    if (font.widthOfTextAtSize(t, size) > width && line) { page.drawText(line, { x, y, size, font, color }); y -= lead; line = w } else line = t
+  }
+  if (line) { page.drawText(line, { x, y, size, font, color }); y -= lead }
+  return y
+}
 
-/** A4 landscape certificate with its verification QR; a revoked one carries a REVOKED watermark. */
-export async function certificatePdf(v: CertPdfData, hash: string, verifyUrl: string): Promise<Uint8Array> {
-  const t = CERT_THEMES[parseInt(hash.slice(0, 2), 16) % CERT_THEMES.length]
-  const [bg, frame, accent, ink] = [hex(t.bg), hex(t.frame), hex(t.accent), hex(t.ink)]
+/** The TechCADD seal, same as on the printable page: dotted edge, words round it, the name in the middle. (cx, cy in mm from the top-left.) */
+function sealPdf(page: PDFPage, H: number, cx: number, cy: number, r: number, color: RGB, navy: RGB, sans: PDFFont) {
+  const at = (mmX: number, mmY: number) => ({ x: mmX * MM, y: H - mmY * MM })
+  page.drawCircle({ ...at(cx, cy), size: r * MM, color: rgb(1, 1, 1), borderColor: color, borderWidth: 0.5 * MM })
+  page.drawSvgPath(ring(cx, cy, r - 1.6, 64, 0.32), { x: 0, y: H, scale: MM, color })
+  page.drawCircle({ ...at(cx, cy), size: (r - 3.2) * MM, borderColor: color, borderWidth: 0.35 * MM })
+  page.drawCircle({ ...at(cx, cy), size: r * 0.52 * MM, borderColor: color, borderWidth: 0.6 * MM })
+  const size = r * 0.12 * MM
+  for (const l of arcLetters(SEAL_TOP, cx, cy, r - 5.6, Math.PI * 0.62, Math.PI * 2.38)) {
+    const w = sans.widthOfTextAtSize(l.ch, size)
+    const rad = (-l.deg * Math.PI) / 180
+    // centre each letter on its point on the circle, turned to follow the circle
+    const p = at(l.x, l.y)
+    page.drawText(safe(l.ch), { x: p.x - (w / 2) * Math.cos(rad) + (size / 3) * Math.sin(rad), y: p.y - (w / 2) * Math.sin(rad) - (size / 3) * Math.cos(rad), size, font: sans, color, rotate: degrees(-l.deg) })
+  }
+  text(page, 'techcadd', cx * MM, H - (cy - 1) * MM, sans, r * 0.19 * MM, { align: 'center', color: navy })
+  text(page, 'CERTIFIED', cx * MM, H - (cy + r * 0.2) * MM, sans, r * 0.1 * MM, { align: 'center', color })
+}
+
+const certLogo = async (doc: PDFDocument) => {
+  const { readFile } = await import('fs/promises')
+  const { join } = await import('path')
+  return doc.embedPng(await readFile(join(process.cwd(), 'public', 'tce-logo.png')))
+}
+
+/**
+ * The certificate as a PDF, in the same two designs as the printable page: the course completion certificate
+ * (kind 'course') or the project certificate (kind 'project'). A revoked one carries a REVOKED watermark.
+ */
+export async function certificatePdf(v: CertPdfData, _hash: string, verifyUrl: string, kind: 'course' | 'project' = 'course'): Promise<Uint8Array> {
   const doc = await PDFDocument.create()
-  doc.setTitle(`Certificate ${v.certNo}`); doc.setAuthor('Techcadd'); doc.setCreator('Techcadd ERP')
+  doc.setTitle(`${kind === 'project' ? 'Project certificate' : 'Certificate'} ${v.certNo}`); doc.setAuthor('Techcadd'); doc.setCreator('Techcadd ERP')
   const page = doc.addPage([297 * MM, 210 * MM])
   const { width: W, height: H } = page.getSize()
   const serif = await doc.embedFont(StandardFonts.TimesRoman)
-  const serifB = await doc.embedFont(StandardFonts.TimesRomanBold)
-  const serifI = await doc.embedFont(StandardFonts.TimesRomanItalic)
-  const sans = await doc.embedFont(StandardFonts.HelveticaBold)
-  const cx = W / 2
+  const sans = await doc.embedFont(StandardFonts.Helvetica)
+  const sansB = await doc.embedFont(StandardFonts.HelveticaBold)
+  const logo = await certLogo(doc)
+  const navy = hex('#1f2a6b'), ink = hex('#2b2f38'), grey = hex('#555b66'), link = hex('#1d4ed8')
+  const y = (mm: number) => H - mm * MM // from the top, in mm
+  const svg = (d: string, opts: { color?: RGB; borderColor?: RGB; borderWidth?: number; opacity?: number; borderOpacity?: number }) => page.drawSvgPath(d, { x: 0, y: H, scale: MM, ...opts })
+  const span = [fmtCertDate(v.joined), fmtCertDate(v.ended ?? v.issuedAt)].filter(Boolean).join(' - ')
+  const dur = durationText(v.durationWeeks, v.hours)
 
-  page.drawRectangle({ x: 0, y: 0, width: W, height: H, color: bg })
-  page.drawRectangle({ x: 8 * MM, y: 8 * MM, width: W - 16 * MM, height: H - 16 * MM, borderColor: frame, borderWidth: 2.2 * MM / 2 })
-  page.drawRectangle({ x: 11 * MM, y: 11 * MM, width: W - 22 * MM, height: H - 22 * MM, borderColor: frame, borderWidth: 0.6 })
-  page.drawRectangle({ x: 17 * MM, y: 17 * MM, width: W - 34 * MM, height: H - 34 * MM, borderColor: frame, borderWidth: 0.4, borderOpacity: 0.6 })
+  if (kind === 'course') {
+    const pattern = hex('#f3c98b')
+    page.drawRectangle({ x: 4 * MM, y: 4 * MM, width: W - 8 * MM, height: H - 8 * MM, borderColor: hex('#b9bcc4'), borderWidth: 0.6 * MM })
+    page.drawRectangle({ x: 6 * MM, y: 6 * MM, width: W - 12 * MM, height: H - 12 * MM, borderColor: hex('#d6d8de'), borderWidth: 0.3 * MM })
+    for (const d of rosette(120, 118, 95, 46, 60)) svg(d, { borderColor: pattern, borderWidth: 0.12, borderOpacity: 0.32 })
+    for (const d of rosette(232, 70, 70, 34, 48)) svg(d, { borderColor: pattern, borderWidth: 0.12, borderOpacity: 0.26 })
+    svg('M200,4 H262 V150 L231,168 L200,150 Z', { color: hex('#dfe3ea'), borderColor: hex('#c4cad6'), borderWidth: 0.4 })
+    sealPdf(page, H, 231, 104, 24, hex('#5b6170'), navy, sansB)
+    for (const [i, t] of ['COURSE', 'COMPLETION', 'CERTIFICATE'].entries()) text(page, t.split('').join(' '), 231 * MM, y(31 + i * 8), serif, 14, { align: 'center', color: hex('#3a3f4b') })
 
-  text(page, 'T E C H C A D D', cx, H - 32 * MM, sans, 11, { align: 'center', color: accent })
-  text(page, 'INSTITUTE OF TECHNOLOGY', cx, H - 37 * MM, sans, 7.5, { align: 'center', color: accent })
-  text(page, 'Certificate', cx, H - 62 * MM, serif, 44, { align: 'center', color: frame })
-  text(page, 'O F   C O M P L E T I O N', cx, H - 71 * MM, serif, 12, { align: 'center', color: accent })
-  text(page, 'This is to certify that', cx, H - 92 * MM, serifI, 13, { align: 'center', color: ink })
-  text(page, v.name, cx, H - 108 * MM, serifI, 32, { align: 'center', color: ink, maxWidth: 200 * MM })
-  page.drawLine({ start: { x: cx - 70 * MM, y: H - 111 * MM }, end: { x: cx + 70 * MM, y: H - 111 * MM }, thickness: 1, color: frame })
-  text(page, 'has successfully completed the course', cx, H - 121 * MM, serifI, 13, { align: 'center', color: ink })
-  text(page, v.course, cx, H - 133 * MM, serifB, 20, { align: 'center', color: ink, maxWidth: 220 * MM })
-  text(page, `at Techcadd, ${v.branch}`, cx, H - 142 * MM, serif, 12, { align: 'center', color: ink })
+    page.drawImage(logo, { x: 22 * MM, y: y(22) - 92 * MM * (logo.height / logo.width), width: 92 * MM, height: 92 * MM * (logo.height / logo.width) })
+    text(page, fmtCertDate(v.issuedAt), 22 * MM, y(66), serif, 10, { color: grey })
+    text(page, v.name.toUpperCase(), 22 * MM, y(84), serif, 28, { color: ink, maxWidth: 170 * MM })
+    text(page, 'has successfully completed', 22 * MM, y(96), serif, 11, { color: grey })
+    text(page, v.course, 22 * MM, y(108), serif, 19, { color: navy, maxWidth: 170 * MM })
+    para(page, `a ${dur ? `${dur} ` : ''}course in ${v.department} at TechCADD, ${v.branch}${span ? `, ${span}` : ''}.`, 22 * MM, y(118), serif, 10, 165 * MM, 15, grey)
 
-  const issued = new Date(v.issuedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })
-  text(page, `Certificate no.  ${v.certNo}`, 30 * MM, 34 * MM, serif, 10.5, { color: ink })
-  text(page, `Issued on  ${issued}`, 30 * MM, 28 * MM, serif, 10.5, { color: ink })
-  page.drawCircle({ x: cx, y: 36 * MM, size: 10 * MM, color: frame })
-  page.drawCircle({ x: cx, y: 36 * MM, size: 11.5 * MM, borderColor: frame, borderWidth: 0.8 })
-  text(page, 'VERIFIED', cx, 37 * MM, sans, 7, { align: 'center', color: rgb(1, 1, 1) })
-  text(page, 'AWARD', cx, 33.5 * MM, sans, 7, { align: 'center', color: rgb(1, 1, 1) })
-  drawQr(page, verifyUrl, W - 50 * MM, 26 * MM, 20 * MM, ink)
-  text(page, 'Scan to verify', W - 40 * MM, 22 * MM, serif, 8, { align: 'center', color: ink })
+    page.drawLine({ start: { x: 22 * MM, y: 44 * MM }, end: { x: 100 * MM, y: 44 * MM }, thickness: 0.6, color: hex('#6b7280'), dashArray: [1.5, 1.5] })
+    text(page, 'Authorised Signatory', 22 * MM, 39 * MM, serif, 9, { color: grey })
+    text(page, `TechCADD, ${v.branch}`, 22 * MM, 34 * MM, serif, 9, { color: grey })
+
+    drawQr(page, verifyUrl, W - 44 * MM, 18 * MM, 20 * MM)
+    const R = W - 48 * MM
+    text(page, `Certificate no. ${v.certNo}`, R, 36 * MM, sans, 8, { align: 'right', color: ink })
+    text(page, 'Verify at:', R, 31.5 * MM, sans, 7.5, { align: 'right', color: grey })
+    text(page, verifyUrl, R, 27.5 * MM, sans, 7.5, { align: 'right', color: link, maxWidth: 95 * MM })
+    text(page, 'TechCADD has confirmed the identity of this student and their completion of the course.', R, 21 * MM, sans, 6.5, { align: 'right', color: grey })
+  } else {
+    const pattern = hex('#9db7e0')
+    page.drawRectangle({ x: 0, y: 0, width: 72 * MM, height: H, color: hex('#eef3f9') })
+    svg('M14,0 H58 V64 L36,76 L14,64 Z', { color: navy })
+    page.drawRectangle({ x: 0, y: y(84), width: 72 * MM, height: 10 * MM, color: hex('#3b4a7a') })
+    text(page, 'PROJECT CERTIFICATE', 36 * MM, y(80.4), sansB, 9.5, { align: 'center', color: rgb(1, 1, 1) })
+    sealPdf(page, H, 36, 34, 19, navy, navy, sansB)
+    for (const d of rosette(205, 112, 70, 34, 72)) svg(d, { borderColor: pattern, borderWidth: 0.13, borderOpacity: 0.5 })
+    for (const d of rosette(205, 112, 40, 70, 48)) svg(d, { borderColor: pattern, borderWidth: 0.13, borderOpacity: 0.4 })
+    page.drawCircle({ x: 205 * MM, y: y(112), size: 14 * MM, color: rgb(1, 1, 1) })
+
+    // the side column: the course and its details
+    let fy = 96
+    const facts: [string, string][] = [['Course', v.course], ['Department', v.department], ...(dur ? [['Duration', dur] as [string, string]] : []), ...(span ? [['Period', span] as [string, string]] : []), ['Branch', `TechCADD, ${v.branch}`]]
+    for (const [k, val] of facts) {
+      text(page, k, 8 * MM, y(fy), sansB, 7.8, { color: hex('#273049') })
+      fy = (H - para(page, val, 8 * MM, y(fy + 3.6), sans, 7.8, 58 * MM, 10, hex('#273049'))) / MM + 2.2
+    }
+    if (v.modules.length) {
+      text(page, 'Modules', 8 * MM, y(fy), sansB, 7.8, { color: hex('#273049') })
+      for (const m of v.modules.slice(0, 8)) { fy += 3.6; text(page, m, 8 * MM, y(fy), sans, 7.8, { color: hex('#273049'), maxWidth: 58 * MM }) }
+    }
+
+    const lw = 62 * MM, lh = lw * (logo.height / logo.width)
+    page.drawRectangle({ x: 84 * MM, y: y(14) - lh - 8 * MM, width: lw + 10 * MM, height: lh + 8 * MM, color: rgb(1, 1, 1), borderColor: hex('#e2e6ee'), borderWidth: 0.8 })
+    page.drawImage(logo, { x: 89 * MM, y: y(14) - lh - 4 * MM, width: lw, height: lh })
+    text(page, fmtCertDate(v.issuedAt), 84 * MM, y(62), sans, 9.5, { color: grey })
+    text(page, v.name, 84 * MM, y(72), sansB, 18, { color: ink, maxWidth: 170 * MM })
+    text(page, 'has successfully completed the project work of the course', 84 * MM, y(79), sans, 9.5, { color: grey })
+    const after = para(page, v.course, 84 * MM, y(92), sansB, 26, 120 * MM, 30, hex('#1f2433'))
+    para(page, 'Students who earn the TechCADD Project Certificate have planned, built and presented a practical project using the skills of this course, under the guidance of their TechCADD trainers. The project was reviewed and approved before this certificate was issued.',
+      84 * MM, after - 8, sans, 9.2, 112 * MM, 13.5, grey)
+    para(page, `This certificate is issued by TechCADD, ${v.branch}, for project work done during the course named above. It does not confer a university degree or academic credit.`, 84 * MM, 20 * MM, sans, 6, 95 * MM, 8, hex('#6b7280'))
+
+    drawQr(page, verifyUrl, W - 32 * MM, 12 * MM, 18 * MM)
+    const R = W - 35 * MM
+    text(page, `Certificate no. ${v.certNo}-P`, R, 26 * MM, sans, 7.6, { align: 'right', color: ink })
+    text(page, 'Verify this certificate at:', R, 21.5 * MM, sans, 7.6, { align: 'right', color: grey })
+    text(page, verifyUrl, R, 17 * MM, sans, 7.6, { align: 'right', color: link, maxWidth: 80 * MM })
+  }
 
   if (v.revoked) {
     const red = rgb(0.86, 0.15, 0.15)
-    page.drawText('REVOKED', { x: cx - 105 * MM, y: H / 2 - 45 * MM, size: 120, font: sans, color: red, opacity: 0.22, rotate: degrees(20) })
+    page.drawText('REVOKED', { x: W / 2 - 105 * MM, y: H / 2 - 45 * MM, size: 120, font: sansB, color: red, opacity: 0.22, rotate: degrees(20) })
   }
   return doc.save()
 }

@@ -157,6 +157,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
                         : <small>Issue after the course ends</small>)}
                       {(r.stage === 'waiting' || r.stage === 'approved') && can.issue && <button className="filter-button" disabled={pending} onClick={() => setRejecting(r)}><X size={14} /> Reject</button>}
                       {r.verificationHash && <a className="filter-button" href={`/verify/${r.verificationHash}/certificate`} target="_blank" rel="noreferrer">{r.stage === 'revoked' ? 'View' : 'Print / verify'}</a>}
+                      {r.verificationHash && r.projectCertificate && <a className="filter-button" href={`/verify/${r.verificationHash}/certificate?kind=project`} target="_blank" rel="noreferrer">Project certificate</a>}
                     </div>
                   </td>
                 </tr>

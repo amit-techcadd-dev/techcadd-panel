@@ -197,7 +197,11 @@ export async function certificateOverview(tx: Tx, actor: Actor): Promise<CertOve
 
 export type Verification =
   | { found: false }
-  | { found: true; revoked: boolean; certNo: string; name: string; course: string; branch: string; issuedAt: string; revokedReason: string | null }
+  | {
+      found: true; revoked: boolean; certNo: string; name: string; course: string; branch: string; issuedAt: string; revokedReason: string | null
+      // for the two certificate designs (course completion, and the project certificate when the registration includes one)
+      projectCertificate: boolean; department: string; joined: string; ended: string | null; durationWeeks: number | null; hours: number | null; modules: string[]
+    }
 
 /** Public check (no login). Looks up by hash, then re-derives the HMAC so a tampered row cannot pass. */
 export const verifyCertificate = (hash: string): Promise<Verification> => withSystem((tx) => verifyCertificateIn(tx, hash))
@@ -208,7 +212,11 @@ export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verific
     const [c] = await tx.select().from(certificates).where(eq(certificates.verificationHash, hash))
     if (!c || !hashMatches(certHash(c.certNo, c.registrationId, c.issuedAt), hash)) return { found: false } as const
     const [row] = await tx
-      .select({ first: persons.firstName, last: persons.lastName, course: sql<string | null>`coalesce(${courses.title}, ${registrations.customCourseTitle})`, dept: departments.name, branch: branches.name })
+      .select({
+        first: persons.firstName, last: persons.lastName, course: sql<string | null>`coalesce(${courses.title}, ${registrations.customCourseTitle})`, dept: departments.name, branch: branches.name,
+        project: registrations.projectCertificate, joined: sql<string>`coalesce(${registrations.joiningDate}, ${registrations.enrollmentDate})::text`, ended: sql<string | null>`${registrations.expectedEndDate}::text`,
+        weeks: sql<number | null>`coalesce(${courses.durationWeeks}, (${registrations.customCourse}->>'durationWeeks')::int)`, hours: registrations.courseHours, custom: registrations.customCourse,
+      })
       .from(registrations)
       .innerJoin(persons, eq(persons.id, registrations.personId))
       .innerJoin(departments, eq(departments.id, registrations.departmentId))
@@ -218,6 +226,8 @@ export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verific
     return {
       found: true, revoked: c.isRevoked, revokedReason: c.revokedReason, certNo: c.certNo,
       name: `${row.first} ${row.last ?? ''}`.trim(), course: row.course ?? row.dept, branch: row.branch, issuedAt: c.issuedAt.toISOString(),
+      projectCertificate: row.project, department: row.dept, joined: row.joined, ended: row.ended, durationWeeks: row.weeks, hours: row.hours,
+      modules: (row.custom?.modules ?? []).map((m) => m.name).filter(Boolean),
     } as const
   }
 }

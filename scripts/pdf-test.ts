@@ -34,11 +34,11 @@ async function main() {
       check('receipt is one A5-landscape page', doc.getPageCount() === 1 && mm(w) === 210 && mm(h) === 148, `${mm(w)}x${mm(h)}mm`)
       check('receipt PDF carries its number as the title', doc.getTitle() === `Receipt ${view.receiptNo}`)
 
-      const cert = await certificatePdf({ name: 'Pdf Student', course: 'CSE-IT', branch: br.name, certNo: 'CERT-X-1', issuedAt: new Date().toISOString(), revoked: true }, 'ab'.repeat(32), 'https://example.test/verify/abab')
+      const cert = await certificatePdf({ name: 'Pdf Student', course: 'CSE-IT', branch: br.name, certNo: 'CERT-X-1', issuedAt: new Date().toISOString(), revoked: true, department: 'Computer', joined: '2026-01-05', ended: '2026-06-30', durationWeeks: 24, hours: 240, modules: ['HTML', 'React'], }, 'ab'.repeat(32), 'https://example.test/verify/abab')
       const cd = await PDFDocument.load(cert)
       check('certificate is one A4-landscape page', cd.getPageCount() === 1 && mm(cd.getPage(0).getWidth()) === 297 && mm(cd.getPage(0).getHeight()) === 210)
       let threw = false
-      try { await certificatePdf({ name: 'नाम 名前 ₹', course: '—', branch: 'x', certNo: 'c', issuedAt: new Date().toISOString(), revoked: false }, '00'.repeat(32), 'u') } catch { threw = true }
+      try { await certificatePdf({ name: 'नाम 名前 ₹', course: '—', branch: 'x', certNo: 'c', issuedAt: new Date().toISOString(), revoked: false, department: 'Computer', joined: '2026-01-05', ended: '2026-06-30', durationWeeks: 24, hours: 240, modules: ['HTML', 'React'], }, '00'.repeat(32), 'u') } catch { threw = true }
       check('characters the PDF fonts cannot draw never crash generation', !threw)
       throw new Rollback()
     })
