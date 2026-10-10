@@ -472,14 +472,19 @@ export async function addGradeAction(registrationId: string, kind: 'assignment' 
   return run(() => withTenant(actor, async (tx) => (await addAssessment(tx, actor, { registrationId, kind, title, score, maxScore })).id))
 }
 
-export async function createStudentLoginAction(registrationId: string, email: string | null) {
+/** A student's portal login, e-mailed to them (like staff logins). The password comes back only if the mail fails. */
+export async function createStudentLoginAction(registrationId: string, email: string | null): Promise<ActionResult<{ email: string; emailed: boolean; tempPassword?: string; error?: string }>> {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => {
     const r = await createStudentLogin(tx, actor, { registrationId, email })
-    return { email: r.user.email, tempPassword: r.tempPassword }
+    const [b] = r.user.branchId ? await tx.select().from(branches).where(eq(branches.id, r.user.branchId)) : [null]
+    return { r, b, names: await roleNames(tx) }
   }))
-  if (res.ok) revalidatePath('/', 'layout')
-  return res
+  if (!res.ok) return res
+  revalidatePath('/', 'layout')
+  const { r, b, names } = res.data!
+  const [m] = await mailLogins(b, [{ userId: r.user.id, name: r.user.name, email: r.user.email, password: r.tempPassword, roles: ['student'] }], names, await appOrigin())
+  return { ok: true, data: m.emailed ? { email: m.email, emailed: true } : { email: m.email, emailed: false, tempPassword: r.tempPassword, error: m.error } }
 }
 
 export async function resetUserPasswordAction(userId: string) {

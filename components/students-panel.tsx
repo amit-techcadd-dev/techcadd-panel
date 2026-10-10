@@ -29,7 +29,7 @@ function Documents({ r }: { r: CertOverviewRow }) {
   )
 }
 
-export function StudentsPanel({ rows, total, summary, departments, canCreateLogin }: { rows: CertOverviewRow[]; total: number; summary: Summaries['students']; departments: { id: string; name: string }[]; canCreateLogin: boolean; notify?: (m: string) => void }) {
+export function StudentsPanel({ rows, total, summary, departments, canCreateLogin, notify }: { rows: CertOverviewRow[]; total: number; summary: Summaries['students']; departments: { id: string; name: string }[]; canCreateLogin: boolean; notify?: (m: string) => void }) {
   const list = usePagedList({ rows, total }, queryStudentsAction)
   const [loginFor, setLoginFor] = useState<CertOverviewRow | null>(null)
   const [viewing, setViewing] = useState<CertOverviewRow | null>(null)
@@ -80,38 +80,44 @@ export function StudentsPanel({ rows, total, summary, departments, canCreateLogi
         </div>
         <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="students" />
       </div>
-      {loginFor && <LoginModal row={loginFor} onClose={() => setLoginFor(null)} />}
+      {loginFor && <LoginModal row={loginFor} onClose={() => setLoginFor(null)} onDone={(m) => { setLoginFor(null); notify?.(m) }} />}
       {viewing && <DetailsModal row={{ id: viewing.registrationId, regNo: viewing.regNo, name: viewing.name }} onClose={() => setViewing(null)} />}
     </section>
   )
 }
 
-function LoginModal({ row, onClose }: { row: CertOverviewRow; onClose: () => void }) {
+/** One click: the login is made and its details e-mailed to the student. An e-mail is asked for only if none is on record. */
+function LoginModal({ row, onClose, onDone }: { row: CertOverviewRow; onClose: () => void; onDone: (m: string) => void }) {
   const [email, setEmail] = useState(row.email ?? '')
   const [error, setError] = useState('')
-  const [made, setMade] = useState<{ email: string; tempPassword: string } | null>(null)
+  const [shown, setShown] = useState<{ email: string; tempPassword: string; error?: string } | null>(null)
   const [pending, start] = useTransition()
-  function submit(e: React.FormEvent) {
+  function send(e: React.FormEvent) {
     e.preventDefault()
     start(async () => {
       const res = await createStudentLoginAction(row.registrationId, email)
       if (!res.ok) return setError(res.error)
-      setMade(res.data!)
+      const d = res.data!
+      if (d.emailed) return onDone(`Portal login sent to ${d.email}`)
+      setShown({ email: d.email, tempPassword: d.tempPassword!, error: d.error })
     })
   }
   return (
-    <Modal title={`Portal login — ${row.name}`} onClose={onClose}>
-      {made ? (
+    <Modal title="Send portal login" onClose={shown ? () => onDone('Portal login created') : onClose}>
+      {shown ? (
         <>
-          <p className="section-hint" style={{ margin: '-8px 0 12px' }}>Give these to the student now. The password is shown only once.</p>
-          <div className="review-card" style={{ flexDirection: 'column', alignItems: 'flex-start' }}><span>Email: <strong>{made.email}</strong></span><span>Temporary password: <code style={{ fontSize: 14, userSelect: 'all' }}>{made.tempPassword}</code></span></div>
-          <div className="modal-actions"><button className="button primary" onClick={onClose}>Done</button></div>
+          <p className="section-hint" style={{ margin: '-8px 0 12px' }}>The login was made but the e-mail could not be sent{shown.error ? ` (${shown.error})` : ''}. Give these to the student now; the password is shown only once.</p>
+          <div className="review-card" style={{ flexDirection: 'column', alignItems: 'flex-start' }}><span>Email: <strong>{shown.email}</strong></span><span>One-time password: <code style={{ fontSize: 14, userSelect: 'all' }}>{shown.tempPassword}</code></span></div>
+          <div className="modal-actions"><button className="button primary" onClick={() => onDone('Portal login created')}>Done</button></div>
         </>
       ) : (
-        <form onSubmit={submit}>
-          <div className="form-grid"><label style={{ gridColumn: '1 / -1' }}>Student email (used to sign in)<span className="required-mark">*</span><input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label></div>
+        <form onSubmit={send}>
+          {row.email
+            ? <p style={{ margin: '0 0 6px' }}>Send <strong>{row.name}</strong>'s portal login to <strong>{row.email}</strong>?</p>
+            : <label className="full-label">No e-mail is on record for <strong>{row.name}</strong>. Their e-mail<span className="required-mark">*</span><input type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} /></label>}
+          <p className="section-hint" style={{ margin: '6px 0 0' }}>They get the sign-in link and a one-time password, and choose their own password on first sign-in.</p>
           <Err msg={error} />
-          <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Creating…' : 'Create login'}</button></div>
+          <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Sending…' : 'Send login'}</button></div>
         </form>
       )}
     </Modal>
