@@ -1193,3 +1193,19 @@ html:has(.sp) { scroll-behavior: smooth; }
 .doc-chip.todo { background: #fff4e6; color: #c2410c; border-color: #fed7aa; }
 .doc-chip.waiting { background: #fffbeb; color: #b45309; border-color: #fde68a; }
 .doc-chip.off { background: #fef2f2; color: #b91c1c; border-color: #fecaca; text-decoration: line-through; }
+
+/* Attendance calendar (Students): green present, red absent, grey a class day not marked yet */
+.att-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin: -4px 0 14px; padding: 12px 14px; border-radius: 12px; background: var(--tint-2, #f5f6fc); }
+.att-batch { font-size: 12.5px; color: var(--text); margin: 2px 0; } .att-total { text-align: right; } .att-total strong { display: block; font-size: 22px; color: var(--ink, #111827); } .att-total span { font-size: 11.5px; color: var(--muted); }
+.att-nav { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; } .att-nav strong { min-width: 130px; text-align: center; }
+.att-legend { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); }
+.att-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-left: 6px; } .att-legend i.p { background: #22c55e; } .att-legend i.a { background: #ef4444; } .att-legend i.u { background: #cbd5e1; }
+.att-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; transition: opacity .15s; } .att-grid.loading { opacity: .45; }
+.att-wd { text-align: center; font-size: 11px; font-weight: 700; color: var(--muted); padding: 2px 0; }
+.att-day { min-height: 58px; padding: 6px 8px; border: 1px solid #eceef6; border-radius: 10px; background: #fff; display: flex; flex-direction: column; justify-content: space-between; }
+.att-day span { font-size: 12px; font-weight: 700; color: var(--text); } .att-day small { font-size: 10.5px; font-weight: 700; }
+.att-day.p { background: #ecfdf3; border-color: #bbf7d0; } .att-day.p small { color: #15803d; }
+.att-day.a { background: #fef2f2; border-color: #fecaca; } .att-day.a small { color: #b91c1c; }
+.att-day.u { background: #f4f5f9; border-color: #e2e5ee; } .att-day.u small { color: #64748b; }
+.att-day.today { box-shadow: 0 0 0 2px #4338ca55; }
+@media (max-width: 640px) { .att-day { min-height: 44px; padding: 4px; } .att-day small { display: none; } .att-head { flex-direction: column; } }

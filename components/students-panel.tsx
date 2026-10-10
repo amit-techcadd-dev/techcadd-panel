@@ -1,7 +1,8 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { Eye } from 'lucide-react'
+import { CalendarCheck, Eye } from 'lucide-react'
+import { AttendanceCalendar } from '@/components/attendance-calendar'
 import { createStudentLoginAction, queryStudentsAction } from '@/app/actions'
 import { DetailsModal } from '@/components/registration-modals'
 import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
@@ -29,10 +30,11 @@ function Documents({ r }: { r: CertOverviewRow }) {
   )
 }
 
-export function StudentsPanel({ rows, total, summary, departments, canCreateLogin, notify }: { rows: CertOverviewRow[]; total: number; summary: Summaries['students']; departments: { id: string; name: string }[]; canCreateLogin: boolean; notify?: (m: string) => void }) {
+export function StudentsPanel({ rows, total, summary, departments, canCreateLogin, canSeeAttendance, notify }: { rows: CertOverviewRow[]; total: number; summary: Summaries['students']; departments: { id: string; name: string }[]; canCreateLogin: boolean; canSeeAttendance: boolean; notify?: (m: string) => void }) {
   const list = usePagedList({ rows, total }, queryStudentsAction)
   const [loginFor, setLoginFor] = useState<CertOverviewRow | null>(null)
   const [viewing, setViewing] = useState<CertOverviewRow | null>(null)
+  const [attendanceFor, setAttendanceFor] = useState<CertOverviewRow | null>(null)
 
   return (
     <section className="page-container table-page">
@@ -69,6 +71,7 @@ export function StudentsPanel({ rows, total, summary, departments, canCreateLogi
                   <td>
                     <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center' }}>
                       {canCreateLogin && (r.hasLogin ? <span className="status-badge status-slate"><span className="status-dot" />Has login</span> : <button className="filter-button" onClick={() => setLoginFor(r)}>Portal login</button>)}
+                      {canSeeAttendance && <button type="button" className="filter-button icon-only" title="Attendance: the calendar marked by the trainer" aria-label={`Attendance of ${r.name}`} onClick={() => setAttendanceFor(r)}><CalendarCheck size={15} /></button>}
                       <button type="button" className="filter-button icon-only" title="View the full profile" aria-label={`View ${r.name}`} onClick={() => setViewing(r)}><Eye size={15} /></button>
                     </div>
                   </td>
@@ -81,6 +84,7 @@ export function StudentsPanel({ rows, total, summary, departments, canCreateLogi
         <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="students" />
       </div>
       {loginFor && <LoginModal row={loginFor} onClose={() => setLoginFor(null)} onDone={(m) => { setLoginFor(null); notify?.(m) }} />}
+      {attendanceFor && <AttendanceCalendar registrationId={attendanceFor.registrationId} title={`${attendanceFor.name} (${attendanceFor.regNo})`} onClose={() => setAttendanceFor(null)} />}
       {viewing && <DetailsModal row={{ id: viewing.registrationId, regNo: viewing.regNo, name: viewing.name }} onClose={() => setViewing(null)} />}
     </section>
   )

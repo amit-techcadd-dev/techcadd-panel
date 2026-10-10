@@ -219,3 +219,60 @@ export async function myClasses(tx: Tx, actor: Actor): Promise<TimetableEntry[]>
     where b.is_active order by b.start_time nulls last, b.name`)
   return res.rows.map(toEntry)
 }
+
+export type AttendanceDay = { date: string; present: boolean | null; batch: string; trainer: string | null; topic: string | null; markedBy: string | null }
+export type StudentAttendance = {
+  name: string; regNo: string; month: string
+  /** The student's batches (set by the academic manager) and who teaches them. */
+  batches: { name: string; trainer: string | null; days: number[] | null; time: string | null }[]
+  /** Each class day of the month: marked present / absent by the trainer, or null = a class day not marked yet. */
+  days: AttendanceDay[]
+  total: { sessions: number; present: number; pct: number }
+}
+
+/** One student's attendance in a month (YYYY-MM): every marked session, plus their batches' class days not marked yet. */
+export async function studentAttendance(tx: Tx, actor: Actor, registrationId: string, month: string): Promise<StudentAttendance | null> {
+  assertCan(actor, 'read', 'attendance')
+  const id = uuid.parse(registrationId)
+  const m = /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : new Date().toISOString().slice(0, 7)
+  const [who] = (await tx.execute<{ name: string; reg_no: string; start: string }>(sql`
+    select trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, r.reg_no, coalesce(r.joining_date, r.enrollment_date)::text as start
+    from registrations r join persons p on p.id = r.person_id where r.id = ${id}`)).rows
+  if (!who) return null
+  const bs = (await tx.execute<{ id: string; name: string; trainer: string | null; days: number[] | null; start_time: string | null; end_time: string | null; joined: string; start_date: string | null }>(sql`
+    select b.id, b.name, u.name as trainer, b.days, to_char(b.start_time, 'HH24:MI') as start_time, to_char(b.end_time, 'HH24:MI') as end_time,
+      m.joined_at::date::text as joined, b.start_date::text as start_date
+    from batch_members m join batches b on b.id = m.batch_id left join users u on u.id = b.trainer_id
+    where m.registration_id = ${id} order by b.name`)).rows
+  const marks = (await tx.execute<{ date: string; present: boolean; batch: string; trainer: string | null; topic: string | null; marked_by: string | null }>(sql`
+    select s.session_date::text as date, a.present, b.name as batch, u.name as trainer, s.topic, mb.name as marked_by
+    from attendance a join class_sessions s on s.id = a.session_id join batches b on b.id = s.batch_id
+    left join users u on u.id = b.trainer_id left join users mb on mb.id = a.marked_by
+    where a.registration_id = ${id} and s.session_date >= ${m + '-01'}::date and s.session_date < ${m + '-01'}::date + interval '1 month'
+    order by s.session_date`)).rows
+  const [t] = (await tx.execute<{ sessions: number; present: number; pct: number }>(sql`
+    select count(*)::int as sessions, count(*) filter (where a.present)::int as present,
+      coalesce(round(100.0 * count(*) filter (where a.present) / nullif(count(*), 0)), 0)::int as pct
+    from attendance a where a.registration_id = ${id}`)).rows
+  const days: AttendanceDay[] = marks.map((r) => ({ date: r.date, present: r.present, batch: r.batch, trainer: r.trainer, topic: r.topic, markedBy: r.marked_by }))
+  // class days of the student's batches (up to today) that the trainer has not marked yet
+  const today = new Date().toISOString().slice(0, 10)
+  const [y, mo] = m.split('-').map(Number)
+  const last = new Date(Date.UTC(y, mo, 0)).getUTCDate()
+  for (const b of bs) {
+    if (!b.days?.length) continue
+    const from = [who.start, b.joined, b.start_date].filter(Boolean).sort().at(-1)!
+    for (let d = 1; d <= last; d++) {
+      const iso = `${m}-${String(d).padStart(2, '0')}`
+      const wd = ((new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7) + 1 // ISO weekday
+      if (iso < from || iso > today || !b.days.includes(wd) || days.some((x) => x.date === iso && x.batch === b.name)) continue
+      days.push({ date: iso, present: null, batch: b.name, trainer: b.trainer, topic: null, markedBy: null })
+    }
+  }
+  days.sort((a, b) => a.date.localeCompare(b.date))
+  return {
+    name: who.name, regNo: who.reg_no, month: m,
+    batches: bs.map((b) => ({ name: b.name, trainer: b.trainer, days: b.days, time: b.start_time && b.end_time ? `${b.start_time}–${b.end_time}` : null })),
+    days, total: { sessions: Number(t?.sessions ?? 0), present: Number(t?.present ?? 0), pct: Number(t?.pct ?? 0) },
+  }
+}

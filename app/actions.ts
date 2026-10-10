@@ -307,7 +307,7 @@ export async function applyDiscountAction(input: DiscountInput) {
 }
 
 // ---- Academics & certificates ---------------------------------------------
-import { addAssessment, addBatchMember, approveCapstone, batchRoster, createBatch, createSession, markAttendance, type CreateBatchInput } from '@/modules/academics/service'
+import { addAssessment, addBatchMember, approveCapstone, batchRoster, createBatch, createSession, markAttendance, studentAttendance, type CreateBatchInput } from '@/modules/academics/service'
 import { approveCertificate, clearCertificateFees, rejectCertificate, requestCertificate, revokeCertificate } from '@/modules/certificates/service'
 import { addLeadCategory, createCourse, updateLeadCategory, type CreateCourseInput, updateCourseSkills } from '@/modules/catalog/service'
 
@@ -925,4 +925,10 @@ export async function updateCourseSkillsAction(id: string, skills: string) {
   const res = await run(() => withTenant(actor, (tx) => updateCourseSkills(tx, actor, id, skills)))
   if (res.ok) revalidatePath('/courses')
   return res
+}
+
+/** One student's attendance calendar for a month (YYYY-MM), as marked by their trainers. */
+export async function studentAttendanceAction(registrationId: string, month: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => studentAttendance(tx, actor, registrationId, month)))
 }
