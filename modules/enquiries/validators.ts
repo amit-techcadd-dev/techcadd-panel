@@ -40,7 +40,18 @@ export const leadInput = z.object({
 }).refine((l) => l.interested !== true || l.interestPct != null, 'Enter how interested the lead is (percentage)')
 export type LeadInput = z.input<typeof leadInput>
 
-export const updateLeadInput = z.object({ enquiryId: uuid, lead: leadInput })
+/** The basics of a lead, edited after it was added (a website form brings only a name, a phone and maybe a course). */
+export const leadBasicsInput = z.object({
+  person: personInput.omit({ email: true }),
+  sourceId: optUuid,
+  departmentId: optUuid,
+  courseId: optUuid,
+  classModeId: optUuid,
+  courseFee: paise,
+  proposedFee: paise,
+})
+
+export const updateLeadInput = z.object({ enquiryId: uuid, lead: leadInput, basics: leadBasicsInput.optional() })
 export type UpdateLeadInput = z.input<typeof updateLeadInput>
 
 export const createEnquiryInput = z.object({

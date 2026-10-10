@@ -3,7 +3,7 @@
 import { AddButton } from '@/components/branch-gate'
 import { useEffect, useState, useTransition } from 'react'
 import Link from 'next/link'
-import { Eye, MapPin, Pencil, PhoneCall, Plus, Trash2, X } from 'lucide-react'
+import { Eye, Globe, MapPin, Pencil, PhoneCall, Plus, Trash2, X } from 'lucide-react'
 import { createEnquiryAction, visitSummaryAction, deleteLeadAction, enquiryTimelineAction, followUpLeadAction, queryAllEnquiriesAction, queryEnquiriesAction, queryLeadsAction, queryMyLeadsAction, transitionEnquiryAction, updateLeadAction } from '@/app/actions'
 import { FOLLOW, ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { ConfirmDelete, QuickDate } from '@/components/modal'
@@ -23,6 +23,13 @@ export type EnquiryRow = {
   nextFollowUp: string | null
   name: string
   phone: string
+  firstName?: string
+  lastName?: string | null
+  altPhone?: string | null
+  courseId?: string | null
+  departmentId?: string | null
+  sourceId?: string | null
+  classModeId?: string | null
   course: string | null
   department: string | null
   source: string | null
@@ -197,7 +204,7 @@ export function EnquiriesPanel({
                   <td><strong className="id-text" title={r.enquiryNo}>{r.enquiryNo.slice(-4)}</strong><small>{fmtDateTime(r.createdAt)}</small></td>
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span>{r.location && <small className="lead-loc"><MapPin size={11} /> {r.location}</small>}</div></td>
                   <td>{r.course ?? r.department ?? '—'}</td>
-                  <td>{r.source ?? '—'}{r.sourceUrl && <small title={r.sourceUrl}>{hostOf(r.sourceUrl)}</small>}</td>
+                  <td>{r.source ?? '—'}{r.sourceUrl && <SiteChip url={r.sourceUrl} />}</td>
                   <td><Interest r={r} />{r.category && <small><strong>{r.category}</strong></small>}{r.interestedBranch && <small>Wants {r.interestedBranch}</small>}</td>
                   <td><span className={`status-badge ${r.callDone ? 'status-green' : 'status-amber'}`}><PhoneCall size={11} /> {r.callDone ? 'Done' : 'Pending'}</span>{r.callAt && <small>{fmtDateTime(r.callAt)}</small>}{r.callRemark && <small className="lead-remark" title={r.callRemark}>{r.callRemark}</small>}</td>
                   <td>{r.staff ?? '—'}</td>
@@ -292,25 +299,70 @@ function LeadFields({ lead, set, catalogs }: { lead: Lead; set: (l: Lead) => voi
   )
 }
 
+/** Edit a lead: who the person is, the course and fee (a website form brings only a name and a phone), and the lead details. */
 function LeadForm({ row, catalogs, tabs, onClose, onDone }: { row: EnquiryRow; catalogs: Catalogs; tabs?: React.ReactNode; onClose: () => void; onDone: (m: string) => void }) {
   const [lead, setLead] = useState<Lead>({ visited: row.visited, interested: row.interested, interestPct: row.interestPct ?? 50, callDone: row.callDone, callAt: row.callAt ? localInput(new Date(row.callAt)) : '', callRemark: row.callRemark ?? '', location: row.location ?? '', interestedBranchId: row.interestedBranchId ?? '', categoryId: row.categoryId ?? '' })
+  const rupees = (p: number | null) => (p != null ? String(p / 100) : '')
+  const [b, setB] = useState({
+    firstName: row.firstName ?? row.name, lastName: row.lastName ?? '', phone: row.phone, altPhone: row.altPhone ?? '',
+    sourceId: row.sourceId ?? '', classModeId: row.classModeId ?? '', departmentId: row.departmentId ?? '', courseId: row.courseId ?? '',
+    actual: rupees(row.courseFee), offer: rupees(row.proposedFee),
+  })
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
-  const save = () => start(async () => {
-    const res = await updateLeadAction({ enquiryId: row.id, lead: leadPayload(lead) })
-    if (!res.ok) return setError(res.error)
-    onDone(`Lead details saved: ${row.enquiryNo}`)
-  })
+  const courses = catalogs.courses.filter((c) => !b.departmentId || c.departmentId === b.departmentId)
+  // Rows from screens that do not carry the person's ids: only the lead details can be edited there.
+  const withBasics = row.firstName !== undefined
+  function save(e: React.FormEvent) {
+    e.preventDefault()
+    if (b.actual && b.offer && Number(b.offer) > Number(b.actual)) return setError('The discounted fee cannot be more than the actual fee')
+    start(async () => {
+      const basics = withBasics ? {
+        person: { firstName: b.firstName.trim(), lastName: b.lastName.trim() || null, phone: b.phone.trim(), altPhone: b.altPhone.trim() || null },
+        sourceId: b.sourceId || null, classModeId: b.classModeId || null, departmentId: b.departmentId || null, courseId: b.courseId || null,
+        courseFee: b.actual ? Math.round(Number(b.actual) * 100) : null, proposedFee: b.offer ? Math.round(Number(b.offer) * 100) : null,
+      } : undefined
+      const res = await updateLeadAction({ enquiryId: row.id, lead: leadPayload(lead), basics })
+      if (!res.ok) return setError(res.error)
+      onDone(`Lead saved: ${row.enquiryNo}`)
+    })
+  }
+  const pick = (label: string, value: string, set: (v: string) => void, opts: { id: string; value: string }[]) => (
+    <label>{label}<select value={value} onChange={(e) => set(e.target.value)}><option value="">—</option>{opts.map((o) => <option key={o.id} value={o.id}>{o.value}</option>)}</select></label>
+  )
   return (
     <Modal title={`Edit — ${row.enquiryNo}`} onClose={onClose}>
-      <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name} · {row.phone} · {row.course ?? row.department ?? 'no course yet'} · <strong>{STATUS_LABEL[row.status]}</strong></p>
-      {tabs}
-      <LeadFields lead={lead} set={setLead} catalogs={catalogs} />
-      {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11, marginTop: 10 }}>{error}</p>}
-      <div className="modal-actions">
-        <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
-        <button type="button" className="button primary" disabled={pending} onClick={save}>{pending ? 'Saving…' : 'Save lead details'}</button>
-      </div>
+      <form onSubmit={save}>
+        <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name} · {row.phone} · {row.course ?? row.department ?? 'no course yet'} · <strong>{STATUS_LABEL[row.status]}</strong>{row.sourceUrl && <SiteChip url={row.sourceUrl} />}</p>
+        {tabs}
+        {withBasics && <>
+          <div className="form-grid">
+            <label>First name<span className="required-mark">*</span><input required maxLength={100} value={b.firstName} onChange={(e) => setB({ ...b, firstName: e.target.value })} /></label>
+            <label>Last name<input maxLength={100} value={b.lastName} onChange={(e) => setB({ ...b, lastName: e.target.value })} placeholder="Optional" /></label>
+            <label>Contact no.<span className="required-mark">*</span><input type="tel" required value={b.phone} onChange={(e) => setB({ ...b, phone: e.target.value })} placeholder="10-digit mobile" /></label>
+            <label>Alternate no.<input type="tel" value={b.altPhone} onChange={(e) => setB({ ...b, altPhone: e.target.value })} placeholder="Optional" /></label>
+            {pick(row.visited ? 'Source of enquiry' : 'Lead came from', b.sourceId, (v) => setB({ ...b, sourceId: v }), catalogs.sources)}
+            {pick('Mode of classes', b.classModeId, (v) => setB({ ...b, classModeId: v }), catalogs.classModes)}
+            <label>Department
+              <select value={b.departmentId} onChange={(e) => { const d = e.target.value; setB({ ...b, departmentId: d, courseId: catalogs.courses.some((c) => c.id === b.courseId && (!d || c.departmentId === d)) ? b.courseId : '' }) }}><option value="">—</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+            </label>
+            <label>Course
+              <select value={b.courseId} onChange={(e) => { const c = catalogs.courses.find((x) => x.id === e.target.value); setB({ ...b, courseId: e.target.value, departmentId: c?.departmentId ?? b.departmentId, actual: c?.baseFee ? String(c.baseFee / 100) : b.actual }) }}><option value="">{courses.length ? '—' : 'No courses defined yet'}</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select>
+            </label>
+            <label>Actual fee (₹)<input type="number" min="0" step="1" value={b.actual} onChange={(e) => setB({ ...b, actual: e.target.value })} placeholder="Full course fee" /></label>
+            <label>Discounted / proposed fee (₹)<input type="number" min="0" step="1" value={b.offer} onChange={(e) => setB({ ...b, offer: e.target.value })} placeholder="Fee offered to the student" />
+              {b.actual && b.offer && Number(b.actual) >= Number(b.offer) && <small style={{ color: 'var(--muted)', fontWeight: 400 }}>Discount: ₹{(Number(b.actual) - Number(b.offer)).toLocaleString('en-IN')}{Number(b.actual) > 0 ? ` (${Math.round(((Number(b.actual) - Number(b.offer)) / Number(b.actual)) * 100)}%)` : ''}</small>}
+            </label>
+          </div>
+          <h3 className="form-section">Lead details</h3>
+        </>}
+        <LeadFields lead={lead} set={setLead} catalogs={catalogs} />
+        {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11, marginTop: 10 }}>{error}</p>}
+        <div className="modal-actions">
+          <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
+          <button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save lead'}</button>
+        </div>
+      </form>
     </Modal>
   )
 }
@@ -330,7 +382,7 @@ function LeadView({ row, canUpdate, onClose, onEdit, onFollowUp, onStatus, onVis
   }, [row.id])
   const items: [string, React.ReactNode][] = [
     ['Name', row.name], ['Contact no.', row.phone], [row.visited ? 'Enquiry no.' : 'Lead no.', row.enquiryNo],
-    ['Added on', fmtDateTime(row.createdAt)], ['Came from', row.sourceUrl ? <span key="src">{row.source ?? 'Website'} · <a href={row.sourceUrl} target="_blank" rel="noreferrer noopener">{row.sourceUrl}</a></span> : row.source ?? '—'], ['Assigned to', row.staff ?? '—'],
+    ['Added on', fmtDateTime(row.createdAt)], ['Came from', row.sourceUrl ? <span key="src">{row.source ?? 'Website'}<SiteChip url={row.sourceUrl} /></span> : row.source ?? '—'], ['Assigned to', row.staff ?? '—'],
     ['Course', row.course ?? row.department ?? '—'], ['Actual fee', money(row.courseFee)], ['Discounted / proposed fee', money(row.proposedFee)],
     ['Status', <Badge key="s" status={row.status} />],
     ['Interest', <Interest key="i" r={row} />], ['Last call', row.callDone ? fmtDateTime(row.callAt) : 'Not called yet'], ['Next follow-up', fmtDate(row.nextFollowUp)],
@@ -532,6 +584,11 @@ function TransitionForm({ row, catalogs, tabs, onClose, onDone }: { row: Enquiry
       </form>
     </Modal>
   )
+}
+
+/** A website lead's site: a small link chip with the host name; the full page address on hover. */
+function SiteChip({ url }: { url: string }) {
+  return <a className="src-chip" href={url} target="_blank" rel="noreferrer noopener" title={url}><Globe size={10} />{hostOf(url)}</a>
 }
 
 /** 'https://www.techcaddludhiana.com/x' -> 'techcaddludhiana.com' */

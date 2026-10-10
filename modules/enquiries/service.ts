@@ -138,11 +138,23 @@ export async function updateLead(tx: Tx, actor: Actor, raw: UpdateLeadInput) {
   const [enq] = await tx.select().from(enquiries).where(eq(enquiries.id, input.enquiryId)).for('update')
   if (!enq) throw new Error('Enquiry not found')
   const after = leadColumns(input.lead, enq.visitedAt)
-  await tx.update(enquiries).set({ ...after, updatedAt: new Date() }).where(eq(enquiries.id, enq.id))
+  const b = input.basics
+  if (b) {
+    if (b.courseFee != null && b.proposedFee != null && b.proposedFee > b.courseFee) throw new Error('The discounted fee cannot be more than the actual fee')
+    const norm = normalizePhone(b.person.phone)
+    const [other] = await tx.select({ id: persons.id }).from(persons).where(and(eq(persons.branchId, enq.branchId), eq(persons.phoneNorm, norm), sql`${persons.id} <> ${enq.personId}`))
+    if (other) throw new Error('Another student in this branch already has this phone number')
+    await tx.update(persons).set({ firstName: b.person.firstName, lastName: b.person.lastName || null, phone: b.person.phone, phoneNorm: norm, altPhone: b.person.altPhone || null }).where(eq(persons.id, enq.personId))
+  }
+  await tx.update(enquiries).set({
+    ...after,
+    ...(b && { sourceId: b.sourceId ?? null, departmentId: b.departmentId ?? null, courseId: b.courseId ?? null, classModeId: b.classModeId ?? null, courseFee: b.courseFee ?? null, proposedFee: b.proposedFee ?? null }),
+    updatedAt: new Date(),
+  }).where(eq(enquiries.id, enq.id))
   await audit(tx, actor, {
     action: 'update_lead', entity: 'enquiry', entityId: enq.id,
-    before: { visited: enq.visited, interested: enq.interested, interestPct: enq.interestPct, callDone: enq.callDone, callAt: enq.callAt, callRemark: enq.callRemark, location: enq.location, interestedBranchId: enq.interestedBranchId, categoryId: enq.categoryId },
-    after,
+    before: { visited: enq.visited, interested: enq.interested, interestPct: enq.interestPct, callDone: enq.callDone, callAt: enq.callAt, callRemark: enq.callRemark, location: enq.location, interestedBranchId: enq.interestedBranchId, categoryId: enq.categoryId, ...(b && { sourceId: enq.sourceId, departmentId: enq.departmentId, courseId: enq.courseId, classModeId: enq.classModeId, courseFee: enq.courseFee, proposedFee: enq.proposedFee }) },
+    after: { ...after, ...(b && { basics: b }) },
   })
 }
 
@@ -405,7 +417,9 @@ export async function listEnquiries(
       fee,
       courseFee: enquiries.courseFee, proposedFee: enquiries.proposedFee,
       name,
-      phone: persons.phone,
+      firstName: persons.firstName, lastName: persons.lastName,
+      phone: persons.phone, altPhone: persons.altPhone,
+      courseId: enquiries.courseId, departmentId: enquiries.departmentId, sourceId: enquiries.sourceId, classModeId: enquiries.classModeId,
       course: courses.title,
       department: departments.name,
       source: src.value,
