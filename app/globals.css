@@ -1106,16 +1106,24 @@ html:has(.sp) { scroll-behavior: smooth; }
 /* Internship letters: A4 portrait letterhead, and the template editor */
 .lt-page { min-height: 100vh; padding: 20px 12px; background: #e5e7eb; display: grid; justify-items: center; gap: 14px; }
 .lt-bar { display: flex; gap: 10px; align-items: center; }
-.lt-sheet { position: relative; width: 210mm; min-height: 297mm; max-width: 100%; box-sizing: border-box; padding: 16mm 18mm 22mm; background: #fff; color: #1f2430; box-shadow: 0 10px 40px #0003; font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 11pt; line-height: 1.55; }
-.lt-head { display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 5mm; margin-bottom: 7mm; border-bottom: 0.6mm solid #1f2a6b; }
-.lt-head img { width: 56mm; }
-.lt-head div { display: grid; text-align: right; font-family: system-ui, sans-serif; font-size: 9pt; color: #4b5263; }
+.lt-sheet { position: relative; width: 210mm; min-height: 297mm; max-width: 100%; box-sizing: border-box; padding: 0 16mm 0 22mm; color: #1f2430; box-shadow: 0 10px 40px #0003;
+  background: #fff url(/letterhead.jpg) top center / 210mm 297mm repeat-y; font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 11pt; line-height: 1.55; }
+.lt-bg { display: none; }
+.lt-flow { width: 100%; border-collapse: collapse; } .lt-flow td { padding: 0; }
+.lt-sp-top { height: 34mm; } .lt-sp-bot { height: 34mm; }
+.lt-ref { display: flex; justify-content: space-between; margin-bottom: 6mm; font-family: system-ui, sans-serif; font-size: 9pt; color: #4b5263; }
+@media print {
+  .lt-sheet { width: auto; min-height: 0; padding: 0 16mm 0 22mm; background: none; box-shadow: none; }
+  .lt-bg { display: block; position: fixed; top: 0; left: 0; width: 210mm; height: 297mm; z-index: 0; }
+  .lt-flow { position: relative; z-index: 1; }
+  .lt-flow thead { display: table-header-group; } .lt-flow tfoot { display: table-footer-group; }
+  .lt-body p, .lt-body li { break-inside: avoid; } .lt-body h2 { break-after: avoid; }
+}
 .lt-body h1 { margin: 0 0 6mm; text-align: center; font-size: 15pt; letter-spacing: .04em; color: #1f2a6b; }
 .lt-body h2 { margin: 6mm 0 2mm; font-size: 12pt; color: #1f2a6b; }
 .lt-body p { margin: 0 0 3.5mm; text-align: justify; }
 .lt-body ol, .lt-body ul { margin: 0 0 3.5mm; padding-left: 7mm; } .lt-body li { margin-bottom: 1.2mm; }
 .lt-missing { padding: 0 3px; border-radius: 3px; background: #fde68a; color: #92400e; font-family: system-ui, sans-serif; font-size: 9pt; }
-.lt-foot { position: absolute; left: 18mm; right: 18mm; bottom: 9mm; padding-top: 2mm; border-top: 0.3mm solid #d6d9e6; text-align: center; font-family: system-ui, sans-serif; font-size: 8pt; color: #6b7280; }
 .lt-stamp { position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%) rotate(-24deg); padding: 2mm 8mm; border: 1.2mm solid #dc2626; color: #dc2626; opacity: .2; font: 800 30pt system-ui, sans-serif; letter-spacing: .08em; white-space: nowrap; pointer-events: none; }
 @media print { .lt-missing { background: none; color: inherit; } }
 .te-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }

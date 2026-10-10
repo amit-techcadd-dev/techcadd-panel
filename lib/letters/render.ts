@@ -62,8 +62,8 @@ export const longDate = (iso: string | null | undefined) => {
 }
 /** '2026-01-01' -> 'January 2026' */
 export const monthYear = (iso: string | null | undefined) => (iso ? new Date(`${iso.slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : '')
-const WORDS = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve']
-/** 2026-01-01 .. 2026-06-30 -> 'Six months' (or weeks when shorter than a month). */
+const WORDS = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
+/** 2026-01-01 .. 2026-06-30 -> 'six months' (or weeks when shorter than a month). */
 export function durationWords(from: string | null | undefined, to: string | null | undefined) {
   if (!from || !to) return ''
   const a = new Date(`${from}T00:00:00Z`), b = new Date(`${to}T00:00:00Z`)

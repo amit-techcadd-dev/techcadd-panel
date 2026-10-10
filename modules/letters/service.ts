@@ -11,7 +11,7 @@ import type { Actor, Tx } from '@/lib/db/withTenant'
 import { durationWords, fill, longDate, monthYear } from '@/lib/letters/render'
 import { STANDARD, type LetterKind } from '@/lib/letters/standard'
 
-export const COMPANY = 'techcadd Computer Education Pvt Ltd'
+export const COMPANY = 'techcadd Computer Education (OPC) Private Ltd.'
 export const HR_PHONE = '98881-22291'
 export const HR_EMAIL = 'hrmtechcadd@gmail.com'
 
@@ -85,13 +85,13 @@ export function variablesFor(i: InternRow, branchName: string, letterDate: strin
     address: i.address ?? '', phone: i.phone ?? '', email: i.email ?? '', designation: i.designation, domain: i.domain ?? '',
     training_from: longDate(i.trainingFrom), training_to: longDate(i.trainingTo), training_location: i.trainingLocation ?? '',
     from_date: longDate(i.fromDate), to_date: longDate(i.toDate), from_month: monthYear(i.fromDate), to_month: monthYear(i.toDate),
-    duration: durationWords(i.fromDate, i.toDate), stipend: rupees(i.stipend), work_location: i.workLocation ?? '', working_hours: i.workingHours ?? '',
+    duration: durationWords(i.fromDate, i.toDate), Duration: cap(durationWords(i.fromDate, i.toDate)), stipend: rupees(i.stipend), work_location: i.workLocation ?? '', working_hours: i.workingHours ?? '',
     work_mode: i.workMode ?? '', responsibilities: i.responsibilities ?? '', skills: i.skills ?? '', project: i.project ?? '',
     company: COMPANY, branch: branchName, contact_phone: HR_PHONE, contact_email: HR_EMAIL, ref_no: i.refNo, date: longDate(letterDate),
     he, He: cap(he), his, His: cap(his), him,
   }
 }
-export const VAR_KEYS = new Set(['name', 'first_name', 'salutation', 'address', 'phone', 'email', 'designation', 'domain', 'training_from', 'training_to', 'training_location', 'from_date', 'to_date', 'from_month', 'to_month', 'duration', 'stipend', 'work_location', 'working_hours', 'work_mode', 'responsibilities', 'skills', 'project', 'company', 'branch', 'contact_phone', 'contact_email', 'ref_no', 'date', 'he', 'He', 'his', 'His', 'him'])
+export const VAR_KEYS = new Set(['name', 'first_name', 'salutation', 'address', 'phone', 'email', 'designation', 'domain', 'training_from', 'training_to', 'training_location', 'from_date', 'to_date', 'from_month', 'to_month', 'duration', 'Duration', 'stipend', 'work_location', 'working_hours', 'work_mode', 'responsibilities', 'skills', 'project', 'company', 'branch', 'contact_phone', 'contact_email', 'ref_no', 'date', 'he', 'He', 'his', 'His', 'him'])
 
 async function nextRef(tx: Tx, branchId: string) {
   const [b] = await tx.select({ code: branches.code }).from(branches).where(eq(branches.id, branchId)).for('update')

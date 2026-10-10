@@ -51,7 +51,7 @@ Upon successful completion of the training period, your internship will commence
 
 - **Designation:** {{designation}}
 - **Joining Date:** {{from_date}}
-- **Internship Duration:** {{duration}}, from {{from_date}} to {{to_date}}.
+- **Internship Duration:** {{Duration}}, from {{from_date}} to {{to_date}}.
 - **Monthly Stipend:** {{stipend}} per month.
 - **Working Location:** {{work_location}}.
 - **Working Hours:** {{working_hours}}, as per company policy.
@@ -140,7 +140,8 @@ export const VARIABLES: { key: string; label: string; example: string }[] = [
   { key: 'to_date', label: 'Internship ends', example: '30th June 2026' },
   { key: 'from_month', label: 'Start month (Month Year)', example: 'January 2026' },
   { key: 'to_month', label: 'End month (Month Year)', example: 'June 2026' },
-  { key: 'duration', label: 'Duration (worked out)', example: 'Six months' },
+  { key: 'duration', label: 'Duration, worked out (six months)', example: 'six months' },
+  { key: 'Duration', label: 'Duration at the start of a sentence (Six months)', example: 'Six months' },
   { key: 'stipend', label: 'Monthly stipend', example: '₹10,000' },
   { key: 'work_location', label: 'Working location', example: 'Amritsar, Punjab' },
   { key: 'working_hours', label: 'Working hours', example: '9:00 AM to 6:00 PM' },
@@ -148,7 +149,7 @@ export const VARIABLES: { key: string; label: string; example: string }[] = [
   { key: 'responsibilities', label: 'Roles and responsibilities (a list)', example: '**A. Digital Marketing and Online Promotion**\n1. Assist in planning, developing, and executing digital marketing campaigns.\n2. Manage and update social media platforms.' },
   { key: 'skills', label: 'Tools and skills used', example: 'Google Ads, Meta Business Suite, Canva and SEO tools' },
   { key: 'project', label: 'What the intern built or achieved', example: 'Chakshu planned and ran the institute\'s social media campaign for the summer batch, which doubled the enquiries from Instagram.' },
-  { key: 'company', label: 'Company name', example: 'techcadd Computer Education Pvt Ltd' },
+  { key: 'company', label: 'Company name', example: 'techcadd Computer Education (OPC) Private Ltd.' },
   { key: 'branch', label: 'Branch', example: 'techcadd Amritsar' },
   { key: 'contact_phone', label: 'Contact phone (HR)', example: '98881-22291' },
   { key: 'contact_email', label: 'Contact e-mail (HR)', example: 'hrmtechcadd@gmail.com' },

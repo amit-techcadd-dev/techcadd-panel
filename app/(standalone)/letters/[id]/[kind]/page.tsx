@@ -16,7 +16,7 @@ export default async function Page({ params }: { params: Promise<{ id: string; k
   if (!l) notFound()
   return (
     <main className="lt-page">
-      <style>{`@page { size: A4 portrait; margin: 0 } @media print { html, body { background: #fff !important } .no-print { display: none !important } .lt-page { padding: 0 !important; background: #fff !important } .lt-sheet { box-shadow: none !important; margin: 0 !important } }`}</style>
+      <style>{`@page { size: A4 portrait; margin: 0 } @media print { html, body { background: transparent !important } .no-print { display: none !important } .lt-page { padding: 0 !important; background: #fff !important } .lt-sheet { box-shadow: none !important; margin: 0 !important } }`}</style>
       <div className="no-print lt-bar"><a href={l.kind === 'internship_offer' ? '/internships' : '/internship-complete'} className="filter-button">← Back</a><PrintButton /></div>
       <LetterSheet text={l.text} refNo={l.refNo} date={longDate((l.issuedAt ?? new Date().toISOString()).slice(0, 10))} draft={l.draft} cancelled={l.cancelled} />
     </main>

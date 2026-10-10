@@ -21,14 +21,19 @@ export function LetterBody({ text }: { text: string }) {
 }
 
 export function LetterSheet({ text, refNo, date, draft, cancelled }: { text: string; refNo: string; date: string; draft?: boolean; cancelled?: boolean }) {
+  // On the company letterhead (public/letterhead.jpg, from the official letterhead PDF). When printing, the letterhead
+  // is repeated on every page and the empty table head / foot rows keep the text clear of its header and footer.
   return (
     <article className="lt-sheet">
-      <header className="lt-head">
-        <img src="/tce-logo.png" alt="techcadd" />
-        <div><span>Ref. {refNo}</span><span>Date: {date}</span></div>
-      </header>
-      <LetterBody text={text} />
-      <footer className="lt-foot">techcadd Computer Education Pvt Ltd · Your Skill &amp; Technology Partner</footer>
+      <img className="lt-bg" src="/letterhead.jpg" alt="" aria-hidden />
+      <table className="lt-flow">
+        <thead><tr><td><div className="lt-sp-top" /></td></tr></thead>
+        <tfoot><tr><td><div className="lt-sp-bot" /></td></tr></tfoot>
+        <tbody><tr><td>
+          <div className="lt-ref"><span>Ref. {refNo}</span><span>Date: {date}</span></div>
+          <LetterBody text={text} />
+        </td></tr></tbody>
+      </table>
       {(draft || cancelled) && <div className="lt-stamp">{cancelled ? 'CANCELLED' : 'DRAFT — NOT ISSUED'}</div>}
     </article>
   )
