@@ -1102,3 +1102,40 @@ html:has(.sp) { scroll-behavior: smooth; }
 .wl-form input, .wl-form textarea { display: block; width: 100%; margin-top: 6px; padding: 9px 11px; border: 1px solid #dcdff0; border-radius: 10px; font: inherit; }
 .button.wl-danger { color: #b91c1c; border-color: #f3c4c4; } .button.wl-danger-fill { background: #dc2626; border-color: #dc2626; }
 @media (max-width: 640px) { .wl-facts, .wl-form { grid-template-columns: 1fr; } }
+
+/* Internship letters: A4 portrait letterhead, and the template editor */
+.lt-page { min-height: 100vh; padding: 20px 12px; background: #e5e7eb; display: grid; justify-items: center; gap: 14px; }
+.lt-bar { display: flex; gap: 10px; align-items: center; }
+.lt-sheet { position: relative; width: 210mm; min-height: 297mm; max-width: 100%; box-sizing: border-box; padding: 16mm 18mm 22mm; background: #fff; color: #1f2430; box-shadow: 0 10px 40px #0003; font-family: Cambria, Georgia, "Times New Roman", serif; font-size: 11pt; line-height: 1.55; }
+.lt-head { display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 5mm; margin-bottom: 7mm; border-bottom: 0.6mm solid #1f2a6b; }
+.lt-head img { width: 56mm; }
+.lt-head div { display: grid; text-align: right; font-family: system-ui, sans-serif; font-size: 9pt; color: #4b5263; }
+.lt-body h1 { margin: 0 0 6mm; text-align: center; font-size: 15pt; letter-spacing: .04em; color: #1f2a6b; }
+.lt-body h2 { margin: 6mm 0 2mm; font-size: 12pt; color: #1f2a6b; }
+.lt-body p { margin: 0 0 3.5mm; text-align: justify; }
+.lt-body ol, .lt-body ul { margin: 0 0 3.5mm; padding-left: 7mm; } .lt-body li { margin-bottom: 1.2mm; }
+.lt-missing { padding: 0 3px; border-radius: 3px; background: #fde68a; color: #92400e; font-family: system-ui, sans-serif; font-size: 9pt; }
+.lt-foot { position: absolute; left: 18mm; right: 18mm; bottom: 9mm; padding-top: 2mm; border-top: 0.3mm solid #d6d9e6; text-align: center; font-family: system-ui, sans-serif; font-size: 8pt; color: #6b7280; }
+.lt-stamp { position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%) rotate(-24deg); padding: 2mm 8mm; border: 1.2mm solid #dc2626; color: #dc2626; opacity: .2; font: 800 30pt system-ui, sans-serif; letter-spacing: .08em; white-space: nowrap; pointer-events: none; }
+@media print { .lt-missing { background: none; color: inherit; } }
+.te-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.te-edit { display: grid; gap: 10px; }
+.te-tools { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.te-tools button { display: grid; place-items: center; width: 34px; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); cursor: pointer; }
+.te-tools button:hover { border-color: var(--indigo); }
+.te-status { margin-left: auto; color: var(--muted); font-size: 12px; }
+.te-text { width: 100%; min-height: 460px; padding: 12px 14px; border: 1px solid #dcdff0; border-radius: 12px; font: 13px/1.55 ui-monospace, Consolas, monospace; resize: vertical; }
+.te-warn { margin: 0; padding: 8px 12px; border-radius: 10px; background: #fef2f2; color: #b91c1c; font-size: 12.5px; }
+.te-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.te-vars { border-top: 1px solid var(--line); padding-top: 12px; }
+.te-vars-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+.te-vars-head strong { color: var(--ink); }
+.te-vars-head input { margin-left: auto; height: 32px; padding: 0 10px; border: 1px solid #dcdff0; border-radius: 8px; }
+.te-vars ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; max-height: 300px; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.te-vars li button { display: grid; gap: 1px; width: 100%; padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; background: #fff; text-align: left; cursor: pointer; }
+.te-vars li button:hover { border-color: var(--indigo); background: var(--tint-2); }
+.te-vars li button.used { border-color: #c7d2fe; background: #f5f7ff; }
+.te-vars code { color: #4338ca; font-size: 12px; } .te-vars span { color: var(--muted); font-size: 11.5px; }
+.te-preview { position: sticky; top: 84px; max-height: calc(100vh - 100px); overflow: auto; }
+.te-paper { transform-origin: top left; zoom: .62; }
+@media (max-width: 1200px) { .te-layout { grid-template-columns: 1fr; } .te-preview { position: static; max-height: none; } }

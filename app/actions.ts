@@ -1,6 +1,7 @@
 'use server'
 // Thin server actions: authenticate -> validate -> call the module service inside withTenant.
 import { cookies, headers } from 'next/headers'
+import { cancelInternship, createInternship, issueCompletion, issueOffer, requestCompletion, resetTemplate, saveTemplate, updateInternship, type InternInput } from '@/modules/letters/service'
 import { revalidatePath } from 'next/cache'
 import { ACTING_BRANCH_COOKIE, getActor } from '@/lib/auth/current'
 import { withTenant } from '@/lib/db/withTenant'
@@ -803,5 +804,55 @@ export async function assignWebLeadAction(id: string, branchId: string) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => assignWebLead(tx, actor, { id, branchId })))
   if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+// ---- Internship letters (Documents)
+export async function createInternshipAction(input: InternInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => (await createInternship(tx, actor, input)).refNo))
+  if (res.ok) revalidatePath('/internships')
+  return res
+}
+export async function updateInternshipAction(id: string, input: InternInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => updateInternship(tx, actor, id, input)))
+  if (res.ok) revalidatePath('/internships')
+  return res
+}
+export async function issueOfferAction(id: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => issueOffer(tx, actor, id)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function requestCompletionAction(id: string, work: { domain?: string | null; skills?: string | null; project?: string | null }) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => requestCompletion(tx, actor, id, work)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function issueCompletionAction(id: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => issueCompletion(tx, actor, id)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function cancelInternshipAction(id: string, reason: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => cancelInternship(tx, actor, id, reason)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function saveLetterTemplateAction(kind: string, body: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => saveTemplate(tx, actor, kind, body)))
+  if (res.ok) revalidatePath('/letter-templates')
+  return res
+}
+export async function resetLetterTemplateAction(kind: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => resetTemplate(tx, actor, kind)))
+  if (res.ok) revalidatePath('/letter-templates')
   return res
 }
