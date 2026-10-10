@@ -7,7 +7,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
   Activity, BookOpen, Building2, CalendarDays, Check, ChevronDown, Clock3, ClipboardList, FileText, GraduationCap, LayoutDashboard,
-  Globe, Inbox, LogOut, Menu, Phone, ScrollText, Settings, ShieldCheck, Tags, Target, Users, WalletCards, X, ChartColumn, ChartLine, Plug, CalendarRange } from 'lucide-react'
+  Globe, Inbox, LogOut, Menu, Phone, ScrollText, Settings, ShieldCheck, Tags, Target, Users, WalletCards, X, ChartColumn, ChartLine, Plug, CalendarRange, FileCheck2, FileBadge } from 'lucide-react'
 import { setActingBranchAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
 import { GlobalSearch, NotificationBell, ProfileMenu } from '@/components/topbar'
@@ -16,10 +16,10 @@ import { labelOf, MODULES, moduleForPath, type ModuleKey } from '@/lib/panel/mod
 const ICON: Record<ModuleKey, typeof Phone> = {
   Dashboard: LayoutDashboard, 'Random Call': Phone, Leads: Inbox, 'Web Leads': Globe, 'Lead Categories': Tags, 'My Leads': Phone, 'Lead Distribution': Users, Enquiry: ClipboardList,
   Registration: FileText, 'Enquiry Update': Activity, Fees: WalletCards, Collection: ChartColumn,
-  Students: GraduationCap, Attendance: CalendarDays, Timetable: Clock3, Courses: BookOpen, Reports: Target, Graphs: ChartLine, Integrations: Plug, Calendar: CalendarRange,
+  Students: GraduationCap, Attendance: CalendarDays, Timetable: Clock3, Courses: BookOpen, Reports: Target, Graphs: ChartLine, Integrations: Plug, Calendar: CalendarRange, 'Certificate Requests': FileCheck2, 'Issue Certificate': FileBadge,
   'Users & Staff': Users, 'Roles & Permissions': ShieldCheck, Branches: Building2, Logs: ScrollText, Settings,
 }
-const GROUPS = ['Overview', 'Admissions', 'Reports', 'Management', 'Administration']
+const GROUPS = ['Overview', 'Admissions', 'Documents', 'Reports', 'Management', 'Administration']
 
 export type ShellUser = {
   id: string; name: string; email: string; initials: string; roleLabel: string

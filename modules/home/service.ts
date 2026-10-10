@@ -76,11 +76,11 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
   const certTiles: HomeTile[] = []
   if (can(actor, 'clear', 'certificate')) {
     const r = await one(sql`select count(*)::int as n from certificate_requests where status = 'pending' and fee_cleared_at is null`)
-    certTiles.push({ label: 'Waiting for fee clearance', value: String(n(r.n)), tone: n(r.n) ? 'amber' : 'green', goTo: 'Students' })
+    certTiles.push({ label: 'Waiting for fee clearance', value: String(n(r.n)), tone: n(r.n) ? 'amber' : 'green', goTo: 'Certificate Requests' })
   }
   if (can(actor, 'approve', 'certificate')) {
     const r = await one(sql`select count(*)::int as n from certificate_requests where status = 'pending' and fee_cleared_at is not null`)
-    certTiles.push({ label: 'Fees cleared, ready to issue', value: String(n(r.n)), tone: n(r.n) ? 'violet' : 'green', goTo: 'Students' })
+    certTiles.push({ label: 'Fees cleared, ready to issue', value: String(n(r.n)), tone: n(r.n) ? 'violet' : 'green', goTo: 'Issue Certificate' })
   }
   if (certTiles.length) out.push({ title: 'Certificates', tiles: certTiles })
   if (can(actor, 'create', 'attendance')) {

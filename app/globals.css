@@ -1024,3 +1024,18 @@ html:has(.sp) { scroll-behavior: smooth; }
 /* Registration form: a labelled Yes/No choice that sits in the form grid like the other fields */
 .reg-field { display: block; color: var(--text); font-size: 12.5px; font-weight: 600; }
 .reg-field .reg-seg { display: flex; width: fit-content; margin-top: 6px; }
+
+/* Documents / certificate desk: the three steps, and small notes under table values */
+.cd-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.cd-steps li { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--muted); }
+.cd-steps li.on { border-color: #c3c8e6; background: var(--tint-2); color: var(--ink); }
+.cd-steps li svg { flex: none; margin-top: 2px; }
+.cd-steps strong { display: block; font-size: 13.5px; color: var(--ink); }
+.cd-steps span { display: block; font-size: 12px; line-height: 1.45; }
+.table-panel td small { display: block; margin-top: 3px; color: var(--muted); font-size: 11.5px; font-weight: 400; }
+.table-panel td small.text-green { color: #16a34a; } .table-panel td small.text-red { color: #dc2626; } .table-panel td small.text-amber { color: #b45309; }
+.cd-proj { color: #7c3aed !important; font-weight: 600 !important; }
+.cd-search { display: flex; align-items: center; gap: 8px; height: 42px; margin-top: 6px; padding: 0 12px; border: 1px solid #dcdff0; border-radius: 10px; background: #fff; color: var(--muted); }
+.cd-search input { flex: 1; height: 100%; margin: 0 !important; padding: 0 !important; border: 0 !important; outline: none; }
+.button.small { padding: 6px 12px; font-size: 12.5px; }
+@media (max-width: 760px) { .cd-steps { grid-template-columns: 1fr; } }
