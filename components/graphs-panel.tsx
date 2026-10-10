@@ -14,6 +14,8 @@ const long = (k: string) => new Date(`${k}T00:00:00`).toLocaleDateString('en-IN'
 const pct = (a: number, b: number) => (b ? Math.round((a * 1000) / b) / 10 : 0)
 const shiftDays = (k: string, n: number) => new Date(Date.parse(`${k}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
 
+const STATUS: Record<string, string> = { new: 'New', contacted: 'Contacted', follow_up: 'Follow-up', demo: 'Demo', joined: 'Joined', not_joined: 'Not joined', dead: 'Dead' }
+
 const LINES = [
   { key: 'calls', label: 'Calls', color: '#3b82f6' },
   { key: 'leads', label: 'Leads', color: '#8b5cf6' },
@@ -61,53 +63,119 @@ export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Gra
         <div><strong>{inr(g.totals.collected)}</strong><span>Collected</span></div>
       </div>
 
+      <h2 className="gr-section">Over time</h2>
       <div className="panel">
         <div className="panel-header"><div><h2>Activity per {g.by}</h2><span>Four lines, one per kind of work. A rising line means more of that work; the gap between leads and registrations is the people still to convert.</span></div>
           <div className="chart-legend">{LINES.map((l) => <span key={l.key}><i style={{ background: l.color }} />{l.label}</span>)}</div></div>
         <Lines series={g.series} name={name} />
       </div>
+      <div className="col-grid">
+        <div className="panel">
+          <div className="panel-header"><div><h2>Month by month — last 12 months</h2><span>Leads (purple) against registrations (green) each month, up to {mon(g.to.slice(0, 7))}.</span></div>
+            <div className="chart-legend"><span><i style={{ background: '#8b5cf6' }} />Leads</span><span><i style={{ background: '#10b981' }} />Registrations</span></div></div>
+          <PairBars items={g.months.map((m) => ({ label: mon(m.key), a: m.leads, b: m.registrations }))} />
+        </div>
+        <div className="panel">
+          <div className="panel-header"><div><h2>Money per month — last 12 months</h2><span>Fee payments received each month.</span></div></div>
+          <Bars items={g.months.map((m) => ({ key: m.key, label: mon(m.key), value: m.collected }))} money />
+        </div>
+      </div>
 
+      <h2 className="gr-section">Leads</h2>
+      <div className="col-grid three">
+        <div className="panel">
+          <div className="panel-header"><div><h2>Where the leads stand</h2><span>The period&apos;s {g.funnel.leads} leads by their status today.</span></div></div>
+          <Donut items={g.statuses.map((x) => ({ name: STATUS[x.name] ?? x.name, value: x.count }))} unit="leads" />
+        </div>
+        <div className="panel">
+          <div className="panel-header"><div><h2>Lead sources</h2><span>Each source&apos;s share of the new leads.</span></div></div>
+          <Donut items={g.sources.map((x) => ({ name: x.name, value: x.count }))} unit="leads" />
+        </div>
+        <div className="panel">
+          <div className="panel-header"><div><h2>From lead to registration</h2><span>How far the period&apos;s leads got by today.</span></div></div>
+          <Funnel f={g.funnel} />
+        </div>
+      </div>
+      <div className="col-grid">
+        <div className="panel">
+          <div className="panel-header"><div><h2>Sources and how they convert</h2><span>Leads per source, and how many of them registered — the best source is the one that registers, not only the one that brings most.</span></div></div>
+          <Rank items={g.sources} extraLabel="registered" />
+        </div>
+        <div className="panel">
+          <div className="panel-header"><div><h2>Courses asked for</h2><span>The courses the new leads asked about, and how many registered.</span></div></div>
+          <HBars items={g.courses.map((x) => ({ name: x.name, value: x.count, note: `${x.extra ?? 0} registered` }))} color="#8b5cf6" />
+        </div>
+      </div>
+
+      <h2 className="gr-section">Registrations and courses</h2>
+      <div className="col-grid">
+        <div className="panel">
+          <div className="panel-header"><div><h2>Registrations by course</h2><span>Students registered in the period per course, with the total course fees agreed.</span></div></div>
+          <HBars items={g.regCourses.map((x) => ({ name: x.name, value: x.count, note: inr(x.fee) }))} color="#10b981" />
+        </div>
+        <div className="panel">
+          <div className="panel-header"><div><h2>Registrations by department</h2><span>Each department&apos;s share of the registrations.</span></div></div>
+          <Donut items={g.departments.map((x) => ({ name: x.name, value: x.count }))} unit="students" />
+        </div>
+      </div>
+
+      <h2 className="gr-section">Money</h2>
       <div className="col-grid">
         <div className="panel">
           <div className="panel-header"><div><h2>Money collected per {g.by}</h2><span>Fee payments received. Total {inr(g.totals.collected)}.</span></div></div>
           <Bars items={g.series.map((s) => ({ key: s.key, label: name(s.key), value: s.collected }))} money />
         </div>
         <div className="panel">
-          <div className="panel-header"><div><h2>From lead to registration</h2><span>The {g.funnel.leads} leads that came in this period, and how far each got by today. Each bar is a share of all the leads.</span></div></div>
-          <Funnel f={g.funnel} />
+          <div className="panel-header"><div><h2>By mode of payment</h2><span>How the money came in: cash, UPI, card, bank transfer…</span></div></div>
+          <Donut items={g.modes.map((x) => ({ name: x.name, value: x.total }))} money unit="" />
         </div>
       </div>
 
-      <div className="col-grid">
-        <div className="panel">
-          <div className="panel-header"><div><h2>Where leads come from</h2><span>Leads per source, and how many of them registered — the best source is the one that registers, not only the one that brings most.</span></div></div>
-          <Rank items={g.sources} extraLabel="registered" />
+      {showBranches && (<>
+        <h2 className="gr-section">Branches</h2>
+        <div className="col-grid three">
+          <div className="panel">
+            <div className="panel-header"><div><h2>Share of leads</h2><span>Each branch&apos;s part of all the leads.</span></div></div>
+            <Donut items={g.branches.map((b) => ({ name: b.name, value: b.leads }))} unit="leads" />
+          </div>
+          <div className="panel">
+            <div className="panel-header"><div><h2>Registrations per branch</h2><span>Students registered in the period.</span></div></div>
+            <HBars items={g.branches.map((b) => ({ name: b.name, value: b.registrations, note: `${pct(b.registrations, b.leads)}% of leads` }))} color="#10b981" />
+          </div>
+          <div className="panel">
+            <div className="panel-header"><div><h2>Collection per branch</h2><span>Fee payments received in the period.</span></div></div>
+            <HBars items={g.branches.map((b) => ({ name: b.name, value: b.collected }))} money color="#059669" />
+          </div>
         </div>
-        <div className="panel">
-          <div className="panel-header"><div><h2>Courses asked for</h2><span>The courses the new leads asked about, and how many registered.</span></div></div>
-          <Rank items={g.courses} extraLabel="registered" />
-        </div>
-      </div>
-
-      <div className="panel table-panel">
-        <div className="panel-header"><div><h2>Who did the work</h2><span>Per staff member in this period: calls made (new and follow-up), visits of their leads, and registrations they entered. The bar shows each one against the busiest.</span></div></div>
-        {g.staff.length ? (
-          <div className="table-scroll"><table>
-            <thead><tr><th>Staff</th><th>Calls</th><th>Visits</th><th>Registrations</th></tr></thead>
-            <tbody>{g.staff.map((s) => <tr key={s.name}><td><strong>{s.name}</strong></td><td><Cell v={s.calls} max={Math.max(...g.staff.map((x) => x.calls), 1)} /></td><td><Cell v={s.visits} max={Math.max(...g.staff.map((x) => x.visits), 1)} /></td><td><Cell v={s.registrations} max={Math.max(...g.staff.map((x) => x.registrations), 1)} /></td></tr>)}</tbody>
-          </table></div>
-        ) : <p className="section-hint" style={{ margin: 0 }}>No work recorded in this period.</p>}
-      </div>
-
-      {showBranches && (
         <div className="panel table-panel">
-          <div className="panel-header"><div><h2>Branches side by side</h2><span>Leads, registrations and money per branch in this period. Leads that turned into registrations are the conversion.</span></div></div>
+          <div className="panel-header"><div><h2>Branches side by side</h2><span>Leads, registrations and money per branch in this period. Conversion = registrations ÷ leads.</span></div></div>
           <div className="table-scroll"><table>
             <thead><tr><th>Branch</th><th>Leads</th><th>Registrations</th><th>Conversion</th><th>Collected</th></tr></thead>
             <tbody>{g.branches.map((b) => <tr key={b.name}><td><strong>{b.name}</strong></td><td><Cell v={b.leads} max={Math.max(...g.branches.map((x) => x.leads), 1)} /></td><td><Cell v={b.registrations} max={Math.max(...g.branches.map((x) => x.registrations), 1)} /></td><td>{pct(b.registrations, b.leads)}%</td><td>{inr(b.collected)}</td></tr>)}</tbody>
           </table></div>
         </div>
-      )}
+      </>)}
+
+      <h2 className="gr-section">Counsellors and staff</h2>
+      {g.staff.length ? (<>
+        <div className="col-grid">
+          <div className="panel">
+            <div className="panel-header"><div><h2>Calls per counsellor</h2><span>New and follow-up calls each person made in the period.</span></div></div>
+            <HBars items={g.staff.map((s) => ({ name: s.name, value: s.calls }))} color="#3b82f6" />
+          </div>
+          <div className="panel">
+            <div className="panel-header"><div><h2>Registrations per counsellor</h2><span>Registrations each person entered, and the visits of their leads.</span></div></div>
+            <HBars items={[...g.staff].sort((a, b) => b.registrations - a.registrations).map((s) => ({ name: s.name, value: s.registrations, note: `${s.visits} visits` }))} color="#10b981" />
+          </div>
+        </div>
+        <div className="panel table-panel">
+          <div className="panel-header"><div><h2>Who did the work</h2><span>All three figures per person; the bar shows each one against the busiest.</span></div></div>
+          <div className="table-scroll"><table>
+            <thead><tr><th>Staff</th><th>Calls</th><th>Visits</th><th>Registrations</th></tr></thead>
+            <tbody>{g.staff.map((s) => <tr key={s.name}><td><strong>{s.name}</strong></td><td><Cell v={s.calls} max={Math.max(...g.staff.map((x) => x.calls), 1)} /></td><td><Cell v={s.visits} max={Math.max(...g.staff.map((x) => x.visits), 1)} /></td><td><Cell v={s.registrations} max={Math.max(...g.staff.map((x) => x.registrations), 1)} /></td></tr>)}</tbody>
+          </table></div>
+        </div>
+      </>) : <div className="panel"><p className="section-hint" style={{ margin: 0 }}>No work recorded in this period.</p></div>}
     </section>
   )
 }
@@ -201,6 +269,91 @@ function Rank({ items, extraLabel }: { items: { name: string; count: number; ext
         </li>
       ))}
     </ul>
+  )
+}
+
+const PALETTE = ['#6366f1', '#10b981', '#f59e0b', '#3b82f6', '#ef4444', '#8b5cf6', '#14b8a6', '#f97316', '#ec4899', '#64748b']
+
+/** A circle (donut) chart: each slice is a share; the legend gives every name, figure and percentage. */
+function Donut({ items, unit, money }: { items: { name: string; value: number }[]; unit: string; money?: boolean }) {
+  const [hover, setHover] = useState<number | null>(null)
+  const list = items.filter((i) => i.value > 0)
+  const total = list.reduce((n, i) => n + i.value, 0)
+  if (!total) return <p className="section-hint" style={{ margin: 0 }}>Nothing in this period.</p>
+  // the top 7 slices, the rest as "Other"
+  const shown = list.length > 8 ? [...list.slice(0, 7), { name: 'Other', value: list.slice(7).reduce((n, i) => n + i.value, 0) }] : list
+  const fmt = (v: number) => (money ? inr(v) : v.toLocaleString('en-IN'))
+  const R = 70, C = 2 * Math.PI * R
+  let acc = 0
+  const h = hover != null ? shown[hover] : null
+  return (
+    <div className="gr-donut">
+      <svg viewBox="0 0 180 180" role="img" aria-label="Share chart" onMouseLeave={() => setHover(null)}>
+        {shown.map((s, i) => {
+          const len = (s.value / total) * C, off = acc
+          acc += len
+          return <circle key={s.name} cx={90} cy={90} r={R} fill="none" stroke={PALETTE[i % PALETTE.length]} strokeWidth={hover === i ? 30 : 24}
+            strokeDasharray={`${Math.max(len - 1.5, 0.5)} ${C}`} strokeDashoffset={-off} transform="rotate(-90 90 90)" onMouseEnter={() => setHover(i)} style={{ cursor: 'pointer', transition: 'stroke-width .15s' }} />
+        })}
+        <text x={90} y={86} textAnchor="middle" className="gr-donut-big">{h ? `${Math.round((h.value * 100) / total)}%` : money ? short(total) : total.toLocaleString('en-IN')}</text>
+        <text x={90} y={106} textAnchor="middle" className="gr-donut-small">{h ? h.name.slice(0, 18) : unit || 'total'}</text>
+      </svg>
+      <ul className="gr-legend">
+        {shown.map((s, i) => (
+          <li key={s.name} className={hover === i ? 'on' : ''} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
+            <i style={{ background: PALETTE[i % PALETTE.length] }} /><span>{s.name}</span><b>{fmt(s.value)}</b><small>{Math.round((s.value * 1000) / total) / 10}%</small>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** A ranked bar chart lying on its side, so long names stay readable. */
+function HBars({ items, color, money }: { items: { name: string; value: number; note?: string }[]; color: string; money?: boolean }) {
+  const list = items.filter((i) => i.value > 0)
+  if (!list.length) return <p className="section-hint" style={{ margin: 0 }}>Nothing in this period.</p>
+  const max = Math.max(...list.map((i) => i.value))
+  return (
+    <ul className="gr-hbars">
+      {list.slice(0, 12).map((i) => (
+        <li key={i.name} title={`${i.name}: ${money ? inr(i.value) : i.value}${i.note ? ` · ${i.note}` : ''}`}>
+          <span className="name">{i.name}</span>
+          <span className="bar"><i style={{ width: `${Math.max(2, (i.value / max) * 100)}%`, background: color }} /></span>
+          <b>{money ? short(i.value) : i.value.toLocaleString('en-IN')}</b>
+          {i.note && <small>{i.note}</small>}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Two bars per month side by side (leads and registrations). */
+function PairBars({ items }: { items: { label: string; a: number; b: number }[] }) {
+  const [hover, setHover] = useState<number | null>(null)
+  const max = Math.max(1, ...items.flatMap((i) => [i.a, i.b]))
+  const W = 480, H = 220, L = 36, B = 26, T = 10, pw = W - L - 6, ph = H - T - B
+  const slot = pw / items.length, bw = Math.max(2, Math.min(14, slot / 2 - 2))
+  const h = hover != null ? items[hover] : null
+  return (
+    <div className="col-chart">
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Leads and registrations per month" onMouseLeave={() => setHover(null)}>
+        {[0, 0.5, 1].map((f) => <g key={f}><line x1={L} x2={W - 6} y1={T + ph - f * ph} y2={T + ph - f * ph} className="grid" /><text x={L - 6} y={T + ph - f * ph + 4} textAnchor="end" className="tick">{Math.round(f * max)}</text></g>)}
+        {items.map((it, i) => {
+          const cx = L + i * slot + slot / 2, ha = (it.a / max) * ph, hb = (it.b / max) * ph
+          return (
+            <g key={it.label}>
+              <rect x={L + i * slot} y={T} width={slot} height={ph} fill="transparent" onMouseEnter={() => setHover(i)} />
+              {ha > 0 && <rect x={cx - bw - 1} y={T + ph - ha} width={bw} height={ha} rx={2} fill="#8b5cf6" opacity={hover == null || hover === i ? 1 : 0.45} pointerEvents="none" />}
+              {hb > 0 && <rect x={cx + 1} y={T + ph - hb} width={bw} height={hb} rx={2} fill="#10b981" opacity={hover == null || hover === i ? 1 : 0.45} pointerEvents="none" />}
+              <text x={cx} y={H - 8} textAnchor="middle" className="tick">{it.label}</text>
+            </g>
+          )
+        })}
+        <line x1={L} x2={W - 6} y1={T + ph} y2={T + ph} className="axis" />
+      </svg>
+      {h && <div className="col-tip" style={{ left: `${((L + hover! * slot + slot / 2) / W) * 100}%` }}><strong>{h.label}</strong><span>Leads: {h.a}</span><span>Registrations: {h.b} ({pct(h.b, h.a)}%)</span></div>}
+    </div>
   )
 }
 

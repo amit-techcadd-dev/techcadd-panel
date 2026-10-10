@@ -16,6 +16,11 @@ export type Graphs = {
   courses: Ranked[] // leads per course asked for; extra = registrations for that course
   staff: { name: string; calls: number; visits: number; registrations: number }[]
   branches: { name: string; leads: number; registrations: number; collected: number }[]
+  months: { key: string; leads: number; registrations: number; collected: number }[] // the last 12 months to the period's end
+  regCourses: { name: string; count: number; fee: number }[] // registrations in the period per course, with the fees agreed
+  departments: { name: string; count: number }[] // registrations per department
+  statuses: { name: string; count: number }[] // the period's leads by where they stand now
+  modes: { name: string; count: number; total: number }[] // money by mode of payment
 }
 
 export async function graphs(tx: Tx, actor: Actor, q: { from: string; to: string; branchId: string | null }): Promise<Graphs> {
@@ -83,8 +88,34 @@ export async function graphs(tx: Tx, actor: Actor, q: { from: string; to: string
       (select coalesce(sum(p.amount), 0)::bigint from payments p where p.branch_id = br.id and ${between(ist('p.paid_at'))}) as collected
     from branches br where br.is_active and (${b}::uuid is null or br.id = ${b}::uuid) order by br.name`)
 
+  const months = await rows<{ k: string; leads: number; registrations: number; collected: number }>(sql`
+    with m as (select to_char(g, 'YYYY-MM') as k from generate_series(date_trunc('month', ${q.to}::date) - interval '11 months', date_trunc('month', ${q.to}::date), interval '1 month') g)
+    select m.k,
+      (select count(*)::int from enquiries e where ${inBranch('e.branch_id')} and to_char(${ist('e.created_at')}, 'YYYY-MM') = m.k) as leads,
+      (select count(*)::int from registrations r where ${inBranch('r.branch_id')} and to_char(r.enrollment_date, 'YYYY-MM') = m.k) as registrations,
+      (select coalesce(sum(p.amount), 0)::bigint from payments p where ${inBranch('p.branch_id')} and to_char(${ist('p.paid_at')}, 'YYYY-MM') = m.k) as collected
+    from m order by m.k`)
+  const regCourses = await rows<{ name: string; count: number; fee: number }>(sql`
+    select coalesce(co.title, r.custom_course_title, 'Custom course') as name, count(*)::int as count, sum(r.total_fee)::bigint as fee
+    from registrations r left join courses co on co.id = r.course_id where ${inBranch('r.branch_id')} and ${between(sql`r.enrollment_date`)}
+    group by 1 order by count desc limit 10`)
+  const departments = await rows<{ name: string; count: number }>(sql`
+    select coalesce(d.name, 'Other') as name, count(*)::int as count
+    from registrations r left join departments d on d.id = r.department_id where ${inBranch('r.branch_id')} and ${between(sql`r.enrollment_date`)}
+    group by 1 order by count desc limit 8`)
+  const statuses = await rows<{ name: string; count: number }>(sql`
+    select e.status::text as name, count(*)::int as count from enquiries e where ${inBranch('e.branch_id')} and ${between(ist('e.created_at'))} group by 1 order by count desc`)
+  const modes = await rows<{ name: string; count: number; total: number }>(sql`
+    select coalesce(m.value, 'Other') as name, count(*)::int as count, sum(p.amount)::bigint as total
+    from payments p left join lookups m on m.id = p.mode_id where ${inBranch('p.branch_id')} and ${between(ist('p.paid_at'))} group by 1 order by total desc`)
+
   return {
     from: q.from, to: q.to, by, series, totals,
+    months: months.map((m) => ({ key: m.k, leads: n(m.leads), registrations: n(m.registrations), collected: n(m.collected) })),
+    regCourses: regCourses.map((r) => ({ name: r.name, count: n(r.count), fee: n(r.fee) })),
+    departments: departments.map((r) => ({ name: r.name, count: n(r.count) })),
+    statuses: statuses.map((r) => ({ name: r.name, count: n(r.count) })),
+    modes: modes.map((r) => ({ name: r.name, count: n(r.count), total: n(r.total) })),
     funnel: { leads: n(f?.leads), visited: n(f?.visited), demo: n(f?.demo), registered: n(f?.registered), dead: n(f?.dead) },
     sources: sources.map((s) => ({ name: s.name, count: n(s.count), extra: n(s.extra) })),
     courses: courses.map((s) => ({ name: s.name, count: n(s.count), extra: n(s.extra) })),
