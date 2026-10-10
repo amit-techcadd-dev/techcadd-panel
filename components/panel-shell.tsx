@@ -6,7 +6,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
-  Activity, BookOpen, Building2, CalendarDays, Check, ChevronDown, Clock3, ClipboardList, FileText, GraduationCap, LayoutDashboard,
+  Activity, BookOpen, Building2, Check, ChevronDown, ClipboardList, FileText, GraduationCap, LayoutDashboard,
   Globe, Inbox, LogOut, Menu, Phone, ScrollText, Settings, ShieldCheck, Tags, Target, Users, WalletCards, X, ChartColumn, ChartLine, Plug, CalendarRange, FileCheck2, FileBadge, BriefcaseBusiness, Medal, FilePenLine, Layers } from 'lucide-react'
 import { setActingBranchAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
@@ -16,7 +16,7 @@ import { labelOf, MODULES, moduleForPath, type ModuleKey } from '@/lib/panel/mod
 const ICON: Record<ModuleKey, typeof Phone> = {
   Dashboard: LayoutDashboard, 'Random Call': Phone, Leads: Inbox, 'Web Leads': Globe, 'Lead Categories': Tags, 'My Leads': Phone, 'Lead Distribution': Users, Enquiry: ClipboardList,
   Registration: FileText, 'Enquiry Update': Activity, Fees: WalletCards, Collection: ChartColumn,
-  Students: GraduationCap, Attendance: CalendarDays, Courses: BookOpen, Reports: Target, Graphs: ChartLine, Integrations: Plug, Calendar: CalendarRange, 'Certificate Requests': FileCheck2, 'Issue Certificate': FileBadge, 'Internship Requests': BriefcaseBusiness, 'Internship Complete': Medal, 'Letter Templates': FilePenLine, 'Course Categories': Layers,
+  Students: GraduationCap, Courses: BookOpen, Reports: Target, Graphs: ChartLine, Integrations: Plug, Calendar: CalendarRange, 'Certificate Requests': FileCheck2, 'Issue Certificate': FileBadge, 'Internship Requests': BriefcaseBusiness, 'Internship Complete': Medal, 'Letter Templates': FilePenLine, 'Course Categories': Layers,
   'Users & Staff': Users, 'Roles & Permissions': ShieldCheck, Branches: Building2, Logs: ScrollText, Settings,
 }
 const GROUPS = ['Overview', 'Admissions', 'Documents', 'Reports', 'Management', 'Administration']
@@ -30,9 +30,9 @@ const ToastContext = createContext<(m: string) => void>(() => {})
 /** Show a short confirmation at the bottom of the screen (any page). */
 export const useNotify = () => useContext(ToastContext)
 
-export function PanelShell({ user, modules, branches, isSuper, actingBranchId, newEnquiries, children }: {
+export function PanelShell({ user, modules, branches, isSuper, actingBranchId, children }: {
   user: ShellUser; modules: ModuleKey[]; branches: { id: string; code: string; name: string }[]
-  isSuper: boolean; actingBranchId: string | null; newEnquiries: number; children: React.ReactNode
+  isSuper: boolean; actingBranchId: string | null; children: React.ReactNode
 }) {
   const pathname = usePathname()
   const onAccount = pathname.startsWith('/account') // My account is reached from the profile menu, not the sidebar
@@ -91,7 +91,6 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, n
                     return (
                       <Link key={key} href={path} prefetch={false} className={`nav-item ${active === key ? 'active' : ''}`} aria-current={active === key ? 'page' : undefined} onClick={() => setSidebarOpen(false)}>
                         <Icon size={17} /><span>{labelOf(key)}</span>
-                        {key === 'Enquiry' && newEnquiries > 0 && <b>{newEnquiries}</b>}
                       </Link>
                     )
                   })}

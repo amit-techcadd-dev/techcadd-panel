@@ -1,7 +1,8 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { CalendarCheck, Eye } from 'lucide-react'
+import { CalendarCheck, CalendarDays, Eye, GraduationCap } from 'lucide-react'
+import { AttendancePanel } from '@/components/attendance-panel'
 import { AttendanceCalendar } from '@/components/attendance-calendar'
 import { createStudentLoginAction, queryStudentsAction } from '@/app/actions'
 import { DetailsModal } from '@/components/registration-modals'
@@ -30,7 +31,30 @@ function Documents({ r }: { r: CertOverviewRow }) {
   )
 }
 
-export function StudentsPanel({ rows, total, summary, departments, canCreateLogin, canSeeAttendance, notify }: { rows: CertOverviewRow[]; total: number; summary: Summaries['students']; departments: { id: string; name: string }[]; canCreateLogin: boolean; canSeeAttendance: boolean; notify?: (m: string) => void }) {
+type BatchesView = Omit<React.ComponentProps<typeof AttendancePanel>, 'notify' | 'top'>
+type ListProps = { rows: CertOverviewRow[]; total: number; summary: Summaries['students']; departments: { id: string; name: string }[]; canCreateLogin: boolean; canSeeAttendance: boolean }
+
+/**
+ * Students, with a second tab for Batches & attendance (the academic manager puts students in a batch with a
+ * trainer; the trainer marks attendance there). The tab sits in the address (?tab=batches).
+ */
+export function StudentsPanel({ list, batchesView, initialTab, notify }: { list: ListProps | null; batchesView: BatchesView | null; initialTab: 'students' | 'batches'; notify: (m: string) => void }) {
+  const [tab, setTab] = useState<'students' | 'batches'>(list ? (batchesView ? initialTab : 'students') : 'batches')
+  const go = (t: 'students' | 'batches') => {
+    setTab(t)
+    try { const u = new URL(window.location.href); if (t === 'batches') u.searchParams.set('tab', 'batches'); else u.searchParams.delete('tab'); window.history.replaceState(null, '', u) } catch { /* ignore */ }
+  }
+  const top = list && batchesView ? (
+    <div className="seg-tabs page-tabs" role="tablist" aria-label="Students">
+      <button type="button" role="tab" aria-selected={tab === 'students'} className={tab === 'students' ? 'on' : ''} onClick={() => go('students')}><GraduationCap size={15} /> Students</button>
+      <button type="button" role="tab" aria-selected={tab === 'batches'} className={tab === 'batches' ? 'on' : ''} onClick={() => go('batches')}><CalendarDays size={15} /> Batches &amp; attendance</button>
+    </div>
+  ) : null
+  if (tab === 'batches' && batchesView) return <AttendancePanel {...batchesView} notify={notify} top={top} />
+  return list ? <StudentsList {...list} notify={notify} top={top} /> : null
+}
+
+function StudentsList({ rows, total, summary, departments, canCreateLogin, canSeeAttendance, notify, top }: ListProps & { notify?: (m: string) => void; top?: React.ReactNode }) {
   const list = usePagedList({ rows, total }, queryStudentsAction)
   const [loginFor, setLoginFor] = useState<CertOverviewRow | null>(null)
   const [viewing, setViewing] = useState<CertOverviewRow | null>(null)
@@ -38,6 +62,7 @@ export function StudentsPanel({ rows, total, summary, departments, canCreateLogi
 
   return (
     <section className="page-container table-page">
+      {top}
       <div className="page-heading"><div><p className="eyebrow">Management / Students</p><h1>Students &amp; certificates</h1><p className="subheading">A certificate needs zero fee balance, the attendance minimum and an approved capstone. Blockers are shown exactly.</p></div></div>
       <div className="table-summary">
         <div><strong>{summary.total.toLocaleString('en-IN')}</strong><span>Registrations</span></div>

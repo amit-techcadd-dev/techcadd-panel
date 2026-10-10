@@ -1209,3 +1209,8 @@ html:has(.sp) { scroll-behavior: smooth; }
 .att-day.u { background: #f4f5f9; border-color: #e2e5ee; } .att-day.u small { color: #64748b; }
 .att-day.today { box-shadow: 0 0 0 2px #4338ca55; }
 @media (max-width: 640px) { .att-day { min-height: 44px; padding: 4px; } .att-day small { display: none; } .att-head { flex-direction: column; } }
+
+/* Page-level tabs (Students | Batches & attendance) */
+.page-tabs { display: inline-flex; gap: 4px; padding: 4px; margin: 0 0 14px; border-radius: 12px; background: var(--tint-2, #f1f2fa); }
+.page-tabs button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.page-tabs button.on { background: #fff; color: var(--ink, #111827); box-shadow: 0 1px 4px #1f2a6b1f; }

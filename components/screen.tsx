@@ -2,7 +2,6 @@
 // Bridges a server page (which loads only its own data) to its client screen, wiring the shared toast and
 // page-to-page navigation. Props are plain data: the server page decides what each screen receives.
 import { useRouter } from 'next/navigation'
-import { AttendancePanel } from '@/components/attendance-panel'
 import { BranchAdmin } from '@/components/branch-admin'
 import { CallsPanel } from '@/components/calls-panel'
 import { CoursesPanel } from '@/components/courses-panel'
@@ -34,7 +33,6 @@ export type ScreenProps =
   | { name: 'fees'; props: P<typeof FeesPanel> }
   | { name: 'studentFees'; props: P<typeof StudentFeesPage> }
   | { name: 'students'; props: P<typeof StudentsPanel> }
-  | { name: 'attendance'; props: P<typeof AttendancePanel> }
   | { name: 'courses'; props: P<typeof CoursesPanel> }
   | { name: 'reports'; props: P<typeof ReportsPanel> }
   | { name: 'users'; props: P<typeof UsersPanel> }
@@ -59,7 +57,6 @@ export function Screen(s: ScreenProps) {
     case 'fees': return <FeesPanel {...s.props} notify={notify} />
     case 'studentFees': return <StudentFeesPage {...s.props} notify={notify} />
     case 'students': return <StudentsPanel {...s.props} notify={notify} />
-    case 'attendance': return <AttendancePanel {...s.props} notify={notify} />
     case 'courses': return <CoursesPanel {...s.props} notify={notify} />
     case 'reports': return <ReportsPanel {...s.props} />
     case 'users': return <UsersPanel {...s.props} notify={notify} />

@@ -18,10 +18,12 @@ export type TrainerOpt = { id: string; name: string }
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function AttendancePanel({
-  batches, catalogs, trainers, canCreateBatch, canMark, canApproveCapstone, needsBranch, notify,
+  batches, catalogs, trainers, canCreateBatch, canMark, canApproveCapstone, needsBranch, notify, top,
 }: {
   batches: BatchRow[]; catalogs: Catalogs; trainers: TrainerOpt[]
   canCreateBatch: boolean; canMark: boolean; canApproveCapstone: boolean; needsBranch: boolean; notify: (m: string) => void
+  /** The Students page's tabs, shown above the heading. */
+  top?: React.ReactNode
 }) {
   const [pickedBatch, setPickedBatch] = useState(batches[0]?.id ?? '')
   // Always a real batch: falls back to the first one (e.g. right after the very first batch is created).
@@ -49,8 +51,9 @@ export function AttendancePanel({
 
   return (
     <section className="page-container table-page">
+      {top}
       <div className="page-heading">
-        <div><p className="eyebrow">Management / Attendance</p><h1>Batches &amp; attendance</h1><p className="subheading">Attendance % feeds the certificate check automatically.</p></div>
+        <div><p className="eyebrow">Management / Students</p><h1>Batches &amp; attendance</h1><p className="subheading">Attendance % feeds the certificate check automatically.</p></div>
         <div className="heading-actions">{canCreateBatch && <AddButton needsBranch={needsBranch} branches={catalogs.branches} onGo={() => setAdding(true)}><Plus size={17} /> New batch</AddButton>}</div>
       </div>
       {!batches.length ? (

@@ -2,7 +2,6 @@ import 'server-only'
 // What every panel page needs: who is signed in (live roles/permissions), their menu, and the branch list.
 // Wrapped in React cache(): the layout and the page share ONE load per request.
 import { cache } from 'react'
-import { sql } from 'drizzle-orm'
 import { redirect } from 'next/navigation'
 import { getActor } from '@/lib/auth/current'
 import { can, type Action, type Resource } from '@/lib/auth/permissions'
@@ -21,8 +20,7 @@ export const loadPanelBase = cache(async () => {
     const branches = await listBranches(tx)
     const setupPct = isSuper ? await setupOverview(tx) : {}
     const roleRows = await listRoles(tx)
-    const newEnquiries = ok('read', 'enquiry') ? Number((await tx.execute<{ n: number }>(sql`select count(*)::int as n from enquiries where status = 'new'`)).rows[0]?.n ?? 0) : 0
-    return { branches, setupPct: setupPct as Record<string, number>, roleRows, newEnquiries }
+    return { branches, setupPct: setupPct as Record<string, number>, roleRows }
   })
   const acting = base.branches.find((b) => b.id === actor.branchId)
   const branchName = isSuper ? acting?.name ?? 'All branches' : acting?.name ?? s.branchName ?? 'Branch'
@@ -40,7 +38,6 @@ export const loadPanelBase = cache(async () => {
       branchName, branchInitials: acting ? acting.code.slice(0, 2) : initials(branchName),
       branchSub: isSuper ? 'Head office' : 'Branch', hasBranch: !!actor.branchId,
     },
-    newEnquiries: base.newEnquiries,
   }
 })
 export type PanelBase = Awaited<ReturnType<typeof loadPanelBase>>
