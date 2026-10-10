@@ -19,8 +19,13 @@ export type CalendarDay = {
   registrations: { regNo: string; name: string; phone: string; course: string | null; fee: number; status: string }[]
   payments: { at: string; receiptNo: string; name: string; regNo: string; mode: string; amount: number }[]
 }
+export type CalendarView = 'month' | 'week' | 'range'
 export type CalendarData = {
-  month: string; day: string; today: string
+  view: CalendarView
+  month: string // the month shown (month view), or the month of the first day
+  from: string; to: string // the days whose full lists are shown (one day, a week or a range)
+  gridFrom: string; gridTo: string // the days on screen with their counts
+  today: string
   show: { calls: boolean; leads: boolean; webLeads: boolean; registrations: boolean; payments: boolean }
   days: Record<string, DayCounts>
   totals: DayCounts
@@ -32,8 +37,11 @@ const LIMIT = 300
 const ist = (col: string) => sql.raw(`(${col} at time zone 'Asia/Kolkata')::date`)
 const name = (p: string) => sql.raw(`trim(${p}.first_name || ' ' || coalesce(${p}.last_name, ''))`)
 
-/** `month` is YYYY-MM, `day` YYYY-MM-DD (inside that month), `today` the IST date. */
-export async function calendar(tx: Tx, actor: Actor, q: { month: string; day: string; today: string; branchId: string | null }): Promise<CalendarData> {
+/**
+ * `gridFrom`..`gridTo`: the days on screen (counts per day); `from`..`to`: the days listed in full (a day, a week or a
+ * range). All YYYY-MM-DD India dates.
+ */
+export async function calendar(tx: Tx, actor: Actor, q: { view: CalendarView; month: string; from: string; to: string; gridFrom: string; gridTo: string; today: string; branchId: string | null }): Promise<CalendarData> {
   const b = q.branchId
   const show = {
     calls: can(actor, 'read', 'call'),
@@ -43,7 +51,6 @@ export async function calendar(tx: Tx, actor: Actor, q: { month: string; day: st
     payments: can(actor, 'read', 'fee'),
   }
   const inBranch = (col: string) => sql`(${b}::uuid is null and ${sql.raw(col)} in (select id from branches where is_active) or ${sql.raw(col)} = ${b}::uuid)`
-  const from = `${q.month}-01`
   const rows = async <T>(query: SQL) => (await tx.execute<T & Record<string, unknown>>(query)).rows
   const n = (v: unknown) => Number(v ?? 0)
 
@@ -57,7 +64,7 @@ export async function calendar(tx: Tx, actor: Actor, q: { month: string; day: st
       if (sum) days[k][sum] += n(r.s)
     }
   }
-  const inMonth = (expr: SQL) => sql`${expr} >= ${from}::date and ${expr} < (${from}::date + interval '1 month')`
+  const inMonth = (expr: SQL) => sql`${expr} between ${q.gridFrom}::date and ${q.gridTo}::date`
 
   if (show.calls) {
     put(await rows<{ d: string; n: number }>(sql`select ${ist('c.called_at')} as d, count(*)::int as n from calls c where ${inBranch('c.branch_id')} and ${inMonth(ist('c.called_at'))} group by 1`), 'calls')
@@ -84,9 +91,8 @@ export async function calendar(tx: Tx, actor: Actor, q: { month: string; day: st
   const totals = { ...ZERO }
   for (const c of Object.values(days)) for (const k of Object.keys(totals) as (keyof DayCounts)[]) totals[k] += c[k]
 
-  // ---- the chosen day, in full
-  const d = q.day
-  const onDay = (expr: SQL) => sql`${expr} = ${d}::date`
+  // ---- the chosen day, week or range, in full
+  const onDay = (expr: SQL) => sql`${expr} between ${q.from}::date and ${q.to}::date`
   const detail: CalendarDay = { calls: [], leads: [], webLeads: [], visits: [], followUps: [], expectedVisits: [], registrations: [], payments: [] }
 
   if (show.calls) {
@@ -103,9 +109,9 @@ export async function calendar(tx: Tx, actor: Actor, q: { month: string; day: st
     detail.calls = made.map((r) => ({ at: new Date(r.at).toISOString(), name: r.name || '(no name)', phone: r.phone ?? '', status: r.status, course: r.course, by: r.by, remark: r.remark, followUp: !!r.follow_up }))
 
     const due = await rows<{ name: string | null; phone: string | null; course: string | null; status: string | null; assigned: string | null; expected: boolean }>(sql`
-      select ${name('p')} as name, p.phone, co.title as course, c.status, u.name as assigned, (c.expected_visit_date = ${d}::date) as expected
+      select ${name('p')} as name, p.phone, co.title as course, c.status, u.name as assigned, (c.expected_visit_date between ${q.from}::date and ${q.to}::date) as expected
       from calls c left join persons p on p.id = c.person_id left join courses co on co.id = c.course_id left join users u on u.id = coalesce(c.assigned_to, c.received_by)
-      where ${inBranch('c.branch_id')} and c.enquiry_id is null and coalesce(c.status, '') <> 'Dead lead' and (c.follow_up_date = ${d}::date or c.expected_visit_date = ${d}::date)
+      where ${inBranch('c.branch_id')} and c.enquiry_id is null and coalesce(c.status, '') <> 'Dead lead' and (${onDay(sql`c.follow_up_date`)} or ${onDay(sql`c.expected_visit_date`)})
       order by name limit ${LIMIT}`)
     for (const r of due) {
       const row = { name: r.name || '(no name)', phone: r.phone ?? '', course: r.course, status: r.status, assignedTo: r.assigned }
@@ -124,7 +130,7 @@ export async function calendar(tx: Tx, actor: Actor, q: { month: string; day: st
     const fu = await rows<{ enquiry_no: string; name: string; phone: string; course: string | null; status: string; assigned: string | null; visited: boolean }>(sql`
       select e.enquiry_no, ${name('p')} as name, p.phone, co.title as course, e.status::text as status, u.name as assigned, e.visited
       from enquiries e join persons p on p.id = e.person_id left join courses co on co.id = e.course_id left join users u on u.id = e.assigned_to
-      where ${inBranch('e.branch_id')} and e.status not in ('joined', 'not_joined', 'dead') and e.next_follow_up = ${d}::date
+      where ${inBranch('e.branch_id')} and e.status not in ('joined', 'not_joined', 'dead') and ${onDay(sql`e.next_follow_up`)}
       order by name limit ${LIMIT}`)
     detail.followUps.unshift(...fu.map((r) => ({ kind: 'Lead' as const, ref: r.enquiry_no, name: r.name, phone: r.phone, course: r.course, status: r.status, assignedTo: r.assigned })))
   }
@@ -139,7 +145,7 @@ export async function calendar(tx: Tx, actor: Actor, q: { month: string; day: st
     const r = await rows<{ reg_no: string; name: string; phone: string; course: string | null; fee: number; status: string }>(sql`
       select r.reg_no, ${name('p')} as name, p.phone, coalesce(co.title, r.custom_course_title) as course, r.total_fee as fee, r.status::text as status
       from registrations r join persons p on p.id = r.person_id left join courses co on co.id = r.course_id
-      where ${inBranch('r.branch_id')} and r.enrollment_date = ${d}::date order by r.created_at limit ${LIMIT}`)
+      where ${inBranch('r.branch_id')} and ${onDay(sql`r.enrollment_date`)} order by r.created_at limit ${LIMIT}`)
     detail.registrations = r.map((x) => ({ regNo: x.reg_no, name: x.name, phone: x.phone, course: x.course, fee: n(x.fee), status: x.status }))
   }
   if (show.payments) {
@@ -150,5 +156,5 @@ export async function calendar(tx: Tx, actor: Actor, q: { month: string; day: st
     detail.payments = p.map((x) => ({ at: new Date(x.at).toISOString(), receiptNo: x.receipt_no, name: x.name, regNo: x.reg_no, mode: x.mode, amount: n(x.amount) }))
   }
 
-  return { month: q.month, day: d, today: q.today, show, days, totals, detail }
+  return { view: q.view, month: q.month, from: q.from, to: q.to, gridFrom: q.gridFrom, gridTo: q.gridTo, today: q.today, show, days, totals, detail }
 }
