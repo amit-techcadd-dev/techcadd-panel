@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from 'react'
 import { Eye, X } from 'lucide-react'
-import { applyDiscountAction, changeTotalFeeAction, decideFeeChangeAction, feeScheduleAction, loadReceiptsAction, queryFeesAction, setFeePlanAction } from '@/app/actions'
+import { applyDiscountAction, changeTotalFeeAction, decideFeeChangeAction, feeScheduleAction, queryFeesAction, setFeePlanAction } from '@/app/actions'
 import { FeePlanEditor, newPlanState, planPayload, planStateProblem, type PlanState } from '@/components/fee-plan-editor'
 import { planLabel, planLimits } from '@/modules/fees/plan'
 import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
@@ -52,7 +52,7 @@ function Frame({ inline, title, onClose, children }: { inline?: boolean; title: 
 }
 
 export function FeesPanel({
-  rows, total, summary, departments, requests, dues, canCollect, canDiscount, notify,
+  rows, total, summary, departments, requests, dues, canCollect, notify,
 }: {
   /** Fee changes asked for by admissions, waiting for accounts. */
   requests: FeeChangeRequestRow[]
@@ -67,10 +67,6 @@ export function FeesPanel({
   notify: (m: string) => void
 }) {
   const list = usePagedList({ rows, total }, queryFeesAction)
-  const [discounting, setDiscounting] = useState<FeeRow | null>(null)
-  const [receiptsFor, setReceiptsFor] = useState<FeeRow | null>(null)
-  const [planning, setPlanning] = useState<FeeRow | null>(null)
-  const [changing, setChanging] = useState<FeeRow | null>(null)
   return (
     <section className="page-container table-page">
       <div className="page-heading">
@@ -112,13 +108,8 @@ export function FeesPanel({
                   <td>{r.nextDue ? <span className={r.daysOverdue > 0 ? 'due-text' : ''}>{fmt(r.nextDue)} · {inr(r.nextDueAmount ?? 0)}{r.daysOverdue > 0 ? ` · ${r.daysOverdue}d overdue` : ''}</span> : '—'}
                     {list.filter('month') && r.monthDue ? <small className="month-due">{list.filter('month') === 'overdue' ? 'Overdue in all' : `Due in ${monthName(list.filter('month'))}`}: <strong>{inr(r.monthDue)}</strong></small> : null}</td>
                   <td>
-                    <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-                      <a className="filter-button icon-only" href={`/fees/${r.registrationId}`} title="View this student's fees" aria-label={`View fees of ${r.name}`}><Eye size={15} /></a>
-                      {r.paid > 0 && <button className="filter-button" onClick={() => setReceiptsFor(r)}>Receipts</button>}
-                      {canCollect && r.balance > 0 && <a className="filter-button" href={`/fees/${r.registrationId}?tab=pay`}>Record payment</a>}
-                      {canCollect && r.balance > 0 && <button className="filter-button" onClick={() => setPlanning(r)}>Plan</button>}
-                      {canCollect && <button className="filter-button" onClick={() => setChanging(r)}>Change total</button>}
-                      {canDiscount && r.balance > 0 && <button className="filter-button" onClick={() => setDiscounting(r)}>Discount</button>}
+                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <a className="filter-button icon-only" href={`/fees/${r.registrationId}`} title="View this student's fees: payments, plan, receipts and changes" aria-label={`View fees of ${r.name}`}><Eye size={15} /></a>
                     </div>
                   </td>
                 </tr>
@@ -129,10 +120,6 @@ export function FeesPanel({
         </div>
         <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="registrations" />
       </div>
-      {planning && <PlanForm row={planning} onClose={() => setPlanning(null)} onDone={(m) => { setPlanning(null); notify(m) }} />}
-      {changing && <TotalForm row={changing} onClose={() => setChanging(null)} onDone={(m) => { setChanging(null); notify(m) }} />}
-      {receiptsFor && <ReceiptsList row={receiptsFor} onClose={() => setReceiptsFor(null)} />}
-      {discounting && <DiscountForm row={discounting} onClose={() => setDiscounting(null)} onDone={(m) => { setDiscounting(null); notify(m) }} />}
     </section>
   )
 }
@@ -273,36 +260,5 @@ export function DiscountForm({ row, onClose, onDone, inline }: { row: FeeRow; on
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Apply discount'}</button></div>
       </form>
     </Frame>
-  )
-}
-
-function ReceiptsList({ row, onClose }: { row: FeeRow; onClose: () => void }) {
-  const [items, setItems] = useState<{ receiptNo: string; amount: number; paidAt: string; mode: string }[] | null>(null)
-  const [error, setError] = useState('')
-  useEffect(() => {
-    loadReceiptsAction(row.registrationId).then((r) => (r.ok ? setItems(r.data ?? []) : setError(r.error)))
-  }, [row.registrationId])
-  return (
-    <Modal title={`Receipts — ${row.regNo}`} onClose={onClose}>
-      <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name}</p>
-      {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11 }}>{error}</p>}
-      {!items && !error && <p style={{ fontSize: 12, color: '#8b98aa' }}>Loading…</p>}
-      {items && (
-        <table style={{ width: '100%' }}>
-          <thead><tr><th style={{ textAlign: 'left' }}>Receipt</th><th style={{ textAlign: 'left' }}>Date</th><th style={{ textAlign: 'left' }}>Mode</th><th style={{ textAlign: 'right' }}>Amount</th><th /></tr></thead>
-          <tbody>
-            {items.map((i) => (
-              <tr key={i.receiptNo}>
-                <td><strong className="id-text">{i.receiptNo}</strong></td>
-                <td>{fmt(i.paidAt)}</td><td>{i.mode}</td><td style={{ textAlign: 'right' }}>{inr(i.amount)}</td>
-                <td style={{ textAlign: 'right' }}><a className="filter-button" href={`/receipts/${encodeURIComponent(i.receiptNo)}`} target="_blank" rel="noreferrer">Print</a></td>
-              </tr>
-            ))}
-            {!items.length && <tr><td colSpan={5} style={{ padding: 16, color: '#8b98aa' }}>No receipts yet.</td></tr>}
-          </tbody>
-        </table>
-      )}
-      <div className="modal-actions"><button className="button secondary" onClick={onClose}>Close</button></div>
-    </Modal>
   )
 }
