@@ -2,7 +2,7 @@
 // Thin server actions: authenticate -> validate -> call the module service inside withTenant.
 import { cookies, headers } from 'next/headers'
 import { createCategory, decideCategory, setSignatureChoice, updateCategory, type CategoryInput } from '@/modules/catalog/categories'
-import { cancelInternship, createInternship, issueCompletion, issueOffer, requestCompletion, resetTemplate, saveTemplate, updateInternship, type InternInput } from '@/modules/letters/service'
+import { cancelInternship, createInternship, createTemplate, deleteTemplate, issueCompletion, issueOffer, listTemplates, registrationLetters, requestCompletion, resetTemplate, saveTemplate, setRegistrationLetters, updateInternship, type InternInput } from '@/modules/letters/service'
 import { revalidatePath } from 'next/cache'
 import { ACTING_BRANCH_COOKIE, getActor } from '@/lib/auth/current'
 import { withTenant } from '@/lib/db/withTenant'
@@ -309,7 +309,7 @@ export async function applyDiscountAction(input: DiscountInput) {
 // ---- Academics & certificates ---------------------------------------------
 import { addAssessment, addBatchMember, approveCapstone, batchRoster, createBatch, createSession, markAttendance, type CreateBatchInput } from '@/modules/academics/service'
 import { approveCertificate, clearCertificateFees, rejectCertificate, requestCertificate, revokeCertificate } from '@/modules/certificates/service'
-import { addLeadCategory, createCourse, updateLeadCategory, type CreateCourseInput } from '@/modules/catalog/service'
+import { addLeadCategory, createCourse, updateLeadCategory, type CreateCourseInput, updateCourseSkills } from '@/modules/catalog/service'
 
 export async function createCourseAction(input: CreateCourseInput) {
   const { actor } = await getActor()
@@ -845,9 +845,9 @@ export async function cancelInternshipAction(id: string, reason: string) {
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }
-export async function saveLetterTemplateAction(kind: string, body: string) {
+export async function saveLetterTemplateAction(kind: string, id: string | null, body: string, name?: string) {
   const { actor } = await getActor()
-  const res = await run(() => withTenant(actor, (tx) => saveTemplate(tx, actor, kind, body)))
+  const res = await run(() => withTenant(actor, (tx) => saveTemplate(tx, actor, kind, id, body, name)))
   if (res.ok) revalidatePath('/letter-templates')
   return res
 }
@@ -881,5 +881,33 @@ export async function setSignatureChoiceAction(choice: string) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => setSignatureChoice(tx, actor, choice)))
   if (res.ok) revalidatePath('/settings')
+  return res
+}
+export async function createLetterTemplateAction(kind: string, name: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => createTemplate(tx, actor, kind, name)))
+  if (res.ok) revalidatePath('/letter-templates')
+  return res
+}
+export async function deleteLetterTemplateAction(id: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => deleteTemplate(tx, actor, id)))
+  if (res.ok) revalidatePath('/letter-templates')
+  return res
+}
+export async function setRegistrationLettersAction(registrationId: string, v: { offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null }) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => setRegistrationLetters(tx, actor, registrationId, v)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function registrationLettersAction(registrationId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, async (tx) => ({ letters: await registrationLetters(tx, registrationId), templates: await listTemplates(tx) })))
+}
+export async function updateCourseSkillsAction(id: string, skills: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => updateCourseSkills(tx, actor, id, skills)))
+  if (res.ok) revalidatePath('/courses')
   return res
 }

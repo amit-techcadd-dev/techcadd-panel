@@ -149,6 +149,7 @@ export const courses = pgTable(
     baseFee: integer('base_fee').notNull().default(0), // paise
     durationWeeks: integer('duration_weeks'),
     isActive: boolean('is_active').notNull().default(true),
+    skills: text('skills'), // tools / skills taught, for {{skills}} in internship letters
   },
   (t) => [uniqueIndex('courses_dept_title_uq').on(t.departmentId, t.title)],
 )

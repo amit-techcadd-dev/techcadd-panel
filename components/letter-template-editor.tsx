@@ -4,24 +4,29 @@
 // filled with sample details. Issued letters keep the wording they had; a change applies to letters issued after it.
 import { useMemo, useRef, useState, useTransition } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { Bold, Heading1, Heading2, List, ListOrdered, RotateCcw, Save } from 'lucide-react'
-import { resetLetterTemplateAction, saveLetterTemplateAction } from '@/app/actions'
+import { Bold, Heading1, Heading2, List, ListOrdered, Plus, RotateCcw, Save, Trash2 } from 'lucide-react'
+import { createLetterTemplateAction, deleteLetterTemplateAction, resetLetterTemplateAction, saveLetterTemplateAction } from '@/app/actions'
 import { LetterSheet } from '@/components/letter-body'
 import { useNotify } from '@/components/panel-shell'
 import { fill } from '@/lib/letters/render'
 import { LETTER_TITLE, SAMPLE, VARIABLES, type LetterKind } from '@/lib/letters/standard'
+import type { TemplateRef } from '@/modules/letters/service'
 
 const KNOWN = new Set(VARIABLES.map((v) => v.key))
 
-export function LetterTemplateEditor({ kind, body, edited, updatedAt }: { kind: LetterKind; body: string; edited: boolean; updatedAt: string | null }) {
+export function LetterTemplateEditor({ kind, template, templates }: { kind: LetterKind; template: TemplateRef & { body: string }; templates: TemplateRef[] }) {
+  const { body, edited, updatedAt } = template
+  const isStd = template.id === null
   const router = useRouter()
   const path = usePathname()
   const notify = useNotify()
   const [text, setText] = useState(body)
   const [find, setFind] = useState('')
+  const [name, setName] = useState(template.name)
+  const [newName, setNewName] = useState('')
   const [pending, start] = useTransition()
   const area = useRef<HTMLTextAreaElement>(null)
-  const dirty = text !== body
+  const dirty = text !== body || (!isStd && name !== template.name)
   const unknown = useMemo(() => [...new Set([...text.matchAll(/\{\{\s*([A-Za-z_]+)\s*\}\}/g)].map((m) => m[1]).filter((k) => !KNOWN.has(k)))], [text])
   const used = useMemo(() => new Set([...text.matchAll(/\{\{\s*([A-Za-z_]+)\s*\}\}/g)].map((m) => m[1])), [text])
 
@@ -36,7 +41,8 @@ export function LetterTemplateEditor({ kind, body, edited, updatedAt }: { kind: 
     setText(next)
     requestAnimationFrame(() => { el.focus(); const pos = linePrefix ? a + before.length : b + before.length + after.length; el.setSelectionRange(pos, pos) })
   }
-  const switchTo = (k: LetterKind) => { if (dirty && !confirm('Leave without saving your changes?')) return; router.push(`${path}?kind=${k}`) }
+  const open = (k: LetterKind, id: string | null) => { if (dirty && !confirm('Leave without saving your changes?')) return; router.push(`${path}?kind=${k}${id ? `&id=${id}` : ''}`) }
+  const switchTo = (k: LetterKind) => open(k, null)
 
   return (
     <section className="page-container table-page col-page">
@@ -52,6 +58,15 @@ export function LetterTemplateEditor({ kind, body, edited, updatedAt }: { kind: 
         {(Object.keys(LETTER_TITLE) as LetterKind[]).map((k) => <button key={k} type="button" role="tab" aria-selected={kind === k} className={kind === k ? 'on' : ''} onClick={() => switchTo(k)}>{LETTER_TITLE[k]}</button>)}
       </div>
 
+      <div className="te-templates">
+        <span className="te-templates-label">Templates:</span>
+        {templates.map((t) => <button key={t.id ?? 'std'} type="button" className={t.id === template.id ? 'on' : ''} onClick={() => open(kind, t.id)}>{t.name}{t.id === null && t.edited ? ' (edited)' : ''}</button>)}
+        <form className="te-new" onSubmit={(e) => { e.preventDefault(); if (!newName.trim()) return; start(async () => { const r = await createLetterTemplateAction(kind, newName); if (!r.ok) return notify(r.error); setNewName(''); notify('Template made from the Standard wording — change it and save'); router.push(`${path}?kind=${kind}&id=${r.data}`) }) }}>
+          <input value={newName} placeholder="New template, e.g. Web Development Intern" onChange={(e) => setNewName(e.target.value)} />
+          <button type="submit" className="button secondary" disabled={pending || !newName.trim()}><Plus size={14} /> New</button>
+        </form>
+      </div>
+
       <div className="te-layout">
         <div className="panel te-edit">
           <div className="te-tools" role="toolbar" aria-label="Formatting">
@@ -60,14 +75,17 @@ export function LetterTemplateEditor({ kind, body, edited, updatedAt }: { kind: 
             <button type="button" title="Bold (**text**)" onClick={() => insert('**', '**')}><Bold size={15} /></button>
             <button type="button" title="Numbered line (1. at the start)" onClick={() => insert('1. ', '', true)}><ListOrdered size={15} /></button>
             <button type="button" title="Bullet (- at the start)" onClick={() => insert('- ', '', true)}><List size={15} /></button>
-            <span className="te-status">{edited ? `Edited${updatedAt ? ` ${new Date(updatedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}` : 'Standard wording'}{dirty ? ' · unsaved changes' : ''}</span>
+            <span className="te-status">{isStd ? '' : `${template.name} · `}{edited ? `Edited${updatedAt ? ` ${new Date(updatedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}` : 'Standard wording'}{dirty ? ' · unsaved changes' : ''}</span>
           </div>
+          {!isStd && <label className="te-name">Template name<input value={name} onChange={(e) => setName(e.target.value)} /></label>}
           <textarea ref={area} className="te-text" value={text} onChange={(e) => setText(e.target.value)} spellCheck aria-label="Letter text" />
           {unknown.length > 0 && <p className="te-warn">Not a variable: {unknown.map((k) => `{{${k}}}`).join(', ')}. Check the spelling against the list below.</p>}
           <div className="te-actions">
-            <button type="button" className="button secondary" disabled={pending || (!edited && !dirty)} onClick={() => { if (!confirm('Go back to the standard wording? Your changes to this letter are removed.')) return; start(async () => { const r = await resetLetterTemplateAction(kind); if (!r.ok) return notify(r.error); notify('Back to the standard wording'); router.refresh() }) }}><RotateCcw size={14} /> Reset to standard</button>
-            <button type="button" className="button secondary" disabled={!dirty || pending} onClick={() => setText(body)}>Undo changes</button>
-            <button type="button" className="button primary" disabled={!dirty || pending || unknown.length > 0} onClick={() => start(async () => { const r = await saveLetterTemplateAction(kind, text); if (!r.ok) return notify(r.error); notify('Template saved'); router.refresh() })}><Save size={14} /> {pending ? 'Saving…' : 'Save'}</button>
+            {isStd
+              ? <button type="button" className="button secondary" disabled={pending || (!edited && !dirty)} onClick={() => { if (!confirm('Go back to the built-in standard wording? Your changes to the Standard are removed.')) return; start(async () => { const r = await resetLetterTemplateAction(kind); if (!r.ok) return notify(r.error); notify('Back to the standard wording'); router.refresh() }) }}><RotateCcw size={14} /> Reset to standard</button>
+              : <button type="button" className="button secondary wl-danger" disabled={pending} onClick={() => { if (!confirm(`Delete the template “${template.name}”? Students who use it get the Standard; letters already issued keep their wording.`)) return; start(async () => { const r = await deleteLetterTemplateAction(template.id!); if (!r.ok) return notify(r.error); notify('Template deleted'); router.push(`${path}?kind=${kind}`) }) }}><Trash2 size={14} /> Delete template</button>}
+            <button type="button" className="button secondary" disabled={!dirty || pending} onClick={() => { setText(body); setName(template.name) }}>Undo changes</button>
+            <button type="button" className="button primary" disabled={!dirty || pending || unknown.length > 0} onClick={() => start(async () => { const r = await saveLetterTemplateAction(kind, template.id, text, isStd ? undefined : name); if (!r.ok) return notify(r.error); notify('Template saved'); router.refresh() })}><Save size={14} /> {pending ? 'Saving…' : 'Save'}</button>
           </div>
 
           <div className="te-vars">

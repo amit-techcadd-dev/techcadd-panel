@@ -2,11 +2,11 @@
 //   add intern (= selection letter requested) -> manager issues the selection letter (text frozen)
 //   -> completion requested (with what they did) -> manager issues the completion certificate (text frozen)
 // Who may do what follows the certificate permissions: create = request, approve = issue. Templates: head office.
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan } from '@/lib/auth/permissions'
-import { branches, internships, letterTemplates } from '@/lib/db/schema'
+import { branches, courses, internships, letterTemplates, registrations } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { durationWords, fill, longDate, monthYear } from '@/lib/letters/render'
 import { STANDARD, type LetterKind } from '@/lib/letters/standard'
@@ -19,29 +19,96 @@ const KINDS = ['internship_offer', 'internship_completion'] as const
 const kindOf = (k: string): LetterKind => { if (!KINDS.includes(k as LetterKind)) throw new Error('Unknown letter'); return k as LetterKind }
 
 // ---- templates
+// Several per letter by name ("Web Development Intern", "App Development Intern"…). "Standard" is the built-in wording
+// (lib/letters/standard.ts); a row named Standard is head office's edited Standard. id null = Standard.
 
-export async function getTemplate(tx: Tx, kind: LetterKind) {
-  const [row] = await tx.select().from(letterTemplates).where(eq(letterTemplates.kind, kind))
-  return { kind, body: row?.body ?? STANDARD[kind], edited: !!row, updatedAt: row?.updatedAt?.toISOString() ?? null }
+export type TemplateRef = { id: string | null; kind: LetterKind; name: string; edited: boolean; updatedAt: string | null }
+const isStandardName = (n: string) => n.trim().toLowerCase() === 'standard'
+
+/** Every template, Standard first, for the editor and the dropdowns. */
+export async function listTemplates(tx: Tx, kind?: LetterKind): Promise<TemplateRef[]> {
+  const rows = await tx.select({ id: letterTemplates.id, kind: letterTemplates.kind, name: letterTemplates.name, updatedAt: letterTemplates.updatedAt }).from(letterTemplates)
+  const out: TemplateRef[] = []
+  for (const k of kind ? [kind] : KINDS) {
+    const std = rows.find((r) => r.kind === k && isStandardName(r.name))
+    out.push({ id: null, kind: k, name: 'Standard', edited: !!std, updatedAt: std?.updatedAt.toISOString() ?? null })
+    for (const r of rows.filter((x) => x.kind === k && !isStandardName(x.name)).sort((a, b) => a.name.localeCompare(b.name))) {
+      out.push({ id: r.id, kind: k, name: r.name, edited: true, updatedAt: r.updatedAt.toISOString() })
+    }
+  }
+  return out
 }
 
-export async function saveTemplate(tx: Tx, actor: Actor, rawKind: string, body: string) {
-  assertCan(actor, 'update', 'setting')
-  const kind = kindOf(rawKind)
+/** One template's text: the named one, else the (edited) Standard, else the built-in Standard. */
+export async function templateBody(tx: Tx, kind: LetterKind, id: string | null | undefined): Promise<string> {
+  if (id) {
+    const [r] = await tx.select({ body: letterTemplates.body }).from(letterTemplates).where(and(eq(letterTemplates.id, id), eq(letterTemplates.kind, kind)))
+    if (r) return r.body
+  }
+  const [std] = await tx.select({ body: letterTemplates.body }).from(letterTemplates).where(and(eq(letterTemplates.kind, kind), sql`lower(${letterTemplates.name}) = 'standard'`))
+  return std?.body ?? STANDARD[kind]
+}
+
+export async function getTemplate(tx: Tx, kind: LetterKind, id: string | null) {
+  const list = await listTemplates(tx, kind)
+  const ref = list.find((t) => t.id === id) ?? list[0]
+  return { ...ref, body: await templateBody(tx, kind, ref.id) }
+}
+
+function checkBody(body: string) {
   const text = body.replace(/\r\n?/g, '\n').trim()
   if (text.length < 20) throw new Error('The letter is too short')
   if (text.length > 30000) throw new Error('The letter is too long')
   const unknown = [...text.matchAll(/\{\{\s*([A-Za-z_]+)\s*\}\}/g)].map((m) => m[1]).filter((k) => !VAR_KEYS.has(k))
   if (unknown.length) throw new Error(`Unknown variable${unknown.length > 1 ? 's' : ''}: ${[...new Set(unknown)].map((k) => `{{${k}}}`).join(', ')}`)
-  await tx.insert(letterTemplates).values({ kind, body: text, updatedBy: actor.userId, updatedAt: new Date() })
-    .onConflictDoUpdate({ target: letterTemplates.kind, set: { body: text, updatedBy: actor.userId, updatedAt: new Date() } })
-  await audit(tx, actor, { action: 'update', entity: 'letter_template', entityId: kind })
+  return text
+}
+const cleanName = (n: string) => { const v = n.trim().replace(/\s+/g, ' '); if (v.length < 2 || v.length > 80) throw new Error('Give the template a name (2 to 80 characters)'); return v }
+
+/** Saves a template's wording (and name). id null saves the Standard. */
+export async function saveTemplate(tx: Tx, actor: Actor, rawKind: string, id: string | null, body: string, name?: string) {
+  assertCan(actor, 'update', 'setting')
+  const kind = kindOf(rawKind)
+  const text = checkBody(body)
+  if (!id) {
+    const [std] = await tx.select({ id: letterTemplates.id }).from(letterTemplates).where(and(eq(letterTemplates.kind, kind), sql`lower(${letterTemplates.name}) = 'standard'`))
+    if (std) await tx.update(letterTemplates).set({ body: text, updatedBy: actor.userId, updatedAt: new Date() }).where(eq(letterTemplates.id, std.id))
+    else await tx.insert(letterTemplates).values({ kind, name: 'Standard', body: text, updatedBy: actor.userId })
+  } else {
+    const n = name != null ? cleanName(name) : undefined
+    if (n && isStandardName(n)) throw new Error('“Standard” is the built-in template; choose another name')
+    const [r] = await tx.update(letterTemplates).set({ body: text, ...(n ? { name: n } : {}), updatedBy: actor.userId, updatedAt: new Date() }).where(and(eq(letterTemplates.id, id), eq(letterTemplates.kind, kind))).returning({ id: letterTemplates.id })
+    if (!r) throw new Error('Template not found')
+  }
+  await audit(tx, actor, { action: 'update', entity: 'letter_template', entityId: id ?? `${kind}:standard` })
 }
 
+/** A new named template, starting from the current Standard wording. */
+export async function createTemplate(tx: Tx, actor: Actor, rawKind: string, name: string) {
+  assertCan(actor, 'update', 'setting')
+  const kind = kindOf(rawKind)
+  const n = cleanName(name)
+  if (isStandardName(n)) throw new Error('“Standard” is the built-in template; choose another name')
+  const [dup] = await tx.select({ id: letterTemplates.id }).from(letterTemplates).where(and(eq(letterTemplates.kind, kind), sql`lower(${letterTemplates.name}) = lower(${n})`))
+  if (dup) throw new Error('A template with this name already exists')
+  const [row] = await tx.insert(letterTemplates).values({ kind, name: n, body: await templateBody(tx, kind, null), updatedBy: actor.userId }).returning({ id: letterTemplates.id })
+  await audit(tx, actor, { action: 'create', entity: 'letter_template', entityId: row.id, after: { kind, name: n } })
+  return row.id
+}
+
+/** Deletes a named template; students who used it fall back to Standard (issued letters keep their text). */
+export async function deleteTemplate(tx: Tx, actor: Actor, id: string) {
+  assertCan(actor, 'update', 'setting')
+  const [r] = await tx.delete(letterTemplates).where(and(eq(letterTemplates.id, id), sql`lower(${letterTemplates.name}) <> 'standard'`)).returning({ id: letterTemplates.id })
+  if (!r) throw new Error('Template not found')
+  await audit(tx, actor, { action: 'delete', entity: 'letter_template', entityId: id })
+}
+
+/** Puts the Standard back to the built-in wording. */
 export async function resetTemplate(tx: Tx, actor: Actor, rawKind: string) {
   assertCan(actor, 'update', 'setting')
   const kind = kindOf(rawKind)
-  await tx.delete(letterTemplates).where(eq(letterTemplates.kind, kind))
+  await tx.delete(letterTemplates).where(and(eq(letterTemplates.kind, kind), sql`lower(${letterTemplates.name}) = 'standard'`))
   await audit(tx, actor, { action: 'reset', entity: 'letter_template', entityId: kind })
 }
 
@@ -61,7 +128,10 @@ export const internInput = z.object({
   stipend: z.number().int().min(0).max(100000000).nullable().optional(), // paise a month
   workLocation: optText(160), workingHours: optText(80), workMode: optText(300),
   responsibilities: optText(8000), skills: optText(600), project: optText(3000),
-  registrationId: z.string().uuid().nullable().optional(),
+  registrationId: z.preprocess((v) => (v === '' ? null : v), z.string().uuid().nullable().optional()),
+  offerTemplateId: z.preprocess((v) => (v === '' ? null : v), z.string().uuid().nullable().optional()),
+  completionTemplateId: z.preprocess((v) => (v === '' ? null : v), z.string().uuid().nullable().optional()),
+  wantsOffer: z.boolean().optional(), // false: only the completion certificate
 }).refine((v) => v.toDate >= v.fromDate, { message: 'The internship cannot end before it starts' })
   .refine((v) => !v.trainingFrom || !v.trainingTo || v.trainingTo >= v.trainingFrom, { message: 'The training cannot end before it starts' })
 /** An intern's details as the form sends them (empty strings are fine; they are cleaned on save). */
@@ -70,15 +140,16 @@ export type InternInput = {
   designation: string; domain?: string | null; trainingFrom?: string | null; trainingTo?: string | null; trainingLocation?: string | null
   fromDate: string; toDate: string; stipend?: number | null; workLocation?: string | null; workingHours?: string | null; workMode?: string | null
   responsibilities?: string | null; skills?: string | null; project?: string | null; registrationId?: string | null
+  offerTemplateId?: string | null; completionTemplateId?: string | null; wantsOffer?: boolean
 }
 
 const pronouns = (g: string | null) => (g === 'male' ? ['he', 'his', 'him'] : g === 'female' ? ['she', 'her', 'her'] : ['they', 'their', 'them'])
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
-const rupees = (paise: number | null) => (paise == null ? '' : '₹' + (paise / 100).toLocaleString('en-IN'))
+const rupees = (paise: number | null) => (paise == null || paise === 0 ? 'Nil (unpaid)' : '₹' + (paise / 100).toLocaleString('en-IN'))
 
 type InternRow = typeof internships.$inferSelect
 /** The values every {{variable}} takes for one intern. */
-export function variablesFor(i: InternRow, branchName: string, letterDate: string): Record<string, string> {
+export function variablesFor(i: InternRow, branchName: string, letterDate: string, course?: { title: string | null; skills: string | null }): Record<string, string> {
   const [he, his, him] = pronouns(i.gender)
   return {
     name: i.name, first_name: i.name.split(/\s+/)[0], salutation: i.gender === 'male' ? 'Mr.' : i.gender === 'female' ? 'Ms.' : '',
@@ -86,12 +157,12 @@ export function variablesFor(i: InternRow, branchName: string, letterDate: strin
     training_from: longDate(i.trainingFrom), training_to: longDate(i.trainingTo), training_location: i.trainingLocation ?? '',
     from_date: longDate(i.fromDate), to_date: longDate(i.toDate), from_month: monthYear(i.fromDate), to_month: monthYear(i.toDate),
     duration: durationWords(i.fromDate, i.toDate), Duration: cap(durationWords(i.fromDate, i.toDate)), stipend: rupees(i.stipend), work_location: i.workLocation ?? '', working_hours: i.workingHours ?? '',
-    work_mode: i.workMode ?? '', responsibilities: i.responsibilities ?? '', skills: i.skills ?? '', project: i.project ?? '',
+    work_mode: i.workMode ?? '', responsibilities: i.responsibilities ?? '', skills: i.skills || course?.skills || '', project: i.project ?? '', course: course?.title ?? '',
     company: COMPANY, branch: branchName, contact_phone: HR_PHONE, contact_email: HR_EMAIL, ref_no: i.refNo, date: longDate(letterDate),
     he, He: cap(he), his, His: cap(his), him,
   }
 }
-export const VAR_KEYS = new Set(['name', 'first_name', 'salutation', 'address', 'phone', 'email', 'designation', 'domain', 'training_from', 'training_to', 'training_location', 'from_date', 'to_date', 'from_month', 'to_month', 'duration', 'Duration', 'stipend', 'work_location', 'working_hours', 'work_mode', 'responsibilities', 'skills', 'project', 'company', 'branch', 'contact_phone', 'contact_email', 'ref_no', 'date', 'he', 'He', 'his', 'His', 'him'])
+export const VAR_KEYS = new Set(['name', 'first_name', 'salutation', 'address', 'phone', 'email', 'designation', 'domain', 'training_from', 'training_to', 'training_location', 'from_date', 'to_date', 'from_month', 'to_month', 'duration', 'Duration', 'stipend', 'work_location', 'working_hours', 'work_mode', 'responsibilities', 'skills', 'project', 'course', 'company', 'branch', 'contact_phone', 'contact_email', 'ref_no', 'date', 'he', 'He', 'his', 'His', 'him'])
 
 async function nextRef(tx: Tx, branchId: string) {
   const [b] = await tx.select({ code: branches.code }).from(branches).where(eq(branches.id, branchId)).for('update')
@@ -105,9 +176,22 @@ async function nextRef(tx: Tx, branchId: string) {
 /** A new intern; their selection letter is then waiting to be issued. */
 export async function createInternship(tx: Tx, actor: Actor, raw: InternInput) {
   assertCan(actor, 'create', 'certificate')
-  if (!actor.branchId) throw new Error('Pick the branch (top left) the intern belongs to')
   const v = internInput.parse(raw)
-  const [row] = await tx.insert(internships).values({ ...v, gender: v.gender ?? null, branchId: actor.branchId, refNo: await nextRef(tx, actor.branchId), createdBy: actor.userId }).returning()
+  // set up from a registration: the intern belongs to the student's branch, and only once
+  let branchId = actor.branchId
+  if (v.registrationId) {
+    const [r] = await tx.select({ branchId: registrations.branchId }).from(registrations).where(eq(registrations.id, v.registrationId))
+    if (!r) throw new Error('Registration not found')
+    const [taken] = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from internships where registration_id = ${v.registrationId} and status <> 'cancelled'`)).rows
+    if (Number(taken?.n ?? 0)) throw new Error('This student\'s letters are already set up')
+    branchId = r.branchId
+  }
+  if (!branchId) throw new Error('Pick the branch (top left) the intern belongs to')
+  const wantsOffer = v.wantsOffer ?? true
+  const [row] = await tx.insert(internships).values({
+    ...v, gender: v.gender ?? null, wantsOffer, status: wantsOffer ? 'offer_requested' : 'offer_issued',
+    branchId, refNo: await nextRef(tx, branchId), createdBy: actor.userId,
+  }).returning()
   await audit(tx, actor, { action: 'create', entity: 'internship', entityId: row.id, after: { name: row.name, refNo: row.refNo } })
   return row
 }
@@ -119,14 +203,16 @@ export async function updateInternship(tx: Tx, actor: Actor, id: string, raw: In
   const [cur] = await tx.select().from(internships).where(eq(internships.id, id)).for('update')
   if (!cur) throw new Error('Intern not found')
   if (cur.status === 'completed' || cur.status === 'cancelled') throw new Error(`This internship is ${cur.status}`)
-  await tx.update(internships).set({ ...v, gender: v.gender ?? null }).where(eq(internships.id, id))
+  const { wantsOffer: _w, registrationId: _r, ...rest } = v
+  await tx.update(internships).set({ ...rest, gender: v.gender ?? null }).where(eq(internships.id, id))
   await audit(tx, actor, { action: 'update', entity: 'internship', entityId: id })
 }
 
 async function render(tx: Tx, i: InternRow, kind: LetterKind) {
   const [b] = await tx.select({ name: branches.name }).from(branches).where(eq(branches.id, i.branchId))
-  const t = await getTemplate(tx, kind)
-  return fill(t.body, variablesFor(i, `techcadd ${b?.name ?? ''}`.trim(), new Date().toISOString().slice(0, 10)))
+  const body = await templateBody(tx, kind, kind === 'internship_offer' ? i.offerTemplateId : i.completionTemplateId)
+  const [c] = i.registrationId ? await tx.select({ title: courses.title, skills: courses.skills }).from(registrations).leftJoin(courses, eq(courses.id, registrations.courseId)).where(eq(registrations.id, i.registrationId)) : []
+  return fill(body, variablesFor(i, `techcadd ${b?.name ?? ''}`.trim(), new Date().toISOString().slice(0, 10), c))
 }
 
 const lock = async (tx: Tx, id: string) => {
@@ -223,6 +309,7 @@ export async function listInternships(tx: Tx, actor: Actor, q: { tab: string; q?
         designation: String(r.designation), domain: r.domain as string, trainingFrom: d(r.training_from), trainingTo: d(r.training_to), trainingLocation: r.training_location as string,
         fromDate: d(r.from_date)!, toDate: d(r.to_date)!, stipend: r.stipend == null ? null : Number(r.stipend), workLocation: r.work_location as string, workingHours: r.working_hours as string,
         workMode: r.work_mode as string, responsibilities: r.responsibilities as string, skills: r.skills as string, project: r.project as string,
+        offerTemplateId: (r.offer_template_id as string) ?? null, completionTemplateId: (r.completion_template_id as string) ?? null, wantsOffer: !!r.wants_offer,
       },
     })),
   }
@@ -238,4 +325,58 @@ export async function letterFor(tx: Tx, actor: Actor, id: string, rawKind: strin
   const issued = kind === 'internship_offer' ? i.offerText : i.completionText
   const issuedAt = kind === 'internship_offer' ? i.offerIssuedAt : i.completedAt
   return { kind, refNo: i.refNo, name: i.name, text: issued ?? (await render(tx, i, kind)), draft: !issued, issuedAt: issuedAt?.toISOString() ?? null, cancelled: i.status === 'cancelled' }
+}
+
+// ---- from registrations: students registered with internship letters, not set up yet
+
+export type RegistrationLetterRow = {
+  registrationId: string; regNo: string; name: string; phone: string; course: string | null; branch: string
+  offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null
+  prefill: InternInput // what the registration already knows; the rest is asked when setting up
+}
+
+export async function lettersFromRegistrations(tx: Tx, actor: Actor, q: { q?: string; branchId: string | null }): Promise<RegistrationLetterRow[]> {
+  assertCan(actor, 'read', 'certificate')
+  const term = q.q?.trim()
+  const like = term ? `%${term.replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null
+  const rows = (await tx.execute<Record<string, unknown>>(sql`
+    select r.id, r.reg_no, r.internship_offer, r.internship_completion, r.offer_template_id, r.completion_template_id,
+      coalesce(r.joining_date, r.enrollment_date)::text as from_date, coalesce(r.expected_end_date, coalesce(r.joining_date, r.enrollment_date))::text as to_date,
+      trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.gender, p.phone, p.email, p.address, co.title as course, co.skills, br.name as branch
+    from registrations r join persons p on p.id = r.person_id join branches br on br.id = r.branch_id left join courses co on co.id = r.course_id
+    where (r.internship_offer or r.internship_completion) and r.status in ('active', 'completed')
+      and not exists (select 1 from internships i where i.registration_id = r.id and i.status <> 'cancelled')
+      and (${q.branchId}::uuid is null or r.branch_id = ${q.branchId}::uuid)
+      ${like ? sql`and (p.first_name || ' ' || coalesce(p.last_name, '') ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like})` : sql``}
+    order by r.enrollment_date desc limit 300`)).rows
+  return rows.map((r) => ({
+    registrationId: String(r.id), regNo: String(r.reg_no), name: String(r.name), phone: String(r.phone ?? ''), course: (r.course as string) ?? null, branch: String(r.branch),
+    offer: !!r.internship_offer, completion: !!r.internship_completion, offerTemplateId: (r.offer_template_id as string) ?? null, completionTemplateId: (r.completion_template_id as string) ?? null,
+    prefill: {
+      name: String(r.name), gender: (['male', 'female', 'other'].includes(String(r.gender)) ? r.gender : null) as InternInput['gender'], phone: (r.phone as string) ?? null, email: (r.email as string) ?? null, address: (r.address as string) ?? null,
+      designation: r.course ? `${r.course} Intern` : '', domain: (r.course as string) ?? null, fromDate: String(r.from_date), toDate: String(r.to_date), skills: (r.skills as string) ?? null,
+      registrationId: String(r.id), offerTemplateId: (r.offer_template_id as string) ?? null, completionTemplateId: (r.completion_template_id as string) ?? null, wantsOffer: !!r.internship_offer,
+    },
+  }))
+}
+
+/** A registration's internship letters (which, and from which template); changeable later. Unissued letters follow. */
+export async function setRegistrationLetters(tx: Tx, actor: Actor, registrationId: string, v: { offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null }) {
+  assertCan(actor, 'update', 'registration')
+  const [r] = await tx.update(registrations).set({
+    internshipOffer: v.offer, internshipCompletion: v.completion,
+    offerTemplateId: v.offer ? v.offerTemplateId || null : null, completionTemplateId: v.completion ? v.completionTemplateId || null : null,
+  }).where(eq(registrations.id, registrationId)).returning({ id: registrations.id })
+  if (!r) throw new Error('Registration not found')
+  // an intern already set up for this registration takes the new templates for the letters not issued yet
+  await tx.execute(sql`update internships set
+      offer_template_id = case when offer_text is null then ${v.offerTemplateId || null}::uuid else offer_template_id end,
+      completion_template_id = case when completion_text is null then ${v.completionTemplateId || null}::uuid else completion_template_id end
+    where registration_id = ${registrationId} and status <> 'cancelled'`)
+  await audit(tx, actor, { action: 'update', entity: 'registration_letters', entityId: registrationId, after: v })
+}
+
+export async function registrationLetters(tx: Tx, registrationId: string) {
+  const [r] = await tx.select({ offer: registrations.internshipOffer, completion: registrations.internshipCompletion, offerTemplateId: registrations.offerTemplateId, completionTemplateId: registrations.completionTemplateId }).from(registrations).where(eq(registrations.id, registrationId))
+  return r ?? null
 }

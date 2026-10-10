@@ -1,10 +1,13 @@
-import { customType, date, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { boolean, customType, date, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
 import { branches, users } from './core'
 import { registrations } from './registrations'
 
 // Head office's own wording for a letter; without a row the standard template (lib/letters/standard.ts) is used.
+// Several per letter, by name (e.g. "Web Development Intern"); a row named "Standard" is the edited Standard.
 export const letterTemplates = pgTable('letter_templates', {
-  kind: text('kind').primaryKey(), // internship_offer | internship_completion
+  id: uuid('id').primaryKey().defaultRandom(),
+  kind: text('kind').notNull(), // internship_offer | internship_completion
+  name: text('name').notNull().default('Standard'),
   body: text('body').notNull(),
   updatedBy: uuid('updated_by').references(() => users.id),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -37,6 +40,9 @@ export const internships = pgTable('internships', {
   skills: text('skills'),
   project: text('project'),
   status: text('status').notNull().default('offer_requested'),
+  wantsOffer: boolean('wants_offer').notNull().default(true), // false: only the completion certificate is needed
+  offerTemplateId: uuid('offer_template_id'), // null = Standard
+  completionTemplateId: uuid('completion_template_id'),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   offerIssuedBy: uuid('offer_issued_by').references(() => users.id),

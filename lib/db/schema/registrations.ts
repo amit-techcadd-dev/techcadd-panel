@@ -38,7 +38,12 @@ export const registrations = pgTable(
     listFee: integer('list_fee'), // paise: the course's fee with GST before any offer; the discount given = listFee - totalFee
     courseFee: integer('course_fee'), // paise, before GST; with gstAmount it adds up to totalFee (both NULL on older records)
     gstAmount: integer('gst_amount'), // paise
-    projectCertificate: boolean('project_certificate').notNull().default(false), // a project certificate is given with the course certificate
+    projectCertificate: boolean('project_certificate').notNull().default(false),
+    // internship letters the student needs, and from which template (null = Standard); set up in Internship Requests
+    internshipOffer: boolean('internship_offer').notNull().default(false),
+    internshipCompletion: boolean('internship_completion').notNull().default(false),
+    offerTemplateId: uuid('offer_template_id'),
+    completionTemplateId: uuid('completion_template_id'), // a project certificate is given with the course certificate
     status: registrationStatusEnum('status').notNull().default('active'),
     legacyRegNo: text('legacy_reg_no'), // ID from the old records (Excel/paper), kept as-is on import (insti.md §11)
     createdBy: uuid('created_by').references(() => users.id),

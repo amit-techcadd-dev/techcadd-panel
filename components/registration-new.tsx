@@ -16,6 +16,7 @@ import { FeePlanEditor, newPlanState, planLines, planPayload, planStateProblem, 
 import { planLabel, planLimits } from '@/modules/fees/plan'
 import { Err } from '@/components/modal'
 import { PhotoCapture } from '@/components/photo-capture'
+import type { TemplateRef } from '@/modules/letters/service'
 import type { Catalogs } from '@/modules/catalog/service'
 import { formatAadhaar, isValidAadhaar } from '@/modules/people/aadhaar'
 import type { CallForRegistration, EnquiryForRegistration, RegistrationForUpgrade, SourceFilter, StudentPrefill } from '@/modules/registrations/service'
@@ -96,7 +97,7 @@ const STEPS = [
   { title: 'Check & register', hint: 'Confirm everything' },
 ] as const
 
-export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { catalogs: Catalogs; enquiry: EnquiryForRegistration | null; regNo: string | null; branchName: string | null }) {
+export function RegistrationNew({ catalogs, enquiry, regNo, branchName, templates }: { catalogs: Catalogs; enquiry: EnquiryForRegistration | null; regNo: string | null; branchName: string | null; templates: TemplateRef[] }) {
   const router = useRouter()
   const [done, setDone] = useState<{ id: string; regNo: string; name: string; note: string } | null>(null)
   const [plan, setPlan] = useState<PlanState>(() => newPlanState(today())) // how the fee is paid
@@ -110,6 +111,8 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
   const [ownSlot, setOwnSlot] = useState(false) // class time typed by hand instead of one of the slots
   const [custom, setCustom] = useState<Custom>(NO_CUSTOM)
   const [projectCert, setProjectCert] = useState(false) // a project certificate comes with the course certificate
+  // internship letters the student needs, and the template for each ('' = Standard)
+  const [letters, setLetters] = useState({ offer: false, completion: false, offerTpl: '', completionTpl: '' })
   const [photo, setPhoto] = useState<Blob | null>(null)
   const [photoUrl, setPhotoUrl] = useState('')
   const [idCard, setIdCard] = useState<File | null>(null) // a picture or PDF of the Aadhaar card (optional)
@@ -230,6 +233,8 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
         totalFee: payPaise, feePlan: planPayload(plan, payPaise), listFee: totalPaise, courseFee: payBase, gstAmount: payGst,
         kind, previousRegistrationId: kind === 'upgrade' ? prev?.id ?? null : null,
         projectCertificate: projectCert,
+        internshipOffer: letters.offer, internshipCompletion: letters.completion,
+        offerTemplateId: letters.offer && letters.offerTpl ? letters.offerTpl : null, completionTemplateId: letters.completion && letters.completionTpl ? letters.completionTpl : null,
       })
       if (!res.ok || !res.data) return setError(res.ok ? 'Could not register' : res.error)
       let note = ''
@@ -424,6 +429,19 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
                 </div>
                 <small className="reg-note">Yes: the student also gets a project certificate with the course certificate.</small>
               </div>
+              {([['offer', 'offerTpl', 'Internship selection letter', 'internship_offer'], ['completion', 'completionTpl', 'Internship completion letter', 'internship_completion']] as const).map(([on, tpl, label, kind]) => (
+                <div key={on} className="reg-field">
+                  <span className="reg-field-label">{label}</span>
+                  <div className="reg-seg" role="radiogroup" aria-label={label}>
+                    <button type="button" role="radio" aria-checked={!letters[on]} className={!letters[on] ? 'on' : ''} onClick={() => setLetters((l) => ({ ...l, [on]: false }))}>No</button>
+                    <button type="button" role="radio" aria-checked={letters[on]} className={letters[on] ? 'on' : ''} onClick={() => setLetters((l) => ({ ...l, [on]: true }))}>Yes</button>
+                  </div>
+                  {letters[on] && <select className="reg-tpl" value={letters[tpl]} onChange={(e) => setLetters((l) => ({ ...l, [tpl]: e.target.value }))} aria-label={`${label} template`}>
+                    {templates.filter((t) => t.kind === kind).map((t) => <option key={t.id ?? 'std'} value={t.id ?? ''}>{t.name}</option>)}
+                  </select>}
+                  <small className="reg-note">{letters[on] ? 'The letter is set up in Internship Requests, where the role, stipend and hours are added. Can be changed later.' : 'Yes if this student needs it.'}</small>
+                </div>
+              ))}
               {custom.on
                 ? <label>Course duration (weeks)<input name="customWeeks" inputMode="numeric" value={custom.weeks} placeholder="e.g. 12" autoComplete="off" onChange={(e) => setCustom((c) => ({ ...c, weeks: digits(e.target.value).slice(0, 3) }))} /><small className="reg-note">{custom.weeks ? duration(Number(custom.weeks)) : 'How long the customized course runs.'}</small></label>
                 : <label>Course duration<input className="reg-fixed" value={courseTime} readOnly tabIndex={-1} /><small className="reg-note">Comes from the course.</small></label>}
@@ -549,7 +567,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
                   ['Type', kind === 'upgrade' ? `Upgrade${prev ? ` from ${prev.regNo}` : ''}` : 'New registration'],
                   ['Department', catalogs.departments.find((d) => d.id === f.deptId)?.name ?? '—'], ['Course', courseName],
                   ...(custom.on ? [['Modules', custom.modules.filter((m) => m.name.trim()).map((m) => (byModule ? `${m.name} (${inr(rupees(m.fee))})` : m.name)).join(', ') || '—'] as [string, string]] : []),
-                  ['Course duration', courseTime], ['Mode of classes', lookup(catalogs.classModes, f.classModeId)], ['Project certificate', projectCert ? 'Included' : 'Not included'],
+                  ['Course duration', courseTime], ['Mode of classes', lookup(catalogs.classModes, f.classModeId)], ['Project certificate', projectCert ? 'Included' : 'Not included'], ['Internship letters', [letters.offer && `Selection (${templates.find((t) => t.kind === 'internship_offer' && (t.id ?? '') === letters.offerTpl)?.name ?? 'Standard'})`, letters.completion && `Completion (${templates.find((t) => t.kind === 'internship_completion' && (t.id ?? '') === letters.completionTpl)?.name ?? 'Standard'})`].filter(Boolean).join(', ') || 'None'],
                   ['Class time', `${DAILY.find(([v]) => v === f.dailyMin)?.[1] ?? '—'} a day, ${f.daysPerWeek} days a week${classTime ? ` (${classTime})` : ''}`],
                   ['Course hours', totalHours ? `${totalHours} hours` : '—'], ['Expected to finish', endDate ? `${fmtDay(endDate)} (${span(runDays)})` : '—'],
                   ['Course fee', inr(feePaise)], [`GST (${f.gstPct}%)`, money(totalPaise - feePaise)], ['Total fees', inr(totalPaise)],

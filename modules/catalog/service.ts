@@ -41,8 +41,9 @@ export const createCourseInput = z.object({
   title: z.string().trim().min(2).max(120),
   baseFee: z.number().int().nonnegative(), // paise
   durationWeeks: z.number().int().positive().optional().nullable(),
+  skills: z.preprocess((v) => (v == null ? null : String(v).trim() || null), z.string().max(600).nullable()).optional(), // tools / skills taught: {{skills}} in internship letters
 })
-export type CreateCourseInput = z.infer<typeof createCourseInput>
+export type CreateCourseInput = z.input<typeof createCourseInput>
 
 export async function createCourse(tx: Tx, actor: Actor, raw: CreateCourseInput) {
   assertCan(actor, 'create', 'catalog')
@@ -54,12 +55,21 @@ export async function createCourse(tx: Tx, actor: Actor, raw: CreateCourseInput)
 
 export async function listCourses(tx: Tx) {
   const rows = await tx
-    .select({ id: courses.id, title: courses.title, baseFee: courses.baseFee, durationWeeks: courses.durationWeeks, department: departments.name })
+    .select({ id: courses.id, title: courses.title, baseFee: courses.baseFee, durationWeeks: courses.durationWeeks, skills: courses.skills, department: departments.name })
     .from(courses)
     .innerJoin(departments, eq(departments.id, courses.departmentId))
     .where(eq(courses.isActive, true))
     .orderBy(asc(departments.name), asc(courses.title))
   return rows
+}
+
+/** The tools / skills a course teaches (used for {{skills}} in internship letters). */
+export async function updateCourseSkills(tx: Tx, actor: Actor, id: string, skills: string) {
+  assertCan(actor, 'update', 'catalog')
+  const v = skills.trim().slice(0, 600) || null
+  const [c] = await tx.update(courses).set({ skills: v }).where(eq(courses.id, id)).returning({ id: courses.id })
+  if (!c) throw new Error('Course not found')
+  await audit(tx, actor, { action: 'update', entity: 'course', entityId: id, after: { skills: v } })
 }
 
 export type LeadCategoryRow = { id: string; name: string; isActive: boolean }

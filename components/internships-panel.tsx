@@ -10,7 +10,7 @@ import { Ban, FileBadge, FileText, Pencil, Plus, Search, Send } from 'lucide-rea
 import { cancelInternshipAction, createInternshipAction, issueCompletionAction, issueOfferAction, requestCompletionAction, updateInternshipAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
-import type { InternInput, InternListRow } from '@/modules/letters/service'
+import type { InternInput, InternListRow, RegistrationLetterRow, TemplateRef } from '@/modules/letters/service'
 
 const day = (k: string | null) => (k ? new Date(k.length > 10 ? k : `${k}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const inr = (paise: number | null) => (paise == null ? '—' : '₹' + (paise / 100).toLocaleString('en-IN'))
@@ -23,8 +23,10 @@ const STATUS: Record<string, { label: string; tone: string; what: string }> = {
   cancelled: { label: 'Cancelled', tone: 'red', what: 'The internship was cancelled.' },
 }
 
-export function InternshipsPanel({ page, data, filters, can, showBranch, needsBranch }: {
+export function InternshipsPanel({ page, data, fromReg, templates, filters, can, showBranch, needsBranch }: {
   page: 'requests' | 'complete'
+  fromReg: RegistrationLetterRow[]
+  templates: TemplateRef[]
   data: { tab: string; counts: Record<string, number>; rows: InternListRow[] }
   filters: { tab: string; q: string }
   can: { request: boolean; issue: boolean }
@@ -36,7 +38,7 @@ export function InternshipsPanel({ page, data, filters, can, showBranch, needsBr
   const notify = useNotify()
   const [pending, start] = useTransition()
   const [busy, setBusy] = useState<string | null>(null)
-  const [form, setForm] = useState<{ row: InternListRow | null } | null>(null)
+  const [form, setForm] = useState<{ row: InternListRow | null; prefill?: InternInput } | null>(null)
   const [completing, setCompleting] = useState<InternListRow | null>(null)
   const [cancelling, setCancelling] = useState<InternListRow | null>(null)
   const [q, setQ] = useState(filters.q)
@@ -47,7 +49,7 @@ export function InternshipsPanel({ page, data, filters, can, showBranch, needsBr
   }
 
   const tabs: [string, string][] = page === 'requests'
-    ? [['offer', 'Selection letter to issue'], ['active', 'Interning now'], ['ending', 'Ending this or next month'], ['requested', 'Completion requested'], ['all', 'All interns']]
+    ? [['from', 'From registrations'], ['offer', 'Selection letter to issue'], ['active', 'Interning now'], ['ending', 'Ending this or next month'], ['requested', 'Completion requested'], ['all', 'All interns']]
     : [['requested', 'Completion to issue'], ['completed', 'Completed'], ['cancelled', 'Cancelled'], ['all', 'All interns']]
   const current = filters.tab || tabs[0][0]
 
@@ -71,9 +73,29 @@ export function InternshipsPanel({ page, data, filters, can, showBranch, needsBr
       </ol>
 
       <div className="cd-tabs" role="tablist">
-        {tabs.map(([v, l]) => <button key={v} type="button" role="tab" aria-selected={current === v} className={current === v ? 'on' : ''} onClick={() => go({ tab: v })}>{l}<b>{data.counts[v] ?? 0}</b></button>)}
+        {tabs.map(([v, l]) => <button key={v} type="button" role="tab" aria-selected={current === v} className={current === v ? 'on' : ''} onClick={() => go({ tab: v })}>{l}<b>{v === 'from' ? fromReg.length : data.counts[v] ?? 0}</b></button>)}
       </div>
 
+      {current === 'from' ? (
+        <div className="panel table-panel">
+          <div className="panel-header"><div><h2>Students registered with internship letters</h2><span>Ticked at registration (or later from the Registration list). Set up their letters: the registration fills in what it knows; add the role, stipend and hours.</span></div></div>
+          <div className="table-scroll"><table>
+            <thead><tr><th>Student</th><th>Course</th>{showBranch && <th>Branch</th>}<th>Letters needed</th><th style={{ textAlign: 'right' }}>Action</th></tr></thead>
+            <tbody>
+              {fromReg.map((r) => (
+                <tr key={r.registrationId}>
+                  <td><strong>{r.name}</strong><small>{r.regNo} · {r.phone}</small></td>
+                  <td>{r.course ?? '—'}</td>
+                  {showBranch && <td>{r.branch}</td>}
+                  <td>{r.offer && <small>Selection — {templates.find((t) => t.kind === 'internship_offer' && t.id === r.offerTemplateId)?.name ?? 'Standard'}</small>}{r.completion && <small>Completion — {templates.find((t) => t.kind === 'internship_completion' && t.id === r.completionTemplateId)?.name ?? 'Standard'}</small>}</td>
+                  <td><div className="row-actions" style={{ justifyContent: 'flex-end' }}>{can.request ? <button type="button" className="button primary small" onClick={() => setForm({ row: null, prefill: r.prefill })}><Plus size={13} /> Set up letters</button> : <small>Branch staff set it up</small>}</div></td>
+                </tr>
+              ))}
+              {!fromReg.length && <tr><td colSpan={showBranch ? 5 : 4} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>No student is waiting. Tick the internship letters on a registration to see them here.</td></tr>}
+            </tbody>
+          </table></div>
+        </div>
+      ) : (
       <div className="panel table-panel">
         <div className="panel-header" style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
           <div><h2>{tabs.find(([v]) => v === current)?.[1]}</h2><span>{data.rows.length} intern{data.rows.length === 1 ? '' : 's'}. Point at a status for what it means.</span></div>
@@ -115,7 +137,9 @@ export function InternshipsPanel({ page, data, filters, can, showBranch, needsBr
         </table></div>
       </div>
 
-      {form && <InternForm row={form.row} onClose={() => setForm(null)} onDone={(m) => { setForm(null); notify(m); router.refresh() }} />}
+      )}
+
+      {form && <InternForm row={form.row} prefill={form.prefill} templates={templates} onClose={() => setForm(null)} onDone={(m) => { setForm(null); notify(m); router.refresh() }} />}
       {completing && <CompleteForm row={completing} onClose={() => setCompleting(null)} onDone={(m) => { setCompleting(null); notify(m); router.refresh() }} />}
       {cancelling && <CancelForm row={cancelling} onClose={() => setCancelling(null)} onDone={(m) => { setCancelling(null); notify(m); router.refresh() }} />}
     </section>
@@ -124,9 +148,10 @@ export function InternshipsPanel({ page, data, filters, can, showBranch, needsBr
 
 const EMPTY: InternInput = { name: '', gender: null, phone: '', email: '', address: '', designation: '', domain: '', trainingFrom: '', trainingTo: '', trainingLocation: '', fromDate: '', toDate: '', stipend: null, workLocation: '', workingHours: '9:00 AM to 6:00 PM', workMode: 'As assigned by the company, depending on business requirements and work responsibilities.', responsibilities: '', skills: '', project: '' }
 
-function InternForm({ row, onClose, onDone }: { row: InternListRow | null; onClose: () => void; onDone: (m: string) => void }) {
-  const [f, setF] = useState<InternInput>(row?.input ?? EMPTY)
+function InternForm({ row, prefill, templates, onClose, onDone }: { row: InternListRow | null; prefill?: InternInput; templates: TemplateRef[]; onClose: () => void; onDone: (m: string) => void }) {
+  const [f, setF] = useState<InternInput>(row?.input ?? (prefill ? ({ ...EMPTY, ...Object.fromEntries(Object.entries(prefill).filter(([, v]) => v != null)) } as InternInput) : EMPTY))
   const [stipend, setStipend] = useState(row?.input.stipend != null ? String(row.input.stipend / 100) : '')
+  const [paid, setPaid] = useState(!!row?.input.stipend)
   const [err, setErr] = useState('')
   const [pending, start] = useTransition()
   const set = (p: Partial<InternInput>) => setF({ ...f, ...p })
@@ -136,12 +161,16 @@ function InternForm({ row, onClose, onDone }: { row: InternListRow | null; onClo
   return (
     <Modal title={row ? `Edit intern — ${row.name}` : 'Add intern'} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); start(async () => {
-        const input = { ...f, stipend: stipend.trim() ? Math.round(Number(stipend) * 100) : null }
+        const input = { ...f, stipend: paid && stipend.trim() ? Math.round(Number(stipend) * 100) : null }
         const res = row ? await updateInternshipAction(row.id, input) : await createInternshipAction(input)
         if (!res.ok) return setErr(res.error)
         onDone(row ? 'Intern saved' : `Intern added (${(res as { data?: string }).data}). The selection letter is ready to issue.`)
       }) }}>
-        <p className="section-hint">Everything here fills the letters by itself. Fields left empty show as a gap in the letter, so fill what the letter needs.</p>
+        <p className="section-hint">{prefill ? 'Filled in from the registration; add the role, stipend, hours and place the letter needs.' : 'Everything here fills the letters by itself.'} Fields left empty show as a gap in the letter, so fill what the letter needs.</p>
+        <div className="wl-form" style={{ marginBottom: 12 }}>
+          <label>Selection letter template<select value={f.offerTemplateId ?? ''} disabled={f.wantsOffer === false} onChange={(e) => set({ offerTemplateId: e.target.value || null })}>{templates.filter((t) => t.kind === 'internship_offer').map((t) => <option key={t.id ?? 'std'} value={t.id ?? ''}>{t.name}</option>)}</select>{f.wantsOffer === false && <small className="reg-note">No selection letter: only the completion certificate.</small>}</label>
+          <label>Completion letter template<select value={f.completionTemplateId ?? ''} onChange={(e) => set({ completionTemplateId: e.target.value || null })}>{templates.filter((t) => t.kind === 'internship_completion').map((t) => <option key={t.id ?? 'std'} value={t.id ?? ''}>{t.name}</option>)}</select></label>
+        </div>
         <div className="wl-form">
           {txt('name', 'Full name', { req: true })}
           <label>Gender (for he / she in the letters)<select value={f.gender ?? ''} onChange={(e) => set({ gender: (e.target.value || null) as InternInput['gender'] })}><option value="">—</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option></select></label>
@@ -151,7 +180,14 @@ function InternForm({ row, onClose, onDone }: { row: InternListRow | null; onClo
           {txt('trainingFrom', 'Training from', { type: 'date' })}{txt('trainingTo', 'Training to', { type: 'date' })}
           {txt('trainingLocation', 'Training location', { ph: 'e.g. Jalandhar' })}{txt('workLocation', 'Working location', { ph: 'e.g. Amritsar, Punjab' })}
           {txt('fromDate', 'Internship from', { req: true, type: 'date' })}{txt('toDate', 'Internship to', { req: true, type: 'date' })}
-          <label>Monthly stipend (₹)<input inputMode="numeric" placeholder="Empty = unpaid" value={stipend} onChange={(e) => setStipend(e.target.value.replace(/[^\d.]/g, ''))} /></label>
+          <div className="reg-field">
+            <span className="reg-field-label">Stipend</span>
+            <div className="reg-seg" role="radiogroup" aria-label="Stipend">
+              <button type="button" role="radio" aria-checked={!paid} className={!paid ? 'on' : ''} onClick={() => { setPaid(false); setStipend('') }}>No (unpaid)</button>
+              <button type="button" role="radio" aria-checked={paid} className={paid ? 'on' : ''} onClick={() => setPaid(true)}>Yes</button>
+            </div>
+            {paid && <input className="reg-tpl" inputMode="numeric" required placeholder="₹ per month, e.g. 10000" value={stipend} onChange={(e) => setStipend(e.target.value.replace(/[^\d.]/g, ''))} />}
+          </div>
           {txt('workingHours', 'Working hours')}
           <label className="wide">Work mode<input value={f.workMode ?? ''} onChange={(e) => set({ workMode: e.target.value })} /></label>
           <label className="wide">Roles and responsibilities<textarea rows={6} placeholder={'One per line, e.g.\n1. Manage social media pages.\n2. Prepare campaign reports.'} value={f.responsibilities ?? ''} onChange={(e) => set({ responsibilities: e.target.value })} /><small className="reg-note">Numbered lines (1. 2. 3.) and **bold** headings work as in the letter.</small></label>

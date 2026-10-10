@@ -88,7 +88,10 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
       customCourse: custom ? { durationWeeks: custom.durationWeeks ?? null, feeMode: custom.feeMode, modules: custom.modules.map((m) => ({ name: m.name, fee: m.fee ?? null })) } : null,
       enrollmentDate: input.enrollmentDate, joiningDate: input.joiningDate ?? null,
       classMinutesPerDay: input.classMinutesPerDay ?? null, classDaysPerWeek: input.classDaysPerWeek ?? null, classStartTime: input.classStartTime ?? null,
-      courseHours: input.courseHours ?? null, expectedEndDate: input.expectedEndDate ?? null, totalFee, listFee: input.listFee ?? null, courseFee: input.courseFee ?? null, gstAmount: input.gstAmount ?? null, projectCertificate: input.projectCertificate ?? false, createdBy: actor.userId,
+      courseHours: input.courseHours ?? null, expectedEndDate: input.expectedEndDate ?? null, totalFee, listFee: input.listFee ?? null, courseFee: input.courseFee ?? null, gstAmount: input.gstAmount ?? null, projectCertificate: input.projectCertificate ?? false,
+      internshipOffer: input.internshipOffer ?? false, internshipCompletion: input.internshipCompletion ?? false,
+      offerTemplateId: input.internshipOffer ? input.offerTemplateId ?? null : null, completionTemplateId: input.internshipCompletion ? input.completionTemplateId ?? null : null,
+      createdBy: actor.userId,
     })
     .returning()
   await postCharge(tx, actor, { id: reg.id, branchId, totalFee })
