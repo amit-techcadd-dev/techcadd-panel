@@ -3,7 +3,7 @@ import type { Action, Resource } from '@/lib/auth/permissions'
 
 type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
-  | 'Dashboard' | 'Random Call' | 'Leads' | 'Web Leads' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'Registration Update' | 'My Leads' | 'Lead Distribution'
+  | 'Dashboard' | 'Random Call' | 'Leads' | 'Web Leads' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution'
   | 'Fees' | 'Collection' | 'Students' | 'Attendance' | 'Timetable' | 'Courses' | 'Reports' | 'Graphs' | 'Integrations' | 'Calendar' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Settings'
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
@@ -17,7 +17,6 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Enquiry', path: '/enquiries', group: 'Admissions', allowed: (ok) => ok('read', 'enquiry') },
   { key: 'Registration', path: '/registrations', group: 'Admissions', allowed: (ok) => ok('read', 'registration') },
   { key: 'Enquiry Update', path: '/enquiries/update', group: 'Admissions', allowed: (ok) => ok('read', 'enquiry') },
-  { key: 'Registration Update', path: '/registrations/update', group: 'Admissions', allowed: (ok) => ok('read', 'registration') },
   // Reports: the numbers, charts and the day-by-day calendar of the admissions work.
   { key: 'Collection', path: '/collection', group: 'Reports', allowed: (ok) => ok('read', 'fee') },
   { key: 'Reports', path: '/reports', group: 'Reports', allowed: (ok) => ok('read', 'report') },

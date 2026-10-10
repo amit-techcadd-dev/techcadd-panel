@@ -109,6 +109,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
   const [prev, setPrev] = useState<RegistrationForUpgrade | null>(null) // upgrade: the older registration
   const [ownSlot, setOwnSlot] = useState(false) // class time typed by hand instead of one of the slots
   const [custom, setCustom] = useState<Custom>(NO_CUSTOM)
+  const [projectCert, setProjectCert] = useState(false) // a project certificate comes with the course certificate
   const [photo, setPhoto] = useState<Blob | null>(null)
   const [photoUrl, setPhotoUrl] = useState('')
   const [idCard, setIdCard] = useState<File | null>(null) // a picture or PDF of the Aadhaar card (optional)
@@ -228,6 +229,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
         classMinutesPerDay: Number(f.dailyMin), classDaysPerWeek: Number(f.daysPerWeek), classStartTime: f.classStart || null, courseHours: totalHours || null, expectedEndDate: endDate || null,
         totalFee: payPaise, feePlan: planPayload(plan, payPaise), listFee: totalPaise, courseFee: payBase, gstAmount: payGst,
         kind, previousRegistrationId: kind === 'upgrade' ? prev?.id ?? null : null,
+        projectCertificate: projectCert,
       })
       if (!res.ok || !res.data) return setError(res.ok ? 'Could not register' : res.error)
       let note = ''
@@ -414,6 +416,14 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
                 </button>
               </label>
               <label>Mode of classes<span className="required-mark">*</span><select name="classModeId" value={f.classModeId} required onChange={(e) => set({ classModeId: e.target.value })}><option value="" disabled>Select mode</option>{catalogs.classModes.map((m) => <option key={m.id} value={m.id}>{m.value}</option>)}</select></label>
+              <div className="reg-field">
+                <span className="reg-field-label">Project certificate included</span>
+                <div className="reg-seg" role="radiogroup" aria-label="Project certificate included">
+                  <button type="button" role="radio" aria-checked={!projectCert} className={!projectCert ? 'on' : ''} onClick={() => setProjectCert(false)}>No</button>
+                  <button type="button" role="radio" aria-checked={projectCert} className={projectCert ? 'on' : ''} onClick={() => setProjectCert(true)}>Yes</button>
+                </div>
+                <small className="reg-note">Yes: the student also gets a project certificate with the course certificate.</small>
+              </div>
               {custom.on
                 ? <label>Course duration (weeks)<input name="customWeeks" inputMode="numeric" value={custom.weeks} placeholder="e.g. 12" autoComplete="off" onChange={(e) => setCustom((c) => ({ ...c, weeks: digits(e.target.value).slice(0, 3) }))} /><small className="reg-note">{custom.weeks ? duration(Number(custom.weeks)) : 'How long the customized course runs.'}</small></label>
                 : <label>Course duration<input className="reg-fixed" value={courseTime} readOnly tabIndex={-1} /><small className="reg-note">Comes from the course.</small></label>}
@@ -539,7 +549,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName }: { cata
                   ['Type', kind === 'upgrade' ? `Upgrade${prev ? ` from ${prev.regNo}` : ''}` : 'New registration'],
                   ['Department', catalogs.departments.find((d) => d.id === f.deptId)?.name ?? '—'], ['Course', courseName],
                   ...(custom.on ? [['Modules', custom.modules.filter((m) => m.name.trim()).map((m) => (byModule ? `${m.name} (${inr(rupees(m.fee))})` : m.name)).join(', ') || '—'] as [string, string]] : []),
-                  ['Course duration', courseTime], ['Mode of classes', lookup(catalogs.classModes, f.classModeId)],
+                  ['Course duration', courseTime], ['Mode of classes', lookup(catalogs.classModes, f.classModeId)], ['Project certificate', projectCert ? 'Included' : 'Not included'],
                   ['Class time', `${DAILY.find(([v]) => v === f.dailyMin)?.[1] ?? '—'} a day, ${f.daysPerWeek} days a week${classTime ? ` (${classTime})` : ''}`],
                   ['Course hours', totalHours ? `${totalHours} hours` : '—'], ['Expected to finish', endDate ? `${fmtDay(endDate)} (${span(runDays)})` : '—'],
                   ['Course fee', inr(feePaise)], [`GST (${f.gstPct}%)`, money(totalPaise - feePaise)], ['Total fees', inr(totalPaise)],

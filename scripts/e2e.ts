@@ -382,14 +382,14 @@ async function main() {
       await m.locator('.modal-actions').getByRole('button', { name: 'Close', exact: true }).click()
     }, cp)
 
-    await ok('Registration Update: On Hold needs a reason, then back to Active', async () => {
-      await go(cp, 'Registration Update')
+    await ok('Registration status: On Hold needs a reason, then back to Active', async () => {
+      await go(cp, 'Registration')
       const row = cp.locator('tr', { hasText: regNo })
-      await row.getByRole('button', { name: 'Update' }).click()
+      await row.getByRole('button', { name: `Update status of ${regNo}` }).click()
       let m = cp.locator('.modal-card')
       await m.locator('select').selectOption({ label: 'On Hold' }); await m.locator('textarea').fill('exam break')
       await m.getByRole('button', { name: 'Update status' }).click(); await toast(cp, /On Hold/); await cp.locator('tr', { hasText: regNo }).getByText('On Hold', { exact: true }).waitFor()
-      await row.getByRole('button', { name: 'Update' }).click()
+      await row.getByRole('button', { name: `Update status of ${regNo}` }).click()
       m = cp.locator('.modal-card')
       await m.locator('select').selectOption({ label: 'Active' })
       await m.getByRole('button', { name: 'Update status' }).click(); await toast(cp, /Active/); await cp.locator('tr', { hasText: regNo }).getByText('Active', { exact: true }).waitFor()

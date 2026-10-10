@@ -88,7 +88,7 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
       customCourse: custom ? { durationWeeks: custom.durationWeeks ?? null, feeMode: custom.feeMode, modules: custom.modules.map((m) => ({ name: m.name, fee: m.fee ?? null })) } : null,
       enrollmentDate: input.enrollmentDate, joiningDate: input.joiningDate ?? null,
       classMinutesPerDay: input.classMinutesPerDay ?? null, classDaysPerWeek: input.classDaysPerWeek ?? null, classStartTime: input.classStartTime ?? null,
-      courseHours: input.courseHours ?? null, expectedEndDate: input.expectedEndDate ?? null, totalFee, listFee: input.listFee ?? null, courseFee: input.courseFee ?? null, gstAmount: input.gstAmount ?? null, createdBy: actor.userId,
+      courseHours: input.courseHours ?? null, expectedEndDate: input.expectedEndDate ?? null, totalFee, listFee: input.listFee ?? null, courseFee: input.courseFee ?? null, gstAmount: input.gstAmount ?? null, projectCertificate: input.projectCertificate ?? false, createdBy: actor.userId,
     })
     .returning()
   await postCharge(tx, actor, { id: reg.id, branchId, totalFee })
@@ -100,7 +100,7 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
     const [enq] = await tx.select({ status: enquiries.status }).from(enquiries).where(eq(enquiries.id, enquiryId))
     if (enq.status !== 'joined') await transitionEnquiry(tx, actor, { enquiryId, to: 'joined', note: `Registered as ${regNo}` })
   }
-  await audit(tx, actor, { action: 'create', entity: 'registration', entityId: reg.id, after: { regNo, personId, totalFee } })
+  await audit(tx, actor, { action: 'create', entity: 'registration', entityId: reg.id, after: { regNo, personId, totalFee, projectCertificate: input.projectCertificate ?? false } })
   return reg
 }
 

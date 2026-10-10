@@ -1,4 +1,4 @@
-import { date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
+import { boolean, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
 import { branches, courses, departments, lookups, users } from './core'
 import { enquiries, persons } from './admissions'
 import type { FeePlan } from '@/modules/fees/plan'
@@ -38,6 +38,7 @@ export const registrations = pgTable(
     listFee: integer('list_fee'), // paise: the course's fee with GST before any offer; the discount given = listFee - totalFee
     courseFee: integer('course_fee'), // paise, before GST; with gstAmount it adds up to totalFee (both NULL on older records)
     gstAmount: integer('gst_amount'), // paise
+    projectCertificate: boolean('project_certificate').notNull().default(false), // a project certificate is given with the course certificate
     status: registrationStatusEnum('status').notNull().default('active'),
     legacyRegNo: text('legacy_reg_no'), // ID from the old records (Excel/paper), kept as-is on import (insti.md §11)
     createdBy: uuid('created_by').references(() => users.id),

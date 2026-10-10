@@ -51,6 +51,7 @@ export const createRegistrationInput = z
     feePlan: feePlanInput.optional().nullable(), // paid in full or in installments; without it the next installment is asked for with each payment
     kind: z.enum(['new', 'upgrade']).default('new'),
     previousRegistrationId: optUuid,
+    projectCertificate: z.boolean().default(false), // a project certificate comes with the course certificate
   })
   .refine((v) => v.enquiryId || v.person, { message: 'Pick an enquiry or enter the student details' })
   .refine((v) => (v.courseFee == null) === (v.gstAmount == null) && (v.courseFee == null || v.courseFee + v.gstAmount! === v.totalFee), { message: 'Course fee and GST must add up to the total fee' })
