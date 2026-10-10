@@ -146,9 +146,11 @@ export async function updateLead(tx: Tx, actor: Actor, raw: UpdateLeadInput) {
     if (other) throw new Error('Another student in this branch already has this phone number')
     await tx.update(persons).set({ firstName: b.person.firstName, lastName: b.person.lastName || null, phone: b.person.phone, phoneNorm: norm, altPhone: b.person.altPhone || null }).where(eq(persons.id, enq.personId))
   }
+  // A lead the website sent keeps its source (Website): it is a fact about where it came from, not a choice.
+  const fromWebsite = !!enq.sourceUrl || Number((await tx.execute<{ n: number }>(sql`select count(*)::int as n from web_leads where enquiry_id = ${enq.id}`)).rows[0]?.n ?? 0) > 0
   await tx.update(enquiries).set({
     ...after,
-    ...(b && { sourceId: b.sourceId ?? null, departmentId: b.departmentId ?? null, courseId: b.courseId ?? null, classModeId: b.classModeId ?? null, courseFee: b.courseFee ?? null, proposedFee: b.proposedFee ?? null }),
+    ...(b && { sourceId: fromWebsite ? enq.sourceId : b.sourceId ?? null, departmentId: b.departmentId ?? null, courseId: b.courseId ?? null, classModeId: b.classModeId ?? null, courseFee: b.courseFee ?? null, proposedFee: b.proposedFee ?? null }),
     updatedAt: new Date(),
   }).where(eq(enquiries.id, enq.id))
   await audit(tx, actor, {

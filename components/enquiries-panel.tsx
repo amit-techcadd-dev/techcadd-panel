@@ -332,6 +332,7 @@ function LeadForm({ row, catalogs, tabs, onClose, onDone }: { row: EnquiryRow; c
   const pick = (label: string, value: string, set: (v: string) => void, opts: { id: string; value: string }[]) => (
     <label>{label}<select value={value} onChange={(e) => set(e.target.value)}><option value="">—</option>{opts.map((o) => <option key={o.id} value={o.id}>{o.value}</option>)}</select></label>
   )
+  const fromWebsite = !!row.sourceUrl || catalogs.sources.find((o) => o.id === row.sourceId)?.value === 'Website'
   return (
     <Modal title={`Edit — ${row.enquiryNo}`} onClose={onClose}>
       <form onSubmit={save}>
@@ -343,7 +344,10 @@ function LeadForm({ row, catalogs, tabs, onClose, onDone }: { row: EnquiryRow; c
             <label>Last name<input maxLength={100} value={b.lastName} onChange={(e) => setB({ ...b, lastName: e.target.value })} placeholder="Optional" /></label>
             <label>Contact no.<span className="required-mark">*</span><input type="tel" required value={b.phone} onChange={(e) => setB({ ...b, phone: e.target.value })} placeholder="10-digit mobile" /></label>
             <label>Alternate no.<input type="tel" value={b.altPhone} onChange={(e) => setB({ ...b, altPhone: e.target.value })} placeholder="Optional" /></label>
-            {pick(row.visited ? 'Source of enquiry' : 'Lead came from', b.sourceId, (v) => setB({ ...b, sourceId: v }), catalogs.sources)}
+            {/* a lead the website sent keeps its source: it came from the website, whatever is picked later */}
+            {fromWebsite
+              ? <label>{row.visited ? 'Source of enquiry' : 'Lead came from'}<select value={b.sourceId} disabled title="This lead came from the website form, so its source cannot be changed">{catalogs.sources.filter((o) => o.id === b.sourceId).map((o) => <option key={o.id} value={o.id}>{o.value}</option>)}{!b.sourceId && <option value="">Website</option>}</select><small className="reg-note">Came from the website form — cannot be changed.</small></label>
+              : pick(row.visited ? 'Source of enquiry' : 'Lead came from', b.sourceId, (v) => setB({ ...b, sourceId: v }), catalogs.sources)}
             {pick('Mode of classes', b.classModeId, (v) => setB({ ...b, classModeId: v }), catalogs.classModes)}
             <label>Department
               <select value={b.departmentId} onChange={(e) => { const d = e.target.value; setB({ ...b, departmentId: d, courseId: catalogs.courses.some((c) => c.id === b.courseId && (!d || c.departmentId === d)) ? b.courseId : '' }) }}><option value="">—</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
