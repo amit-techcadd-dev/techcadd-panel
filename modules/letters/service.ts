@@ -299,7 +299,7 @@ export async function listInternships(tx: Tx, actor: Actor, q: { tab: string; q?
     select i.*, b.name as branch_name, b.address as branch_address, b.city as branch_city, (i.to_date - ${q.today}::date) as days_left,
       coalesce(i.training_from, coalesce(rg.joining_date, rg.enrollment_date)) as training_from, coalesce(i.training_to, rg.expected_end_date) as training_to
     from internships i join branches b on b.id = i.branch_id left join registrations rg on rg.id = i.registration_id where ${where} and ${tabSql[tab]}
-    order by case i.status when 'offer_requested' then 0 when 'completion_requested' then 1 when 'offer_issued' then 2 else 3 end, i.to_date asc
+    order by i.created_at desc
     limit 300`)).rows
   const [c] = (await tx.execute<Record<string, number>>(sql`
     select ${sql.join(Object.entries(tabSql).map(([k, s]) => sql`count(*) filter (where ${s})::int as ${sql.raw(k)}`), sql`, `)}

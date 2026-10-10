@@ -83,7 +83,7 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
       ce.id as certificate_id, ce.cert_no, ce.issued_at::text as issued_at, ce.verification_hash,
       r.status::text as reg_status, el.sessions_total, el.attendance_pct, el.min_attendance_pct, el.capstone_ok
     ${FROM} where ${filtered}
-    order by (${stageSql} = 'approved') desc, (${stageSql} = 'waiting') desc, ${q.period ? sql`r.expected_end_date asc,` : sql``} coalesce(r.joining_date, r.enrollment_date) desc
+    order by ${q.period ? sql`r.expected_end_date asc,` : sql``} coalesce(ce.issued_at, rq.requested_at, r.created_at) desc
     limit ${LIMIT}`)).rows
 
   const [c] = (await tx.execute<Record<string, number>>(sql`

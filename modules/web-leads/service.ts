@@ -74,7 +74,7 @@ async function placeIn(tx: Tx, lead: LeadRow, branchId: string, by: 'website' | 
   let problem: string | null = isMobile(lead.phone) ? null : NO_MOBILE
   if (!problem) {
     try {
-      placed = await tx.transaction((sp) => placeWebEnquiry(sp as Tx, branchId, { name: lead.name, phone: lead.phone!, email: lead.email, course: lead.course, location: lead.location, message: lead.message, sourceUrl: lead.sourceUrl, siteHost: lead.siteHost }, byUser))
+      placed = await tx.transaction((sp) => placeWebEnquiry(sp as Tx, branchId, { name: lead.name, phone: lead.phone!, email: lead.email, course: lead.course, location: lead.location, message: lead.message, sourceUrl: lead.sourceUrl, siteHost: lead.siteHost, submittedAt: lead.submittedAt }, byUser))
     } catch (e) {
       log.error('weblead.place_failed', { id: lead.id, error: e })
       problem = 'It could not be made a lead (a server error). Head office can send it again.'

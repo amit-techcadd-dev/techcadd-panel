@@ -154,7 +154,7 @@ export async function listBatches(tx: Tx, actor: Actor) {
     from batches b join departments d on d.id = b.department_id
     left join courses c on c.id = b.course_id left join users u on u.id = b.trainer_id
     left join lateral (select x.branch_label, x.trainer_label from trainer_requests x where x.batch_id = b.id and x.trainer_id = b.trainer_id and x.status = 'accepted' order by x.decided_at desc limit 1) tr on true
-    where b.is_active order by b.name`)
+    where b.is_active order by b.created_at desc`)
   const all = res.rows.map((r) => ({ id: r.id, name: r.name, department: r.department, course: r.course, trainer: r.trainer_label ?? r.trainer, trainerId: r.trainer_id, timing: r.timing, capacity: r.capacity, members: r.members, otherBranch: r.other_branch }))
   return !can(actor, 'update', 'batch') ? all.filter((b) => b.trainerId === actor.userId) : all
 }

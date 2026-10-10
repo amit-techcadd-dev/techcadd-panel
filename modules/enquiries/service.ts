@@ -34,7 +34,9 @@ const leadColumns = (l: z.infer<typeof leadInput>, visitedAt: Date | null = null
 })
 
 /** A website form, as a Lead of a branch. `byUser` = who sent it there (null: placed on arrival, by the website's address). */
-export type WebEnquiry = { name: string; phone: string; email?: string | null; course?: string | null; location?: string | null; message?: string | null; sourceUrl?: string | null; siteHost: string }
+export type WebEnquiry = { name: string; phone: string; email?: string | null; course?: string | null; location?: string | null; message?: string | null; sourceUrl?: string | null; siteHost: string
+  /** When the form was sent on the website: the lead is dated by it, so Leads lists it in the same order as Web Leads. */
+  submittedAt?: Date | null }
 
 /**
  * A website lead in this branch: a new Lead (source Website, the page it came from), or, when this phone number already
@@ -66,6 +68,7 @@ export async function placeWebEnquiry(tx: Tx, branchId: string, w: WebEnquiry, b
     enquiryNo, branchId, personId: person.id, sourceId: source?.id ?? null, sourceUrl: w.sourceUrl ?? null,
     courseId: course?.id ?? null, departmentId: course?.departmentId ?? null,
     location: w.location?.slice(0, 200) || null, visited: false, createdBy: byUser,
+    ...(w.submittedAt ? { createdAt: new Date(w.submittedAt) } : {}),
   }).returning()
   await tx.insert(enquiryEvents).values({ enquiryId: enq.id, branchId, byUser, fromStatus: null, toStatus: 'new', note })
   await tx.insert(auditLogs).values({ userId: byUser, branchId, action: 'create', entity: 'enquiry', entityId: enq.id, after: { enquiryNo, personId: person.id, source: 'website', site: w.siteHost } as never })

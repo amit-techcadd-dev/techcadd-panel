@@ -132,7 +132,7 @@ export async function branchTeam(tx: Tx, branchId: string): Promise<TeamMember[]
       case when u.branch_id = ${branchId} then null else (select hb.code from branches hb where hb.id = u.branch_id) end as home
     from users u where (u.branch_id = ${branchId} or exists (select 1 from user_branches ub where ub.user_id = u.id and ub.branch_id = ${branchId})) and u.deleted_at is null
       and not exists (select 1 from user_roles s where s.user_id = u.id and s.role = 'student')
-    order by (u.branch_id = ${branchId}) desc, u.created_at`)
+    order by (u.branch_id = ${branchId}) desc, u.created_at desc`)
   return rows.rows.map((r) => ({ id: r.id, name: r.name, email: r.email, phone: r.phone, roles: r.roles, isActive: r.is_active, signedIn: !!r.last_login_at, home: r.home }))
 }
 

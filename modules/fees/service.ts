@@ -277,7 +277,7 @@ export async function listFeeChangeRequests(tx: Tx, actor: Actor): Promise<FeeCh
   const res = await tx.execute<Record<string, never>>(sql`
     select q.id, q.registration_id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, r.total_fee, q.new_total, q.requested_plan, q.reason, u.name as requested_by, q.requested_at
     from fee_change_requests q join registrations r on r.id = q.registration_id join persons p on p.id = r.person_id left join users u on u.id = q.requested_by
-    where q.status = 'pending' order by q.requested_at limit 100`)
+    where q.status = 'pending' order by q.requested_at desc limit 100`)
   return res.rows.map((r) => ({ id: r.id, registrationId: r.registration_id, regNo: r.reg_no, name: r.name, currentTotal: r.total_fee, newTotal: r.new_total, plan: r.requested_plan, reason: r.reason, requestedBy: r.requested_by, requestedAt: new Date(r.requested_at).toISOString() }))
 }
 
@@ -390,7 +390,7 @@ const FEES_FROM = sql`
 
 /**
  * Filters (query.f): balance (due|cleared|overdue), status (registration), dept. Date range = next installment due date.
- * Sort: due, balance, paid, total, name, reg, enrolled. Default: dues first, earliest installment first.
+ * Sort: due, balance, paid, total, name, reg, enrolled. Default: newest first (with a "Due in" month: by due date).
  */
 function feesWhere(query: ListQuery) {
   const c = cleanQuery(query)
@@ -421,7 +421,7 @@ export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?:
   const month = dueMonth(c)
   const order = FEE_SORTS[c.sort]
     ? sql.raw(`${FEE_SORTS[c.sort]} ${c.dir} nulls last, r.created_at desc`)
-    : sql`(b.balance > 0) desc, nx.due_date nulls last, r.created_at desc`
+    : month ? sql`nx.due_date nulls last, r.created_at desc` : sql`r.created_at desc` // newest first; a "Due in" month lists by due date
   const res = await tx.execute<{
     registration_id: string; reg_no: string; name: string; phone: string; course: string; status: string
     charged: number; discounted: number; paid: number; balance: number

@@ -41,7 +41,7 @@ export async function listUsers(tx: Tx, actor: Actor): Promise<StaffRow[]> {
   const res = await tx.execute<{ id: string; name: string; email: string; phone: string | null; roles: Role[]; code: string | null; bname: string | null; is_active: boolean; created_at: string; last_login_at: string | null }>(sql`
     select u.id, u.name, u.email, u.phone, u.is_active, b.code, b.name as bname, to_json(u.created_at) #>> '{}' as created_at, to_json(u.last_login_at) #>> '{}' as last_login_at,
       coalesce((select array_agg(ur.role::text order by ur.role) from user_roles ur where ur.user_id = u.id), '{}') as roles
-    from users u left join branches b on b.id = u.branch_id where u.deleted_at is null order by u.is_active desc, u.name`)
+    from users u left join branches b on b.id = u.branch_id where u.deleted_at is null order by u.created_at desc`)
   return res.rows.map((r) => ({
     id: r.id, name: r.name, email: r.email, phone: r.phone, roles: r.roles, branchCode: r.code, branchName: r.bname, isActive: r.is_active,
     createdAt: new Date(r.created_at).toISOString(), lastLoginAt: r.last_login_at ? new Date(r.last_login_at).toISOString() : null,
