@@ -236,6 +236,26 @@ export async function shareStaff(tx: Tx, actor: Actor, branchId: string, userId:
   return { name: u.name }
 }
 
+/**
+ * Head office moves a staff member's home branch to `branchId` (one they may already also work in). `keepOld`: the old
+ * home stays one of their branches; otherwise they leave it. Their login, roles and records stay as they are.
+ */
+export async function setHomeBranch(tx: Tx, actor: Actor, userId: string, branchId: string, keepOld: boolean) {
+  assertCan(actor, 'update', 'branch')
+  const [u] = await tx.select().from(users).where(and(eq(users.id, userId), isNull(users.deletedAt)))
+  if (!u?.branchId) throw new Error('Choose a branch staff member')
+  if (u.branchId === branchId) throw new Error(`This is already ${u.name}'s home branch`)
+  const [b] = await tx.select({ id: branches.id, name: branches.name }).from(branches).where(eq(branches.id, branchId))
+  if (!b) throw new Error('Branch not found')
+  const held = (await tx.select({ role: userRoles.role }).from(userRoles).where(eq(userRoles.userId, userId))).map((r) => r.role)
+  if (held.includes('student')) throw new Error('A student belongs to the branch they registered in')
+  await tx.update(users).set({ branchId }).where(eq(users.id, userId))
+  await tx.delete(userBranches).where(and(eq(userBranches.userId, userId), eq(userBranches.branchId, branchId)))
+  if (keepOld) await tx.insert(userBranches).values({ userId, branchId: u.branchId }).onConflictDoNothing()
+  await audit(tx, actor, { action: 'set_home_branch', entity: 'user', entityId: userId, before: { branchId: u.branchId }, after: { branchId, keepOld } })
+  return { name: u.name, branch: b.name }
+}
+
 export async function unshareStaff(tx: Tx, actor: Actor, branchId: string, userId: string) {
   assertCan(actor, 'update', 'branch')
   await tx.delete(userBranches).where(and(eq(userBranches.userId, userId), eq(userBranches.branchId, branchId)))

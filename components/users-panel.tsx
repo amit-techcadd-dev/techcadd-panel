@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react'
 import { Building2, Plus, X } from 'lucide-react'
-import { createUserAction, deleteUserAction, resetUserPasswordAction, setUserActiveAction, setUserRolesAction, shareStaffAction, unshareStaffAction, type NewMember } from '@/app/actions'
+import { createUserAction, deleteUserAction, resetUserPasswordAction, setHomeBranchAction, setUserActiveAction, setUserRolesAction, shareStaffAction, unshareStaffAction, type NewMember } from '@/app/actions'
 import { useRouter } from 'next/navigation'
 import { DeleteButton } from '@/components/delete-button'
 import { Err, Modal } from '@/components/modal'
@@ -197,10 +197,11 @@ function BranchesForm({ user, branches, onClose, notify, onChanged }: {
   user: StaffRow; branches: { id: string; code: string; name: string }[]; onClose: () => void; notify: (m: string) => void; onChanged: () => void
 }) {
   const [also, setAlso] = useState(user.alsoBranches)
+  const [home, setHome] = useState(branches.find((b) => b.id === user.branchId) ?? { id: user.branchId!, code: user.branchCode ?? '', name: user.branchName ?? '' })
   const [pick, setPick] = useState('')
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
-  const free = branches.filter((b) => b.id !== user.branchId && !also.some((a) => a.id === b.id))
+  const free = branches.filter((b) => b.id !== home.id && !also.some((a) => a.id === b.id))
   const add = () => start(async () => {
     setError('')
     const b = branches.find((x) => x.id === pick)
@@ -215,21 +216,34 @@ function BranchesForm({ user, branches, onClose, notify, onChanged }: {
     if (!r.ok) return setError(r.error)
     setAlso(also.filter((a) => a.id !== b.id)); notify(`${user.name} no longer works in ${b.name}`); onChanged()
   })
+  /** `b` becomes the home branch; the old home stays an extra branch (`keepOld`) or is left. */
+  const makeHome = (b: { id: string; code: string; name: string }, keepOld: boolean) => start(async () => {
+    setError('')
+    const r = await setHomeBranchAction(user.id, b.id, keepOld)
+    if (!r.ok) return setError(r.error)
+    setAlso([...also.filter((a) => a.id !== b.id), ...(keepOld ? [home] : [])].sort((x, y) => x.code.localeCompare(y.code)))
+    notify(keepOld ? `${b.name} is now ${user.name}'s home branch` : `${user.name} left ${home.name}; ${b.name} is now their home branch`)
+    setHome(b); onChanged()
+  })
   return (
     <Modal title={`Branches — ${user.name}`} onClose={onClose}>
       <p className="section-hint" style={{ margin: '-8px 0 12px' }}>They keep one login and the same roles in every branch here, and pick the branch they are working in at the top left after signing in.</p>
       <div className="review-card" style={{ display: 'block' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0' }}>
-          <span><strong>{user.branchCode} — {user.branchName}</strong></span>
-          <span className="status-badge status-blue"><span className="status-dot" />Home branch</span>
+          <span><strong>{home.code} — {home.name}</strong> <span className="status-badge status-blue"><span className="status-dot" />Home branch</span></span>
+          <button type="button" className="filter-button" disabled={pending || !also.length} onClick={() => makeHome(also[0], false)}
+            title={also.length ? `Remove this branch: ${also[0].name} becomes the home branch` : 'Add another branch first: every branch login needs a home branch'} aria-label={`Remove ${home.name}`}><X size={13} /> Remove</button>
         </div>
         {also.map((b) => (
           <div key={b.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderTop: '1px solid #eef1f5' }}>
             <span>{b.code} — {b.name}</span>
-            <button type="button" className="filter-button" disabled={pending} onClick={() => remove(b)} aria-label={`Remove ${b.name}`}><X size={13} /> Remove</button>
+            <span className="row-actions" style={{ display: 'flex', gap: 6 }}>
+              <button type="button" className="filter-button" disabled={pending} onClick={() => makeHome(b, true)} title={`Make ${b.name} the home branch (${home.name} stays as an extra branch)`}>Make home</button>
+              <button type="button" className="filter-button" disabled={pending} onClick={() => remove(b)} aria-label={`Remove ${b.name}`}><X size={13} /> Remove</button>
+            </span>
           </div>
         ))}
-        {!also.length && <p className="section-hint" style={{ margin: '6px 0 0' }}>Works only in the home branch.</p>}
+        {!also.length && <p className="section-hint" style={{ margin: '6px 0 0' }}>Works only in the home branch. To move or remove it, add the new branch first, then “Make home”.</p>}
       </div>
       {free.length > 0 && (
         <div className="set-inline" style={{ marginTop: 12, display: 'flex', gap: 8 }}>

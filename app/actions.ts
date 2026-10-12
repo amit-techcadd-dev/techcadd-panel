@@ -15,7 +15,7 @@ import { runNamedJob } from '@/lib/job-registry'
 import { createWebhook, deleteWebhook, listDeliveries, testWebhook, updateWebhook, webhookSecret } from '@/modules/integrations/webhooks'
 import { createApiKey, revokeApiKey } from '@/modules/integrations/api'
 import { log } from '@/lib/log'
-import { activateBranch, branchSetup, createBranch, resendLogin, roleNames, shareStaff, staffElsewhere, unshareStaff, updateBranch, type CreateBranchInput, type UpdateBranchInput } from '@/modules/branches/service'
+import { activateBranch, branchSetup, createBranch, resendLogin, roleNames, setHomeBranch, shareStaff, staffElsewhere, unshareStaff, updateBranch, type CreateBranchInput, type UpdateBranchInput } from '@/modules/branches/service'
 import { mailLogins, type Mailed } from '@/modules/branches/welcome'
 import { eq } from 'drizzle-orm'
 import { branches } from '@/lib/db/schema'
@@ -91,6 +91,14 @@ export async function staffElsewhereAction(branchId: string, role: string) {
 export async function shareStaffAction(branchId: string, userId: string) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, (tx) => shareStaff(tx, actor, branchId, userId)))
+}
+
+/** Head office: a staff member's home branch moves to `branchId`; `keepOld` keeps the old one as an extra branch. */
+export async function setHomeBranchAction(userId: string, branchId: string, keepOld: boolean) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => setHomeBranch(tx, actor, userId, branchId, keepOld)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
 }
 
 export async function unshareStaffAction(branchId: string, userId: string) {
