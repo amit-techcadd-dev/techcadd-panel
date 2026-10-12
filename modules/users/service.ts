@@ -34,7 +34,9 @@ async function assertMayGrant(tx: Tx, actor: Actor, keys: string[]) {
   return rows
 }
 
-export type StaffRow = { id: string; name: string; email: string; phone: string | null; roles: Role[]; branchCode: string | null; branchName: string | null; isActive: boolean; createdAt: string; lastLoginAt: string | null; branchMade: boolean }
+export type StaffRow = { id: string; name: string; email: string; phone: string | null; roles: Role[]; branchCode: string | null; branchName: string | null; isActive: boolean; createdAt: string; lastLoginAt: string | null; branchMade: boolean
+  /** Home branch, and the other branches the person also works in (shared staff). */
+  branchId: string | null; alsoBranches: { id: string; code: string; name: string }[] }
 
 /**
  * A branch changes (roles, password, active, delete) only the logins made in the branch; those head office made -
@@ -48,13 +50,15 @@ export async function assertBranchMayChange(tx: Tx, actor: Actor, userId: string
 
 export async function listUsers(tx: Tx, actor: Actor): Promise<StaffRow[]> {
   assertCan(actor, 'read', 'user')
-  const res = await tx.execute<{ id: string; name: string; email: string; phone: string | null; roles: Role[]; code: string | null; bname: string | null; is_active: boolean; created_at: string; last_login_at: string | null; branch_made: boolean }>(sql`
-    select u.id, u.name, u.email, u.phone, u.is_active, u.branch_made, b.code, b.name as bname, to_json(u.created_at) #>> '{}' as created_at, to_json(u.last_login_at) #>> '{}' as last_login_at,
+  const res = await tx.execute<{ id: string; name: string; email: string; phone: string | null; roles: Role[]; code: string | null; bname: string | null; is_active: boolean; created_at: string; last_login_at: string | null; branch_made: boolean; branch_id: string | null; also: { id: string; code: string; name: string }[] }>(sql`
+    select u.id, u.name, u.email, u.phone, u.is_active, u.branch_made, u.branch_id,
+      coalesce((select json_agg(json_build_object('id', ob.id, 'code', ob.code, 'name', ob.name) order by ob.code) from user_branches ub join branches ob on ob.id = ub.branch_id where ub.user_id = u.id), '[]') as also, b.code, b.name as bname, to_json(u.created_at) #>> '{}' as created_at, to_json(u.last_login_at) #>> '{}' as last_login_at,
       coalesce((select array_agg(ur.role::text order by ur.role) from user_roles ur where ur.user_id = u.id), '{}') as roles
     from users u left join branches b on b.id = u.branch_id where u.deleted_at is null order by u.created_at desc`)
   return res.rows.map((r) => ({
     id: r.id, name: r.name, email: r.email, phone: r.phone, roles: r.roles, branchCode: r.code, branchName: r.bname, isActive: r.is_active,
     createdAt: new Date(r.created_at).toISOString(), lastLoginAt: r.last_login_at ? new Date(r.last_login_at).toISOString() : null, branchMade: r.branch_made,
+    branchId: r.branch_id, alsoBranches: r.also,
   }))
 }
 

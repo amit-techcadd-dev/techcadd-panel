@@ -1,8 +1,8 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { Plus } from 'lucide-react'
-import { createUserAction, deleteUserAction, resetUserPasswordAction, setUserActiveAction, setUserRolesAction, type NewMember } from '@/app/actions'
+import { Building2, Plus, X } from 'lucide-react'
+import { createUserAction, deleteUserAction, resetUserPasswordAction, setUserActiveAction, setUserRolesAction, shareStaffAction, unshareStaffAction, type NewMember } from '@/app/actions'
 import { useRouter } from 'next/navigation'
 import { DeleteButton } from '@/components/delete-button'
 import { Err, Modal } from '@/components/modal'
@@ -14,13 +14,16 @@ import type { StaffRow } from '@/modules/users/service'
 /** A role this viewer may hand out (computed on the server: no privilege escalation). */
 export type RoleOpt = { key: string; name: string; kind: string; description: string | null; grantable: boolean }
 
-export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit, currentUserId, actingBranchId, notify }: {
+export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit, canBranches, currentUserId, actingBranchId, notify }: {
   rows: StaffRow[]; roles: RoleOpt[]; branches: { id: string; code: string; name: string }[]; isSuper: boolean; canCreate: boolean; canEdit: boolean
+  /** Head office: may add or remove the other branches a staff member works in. */
+  canBranches: boolean
   currentUserId: string; actingBranchId: string | null; notify: (m: string) => void
 }) {
   const router = useRouter()
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<StaffRow | null>(null)
+  const [branching, setBranching] = useState<StaffRow | null>(null)
   const [created, setCreated] = useState<NewMember | null>(null)
   const [pending, start] = useTransition()
   const [resetInfo, setResetInfo] = useState<{ email: string; tempPassword: string } | null>(null)
@@ -33,7 +36,7 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
     text: (u) => `${u.name} ${u.email} ${u.phone ?? ''} ${u.roles.map(label).join(' ')}`,
     filters: {
       role: (u, v) => u.roles.includes(v as StaffRow['roles'][number]),
-      branch: (u, v) => (v === 'ho' ? !u.branchCode : u.branchCode === v),
+      branch: (u, v) => (v === 'ho' ? !u.branchCode : u.branchCode === v || u.alsoBranches.some((b) => b.code === v)),
       status: (u, v) => (v === 'active' ? u.isActive : v === 'inactive' ? !u.isActive : v === 'never' ? !u.lastLoginAt : true),
     },
     date: (u) => u.createdAt,
@@ -68,7 +71,12 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
                   <td><strong>{u.name}</strong>{u.phone && <small style={{ display: 'block' }}>{u.phone}</small>}</td>
                   <td>{u.email}</td>
                   <td style={{ whiteSpace: 'normal', maxWidth: 260 }}>{u.roles.map(label).join(', ')}</td>
-                  <td style={{ whiteSpace: 'normal', maxWidth: 190 }}>{branchOf(u)}</td>
+                  <td style={{ whiteSpace: 'normal', maxWidth: 220 }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+                      <div>{branchOf(u)}{u.alsoBranches.length > 0 && <small style={{ display: 'block', marginTop: 3 }} title={u.alsoBranches.map((b) => `${b.code} — ${b.name}`).join(', ')}>Also works in: {u.alsoBranches.map((b) => b.code).join(', ')}</small>}</div>
+                      {canBranches && u.branchId && !u.roles.includes('student') && <button type="button" className="filter-button icon-only" title="See and change the branches this person works in" aria-label={`Branches of ${u.name}`} onClick={() => setBranching(u)}><Building2 size={14} /></button>}
+                    </div>
+                  </td>
                   <td><span className={`status-badge ${u.isActive ? 'status-green' : 'status-slate'}`}><span className="status-dot" />{u.isActive ? 'Active' : 'Inactive'}</span><small style={{ display: 'block', marginTop: 3 }}>{u.lastLoginAt ? `Last sign-in ${new Date(u.lastLoginAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` : 'Never signed in'}</small></td>
                   <td>{canEdit && u.id !== currentUserId && !mayChange(u) && <small style={{ color: '#8b98aa' }} title="Only head office can change this login">Made by head office</small>}
                     {canEdit && u.id !== currentUserId && mayChange(u) && (<div style={{ display: 'flex', gap: 6 }}>
@@ -86,6 +94,7 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
         <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={false} setPage={list.setPage} noun="people" />
       </div>
       {adding && <StaffForm roles={grantable} branches={branches} isSuper={isSuper} defaultBranch={actingBranchId} onClose={() => setAdding(false)} onCreated={(c) => { setAdding(false); setCreated(c) }} />}
+      {branching && <BranchesForm user={branching} branches={branches} onClose={() => setBranching(null)} notify={notify} onChanged={() => router.refresh()} />}
       {editing && <RolesForm user={editing} roles={grantable} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
       {resetInfo && (
         <Modal title="Password reset" onClose={() => setResetInfo(null)}>
@@ -179,6 +188,60 @@ function RolesForm({ user, roles, onClose, onDone }: { user: StaffRow; roles: Ro
           onDone(`Roles updated for ${user.name}`)
         })}>{pending ? 'Saving…' : 'Save roles'}</button>
       </div>
+    </Modal>
+  )
+}
+
+/** The branches a staff member works in: their home branch (fixed) and the others they are shared with. Head office. */
+function BranchesForm({ user, branches, onClose, notify, onChanged }: {
+  user: StaffRow; branches: { id: string; code: string; name: string }[]; onClose: () => void; notify: (m: string) => void; onChanged: () => void
+}) {
+  const [also, setAlso] = useState(user.alsoBranches)
+  const [pick, setPick] = useState('')
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  const free = branches.filter((b) => b.id !== user.branchId && !also.some((a) => a.id === b.id))
+  const add = () => start(async () => {
+    setError('')
+    const b = branches.find((x) => x.id === pick)
+    if (!b) return
+    const r = await shareStaffAction(b.id, user.id)
+    if (!r.ok) return setError(r.error)
+    setAlso([...also, b].sort((x, y) => x.code.localeCompare(y.code))); setPick(''); notify(`${user.name} now also works in ${b.name}`); onChanged()
+  })
+  const remove = (b: { id: string; name: string }) => start(async () => {
+    setError('')
+    const r = await unshareStaffAction(b.id, user.id)
+    if (!r.ok) return setError(r.error)
+    setAlso(also.filter((a) => a.id !== b.id)); notify(`${user.name} no longer works in ${b.name}`); onChanged()
+  })
+  return (
+    <Modal title={`Branches — ${user.name}`} onClose={onClose}>
+      <p className="section-hint" style={{ margin: '-8px 0 12px' }}>They keep one login and the same roles in every branch here, and pick the branch they are working in at the top left after signing in.</p>
+      <div className="review-card" style={{ display: 'block' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0' }}>
+          <span><strong>{user.branchCode} — {user.branchName}</strong></span>
+          <span className="status-badge status-blue"><span className="status-dot" />Home branch</span>
+        </div>
+        {also.map((b) => (
+          <div key={b.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderTop: '1px solid #eef1f5' }}>
+            <span>{b.code} — {b.name}</span>
+            <button type="button" className="filter-button" disabled={pending} onClick={() => remove(b)} aria-label={`Remove ${b.name}`}><X size={13} /> Remove</button>
+          </div>
+        ))}
+        {!also.length && <p className="section-hint" style={{ margin: '6px 0 0' }}>Works only in the home branch.</p>}
+      </div>
+      {free.length > 0 && (
+        <div className="set-inline" style={{ marginTop: 12, display: 'flex', gap: 8 }}>
+          <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Branch to add" style={{ flex: 1 }}>
+            <option value="">Also works in…</option>
+            {free.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}
+          </select>
+          <button type="button" className="button primary" disabled={pending || !pick} onClick={add}><Plus size={14} /> Add branch</button>
+        </div>
+      )}
+      <Err msg={error} />
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Done</button></div>
     </Modal>
   )
 }
