@@ -1986,3 +1986,7 @@ html:has(.sp) { scroll-behavior: smooth; }
 .pf-foot { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
 .pf-foot > span { flex: 1; }
 @media (max-width: 480px) { .pf-bar em { display: none; } .pf-bar li.on em { display: inline; } .pf-step { padding: 16px; } }
+.tp-cal button small.planned, .tp-cal-key small.planned { background: #f1f5f9; color: #64748b; }
+.tp-cal button small.test, .tp-cal-key small.test { background: #fef3c7; color: #b45309; }
+.tp-cal-key { display: flex; gap: 8px; margin-top: 10px; }
+.tp-cal-key small { padding: 2px 8px; border-radius: 6px; background: var(--tint); color: var(--indigo-600); font-size: 11px; font-weight: 700; }

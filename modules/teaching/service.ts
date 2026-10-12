@@ -265,21 +265,35 @@ export async function noteFile(tx: Tx, id: string) {
 
 // ---- the trainer's calendar
 
-export type CalendarDay = { date: string; batch: string; batchId: string; topic: string | null; present: number; marked: number; members: number; time: string | null }
-/** Every class held in the month across the trainer's batches (or the branch's, for a manager). */
+/** One entry on the teaching calendar: a class held, a class still to come (from the batch's days), or a test. */
+export type CalendarDay = { kind: 'class' | 'planned' | 'test'; date: string; batch: string; batchId: string; topic: string | null; present: number; marked: number; members: number; time: string | null; maxScore?: number; graded?: number }
+/** The month across the trainer's batches (or the branch's, for a manager): classes held, classes coming up, tests. */
 export async function teachingCalendar(tx: Tx, actor: Actor, month: string): Promise<CalendarDay[]> {
   if (!canTeach(actor)) throw new Error('Forbidden: teaching')
   const m = /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : new Date().toISOString().slice(0, 7)
-  const rows = (await tx.execute<{ date: string; batch: string; batch_id: string; topic: string | null; present: number; marked: number; members: number; time: string | null }>(sql`
-    select s.session_date::text as date, b.name as batch, b.id as batch_id, s.topic,
+  const mine = can(actor, 'update', 'batch') ? sql`` : sql`and b.trainer_id = ${actor.userId}`
+  const time = sql`case when b.start_time is not null then to_char(b.start_time, 'HH24:MI') || '–' || to_char(b.end_time, 'HH24:MI') end`
+  const members = sql`(select count(*)::int from batch_members x where x.batch_id = b.id)`
+  type Row = { kind: CalendarDay['kind']; date: string; batch: string; batch_id: string; topic: string | null; present: number; marked: number; members: number; time: string | null; max_score: number | null; graded: number | null }
+  const rows = (await tx.execute<Row>(sql`
+    select 'class' as kind, s.session_date::text as date, b.name as batch, b.id as batch_id, s.topic,
       (select count(*)::int from attendance a where a.session_id = s.id and a.present) as present,
-      (select count(*)::int from attendance a where a.session_id = s.id) as marked,
-      (select count(*)::int from batch_members x where x.batch_id = b.id) as members,
-      case when b.start_time is not null then to_char(b.start_time, 'HH24:MI') || '–' || to_char(b.end_time, 'HH24:MI') end as time
+      (select count(*)::int from attendance a where a.session_id = s.id) as marked, ${members} as members, ${time} as time, null::int as max_score, null::int as graded
     from class_sessions s join batches b on b.id = s.batch_id
-    where to_char(s.session_date, 'YYYY-MM') = ${m} ${can(actor, 'update', 'batch') ? sql`` : sql`and b.trainer_id = ${actor.userId}`}
-    order by s.session_date, b.start_time nulls last`)).rows
-  return rows.map((r) => ({ date: r.date, batch: r.batch, batchId: r.batch_id, topic: r.topic, present: r.present, marked: r.marked, members: r.members, time: r.time }))
+    where to_char(s.session_date, 'YYYY-MM') = ${m} ${mine}
+    union all
+    select 'planned', d::date::text, b.name, b.id, null, 0, 0, ${members}, ${time}, null, null
+    from batches b cross join generate_series(${m + '-01'}::date, (${m + '-01'}::date + interval '1 month' - interval '1 day'), interval '1 day') d
+    where b.is_active and d::date >= current_date and (b.start_date is null or d::date >= b.start_date)
+      and extract(isodow from d)::int = any(coalesce(b.days, '{}'))
+      and not exists (select 1 from class_sessions s where s.batch_id = b.id and s.session_date = d::date) ${mine}
+    union all
+    select 'test', t.test_date::text, b.name, b.id, t.title, 0, 0, ${members}, null, t.max_score,
+      (select count(*)::int from assessments a where a.test_id = t.id and a.score is not null)
+    from tests t join batches b on b.id = t.batch_id
+    where to_char(t.test_date, 'YYYY-MM') = ${m} ${mine}
+    order by 2, 9 nulls last`)).rows
+  return rows.map((r) => ({ kind: r.kind, date: r.date, batch: r.batch, batchId: r.batch_id, topic: r.topic, present: r.present, marked: r.marked, members: r.members, time: r.time, ...(r.kind === 'test' ? { maxScore: r.max_score ?? 0, graded: r.graded ?? 0 } : {}) }))
 }
 
 // ---- help from trainers (project / doubts / career)

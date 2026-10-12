@@ -344,7 +344,7 @@ function CalendarTab() {
           const list = byDay.get(iso) ?? []
           return (
             <button key={iso} type="button" className={`${list.length ? 'has' : ''}${iso === today ? ' today' : ''}${pick === iso ? ' on' : ''}`} onClick={() => setPick(iso)} disabled={!list.length}>
-              <em>{k + 1}</em>{list.slice(0, 2).map((d) => <small key={d.batchId}>{d.batch}</small>)}{list.length > 2 && <small>+{list.length - 2}</small>}
+              <em>{k + 1}</em>{list.slice(0, 2).map((d, i) => <small key={i} className={d.kind === 'class' ? '' : d.kind}>{d.kind === 'test' ? `Test · ${d.topic}` : d.batch}</small>)}{list.length > 2 && <small>+{list.length - 2}</small>}
             </button>
           )
         })}
@@ -352,10 +352,18 @@ function CalendarTab() {
       {pick && (
         <div className="tp-cal-day">
           <h3>{fmt(pick)}</h3>
-          {(byDay.get(pick) ?? []).map((d) => <div key={d.batchId}><strong>{d.batch}</strong>{d.time && <span> · {d.time}</span>}<p>{d.topic ?? 'No topic recorded'}</p><small>{d.present}/{d.marked} present · {d.members} in batch</small></div>)}
+          {(byDay.get(pick) ?? []).map((d, i) => (
+            <div key={i}>
+              <strong>{d.kind === 'test' ? `Test: ${d.topic}` : d.batch}</strong>{d.kind === 'test' ? <span> · {d.batch}</span> : d.time && <span> · {d.time}</span>}
+              {d.kind === 'class' && <><p>{d.topic ?? 'No topic recorded'}</p><small>{d.present}/{d.marked} present · {d.members} in batch</small></>}
+              {d.kind === 'planned' && <><p>Class coming up</p><small>{d.members} in batch</small></>}
+              {d.kind === 'test' && <><p>Out of {d.maxScore}</p><small>{d.graded}/{d.members} marked</small></>}
+            </div>
+          ))}
         </div>
       )}
-      {days && !days.length && <p className="section-hint">No class recorded this month.</p>}
+      <p className="section-hint tp-cal-key"><small>Class held</small><small className="planned">Coming up</small><small className="test">Test</small></p>
+      {days && !days.length && <p className="section-hint">No class or test this month.</p>}
     </div>
   )
 }
