@@ -3,11 +3,16 @@ import type { Action, Resource } from '@/lib/auth/permissions'
 
 type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
-  | 'Dashboard' | 'Random Call' | 'Leads' | 'Web Leads' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution'
+  | 'Dashboard' | 'My Classes' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution'
   | 'Fees' | 'Collection' | 'Students' | 'Courses' | 'Reports' | 'Graphs' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Recycle Bin' | 'Settings'
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
   { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
+  // students' questions first: head office sees every branch's tickets here
+  { key: 'Help Desk', path: '/help-desk', group: 'Overview', allowed: (ok) => ok('read', 'registration') && (ok('read', 'fee') || ok('update', 'registration')) },
+  // the trainer's own panel, and students' project / study help from every branch
+  { key: 'My Classes', path: '/my-classes', group: 'Overview', allowed: (ok) => ok('create', 'attendance') },
+  { key: 'Project Help', path: '/project-help', group: 'Overview', allowed: (ok) => ok('create', 'attendance') },
   { key: 'Random Call', path: '/calls', group: 'Overview', allowed: (ok) => ok('read', 'call') },
   { key: 'Leads', path: '/leads', group: 'Overview', allowed: (ok) => ok('read', 'enquiry') },
   { key: 'Web Leads', path: '/web-leads', group: 'Overview', allowed: (ok) => ok('read', 'weblead') },
@@ -33,7 +38,6 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Courses', path: '/courses', group: 'Management', allowed: () => true },
   { key: 'Course Categories', path: '/course-categories', group: 'Management', allowed: (ok) => ok('read', 'catalog') },
   // the student portal's help tickets, answered by the branch; and the notice board students see
-  { key: 'Help Desk', path: '/help-desk', group: 'Management', allowed: (ok) => ok('read', 'registration') },
   { key: 'Announcements', path: '/announcements', group: 'Management', allowed: (ok) => ok('read', 'registration') },
   { key: 'Users & Staff', path: '/users', group: 'Administration', allowed: (ok) => ok('read', 'user') },
   { key: 'Roles & Permissions', path: '/roles', group: 'Administration', allowed: (ok) => ok('read', 'role') },

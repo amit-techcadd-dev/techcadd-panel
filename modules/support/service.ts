@@ -21,8 +21,8 @@ export type TicketCategory = (typeof TICKET_CATEGORIES)[number]['key']
 export const categoryLabel = (k: string) => TICKET_CATEGORIES.find((c) => c.key === k)?.label ?? k
 
 const isStudent = (a: Actor) => a.role === 'student'
-/** Staff who answer tickets: anyone who can see the branch's students. */
-export const canAnswerTickets = (a: Actor) => !isStudent(a) && can(a, 'read', 'registration')
+/** Staff who answer tickets: those who handle students' records (accounts, admissions, help desk, managers) — not trainers. */
+export const canAnswerTickets = (a: Actor) => !isStudent(a) && can(a, 'read', 'registration') && (can(a, 'read', 'fee') || can(a, 'update', 'registration'))
 /** Who posts announcements: head office, or a branch manager for their branch. */
 export const canPostAnnouncements = (a: Actor) => a.role === 'super_admin' || a.role === 'branch_manager' || !!a.roles?.includes('branch_manager')
 

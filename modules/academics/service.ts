@@ -68,9 +68,13 @@ async function assertNoClash(tx: Tx, s: { days: number[]; startTime: string; end
   if (c) throw new Error(c.who === 'trainer' ? `This trainer already teaches "${c.name}" at that time` : `Room ${s.room} is already used by "${c.name}" at that time`)
 }
 
+/** Puts a student in a batch (with its trainer): the academic manager / branch, or the counselor who admitted them. */
 export async function addBatchMember(tx: Tx, actor: Actor, batchId: string, registrationId: string) {
-  assertCan(actor, 'update', 'batch')
-  const b = await assertBatchAccess(tx, actor, batchId)
+  const counselor = !can(actor, 'update', 'batch') && can(actor, 'update', 'registration')
+  if (!counselor) assertCan(actor, 'update', 'batch')
+  const b = counselor
+    ? (await tx.select().from(batches).where(eq(batches.id, uuid.parse(batchId))))[0] ?? (() => { throw new Error('Batch not found') })()
+    : await assertBatchAccess(tx, actor, batchId)
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, registrationId))
   if (!reg) throw new Error('Registration not found')
   if (reg.status !== 'active') throw new Error('Only active registrations can join a batch')

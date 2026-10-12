@@ -79,6 +79,8 @@ export const assessments = pgTable(
     maxScore: integer('max_score'),
     approvedBy: uuid('approved_by').references(() => users.id), // capstone: trainer sign-off
     approvedAt: ts('approved_at'),
+    testId: uuid('test_id'), // a test of the batch (tests table); null for older one-off grades and the capstone
+    sheetDocId: uuid('sheet_doc_id'), // photo of the answer sheet (registration_documents)
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: ts('created_at').notNull().defaultNow(),
   },

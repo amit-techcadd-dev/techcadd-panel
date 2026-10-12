@@ -18,6 +18,7 @@ import { log } from '@/lib/log'
 import { activateBranch, branchSetup, createBranch, resendLogin, roleNames, setHomeBranch, shareStaff, staffElsewhere, unshareStaff, updateBranch, type CreateBranchInput, type UpdateBranchInput } from '@/modules/branches/service'
 import { mailLogins, type Mailed } from '@/modules/branches/welcome'
 import { eq, sql } from 'drizzle-orm'
+import { askForHelp, batchTeaching, chooseHelper, closeHelp, courseSyllabus, createTest, deleteNote, deleteTest, listNotes, offerHelp, saveSyllabus, saveTestMarks, setDayTopics, setSyllabusFile, setTopicCovered, teachingCalendar, withdrawOffer, type HelpInput, type TestInput, type TopicInput } from '@/modules/teaching/service'
 import { closeTicket, postAnnouncement, raiseTicket, removeAnnouncement, replyTicket, setAnnouncementPinned, ticketMessages, type AnnouncementInput, type RaiseTicketInput } from '@/modules/support/service'
 import { branches } from '@/lib/db/schema'
 import { appOrigin } from '@/lib/app-url'
@@ -1287,6 +1288,98 @@ export async function pinAnnouncementAction(id: string, pinned: boolean) {
 export async function removeAnnouncementAction(id: string) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => removeAnnouncement(tx, actor, id)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+// ---- Teaching: syllabus, the day's class, tests, notes, calendar, help from trainers (modules/teaching/service.ts)
+export async function syllabusAction(courseId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => courseSyllabus(tx, courseId)))
+}
+export async function saveSyllabusAction(courseId: string, topics: TopicInput[]) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => saveSyllabus(tx, actor, courseId, topics)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function removeSyllabusFileAction(courseId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => setSyllabusFile(tx, actor, courseId, null)))
+}
+export async function batchTeachingAction(batchId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => batchTeaching(tx, actor, batchId)))
+}
+/** The day's class in one go: the topics taught (ticked off the syllabus) and who was present. */
+export async function saveClassAction(batchId: string, date: string, marks: { registrationId: string; present: boolean }[], topicIds: string[], extra: string | null) {
+  const gate = await branchEmailGate(); if (gate) return gate
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, async (tx) => {
+    const sessionId = await setDayTopics(tx, actor, batchId, date, topicIds, extra)
+    if (marks.length) await markAttendance(tx, actor, sessionId, marks)
+    return batchRoster(tx, actor, batchId, date)
+  }))
+}
+export async function setTopicCoveredAction(batchId: string, topicId: string, coveredOn: string | null) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => setTopicCovered(tx, actor, batchId, topicId, coveredOn)))
+}
+export async function createTestAction(batchId: string, input: TestInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => createTest(tx, actor, batchId, input)))
+}
+export async function saveTestMarksAction(testId: string, rows: { registrationId: string; score: number | null }[]) {
+  const gate = await branchEmailGate(); if (gate) return gate
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => saveTestMarks(tx, actor, testId, rows)))
+}
+export async function deleteTestAction(testId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => deleteTest(tx, actor, testId)))
+}
+export async function listNotesAction(batchId: string | null) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => listNotes(tx, actor, batchId)))
+}
+export async function deleteNoteAction(id: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => deleteNote(tx, actor, id)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function teachingCalendarAction(month: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => teachingCalendar(tx, actor, month)))
+}
+export async function askHelpAction(input: HelpInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => askForHelp(tx, actor, input)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function offerHelpAction(requestId: string, message: string | null) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => offerHelp(tx, actor, requestId, message)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function withdrawOfferAction(requestId: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => withdrawOffer(tx, actor, requestId)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function chooseHelperAction(requestId: string, trainerId: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => chooseHelper(tx, actor, requestId, trainerId)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function closeHelpAction(requestId: string, outcome: 'done' | 'cancelled') {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => closeHelp(tx, actor, requestId, outcome)))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }

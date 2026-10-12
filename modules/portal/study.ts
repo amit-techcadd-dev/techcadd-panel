@@ -8,7 +8,8 @@ import { feeSchedule } from '../fees/service'
 
 export type StudyBatch = { name: string; days: number[] | null; start: string | null; end: string | null; timing: string | null; room: string | null; trainer: string | null; trainerEmail: string | null; trainerPhone: string | null }
 export type StudyClass = { date: string; present: boolean; topic: string | null; batch: string }
-export type StudyGrade = { kind: 'assignment' | 'test' | 'capstone'; title: string; score: number | null; maxScore: number | null; approved: boolean; at: string }
+export type StudyGrade = { kind: 'assignment' | 'test' | 'capstone'; title: string; score: number | null; maxScore: number | null; approved: boolean; at: string; sheetDocId: string | null }
+export type StudyTopic = { module: string | null; title: string; coveredOn: string | null }
 export type StudyLetter = { id: string; refNo: string; status: string; offerIssuedAt: string | null; completedAt: string | null }
 
 export type Study = {
@@ -22,13 +23,15 @@ export type Study = {
   grades: StudyGrade[]
   installments: { dueDate: string; amount: number; status: string }[]
   letters: StudyLetter[]
+  /** The course syllabus, with what the student's batch has covered (and when). */
+  courseId: string | null; syllabus: StudyTopic[]; syllabusFile: boolean
 }
 
 export async function myStudy(tx: Tx, actor: Actor): Promise<Study[]> {
   if (actor.role !== 'student') throw new Error('Forbidden: student portal')
   // only this student's registrations come back (student RLS)
-  const regs = (await tx.execute<{ id: string; reg_no: string; status: string; enrollment_date: string; joining_date: string | null; expected_end_date: string | null; course_hours: number | null; course: string | null; department: string | null; class_mode: string | null; branch_id: string }>(sql`
-    select r.id, r.reg_no, r.status::text as status, r.enrollment_date::text, r.joining_date::text, r.expected_end_date::text, r.course_hours,
+  const regs = (await tx.execute<{ id: string; reg_no: string; status: string; enrollment_date: string; joining_date: string | null; expected_end_date: string | null; course_hours: number | null; course: string | null; department: string | null; class_mode: string | null; branch_id: string; course_id: string | null }>(sql`
+    select r.id, r.course_id, r.reg_no, r.status::text as status, r.enrollment_date::text, r.joining_date::text, r.expected_end_date::text, r.course_hours,
       coalesce(c.title, r.custom_course_title) as course, d.name as department, md.value as class_mode, r.branch_id
     from registrations r left join courses c on c.id = r.course_id left join departments d on d.id = r.department_id left join lookups md on md.id = r.class_mode_id
     order by r.enrollment_date desc`)).rows
@@ -53,8 +56,15 @@ export async function myStudy(tx: Tx, actor: Actor): Promise<Study[]> {
       select registration_id, id, ref_no, status, offer_issued_at, completed_at from internships where registration_id in (${idList}) order by created_at`)).rows,
   }))
   // grades: readable under the student rule
-  const grades = (await tx.execute<{ registration_id: string; kind: StudyGrade['kind']; title: string; score: number | null; max_score: number | null; approved_at: string | null; created_at: string }>(sql`
-    select registration_id, kind::text as kind, title, score, max_score, approved_at, created_at from assessments order by created_at desc`)).rows
+  const grades = (await tx.execute<{ registration_id: string; kind: StudyGrade['kind']; title: string; score: number | null; max_score: number | null; approved_at: string | null; created_at: string; sheet_doc_id: string | null }>(sql`
+    select registration_id, kind::text as kind, title, score, max_score, approved_at, created_at, sheet_doc_id from assessments order by created_at desc`)).rows
+  // the syllabus of each course (readable by all) and what the student's batches covered (student rule: their batches)
+  const courseIds = [...new Set(regs.map((r) => r.course_id).filter(Boolean))] as string[]
+  const topics = courseIds.length ? (await tx.execute<{ id: string; course_id: string; module: string | null; title: string }>(sql`
+    select id, course_id, module, title from course_topics where course_id in (${sql.join(courseIds.map((c) => sql`${c}::uuid`), sql`, `)}) order by sort_order, created_at`)).rows : []
+  const covered = (await tx.execute<{ topic_id: string; covered_on: string; registration_id: string }>(sql`
+    select bt.topic_id, bt.covered_on::text, m.registration_id from batch_topics bt join batch_members m on m.batch_id = bt.batch_id`)).rows
+  const files = courseIds.length ? (await tx.execute<{ course_id: string }>(sql`select course_id from course_syllabus_files where course_id in (${sql.join(courseIds.map((c) => sql`${c}::uuid`), sql`, `)})`)).rows.map((f) => f.course_id) : []
 
   const out: Study[] = []
   for (const r of regs) {
@@ -69,7 +79,9 @@ export async function myStudy(tx: Tx, actor: Actor): Promise<Study[]> {
       batches: hidden.batches.filter((x) => x.registration_id === r.id).map((x) => ({ name: x.name, days: x.days, start: x.start, end: x.end, timing: x.timing, room: x.room, trainer: x.trainer, trainerEmail: x.trainer_email, trainerPhone: x.trainer_phone })),
       classes,
       attendance: { sessions: classes.length, present, pct: classes.length ? Math.round((present / classes.length) * 100) : 0 },
-      grades: grades.filter((g) => g.registration_id === r.id).map((g) => ({ kind: g.kind, title: g.title, score: g.score, maxScore: g.max_score, approved: !!g.approved_at, at: new Date(g.created_at).toISOString() })),
+      grades: grades.filter((g) => g.registration_id === r.id).map((g) => ({ kind: g.kind, title: g.title, score: g.score, maxScore: g.max_score, approved: !!g.approved_at, at: new Date(g.created_at).toISOString(), sheetDocId: g.sheet_doc_id })),
+      courseId: r.course_id, syllabusFile: !!r.course_id && files.includes(r.course_id),
+      syllabus: topics.filter((t) => t.course_id === r.course_id).map((t) => ({ module: t.module, title: t.title, coveredOn: covered.find((c) => c.topic_id === t.id && c.registration_id === r.id)?.covered_on ?? null })),
       installments: (sched?.installments ?? []).map((i) => ({ dueDate: i.dueDate, amount: i.amount, status: i.status })),
       letters: hidden.letters.filter((l) => l.registration_id === r.id).map((l) => ({
         id: l.id, refNo: l.ref_no, status: l.status, offerIssuedAt: l.offer_issued_at ? new Date(l.offer_issued_at).toISOString() : null, completedAt: l.completed_at ? new Date(l.completed_at).toISOString() : null,

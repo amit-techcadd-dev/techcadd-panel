@@ -24,10 +24,10 @@ export type TrainerOpt = { id: string; name: string }
 const today = () => new Date().toISOString().slice(0, 10)
 
 export function AttendancePanel({
-  batches, catalogs, trainers, canCreateBatch, canMark, canApproveCapstone, needsBranch, notify, top, canAskTrainer = false, requestsOut = [], requestsIn = [],
+  batches, catalogs, trainers, canCreateBatch, canAddMember = canCreateBatch, canMark, canApproveCapstone, needsBranch, notify, top, canAskTrainer = false, requestsOut = [], requestsIn = [],
 }: {
   batches: BatchRow[]; catalogs: Catalogs; trainers: TrainerOpt[]
-  canCreateBatch: boolean; canMark: boolean; canApproveCapstone: boolean; needsBranch: boolean; notify: (m: string) => void
+  canCreateBatch: boolean; /** put a student in the batch: the academic manager, or the counselor who admitted them */ canAddMember?: boolean; canMark: boolean; canApproveCapstone: boolean; needsBranch: boolean; notify: (m: string) => void
   /** Asking a trainer of another branch to take a batch (academic manager), the requests waiting, and those to answer (trainer). */
   canAskTrainer?: boolean; requestsOut?: OutgoingTrainerRequest[]; requestsIn?: IncomingTrainerRequest[]
   /** The Students page's tabs, shown above the heading. */
@@ -96,7 +96,7 @@ export function AttendancePanel({
               ? <span className="trainer-waiting">Waiting for {waiting.trainer} to accept <button type="button" className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await cancelTrainerRequestAction(waiting.id); notify(r.ok ? 'Request cancelled' : r.error); if (r.ok) router.refresh() })}>Cancel</button></span>
               : <button type="button" className="filter-button" onClick={() => setAsking(true)} title="Ask a trainer of another branch to take this batch"><ArrowLeftRight size={14} /> Trainer from another branch</button>)}
           </div>
-          {canCreateBatch && (
+          {canAddMember && (
             <div style={{ display: 'flex', gap: 8, padding: '0 16px 12px' }}>
               <Picker ariaLabel="Add student" placeholder="Find a student to add…" search={findStudentsAction} onPick={(id) => setMemberPick(id)} />
               <button className="filter-button" disabled={!memberPick || pending} onClick={() => act(() => addBatchMemberAction(batchId, memberPick), 'Student added')}>Add</button>

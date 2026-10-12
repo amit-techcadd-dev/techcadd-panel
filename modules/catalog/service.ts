@@ -78,18 +78,20 @@ export async function decideCourse(tx: Tx, actor: Actor, id: string, approve: bo
 export type CourseListRow = {
   id: string; title: string; baseFee: number; durationWeeks: number | null; skills: string | null; department: string
   status: 'approved' | 'pending' | 'rejected'; requestedBranch: string | null; rejectionReason: string | null
+  topics: number; syllabusFile: boolean
 }
 
 /** Approved courses, plus those waiting for approval: all of them for head office, a branch's own for the branch. */
 export async function listCourses(tx: Tx, actor: Actor): Promise<CourseListRow[]> {
-  const rows = (await tx.execute<{ id: string; title: string; base_fee: number; duration_weeks: number | null; skills: string | null; department: string; status: string; branch: string | null; rejection_reason: string | null }>(sql`
-    select c.id, c.title, c.base_fee, c.duration_weeks, c.skills, d.name as department, c.status, b.name as branch, c.rejection_reason
+  const rows = (await tx.execute<{ id: string; title: string; base_fee: number; duration_weeks: number | null; skills: string | null; department: string; status: string; branch: string | null; rejection_reason: string | null; topics: number; has_file: boolean }>(sql`
+    select c.id, c.title, c.base_fee, c.duration_weeks, c.skills, d.name as department, c.status, b.name as branch, c.rejection_reason,
+      (select count(*)::int from course_topics t where t.course_id = c.id) as topics, exists (select 1 from course_syllabus_files f where f.course_id = c.id) as has_file
     from courses c join departments d on d.id = c.department_id left join branches b on b.id = c.requested_branch_id
     where c.is_active and (c.status = 'approved' or ${isSuper(actor)} or c.requested_branch_id = ${actor.branchId}::uuid)
     order by (c.status = 'pending') desc, d.name, c.title`)).rows
   return rows.map((r) => ({
     id: r.id, title: r.title, baseFee: Number(r.base_fee), durationWeeks: r.duration_weeks, skills: r.skills, department: r.department,
-    status: r.status as CourseListRow['status'], requestedBranch: r.branch, rejectionReason: r.rejection_reason,
+    status: r.status as CourseListRow['status'], requestedBranch: r.branch, rejectionReason: r.rejection_reason, topics: r.topics, syllabusFile: r.has_file,
   }))
 }
 

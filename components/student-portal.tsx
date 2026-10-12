@@ -7,11 +7,11 @@ import { useEffect, useMemo, useState, useTransition } from 'react'
 import Image from 'next/image'
 import { useRouter, useSearchParams } from 'next/navigation'
 import {
-  ArrowRight, Award, BadgeCheck, BookOpen, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock,
+  ArrowRight, Award, BadgeCheck, BookMarked, BookOpen, ExternalLink, HandHelping, Link2, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock,
   FileText, GraduationCap, Home, IdCard, LifeBuoy, LogOut, Mail, MapPin, Megaphone, MoreHorizontal, Phone, Pin, Printer, Receipt,
   Send, ShieldCheck, Sparkles, User, Wallet, X,
 } from 'lucide-react'
-import { closeTicketAction, raiseTicketAction, replyTicketAction, requestCertificateAction, ticketMessagesAction } from '@/app/actions'
+import { askHelpAction, chooseHelperAction, closeHelpAction, closeTicketAction, raiseTicketAction, replyTicketAction, requestCertificateAction, ticketMessagesAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
 import { ChangePasswordForm } from '@/components/change-password'
 import { Err } from '@/components/modal'
@@ -21,6 +21,7 @@ import { paymentChannel } from '@/modules/fees/plan'
 import type { MyProfile, PortalItem } from '@/modules/portal/service'
 import type { Study } from '@/modules/portal/study'
 import type { Announcement, TicketMessage, TicketRow } from '@/modules/support/service'
+import type { HelpRequest, NoteRow } from '@/modules/teaching/service'
 
 const inr = (paise: number) => '₹' + Math.round(paise / 100).toLocaleString('en-IN')
 const fmt = (d: string | null) => (d ? new Date(d.length > 10 ? d : `${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -32,19 +33,20 @@ const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).filter(Boolean).
 const pctOf = (a: number, b: number) => (b > 0 ? Math.max(0, Math.min(100, Math.round((a / b) * 100))) : 0)
 
 const TABS = [
-  ['home', 'Home', Home], ['course', 'My course', BookOpen], ['fees', 'Fees', Wallet], ['attendance', 'Attendance', CalendarCheck],
+  ['home', 'Home', Home], ['course', 'My course', BookOpen], ['learn', 'Syllabus & notes', BookMarked], ['fees', 'Fees', Wallet], ['attendance', 'Attendance', CalendarCheck],
   ['grades', 'Grades', Award], ['documents', 'Documents', FileText], ['help', 'Help desk', LifeBuoy], ['account', 'Account', User],
 ] as const
 type Tab = (typeof TABS)[number][0]
 const BOTTOM: Tab[] = ['home', 'course', 'fees', 'attendance']
 const SUBTITLE: Record<Tab, string> = {
-  home: 'Your day at a glance', course: 'Your course, batch and trainer', fees: 'What you paid and what is next', attendance: 'Every class, day by day',
+  home: 'Your day at a glance', course: 'Your course, batch and trainer', learn: 'What you have covered, and your trainer’s notes', fees: 'What you paid and what is next', attendance: 'Every class, day by day',
   grades: 'Tests, assignments and your project', documents: 'ID card, certificate and letters', help: 'Ask your branch anything', account: 'Your details and password',
 }
 
 type Props = {
   name: string; email: string; items: PortalItem[]; study: Study[]; profile: MyProfile | null
   announcements: Announcement[]; tickets: TicketRow[]; categories: { key: string; label: string }[]
+  notes: NoteRow[]; help: HelpRequest[]; helpKinds: { key: string; label: string }[]
 }
 
 export function StudentPortal(p: Props) {
@@ -54,6 +56,9 @@ export function StudentPortal(p: Props) {
   const [regId, setRegId] = useState(p.study[0]?.registrationId ?? p.items[0]?.fee.registrationId ?? '')
   const [toast, setToast] = useState('')
   const [more, setMore] = useState(false)
+  // the profile pop-up: shown until the profile is complete; "Later" hides it only until the next section
+  const [laterOn, setLaterOn] = useState<string | null>(null)
+  const askProfile = !!p.profile?.pending.length && laterOn !== tab && tab !== 'documents'
   const go = (t: Tab) => {
     setTab(t); setMore(false)
     try { const u = new URL(window.location.href); u.searchParams.set('tab', t); window.history.replaceState(null, '', u) } catch { /* ignore */ }
@@ -121,6 +126,7 @@ export function StudentPortal(p: Props) {
             <div className="pt-fade" key={`${tab}-${regId}`}>
               {tab === 'home' && <HomeTab p={p} s={s} item={item} go={go} />}
               {tab === 'course' && <CourseTab s={s} />}
+              {tab === 'learn' && <LearnTab s={s} notes={p.notes} />}
               {tab === 'fees' && <FeesTab s={s} item={item} />}
               {tab === 'attendance' && <AttendanceTab s={s} min={item.cert?.eligibility.minAttendancePct ?? 80} />}
               {tab === 'grades' && <GradesTab s={s} />}
@@ -137,6 +143,15 @@ export function StudentPortal(p: Props) {
         {BOTTOM.map((k) => { const [, l, I] = TABS.find((t) => t[0] === k)!; return <button key={k} type="button" className={tab === k ? 'on' : ''} onClick={() => go(k)}><I size={20} /><span>{k === 'course' ? 'Course' : l}</span></button> })}
         <button type="button" className={!BOTTOM.includes(tab) ? 'on' : ''} onClick={() => setMore(true)}><MoreHorizontal size={20} /><span>More</span>{answered > 0 && <b className="pt-badge dot" />}</button>
       </nav>
+      {askProfile && p.profile && (
+        <div className="pt-pop-bg">
+          <div className="pt-pop" role="dialog" aria-modal="true" aria-label="Complete your profile">
+            <div className="pt-pop-head"><span className="pt-task-ic"><ShieldCheck size={20} /></span><div><strong>Complete your profile</strong><small>Your ID card and records need these. This keeps coming back until they are done.</small></div></div>
+            <PortalProfile name={p.name} profile={p.profile} card={PROFILE_CARD} onMsg={say} />
+            <div className="pt-pop-act"><button type="button" className="pt-btn ghost" onClick={() => setLaterOn(tab)}>Later</button></div>
+          </div>
+        </div>
+      )}
       {more && (
         <div className="pt-sheet-bg" onClick={() => setMore(false)}>
           <div className="pt-sheet" onClick={(e) => e.stopPropagation()}>
@@ -534,7 +549,7 @@ function GradesTab({ s }: { s: Study }) {
               return (
                 <div key={k} className="pt-grade">
                   <span className={`pt-tile-ic t-${g.kind === 'capstone' ? 'violet' : g.kind === 'test' ? 'sky' : 'indigo'}`}>{g.kind === 'capstone' ? <BadgeCheck size={17} /> : g.kind === 'test' ? <FileText size={17} /> : <BookOpen size={17} />}</span>
-                  <div className="pt-grade-t"><strong>{g.title}</strong><small>{label[g.kind]} · {fmt(g.at)}</small>
+                  <div className="pt-grade-t"><strong>{g.title}</strong><small>{label[g.kind]} · {fmt(g.at)}{g.sheetDocId ? <> · <a href={`/documents/${g.sheetDocId}`} target="_blank" rel="noreferrer">answer sheet</a></> : null}</small>
                     {pct != null && <Bar pct={pct} tone={tone} />}</div>
                   {g.kind === 'capstone' ? <Pill tone={g.approved ? 'green' : 'amber'}>{g.approved ? 'Approved' : 'Under review'}</Pill>
                     : pct == null ? <Pill>—</Pill> : <div className={`pt-score c-${tone}`}><strong>{pct}%</strong><small>{g.score}/{g.maxScore}</small></div>}
@@ -650,6 +665,7 @@ function HelpTab({ p, s, say }: { p: Props; s: Study; say: (m: string) => void }
           </div>
         </Card>
       )}
+      <TrainerHelp p={p} s={s} say={say} />
       <div className="pt-cols even">
         <BranchCard s={s} />
         <Card title="Common questions" icon={CircleHelp}>
@@ -707,5 +723,130 @@ function AccountTab({ p, s, avatar }: { p: Props; s: Study; avatar: React.ReactN
       </section>
       <Card title="Change password" icon={ShieldCheck}><ChangePasswordForm /></Card>
     </div>
+  )
+}
+
+// ---- Syllabus & notes
+
+function LearnTab({ s, notes }: { s: Study; notes: NoteRow[] }) {
+  const done = s.syllabus.filter((t) => t.coveredOn).length
+  const pct = s.syllabus.length ? pctOf(done, s.syllabus.length) : 0
+  const next = s.syllabus.find((t) => !t.coveredOn)
+  const last = [...s.syllabus].filter((t) => t.coveredOn).sort((a, b) => (a.coveredOn! < b.coveredOn! ? 1 : -1))[0]
+  return (
+    <>
+      <section className="pt-card pt-fees">
+        <Ring pct={pct} size={120} stroke={11} value={`${pct}%`} label="covered" tone="violet" />
+        <div className="pt-fees-nums">
+          <div><small>Topics covered</small><strong>{done} / {s.syllabus.length}</strong></div>
+          <div><small>Last class</small><strong className="pt-small">{last ? last.title : '—'}</strong>{last && <em>{fmt(last.coveredOn)}</em>}</div>
+          <div><small>Coming up</small><strong className="pt-small">{next ? next.title : s.syllabus.length ? 'All done 🎉' : '—'}</strong></div>
+        </div>
+      </section>
+      <div className="pt-cols">
+        <Card title="Syllabus" icon={BookMarked} aside={s.syllabusFile && s.courseId ? <a className="pt-btn ghost" href={`/api/syllabus/${s.courseId}`}><FileText size={14} /> Syllabus PDF</a> : undefined}>
+          {!s.syllabus.length ? <Empty icon={BookMarked} title="Syllabus coming soon" text="Your branch adds the course topics. You will see each one ticked as your trainer teaches it." /> : (
+            <ol className="pt-syl">
+              {s.syllabus.map((t, i) => (
+                <li key={i} className={t.coveredOn ? 'done' : t === next ? 'next' : ''}>
+                  {(i === 0 || s.syllabus[i - 1].module !== t.module) && t.module && <h4>{t.module}</h4>}
+                  <div><span className="pt-syl-dot">{t.coveredOn ? <Check size={12} /> : i + 1}</span><strong>{t.title}</strong><small>{t.coveredOn ? `Taught ${fmt(t.coveredOn)}` : t === next ? 'Next' : ''}</small></div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </Card>
+        <Card title="Notes from your trainer" icon={FileText} aside={notes.length ? <Pill tone="indigo">{notes.length}</Pill> : undefined}>
+          {!notes.length ? <Empty icon={FileText} title="No notes yet" text="Links and files your trainer shares with your batch show up here." /> : (
+            <div className="pt-list">
+              {notes.map((n) => (
+                <div key={n.id} className="pt-list-row">
+                  <span className="pt-tile-ic t-violet">{n.url ? <Link2 size={17} /> : <FileText size={17} />}</span>
+                  <div><strong>{n.title}</strong>{n.body && <small>{n.body}</small>}<small>{n.by ?? 'Trainer'} · {fmt(n.at)}</small></div>
+                  <div className="pt-list-act">
+                    {n.url && <a href={n.url} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Open</a>}
+                    {n.fileName && <a href={`/api/notes/${n.id}`}>File</a>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      </div>
+    </>
+  )
+}
+
+// ---- help from trainers (project, a stuck topic, career)
+
+function TrainerHelp({ p, s, say }: { p: Props; s: Study; say: (m: string) => void }) {
+  const [asking, setAsking] = useState(false)
+  const [form, setForm] = useState({ kind: 'project', title: '', details: '' })
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  const ask = () => start(async () => {
+    setError('')
+    const r = await askHelpAction({ kind: form.kind as never, title: form.title, details: form.details, registrationId: s.registrationId })
+    if (!r.ok) return setError(r.error)
+    setAsking(false); setForm({ kind: 'project', title: '', details: '' }); say(`Request ${r.data!.no} sent to every trainer. Pick one when they offer.`)
+  })
+  const act = (fn: () => Promise<{ ok: boolean; error?: string }>, done: string) => start(async () => { const r = await fn(); say(r.ok ? done : r.error ?? 'Could not save') })
+  const kind = (k: string) => p.helpKinds.find((x) => x.key === k)?.label ?? k
+  return (
+    <Card title="Ask a trainer" icon={HandHelping} aside={!asking ? <button type="button" className="pt-btn" onClick={() => setAsking(true)}><HandHelping size={15} /> Ask for help</button> : <button type="button" className="pt-x" onClick={() => setAsking(false)} aria-label="Cancel"><X size={16} /></button>}>
+      <p className="pt-note" style={{ margin: '-6px 0 12px' }}>Stuck on a project, a topic, or getting ready for interviews? Every trainer of every branch sees your request. Those who can help offer, and you pick one.</p>
+      {asking && (
+        <div className="pt-ask">
+          <div className="pt-cats">{p.helpKinds.map((k) => <button key={k.key} type="button" className={form.kind === k.key ? 'on' : ''} onClick={() => setForm({ ...form, kind: k.key })}>{k.label}</button>)}</div>
+          <div className="pt-form">
+            <label>What do you need help with?<input value={form.title} maxLength={150} placeholder="e.g. My e-commerce project: login is not working" onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
+            <label>Details<textarea rows={4} value={form.details} maxLength={4000} placeholder="What you have tried, the tools you use, when you are free…" onChange={(e) => setForm({ ...form, details: e.target.value })} /></label>
+          </div>
+          <Err msg={error} />
+          <div className="pt-form-act"><button type="button" className="pt-btn" disabled={pending || form.title.trim().length < 3 || form.details.trim().length < 5} onClick={ask}><Send size={15} /> {pending ? 'Sending…' : 'Send to all trainers'}</button></div>
+        </div>
+      )}
+      {p.help.length > 0 && (
+        <div className="pt-helps">
+          {p.help.map((h) => (
+            <div key={h.id} className="pt-help">
+              <div className="pt-help-h">
+                <span className={`pt-tile-ic t-${h.status === 'assigned' ? 'green' : h.status === 'open' ? 'amber' : 'grey'}`}><HandHelping size={17} /></span>
+                <div><strong>{h.title}</strong><small>{h.no} · {kind(h.kind)} · {when(h.at)}</small></div>
+                <Pill tone={h.status === 'assigned' ? 'green' : h.status === 'open' ? (h.offers.length ? 'sky' : 'amber') : 'grey'}>{h.status === 'open' ? (h.offers.length ? `${h.offers.length} offer${h.offers.length === 1 ? '' : 's'}` : 'Waiting for trainers') : h.status === 'assigned' ? 'Trainer chosen' : h.status === 'done' ? 'Done' : 'Cancelled'}</Pill>
+              </div>
+              {h.status === 'open' && h.offers.length > 0 && (
+                <div className="pt-offers">
+                  <small>Pick the trainer you want:</small>
+                  {h.offers.map((o) => (
+                    <div key={o.trainerId} className="pt-offer">
+                      <span className="pt-avatar pt-initials md">{initials(o.trainer)}</span>
+                      <div><strong>{o.trainer}</strong><small>{o.branch ?? ''}</small>{o.message && <p>“{o.message}”</p>}</div>
+                      <button type="button" className="pt-btn" disabled={pending} onClick={() => act(() => chooseHelperAction(h.id, o.trainerId), `${o.trainer} will help you. Their contact is shown here.`)}>Choose</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {h.chosen && h.status !== 'cancelled' && (
+                <div className="pt-person" style={{ marginTop: 10 }}>
+                  <span className="pt-avatar pt-initials md">{initials(h.chosen.trainer)}</span>
+                  <div><small>Helping you</small><strong>{h.chosen.trainer}</strong><em>{h.chosen.branch}</em></div>
+                  <div className="pt-person-act">
+                    {h.chosen.email && <a href={`mailto:${h.chosen.email}`} aria-label="E-mail"><Mail size={16} /></a>}
+                    {h.chosen.phone && <a href={`tel:${h.chosen.phone}`} aria-label="Call"><Phone size={16} /></a>}
+                  </div>
+                </div>
+              )}
+              {(h.status === 'open' || h.status === 'assigned') && (
+                <div className="pt-help-act">
+                  {h.status === 'assigned' && <button type="button" className="pt-link" disabled={pending} onClick={() => act(() => closeHelpAction(h.id, 'done'), 'Great! Marked as done.')}><Check size={14} /> I got the help — done</button>}
+                  {h.status === 'open' && <button type="button" className="pt-link muted" disabled={pending} onClick={() => act(() => closeHelpAction(h.id, 'cancelled'), 'Request cancelled')}><X size={14} /> Cancel request</button>}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
   )
 }

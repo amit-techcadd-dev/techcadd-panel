@@ -36,7 +36,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
       canCreateLogin: ok('create', 'user'), canSeeAttendance: ok('read', 'attendance'),
     } : null,
     batchesView: d.batches ? {
-      batches: d.batches, catalogs: d.catalogs, trainers: d.trainers, canCreateBatch: ok('create', 'batch'), canMark: ok('create', 'attendance'), canApproveCapstone: ok('update', 'assessment'), needsBranch,
+      batches: d.batches, catalogs: d.catalogs, trainers: d.trainers, canCreateBatch: ok('create', 'batch'), canAddMember: ok('update', 'batch') || ok('update', 'registration'), canMark: ok('create', 'attendance'), canApproveCapstone: ok('update', 'assessment'), needsBranch,
       canAskTrainer: ok('update', 'batch'), requestsOut: d.requestsOut, requestsIn: d.requestsIn,
     } : null,
   }} />

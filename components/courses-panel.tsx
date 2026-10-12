@@ -1,13 +1,14 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { Check, Pencil, Plus, X } from 'lucide-react'
+import { BookOpen, Check, Pencil, Plus, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { deleteCourseAction } from '@/app/actions'
 import { ChipInput, splitChips } from '@/components/chip-input'
 import { DeleteButton } from '@/components/delete-button'
 import { createCourseAction, decideCourseAction, updateCourseSkillsAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
+import { SyllabusEditor } from '@/components/syllabus-editor'
 import { ListToolbar, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { useLocalList } from '@/components/use-local-list'
@@ -17,11 +18,13 @@ export type CourseRow = {
   id: string; title: string; department: string; baseFee: number; durationWeeks: number | null; skills?: string | null
   /** pending: added by a branch admin, waiting for head office; only approved courses can be picked in forms */
   status: 'approved' | 'pending' | 'rejected'; requestedBranch: string | null; rejectionReason: string | null
+  topics: number; syllabusFile: boolean
 }
 
-export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, notify }: {
-  rows: CourseRow[]; catalogs: Catalogs; canCreate: boolean; canEdit: boolean; isSuper: boolean; notify: (m: string) => void
+export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, canSyllabus, notify }: {
+  rows: CourseRow[]; catalogs: Catalogs; canCreate: boolean; canEdit: boolean; isSuper: boolean; canSyllabus: boolean; notify: (m: string) => void
 }) {
+  const [syllabusOf, setSyllabusOf] = useState<{ id: string; title: string; fresh?: boolean } | null>(null)
   const [rejecting, setRejecting] = useState<CourseRow | null>(null)
   const [reason, setReason] = useState('')
   const decide = (c: CourseRow, approve: boolean, why?: string) => start(async () => {
@@ -50,6 +53,8 @@ export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, noti
       const res = await createCourseAction({ departmentId: String(fd.get('dept') ?? ''), title: String(fd.get('title') ?? ''), baseFee: Math.round(fee * 100), durationWeeks: weeks ? Number(weeks) : null, skills: String(fd.get('skills') ?? '') })
       if (!res.ok) return setError(res.error)
       setAdding(false); notify(res.data?.pending ? 'Course added: it waits for head office to approve it before it can be used' : 'Course added'); router.refresh()
+      // next step: the course's syllabus
+      if (canSyllabus && res.data?.id) setSyllabusOf({ id: res.data.id, title: String(fd.get('title') ?? ''), fresh: true })
     })
   }
   return (
@@ -70,18 +75,18 @@ export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, noti
           ]} />
         <div className="table-scroll">
           <table>
-            <thead><tr><SortTh list={list} k="title">Course</SortTh><SortTh list={list} k="dept">Department</SortTh><SortTh list={list} k="fee">Base fee</SortTh><SortTh list={list} k="weeks">Duration</SortTh><th>Skills / tools</th><th /></tr></thead>
+            <thead><tr><SortTh list={list} k="title">Course</SortTh><SortTh list={list} k="dept">Department</SortTh><SortTh list={list} k="fee">Base fee</SortTh><SortTh list={list} k="weeks">Duration</SortTh><th>Skills / tools</th><th>Syllabus</th><th /></tr></thead>
             <tbody>
               {list.rows.map((c) => <tr key={c.id}><td><strong>{c.title}</strong>
                 {c.status === 'pending' && <small style={{ display: 'block', marginTop: 3 }}><span className="status-badge status-amber"><span className="status-dot" />Waiting for approval</span>{c.requestedBranch ? ` · added by ${c.requestedBranch}` : ''}</small>}
-                {c.status === 'rejected' && <small className="text-red" style={{ display: 'block', marginTop: 3 }}>Turned down{c.rejectionReason ? `: ${c.rejectionReason}` : ''}</small>}</td><td>{c.department}</td><td>₹{(c.baseFee / 100).toLocaleString('en-IN')}</td><td>{c.durationWeeks ? `${c.durationWeeks} weeks` : '—'}</td><td className="cal-remark">{c.skills ? <span className="chip-list">{splitChips(c.skills).map((k) => <span key={k} className="chip">{k}</span>)}</span> : <span style={{ color: '#8b98aa' }}>Not set</span>}</td><td><div className="row-actions">
+                {c.status === 'rejected' && <small className="text-red" style={{ display: 'block', marginTop: 3 }}>Turned down{c.rejectionReason ? `: ${c.rejectionReason}` : ''}</small>}</td><td>{c.department}</td><td>₹{(c.baseFee / 100).toLocaleString('en-IN')}</td><td>{c.durationWeeks ? `${c.durationWeeks} weeks` : '—'}</td><td><button type="button" className="filter-button" onClick={() => setSyllabusOf({ id: c.id, title: c.title })} title={canSyllabus ? 'Set the topics trainers tick as they teach' : 'See the syllabus'}><BookOpen size={14} /> {c.topics ? `${c.topics} topic${c.topics === 1 ? '' : 's'}` : canSyllabus ? 'Set syllabus' : 'None yet'}{c.syllabusFile ? ' · PDF' : ''}</button></td><td className="cal-remark">{c.skills ? <span className="chip-list">{splitChips(c.skills).map((k) => <span key={k} className="chip">{k}</span>)}</span> : <span style={{ color: '#8b98aa' }}>Not set</span>}</td><td><div className="row-actions">
                 {isSuper && c.status === 'pending' && <>
                   <button className="button primary small" disabled={pending} onClick={() => decide(c, true)}><Check size={14} /> Approve</button>
                   <button className="filter-button" disabled={pending} onClick={() => { setRejecting(c); setReason('') }}><X size={14} /> Turn down</button>
                 </>}
                 {canEdit && <><button className="filter-button icon-only" title="Skills / tools taught (for internship letters)" aria-label={`Skills of ${c.title}`} onClick={() => { setSkillsFor(c); setSkillsText(c.skills ?? '') }}><Pencil size={14} /></button><DeleteButton what={`Course ${c.title}`} run={() => deleteCourseAction(c.id)} onDone={() => router.refresh()} /></>}
               </div></td></tr>)}
-              {!list.rows.length && <tr><td colSpan={6} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No courses match these filters.' : 'No courses yet — a super admin can add them here.'}</td></tr>}
+              {!list.rows.length && <tr><td colSpan={7} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No courses match these filters.' : 'No courses yet — a super admin can add them here.'}</td></tr>}
             </tbody>
           </table>
         </div>
@@ -97,6 +102,7 @@ export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, noti
           </form>
         </Modal>
       )}
+      {syllabusOf && <SyllabusEditor courseId={syllabusOf.id} course={syllabusOf.title} fresh={syllabusOf.fresh} canEdit={canSyllabus} onClose={() => setSyllabusOf(null)} onSaved={(m) => { setSyllabusOf(null); notify(m); router.refresh() }} />}
       {rejecting && (
         <Modal title={`Turn down — ${rejecting.title}`} onClose={() => setRejecting(null)}>
           <form onSubmit={(e) => { e.preventDefault(); decide(rejecting, false, reason) }}>
