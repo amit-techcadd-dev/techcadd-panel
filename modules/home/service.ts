@@ -32,6 +32,16 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
   const n = (v: unknown) => Number(v ?? 0)
   const out: HomeSection[] = []
 
+  // the help desk comes first (head office sees every branch's questions; a branch, its own)
+  if (can(actor, 'read', 'registration') && (can(actor, 'read', 'fee') || can(actor, 'update', 'registration'))) {
+    const r = await one(sql`select count(*) filter (where status = 'open')::int as waiting, count(*) filter (where status = 'answered')::int as answered
+      from support_tickets where ${actor.role === 'super_admin' && !actor.branchId} or branch_id = ${actor.branchId}`)
+    out.push({ title: 'Help desk', tiles: [
+      { label: 'Student questions waiting for a reply', value: String(n(r.waiting)), tone: n(r.waiting) ? 'red' : 'green', goTo: 'Help Desk' },
+      { label: 'Answered, waiting on the student', value: String(n(r.answered)), tone: 'blue', goTo: 'Help Desk' },
+    ] })
+  }
+
   if (can(actor, 'read', 'lead')) {
     const r = await one(sql`select count(*) filter (where status not in ('joined', 'dead'))::int as open,
         count(*) filter (where status not in ('joined', 'dead') and next_follow_up <= current_date)::int as due
@@ -89,7 +99,10 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
         count(*) filter (where not exists (select 1 from class_sessions s where s.batch_id = b.id and s.session_date = current_date))::int as unmarked
       from batches b where b.is_active and extract(isodow from current_date)::int = any(coalesce(b.days, '{}'))
         and (${!own} or b.trainer_id = ${actor.userId})`)
+    const h = await one(sql`select count(*)::int as n from help_requests q where q.status = 'open'
+      and not exists (select 1 from help_offers o where o.request_id = q.id and o.trainer_id = ${actor.userId})`)
     out.push({ title: own ? 'My classes' : 'Classes', tiles: [
+      { label: 'Students asking trainers for help', value: String(n(h.n)), tone: n(h.n) ? 'amber' : 'green', goTo: 'Project Help' },
       { label: 'Classes today', value: String(n(r.today)), tone: 'blue', goTo: 'My Classes' },
       { label: 'Attendance not marked yet', value: String(n(r.unmarked)), tone: n(r.unmarked) ? 'amber' : 'green', goTo: 'My Classes' },
     ] })
