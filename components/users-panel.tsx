@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { Building2, Plus, X } from 'lucide-react'
+import { Building2, KeyRound, Plus, Power, PowerOff, ShieldCheck, X } from 'lucide-react'
 import { createUserAction, deleteUserAction, resetUserPasswordAction, setHomeBranchAction, setUserActiveAction, setUserRolesAction, shareStaffAction, unshareStaffAction, type NewMember } from '@/app/actions'
 import { useRouter } from 'next/navigation'
 import { DeleteButton } from '@/components/delete-button'
@@ -80,9 +80,9 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
                   <td><span className={`status-badge ${u.isActive ? 'status-green' : 'status-slate'}`}><span className="status-dot" />{u.isActive ? 'Active' : 'Inactive'}</span><small style={{ display: 'block', marginTop: 3 }}>{u.lastLoginAt ? `Last sign-in ${new Date(u.lastLoginAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` : 'Never signed in'}</small></td>
                   <td>{canEdit && u.id !== currentUserId && !mayChange(u) && <small style={{ color: '#8b98aa' }} title="Only head office can change this login">Made by head office</small>}
                     {canEdit && u.id !== currentUserId && mayChange(u) && (<div style={{ display: 'flex', gap: 6 }}>
-                    {!u.roles.includes('student') && <button className="filter-button" disabled={pending} onClick={() => setEditing(u)}>Edit roles</button>}
-                    <button className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await resetUserPasswordAction(u.id); if (r.ok) setResetInfo(r.data!); else notify(r.error) })}>Reset password</button>
-                    <button className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await setUserActiveAction(u.id, !u.isActive); notify(r.ok ? (u.isActive ? 'User deactivated' : 'User activated') : r.error) })}>{u.isActive ? 'Deactivate' : 'Activate'}</button>
+                    {!u.roles.includes('student') && <button type="button" className="filter-button icon-only" disabled={pending} title="Edit roles" aria-label={`Edit roles of ${u.name}`} onClick={() => setEditing(u)}><ShieldCheck size={14} /></button>}
+                    <button type="button" className="filter-button icon-only" disabled={pending} title="Reset password" aria-label={`Reset password of ${u.name}`} onClick={() => start(async () => { const r = await resetUserPasswordAction(u.id); if (r.ok) setResetInfo(r.data!); else notify(r.error) })}><KeyRound size={14} /></button>
+                    <button type="button" className={`filter-button icon-only${u.isActive ? ' danger' : ''}`} disabled={pending} title={u.isActive ? 'Deactivate' : 'Activate'} aria-label={`${u.isActive ? 'Deactivate' : 'Activate'} ${u.name}`} onClick={() => start(async () => { const r = await setUserActiveAction(u.id, !u.isActive); notify(r.ok ? (u.isActive ? 'User deactivated' : 'User activated') : r.error) })}>{u.isActive ? <PowerOff size={14} /> : <Power size={14} />}</button>
                     <DeleteButton what={`Login of ${u.name}`} run={() => deleteUserAction(u.id)} onDone={() => router.refresh()} />
                   </div>)}</td>
                 </tr>
