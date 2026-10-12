@@ -3,13 +3,19 @@
 // photo, which they can retake or replace themselves.
 import { useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { BellRing, UserRound } from 'lucide-react'
+import { ArrowLeft, BellRing, Check, IdCard, ScanFace, UserRound } from 'lucide-react'
 import { setMyAadhaarAction } from '@/app/actions'
 import { PhotoCapture } from '@/components/photo-capture'
 import { formatAadhaar, isValidAadhaar } from '@/modules/people/aadhaar'
 import type { MyProfile } from '@/modules/portal/service'
 
 const LABEL = { photo: 'Your photo (for the ID card)', aadhaarNo: 'Your Aadhaar number', aadhaarCard: 'A picture of your Aadhaar card' } as const
+/** The pop-up asks for one thing at a time: a short name for the step bar, and a line saying what is wanted. */
+const STEP = {
+  photo: { name: 'Photo', icon: ScanFace, hint: 'Take a photo or upload one. It is checked so that your face is clear and to the front, then it goes on your ID card.' },
+  aadhaarNo: { name: 'Aadhaar number', icon: IdCard, hint: 'The 12-digit number printed on your Aadhaar card.' },
+  aadhaarCard: { name: 'Aadhaar card', icon: IdCard, hint: 'A clear photo or scan of your Aadhaar card (JPG, PNG, WebP or PDF, up to 5 MB).' },
+} as const
 
 async function upload(kind: 'photo' | 'id_proof', file: File): Promise<string> {
   const fd = new FormData()
@@ -18,7 +24,8 @@ async function upload(kind: 'photo' | 'id_proof', file: File): Promise<string> {
   return r.ok ? '' : r.error
 }
 
-export function PortalProfile({ name, profile, card, onMsg }: { name: string; profile: MyProfile; card: React.CSSProperties; onMsg: (m: string) => void }) {
+/** `onLater` turns it into the step-by-step pop-up: only what is still missing, one thing per step. */
+export function PortalProfile({ name, profile, card, onMsg, onLater }: { name: string; profile: MyProfile; card: React.CSSProperties; onMsg: (m: string) => void; onLater?: () => void }) {
   const router = useRouter()
   const [aadhaar, setAadhaar] = useState('')
   const [error, setError] = useState('')
@@ -34,6 +41,16 @@ export function PortalProfile({ name, profile, card, onMsg }: { name: string; pr
     return () => URL.revokeObjectURL(u)
   }, [photo])
   const todo = profile.pending
+  // The steps are fixed when the pop-up opens, so a finished one stays in the bar with a tick.
+  const [steps] = useState(todo)
+  const [at, setAt] = useState(0)
+  const undone = (i: number) => todo.includes(steps[i])
+  // Once the current step is saved, go on to the next one still missing.
+  useEffect(() => {
+    if (undone(at)) return
+    const next = [...steps.keys()].find((i) => i > at && undone(i)) ?? [...steps.keys()].find(undone)
+    if (next !== undefined) setAt(next)
+  }, [todo]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const saveAadhaar = () => {
     if (!isValidAadhaar(aadhaar)) return setError('That Aadhaar number is not valid. Check the 12 digits on your card.')
@@ -49,6 +66,49 @@ export function PortalProfile({ name, profile, card, onMsg }: { name: string; pr
     setBusy(false)
     if (problem) return setError(problem)
     setPhoto(null); setChanging(false); onMsg(done); router.refresh()
+  }
+
+  if (onLater) {
+    const step = steps[at], info = STEP[step]
+    const skipTo = [...steps.keys()].find((i) => i > at && undone(i))
+    return (
+      <div className="pf-wiz">
+        <ol className="pf-bar">
+          {steps.map((s, i) => (
+            <li key={s} className={i === at ? 'on' : !undone(i) ? 'done' : ''}>
+              <button type="button" onClick={() => { setAt(i); setError('') }} disabled={!undone(i) || busy || pending}>
+                <span>{!undone(i) ? <Check size={13} strokeWidth={3} /> : i + 1}</span><em>{STEP[s].name}</em>
+              </button>
+            </li>
+          ))}
+        </ol>
+        <section className="pf-step" aria-label={info.name}>
+          <small>Step {at + 1} of {steps.length}</small>
+          <h3><info.icon size={18} /> {LABEL[step]}</h3>
+          <p>{info.hint}</p>
+          {step === 'photo' && <PhotoCapture photo={photo} url={url} setPhoto={setPhoto} />}
+          {step === 'aadhaarNo' && (
+            <input className="pf-input" inputMode="numeric" aria-label="Aadhaar number" value={aadhaar} maxLength={14} placeholder="XXXX XXXX XXXX" autoComplete="off" autoFocus onChange={(e) => { setAadhaar(formatAadhaar(e.target.value.replace(/\D/g, '').slice(0, 12))); setError('') }} onKeyDown={(e) => { if (e.key === 'Enter') saveAadhaar() }} />
+          )}
+          {step === 'aadhaarCard' && (
+            <label className={`pf-drop${busy ? ' busy' : ''}`}>
+              <IdCard size={26} /><strong>{busy ? 'Uploading…' : 'Choose the picture of your card'}</strong><span>JPG, PNG, WebP or PDF · up to 5 MB</span>
+              <input type="file" hidden disabled={busy} accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void send('id_proof', f, 'Your Aadhaar card is uploaded. Thank you.') }} />
+            </label>
+          )}
+          {error && <p role="alert" className="pf-err">{error}</p>}
+        </section>
+        <div className="pf-foot">
+          {at > 0 && undone(at - 1)
+            ? <button type="button" className="pt-btn ghost" disabled={busy || pending} onClick={() => { setAt(at - 1); setError('') }}><ArrowLeft size={15} /> Back</button>
+            : <button type="button" className="pt-btn ghost" onClick={onLater}>Later</button>}
+          <span />
+          {skipTo !== undefined && <button type="button" className="pt-btn ghost" disabled={busy || pending} onClick={() => { setAt(skipTo); setError('') }}>Skip</button>}
+          {step === 'photo' && <button type="button" className="pt-btn" disabled={!photo || busy} onClick={() => photo && send('photo', new File([photo], 'my-photo.jpg', { type: photo.type || 'image/jpeg' }), 'Your photo is saved.')}>{busy ? 'Saving…' : 'Save photo'}</button>}
+          {step === 'aadhaarNo' && <button type="button" className="pt-btn" disabled={pending || aadhaar.replace(/\D/g, '').length !== 12} onClick={saveAadhaar}>{pending ? 'Saving…' : 'Save number'}</button>}
+        </div>
+      </div>
+    )
   }
 
   return (

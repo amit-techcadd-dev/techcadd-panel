@@ -147,8 +147,7 @@ export function StudentPortal(p: Props) {
         <div className="pt-pop-bg">
           <div className="pt-pop" role="dialog" aria-modal="true" aria-label="Complete your profile">
             <div className="pt-pop-head"><span className="pt-task-ic"><ShieldCheck size={20} /></span><div><strong>Complete your profile</strong><small>Your ID card and records need these. This keeps coming back until they are done.</small></div></div>
-            <PortalProfile name={p.name} profile={p.profile} card={PROFILE_CARD} onMsg={say} />
-            <div className="pt-pop-act"><button type="button" className="pt-btn ghost" onClick={() => setLaterOn(tab)}>Later</button></div>
+            <PortalProfile name={p.name} profile={p.profile} card={PROFILE_CARD} onMsg={say} onLater={() => setLaterOn(tab)} />
           </div>
         </div>
       )}
