@@ -34,13 +34,13 @@ const pctOf = (a: number, b: number) => (b > 0 ? Math.max(0, Math.min(100, Math.
 
 const TABS = [
   ['home', 'Home', Home], ['course', 'My course', BookOpen], ['learn', 'Syllabus & notes', BookMarked], ['fees', 'Fees', Wallet], ['attendance', 'Attendance', CalendarCheck],
-  ['grades', 'Grades', Award], ['documents', 'Documents', FileText], ['help', 'Help desk', LifeBuoy], ['account', 'Account', User],
+  ['grades', 'Grades', Award], ['documents', 'Documents', FileText], ['help', 'Help desk', LifeBuoy], ['trainer', 'Ask a trainer', HandHelping], ['account', 'Account', User],
 ] as const
 type Tab = (typeof TABS)[number][0]
 const BOTTOM: Tab[] = ['home', 'course', 'fees', 'attendance']
 const SUBTITLE: Record<Tab, string> = {
   home: 'Your day at a glance', course: 'Your course, batch and trainer', learn: 'What you have covered, and your trainer’s notes', fees: 'What you paid and what is next', attendance: 'Every class, day by day',
-  grades: 'Tests, assignments and your project', documents: 'ID card, certificate and letters', help: 'Ask your branch anything', account: 'Your details and password',
+  grades: 'Tests, assignments and your project', documents: 'ID card, certificate and letters', help: 'Ask your branch anything', trainer: 'Project or study help from any trainer', account: 'Your details and password',
 }
 
 type Props = {
@@ -69,6 +69,8 @@ export function StudentPortal(p: Props) {
   const say = (m: string) => { setToast(m); router.refresh() }
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 6000); return () => clearTimeout(t) }, [toast])
   const answered = p.tickets.filter((t) => t.status === 'answered').length
+  const offered = p.help.filter((h) => h.status === 'open' && h.offers.length > 0).length // trainers offered: the student picks one
+  const badge = (k: Tab) => { const c = k === 'help' ? answered : k === 'trainer' ? offered : 0; return c > 0 ? <b className="pt-badge">{c}</b> : null }
   const current = TABS.find((t) => t[0] === tab)!
   const avatar = (cls = '') => p.profile?.photoId
     ? <img src={`/documents/${p.profile.photoId}`} alt="" className={`pt-avatar ${cls}`} />
@@ -82,7 +84,7 @@ export function StudentPortal(p: Props) {
         <nav className="pt-nav" aria-label="Portal sections">
           {TABS.map(([k, l, I]) => (
             <button key={k} type="button" className={tab === k ? 'on' : ''} aria-current={tab === k ? 'page' : undefined} onClick={() => go(k)}>
-              <I size={18} /> <span>{l}</span>{k === 'help' && answered > 0 && <b className="pt-badge">{answered}</b>}
+              <I size={18} /> <span>{l}</span>{badge(k)}
             </button>
           ))}
         </nav>
@@ -132,6 +134,7 @@ export function StudentPortal(p: Props) {
               {tab === 'grades' && <GradesTab s={s} />}
               {tab === 'documents' && <DocumentsTab p={p} s={s} item={item} say={say} />}
               {tab === 'help' && <HelpTab p={p} s={s} say={say} />}
+              {tab === 'trainer' && <TrainerHelp p={p} s={s} say={say} />}
               {tab === 'account' && <AccountTab p={p} s={s} avatar={avatar('lg')} />}
             </div>
           )}
@@ -141,7 +144,7 @@ export function StudentPortal(p: Props) {
       {/* bottom bar (phone) */}
       <nav className="pt-bottom" aria-label="Portal sections">
         {BOTTOM.map((k) => { const [, l, I] = TABS.find((t) => t[0] === k)!; return <button key={k} type="button" className={tab === k ? 'on' : ''} onClick={() => go(k)}><I size={20} /><span>{k === 'course' ? 'Course' : l}</span></button> })}
-        <button type="button" className={!BOTTOM.includes(tab) ? 'on' : ''} onClick={() => setMore(true)}><MoreHorizontal size={20} /><span>More</span>{answered > 0 && <b className="pt-badge dot" />}</button>
+        <button type="button" className={!BOTTOM.includes(tab) ? 'on' : ''} onClick={() => setMore(true)}><MoreHorizontal size={20} /><span>More</span>{answered + offered > 0 && <b className="pt-badge dot" />}</button>
       </nav>
       {askProfile && p.profile && (
         <div className="pt-pop-bg">
@@ -156,7 +159,7 @@ export function StudentPortal(p: Props) {
           <div className="pt-sheet" onClick={(e) => e.stopPropagation()}>
             <i className="pt-grip" />
             {TABS.filter(([k]) => !BOTTOM.includes(k)).map(([k, l, I]) => (
-              <button key={k} type="button" onClick={() => go(k)}><span className="pt-tile-ic"><I size={18} /></span>{l}{k === 'help' && answered > 0 && <b className="pt-badge">{answered}</b>}<ChevronRight size={16} /></button>
+              <button key={k} type="button" onClick={() => go(k)}><span className="pt-tile-ic"><I size={18} /></span>{l}{badge(k)}<ChevronRight size={16} /></button>
             ))}
             <form action={logoutAction}><button type="submit" className="pt-sheet-out"><LogOut size={18} /> Sign out</button></form>
           </div>
@@ -240,6 +243,7 @@ function HomeTab({ p, s, item, go }: { p: Props; s: Study; item: PortalItem; go:
   const prog = courseProgress(s)
   const certLabel = c?.certificateId ? (c.revoked ? 'Revoked' : 'Issued') : c?.requestStatus === 'pending' ? 'Requested' : el?.eligible ? 'Ready' : 'In progress'
   const todo = p.profile?.pending ?? []
+  const today = todayTopics(s)
   const nextInst = s.installments.find((i) => i.status !== 'paid')
   return (
     <>
@@ -288,6 +292,13 @@ function HomeTab({ p, s, item, go }: { p: Props; s: Study; item: PortalItem; go:
                   <small>{next ? `${next.day} · ${next.batch.start} – ${next.batch.end}${next.batch.room ? ` · Room ${next.batch.room}` : ''}` : 'Your branch puts you in a batch.'}</small>
                   {next?.batch.trainer && <small>with {next.batch.trainer}</small>}</div>
               </div>
+              {s.batches.length > 0 && (
+                <div className="pt-next-item">
+                  <span className="pt-date"><b><BookMarked size={16} /></b><small>topic</small></span>
+                  <div><strong>{today.length ? today.join(', ') : 'Today’s topic not marked yet'}</strong>
+                    <small>{today.length ? 'Taught in class today, marked by your trainer' : 'Your trainer marks it after the class'}</small></div>
+                </div>
+              )}
               <div className="pt-next-item">
                 <span className={`pt-date ${nextInst && nextInst.dueDate < todayIso() ? 'bad' : ''}`}><b>{nextInst ? short(nextInst.dueDate).split(' ')[0] : '✓'}</b><small>{nextInst ? short(nextInst.dueDate).split(' ')[1] : 'fees'}</small></span>
                 <div><strong>{nextInst ? `Installment ${inr(nextInst.amount)}` : f.balance > 0 ? `Balance ${inr(f.balance)}` : 'Fees fully paid'}</strong>
@@ -312,6 +323,13 @@ function HomeTab({ p, s, item, go }: { p: Props; s: Study; item: PortalItem; go:
       </div>
     </>
   )
+}
+
+/** What the trainer marked as taught today: syllabus topics ticked today, else the class topic written today. */
+function todayTopics(s: Study) {
+  const d = todayIso()
+  const ticked = s.syllabus.filter((t) => t.coveredOn === d).map((t) => t.title)
+  return ticked.length ? ticked : [...new Set(s.classes.filter((c) => c.date === d && c.topic).map((c) => c.topic!))]
 }
 
 function avgScore(s: Study) {
@@ -664,7 +682,6 @@ function HelpTab({ p, s, say }: { p: Props; s: Study; say: (m: string) => void }
           </div>
         </Card>
       )}
-      <TrainerHelp p={p} s={s} say={say} />
       <div className="pt-cols even">
         <BranchCard s={s} />
         <Card title="Common questions" icon={CircleHelp}>
@@ -738,7 +755,7 @@ function LearnTab({ s, notes }: { s: Study; notes: NoteRow[] }) {
         <Ring pct={pct} size={120} stroke={11} value={`${pct}%`} label="covered" tone="violet" />
         <div className="pt-fees-nums">
           <div><small>Topics covered</small><strong>{done} / {s.syllabus.length}</strong></div>
-          <div><small>Last class</small><strong className="pt-small">{last ? last.title : '—'}</strong>{last && <em>{fmt(last.coveredOn)}</em>}</div>
+          <div><small>{last?.coveredOn === todayIso() ? 'Today’s topic' : 'Last class'}</small><strong className="pt-small">{last ? last.title : '—'}</strong>{last && <em>{last.coveredOn === todayIso() ? 'Today' : fmt(last.coveredOn)}</em>}</div>
           <div><small>Coming up</small><strong className="pt-small">{next ? next.title : s.syllabus.length ? 'All done 🎉' : '—'}</strong></div>
         </div>
       </section>

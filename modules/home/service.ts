@@ -90,8 +90,8 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
       from batches b where b.is_active and extract(isodow from current_date)::int = any(coalesce(b.days, '{}'))
         and (${!own} or b.trainer_id = ${actor.userId})`)
     out.push({ title: own ? 'My classes' : 'Classes', tiles: [
-      { label: 'Classes today', value: String(n(r.today)), tone: 'blue', goTo: 'Timetable' },
-      { label: 'Attendance not marked yet', value: String(n(r.unmarked)), tone: n(r.unmarked) ? 'amber' : 'green', goTo: 'Attendance' },
+      { label: 'Classes today', value: String(n(r.today)), tone: 'blue', goTo: 'My Classes' },
+      { label: 'Attendance not marked yet', value: String(n(r.unmarked)), tone: n(r.unmarked) ? 'amber' : 'green', goTo: 'My Classes' },
     ] })
   }
   return out

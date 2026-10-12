@@ -75,7 +75,7 @@ export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, canS
           ]} />
         <div className="table-scroll">
           <table>
-            <thead><tr><SortTh list={list} k="title">Course</SortTh><SortTh list={list} k="dept">Department</SortTh><SortTh list={list} k="fee">Base fee</SortTh><SortTh list={list} k="weeks">Duration</SortTh><th>Skills / tools</th><th>Syllabus</th><th /></tr></thead>
+            <thead><tr><SortTh list={list} k="title">Course</SortTh><SortTh list={list} k="dept">Department</SortTh><SortTh list={list} k="fee">Base fee</SortTh><SortTh list={list} k="weeks">Duration</SortTh><th>Syllabus</th><th>Skills / tools</th><th /></tr></thead>
             <tbody>
               {list.rows.map((c) => <tr key={c.id}><td><strong>{c.title}</strong>
                 {c.status === 'pending' && <small style={{ display: 'block', marginTop: 3 }}><span className="status-badge status-amber"><span className="status-dot" />Waiting for approval</span>{c.requestedBranch ? ` · added by ${c.requestedBranch}` : ''}</small>}

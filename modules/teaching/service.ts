@@ -169,7 +169,12 @@ export async function saveTestMarks(tx: Tx, actor: Actor, testId: string, rows: 
   const members = new Set((await tx.execute<{ registration_id: string }>(sql`select registration_id from batch_members where batch_id = ${t.batch_id}`)).rows.map((r) => r.registration_id))
   for (const r of rows) {
     if (!members.has(r.registrationId)) throw new Error('Marks can only be given to students of this batch')
-    if (r.score == null) { await tx.execute(sql`delete from assessments where test_id = ${t.id} and registration_id = ${r.registrationId} and sheet_doc_id is null`); continue }
+    if (r.score == null) {
+      // marks cleared: the row goes, unless it holds an answer sheet (that stays, without a score)
+      await tx.execute(sql`delete from assessments where test_id = ${t.id} and registration_id = ${r.registrationId} and sheet_doc_id is null`)
+      await tx.execute(sql`update assessments set score = null where test_id = ${t.id} and registration_id = ${r.registrationId}`)
+      continue
+    }
     if (!Number.isInteger(r.score) || r.score < 0 || r.score > t.max_score) throw new Error(`Marks must be between 0 and ${t.max_score}`)
     await tx.execute(sql`
       insert into assessments (branch_id, registration_id, kind, title, score, max_score, test_id, created_by) values (${t.branch_id}, ${r.registrationId}, 'test', ${t.title}, ${r.score}, ${t.max_score}, ${t.id}, ${actor.userId})
