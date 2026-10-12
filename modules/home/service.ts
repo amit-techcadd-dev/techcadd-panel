@@ -20,6 +20,11 @@ export async function myAlerts(tx: Tx, actor: Actor): Promise<Alert[]> {
       where follow_up_date <= current_date and enquiry_id is null and coalesce(status, '') <> 'Dead lead' and (${all} or branch_id = ${actor.branchId})`)).rows[0]
     if (Number(r?.n ?? 0) > 0) out.push({ label: 'Random-call follow-ups due today / overdue', count: Number(r.n), tone: 'amber', goTo: 'Random Call' })
   }
+  if (can(actor, 'update', 'setting')) {
+    // head office: IPs the sign-in ladder blocked in the last day
+    const r = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from ip_rules where kind = 'block' and auto and created_at > now() - interval '24 hours'`)).rows[0]
+    if (Number(r?.n ?? 0) > 0) out.push({ label: 'IPs blocked for too many wrong passwords (last 24 h)', count: Number(r.n), tone: 'red', goTo: 'Sign-in Security' })
+  }
   for (const t of (await myHome(tx, actor)).flatMap((s) => s.tiles)) {
     if ((t.tone === 'amber' || t.tone === 'red') && /^\d+$/.test(t.value) && Number(t.value) > 0) out.push({ label: t.label, count: Number(t.value), tone: t.tone, goTo: t.goTo })
   }

@@ -4,6 +4,8 @@ import { cookies, headers } from 'next/headers'
 import { createCategory, decideCategory, setSignatureChoice, updateCategory, type CategoryInput } from '@/modules/catalog/categories'
 import { cancelInternship, createInternship, createTemplate, deleteTemplate, issueCompletion, issueOffer, listTemplates, registrationLetters, requestCompletion, resetTemplate, saveTemplate, setRegistrationLetters, updateInternship, type InternInput } from '@/modules/letters/service'
 import { revalidatePath } from 'next/cache'
+import { after } from 'next/server'
+import { clientIpFrom } from '@/lib/client-ip'
 import { ACTING_BRANCH_COOKIE, getActor } from '@/lib/auth/current'
 import { withSystem, withTenant, type Actor } from '@/lib/db/withTenant'
 import { audit } from '@/lib/audit'
@@ -28,9 +30,13 @@ import { applyDiscount, listReceipts, recordPayment, type DiscountInput, type Re
 import { studentFees, changeTotalFee, decideFeeChange, feeSchedule, requestFeeChange, setFeePlan, type FeeChangeInput, type FeePlanInput } from '@/modules/fees/service'
 import type { RegDatesInput } from '@/modules/registrations/validators'
 import { setMyAadhaar } from '@/modules/portal/service'
+import { clearLock, listLoginLog, removeIpRule, setIpRule, type loginLogQuery } from '@/modules/auth/guard'
+import { fillIpGeo } from '@/lib/ip-geo'
 import { callForRegistration, registrationDetails, updateRegistrationDates, createRegistration, enquiryForRegistration, registrationForUpgrade, searchRegistrationSources, searchRegistrationsToUpgrade, transitionRegistration, type SourceFilter, registrationOptions, updateRegistrationOptions } from '@/modules/registrations/service'
 import type { CreateRegistrationInput, RegTransitionInput } from '@/modules/registrations/validators'
 import { assignWebLead, listWebLeads, editWebLead } from '@/modules/web-leads/service'
+
+type LoginLogQuery = import('zod').input<typeof loginLogQuery>
 
 export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 
@@ -605,7 +611,7 @@ export async function startPasswordChangeAction(current: string, next: string): 
  */
 export async function changePasswordAction(current: string, next: string, code?: string): Promise<ActionResult> {
   const { session, mustChange } = await getActor({ allowMustChange: true })
-  const ip = (await headers()).get('x-forwarded-for')?.split(',')[0]?.trim()
+  const ip = clientIpFrom(await headers()) ?? undefined
   const needsCode = !mustChange && session.role !== 'student'
   if (needsCode) {
     const c = await readChallenge((await cookies()).get(TWO_FACTOR_COOKIE)?.value, 'password')
@@ -630,7 +636,7 @@ import { loadProfile, setTwoFactor, updateOwnProfile } from '@/modules/auth/acco
 import { CODE_MINUTES, codeMatches, maskEmail, newCode, readChallenge, sendCode, signChallenge, TWO_FACTOR_COOKIE, twoFactorCookieOptions } from '@/modules/auth/two-factor'
 import { clearLimit, underLimit } from '@/lib/redis'
 
-const ownIp = async () => (await headers()).get('x-forwarded-for')?.split(',')[0]?.trim()
+const ownIp = async () => clientIpFrom(await headers()) ?? undefined
 
 export async function updateProfileAction(input: { name: string; phone: string }): Promise<ActionResult> {
   const { session } = await getActor()
@@ -1206,6 +1212,30 @@ export async function createApiKeyAction(v: { name: string; scopes: string[]; br
 }
 export async function revokeApiKeyAction(id: string) {
   return run(async () => { await headOffice(); await withSystem((tx) => revokeApiKey(tx, id)); revalidatePath('/settings') })
+}
+
+// ---- Sign-in security (head office): the sign-in log, running locks, blocked and trusted IPs
+export async function loginLogAction(q: LoginLogQuery) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => listLoginLog(tx, actor, q)))
+}
+export async function setIpRuleAction(ip: string, kind: 'block' | 'allow', reason: string | null) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => setIpRule(tx, actor, { ip, kind, reason })))
+  if (res.ok) { revalidatePath('/login-logs'); after(() => fillIpGeo(res.data)) }
+  return res
+}
+export async function removeIpRuleAction(ip: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => removeIpRule(tx, actor, ip)))
+  if (res.ok) revalidatePath('/login-logs')
+  return res
+}
+export async function clearLockAction(key: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => clearLock(tx, actor, key)))
+  if (res.ok) revalidatePath('/login-logs')
+  return res
 }
 
 // ---- Recycle Bin: deleting keeps things 30 days (Administration → Recycle Bin), then the daily purge removes them

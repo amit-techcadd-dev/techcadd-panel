@@ -137,12 +137,12 @@ async function main() {
     const [{ id: bid }] = (await c.query(`insert into branches (code, name, status) values ($1, 'Gate test', 'setup') returning id`, [`G${String(stamp).slice(-5)}`])).rows
     const [{ id: uid }] = (await c.query(`insert into users (name, email, branch_id, password_hash) values ('Gate', $1, $2, $3) returning id`, [email, bid, hash])).rows
     await c.query(`insert into user_roles (user_id, role) values ($1, 'counselor')`, [uid])
-    const r1 = await login(email, 'Gate-pass-12345', 'gate-' + stamp)
+    const r1 = await login(email, 'Gate-pass-12345', { ip: 'gate-' + stamp, userAgent: null })
     check('sign-in to a branch in setup is refused with a clear message', !r1.ok && r1.error === BRANCH_NOT_READY)
-    const r2 = await login(email, 'wrong-password-1', 'gate2-' + stamp)
+    const r2 = await login(email, 'wrong-password-1', { ip: 'gate2-' + stamp, userAgent: null })
     check('...but a wrong password still gets the generic message (nothing revealed)', !r2.ok && r2.error === 'Invalid email or password')
     await c.query(`update branches set status = 'active' where id = $1`, [bid])
-    const r3 = await login(email, 'Gate-pass-12345', 'gate3-' + stamp)
+    const r3 = await login(email, 'Gate-pass-12345', { ip: 'gate3-' + stamp, userAgent: null })
     check('after activation the same login works', r3.ok)
     // audit rows are append-only (by design), so the throw-away login is retired rather than deleted
     await c.query(`update users set is_active = false, deleted_at = now() where id = $1`, [uid]); await c.query(`update branches set is_active = false where id = $1`, [bid])

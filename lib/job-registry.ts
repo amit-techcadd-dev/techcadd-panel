@@ -8,6 +8,7 @@ import { deliverPendingWebhooks } from '@/modules/integrations/webhooks'
 import { dispatchQueued, generateFeeReminders } from '@/modules/notifications/service'
 import { reconcile } from '@/modules/ops/reconcile'
 import { purgeExpired } from '@/modules/ops/recycle'
+import { pruneLoginLog } from '@/modules/auth/guard'
 
 export const JOBS: Record<JobKey, { label: string; what: string; run: () => Promise<{ ok: boolean; summary: Record<string, unknown> }> }> = {
   reminders: {
@@ -31,8 +32,8 @@ export const JOBS: Record<JobKey, { label: string; what: string; run: () => Prom
   },
   purge: {
     label: 'Empty the Recycle Bin',
-    what: 'Removes for good what has been in the Recycle Bin for more than 30 days. Anything with payments, receipts or a certificate is never removed.',
-    run: () => purgeExpired(),
+    what: 'Removes for good what has been in the Recycle Bin for more than 30 days. Anything with payments, receipts or a certificate is never removed. Also drops sign-in log entries older than 180 days.',
+    run: async () => { await pruneLoginLog(); return purgeExpired() },
   },
 }
 

@@ -1990,3 +1990,10 @@ html:has(.sp) { scroll-behavior: smooth; }
 .tp-cal button small.test, .tp-cal-key small.test { background: #fef3c7; color: #b45309; }
 .tp-cal-key { display: flex; gap: 8px; margin-top: 10px; }
 .tp-cal-key small { padding: 2px 8px; border-radius: 6px; background: var(--tint); color: var(--indigo-600); font-size: 11px; font-weight: 700; }
+.ls-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.ls-stats > div { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.ls-stats small { color: var(--muted); font-size: 12px; font-weight: 600; }
+.ls-stats strong { color: var(--ink); font-size: 24px; font-weight: 800; }
+.ls-stats > .warn strong { color: #a86400; }
+.ls-stats > .bad strong { color: #d6336c; }
+@media (max-width: 760px) { .ls-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

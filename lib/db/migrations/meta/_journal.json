@@ -435,6 +435,13 @@
       "when": 1791120000000,
       "tag": "0061_teaching",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1791130000000,
+      "tag": "0062_login_security",
+      "breakpoints": true
     }
   ]
 }

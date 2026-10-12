@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'crypto'
+import { clientIpFrom } from '@/lib/client-ip'
 import { withSystem } from '@/lib/db/withTenant'
 import { log } from '@/lib/log'
 import { underLimit } from '@/lib/redis'
@@ -23,7 +24,7 @@ function authorized(req: Request) {
 
 export async function POST(req: Request) {
   if (!authorized(req)) return Response.json({ error: 'unauthorized' }, { status: 401 })
-  const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'unknown'
+  const ip = clientIpFrom(req.headers) ?? 'unknown'
   if (!(await underLimit(`weblead:${ip}`, 600, 60))) return Response.json({ error: 'too many requests' }, { status: 429 })
   if (Number(req.headers.get('content-length') ?? 0) > MAX_BYTES) return Response.json({ error: 'too large: send fewer leads at once' }, { status: 413 })
   const raw = await req.text()

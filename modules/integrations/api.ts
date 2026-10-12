@@ -3,6 +3,7 @@
 //   Authorization: Bearer tc_live_…   (or the header X-API-Key: tc_live_…)
 // Keys are made in Settings → API access, each limited to some datasets and optionally one branch. Only a hash of
 // the key is stored; the full key is shown once, when it is made.
+import { clientIpFrom } from '@/lib/client-ip'
 import { createHash, randomBytes } from 'crypto'
 import { sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
@@ -169,7 +170,7 @@ export async function serveApi(datasetKey: string, req: Request): Promise<ApiAns
   const ds = DATASETS[datasetKey]
   if (!ds) return json(404, { error: `Unknown dataset. Use one of: ${Object.keys(DATASETS).join(', ')}` })
   const url = new URL(req.url)
-  const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || null
+  const ip = clientIpFrom(req.headers)
   return withSystem(async (tx) => {
     const [k] = (await tx.execute<{ id: string; scopes: string[]; branch_id: string | null; expires_at: string | null; revoked_at: string | null }>(sql`
       select id, scopes, branch_id, expires_at, revoked_at from api_keys where key_hash = ${hash(auth)}`)).rows

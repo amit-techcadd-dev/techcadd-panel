@@ -1,7 +1,10 @@
 // Settings saved from the panel (Settings → E-mail, WhatsApp & SMS, Reminders, Scheduled jobs), read by the server.
 // Each key has defaults; e-mail, WhatsApp and SMS fall back to the server's environment variables when nothing is
 // saved here, so an existing setup keeps working. Values are cached for 30 seconds (and dropped on save).
+// A failed read is never taken for "nothing saved": the last good value is kept (or the error is raised), and it is
+// not cached, so a short database hiccup cannot make a configured mail server look missing.
 import { sql } from 'drizzle-orm'
+import { log } from '@/lib/log'
 import { seal, unseal } from '@/lib/secret-box'
 import { withSystem, type Actor } from '@/lib/db/withTenant'
 
@@ -67,18 +70,31 @@ const ENV_SECRETS: { [K in ConfigKey]: ConfigMap[K]['secrets'] } = {
 export type Loaded<K extends ConfigKey> = ConfigMap[K] & { saved: boolean; updatedAt: string | null }
 const cache = new Map<ConfigKey, { at: number; value: Loaded<ConfigKey> }>()
 
+type ConfigRow = { config: Record<string, unknown>; secrets: string | null; updated_at: string }
+const readRow = async (key: string) => (await withSystem(async (tx) => (await tx.execute<ConfigRow>(sql`
+  select config, secrets, updated_at::text from app_config where key = ${key}`)).rows))[0] as ConfigRow | undefined
+
+/** The saved row; on a database error the last good value is used (logged), or the error is raised when there is none. */
+async function readOrStale<T>(key: string, stale: T | undefined, build: (row: ConfigRow | undefined) => T): Promise<{ value: T; fresh: boolean }> {
+  try {
+    return { value: build(await readRow(key)), fresh: true }
+  } catch (e) {
+    log.warn('config_read_failed', { key, stale: stale !== undefined, error: e instanceof Error ? e.message : String(e) })
+    if (stale !== undefined) return { value: stale, fresh: false }
+    throw e
+  }
+}
+
 /** A setting as the server uses it: saved values over defaults (and over the environment for the channels). */
 export async function getConfig<K extends ConfigKey>(key: K): Promise<Loaded<K>> {
   const hit = cache.get(key)
   if (hit && Date.now() - hit.at < 30_000) return hit.value as Loaded<K>
-  const [row] = await withSystem(async (tx) => (await tx.execute<{ config: Record<string, unknown>; secrets: string | null; updated_at: string }>(sql`
-    select config, secrets, updated_at::text from app_config where key = ${key}`)).rows).catch(() => [])
-  const value = {
+  const { value, fresh } = await readOrStale(key, hit?.value as Loaded<K> | undefined, (row) => ({
     config: { ...DEFAULTS[key], ...(row?.config ?? {}) },
     secrets: row ? (unseal(row.secrets) ?? {}) : ENV_SECRETS[key],
     saved: !!row, updatedAt: row?.updated_at ?? null,
-  } as Loaded<K>
-  cache.set(key, { at: Date.now(), value: value as Loaded<ConfigKey> })
+  }) as Loaded<K>)
+  if (fresh) cache.set(key, { at: Date.now(), value: value as Loaded<ConfigKey> })
   return value
 }
 
@@ -106,10 +122,9 @@ const branchCache = new Map<string, { at: number; value: BranchEmail }>()
 export async function getBranchEmail(branchId: string): Promise<BranchEmail> {
   const hit = branchCache.get(branchId)
   if (hit && Date.now() - hit.at < 30_000) return hit.value
-  const [row] = await withSystem(async (tx) => (await tx.execute<{ config: Record<string, unknown>; secrets: string | null; updated_at: string }>(sql`
-    select config, secrets, updated_at::text from app_config where key = ${branchKey(branchId)}`)).rows).catch(() => [])
-  const value: BranchEmail = { config: { ...BRANCH_EMAIL, ...(row?.config ?? {}) } as EmailConfig, secrets: row ? (unseal(row.secrets) ?? {}) : {}, saved: !!row, updatedAt: row?.updated_at ?? null }
-  branchCache.set(branchId, { at: Date.now(), value })
+  const { value, fresh } = await readOrStale(branchKey(branchId), hit?.value, (row): BranchEmail => (
+    { config: { ...BRANCH_EMAIL, ...(row?.config ?? {}) } as EmailConfig, secrets: row ? (unseal(row.secrets) ?? {}) : {}, saved: !!row, updatedAt: row?.updated_at ?? null }))
+  if (fresh) branchCache.set(branchId, { at: Date.now(), value })
   return value
 }
 
@@ -123,7 +138,10 @@ export const canManageBranchEmail = (a: Actor) => !!a.branchId && (a.role === 's
  */
 export async function needsBranchEmail(a: Actor): Promise<boolean> {
   // students are never held: their portal (tickets, certificate requests) is not the branch's work
-  return process.env.BRANCH_EMAIL_OPTIONAL !== '1' && a.role !== 'super_admin' && a.role !== 'student' && !!a.branchId && !branchEmailReady(await getBranchEmail(a.branchId))
+  if (process.env.BRANCH_EMAIL_OPTIONAL === '1' || a.role === 'super_admin' || a.role === 'student' || !a.branchId) return false
+  // the setting could not be read at all: let the work go on rather than lock the branch over a database hiccup
+  const e = await getBranchEmail(a.branchId).catch(() => null)
+  return !!e && !branchEmailReady(e)
 }
 export async function branchEmailBlock(a: Actor): Promise<string | null> {
   if (!(await needsBranchEmail(a))) return null

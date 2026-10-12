@@ -7,20 +7,28 @@ import { appOrigin } from '@/lib/app-url'
 import { cookieOptions, SESSION_COOKIE, signSession } from '@/lib/auth/session'
 import { httpsRequest } from '@/lib/auth/https-request'
 import { audit } from '@/lib/audit'
+import { clientIpFrom } from '@/lib/client-ip'
+import { fillIpGeo } from '@/lib/ip-geo'
 import { withSystem } from '@/lib/db/withTenant'
 import { clearLimit, underLimit } from '@/lib/redis'
+import { logAttempt, type Ctx } from '@/modules/auth/guard'
 import { login } from '@/modules/auth/login'
 import { CODE_MINUTES, codeMatches, newCode, readChallenge, sendCode, signChallenge, TWO_FACTOR_COOKIE, twoFactorCookieOptions } from '@/modules/auth/two-factor'
 import { resetPasswordByLink, resetRequestAllowed, sendResetLink } from '@/modules/auth/reset'
 
 const schema = z.object({ email: z.string().email(), password: z.string().min(1) })
 
-const clientIp = async () => (await headers()).get('x-forwarded-for')?.split(',')[0]?.trim()
+const clientIp = async () => clientIpFrom(await headers()) ?? undefined
+/** Who is signing in, for the sign-in log: the real IP (see lib/client-ip) and the browser. */
+const requestCtx = async (): Promise<Ctx> => { const h = await headers(); return { ip: clientIpFrom(h), userAgent: h.get('user-agent') } }
 
 export async function loginAction(_: { error?: string } | undefined, form: FormData) {
   const parsed = schema.safeParse({ email: form.get('email'), password: form.get('password') })
   if (!parsed.success) return { error: 'Enter a valid email and password' }
-  const res = await login(parsed.data.email, parsed.data.password, await clientIp())
+  const ctx = await requestCtx()
+  const res = await login(parsed.data.email, parsed.data.password, ctx)
+  // where the IP is (city, network) is looked up after the answer is sent, for the sign-in log
+  after(() => fillIpGeo(ctx.ip))
   if (!res.ok) return { error: res.error }
   const jar = await cookies()
   if (res.twoFactor) {
@@ -46,10 +54,14 @@ export async function verifyTwoFactorAction(_: VerifyState, form: FormData): Pro
   const c = await readChallenge(jar.get(TWO_FACTOR_COOKIE)?.value, 'login')
   if (!c?.session) return { error: EXPIRED }
   if (!(await underLimit(`2fa:try:${c.userId}`, 6, CODE_MINUTES * 60))) return { error: 'Too many wrong codes. Sign in again in 10 minutes.' }
-  if (!codeMatches(c, String(form.get('code') ?? ''))) return { error: 'That code is not correct' }
+  const ctx = await requestCtx()
+  if (!codeMatches(c, String(form.get('code') ?? ''))) {
+    await logAttempt({ email: c.email, userId: c.userId, result: 'two_factor_wrong', ...ctx })
+    return { error: 'That code is not correct' }
+  }
   await clearLimit(`2fa:try:${c.userId}`)
-  const ip = await clientIp()
-  await withSystem((tx) => audit(tx, { userId: c.userId, role: c.session!.role, branchId: c.session!.branchId }, { action: 'login', entity: 'user', entityId: c.userId, ip }))
+  await logAttempt({ email: c.email, userId: c.userId, result: 'success', ...ctx })
+  await withSystem((tx) => audit(tx, { userId: c.userId, role: c.session!.role, branchId: c.session!.branchId }, { action: 'login', entity: 'user', entityId: c.userId, ip: ctx.ip ?? undefined }))
   jar.delete(TWO_FACTOR_COOKIE)
   // getActor checks the account's live state on the very next request, so a user disabled meanwhile is still shut out.
   jar.set(SESSION_COOKIE, await signSession(c.session), { ...cookieOptions, secure: await httpsRequest() })
