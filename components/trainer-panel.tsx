@@ -42,7 +42,7 @@ export function TrainerPanel({ batches, name }: { batches: Batch[]; name: string
   return (
     <section className="page-container tp">
       <div className="page-heading"><div><p className="eyebrow">Teaching / My Classes</p><h1>My Classes</h1><p className="subheading">Hello {name.split(' ')[0]}: mark today&apos;s class, tick the syllabus, give marks and share notes.</p></div></div>
-      {!batches.length ? <div className="panel hd-empty"><Users size={34} /><p>No batch is assigned to you yet. The academic manager puts you on a batch.</p></div> : (
+      {!batches.length ? <NoBatch /> : (
         <>
           <div className="tp-batches">
             {batches.map((b) => (
@@ -260,21 +260,38 @@ function NewTest({ batchId, onClose, onDone }: { batchId: string; onClose: () =>
   )
 }
 
-function NotesTab({ batchId, batchName }: { batchId: string; batchName: string }) {
+/** No batch yet: notes shared by other trainers (and their own) and the calendar still work. */
+function NoBatch() {
+  const [tab, setTab] = useState<'notes' | 'calendar'>('notes')
+  return (
+    <>
+      <div className="panel hd-empty"><Users size={34} /><p>No batch is assigned to you yet. The academic manager or counselor puts you on a batch.</p></div>
+      <div className="panel tp-main" style={{ marginTop: 14 }}>
+        <div className="cd-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === 'notes'} className={tab === 'notes' ? 'on' : ''} onClick={() => setTab('notes')}><FileText size={14} /> Notes</button>
+          <button type="button" role="tab" aria-selected={tab === 'calendar'} className={tab === 'calendar' ? 'on' : ''} onClick={() => setTab('calendar')}><CalendarDays size={14} /> Calendar</button>
+        </div>
+        <div className="tp-body">{tab === 'notes' ? <NotesTab batchId={null} batchName="" /> : <CalendarTab />}</div>
+      </div>
+    </>
+  )
+}
+
+function NotesTab({ batchId, batchName }: { batchId: string | null; batchName: string }) {
   const [notes, setNotes] = useState<NoteRow[] | null>(null)
   const [adding, setAdding] = useState(false)
-  const [view, setView] = useState<'batch' | 'shared'>('batch')
+  const [view, setView] = useState<'batch' | 'shared' | 'mine'>(batchId ? 'batch' : 'shared')
   const notify = useNotify()
   const load = () => listNotesAction(null).then((r) => setNotes(r.ok ? r.data! : []))
   useEffect(() => { void load() }, [batchId])
-  const list = (notes ?? []).filter((n) => (view === 'batch' ? n.batchId === batchId : n.shareTrainers && !n.mine))
+  const list = (notes ?? []).filter((n) => (view === 'batch' ? n.batchId === batchId : view === 'mine' ? n.mine : n.shareTrainers && !n.mine))
   return (
     <div>
       <div className="tp-tests-top">
-        <div className="tp-chips"><button type="button" className={view === 'batch' ? 'on' : ''} onClick={() => setView('batch')}>This batch</button><button type="button" className={view === 'shared' ? 'on' : ''} onClick={() => setView('shared')}>Shared by other trainers</button></div>
+        <div className="tp-chips">{batchId && <button type="button" className={view === 'batch' ? 'on' : ''} onClick={() => setView('batch')}>This batch</button>}<button type="button" className={view === 'shared' ? 'on' : ''} onClick={() => setView('shared')}>Shared by other trainers</button><button type="button" className={view === 'mine' ? 'on' : ''} onClick={() => setView('mine')}>Shared by me</button></div>
         <button type="button" className="button primary small" onClick={() => setAdding(true)}><Plus size={14} /> Share notes</button>
       </div>
-      {notes === null ? <p className="section-hint">Loading…</p> : !list.length ? <p className="section-hint">{view === 'batch' ? 'No notes for this batch yet. Share a link (Google Drive, YouTube…) or a PDF.' : 'No trainer has shared notes yet.'}</p> : (
+      {notes === null ? <p className="section-hint">Loading…</p> : !list.length ? <p className="section-hint">{view === 'batch' ? 'No notes for this batch yet. Share a link (Google Drive, YouTube…) or a PDF.' : view === 'mine' ? 'You have not shared notes yet.' : 'No trainer has shared notes yet.'}</p> : (
         <div className="tp-notes">
           {list.map((n) => (
             <div key={n.id} className="tp-note">
@@ -298,14 +315,15 @@ function NotesTab({ batchId, batchName }: { batchId: string; batchName: string }
   )
 }
 
-function NewNote({ batchId, batchName, onClose, onDone }: { batchId: string; batchName: string; onClose: () => void; onDone: () => void }) {
+function NewNote({ batchId, batchName, onClose, onDone }: { batchId: string | null; batchName: string; onClose: () => void; onDone: () => void }) {
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   return (
     <Modal title="Share notes" onClose={onClose}>
       <form onSubmit={(e) => {
         e.preventDefault(); const fd = new FormData(e.currentTarget)
-        fd.set('what', 'note'); fd.set('batchId', batchId); fd.set('shareStudents', fd.get('ss') ? '1' : ''); fd.set('shareTrainers', fd.get('st') ? '1' : '')
+        fd.set('what', 'note'); fd.set('batchId', batchId ?? ''); fd.set('shareStudents', batchId && fd.get('ss') ? '1' : ''); fd.set('shareTrainers', fd.get('st') ? '1' : '')
+        if (!batchId && !fd.get('st')) return setError('Without a batch, notes can only be shared with trainers')
         start(async () => { const r = await fetch('/api/teaching', { method: 'POST', body: fd }).then((x) => x.json()).catch(() => ({ ok: false, error: 'Could not send' })); if (!r.ok) return setError(r.error); onDone() })
       }}>
         <div className="form-grid" style={{ gridTemplateColumns: '1fr' }}>
@@ -313,8 +331,8 @@ function NewNote({ batchId, batchName, onClose, onDone }: { batchId: string; bat
           <label>Link (optional)<input name="url" type="url" placeholder="https://drive.google.com/…" /></label>
           <label className="full-label">Text (optional)<textarea name="body" rows={3} maxLength={5000} placeholder="What it is, what to read before the next class…" /></label>
           <label>File (optional, PDF or picture, up to 10 MB)<input name="file" type="file" accept="application/pdf,image/*" /></label>
-          <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input name="ss" type="checkbox" defaultChecked style={{ width: 'auto', margin: 0 }} /> Students of {batchName} see it in their portal</label>
-          <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input name="st" type="checkbox" style={{ width: 'auto', margin: 0 }} /> Share with all trainers (every branch)</label>
+          {batchId && <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input name="ss" type="checkbox" defaultChecked style={{ width: 'auto', margin: 0 }} /> Students of {batchName} see it in their portal</label>}
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input name="st" type="checkbox" defaultChecked={!batchId} style={{ width: 'auto', margin: 0 }} /> Share with all trainers (every branch)</label>
         </div>
         <Err msg={error} />
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Sharing…' : 'Share'}</button></div>
