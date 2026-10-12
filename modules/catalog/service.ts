@@ -2,9 +2,10 @@
 import { and, asc, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
-import { assertCan } from '@/lib/auth/permissions'
+import { assertCan, can } from '@/lib/auth/permissions'
 import { courses, departments, leadCategories, lookups } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
+import { canRequestCategory } from '@/modules/catalog/categories'
 
 export type Catalogs = {
   departments: { id: string; name: string }[]
@@ -25,7 +26,7 @@ export async function loadCatalogs(tx: Tx): Promise<Catalogs> {
   const of = (kind: string) => all.filter((l) => l.kind === kind).map((l) => ({ id: l.id, value: l.value }))
   return {
     departments: (await tx.select().from(departments).where(and(eq(departments.isActive, true), eq(departments.status, 'approved'))).orderBy(asc(departments.sortOrder))).map((d) => ({ id: d.id, name: d.name })),
-    courses: (await tx.select().from(courses).where(eq(courses.isActive, true)).orderBy(asc(courses.title))).map((c) => ({ id: c.id, title: c.title, departmentId: c.departmentId, baseFee: c.baseFee, durationWeeks: c.durationWeeks })),
+    courses: (await tx.select().from(courses).where(and(eq(courses.isActive, true), eq(courses.status, 'approved'))).orderBy(asc(courses.title))).map((c) => ({ id: c.id, title: c.title, departmentId: c.departmentId, baseFee: c.baseFee, durationWeeks: c.durationWeeks })),
     sources: of('enquiry_source'),
     classModes: of('class_mode'),
     occupationTypes: of('occupation_type'),
@@ -45,22 +46,51 @@ export const createCourseInput = z.object({
 })
 export type CreateCourseInput = z.input<typeof createCourseInput>
 
+const isSuper = (a: Actor) => a.role === 'super_admin'
+/** Head office adds courses; a branch admin may add one too, which waits for head office to approve it. */
+export const canAddCourse = (a: Actor) => can(a, 'create', 'catalog') || canRequestCategory(a)
+
 export async function createCourse(tx: Tx, actor: Actor, raw: CreateCourseInput) {
-  assertCan(actor, 'create', 'catalog')
+  if (!canAddCourse(actor)) throw new Error('Forbidden: create catalog')
   const input = createCourseInput.parse(raw)
-  const [c] = await tx.insert(courses).values(input).returning()
-  await audit(tx, actor, { action: 'create', entity: 'course', entityId: c.id, after: input })
-  return c
+  const [dup] = await tx.select({ status: courses.status }).from(courses).where(and(eq(courses.departmentId, input.departmentId), sql`lower(${courses.title}) = lower(${input.title})`))
+  if (dup) throw new Error(dup.status === 'pending' ? 'This course is already waiting for head office to approve it' : 'This course already exists in this category')
+  const head = isSuper(actor)
+  const [c] = await tx.insert(courses).values({
+    ...input,
+    ...(head ? { status: 'approved', decidedBy: actor.userId, decidedAt: new Date() } : { status: 'pending', requestedBy: actor.userId, requestedBranchId: actor.branchId, requestedAt: new Date() }),
+  }).returning()
+  await audit(tx, actor, { action: head ? 'create' : 'request', entity: 'course', entityId: c.id, after: input })
+  return { ...c, pending: !head }
 }
 
-export async function listCourses(tx: Tx) {
-  const rows = await tx
-    .select({ id: courses.id, title: courses.title, baseFee: courses.baseFee, durationWeeks: courses.durationWeeks, skills: courses.skills, department: departments.name })
-    .from(courses)
-    .innerJoin(departments, eq(departments.id, courses.departmentId))
-    .where(eq(courses.isActive, true))
-    .orderBy(asc(departments.name), asc(courses.title))
-  return rows
+/** Head office approves (or turns down, with a reason) a course a branch added. Only approved courses can be picked. */
+export async function decideCourse(tx: Tx, actor: Actor, id: string, approve: boolean, reason?: string) {
+  if (!isSuper(actor)) throw new Error('Only head office approves courses')
+  const [cur] = await tx.select().from(courses).where(eq(courses.id, id)).for('update')
+  if (!cur) throw new Error('Course not found')
+  if (cur.status !== 'pending') throw new Error(`This course is already ${cur.status}`)
+  if (!approve && !reason?.trim()) throw new Error('Give the reason for turning it down')
+  await tx.update(courses).set({ status: approve ? 'approved' : 'rejected', decidedBy: actor.userId, decidedAt: new Date(), rejectionReason: approve ? null : reason!.trim() }).where(eq(courses.id, id))
+  await audit(tx, actor, { action: approve ? 'approve' : 'reject', entity: 'course', entityId: id, after: { reason: reason ?? null } })
+}
+
+export type CourseListRow = {
+  id: string; title: string; baseFee: number; durationWeeks: number | null; skills: string | null; department: string
+  status: 'approved' | 'pending' | 'rejected'; requestedBranch: string | null; rejectionReason: string | null
+}
+
+/** Approved courses, plus those waiting for approval: all of them for head office, a branch's own for the branch. */
+export async function listCourses(tx: Tx, actor: Actor): Promise<CourseListRow[]> {
+  const rows = (await tx.execute<{ id: string; title: string; base_fee: number; duration_weeks: number | null; skills: string | null; department: string; status: string; branch: string | null; rejection_reason: string | null }>(sql`
+    select c.id, c.title, c.base_fee, c.duration_weeks, c.skills, d.name as department, c.status, b.name as branch, c.rejection_reason
+    from courses c join departments d on d.id = c.department_id left join branches b on b.id = c.requested_branch_id
+    where c.is_active and (c.status = 'approved' or ${isSuper(actor)} or c.requested_branch_id = ${actor.branchId}::uuid)
+    order by (c.status = 'pending') desc, d.name, c.title`)).rows
+  return rows.map((r) => ({
+    id: r.id, title: r.title, baseFee: Number(r.base_fee), durationWeeks: r.duration_weeks, skills: r.skills, department: r.department,
+    status: r.status as CourseListRow['status'], requestedBranch: r.branch, rejectionReason: r.rejection_reason,
+  }))
 }
 
 /** The tools / skills a course teaches (used for {{skills}} in internship letters). */

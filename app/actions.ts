@@ -353,12 +353,20 @@ export async function applyDiscountAction(input: DiscountInput) {
 import { cancelTrainerRequest, decideTrainerRequest, otherBranchTrainers, requestTrainer } from '@/modules/academics/trainer-requests'
 import { addAssessment, addBatchMember, approveCapstone, batchRoster, createBatch, createSession, markAttendance, studentAttendance, type CreateBatchInput } from '@/modules/academics/service'
 import { approveCertificate, clearCertificateFees, rejectCertificate, requestCertificate, revokeCertificate } from '@/modules/certificates/service'
-import { addLeadCategory, createCourse, updateLeadCategory, type CreateCourseInput, updateCourseSkills } from '@/modules/catalog/service'
+import { addLeadCategory, createCourse, decideCourse, updateLeadCategory, type CreateCourseInput, updateCourseSkills } from '@/modules/catalog/service'
 
 export async function createCourseAction(input: CreateCourseInput) {
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
-  const res = await run(() => withTenant(actor, async (tx) => (await createCourse(tx, actor, input)).id))
+  const res = await run(() => withTenant(actor, async (tx) => { const c = await createCourse(tx, actor, input); return { id: c.id, pending: c.pending } }))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+/** Head office: approve a course a branch added, or turn it down with a reason. */
+export async function decideCourseAction(id: string, approve: boolean, reason?: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => decideCourse(tx, actor, id, approve, reason)))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }

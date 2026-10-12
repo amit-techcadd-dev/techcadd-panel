@@ -62,7 +62,7 @@ export async function placeWebEnquiry(tx: Tx, branchId: string, w: WebEnquiry, b
 
   const [source] = await tx.select({ id: lookups.id }).from(lookups).where(and(eq(lookups.kind, 'enquiry_source'), eq(lookups.value, 'Website')))
   // The course they picked on the website, when it is one of ours by name.
-  const [course] = w.course ? await tx.select({ id: courses.id, departmentId: courses.departmentId }).from(courses).where(and(sql`lower(${courses.title}) = lower(${w.course.trim()})`, eq(courses.isActive, true))).limit(1) : []
+  const [course] = w.course ? await tx.select({ id: courses.id, departmentId: courses.departmentId }).from(courses).where(and(sql`lower(${courses.title}) = lower(${w.course.trim()})`, eq(courses.isActive, true), eq(courses.status, 'approved'))).limit(1) : []
   const enquiryNo = await nextEnquiryNo(tx, branchId, branch.code)
   const [enq] = await tx.insert(enquiries).values({
     enquiryNo, branchId, personId: person.id, sourceId: source?.id ?? null, sourceUrl: w.sourceUrl ?? null,

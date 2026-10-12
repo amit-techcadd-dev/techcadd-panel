@@ -154,6 +154,14 @@ export const courses = pgTable(
     deletedAt: deletedAt(), // in the Recycle Bin (hidden from the course lists)
     deletedBy: uuid('deleted_by'),
     skills: text('skills'), // tools / skills taught, for {{skills}} in internship letters
+    // head office adds approved courses; a branch admin adds one (pending) and head office approves it
+    status: text('status').notNull().default('approved'), // approved | pending | rejected
+    requestedBy: uuid('requested_by'),
+    requestedBranchId: uuid('requested_branch_id'),
+    requestedAt: timestamp('requested_at', { withTimezone: true }),
+    decidedBy: uuid('decided_by'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    rejectionReason: text('rejection_reason'),
   },
   (t) => [uniqueIndex('courses_dept_title_uq').on(t.departmentId, t.title)],
 )

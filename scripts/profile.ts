@@ -21,7 +21,7 @@ async function main() {
     ['branches', (tx) => listBranches(tx)], ['catalogs', (tx) => loadCatalogs(tx)],
     ['enquiries', (tx) => listEnquiries(tx, actor, P)], ['registrations', (tx) => listRegistrations(tx, actor, P)],
     ['fees', (tx) => listFeesPage(tx, actor, P)], ['batches', (tx) => listBatches(tx, actor)], ['trainers', (tx) => listTrainers(tx)],
-    ['certificates', (tx) => certificatePage(tx, actor, P)], ['courses', (tx) => listCourses(tx)], ['calls', (tx) => listCallsPage(tx, actor, P)],
+    ['certificates', (tx) => certificatePage(tx, actor, P)], ['courses', (tx) => listCourses(tx, actor)], ['calls', (tx) => listCallsPage(tx, actor, P)],
     ['dashboard', (tx) => dashboard(tx, actor, branchId)], ['reports', (tx) => reports(tx, actor, branchId)], ['users', (tx) => listUsers(tx, actor)],
     ['rules', (tx) => listRules(tx)], ['notifications', (tx) => listNotifications(tx, actor)], ['summaries', (tx) => summaries(tx, actor)],
   ]

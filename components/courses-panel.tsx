@@ -1,20 +1,34 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { Pencil, Plus } from 'lucide-react'
+import { Check, Pencil, Plus, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { deleteCourseAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
-import { createCourseAction, updateCourseSkillsAction } from '@/app/actions'
+import { createCourseAction, decideCourseAction, updateCourseSkillsAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import { ListToolbar, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { useLocalList } from '@/components/use-local-list'
 import type { Catalogs } from '@/modules/catalog/service'
 
-export type CourseRow = { id: string; title: string; department: string; baseFee: number; durationWeeks: number | null; skills?: string | null }
+export type CourseRow = {
+  id: string; title: string; department: string; baseFee: number; durationWeeks: number | null; skills?: string | null
+  /** pending: added by a branch admin, waiting for head office; only approved courses can be picked in forms */
+  status: 'approved' | 'pending' | 'rejected'; requestedBranch: string | null; rejectionReason: string | null
+}
 
-export function CoursesPanel({ rows, catalogs, canCreate, notify }: { rows: CourseRow[]; catalogs: Catalogs; canCreate: boolean; notify: (m: string) => void }) {
+export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, notify }: {
+  rows: CourseRow[]; catalogs: Catalogs; canCreate: boolean; canEdit: boolean; isSuper: boolean; notify: (m: string) => void
+}) {
+  const [rejecting, setRejecting] = useState<CourseRow | null>(null)
+  const [reason, setReason] = useState('')
+  const decide = (c: CourseRow, approve: boolean, why?: string) => start(async () => {
+    const r = await decideCourseAction(c.id, approve, why)
+    if (!r.ok) return notify(r.error)
+    setRejecting(null); setReason(''); notify(approve ? `${c.title} approved: it can now be picked in forms` : `${c.title} turned down`); router.refresh()
+  })
+  const waiting = rows.filter((c) => c.status === 'pending').length
   const [adding, setAdding] = useState(false)
   const router = useRouter()
   const [error, setError] = useState('')
@@ -33,13 +47,13 @@ export function CoursesPanel({ rows, catalogs, canCreate, notify }: { rows: Cour
     start(async () => {
       const res = await createCourseAction({ departmentId: String(fd.get('dept') ?? ''), title: String(fd.get('title') ?? ''), baseFee: Math.round(fee * 100), durationWeeks: weeks ? Number(weeks) : null, skills: String(fd.get('skills') ?? '') })
       if (!res.ok) return setError(res.error)
-      setAdding(false); notify('Course added')
+      setAdding(false); notify(res.data?.pending ? 'Course added: it waits for head office to approve it before it can be used' : 'Course added'); router.refresh()
     })
   }
   return (
     <section className="page-container table-page">
       <div className="page-heading">
-        <div><p className="eyebrow">Management / Courses</p><h1>Course catalogue</h1><p className="subheading">The single list every enquiry, registration and batch picks from.</p></div>
+        <div><p className="eyebrow">Management / Courses</p><h1>Course catalogue</h1><p className="subheading">The single list every enquiry, registration and batch picks from.{isSuper ? (waiting ? ` ${waiting} course${waiting === 1 ? '' : 's'} added by branches wait${waiting === 1 ? 's' : ''} for your approval (at the top).` : '') : canCreate ? ' A course you add waits for head office to approve it before it can be used.' : ''}</p></div>
         <div className="heading-actions">{canCreate && <button className="button primary" onClick={() => setAdding(true)}><Plus size={17} /> Add course</button>}</div>
       </div>
       <div className="panel table-panel">
@@ -54,10 +68,18 @@ export function CoursesPanel({ rows, catalogs, canCreate, notify }: { rows: Cour
           ]} />
         <div className="table-scroll">
           <table>
-            <thead><tr><SortTh list={list} k="title">Course</SortTh><SortTh list={list} k="dept">Department</SortTh><SortTh list={list} k="fee">Base fee</SortTh><SortTh list={list} k="weeks">Duration</SortTh><th>Skills / tools</th>{canCreate && <th />}</tr></thead>
+            <thead><tr><SortTh list={list} k="title">Course</SortTh><SortTh list={list} k="dept">Department</SortTh><SortTh list={list} k="fee">Base fee</SortTh><SortTh list={list} k="weeks">Duration</SortTh><th>Skills / tools</th><th /></tr></thead>
             <tbody>
-              {list.rows.map((c) => <tr key={c.id}><td><strong>{c.title}</strong></td><td>{c.department}</td><td>₹{(c.baseFee / 100).toLocaleString('en-IN')}</td><td>{c.durationWeeks ? `${c.durationWeeks} weeks` : '—'}</td><td className="cal-remark">{c.skills ?? <span style={{ color: '#8b98aa' }}>Not set</span>}</td>{canCreate && <td><div className="row-actions"><button className="filter-button icon-only" title="Skills / tools taught (for internship letters)" aria-label={`Skills of ${c.title}`} onClick={() => { setSkillsFor(c); setSkillsText(c.skills ?? '') }}><Pencil size={14} /></button><DeleteButton what={`Course ${c.title}`} run={() => deleteCourseAction(c.id)} onDone={() => router.refresh()} /></div></td>}</tr>)}
-              {!list.rows.length && <tr><td colSpan={canCreate ? 6 : 5} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No courses match these filters.' : 'No courses yet — a super admin can add them here.'}</td></tr>}
+              {list.rows.map((c) => <tr key={c.id}><td><strong>{c.title}</strong>
+                {c.status === 'pending' && <small style={{ display: 'block', marginTop: 3 }}><span className="status-badge status-amber"><span className="status-dot" />Waiting for approval</span>{c.requestedBranch ? ` · added by ${c.requestedBranch}` : ''}</small>}
+                {c.status === 'rejected' && <small className="text-red" style={{ display: 'block', marginTop: 3 }}>Turned down{c.rejectionReason ? `: ${c.rejectionReason}` : ''}</small>}</td><td>{c.department}</td><td>₹{(c.baseFee / 100).toLocaleString('en-IN')}</td><td>{c.durationWeeks ? `${c.durationWeeks} weeks` : '—'}</td><td className="cal-remark">{c.skills ?? <span style={{ color: '#8b98aa' }}>Not set</span>}</td><td><div className="row-actions">
+                {isSuper && c.status === 'pending' && <>
+                  <button className="button primary small" disabled={pending} onClick={() => decide(c, true)}><Check size={14} /> Approve</button>
+                  <button className="filter-button" disabled={pending} onClick={() => { setRejecting(c); setReason('') }}><X size={14} /> Turn down</button>
+                </>}
+                {canEdit && <><button className="filter-button icon-only" title="Skills / tools taught (for internship letters)" aria-label={`Skills of ${c.title}`} onClick={() => { setSkillsFor(c); setSkillsText(c.skills ?? '') }}><Pencil size={14} /></button><DeleteButton what={`Course ${c.title}`} run={() => deleteCourseAction(c.id)} onDone={() => router.refresh()} /></>}
+              </div></td></tr>)}
+              {!list.rows.length && <tr><td colSpan={6} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No courses match these filters.' : 'No courses yet — a super admin can add them here.'}</td></tr>}
             </tbody>
           </table>
         </div>
@@ -73,6 +95,15 @@ export function CoursesPanel({ rows, catalogs, canCreate, notify }: { rows: Cour
           </form>
         </Modal>
       )}
+      {rejecting && (
+        <Modal title={`Turn down — ${rejecting.title}`} onClose={() => setRejecting(null)}>
+          <form onSubmit={(e) => { e.preventDefault(); decide(rejecting, false, reason) }}>
+            <p className="section-hint">{rejecting.requestedBranch ?? 'The branch'} sees this reason next to the course.</p>
+            <label>Reason<span className="required-mark">*</span><textarea rows={3} required value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. We already have this course as Full Stack Web Development" /></label>
+            <div className="modal-actions"><button type="button" className="button secondary" onClick={() => setRejecting(null)}>Cancel</button><button className="button danger" disabled={pending || !reason.trim()}>{pending ? 'Saving…' : 'Turn down'}</button></div>
+          </form>
+        </Modal>
+      )}
       {adding && (
         <Modal title="Add course" onClose={() => setAdding(false)}>
           <form onSubmit={submit}>
@@ -83,6 +114,7 @@ export function CoursesPanel({ rows, catalogs, canCreate, notify }: { rows: Cour
               <label>Duration (weeks)<input name="weeks" type="number" min="1" /></label>
               <label style={{ gridColumn: '1 / -1' }}>Skills / tools taught<input name="skills" placeholder="e.g. Android Studio, Kotlin, Firebase and REST APIs" /><small className="reg-note">Used for {'{{skills}}'} in internship letters.</small></label>
             </div>
+            {!isSuper && <p className="section-hint" style={{ margin: '10px 0 0' }}>The course waits for head office to approve it; until then it cannot be picked in enquiries, registrations or batches.</p>}
             <Err msg={error} />
             <div className="modal-actions"><button type="button" className="button secondary" onClick={() => setAdding(false)}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Add course'}</button></div>
           </form>

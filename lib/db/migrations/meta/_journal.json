@@ -414,6 +414,13 @@
       "when": 1791090000000,
       "tag": "0058_user_branch_made",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1791100000000,
+      "tag": "0059_course_approval",
+      "breakpoints": true
     }
   ]
 }
