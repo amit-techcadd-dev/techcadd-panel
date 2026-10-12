@@ -4,6 +4,7 @@
 // E-mail is per branch: mail sent for a branch goes out from that branch's own server (Settings → Branch e-mail)
 // once it is set up there; until then, from the central one.
 import { branchEmailReady, getBranchEmail, getConfig, type Channel, type EmailConfig, type SmsConfig, type WhatsAppConfig } from '@/lib/config/store'
+import { emailHtml, emailText, LOGO_CID, logoPng } from './layout'
 
 export type { Channel }
 export type Outgoing = { channel: Channel; to: string; body: string; template: string; subject?: string; html?: string }
@@ -78,9 +79,11 @@ function smtp(c: EmailConfig, password: string, name = 'smtp'): Provider {
           if (transports.size >= 50) transports.clear()
           transports.set(id, t)
         }
+        const logo = await logoPng(), subject = subjectOf(m)
         const info = await t.sendMail({
           from: { name: c.fromName || 'techcadd', address: c.fromAddress || c.user }, ...(c.replyTo ? { replyTo: c.replyTo } : {}),
-          to: m.to, subject: subjectOf(m), text: m.body, ...(m.html ? { html: m.html } : {}),
+          to: m.to, subject, text: emailText(m.body), html: emailHtml({ ...m, subject }, !!logo),
+          ...(logo ? { attachments: [{ filename: 'techcadd.png', content: logo, contentType: 'image/png', cid: LOGO_CID }] } : {}),
         })
         return { ok: true, ref: info.messageId }
       } catch (e) {
@@ -98,10 +101,15 @@ const sendgrid: Provider | null =
     ? {
         name: 'sendgrid',
         async send(m) {
+          const logo = await logoPng(), subject = subjectOf(m)
           const { status } = await post('https://api.sendgrid.com/v3/mail/send', {
             method: 'POST',
             headers: { Authorization: `Bearer ${process.env.SENDGRID_API_KEY}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ personalizations: [{ to: [{ email: m.to }] }], from: { email: process.env.MAIL_FROM }, subject: subjectOf(m), content: [{ type: 'text/plain', value: m.body }] }),
+            body: JSON.stringify({
+              personalizations: [{ to: [{ email: m.to }] }], from: { email: process.env.MAIL_FROM, name: 'techcadd' }, subject,
+              content: [{ type: 'text/plain', value: emailText(m.body) }, { type: 'text/html', value: emailHtml({ ...m, subject }, !!logo) }],
+              ...(logo ? { attachments: [{ content: logo.toString('base64'), type: 'image/png', filename: 'techcadd.png', disposition: 'inline', content_id: LOGO_CID }] } : {}),
+            }),
           })
           return status < 300 ? { ok: true } : { ok: false, error: `SendGrid HTTP ${status}`, retryable: status >= 500 || status === 429 }
         },
