@@ -30,7 +30,7 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
   const [slips, setSlips] = useState<Proof[]>([]) // the paper slip given at the desk (offline only)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState<{ receiptNo: string; amount: number; online: boolean; balanceAfter: number; paperSlip: boolean } | null>(null)
+  const [saved, setSaved] = useState<{ receiptNo: string; amount: number; online: boolean; balanceAfter: number; paperSlip: boolean; loginNote: string | null; loginOk: boolean } | null>(null)
 
   const mode = modes.find((m) => m.id === modeId)
   const channel = mode ? paymentChannel(mode.value) : null
@@ -80,9 +80,15 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
     setSaving(false)
     if (!res.ok) return setError(res.error)
     for (const x of [...proofs, ...slips]) if (x.url) URL.revokeObjectURL(x.url)
-    setSaved({ receiptNo: res.receiptNo, amount: paise, online: channel === 'online', balanceAfter: res.balanceAfter, paperSlip: given === 'offline' })
-    const login = res.login as { status: string; email?: string } | undefined
-    onDone(`Receipt ${res.receiptNo} issued${login?.status === 'emailed' ? ` · portal login e-mailed to ${login.email}` : login?.status === 'not_sent' ? ' · portal login made, but the e-mail did not go: the student can use “Forgot password” with their e-mail' : ''}`)
+    const login = res.login as { status: string; email?: string; error?: string } | undefined
+    // what happened to the student's portal login (made and mailed by itself on the first payment)
+    const loginNote = login?.status === 'emailed' ? `Portal login e-mailed to ${login.email}.`
+      : login?.status === 'not_sent' ? `Portal login made, but the e-mail did not go${login.error ? ` (${login.error})` : ''}: the student can use “Forgot password” with ${login.email ?? 'their e-mail'}.`
+      : login?.status === 'not_made' ? `Portal login not made: ${login.error ?? 'unknown error'}.`
+      : login?.status === 'no_email' ? 'No portal login made: the student has no e-mail on record. Add it, then use Students → Portal login.'
+      : null
+    setSaved({ receiptNo: res.receiptNo, amount: paise, online: channel === 'online', balanceAfter: res.balanceAfter, paperSlip: given === 'offline', loginNote, loginOk: login?.status === 'emailed' })
+    onDone(`Receipt ${res.receiptNo} issued${loginNote ? ` · ${loginNote}` : ''}`)
   }
 
   if (saved) {
@@ -93,6 +99,7 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
         <p>{saved.paperSlip
           ? <>The paper slip is saved as it is. Its slip ID is <strong>{saved.receiptNo}</strong> (made automatically).</>
           : <>{saved.online ? 'E-receipt' : 'Receipt'} no. <strong>{saved.receiptNo}</strong> is made automatically{saved.online ? ' for the online payment' : ''}.</>} {saved.balanceAfter > 0 ? `Balance left: ${inr(saved.balanceAfter)}.` : 'The fee is fully paid.'}</p>
+        {saved.loginNote && <p className={saved.loginOk ? 'text-green' : 'text-amber'} style={{ fontWeight: 600 }}>{saved.loginNote}</p>}
         <div className="fee-action-row" style={{ justifyContent: 'center' }}>
           <a className="button primary" href={`/receipts/${encodeURIComponent(saved.receiptNo)}`} target="_blank" rel="noreferrer"><Printer size={16} /> {saved.paperSlip ? 'View the slip' : saved.online ? 'Open e-receipt' : 'Print receipt'}</a>
           {saved.balanceAfter > 0 && <button type="button" className="button secondary" onClick={() => { setSaved(null); setAmount(''); setTxnRef(''); setGiven(''); setRemark(''); setProofs([]); setSlips([]); setNextDate(''); setNextAmount('') }}>Record another payment</button>}
