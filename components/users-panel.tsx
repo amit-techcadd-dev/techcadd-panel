@@ -27,6 +27,8 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
   const label = (k: string) => roles.find((r) => r.key === k)?.name ?? k
   const grantable = roles.filter((r) => r.grantable && r.kind !== 'student')
   const branchOf = (u: StaffRow) => (u.branchCode ? `${u.branchCode} — ${u.branchName}` : 'Head office')
+  // a branch changes only the logins made in the branch; head office's own (and those it made for the branch) stay locked
+  const mayChange = (u: StaffRow) => isSuper || u.branchMade
   const list = useLocalList(rows, {
     text: (u) => `${u.name} ${u.email} ${u.phone ?? ''} ${u.roles.map(label).join(' ')}`,
     filters: {
@@ -68,7 +70,8 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
                   <td style={{ whiteSpace: 'normal', maxWidth: 260 }}>{u.roles.map(label).join(', ')}</td>
                   <td style={{ whiteSpace: 'normal', maxWidth: 190 }}>{branchOf(u)}</td>
                   <td><span className={`status-badge ${u.isActive ? 'status-green' : 'status-slate'}`}><span className="status-dot" />{u.isActive ? 'Active' : 'Inactive'}</span><small style={{ display: 'block', marginTop: 3 }}>{u.lastLoginAt ? `Last sign-in ${new Date(u.lastLoginAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` : 'Never signed in'}</small></td>
-                  <td>{canEdit && u.id !== currentUserId && (<div style={{ display: 'flex', gap: 6 }}>
+                  <td>{canEdit && u.id !== currentUserId && !mayChange(u) && <small style={{ color: '#8b98aa' }} title="Only head office can change this login">Made by head office</small>}
+                    {canEdit && u.id !== currentUserId && mayChange(u) && (<div style={{ display: 'flex', gap: 6 }}>
                     {!u.roles.includes('student') && <button className="filter-button" disabled={pending} onClick={() => setEditing(u)}>Edit roles</button>}
                     <button className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await resetUserPasswordAction(u.id); if (r.ok) setResetInfo(r.data!); else notify(r.error) })}>Reset password</button>
                     <button className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await setUserActiveAction(u.id, !u.isActive); notify(r.ok ? (u.isActive ? 'User deactivated' : 'User activated') : r.error) })}>{u.isActive ? 'Deactivate' : 'Activate'}</button>

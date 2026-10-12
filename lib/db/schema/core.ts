@@ -71,6 +71,7 @@ export const users = pgTable(
     twoFactorEmail: boolean('two_factor_email').notNull().default(false), // sign-in also asks for a code e-mailed to the person
     isActive: boolean('is_active').notNull().default(true),
     lastLoginAt: timestamp('last_login_at', { withTimezone: true }), // null = never signed in (activation mails them their login)
+    branchMade: boolean('branch_made').notNull().default(false), // made by branch staff: the branch may change it; otherwise head office's
     createdAt: createdAt(),
     deletedAt: deletedAt(),
     deletedBy: uuid('deleted_by'),

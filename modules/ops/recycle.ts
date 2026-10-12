@@ -12,6 +12,7 @@ import { assertCan } from '@/lib/auth/permissions'
 import { db } from '@/lib/db/client'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { log } from '@/lib/log'
+import { assertBranchMayChange } from '@/modules/users/service'
 
 export const KEEP_DAYS = 30
 export const KINDS = {
@@ -79,6 +80,7 @@ export async function deleteUser(tx: Tx, actor: Actor, rawId: string) {
     select name, email, exists (select 1 from user_roles r where r.user_id = users.id and r.role = 'super_admin') as ho from users where id = ${id} and deleted_at is null`)).rows
   if (!u) throw new Error('User not found')
   if (u.ho && actor.role !== 'super_admin') throw new Error('Only head office can delete a head-office login')
+  await assertBranchMayChange(tx, actor, id)
   await softDelete(tx, actor, 'user', id, { name: u.name, email: u.email }, sql`, is_active = false`)
 }
 
