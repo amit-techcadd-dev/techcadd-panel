@@ -55,12 +55,12 @@ export async function createBatch(tx: Tx, actor: Actor, raw: CreateBatchInput) {
 }
 
 /** A trainer, or a room, cannot hold two active batches that meet on the same day at overlapping times. */
-async function assertNoClash(tx: Tx, s: { days: number[]; startTime: string; endTime: string; trainerId: string | null; room: string | null }) {
+async function assertNoClash(tx: Tx, s: { days: number[]; startTime: string; endTime: string; trainerId: string | null; room: string | null; exceptBatch?: string }) {
   if (!s.trainerId && !s.room) return
   const res = await tx.execute<{ name: string; who: string }>(sql`
     select b.name, case when ${s.trainerId}::uuid is not null and b.trainer_id = ${s.trainerId}::uuid then 'trainer' else 'room' end as who
     from batches b
-    where b.is_active and b.days && ${`{${s.days.join(',')}}`}::int[]
+    where b.is_active and b.days && ${`{${s.days.join(',')}}`}::int[] and b.id <> ${s.exceptBatch ?? '00000000-0000-0000-0000-000000000000'}::uuid
       and b.start_time < ${s.endTime}::time and ${s.startTime}::time < b.end_time
       and ((${s.trainerId}::uuid is not null and b.trainer_id = ${s.trainerId}::uuid) or (${s.room}::text is not null and lower(b.room) = lower(${s.room}::text)))
     limit 1`)
@@ -78,12 +78,32 @@ export async function addBatchMember(tx: Tx, actor: Actor, batchId: string, regi
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, registrationId))
   if (!reg) throw new Error('Registration not found')
   if (reg.status !== 'active') throw new Error('Only active registrations can join a batch')
+  if (counselor && reg.createdBy !== actor.userId) throw new Error('Only the counselor who admitted this student (or the academic manager) can put them in a batch')
   if (b.capacity) {
     const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(batchMembers).where(eq(batchMembers.batchId, batchId))
     if (n >= b.capacity) throw new Error('Batch is full')
   }
   await tx.insert(batchMembers).values({ batchId, registrationId, branchId: b.branchId }).onConflictDoNothing()
   await audit(tx, actor, { action: 'add_member', entity: 'batch', entityId: batchId, after: { registrationId } })
+}
+
+/** Changes (or removes) the trainer of a batch of this branch: the academic manager / branch. */
+export async function setBatchTrainer(tx: Tx, actor: Actor, batchId: string, trainerId: string | null) {
+  assertCan(actor, 'update', 'batch')
+  const b = await assertBatchAccess(tx, actor, uuid.parse(batchId))
+  const id = trainerId ? uuid.parse(trainerId) : null
+  if (id && !(await listTrainers(tx)).some((t) => t.id === id)) throw new Error('Pick an active trainer')
+  if (id && b.days?.length && b.startTime && b.endTime) await assertNoClash(tx, { days: b.days, startTime: b.startTime, endTime: b.endTime, trainerId: id, room: null, exceptBatch: b.id })
+  await tx.update(batches).set({ trainerId: id }).where(eq(batches.id, b.id))
+  await audit(tx, actor, { action: 'set_trainer', entity: 'batch', entityId: b.id, before: { trainerId: b.trainerId }, after: { trainerId: id } })
+}
+
+/** Takes a student out of a batch (their attendance and marks stay on record). */
+export async function removeBatchMember(tx: Tx, actor: Actor, batchId: string, registrationId: string) {
+  assertCan(actor, 'update', 'batch')
+  const b = await assertBatchAccess(tx, actor, uuid.parse(batchId))
+  await tx.delete(batchMembers).where(and(eq(batchMembers.batchId, b.id), eq(batchMembers.registrationId, uuid.parse(registrationId))))
+  await audit(tx, actor, { action: 'remove_member', entity: 'batch', entityId: b.id, before: { registrationId } })
 }
 
 export async function createSession(tx: Tx, actor: Actor, input: { batchId: string; sessionDate: string; topic?: string | null }) {

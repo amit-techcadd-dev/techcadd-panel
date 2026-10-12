@@ -353,7 +353,7 @@ export async function applyDiscountAction(input: DiscountInput) {
 
 // ---- Academics & certificates ---------------------------------------------
 import { cancelTrainerRequest, decideTrainerRequest, otherBranchTrainers, requestTrainer } from '@/modules/academics/trainer-requests'
-import { addAssessment, addBatchMember, approveCapstone, batchRoster, createBatch, createSession, markAttendance, studentAttendance, type CreateBatchInput } from '@/modules/academics/service'
+import { addAssessment, addBatchMember, approveCapstone, batchRoster, createBatch, createSession, markAttendance, removeBatchMember, setBatchTrainer, studentAttendance, type CreateBatchInput } from '@/modules/academics/service'
 import { approveCertificate, clearCertificateFees, rejectCertificate, requestCertificate, revokeCertificate } from '@/modules/certificates/service'
 import { addLeadCategory, createCourse, decideCourse, updateLeadCategory, type CreateCourseInput, updateCourseSkills } from '@/modules/catalog/service'
 
@@ -385,6 +385,22 @@ export async function addBatchMemberAction(batchId: string, registrationId: stri
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => addBatchMember(tx, actor, batchId, registrationId)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+export async function setBatchTrainerAction(batchId: string, trainerId: string | null) {
+  const gate = await branchEmailGate(); if (gate) return gate
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => setBatchTrainer(tx, actor, batchId, trainerId)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+export async function removeBatchMemberAction(batchId: string, registrationId: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => removeBatchMember(tx, actor, batchId, registrationId)))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }

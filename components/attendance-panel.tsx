@@ -3,11 +3,11 @@
 import { AddButton } from '@/components/branch-gate'
 import { useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { ArrowLeftRight, Plus } from 'lucide-react'
+import { ArrowLeftRight, Plus, UserCog, UserMinus } from 'lucide-react'
 import { DayPicks } from '@/components/timetable'
 import { DeleteButton } from '@/components/delete-button'
 import { deleteBatchAction } from '@/app/actions'
-import { addBatchMemberAction, addCapstoneAction, addGradeAction, findStudentsAction, approveCapstoneAction, cancelTrainerRequestAction, createBatchAction, decideTrainerRequestAction, loadRosterAction, otherBranchTrainersAction, requestTrainerAction, saveAttendanceAction } from '@/app/actions'
+import { addBatchMemberAction, removeBatchMemberAction, setBatchTrainerAction, addCapstoneAction, addGradeAction, findStudentsAction, approveCapstoneAction, cancelTrainerRequestAction, createBatchAction, decideTrainerRequestAction, loadRosterAction, otherBranchTrainersAction, requestTrainerAction, saveAttendanceAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import { Picker } from '@/components/picker'
 import type { RosterRow } from '@/modules/academics/service'
@@ -15,7 +15,7 @@ import type { Catalogs } from '@/modules/catalog/service'
 import type { IncomingTrainerRequest, OutgoingTrainerRequest, TrainerOption } from '@/modules/academics/trainer-requests'
 import { DateInput } from '@/components/date-input'
 
-export type BatchRow = { id: string; name: string; department: string; course: string | null; trainer: string | null; timing: string | null; capacity: number | null; members: number
+export type BatchRow = { id: string; name: string; department: string; course: string | null; trainer: string | null; trainerId?: string | null; timing: string | null; capacity: number | null; members: number
   /** A batch of another branch that this trainer teaches (that branch's name). */
   otherBranch?: string | null }
 export type StudentOpt = { id: string; label: string }
@@ -90,7 +90,12 @@ export function AttendancePanel({
           <div className="table-toolbar" style={{ gap: 12, flexWrap: 'wrap' }}>
             <select value={batchId} onChange={(e) => setPickedBatch(e.target.value)} aria-label="Batch">{batches.map((b) => <option key={b.id} value={b.id}>{b.name} — {b.course ?? b.department} ({b.members}{b.capacity ? `/${b.capacity}` : ''}){b.otherBranch ? ` · ${b.otherBranch}` : ''}</option>)}</select>
             <DateInput type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Class date" />
-            {batch && <span style={{ fontSize: 11, color: '#8b98aa' }}>{batch.otherBranch ? `${batch.otherBranch} batch · ` : ''}{batch.trainer ? `Trainer: ${batch.trainer}` : 'No trainer'} {batch.timing ? `· ${batch.timing}` : ''}</span>}
+            {batch && canCreateBatch && !batch.otherBranch
+              ? <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#64748b' }}><UserCog size={14} /> Trainer
+                  <select value={batch.trainerId ?? ''} disabled={pending} aria-label="Trainer of this batch" onChange={(e) => { const id = e.target.value || null; start(async () => { const r = await setBatchTrainerAction(batch.id, id); notify(r.ok ? (id ? 'Trainer assigned: the batch is now in their My Classes' : 'Trainer removed') : r.error); if (r.ok) router.refresh() }) }}>
+                    <option value="">No trainer</option>{trainers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>{batch.timing && <span style={{ color: '#8b98aa' }}>· {batch.timing}</span>}</label>
+              : batch && <span style={{ fontSize: 11, color: '#8b98aa' }}>{batch.otherBranch ? `${batch.otherBranch} batch · ` : ''}{batch.trainer ? `Trainer: ${batch.trainer}` : 'No trainer'} {batch.timing ? `· ${batch.timing}` : ''}</span>}
             {batch && canCreateBatch && !batch.otherBranch && <DeleteButton what={`Batch ${batch.name}`} run={() => deleteBatchAction(batch.id)} onDone={() => router.refresh()} />}
             {batch && canAskTrainer && !batch.otherBranch && (waiting
               ? <span className="trainer-waiting">Waiting for {waiting.trainer} to accept <button type="button" className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await cancelTrainerRequestAction(waiting.id); notify(r.ok ? 'Request cancelled' : r.error); if (r.ok) router.refresh() })}>Cancel</button></span>
@@ -108,7 +113,8 @@ export function AttendancePanel({
               <tbody>
                 {roster.map((r) => (
                   <tr key={r.registrationId}>
-                    <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.regNo}</span></div></td>
+                    <td><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.regNo}</span></div>
+                      {canCreateBatch && !batch?.otherBranch && <button type="button" className="filter-button icon-only danger" disabled={pending} title="Take out of this batch (attendance and marks stay)" aria-label={`Remove ${r.name} from the batch`} onClick={() => act(() => removeBatchMemberAction(batchId, r.registrationId), `${r.name} taken out of the batch`)}><UserMinus size={14} /></button>}</div></td>
                     <td>{r.pct}%</td>
                     <td>{r.avgScore != null ? `${r.avgScore}%` : '—'}{r.graded > 0 && <small>{r.graded} graded</small>}{canMark && <button className="filter-button" style={{ marginLeft: 6 }} onClick={() => setGrading(r)}>Grade</button>}</td>
                     <td><input type="checkbox" disabled={!canMark} checked={marks[r.registrationId] ?? true} onChange={(e) => setMarks((m) => ({ ...m, [r.registrationId]: e.target.checked }))} aria-label={`Present: ${r.name}`} /></td>
