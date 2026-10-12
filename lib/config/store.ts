@@ -116,6 +116,21 @@ export async function getBranchEmail(branchId: string): Promise<BranchEmail> {
 /** Who sets a branch's mail server: its branch manager, or head office while working in that branch. */
 export const canManageBranchEmail = (a: Actor) => !!a.branchId && (a.role === 'super_admin' || a.role === 'branch_manager' || !!a.roles?.includes('branch_manager'))
 
+/**
+ * A branch works only once its own mail server is set up: until then its staff cannot add or change anything (head
+ * office is never held). The message to show, or null when the actor may go ahead. BRANCH_EMAIL_OPTIONAL=1 (test runs)
+ * switches this off.
+ */
+export async function needsBranchEmail(a: Actor): Promise<boolean> {
+  return process.env.BRANCH_EMAIL_OPTIONAL !== '1' && a.role !== 'super_admin' && !!a.branchId && !branchEmailReady(await getBranchEmail(a.branchId))
+}
+export async function branchEmailBlock(a: Actor): Promise<string | null> {
+  if (!(await needsBranchEmail(a))) return null
+  return canManageBranchEmail(a)
+    ? 'Set up the branch e-mail first: Settings → Branch e-mail. Nothing can be added or changed until then.'
+    : 'Set up the branch e-mail first: ask your branch manager to set it up (Settings → Branch e-mail). Nothing can be added or changed until then.'
+}
+
 /** Set up = switched on, with a server, a login and a password. */
 export const branchEmailReady = (e: BranchEmail) => !!(e.config.enabled && e.config.host && e.config.user && e.secrets.password)
 

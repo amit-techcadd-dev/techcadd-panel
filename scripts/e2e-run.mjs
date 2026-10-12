@@ -4,8 +4,9 @@
 import { spawn, spawnSync } from 'node:child_process'
 
 const PORT = 3300
-// No real e-mail from test runs: blank values win over .env.local, so the app behaves as if no mail server is set.
-const env = { ...process.env, NEXT_DIST_DIR: '.next-build', BASE_URL: `http://localhost:${PORT}`, EMAIL_USER: '', EMAIL_PASS: '', SENDGRID_API_KEY: '' }
+// No real e-mail from test runs: blank values win over .env.local, so the app behaves as if no mail server is set
+// (and branches may work without their own mail server).
+const env = { ...process.env, NEXT_DIST_DIR: '.next-build', BASE_URL: `http://localhost:${PORT}`, EMAIL_USER: '', EMAIL_PASS: '', SENDGRID_API_KEY: '', BRANCH_EMAIL_OPTIONAL: '1' }
 const sh = (cmd, opts = {}) => spawnSync(cmd, { shell: true, stdio: 'inherit', env, ...opts })
 
 console.log('[e2e] building production bundle…')

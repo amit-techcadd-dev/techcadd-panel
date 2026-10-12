@@ -1,5 +1,6 @@
 import { revalidatePath } from 'next/cache'
 import { getActor } from '@/lib/auth/current'
+import { branchEmailBlock } from '@/lib/config/store'
 import { withTenant } from '@/lib/db/withTenant'
 import { MAX_DOC_BYTES, uploadDocument } from '@/modules/documents/service'
 
@@ -14,6 +15,8 @@ export async function POST(req: Request) {
   if (!origin || !host || new URL(origin).host !== host) return Response.json({ ok: false, error: 'Bad origin' }, { status: 403 })
 
   const { actor } = await getActor()
+  const blocked = await branchEmailBlock(actor) // the branch's own mail server comes first
+  if (blocked) return Response.json({ ok: false, error: blocked }, { status: 409 })
   const len = Number(req.headers.get('content-length') ?? 0)
   if (len > MAX_DOC_BYTES + 64 * 1024) return Response.json({ ok: false, error: 'Files must be 5 MB or smaller' }, { status: 413 })
   try {

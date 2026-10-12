@@ -9,7 +9,7 @@ import { withSystem, withTenant, type Actor } from '@/lib/db/withTenant'
 import { audit } from '@/lib/audit'
 import { deleteBatch, deleteCourse, deleteRegistration, deleteUser, deleteWebLeadSoft, purgeItem, restoreItem, type Kind as RecycleKind } from '@/modules/ops/recycle'
 import { z } from 'zod'
-import { canManageBranchEmail, dropConfigCache, saveBranchEmail, saveConfig } from '@/lib/config/store'
+import { branchEmailBlock, canManageBranchEmail, dropConfigCache, saveBranchEmail, saveConfig } from '@/lib/config/store'
 import { providerFor } from '@/lib/notify/providers'
 import { runNamedJob } from '@/lib/job-registry'
 import { createWebhook, deleteWebhook, listDeliveries, testWebhook, updateWebhook, webhookSecret } from '@/modules/integrations/webhooks'
@@ -42,6 +42,12 @@ async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
     const msg = zod ? zod.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') : e instanceof Error ? e.message : 'Something went wrong'
     return { ok: false, error: msg }
   }
+}
+
+// Branch staff cannot add or change anything until their branch's own mail server is set up (lib/config/store.ts)
+async function branchEmailGate(): Promise<{ ok: false; error: string } | null> {
+  const error = await branchEmailBlock((await getActor()).actor)
+  return error ? { ok: false, error } : null
 }
 
 /** Super admin: any branch (or none). Staff serving several branches: one of their own. */
@@ -109,6 +115,7 @@ export async function resendLoginAction(userId: string): Promise<ActionResult<Ma
 }
 
 export async function createEnquiryAction(input: CreateEnquiryInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() =>
     withTenant(actor, async (tx) => {
@@ -121,6 +128,7 @@ export async function createEnquiryAction(input: CreateEnquiryInput) {
 }
 
 export async function logCallAction(input: LogCallInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await logCall(tx, actor, input)).call.id))
   if (res.ok) revalidatePath('/', 'layout')
@@ -128,6 +136,7 @@ export async function logCallAction(input: LogCallInput) {
 }
 
 export async function updateLeadAction(input: UpdateLeadInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => updateLead(tx, actor, input)))
   if (res.ok) revalidatePath('/', 'layout')
@@ -135,6 +144,7 @@ export async function updateLeadAction(input: UpdateLeadInput) {
 }
 
 export async function followUpCallAction(input: FollowUpCallInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => followUpCall(tx, actor, input)))
   if (res.ok) revalidatePath('/', 'layout')
@@ -147,6 +157,7 @@ export async function callFollowUpsAction(callId: string) {
 }
 
 export async function followUpLeadAction(input: FollowUpLeadInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => followUpLead(tx, actor, input)))
   if (res.ok) revalidatePath('/', 'layout')
@@ -169,6 +180,7 @@ export async function leadRecordAction(kind: 'call' | 'enquiry', id: string) {
 }
 
 export async function deleteLeadAction(enquiryId: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => deleteLead(tx, actor, enquiryId)))
   if (res.ok) revalidatePath('/', 'layout')
@@ -176,6 +188,7 @@ export async function deleteLeadAction(enquiryId: string) {
 }
 
 export async function deleteCallAction(callId: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => deleteCall(tx, actor, callId)))
   if (res.ok) revalidatePath('/', 'layout')
@@ -183,6 +196,7 @@ export async function deleteCallAction(callId: string) {
 }
 
 export async function updateCallAction(input: UpdateCallInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => updateCall(tx, actor, input)))
   if (res.ok) revalidatePath('/', 'layout')
@@ -190,6 +204,7 @@ export async function updateCallAction(input: UpdateCallInput) {
 }
 
 export async function transitionEnquiryAction(input: TransitionInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await transitionEnquiry(tx, actor, input)).status))
   if (res.ok) revalidatePath('/', 'layout')
@@ -197,6 +212,7 @@ export async function transitionEnquiryAction(input: TransitionInput) {
 }
 
 export async function createRegistrationAction(input: CreateRegistrationInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await createRegistration(tx, actor, input)).regNo))
   if (res.ok) revalidatePath('/', 'layout')
@@ -205,6 +221,7 @@ export async function createRegistrationAction(input: CreateRegistrationInput) {
 
 /** Registers a student and returns the new registration's id too (the page then saves the photo against it). */
 export async function registerStudentAction(input: CreateRegistrationInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => { const r = await createRegistration(tx, actor, input); return { id: r.id, regNo: r.regNo } }))
   if (res.ok) revalidatePath('/', 'layout')
@@ -242,6 +259,7 @@ export async function registrationForUpgradeAction(registrationId: string) {
 }
 
 export async function transitionRegistrationAction(input: RegTransitionInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await transitionRegistration(tx, actor, input)).status))
   if (res.ok) revalidatePath('/', 'layout')
@@ -256,6 +274,7 @@ export async function registrationDetailsAction(registrationId: string) {
 
 /** Back-dating: corrects a registration's dates. */
 export async function updateRegistrationDatesAction(input: RegDatesInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => updateRegistrationDates(tx, actor, input)))
   if (res.ok) revalidatePath('/', 'layout')
@@ -264,6 +283,7 @@ export async function updateRegistrationDatesAction(input: RegDatesInput) {
 
 /** Admissions asks accounts to change a student's total fees. */
 export async function requestFeeChangeAction(input: FeeChangeInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await requestFeeChange(tx, actor, input)).id))
   if (res.ok) revalidatePath('/', 'layout')
@@ -272,6 +292,7 @@ export async function requestFeeChangeAction(input: FeeChangeInput) {
 
 /** Accounts changes a student's total fees directly. */
 export async function changeTotalFeeAction(input: FeeChangeInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => changeTotalFee(tx, actor, input)))
   if (res.ok) revalidatePath('/', 'layout')
@@ -279,6 +300,7 @@ export async function changeTotalFeeAction(input: FeeChangeInput) {
 }
 
 export async function decideFeeChangeAction(input: { requestId: string; approve: boolean; note?: string | null }) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => decideFeeChange(tx, actor, input)))
   if (res.ok) revalidatePath('/', 'layout')
@@ -286,6 +308,7 @@ export async function decideFeeChangeAction(input: { requestId: string; approve:
 }
 
 export async function setFeePlanAction(input: { registrationId: string; plan: FeePlanInput }) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await setFeePlan(tx, actor, input)).length))
   if (res.ok) revalidatePath('/', 'layout')
@@ -298,6 +321,7 @@ export async function feeScheduleAction(registrationId: string) {
 }
 
 export async function recordPaymentAction(input: RecordPaymentInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => {
     const r = await recordPayment(tx, actor, input)
@@ -310,6 +334,7 @@ export async function recordPaymentAction(input: RecordPaymentInput) {
 }
 
 export async function applyDiscountAction(input: DiscountInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await applyDiscount(tx, actor, input)).balance))
   if (res.ok) revalidatePath('/', 'layout')
@@ -323,6 +348,7 @@ import { approveCertificate, clearCertificateFees, rejectCertificate, requestCer
 import { addLeadCategory, createCourse, updateLeadCategory, type CreateCourseInput, updateCourseSkills } from '@/modules/catalog/service'
 
 export async function createCourseAction(input: CreateCourseInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await createCourse(tx, actor, input)).id))
   if (res.ok) revalidatePath('/', 'layout')
@@ -330,6 +356,7 @@ export async function createCourseAction(input: CreateCourseInput) {
 }
 
 export async function createBatchAction(input: CreateBatchInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await createBatch(tx, actor, input)).id))
   if (res.ok) revalidatePath('/', 'layout')
@@ -337,6 +364,7 @@ export async function createBatchAction(input: CreateBatchInput) {
 }
 
 export async function addBatchMemberAction(batchId: string, registrationId: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => addBatchMember(tx, actor, batchId, registrationId)))
   if (res.ok) revalidatePath('/', 'layout')
@@ -349,6 +377,7 @@ export async function loadRosterAction(batchId: string, date: string) {
 }
 
 export async function saveAttendanceAction(batchId: string, date: string, marks: { registrationId: string; present: boolean }[]) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   return run(() =>
     withTenant(actor, async (tx) => {
@@ -360,11 +389,13 @@ export async function saveAttendanceAction(batchId: string, date: string, marks:
 }
 
 export async function addCapstoneAction(registrationId: string, title: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => (await addAssessment(tx, actor, { registrationId, kind: 'capstone', title })).id))
 }
 
 export async function approveCapstoneAction(assessmentId: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => { await approveCapstone(tx, actor, assessmentId) }))
   if (res.ok) revalidatePath('/', 'layout')
@@ -372,6 +403,7 @@ export async function approveCapstoneAction(assessmentId: string) {
 }
 
 export async function requestCertificateAction(registrationId: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await requestCertificate(tx, actor, registrationId)).eligibility.reasons))
   if (res.ok) revalidatePath('/', 'layout')
@@ -379,6 +411,7 @@ export async function requestCertificateAction(registrationId: string) {
 }
 
 export async function approveCertificateAction(requestId: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await approveCertificate(tx, actor, requestId)).certNo))
   if (res.ok) revalidatePath('/', 'layout')
@@ -386,6 +419,7 @@ export async function approveCertificateAction(requestId: string) {
 }
 
 export async function clearCertificateFeesAction(requestId: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => clearCertificateFees(tx, actor, requestId)))
   if (res.ok) revalidatePath('/', 'layout')
@@ -393,6 +427,7 @@ export async function clearCertificateFeesAction(requestId: string) {
 }
 
 export async function rejectCertificateAction(requestId: string, reason: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => rejectCertificate(tx, actor, requestId, reason)))
   if (res.ok) revalidatePath('/', 'layout')
@@ -400,6 +435,7 @@ export async function rejectCertificateAction(requestId: string, reason: string)
 }
 
 export async function revokeCertificateAction(certificateId: string, reason: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => { await revokeCertificate(tx, actor, certificateId, reason) }))
   if (res.ok) revalidatePath('/', 'layout')
@@ -418,6 +454,7 @@ import { httpsRequest } from '@/lib/auth/https-request'
 import { updateRule } from '@/modules/settings/service'
 
 export async function promoteCallAction(callId: string, departmentId: string | null, classModeId: string | null) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await promoteCall(tx, actor, callId, { departmentId, classModeId })).enquiryNo))
   if (res.ok) revalidatePath('/', 'layout')
@@ -432,6 +469,7 @@ export type NewMember = { email: string; status: 'emailed' | 'pending_activation
  * is shown on screen only if that mail cannot be sent.
  */
 export async function createUserAction(input: CreateUserInput): Promise<ActionResult<NewMember>> {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => {
     const r = await createUser(tx, actor, input)
@@ -447,6 +485,7 @@ export async function createUserAction(input: CreateUserInput): Promise<ActionRe
 }
 
 export async function setUserActiveAction(userId: string, active: boolean) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => { await setUserActive(tx, actor, userId, active) }))
   if (res.ok) revalidatePath('/', 'layout')
@@ -454,6 +493,7 @@ export async function setUserActiveAction(userId: string, active: boolean) {
 }
 
 export async function addLeadCategoryAction(name: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => addLeadCategory(tx, actor, name)))
   if (res.ok) revalidatePath('/', 'layout')
@@ -461,6 +501,7 @@ export async function addLeadCategoryAction(name: string) {
 }
 
 export async function updateLeadCategoryAction(input: { id: string; name?: string; isActive?: boolean }) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => updateLeadCategory(tx, actor, input)))
   if (res.ok) revalidatePath('/', 'layout')
@@ -480,12 +521,14 @@ export async function loadReceiptsAction(registrationId: string) {
 }
 
 export async function addGradeAction(registrationId: string, kind: 'assignment' | 'test', title: string, score: number, maxScore: number) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => (await addAssessment(tx, actor, { registrationId, kind, title, score, maxScore })).id))
 }
 
 /** A student's portal login, e-mailed to them (like staff logins). The password comes back only if the mail fails. */
 export async function createStudentLoginAction(registrationId: string, email: string | null): Promise<ActionResult<{ email: string; emailed: boolean; tempPassword?: string; error?: string }>> {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => {
     const r = await createStudentLogin(tx, actor, { registrationId, email })
@@ -500,6 +543,7 @@ export async function createStudentLoginAction(registrationId: string, email: st
 }
 
 export async function resetUserPasswordAction(userId: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => resetUserPassword(tx, actor, userId)))
 }
@@ -691,6 +735,7 @@ export async function queryStudentsAction(query: ListQuery, page: number) {
 }
 
 export async function restoreDeletedAction(kind: 'call' | 'lead', id: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => restoreDeleted(tx, actor, kind === 'call' ? 'call' : 'lead', id)))
   if (res.ok) revalidatePath('/', 'layout')
@@ -731,12 +776,14 @@ export async function listDocumentsAction(registrationId: string) {
 }
 
 export async function deleteDocumentAction(id: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   return run(() => withTenant(actor, (tx) => deleteDocument(tx, actor, id)))
 }
 
 // ---- Roles & permissions ---------------------------------------------------------------------
 export async function setUserRolesAction(userId: string, roles: string[]) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => setUserRoles(tx, actor, userId, roles)))
   if (res.ok) revalidatePath('/', 'layout')
@@ -776,6 +823,7 @@ export async function leadPoolAction(input: PoolInput) {
 }
 
 export async function distributeLeadsAction(input: DistributeInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => distributeLeads(tx, actor, input)))
   if (res.ok) revalidatePath('/', 'layout')
@@ -805,6 +853,7 @@ export async function listWebLeadsAction(opts: { site?: string; state?: string; 
 }
 
 export async function editWebLeadAction(input: { id: string; name: string; phone?: string | null; email?: string | null; course?: string | null; location?: string | null; message?: string | null }) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => editWebLead(tx, actor, input)))
   if (res.ok) revalidatePath('/web-leads')
@@ -812,6 +861,7 @@ export async function editWebLeadAction(input: { id: string; name: string; phone
 }
 
 export async function deleteWebLeadAction(id: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => deleteWebLeadSoft(tx, actor, id)))
   if (res.ok) revalidatePath('/web-leads')
@@ -819,6 +869,7 @@ export async function deleteWebLeadAction(id: string) {
 }
 
 export async function assignWebLeadAction(id: string, branchId: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => assignWebLead(tx, actor, { id, branchId })))
   if (res.ok) revalidatePath('/', 'layout')
@@ -827,36 +878,42 @@ export async function assignWebLeadAction(id: string, branchId: string) {
 
 // ---- Internship letters (Documents)
 export async function createInternshipAction(input: InternInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await createInternship(tx, actor, input)).refNo))
   if (res.ok) revalidatePath('/internships')
   return res
 }
 export async function updateInternshipAction(id: string, input: InternInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => updateInternship(tx, actor, id, input)))
   if (res.ok) revalidatePath('/internships')
   return res
 }
 export async function issueOfferAction(id: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => issueOffer(tx, actor, id)))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 export async function requestCompletionAction(id: string, work: { domain?: string | null; skills?: string | null; project?: string | null }) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => requestCompletion(tx, actor, id, work)))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 export async function issueCompletionAction(id: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => issueCompletion(tx, actor, id)))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 export async function cancelInternshipAction(id: string, reason: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => cancelInternship(tx, actor, id, reason)))
   if (res.ok) revalidatePath('/', 'layout')
@@ -913,6 +970,7 @@ export async function deleteLetterTemplateAction(id: string) {
   return res
 }
 export async function setRegistrationLettersAction(registrationId: string, v: { offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null }) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => setRegistrationLetters(tx, actor, registrationId, v)))
   if (res.ok) revalidatePath('/', 'layout')
@@ -924,6 +982,7 @@ export async function registrationLettersAction(registrationId: string) {
 }
 /** Edit registration: project certificate, mode of classes and internship letters, saved together. */
 export async function saveRegistrationEditAction(registrationId: string, v: { projectCertificate: boolean; classModeId: string | null; offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null }) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => {
     await updateRegistrationOptions(tx, actor, registrationId, { projectCertificate: v.projectCertificate, classModeId: v.classModeId })
@@ -933,6 +992,7 @@ export async function saveRegistrationEditAction(registrationId: string, v: { pr
   return res
 }
 export async function updateCourseSkillsAction(id: string, skills: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => updateCourseSkills(tx, actor, id, skills)))
   if (res.ok) revalidatePath('/courses')
@@ -951,18 +1011,21 @@ export async function otherBranchTrainersAction() {
   return run(() => otherBranchTrainers(actor))
 }
 export async function requestTrainerAction(batchId: string, trainerId: string, note: string | null) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => requestTrainer(tx, actor, { batchId, trainerId, note })))
   if (res.ok) revalidatePath('/students')
   return res
 }
 export async function cancelTrainerRequestAction(id: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => cancelTrainerRequest(tx, actor, id)))
   if (res.ok) revalidatePath('/students')
   return res
 }
 export async function decideTrainerRequestAction(id: string, accept: boolean, note: string | null) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => decideTrainerRequest(actor, id, accept, note))
   if (res.ok) revalidatePath('/students')
@@ -1108,36 +1171,42 @@ export async function revokeApiKeyAction(id: string) {
 
 // ---- Recycle Bin: deleting keeps things 30 days (Administration → Recycle Bin), then the daily purge removes them
 export async function deleteRegistrationAction(id: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => deleteRegistration(tx, actor, id)))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 export async function deleteCourseAction(id: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => deleteCourse(tx, actor, id)))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 export async function deleteBatchAction(id: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => deleteBatch(tx, actor, id)))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 export async function deleteUserAction(id: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => deleteUser(tx, actor, id)))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 export async function restoreItemAction(kind: RecycleKind, id: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => restoreItem(tx, actor, kind, id)))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 export async function purgeItemAction(kind: RecycleKind, id: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => purgeItem(actor, kind, id))
   if (res.ok) revalidatePath('/recycle-bin')
