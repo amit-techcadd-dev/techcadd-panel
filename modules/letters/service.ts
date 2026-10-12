@@ -150,6 +150,12 @@ const rupees = (paise: number | null) => (paise == null || paise === 0 ? 'Nil (u
 
 type InternRow = typeof internships.$inferSelect
 /** The values every {{variable}} takes for one intern. */
+/** "A, B, C" -> "A, B and C" for the letter text (left alone when it already ends with an "and" or is one item). */
+const listText = (s: string) => {
+  const p = s.split(',').map((x) => x.trim()).filter(Boolean)
+  return p.length < 2 || / and /.test(p[p.length - 1]) ? s : `${p.slice(0, -1).join(', ')} and ${p[p.length - 1]}`
+}
+
 export function variablesFor(i: InternRow, branchName: string, letterDate: string, course?: { title: string | null; skills: string | null }): Record<string, string> {
   const [he, his, him] = pronouns(i.gender)
   return {
@@ -158,7 +164,7 @@ export function variablesFor(i: InternRow, branchName: string, letterDate: strin
     training_from: longDate(i.trainingFrom), training_to: longDate(i.trainingTo), training_location: i.trainingLocation ?? '',
     from_date: longDate(i.fromDate), to_date: longDate(i.toDate), from_month: monthYear(i.fromDate), to_month: monthYear(i.toDate),
     duration: durationWords(i.fromDate, i.toDate), Duration: cap(durationWords(i.fromDate, i.toDate)), stipend: rupees(i.stipend), work_location: i.workLocation ?? '', working_hours: i.workingHours ?? '',
-    work_mode: i.workMode ?? '', responsibilities: i.responsibilities ?? '', skills: i.skills || course?.skills || '', project: i.project ?? '', course: course?.title ?? '',
+    work_mode: i.workMode ?? '', responsibilities: i.responsibilities ?? '', skills: listText(i.skills || course?.skills || ''), project: i.project ?? '', course: course?.title ?? '',
     company: COMPANY, branch: branchName, contact_phone: HR_PHONE, contact_email: HR_EMAIL, ref_no: i.refNo, date: longDate(letterDate),
     he, He: cap(he), his, His: cap(his), him,
   }

@@ -1,24 +1,16 @@
 'use client'
 // A list typed as chips: type one item, press Enter (or comma) and it becomes a chip; × or Backspace removes one.
-// The value is kept as plain text, "A, B, C and D", so it reads well where it is used (e.g. {{skills}} in letters).
+// The value is kept as plain text, one item per comma: "A, B, C" (letters add the "and" when they print {{skills}}).
 import { useState } from 'react'
 import { X } from 'lucide-react'
 
-/** "A, B, C and D" -> ['A', 'B', 'C', 'D']. A single item keeps any "and" in it ("Research and Development"). */
+/** "A, B, C" -> ['A', 'B', 'C']: one chip per comma, so "Research and Development" stays one chip. */
 export function splitChips(text: string | null | undefined): string[] {
-  const parts = (text ?? '').split(',').map((p) => p.trim()).filter(Boolean)
-  if (parts.length > 1) {
-    const last = parts.pop()!
-    const i = last.lastIndexOf(' and ')
-    parts.push(...(i > 0 ? [last.slice(0, i).trim(), last.slice(i + 5).trim()] : [last]))
-  }
-  return parts.filter(Boolean)
+  return (text ?? '').split(',').map((p) => p.trim()).filter(Boolean)
 }
 
-/** ['A', 'B', 'C'] -> "A, B and C". */
-export function joinChips(items: string[]): string {
-  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
-}
+/** ['A', 'B', 'C'] -> "A, B, C". */
+export const joinChips = (items: string[]) => items.join(', ')
 
 export function ChipInput({ value, onChange, name, placeholder, label }: {
   value: string; onChange: (v: string) => void; name?: string; placeholder?: string; label: string
