@@ -548,6 +548,18 @@ tr.doc-on td { background: var(--tint-2); }
 .reg-nav .button { display: inline-flex; align-items: center; gap: 8px; }
 .reg-nav .button.secondary { margin-right: auto; }
 .reg-capture { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 26px; align-items: start; }
+.reg-capture-wrap { container-type: inline-size; min-width: 0; }
+/* In a narrow box (the profile pop-up, a phone) the photo goes on top, the tips sit two to a row and the buttons share one row. */
+@container (max-width: 600px) {
+  .reg-capture { grid-template-columns: 1fr; gap: 16px; }
+  .reg-capture-main { width: 100%; max-width: 340px; margin: 0 auto; }
+  .reg-tips { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--tint-2); font-size: 13px; }
+  .reg-tips li { align-items: flex-start; }
+  .reg-tips svg { margin-top: 2px; }
+  .reg-photo-actions { margin-top: 0; }
+  .reg-photo-actions .button { flex: 1 1 0; justify-content: center; }
+}
+@container (max-width: 360px) { .reg-tips { grid-template-columns: 1fr; } }
 .reg-photo.good { border: 3px solid #12a150; }
 .reg-photo.bad { border: 3px solid #e0a100; }
 .reg-photo { position: relative; }

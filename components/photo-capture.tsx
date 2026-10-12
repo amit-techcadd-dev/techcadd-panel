@@ -89,8 +89,9 @@ export function PhotoCapture({ photo, url, setPhoto }: { photo: Blob | null; url
 
   const state = !live ? '' : checker !== 'on' ? 'plain' : steady ? 'good' : 'bad'
   return (
+    <div className="reg-capture-wrap">
     <div className="reg-capture">
-      <div>
+      <div className="reg-capture-main">
         <div className={`reg-photo ${state}`}>
           {live ? <><video ref={video} playsInline muted /><span className="reg-photo-guide" aria-hidden /></> : url ? <img src={url} alt="Student" /> : <div className="reg-photo-empty"><UserRound size={54} /><span>No photo</span></div>}
         </div>
@@ -102,7 +103,7 @@ export function PhotoCapture({ photo, url, setPhoto }: { photo: Blob | null; url
         )}
         {!live && photo && <p className="reg-photo-status good" role="status"><CheckCircle2 size={16} /> Photo saved. It will be stored with the registration.</p>}
       </div>
-      <div>
+      <div className="reg-capture-side">
         <ul className="reg-tips">{TIPS.map((t) => <li key={t}><Check size={14} /> {t}</li>)}</ul>
         <Err msg={error} />
         <div className="reg-photo-actions">
@@ -120,6 +121,7 @@ export function PhotoCapture({ photo, url, setPhoto }: { photo: Blob | null; url
           )}
         </div>
       </div>
+    </div>
     </div>
   )
 }
