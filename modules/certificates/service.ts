@@ -40,6 +40,9 @@ function eligibilityFrom(registrationId: string, r: EligibilityRow): Eligibility
   }
 }
 
+/** Head office and branch managers need no accounts step: when they request or issue, the fees are cleared by them. */
+export const skipsAccounts = (a: Actor) => a.role === 'super_admin' || a.role === 'branch_manager' || !!a.roles?.includes('branch_manager')
+
 export async function getEligibility(tx: Tx, registrationId: string): Promise<Eligibility> {
   const res = await tx.execute<EligibilityRow>(sql`select fee_balance, attendance_pct, min_attendance_pct, sessions_total, capstone_ok, registration_status
          from v_certificate_eligibility where registration_id = ${registrationId}`)
@@ -58,9 +61,11 @@ export async function requestCertificate(tx: Tx, actor: Actor, registrationId: s
   const el = await getEligibility(tx, registrationId)
   const [req] = await tx
     .insert(certificateRequests)
-    .values({ branchId: reg.branchId, registrationId, requestedBy: actor.userId, blockingReasons: el.reasons })
+    .values({ branchId: reg.branchId, registrationId, requestedBy: actor.userId, blockingReasons: el.reasons,
+      // asked by head office or the branch manager with nothing due: no need to wait for accounts
+      ...(skipsAccounts(actor) && el.feeBalance <= 0 ? { feeClearedBy: actor.userId, feeClearedAt: new Date() } : {}) })
     .returning()
-  await audit(tx, actor, { action: 'request', entity: 'certificate_request', entityId: req.id, after: { eligible: el.eligible, reasons: el.reasons } })
+  await audit(tx, actor, { action: 'request', entity: 'certificate_request', entityId: req.id, after: { eligible: el.eligible, reasons: el.reasons, feesCleared: !!req.feeClearedAt } })
   return { request: req, eligibility: el }
 }
 
@@ -77,15 +82,22 @@ export async function clearCertificateFees(tx: Tx, actor: Actor, requestId: stri
   await audit(tx, actor, { action: 'clear_fees', entity: 'certificate_request', entityId: req.id })
 }
 
-/** Issue (counselor / manager). Needs the accounts clearance, and re-checks eligibility now - the request-time snapshot is not trusted. */
+/**
+ * Issue (counselor / manager). Needs the accounts clearance - except from head office or the branch manager, whose
+ * issuing clears the fees too - and re-checks eligibility now: the request-time snapshot is not trusted.
+ */
 export async function approveCertificate(tx: Tx, actor: Actor, requestId: string) {
   assertCan(actor, 'approve', 'certificate')
   const [req] = await tx.select().from(certificateRequests).where(eq(certificateRequests.id, requestId)).for('update')
   if (!req) throw new Error('Request not found')
   if (req.status !== 'pending') throw new Error(`Request is already ${req.status}`)
-  if (!req.feeClearedAt) throw new Error('Accounts has not cleared the fees for this request yet')
+  if (!req.feeClearedAt && !skipsAccounts(actor)) throw new Error('Accounts has not cleared the fees for this request yet')
   const el = await getEligibility(tx, req.registrationId)
   if (!el.eligible) throw new Error(`Not eligible: ${el.reasons.join('; ')}`)
+  if (!req.feeClearedAt) {
+    await tx.update(certificateRequests).set({ feeClearedBy: actor.userId, feeClearedAt: new Date() }).where(eq(certificateRequests.id, req.id))
+    await audit(tx, actor, { action: 'clear_fees', entity: 'certificate_request', entityId: req.id, after: { by: 'issuer' } })
+  }
 
   const [branch] = await tx.select().from(branches).where(eq(branches.id, req.branchId))
   const certNo = await nextCertNo(tx, req.branchId, branch.certCode ?? branch.code) // the branch's certificate code (defaults to its branch code)

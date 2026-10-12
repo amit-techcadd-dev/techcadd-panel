@@ -55,10 +55,11 @@ async function main() {
         const { request } = await requestCertificate(tx, counselor, reg.id)
         await clearCertificateFees(tx, acct, request.id)
       }, /still due/)
-      await throws(tx, 'nobody can issue before accounts clears the fees', async () => {
+      // the branch manager needs no accounts step, but still cannot issue while fees are due
+      await throws(tx, 'the branch manager skips accounts, but not unpaid fees', async () => {
         const { request } = await requestCertificate(tx, counselor, reg.id)
         await approveCertificate(tx, mgr, request.id)
-      }, /not cleared the fees/)
+      }, /Fees: ₹10,000 pending/)
 
       // fees
       await recordPayment(tx, acct, { registrationId: reg.id, amount: 1000000, modeId: cash.id })

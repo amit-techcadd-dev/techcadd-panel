@@ -28,7 +28,8 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
   list: 'requests' | 'issue'
   data: CertDesk
   filters: { q: string; stage: string; fee: string; period: string }
-  can: { request: boolean; clear: boolean; issue: boolean }
+  /** skipAccounts: head office / branch manager, who issue without waiting for accounts. */
+  can: { request: boolean; clear: boolean; issue: boolean; skipAccounts: boolean }
   showBranch: boolean
 }) {
   const router = useRouter()
@@ -143,6 +144,8 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
                             {r.balance > 0 && <small className="text-red">Fees due: {inr(r.balance)}</small>}
                           </span>
                         : <small>Branch staff request it</small>)}
+                      {r.stage === 'waiting' && can.skipAccounts && r.balance <= 0 && r.courseComplete && !r.blockers.length
+                        && <button className="button primary small" disabled={pending} title="No need to wait for accounts: the fees are clear and you approve it" onClick={() => act(r.requestId!, () => approveCertificateAction(r.requestId!), `Certificate issued to ${r.name}`)}><FileBadge size={14} /> {busy === r.requestId ? 'Issuing…' : 'Issue certificate'}</button>}
                       {r.stage === 'waiting' && (can.clear
                         ? r.balance > 0
                           ? <small className="text-red">Collect {inr(r.balance)} first</small>
