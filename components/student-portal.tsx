@@ -265,7 +265,7 @@ function HomeTab({ p, s, item, go }: { p: Props; s: Study; item: PortalItem; go:
         <button type="button" className="pt-task" onClick={() => go('documents')}>
           <span className="pt-task-ic"><ShieldCheck size={20} /></span>
           <span className="pt-task-txt"><strong>Complete your profile</strong><small>The institute still needs {todo.length} thing{todo.length === 1 ? '' : 's'} for your ID card and records.</small>
-            <span className="pt-task-steps">{(['photo', 'aadhaarNo', 'aadhaarCard'] as const).map((k) => <em key={k} className={todo.includes(k) ? '' : 'done'}>{todo.includes(k) ? null : <Check size={11} />}{k === 'photo' ? 'Photo' : k === 'aadhaarNo' ? 'Aadhaar no.' : 'Aadhaar card'}</em>)}</span>
+            <span className="pt-task-steps">{(['photo', 'aadhaarNo', 'aadhaarCard'] as const).filter((k) => k !== 'aadhaarNo' || todo.includes(k)).map((k) => <em key={k} className={todo.includes(k) ? '' : 'done'}>{todo.includes(k) ? null : <Check size={11} />}{k === 'photo' ? 'Photo' : k === 'aadhaarNo' ? 'Aadhaar no.' : 'Aadhaar card'}</em>)}</span>
           </span>
           <span className="pt-task-go">Finish now <ArrowRight size={15} /></span>
         </button>

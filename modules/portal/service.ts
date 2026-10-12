@@ -49,8 +49,10 @@ export async function myProfile(tx: Tx, actor: Actor): Promise<MyProfile | null>
   const photoId = docs.find((d) => d.kind === 'photo')?.id ?? null
   const pending: MyProfile['pending'] = []
   if (!photoId) pending.push('photo')
-  if (!p.aadhaarNo) pending.push('aadhaarNo')
-  if (!docs.some((d) => d.kind === 'id_proof')) pending.push('aadhaarCard')
+  const hasCard = docs.some((d) => d.kind === 'id_proof')
+  // a picture of the Aadhaar card is enough: the number is asked for only while there is no card
+  if (!p.aadhaarNo && !hasCard) pending.push('aadhaarNo')
+  if (!hasCard) pending.push('aadhaarCard')
   return { photoId, pending, aadhaarLast4: p.aadhaarNo ? p.aadhaarNo.slice(-4) : null }
 }
 

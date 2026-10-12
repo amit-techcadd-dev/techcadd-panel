@@ -62,7 +62,7 @@ export function PortalProfile({ name, profile, card, onMsg }: { name: string; pr
               <li style={{ fontSize: 13 }}><strong>{LABEL.photo}</strong><br /><span style={{ color: '#64748b' }}>Take or upload it in &quot;My photo&quot; below.</span>{!changing && <> <button type="button" className="filter-button" onClick={() => setChanging(true)}>Add my photo</button></>}</li>
             )}
             {todo.includes('aadhaarNo') && (
-              <li style={{ fontSize: 13 }}><strong>{LABEL.aadhaarNo}</strong>
+              <li style={{ fontSize: 13 }}><strong>{LABEL.aadhaarNo}</strong><br /><span style={{ color: '#64748b' }}>Not needed if you upload a picture of your Aadhaar card below.</span>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
                   <input inputMode="numeric" aria-label="Aadhaar number" value={aadhaar} maxLength={14} placeholder="12 digits" autoComplete="off" onChange={(e) => { setAadhaar(formatAadhaar(e.target.value.replace(/\D/g, '').slice(0, 12))); setError('') }} style={{ height: 40, padding: '0 12px', border: '1px solid #dcdff0', borderRadius: 10, fontSize: 14, flex: '1 1 180px', maxWidth: 240 }} />
                   <button type="button" className="button primary" style={{ height: 40, padding: '0 16px' }} disabled={pending} onClick={saveAadhaar}>{pending ? 'Saving…' : 'Save'}</button>
