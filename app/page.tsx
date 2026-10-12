@@ -3,8 +3,9 @@ import { ForcedChangeScreen } from '@/components/change-password'
 import { StudentPortal } from '@/components/student-portal'
 import { getActor } from '@/lib/auth/current'
 import { withTenant } from '@/lib/db/withTenant'
-import { myClasses } from '@/modules/academics/service'
 import { myPortal, myProfile } from '@/modules/portal/service'
+import { myStudy } from '@/modules/portal/study'
+import { listAnnouncements, listTickets, TICKET_CATEGORIES } from '@/modules/support/service'
 
 export const dynamic = 'force-dynamic'
 
@@ -14,6 +15,9 @@ export default async function Home() {
   if (mustChange) return <ForcedChangeScreen name={s.name} />
   if (s.role !== 'student') redirect('/dashboard')
   // The database only returns this student's rows (student RLS), whatever this code asks for.
-  const { items, classes, profile } = await withTenant(actor, async (tx) => ({ items: await myPortal(tx, actor), classes: await myClasses(tx, actor), profile: await myProfile(tx, actor) }))
-  return <StudentPortal name={s.name} items={items} classes={classes} profile={profile} />
+  const d = await withTenant(actor, async (tx) => ({
+    items: await myPortal(tx, actor), study: await myStudy(tx, actor), profile: await myProfile(tx, actor),
+    announcements: await listAnnouncements(tx, actor), tickets: await listTickets(tx, actor),
+  }))
+  return <StudentPortal name={s.name} email={s.email} {...d} categories={TICKET_CATEGORIES.map((c) => ({ key: c.key, label: c.label }))} />
 }

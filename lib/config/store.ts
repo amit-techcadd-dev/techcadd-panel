@@ -122,7 +122,8 @@ export const canManageBranchEmail = (a: Actor) => !!a.branchId && (a.role === 's
  * switches this off.
  */
 export async function needsBranchEmail(a: Actor): Promise<boolean> {
-  return process.env.BRANCH_EMAIL_OPTIONAL !== '1' && a.role !== 'super_admin' && !!a.branchId && !branchEmailReady(await getBranchEmail(a.branchId))
+  // students are never held: their portal (tickets, certificate requests) is not the branch's work
+  return process.env.BRANCH_EMAIL_OPTIONAL !== '1' && a.role !== 'super_admin' && a.role !== 'student' && !!a.branchId && !branchEmailReady(await getBranchEmail(a.branchId))
 }
 export async function branchEmailBlock(a: Actor): Promise<string | null> {
   if (!(await needsBranchEmail(a))) return null

@@ -94,7 +94,7 @@ export function IdCard({ v, verifyQr, followQr, backHref }: { v: IdCardData; ver
           .idc-sheet { box-shadow: none; border-radius: 0; break-after: page; page-break-after: always; }
         }
       `}</style>
-      <div className="idc-bar no-print"><PrintButton label="Print the ID card" /><a className="back" href={backHref}>Back to registrations</a></div>
+      <div className="idc-bar no-print"><PrintButton label="Print the ID card" /><a className="back" href={backHref}>{backHref.startsWith("/?") ? "Back to my portal" : "Back to registrations"}</a></div>
       <p className="idc-hint">Printed at the real card size (85.6 × 54 mm): the front on page 1, the back on page 2. In the print window choose the card printer, no margins, and keep &quot;Background graphics&quot; on.</p>
       <div className="idc-zoom">
         <div className="idc-sheet">

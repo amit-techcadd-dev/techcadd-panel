@@ -17,7 +17,8 @@ import { createApiKey, revokeApiKey } from '@/modules/integrations/api'
 import { log } from '@/lib/log'
 import { activateBranch, branchSetup, createBranch, resendLogin, roleNames, setHomeBranch, shareStaff, staffElsewhere, unshareStaff, updateBranch, type CreateBranchInput, type UpdateBranchInput } from '@/modules/branches/service'
 import { mailLogins, type Mailed } from '@/modules/branches/welcome'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
+import { closeTicket, postAnnouncement, raiseTicket, removeAnnouncement, replyTicket, setAnnouncementPinned, ticketMessages, type AnnouncementInput, type RaiseTicketInput } from '@/modules/support/service'
 import { branches } from '@/lib/db/schema'
 import { appOrigin } from '@/lib/app-url'
 import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, visitSummary, followUpCall, followUpLead, leadRecord, logCall, restoreDeleted, transitionEnquiry, updateCall, updateLead } from '@/modules/enquiries/service'
@@ -1226,5 +1227,66 @@ export async function purgeItemAction(kind: RecycleKind, id: string) {
   const { actor } = await getActor()
   const res = await run(() => purgeItem(actor, kind, id))
   if (res.ok) revalidatePath('/recycle-bin')
+  return res
+}
+
+// ---- Student help desk (tickets) and announcements (modules/support/service.ts)
+export async function raiseTicketAction(input: RaiseTicketInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => raiseTicket(tx, actor, input)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function ticketMessagesAction(ticketId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => ticketMessages(tx, actor, ticketId)))
+}
+/** A reply in a ticket. When the branch answers, the student is also told by e-mail (best effort). */
+export async function replyTicketAction(ticketId: string, body: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => replyTicket(tx, actor, ticketId, body)))
+  if (!res.ok) return res
+  revalidatePath('/', 'layout')
+  const r = res.data!
+  if (r.staff) {
+    try {
+      const [p] = (await withSystem((tx) => tx.execute<{ email: string | null; first_name: string }>(sql`select email, first_name from persons where id = ${r.personId}`))).rows
+      const mail = p?.email ? await providerFor('email', r.branchId) : null
+      if (mail && p.email) await mail.send({ channel: 'email', to: p.email, template: 'ticket_reply', subject: `techcadd — reply to your ticket ${r.ticketNo}`,
+        body: `Dear ${p.first_name},
+
+Your ticket ${r.ticketNo} has a reply:
+
+${body.trim()}
+
+Sign in to your student portal (Help) to read it or answer.
+
+- techcadd` })
+    } catch (e) { log.warn('ticket.reply_mail_failed', { error: e instanceof Error ? e.message : String(e) }) }
+  }
+  return { ok: true as const }
+}
+export async function closeTicketAction(ticketId: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => closeTicket(tx, actor, ticketId)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function postAnnouncementAction(input: AnnouncementInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => postAnnouncement(tx, actor, input)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function pinAnnouncementAction(id: string, pinned: boolean) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => setAnnouncementPinned(tx, actor, id, pinned)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function removeAnnouncementAction(id: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => removeAnnouncement(tx, actor, id)))
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
