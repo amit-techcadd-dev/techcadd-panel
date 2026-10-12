@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react'
 import { Check, Pencil, Plus, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { deleteCourseAction } from '@/app/actions'
+import { ChipInput, splitChips } from '@/components/chip-input'
 import { DeleteButton } from '@/components/delete-button'
 import { createCourseAction, decideCourseAction, updateCourseSkillsAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
@@ -40,6 +41,7 @@ export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, noti
   })
   const [skillsFor, setSkillsFor] = useState<CourseRow | null>(null)
   const [skillsText, setSkillsText] = useState('')
+  const [newSkills, setNewSkills] = useState('')
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const fd = new FormData(e.currentTarget)
@@ -54,7 +56,7 @@ export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, noti
     <section className="page-container table-page">
       <div className="page-heading">
         <div><p className="eyebrow">Management / Courses</p><h1>Course catalogue</h1><p className="subheading">The single list every enquiry, registration and batch picks from.{isSuper ? (waiting ? ` ${waiting} course${waiting === 1 ? '' : 's'} added by branches wait${waiting === 1 ? 's' : ''} for your approval (at the top).` : '') : canCreate ? ' A course you add waits for head office to approve it before it can be used.' : ''}</p></div>
-        <div className="heading-actions">{canCreate && <button className="button primary" onClick={() => setAdding(true)}><Plus size={17} /> Add course</button>}</div>
+        <div className="heading-actions">{canCreate && <button className="button primary" onClick={() => { setNewSkills(''); setAdding(true) }}><Plus size={17} /> Add course</button>}</div>
       </div>
       <div className="panel table-panel">
         <ListToolbar list={list} placeholder="Search courses…"
@@ -72,7 +74,7 @@ export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, noti
             <tbody>
               {list.rows.map((c) => <tr key={c.id}><td><strong>{c.title}</strong>
                 {c.status === 'pending' && <small style={{ display: 'block', marginTop: 3 }}><span className="status-badge status-amber"><span className="status-dot" />Waiting for approval</span>{c.requestedBranch ? ` · added by ${c.requestedBranch}` : ''}</small>}
-                {c.status === 'rejected' && <small className="text-red" style={{ display: 'block', marginTop: 3 }}>Turned down{c.rejectionReason ? `: ${c.rejectionReason}` : ''}</small>}</td><td>{c.department}</td><td>₹{(c.baseFee / 100).toLocaleString('en-IN')}</td><td>{c.durationWeeks ? `${c.durationWeeks} weeks` : '—'}</td><td className="cal-remark">{c.skills ?? <span style={{ color: '#8b98aa' }}>Not set</span>}</td><td><div className="row-actions">
+                {c.status === 'rejected' && <small className="text-red" style={{ display: 'block', marginTop: 3 }}>Turned down{c.rejectionReason ? `: ${c.rejectionReason}` : ''}</small>}</td><td>{c.department}</td><td>₹{(c.baseFee / 100).toLocaleString('en-IN')}</td><td>{c.durationWeeks ? `${c.durationWeeks} weeks` : '—'}</td><td className="cal-remark">{c.skills ? <span className="chip-list">{splitChips(c.skills).map((k) => <span key={k} className="chip">{k}</span>)}</span> : <span style={{ color: '#8b98aa' }}>Not set</span>}</td><td><div className="row-actions">
                 {isSuper && c.status === 'pending' && <>
                   <button className="button primary small" disabled={pending} onClick={() => decide(c, true)}><Check size={14} /> Approve</button>
                   <button className="filter-button" disabled={pending} onClick={() => { setRejecting(c); setReason('') }}><X size={14} /> Turn down</button>
@@ -87,9 +89,9 @@ export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, noti
       </div>
       {skillsFor && (
         <Modal title={`Skills / tools — ${skillsFor.title}`} onClose={() => setSkillsFor(null)}>
-          <form onSubmit={(e) => { e.preventDefault(); start(async () => { const r = await updateCourseSkillsAction(skillsFor.id, skillsText); if (!r.ok) return setError(r.error); setSkillsFor(null); notify('Skills saved') }) }}>
+          <form onSubmit={(e) => { e.preventDefault(); const v = String(new FormData(e.currentTarget).get('skills') ?? ''); start(async () => { const r = await updateCourseSkillsAction(skillsFor.id, v); if (!r.ok) return setError(r.error); setSkillsFor(null); notify('Skills saved') }) }}>
             <p className="section-hint">The tools and skills this course teaches. Internship letters use them for {'{{skills}}'} when the intern&apos;s own are not filled in.</p>
-            <label>Skills / tools<textarea rows={3} value={skillsText} placeholder="e.g. Android Studio, Kotlin, Firebase and REST APIs" onChange={(e) => setSkillsText(e.target.value)} /></label>
+            <div className="chip-field"><span>Skills / tools <small>— type one, press Enter</small></span><ChipInput name="skills" label="Skills / tools" value={skillsText} onChange={setSkillsText} placeholder="e.g. Android Studio, then Enter" /></div>
             <Err msg={error} />
             <div className="modal-actions"><button type="button" className="button secondary" onClick={() => setSkillsFor(null)}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save'}</button></div>
           </form>
@@ -112,7 +114,7 @@ export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, noti
               <label>Course title<span className="required-mark">*</span><input name="title" required /></label>
               <label>Base fee (₹)<span className="required-mark">*</span><input name="fee" type="number" min="0" step="1" required /></label>
               <label>Duration (weeks)<input name="weeks" type="number" min="1" /></label>
-              <label style={{ gridColumn: '1 / -1' }}>Skills / tools taught<input name="skills" placeholder="e.g. Android Studio, Kotlin, Firebase and REST APIs" /><small className="reg-note">Used for {'{{skills}}'} in internship letters.</small></label>
+              <div className="chip-field" style={{ gridColumn: '1 / -1' }}><span>Skills / tools taught <small>— type one, press Enter</small></span><ChipInput name="skills" label="Skills / tools taught" value={newSkills} onChange={setNewSkills} placeholder="e.g. Android Studio, then Enter" /><small className="reg-note">Used for {'{{skills}}'} in internship letters.</small></div>
             </div>
             {!isSuper && <p className="section-hint" style={{ margin: '10px 0 0' }}>The course waits for head office to approve it; until then it cannot be picked in enquiries, registrations or batches.</p>}
             <Err msg={error} />
