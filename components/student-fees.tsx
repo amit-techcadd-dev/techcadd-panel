@@ -2,7 +2,7 @@
 // One student's fees on a page of its own: what is charged, paid and still due, the installments, receipts and
 // history, and everything that can be done about them. Accounts changes the fees here; admissions sends a request.
 import { useState, useTransition } from 'react'
-import { useSearchParams } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { ArrowLeft, Banknote, CalendarRange, CircleDollarSign, FilePenLine, History, IdCard, LayoutList, Paperclip, Percent, ReceiptText, Send, SlidersHorizontal, Undo2, FileImage, Printer, X } from 'lucide-react'
 import { decideFeeChangeAction, requestFeeChangeAction } from '@/app/actions'
 import { FeePlanEditor, newPlanState, planPayload, planStateProblem, type PlanState } from '@/components/fee-plan-editor'
@@ -52,7 +52,10 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
   const [preview, setPreview] = useState<{ r: StudentFees['receipts'][number]; show: 'receipt' | 'proof' } | null>(null) // a receipt or proof, shown in a small pop-up
   const pending = d.requests.find((q) => q.status === 'pending')
   const inactive = r.status === 'active' && total - r.balance < MIN_FIRST_PAYMENT
-  const done = (m: string) => { setVer((v) => v + 1); notify(m) }
+  const router = useRouter()
+  // after any save the page reloads its figures (balance, plan, history) at once: no manual refresh
+  const done = (m: string) => { setVer((v) => v + 1); notify(m); router.refresh() }
+  const paid = (m: string) => { notify(m); router.refresh() } // the payment form keeps its "received" screen with the receipt
 
   return (
     <section className="page-container fee-page">
@@ -77,7 +80,7 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
       </div>
       {inactive && <p className="fee-note">This student is not active yet. They become active once at least {inr(MIN_FIRST_PAYMENT)} of the fee is received.</p>}
 
-      {pending && <PendingRequest q={pending} total={total} canDecide={canCollect} notify={notify} />}
+      {pending && <PendingRequest q={pending} total={total} canDecide={canCollect} notify={done} />}
 
       <div className="fee-tabs" role="tablist" aria-label="Fees">
         {tabs.map(([k, label, Icon]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><Icon size={16} /> {label}</button>)}
@@ -113,7 +116,7 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
       {tab === 'pay' && (
         <div className="panel">
           <div className="panel-header"><div><h2>Record payment</h2><span>Outstanding <strong>{inr(Math.max(r.balance, 0))}</strong>. Choose how the money came in: what to fill in and the kind of receipt follow from it.</span></div></div>
-          <PaymentForm key={ver} row={r} modes={paymentModes} enrolledOn={d.enrollmentDate} onDone={notify} />
+          <PaymentForm key={ver} row={r} modes={paymentModes} enrolledOn={d.enrollmentDate} onDone={paid} />
         </div>
       )}
       {tab === 'plan' && (
