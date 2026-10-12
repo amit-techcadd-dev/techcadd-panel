@@ -17,6 +17,7 @@ import type { ApiKeyRow } from '@/modules/integrations/api'
 import type { DeliveryRow, WebhookRow } from '@/modules/integrations/webhooks'
 import type { IntegrationsData } from '@/modules/reports/integrations'
 import type { RuleRow } from '@/modules/settings/service'
+import { PasswordInput } from '@/components/password-input'
 
 export type SettingsData = {
   rules: RuleRow[]; canEdit: boolean; integrations: IntegrationsData | null
@@ -174,7 +175,7 @@ function EmailTab({ d, branch }: { d: NonNullable<SettingsData['admin']>['email'
           <label>Port<input type="number" value={c.port} onChange={(e) => set({ port: Number(e.target.value) })} /></label>
           <label>Security<select value={c.security} onChange={(e) => set({ security: e.target.value as EmailConfig['security'] })}><option value="ssl">SSL/TLS (usually port 465)</option><option value="starttls">STARTTLS (usually port 587)</option><option value="none">None (not recommended)</option></select></label>
           <label>Login (username)<input value={c.user} onChange={(e) => set({ user: e.target.value })} placeholder="office@techcadd.com" autoComplete="off" /></label>
-          <label className="wide">Password{d.hasPassword && <span className="set-saved"> · saved — leave empty to keep it</span>}<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={d.hasPassword ? '••••••••••' : 'The mailbox or app password'} autoComplete="new-password" /></label>
+          <label className="wide">Password{d.hasPassword && <span className="set-saved"> · saved — leave empty to keep it</span>}<PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} placeholder={d.hasPassword ? '••••••••••' : 'The mailbox or app password'} autoComplete="new-password" /></label>
           <label>Sender name<input value={c.fromName} onChange={(e) => set({ fromName: e.target.value })} placeholder={branch ? `techcadd ${branch}` : 'techcadd'} /></label>
           <label>Sender address<input value={c.fromAddress} onChange={(e) => set({ fromAddress: e.target.value })} placeholder="Same as the login if empty" /></label>
           <label>Reply-to (optional)<input value={c.replyTo} onChange={(e) => set({ replyTo: e.target.value })} placeholder="admissions@techcadd.com" /></label>
@@ -216,7 +217,7 @@ function MessagingTab({ wa, sms }: { wa: NonNullable<SettingsData['admin']>['wha
         <div className="wl-form">
           <label>Phone number ID<input value={w.phoneNumberId} onChange={(e) => setW({ ...w, phoneNumberId: e.target.value.trim() })} placeholder="e.g. 123456789012345" /></label>
           <label>WhatsApp Business account ID<input value={w.businessAccountId} onChange={(e) => setW({ ...w, businessAccountId: e.target.value.trim() })} placeholder="e.g. 102938475610293" /></label>
-          <label className="wide">Access token{wa.hasToken && <span className="set-saved"> · saved — leave empty to keep it</span>}<input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder={wa.hasToken ? '••••••••••' : 'A permanent token of a System User'} autoComplete="new-password" /></label>
+          <label className="wide">Access token{wa.hasToken && <span className="set-saved"> · saved — leave empty to keep it</span>}<PasswordInput value={token} onChange={(e) => setToken(e.target.value)} placeholder={wa.hasToken ? '••••••••••' : 'A permanent token of a System User'} autoComplete="new-password" /></label>
           <label>Fee reminder template name<input value={w.reminderTemplate} onChange={(e) => setW({ ...w, reminderTemplate: e.target.value.trim() })} placeholder="fee_reminder" /></label>
           <label>Template language<input value={w.language} onChange={(e) => setW({ ...w, language: e.target.value.trim() })} placeholder="en" /></label>
           <label>Graph API version<input value={w.apiVersion} onChange={(e) => setW({ ...w, apiVersion: e.target.value.trim() })} placeholder="v20.0" /></label>
@@ -236,7 +237,7 @@ function MessagingTab({ wa, sms }: { wa: NonNullable<SettingsData['admin']>['wha
       <Section title="SMS (MSG91)" about="Sends fee reminders by SMS. Indian SMS needs a DLT-approved template." actions={smsOn ? <Badge tone="green">On</Badge> : <Badge tone="slate">Off</Badge>}>
         <Toggle label="Send by SMS" value={s.enabled} set={(v) => setS({ ...s, enabled: v })} />
         <div className="wl-form">
-          <label className="wide">MSG91 auth key{sms.hasAuthKey && <span className="set-saved"> · saved — leave empty to keep it</span>}<input type="password" value={authKey} onChange={(e) => setAuthKey(e.target.value)} placeholder={sms.hasAuthKey ? '••••••••••' : 'MSG91 → API → Auth key'} autoComplete="new-password" /></label>
+          <label className="wide">MSG91 auth key{sms.hasAuthKey && <span className="set-saved"> · saved — leave empty to keep it</span>}<PasswordInput value={authKey} onChange={(e) => setAuthKey(e.target.value)} placeholder={sms.hasAuthKey ? '••••••••••' : 'MSG91 → API → Auth key'} autoComplete="new-password" /></label>
           <label>Flow template ID<input value={s.templateId} onChange={(e) => setS({ ...s, templateId: e.target.value.trim() })} placeholder="DLT-approved flow ID" /></label>
           <label>Sender ID (optional)<input value={s.senderId} onChange={(e) => setS({ ...s, senderId: e.target.value.trim().toUpperCase() })} placeholder="TCADD" /></label>
           <label>Country code<input value={s.countryCode} onChange={(e) => setS({ ...s, countryCode: e.target.value.trim() })} placeholder="91" /></label>

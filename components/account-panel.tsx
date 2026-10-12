@@ -9,6 +9,7 @@ import { ChangePasswordForm } from '@/components/change-password'
 import { Err } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { Profile } from '@/modules/auth/account'
+import { PasswordInput } from '@/components/password-input'
 
 const day = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const dayTime = (d: string | null) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Never')
@@ -132,7 +133,7 @@ function TwoFactorCard({ email, on }: { email: string; on: boolean }) {
           <div className="form-grid" style={{ gridTemplateColumns: '1fr' }}>
             {step === 'code'
               ? <label>Code from the e-mail<span className="required-mark">*</span><input value={value} required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder="6-digit code" onChange={(e) => setValue(e.target.value)} /></label>
-              : <label>Your password, to turn it off<span className="required-mark">*</span><input value={value} required autoFocus type="password" autoComplete="current-password" onChange={(e) => setValue(e.target.value)} /></label>}
+              : <label>Your password, to turn it off<span className="required-mark">*</span><PasswordInput value={value} required autoFocus autoComplete="current-password" onChange={(e) => setValue(e.target.value)} /></label>}
           </div>
           {step === 'code' && <p className="section-hint" style={{ margin: '10px 0 0' }}>Did not get it? Check spam, or <button type="button" className="link-button" disabled={pending} onClick={send}>send it again</button>.</p>}
           <Err msg={error} />

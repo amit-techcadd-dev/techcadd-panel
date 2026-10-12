@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react'
 import { changePasswordAction, startPasswordChangeAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
+import { PasswordInput } from '@/components/password-input'
 
 const HINT = 'At least 10 characters, with a letter and a number.'
 
@@ -40,9 +41,9 @@ export function ChangePasswordForm({ onDone, withCode = false }: { onDone?: () =
       {!sentTo ? (
         <>
           <div className="form-grid" style={{ gridTemplateColumns: '1fr' }}>
-            <label>Current password<input name="current" type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} /></label>
-            <label>New password<input name="next" type="password" autoComplete="new-password" required minLength={10} value={next} onChange={(e) => setNext(e.target.value)} /></label>
-            <label>Repeat new password<input name="confirm" type="password" autoComplete="new-password" required minLength={10} value={confirm} onChange={(e) => setConfirm(e.target.value)} /></label>
+            <label>Current password<PasswordInput name="current" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} /></label>
+            <label>New password<PasswordInput name="next" autoComplete="new-password" required minLength={10} value={next} onChange={(e) => setNext(e.target.value)} /></label>
+            <label>Repeat new password<PasswordInput name="confirm" autoComplete="new-password" required minLength={10} value={confirm} onChange={(e) => setConfirm(e.target.value)} /></label>
           </div>
           <p className="section-hint" style={{ margin: '10px 0 0' }}>{HINT}{withCode ? ' We then e-mail you a code to confirm the change.' : ''}</p>
         </>

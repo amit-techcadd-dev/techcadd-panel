@@ -1333,3 +1333,10 @@ html:has(.sp) { scroll-behavior: smooth; }
 .chip-list .chip { padding: 2px 8px; font-size: 11px; }
 .chip button { display: inline-grid; place-items: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
 .chip button:hover { background: #c7d2fe; }
+
+/* Password box with a show / hide eye button */
+.pw-field { position: relative; display: block; }
+.pw-field input { width: 100%; padding-right: 40px !important; }
+.pw-field button { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--faint); cursor: pointer; }
+.pw-field button:hover { background: var(--tint-2); color: var(--ink); }
+.form-grid .pw-field button { top: calc(50% + 4px); } /* form inputs sit 8px below their label */
