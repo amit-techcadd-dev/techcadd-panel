@@ -9,7 +9,7 @@ import { withSystem, withTenant, type Actor } from '@/lib/db/withTenant'
 import { audit } from '@/lib/audit'
 import { deleteBatch, deleteCourse, deleteRegistration, deleteUser, deleteWebLeadSoft, purgeItem, restoreItem, type Kind as RecycleKind } from '@/modules/ops/recycle'
 import { z } from 'zod'
-import { dropConfigCache, saveConfig } from '@/lib/config/store'
+import { canManageBranchEmail, dropConfigCache, saveBranchEmail, saveConfig } from '@/lib/config/store'
 import { providerFor } from '@/lib/notify/providers'
 import { runNamedJob } from '@/lib/job-registry'
 import { createWebhook, deleteWebhook, listDeliveries, testWebhook, updateWebhook, webhookSecret } from '@/modules/integrations/webhooks'
@@ -998,6 +998,33 @@ export async function testEmailAction(to: string) {
     const r = await p.send({ channel: 'email', to: addr, template: 'settings_test', body: 'This is a test from the techcadd panel. E-mail is working.', html: '<p>This is a test from the <b>techcadd</b> panel.</p><p>E-mail is working.</p>' })
     if (!r.ok) throw new Error(r.error)
     return `Sent through ${p.name}`
+  })
+}
+
+// A branch's own mail server (Settings → Branch e-mail): its branch manager, or head office working in that branch
+async function branchEmailOwner() {
+  const { actor } = await getActor()
+  if (!canManageBranchEmail(actor)) throw new Error('Only the branch manager can set up the branch e-mail')
+  return actor as Actor & { branchId: string }
+}
+export async function saveBranchEmailAction(config: z.input<typeof emailSettings>, password: string | null) {
+  return run(async () => {
+    const a = await branchEmailOwner()
+    await saveBranchEmail(a.branchId, emailSettings.parse({ ...config, alertEmail: '' }), password, a.userId)
+    await auditSettings(a, `email@${a.branchId}`)
+    settingsSaved()
+    revalidatePath('/', 'layout')
+  })
+}
+export async function testBranchEmailAction(to: string) {
+  return run(async () => {
+    const a = await branchEmailOwner()
+    const addr = z.string().trim().email('Enter the e-mail to send the test to').parse(to)
+    const p = await providerFor('email', a.branchId)
+    if (p?.name !== 'branch-smtp') throw new Error('The branch e-mail is not set up or is switched off: save the settings first')
+    const r = await p.send({ channel: 'email', to: addr, template: 'settings_test', body: 'This is a test from the techcadd panel. Your branch e-mail is working.', html: '<p>This is a test from the <b>techcadd</b> panel.</p><p>Your branch e-mail is working.</p>' })
+    if (!r.ok) throw new Error(r.error)
+    return 'Sent from the branch mailbox'
   })
 }
 

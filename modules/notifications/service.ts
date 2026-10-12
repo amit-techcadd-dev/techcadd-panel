@@ -64,11 +64,11 @@ export async function generateFeeReminders(tx: Tx, cfg: RemindersConfig, today =
 }
 
 /** Delivers queued messages. No provider for a channel => they simply stay queued. Retryable failures stay queued (max 3 tries). */
-export async function dispatchQueued(tx: Tx, providerFor: (c: Channel) => Promise<Provider | null>, limit = 100) {
+export async function dispatchQueued(tx: Tx, providerFor: (c: Channel, branchId?: string | null) => Promise<Provider | null>, limit = 100) {
   const rows = await tx.select().from(notifications).where(eq(notifications.status, 'queued')).orderBy(asc(notifications.createdAt)).limit(limit).for('update', { skipLocked: true })
   const out = { sent: 0, failed: 0, waiting: 0 }
   for (const n of rows) {
-    const provider = await providerFor(n.channel)
+    const provider = await providerFor(n.channel, n.branchId) // e-mail goes out from the branch's own server when it has one
     if (!provider) { out.waiting++; continue }
     const r = await provider.send({ channel: n.channel, to: n.toAddress, body: n.body, template: n.template }).catch((e) => ({ ok: false as const, error: String(e), retryable: true }))
     if (r.ok) {

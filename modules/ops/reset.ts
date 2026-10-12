@@ -60,6 +60,7 @@ export async function resetAllData(actorId: string): Promise<{ removed: number; 
     for (const t of ['letter_templates', 'signature_images', 'app_config']) await tx.execute(sql.raw(`update "${t}" set updated_by = null where updated_by is not null and updated_by not in (select user_id from user_roles where role = 'super_admin')`))
     await tx.execute(sql`update webhooks set created_by = null where created_by is not null and created_by not in ${supers}`)
     await tx.execute(sql`delete from settings where branch_id is not null`)
+    await tx.execute(sql`delete from app_config where key like 'email@%'`) // branches' own mail servers
     await tx.execute(sql`delete from api_keys where branch_id is not null`)
     await tx.execute(sql`update api_keys set created_by = null where created_by is not null and created_by not in ${supers}`)
 

@@ -3,7 +3,7 @@ import { sql } from 'drizzle-orm'
 import { CertificateSignatures } from '@/components/certificate-signatures'
 import { SettingsTabs, type SettingsData } from '@/components/settings-tabs'
 import { appOrigin } from '@/lib/app-url'
-import { getConfig } from '@/lib/config/store'
+import { canManageBranchEmail, getBranchEmail, getConfig } from '@/lib/config/store'
 import { JOBS } from '@/lib/job-registry'
 import { requirePage } from '@/lib/panel/base'
 import { withSystem, withTenant } from '@/lib/db/withTenant'
@@ -14,7 +14,8 @@ import { integrations } from '@/modules/reports/integrations'
 import { listRules } from '@/modules/settings/service'
 
 // Settings, in tabs: business rules and certificate signatures for everyone who may see them; e-mail, WhatsApp &
-// SMS, reminders, scheduled jobs, integrations and API access for head office. Passwords and tokens never reach
+// SMS, reminders, scheduled jobs, integrations and API access for head office; the branch's own mail server for its
+// branch manager (and head office while working in a branch). Passwords and tokens never reach
 // the page: only whether one is saved.
 export default async function Page({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const b = await requirePage('Settings')
@@ -25,6 +26,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
     rules: await listRules(tx), choice: await getSignatureChoice(tx), signer: await authorisedSignatureInfo(tx), image: await signatureImage(tx, { authorised: true }),
     integrations: headOffice ? await integrations(tx, b.actor) : null,
   }))
+
+  let branchEmail: SettingsData['branchEmail'] = null
+  if (canManageBranchEmail(b.actor)) {
+    const e = await getBranchEmail(b.actor.branchId!)
+    // a first setup starts switched on: filling it in is the point
+    branchEmail = { branchName: b.user.branchName, config: e.saved ? e.config : { ...e.config, enabled: true }, hasPassword: !!e.secrets.password, saved: e.saved, updatedAt: e.updatedAt }
+  }
 
   let admin: SettingsData['admin'] = null
   if (headOffice) {
@@ -57,7 +65,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
   return (
     <SettingsTabs
       tab={tab ?? 'rules'}
-      data={{ rules: base.rules, canEdit, integrations: base.integrations, admin }}
+      data={{ rules: base.rules, canEdit, integrations: base.integrations, branchEmail, admin }}
       signatures={(canEdit || headOffice) ? <CertificateSignatures choice={base.choice} signer={base.signer} image={base.image} canEdit={canEdit} /> : null}
     />
   )

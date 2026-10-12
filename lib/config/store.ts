@@ -3,7 +3,7 @@
 // saved here, so an existing setup keeps working. Values are cached for 30 seconds (and dropped on save).
 import { sql } from 'drizzle-orm'
 import { seal, unseal } from '@/lib/secret-box'
-import { withSystem } from '@/lib/db/withTenant'
+import { withSystem, type Actor } from '@/lib/db/withTenant'
 
 export type Channel = 'whatsapp' | 'sms' | 'email'
 
@@ -94,4 +94,37 @@ export async function saveConfig<K extends ConfigKey>(key: K, config: ConfigMap[
   cache.delete(key)
 }
 
-export const dropConfigCache = () => cache.clear()
+export const dropConfigCache = () => { cache.clear(); branchCache.clear() }
+
+// ---- A branch's own mail server. Saved as app_config `email@<branch id>`; mail sent for that branch (student logins,
+// reminders, staff logins) goes out from it. A branch that has none set up uses the central one above.
+const branchKey = (branchId: string) => `email@${branchId}`
+const BRANCH_EMAIL: EmailConfig = { enabled: false, host: '', port: 465, security: 'ssl', user: '', fromName: '', fromAddress: '', replyTo: '', alertEmail: '' }
+export type BranchEmail = { config: EmailConfig; secrets: EmailSecrets; saved: boolean; updatedAt: string | null }
+const branchCache = new Map<string, { at: number; value: BranchEmail }>()
+
+export async function getBranchEmail(branchId: string): Promise<BranchEmail> {
+  const hit = branchCache.get(branchId)
+  if (hit && Date.now() - hit.at < 30_000) return hit.value
+  const [row] = await withSystem(async (tx) => (await tx.execute<{ config: Record<string, unknown>; secrets: string | null; updated_at: string }>(sql`
+    select config, secrets, updated_at::text from app_config where key = ${branchKey(branchId)}`)).rows).catch(() => [])
+  const value: BranchEmail = { config: { ...BRANCH_EMAIL, ...(row?.config ?? {}) } as EmailConfig, secrets: row ? (unseal(row.secrets) ?? {}) : {}, saved: !!row, updatedAt: row?.updated_at ?? null }
+  branchCache.set(branchId, { at: Date.now(), value })
+  return value
+}
+
+/** Who sets a branch's mail server: its branch manager, or head office while working in that branch. */
+export const canManageBranchEmail = (a: Actor) => !!a.branchId && (a.role === 'super_admin' || a.role === 'branch_manager' || !!a.roles?.includes('branch_manager'))
+
+/** Set up = switched on, with a server, a login and a password. */
+export const branchEmailReady = (e: BranchEmail) => !!(e.config.enabled && e.config.host && e.config.user && e.secrets.password)
+
+/** Saves a branch's mail server. An empty password keeps the one saved before. */
+export async function saveBranchEmail(branchId: string, config: EmailConfig, password: string | null, userId: string) {
+  const cur = await getBranchEmail(branchId)
+  const secrets = password?.trim() ? { password: password.trim() } : cur.secrets
+  await withSystem((tx) => tx.execute(sql`
+    insert into app_config (key, config, secrets, updated_by, updated_at) values (${branchKey(branchId)}, ${JSON.stringify(config)}::jsonb, ${seal(secrets)}, ${userId}, now())
+    on conflict (key) do update set config = excluded.config, secrets = excluded.secrets, updated_by = excluded.updated_by, updated_at = now()`))
+  branchCache.delete(branchId)
+}

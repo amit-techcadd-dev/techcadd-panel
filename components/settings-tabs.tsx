@@ -1,13 +1,13 @@
 'use client'
-// Settings, one topic per tab: Business rules · Certificates · E-mail · WhatsApp & SMS · Reminders · Scheduled jobs ·
+// Settings, one topic per tab: Business rules · Certificates · Branch e-mail (the branch's own mail server) · E-mail · WhatsApp & SMS · Reminders · Scheduled jobs ·
 // Integrations (webhooks for n8n / Zapier / Make) · API access (keys for Power BI, Excel, n8n). The tab sits in the
 // address (?tab=). Head office only, except Business rules and Certificates. Your own password is under My account.
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { BadgeCheck, BellRing, Check, Clock3, Copy, KeyRound, Mail, MessageCircle, Plug, Plus, Send, SlidersHorizontal, Smartphone, Trash2, Webhook, X } from 'lucide-react'
 import {
-  createApiKeyAction, createWebhookAction, deleteWebhookAction, revokeApiKeyAction, runJobNowAction, saveEmailSettingsAction, saveJobsAction, saveRemindersAction,
-  saveSmsSettingsAction, saveWhatsappSettingsAction, testEmailAction, testMessageAction, testWebhookAction, updateRuleAction, updateWebhookAction, webhookDeliveriesAction, webhookSecretAction,
+  createApiKeyAction, createWebhookAction, deleteWebhookAction, revokeApiKeyAction, runJobNowAction, saveBranchEmailAction, saveEmailSettingsAction, saveJobsAction, saveRemindersAction,
+  saveSmsSettingsAction, saveWhatsappSettingsAction, testBranchEmailAction, testEmailAction, testMessageAction, testWebhookAction, updateRuleAction, updateWebhookAction, webhookDeliveriesAction, webhookSecretAction,
 } from '@/app/actions'
 import { IntegrationsPanel } from '@/components/integrations-panel'
 import { Err, Modal } from '@/components/modal'
@@ -20,6 +20,8 @@ import type { RuleRow } from '@/modules/settings/service'
 
 export type SettingsData = {
   rules: RuleRow[]; canEdit: boolean; integrations: IntegrationsData | null
+  /** The acting branch's own mail server, for whoever may set it (branch manager, or head office inside a branch). */
+  branchEmail: null | { branchName: string; config: EmailConfig; hasPassword: boolean; saved: boolean; updatedAt: string | null }
   admin: null | {
     email: { config: EmailConfig; hasPassword: boolean; saved: boolean; updatedAt: string | null }
     whatsapp: { config: WhatsAppConfig; hasToken: boolean; saved: boolean; updatedAt: string | null }
@@ -41,6 +43,7 @@ export type SettingsData = {
 const TABS = [
   { key: 'rules', label: 'Business rules', icon: SlidersHorizontal, admin: false },
   { key: 'certificates', label: 'Certificates', icon: BadgeCheck, admin: false },
+  { key: 'branch-email', label: 'Branch e-mail', icon: Mail, admin: false },
   { key: 'email', label: 'E-mail', icon: Mail, admin: true },
   { key: 'messaging', label: 'WhatsApp & SMS', icon: MessageCircle, admin: true },
   { key: 'reminders', label: 'Reminders', icon: BellRing, admin: true },
@@ -82,7 +85,7 @@ function Section({ title, about, children, actions }: { title: string; about?: R
 }
 
 export function SettingsTabs({ tab, data, signatures }: { tab: string; data: SettingsData; signatures: React.ReactNode }) {
-  const tabs = TABS.filter((t) => (!t.admin || data.admin) && (t.key !== 'certificates' || signatures))
+  const tabs = TABS.filter((t) => (!t.admin || data.admin) && (t.key !== 'certificates' || signatures) && (t.key !== 'branch-email' || data.branchEmail))
   const [current, setCurrent] = useState<TabKey>((tabs.find((t) => t.key === tab)?.key ?? 'rules') as TabKey)
   const go = (k: TabKey) => {
     setCurrent(k)
@@ -98,7 +101,8 @@ export function SettingsTabs({ tab, data, signatures }: { tab: string; data: Set
       <div className="set-body" aria-label={active.label}>
         {current === 'rules' && <RulesTab rules={data.rules} canEdit={data.canEdit} />}
         {current === 'certificates' && signatures}
-        {current === 'email' && data.admin && <EmailTab d={data.admin.email} />}
+        {current === 'branch-email' && data.branchEmail && <EmailTab key={`branch-${data.branchEmail.branchName}`} d={data.branchEmail} branch={data.branchEmail.branchName} />}
+        {current === 'email' && data.admin && <EmailTab key="central" d={data.admin.email} />}
         {current === 'messaging' && data.admin && <MessagingTab wa={data.admin.whatsapp} sms={data.admin.sms} />}
         {current === 'reminders' && data.admin && <RemindersTab cfg={data.admin.reminders} ready={{ email: data.admin.email.config.enabled, whatsapp: data.admin.whatsapp.config.enabled, sms: data.admin.sms.config.enabled }} goJobs={() => go('jobs')} goChannels={() => go('messaging')} />}
         {current === 'jobs' && data.admin && <JobsTab cfg={data.admin.jobs} info={data.admin.jobInfo} runs={data.admin.runs} cronSecretSet={data.admin.cronSecretSet} origin={data.admin.origin} />}
@@ -142,7 +146,8 @@ const PRESETS: { name: string; host: string; port: number; security: EmailConfig
   { name: 'Hostinger', host: 'smtp.hostinger.com', port: 465, security: 'ssl', note: 'The full mailbox address is the login.' },
 ]
 
-function EmailTab({ d }: { d: NonNullable<SettingsData['admin']>['email'] }) {
+/** The central mail server, or (with `branch`) that branch's own: then its students' and staff's mail goes out from it. */
+function EmailTab({ d, branch }: { d: NonNullable<SettingsData['admin']>['email']; branch?: string }) {
   const notify = useNotify()
   const router = useRouter()
   const [c, setC] = useState<EmailConfig>(d.config)
@@ -151,15 +156,18 @@ function EmailTab({ d }: { d: NonNullable<SettingsData['admin']>['email'] }) {
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   const set = (p: Partial<EmailConfig>) => setC({ ...c, ...p })
-  const save = () => start(async () => { setError(''); const r = await saveEmailSettingsAction(c, password || null); if (!r.ok) return setError(r.error); setPassword(''); notify('E-mail settings saved'); router.refresh() })
-  const test = () => start(async () => { setError(''); const r = await testEmailAction(to); if (!r.ok) return setError(r.error); notify(`Test e-mail sent to ${to} (${r.data})`) })
-  const source = d.saved ? `Saved here ${when(d.updatedAt)}` : c.enabled ? 'Taken from the server settings (environment)' : 'Not set up'
+  const save = () => start(async () => { setError(''); const r = await (branch ? saveBranchEmailAction : saveEmailSettingsAction)(c, password || null); if (!r.ok) return setError(r.error); setPassword(''); notify('E-mail settings saved'); router.refresh() })
+  const test = () => start(async () => { setError(''); const r = await (branch ? testBranchEmailAction : testEmailAction)(to); if (!r.ok) return setError(r.error); notify(`Test e-mail sent to ${to} (${r.data})`) })
+  const source = d.saved ? `Saved here ${when(d.updatedAt)}` : branch ? 'Not set up yet: this branch’s mail goes out from the central (head office) mail server' : c.enabled ? 'Taken from the server settings (environment)' : 'Not set up'
   return (
     <>
-      <Section title="E-mail (outgoing mail server)" about="Used for staff and student logins, “forgot password” links, sign-in codes, alerts and (when chosen) fee reminders."
+      <Section title={branch ? `Branch e-mail — ${branch}` : 'E-mail (outgoing mail server)'}
+        about={branch
+          ? 'This branch’s own mailbox. Once it is on, mail for this branch — student and staff logins, fee reminders — goes out from it instead of the central one. Sign-in codes and “forgot password” links still come from head office.'
+          : 'Used for staff and student logins, “forgot password” links, sign-in codes, alerts and (when chosen) fee reminders. A branch that sets up its own mailbox (Settings → Branch e-mail) sends its mail from that instead.'}
         actions={<>{c.enabled && (d.hasPassword || password) ? <Badge tone="green">On</Badge> : <Badge tone="slate">Off</Badge>}</>}>
         <p className="section-hint" style={{ margin: '0 0 12px' }}>{source}.</p>
-        <Toggle label="Send e-mail" value={c.enabled} set={(v) => set({ enabled: v })} hint="Off: nothing is e-mailed (logins then show on screen once instead)." />
+        <Toggle label={branch ? 'Send this branch’s e-mail from this mailbox' : 'Send e-mail'} value={c.enabled} set={(v) => set({ enabled: v })} hint={branch ? 'Off: the central mail server is used instead.' : 'Off: nothing is e-mailed (logins then show on screen once instead).'} />
         <div className="set-presets"><span>Quick fill:</span>{PRESETS.map((p) => <button key={p.name} type="button" className="filter-button" onClick={() => { set({ host: p.host, port: p.port, security: p.security }); notify(p.note) }}>{p.name}</button>)}</div>
         <div className="wl-form">
           <label>Mail server (SMTP host)<input value={c.host} onChange={(e) => set({ host: e.target.value })} placeholder="smtp.gmail.com" /></label>
@@ -167,10 +175,10 @@ function EmailTab({ d }: { d: NonNullable<SettingsData['admin']>['email'] }) {
           <label>Security<select value={c.security} onChange={(e) => set({ security: e.target.value as EmailConfig['security'] })}><option value="ssl">SSL/TLS (usually port 465)</option><option value="starttls">STARTTLS (usually port 587)</option><option value="none">None (not recommended)</option></select></label>
           <label>Login (username)<input value={c.user} onChange={(e) => set({ user: e.target.value })} placeholder="office@techcadd.com" autoComplete="off" /></label>
           <label className="wide">Password{d.hasPassword && <span className="set-saved"> · saved — leave empty to keep it</span>}<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={d.hasPassword ? '••••••••••' : 'The mailbox or app password'} autoComplete="new-password" /></label>
-          <label>Sender name<input value={c.fromName} onChange={(e) => set({ fromName: e.target.value })} placeholder="techcadd" /></label>
+          <label>Sender name<input value={c.fromName} onChange={(e) => set({ fromName: e.target.value })} placeholder={branch ? `techcadd ${branch}` : 'techcadd'} /></label>
           <label>Sender address<input value={c.fromAddress} onChange={(e) => set({ fromAddress: e.target.value })} placeholder="Same as the login if empty" /></label>
           <label>Reply-to (optional)<input value={c.replyTo} onChange={(e) => set({ replyTo: e.target.value })} placeholder="admissions@techcadd.com" /></label>
-          <label>Alert e-mail (optional)<input value={c.alertEmail} onChange={(e) => set({ alertEmail: e.target.value })} placeholder="Gets an e-mail when a daily job fails" /></label>
+          {!branch && <label>Alert e-mail (optional)<input value={c.alertEmail} onChange={(e) => set({ alertEmail: e.target.value })} placeholder="Gets an e-mail when a daily job fails" /></label>}
         </div>
         <Err msg={error} />
         <div className="modal-actions"><button type="button" className="button primary" disabled={pending} onClick={save}>{pending ? 'Saving…' : 'Save e-mail settings'}</button></div>

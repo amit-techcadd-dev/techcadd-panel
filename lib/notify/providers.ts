@@ -1,7 +1,9 @@
 // One interface, swapped by configuration (insti.md §7). Adapters call the vendor HTTP API directly.
 // Settings come from Settings → E-mail / WhatsApp & SMS (saved in app_config), falling back to the server's
 // environment variables (EMAIL_USER, WHATSAPP_TOKEN, MSG91_AUTH_KEY...) when nothing is saved there.
-import { getConfig, type Channel, type EmailConfig, type SmsConfig, type WhatsAppConfig } from '@/lib/config/store'
+// E-mail is per branch: mail sent for a branch goes out from that branch's own server (Settings → Branch e-mail)
+// once it is set up there; until then, from the central one.
+import { branchEmailReady, getBranchEmail, getConfig, type Channel, type EmailConfig, type SmsConfig, type WhatsAppConfig } from '@/lib/config/store'
 
 export type { Channel }
 export type Outgoing = { channel: Channel; to: string; body: string; template: string; subject?: string; html?: string }
@@ -58,11 +60,11 @@ function sms(c: SmsConfig, authKey: string): Provider {
 const SUBJECT: Record<string, string> = { ops_alert: 'techcadd — system alert', password_reset: 'techcadd — reset your password', branch_welcome: 'techcadd — your login', settings_test: 'techcadd — test e-mail' }
 const subjectOf = (m: Outgoing) => m.subject ?? SUBJECT[m.template] ?? 'techcadd — fee reminder'
 
-/** Any SMTP mailbox (Gmail: use a Google "app password", not the account password). One transport per setting. */
+/** Any SMTP mailbox (Gmail: use a Google "app password", not the account password). One transport per mailbox setting. */
 const transports = new Map<string, import('nodemailer').Transporter>()
-function smtp(c: EmailConfig, password: string): Provider {
+function smtp(c: EmailConfig, password: string, name = 'smtp'): Provider {
   return {
-    name: 'smtp',
+    name,
     async send(m: Outgoing): Promise<SendResult> {
       try {
         const id = JSON.stringify([c.host, c.port, c.security, c.user, password])
@@ -73,7 +75,7 @@ function smtp(c: EmailConfig, password: string): Provider {
             host: c.host, port: c.port, secure: c.security === 'ssl', requireTLS: c.security === 'starttls', ignoreTLS: c.security === 'none',
             auth: { user: c.user, pass: password }, connectionTimeout: 15000, greetingTimeout: 15000, socketTimeout: 20000,
           })
-          transports.clear()
+          if (transports.size >= 50) transports.clear()
           transports.set(id, t)
         }
         const info = await t.sendMail({
@@ -106,9 +108,16 @@ const sendgrid: Provider | null =
       }
     : null
 
-/** The provider for a channel, or null when that channel is not set up or switched off (messages then stay queued). */
-export async function providerFor(channel: Channel): Promise<Provider | null> {
+/**
+ * The provider for a channel, or null when that channel is not set up or switched off (messages then stay queued).
+ * `branchId`: whose mail this is. E-mail then goes out from that branch's own server when it has one set up.
+ */
+export async function providerFor(channel: Channel, branchId?: string | null): Promise<Provider | null> {
   if (channel === 'email') {
+    if (branchId) {
+      const b = await getBranchEmail(branchId)
+      if (branchEmailReady(b)) return smtp(b.config, b.secrets.password!, 'branch-smtp')
+    }
     const { config: c, secrets: s } = await getConfig('email')
     return c.enabled && c.host && c.user && s.password ? smtp(c, s.password) : sendgrid
   }

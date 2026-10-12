@@ -14,7 +14,7 @@ export type AutoLogin = { status: 'emailed' | 'not_sent' | 'skipped'; email?: st
 /** After a payment: the student's first payment gives them a portal login, mailed to the e-mail on record. */
 export async function loginAfterFirstPayment(actor: Actor, registrationId: string): Promise<AutoLogin> {
   // no e-mail server: no login made by itself (nobody would get its password); Students → Portal login does it
-  if (!(await providerFor('email'))) return { status: 'skipped' }
+  if (!(await providerFor('email', actor.branchId))) return { status: 'skipped' }
   try {
     const made = await withSystem(async (tx) => {
       const [r] = (await tx.execute<{ has_login: boolean; email: string | null; payments: number }>(sql`
@@ -24,7 +24,7 @@ export async function loginAfterFirstPayment(actor: Actor, registrationId: strin
       if (!r || r.has_login || !r.email || r.payments < 1) return null
       // made as the system: the person taking the fee (e.g. accounts) need not be allowed to add users
       const res = await createStudentLogin(tx, { ...actor, perms: [...(actor.perms ?? []), 'user:create'] } as Actor, { registrationId, email: r.email })
-      const [b] = res.user.branchId ? (await tx.execute<Record<string, string | null>>(sql`select name, code, cert_code as "certCode", city, address, state, pincode, phone from branches where id = ${res.user.branchId}`)).rows : [null]
+      const [b] = res.user.branchId ? (await tx.execute<Record<string, string | null>>(sql`select id, name, code, cert_code as "certCode", city, address, state, pincode, phone from branches where id = ${res.user.branchId}`)).rows : [null]
       return { res, b }
     })
     if (!made) return { status: 'skipped' }
