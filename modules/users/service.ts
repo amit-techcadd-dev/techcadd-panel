@@ -102,15 +102,15 @@ export async function createStudentLogin(tx: Tx, actor: Actor, input: { registra
   const [person] = await tx.select().from(persons).where(eq(persons.id, reg.personId))
   if (!person) throw new Error('Student not found')
   if (person.userId) throw new Error('This student already has a login')
-  const email = z.string().trim().toLowerCase().email('Enter a valid email').parse(input.email ?? person.email ?? '')
-  const [dup] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email))
-  if (dup) throw new Error('A user with this email already exists')
+  const email = z.string().trim().toLowerCase().email('Enter a valid email').parse(input.email || person.email || '')
+  const [dup] = await tx.select({ name: users.name }).from(users).where(eq(users.email, email))
+  if (dup) throw new Error(`${email} is already the login of ${dup.name}. Every login needs its own e-mail: enter a different e-mail for the student`)
 
   const tempPassword = randomBytes(9).toString('base64url')
   const name = `${person.firstName} ${person.lastName ?? ''}`.trim()
   const [u] = await tx.insert(users).values({ name, email, branchId: person.branchId, passwordHash: await hashPassword(tempPassword), mustChangePassword: true, branchMade: actor.role !== 'super_admin' }).returning()
   await tx.insert(userRoles).values({ userId: u.id, role: 'student' })
-  await tx.update(persons).set({ userId: u.id, email: person.email ?? email }).where(eq(persons.id, person.id))
+  await tx.update(persons).set({ userId: u.id, email }).where(eq(persons.id, person.id)) // the login e-mail becomes the one on record
   await audit(tx, actor, { action: 'create_student_login', entity: 'user', entityId: u.id, after: { personId: person.id, email } })
   return { user: u, tempPassword }
 }

@@ -42,6 +42,6 @@ export async function loginAfterFirstPayment(actor: Actor, registrationId: strin
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e)
     log.warn('student_login.auto_failed', { registrationId, error })
-    return { status: 'not_made', error: /already exists/.test(error) ? 'this e-mail is already used by another login — change the student’s e-mail, then use Students → Portal login' : error }
+    return { status: 'not_made', error: /already the login of/.test(error) ? `${error.split('. ')[0]} — use Students → Portal login with a different e-mail` : error }
   }
 }

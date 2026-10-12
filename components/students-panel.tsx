@@ -115,7 +115,7 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canSe
   )
 }
 
-/** One click: the login is made and its details e-mailed to the student. An e-mail is asked for only if none is on record. */
+/** One click: the login is made and its details e-mailed to the student, at the e-mail shown (it can be changed here). */
 function LoginModal({ row, onClose, onDone }: { row: CertOverviewRow; onClose: () => void; onDone: (m: string) => void }) {
   const [email, setEmail] = useState(row.email ?? '')
   const [error, setError] = useState('')
@@ -141,10 +141,9 @@ function LoginModal({ row, onClose, onDone }: { row: CertOverviewRow; onClose: (
         </>
       ) : (
         <form onSubmit={send}>
-          {row.email
-            ? <p style={{ margin: '0 0 6px' }}>Send <strong>{row.name}</strong>'s portal login to <strong>{row.email}</strong>?</p>
-            : <label className="full-label">No e-mail is on record for <strong>{row.name}</strong>. Their e-mail<span className="required-mark">*</span><input type="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} /></label>}
-          <p className="section-hint" style={{ margin: '6px 0 0' }}>They get the sign-in link and a one-time password, and choose their own password on first sign-in.</p>
+          <label className="full-label">{row.email ? <>Send <strong>{row.name}</strong>&apos;s portal login to</> : <>No e-mail is on record for <strong>{row.name}</strong>. Their e-mail</>}<span className="required-mark">*</span>
+            <input type="email" required autoFocus={!row.email} value={email} onChange={(e) => { setEmail(e.target.value); setError('') }} /></label>
+          <p className="section-hint" style={{ margin: '6px 0 0' }}>They get the sign-in link and a one-time password, and choose their own password on first sign-in. This e-mail becomes their login and the e-mail on their record; it must not be used by any other login.</p>
           <Err msg={error} />
           <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Sending…' : 'Send login'}</button></div>
         </form>
