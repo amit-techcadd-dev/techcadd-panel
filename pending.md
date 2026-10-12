@@ -133,3 +133,80 @@ scheduling, walk-in tokens, campaigns/coupons, events, leaderboards, birthday wi
 18. Migrations: advisory lock (safe with several app copies) and a separate migration login.
 19. Add ESLint; move to nonce-based CSP; Unicode font in PDFs (₹, Hindi / Punjabi names).
 20. Update `insti.md` to match what was built (no BullMQ / S3 / Auth.js, accounts-clearance step, GST, purge policy).
+
+---
+
+## 5. Future features (to keep the panel future-proof)
+
+⭐ = most value for the least work. Each builds on what already exists.
+
+### 5.1 More admissions
+- ⭐ **Demo-class booking**: book an enquiry into a real batch's free seat, WhatsApp reminder the day before, trainer marks attended, feedback; turns the existing "demo" status into a real flow.
+- ⭐ **Lead score**: rank enquiries by chance of joining (source, interest %, visits, reply speed, course); counselors call the hottest first.
+- **Meta / Instagram / Google lead forms** straight into web leads (the web-lead webhook exists; one connector each).
+- **QR posters and tracked links per campaign** (newspaper, seminar, college visit): admissions and fee per campaign.
+- **Referral program**: each student gets a link; reward / fee discount when a friend joins, recorded in the ledger.
+- **WhatsApp chatbot**: course / fee / timing answers, books a visit or demo, creates the enquiry.
+
+### 5.2 Money
+- ⭐ **Online fee payment** (Razorpay / Cashfree, UPI) from the portal or a WhatsApp link; receipt made by the same receipt flow.
+- ⭐ **UPI AutoPay / e-mandate** for installments: fewer overdue fees.
+- **Education loan / no-cost EMI partners** (e.g. Propelld, GrayQuest) tracked on the registration.
+- **Scholarships and coupons** with rules (course, branch, dates, usage limit, approval above a limit).
+- **Refunds and cancellations** with an approval chain, kept correct in the ledger.
+- **GST invoice + Tally export** (if GST is kept).
+- **Branch profit & loss**: fee collected vs salary, rent, marketing (needs a small expenses module).
+
+### 5.3 Teaching and results
+- ⭐ **Online tests with auto-marking**: MCQ bank per syllabus topic, students attempt in the portal, marks go to Grades.
+- ⭐ **Assignment submission**: student uploads, trainer grades with comments, late flag.
+- **Project portfolio**: capstone, GitHub link, screenshots on a public profile employers can see.
+- **Video library per topic** (unlisted YouTube / Drive) with watch tracking.
+- **Live classes on Google Meet / Zoom** with attendance from who joined.
+- **Fingerprint / face attendance**: ZKTeco devices, or a phone face check against the registration photo (face check already exists).
+- **Student-at-risk alert**: falling attendance, low marks or overdue fees flagged to the academic manager before dropout.
+- **Trainer feedback** after each module → a score per trainer.
+- **Batch planner**: suggests new batches from waiting students, trainer free time and lab seats.
+
+### 5.4 Jobs (the main reason students join)
+- ⭐ **Placement cell**: companies, openings, matching by course and skills, interview rounds, offer letters; placement numbers for the website.
+- **Resume builder** in the portal, filled from profile, course and projects.
+- **Mock interviews** booked with trainers (reuses "Ask a trainer").
+- **Alumni network**: where former students got placed; feeds referrals and success stories.
+
+### 5.5 Student experience
+- ⭐ **Installable phone app (PWA)** with push notifications: class today, fee due, new note, trainer replied. No app store needed.
+- **Certificate to DigiLocker / LinkedIn**: one-click "Add to LinkedIn" with the verification link.
+- **Hindi / Punjabi** for the portal and messages.
+- **Badges and leaderboards**: full attendance, top scorer, project of the month.
+- **Parent login**: view-only attendance, fees and marks.
+
+### 5.6 Running the branches
+- ⭐ **Staff attendance, leave and salary**, with counselor / trainer targets and incentives.
+- **Counselor and telecaller targets** with a leaderboard (per-staff graph exists).
+- **Lab and room booking**; computer / equipment list with repair tickets.
+- **Staff help desk**: internal tickets (IT, lab, HR) with priority, assignee, time limit, escalation, rating.
+- **Franchise mode**: royalty share, separate settings, head-office dashboard.
+- **Events and workshops**: public sign-up page, QR ticket, check-in, participation certificate (also brings leads).
+
+### 5.7 Built-in AI
+- **Counselor assistant**: summary of an enquiry's history before a call; what to say, which course.
+- **Question generator**: MCQs from a syllabus topic or notes, reviewed by the trainer.
+- **Doubt solver** in the portal: answers from course notes, harder questions go to "Ask a trainer".
+- **Ask the reports**: "which branch had the most dropouts last month and why?" answered from the data.
+- **Call summaries**: upload a call recording, get a note on the enquiry.
+
+### 5.8 Technical work so it lasts
+- **Files out of the database** (S3 / Cloudflare R2 / MinIO) before uploads grow.
+- **A real job queue** for reminders, PDFs and bulk WhatsApp, with retries.
+- **Documented public API and webhooks** (already started) for the website, an app or Tally.
+- **One person record across all branches**: enables transfers, alumni, parent logins.
+- **Backups with a monthly restore test**, uptime alerts.
+- **DPDP Act (India) privacy**: consent at enquiry, "delete my data" request, limit who sees Aadhaar and phone numbers.
+
+### 5.9 Suggested order
+1. The 5 must-fix items in §1.
+2. Online payment + UPI AutoPay, demo-class booking, installable phone app with notifications.
+3. Placement cell, online tests and assignments, parent login.
+4. Staff salary and targets, branch profit & loss.
+5. AI assistants, events, franchise mode, file storage outside the database.
