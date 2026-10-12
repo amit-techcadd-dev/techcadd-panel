@@ -71,7 +71,7 @@ async function main() {
       check('temp password is stored hashed and works', made.user.passwordHash !== made.tempPassword && (await verifyPassword(made.user.passwordHash, made.tempPassword)))
       check('email is normalised to lower case', made.user.email === 'new.trainer@ops.test.invalid')
       await throws(tx, 'manager cannot create another manager', () => createUser(tx, mgr, { name: 'X Y', email: 'x@ops.test.invalid', role: 'branch_manager' }), /cannot create this role/)
-      await throws(tx, 'duplicate email rejected', () => createUser(tx, mgr, { name: 'Dup', email: 'new.trainer@ops.test.invalid', role: 'trainer' }), /already exists/)
+      await throws(tx, 'duplicate email rejected', () => createUser(tx, mgr, { name: 'Dup', email: 'new.trainer@ops.test.invalid', role: 'trainer' }), /already used in the system by/)
       await throws(tx, 'counselor cannot list users', () => listUsers(tx, counselor), /Forbidden/)
       check('manager lists only own branch staff (incl. new one)', (await listUsers(tx, mgr)).every((u) => u.branchCode === 'OA1') && (await listUsers(tx, mgr)).some((u) => u.name === 'New Trainer'))
       await throws(tx, 'cannot deactivate yourself', () => setUserActive(tx, mgr, mgr.userId, false), /own account/)

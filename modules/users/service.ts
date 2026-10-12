@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, DEFAULT_ROLE, mayGrant } from '@/lib/auth/permissions'
 import { hashPassword } from '@/lib/auth/password'
+import { assertEmailFree } from '@/lib/email-taken'
 import { persons, registrations, roles, userRoles, users } from '@/lib/db/schema'
 import type { Role } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
@@ -74,8 +75,7 @@ export async function createUser(tx: Tx, actor: Actor, raw: CreateUserInput) {
   else if (isSuper) branchId = null
   else if (!branchId) throw new Error('Choose a branch for this staff member')
 
-  const [dup] = await tx.select({ id: users.id }).from(users).where(eq(users.email, input.email))
-  if (dup) throw new Error('A user with this email already exists')
+  await assertEmailFree(tx, input.email)
 
   const tempPassword = randomBytes(9).toString('base64url')
   const [u] = await tx.insert(users).values({ name: input.name, email: input.email, phone: input.phone || null, branchId, passwordHash: await hashPassword(tempPassword), mustChangePassword: true, branchMade: actor.role !== 'super_admin' }).returning()
@@ -103,8 +103,7 @@ export async function createStudentLogin(tx: Tx, actor: Actor, input: { registra
   if (!person) throw new Error('Student not found')
   if (person.userId) throw new Error('This student already has a login')
   const email = z.string().trim().toLowerCase().email('Enter a valid email').parse(input.email || person.email || '')
-  const [dup] = await tx.select({ name: users.name }).from(users).where(eq(users.email, email))
-  if (dup) throw new Error(`${email} is already the login of ${dup.name}. Every login needs its own e-mail: enter a different e-mail for the student`)
+  await assertEmailFree(tx, email)
 
   const tempPassword = randomBytes(9).toString('base64url')
   const name = `${person.firstName} ${person.lastName ?? ''}`.trim()

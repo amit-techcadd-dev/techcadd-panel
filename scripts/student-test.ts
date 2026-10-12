@@ -48,7 +48,7 @@ async function main() {
       const l1 = await createStudentLogin(tx, mgr, { registrationId: r1.id, email: 'Stu.One@s.test.invalid' })
       check('manager creates a student login with a hashed temp password', (await verifyPassword(l1.user.passwordHash, l1.tempPassword)) && l1.user.email === 'stu.one@s.test.invalid')
       await throws(tx, 'a student cannot get a second login', () => createStudentLogin(tx, mgr, { registrationId: r1.id, email: 'other@s.test.invalid' }), /already has a login/)
-      await throws(tx, 'duplicate email rejected', () => createStudentLogin(tx, mgr, { registrationId: r2.id, email: 'stu.one@s.test.invalid' }), /already the login of/)
+      await throws(tx, 'duplicate email rejected', () => createStudentLogin(tx, mgr, { registrationId: r2.id, email: 'stu.one@s.test.invalid' }), /already used in the system by/)
       await throws(tx, 'counselor cannot create logins', () => createStudentLogin(tx, counselor, { registrationId: r2.id, email: 'x@s.test.invalid' }), /Forbidden/)
       const l2 = await createStudentLogin(tx, mgr, { registrationId: r2.id, email: 'stu.two@s.test.invalid' })
       const [pp1] = await tx.select().from(persons).where(eq(persons.userId, l1.user.id))

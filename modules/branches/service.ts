@@ -6,6 +6,7 @@ import { hashPassword } from '@/lib/auth/password'
 import { assertCan } from '@/lib/auth/permissions'
 import { passwordProblem } from '@/lib/auth/validity'
 import { codeForCity, nextFreeCode } from '@/lib/branch-code'
+import { emailOwner, emailTakenMessage } from '@/lib/email-taken'
 import { branches, certificates, roles, userBranches, userRoles, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { claimSiteLeads, siteHostOf } from '../web-leads/service'
@@ -62,10 +63,9 @@ async function assertCertCodeFree(tx: Tx, certCode: string, exceptId?: string) {
 /** The branch admin login: a Branch Manager account for the branch e-mail (created with the branch, mailed on activation). */
 async function ensureBranchAdmin(tx: Tx, b: { id: string; name: string; email: string }, adminName?: string | null) {
   const [taken] = await tx.select().from(users).where(eq(users.email, b.email))
-  if (taken) {
-    if (taken.branchId === b.id) return taken
-    throw new Error("This e-mail already has a login. Use the branch's own e-mail address")
-  }
+  if (taken?.branchId === b.id) return taken
+  const owner = taken?.name ?? await emailOwner(tx, b.email)
+  if (owner) throw new Error(`${emailTakenMessage(b.email, owner)} The branch admin login needs the branch's own e-mail.`)
   const [u] = await tx.insert(users).values({ name: adminName || `${b.name} Admin`, email: b.email, branchId: b.id, passwordHash: await hashPassword(generatePassword()), mustChangePassword: true }).returning()
   await tx.insert(userRoles).values({ userId: u.id, role: 'branch_manager' })
   return u
@@ -106,8 +106,8 @@ export async function updateBranch(tx: Tx, actor: Actor, raw: UpdateBranchInput)
   // The branch admin login follows the branch e-mail until that admin has signed in for the first time.
   if (b.email && input.email !== b.email) {
     const [old] = await tx.select().from(users).where(and(eq(users.email, b.email), eq(users.branchId, b.id)))
-    const [taken] = await tx.select({ id: users.id }).from(users).where(eq(users.email, input.email))
-    if (taken) throw new Error('This e-mail already has a login. Use the branch\'s own e-mail address')
+    const owner = await emailOwner(tx, input.email)
+    if (owner) throw new Error(`${emailTakenMessage(input.email, owner)} The branch admin login needs the branch's own e-mail.`)
     if (old && !old.lastLoginAt) await tx.update(users).set({ email: input.email }).where(eq(users.id, old.id))
   }
   await tx.update(branches).set(after).where(eq(branches.id, b.id))
