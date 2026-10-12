@@ -1,17 +1,18 @@
 'use client'
 
-import { useState, useTransition } from 'react'
-import { CalendarCheck, CalendarDays, Eye, GraduationCap } from 'lucide-react'
+import { useEffect, useState, useTransition } from 'react'
+import { CalendarCheck, CalendarDays, Eye, GraduationCap, HandHelping } from 'lucide-react'
 import { AttendancePanel } from '@/components/attendance-panel'
 import { AttendanceCalendar } from '@/components/attendance-calendar'
-import { createStudentLoginAction, queryStudentsAction } from '@/app/actions'
-import { DetailsModal } from '@/components/registration-modals'
+import { createStudentLoginAction, queryStudentsAction, studentHelpAction } from '@/app/actions'
+import { DetailsModal, Modal as WideModal } from '@/components/registration-modals'
 import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
 import type { Summaries } from '@/modules/reports/service'
 import { Err, Modal } from '@/components/modal'
 import type { CertOverviewRow } from '@/modules/certificates/service'
+import type { StudentHelpRow } from '@/modules/teaching/service'
 
 const day = (d: string | null) => (d ? new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 
@@ -59,6 +60,7 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canSe
   const [loginFor, setLoginFor] = useState<CertOverviewRow | null>(null)
   const [viewing, setViewing] = useState<CertOverviewRow | null>(null)
   const [attendanceFor, setAttendanceFor] = useState<CertOverviewRow | null>(null)
+  const [helpFor, setHelpFor] = useState<CertOverviewRow | null>(null)
 
   return (
     <section className="page-container table-page">
@@ -97,6 +99,7 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canSe
                     <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center' }}>
                       {canCreateLogin && (r.hasLogin ? <span className="status-badge status-slate"><span className="status-dot" />Has login</span> : <button className="filter-button" onClick={() => setLoginFor(r)}>Portal login</button>)}
                       {canSeeAttendance && <button type="button" className="filter-button icon-only" title="Attendance: the calendar marked by the trainer" aria-label={`Attendance of ${r.name}`} onClick={() => setAttendanceFor(r)}><CalendarCheck size={15} /></button>}
+                      <button type="button" className="filter-button icon-only" title="Project help: what the student asked and the trainer who helped" aria-label={`Help requests of ${r.name}`} onClick={() => setHelpFor(r)}><HandHelping size={15} /></button>
                       <button type="button" className="filter-button icon-only" title="View the full profile" aria-label={`View ${r.name}`} onClick={() => setViewing(r)}><Eye size={15} /></button>
                     </div>
                   </td>
@@ -110,6 +113,7 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canSe
       </div>
       {loginFor && <LoginModal row={loginFor} onClose={() => setLoginFor(null)} onDone={(m) => { setLoginFor(null); notify?.(m) }} />}
       {attendanceFor && <AttendanceCalendar registrationId={attendanceFor.registrationId} title={`${attendanceFor.name} (${attendanceFor.regNo})`} onClose={() => setAttendanceFor(null)} />}
+      {helpFor && <HelpModal row={helpFor} onClose={() => setHelpFor(null)} />}
       {viewing && <DetailsModal row={{ id: viewing.registrationId, regNo: viewing.regNo, name: viewing.name }} onClose={() => setViewing(null)} />}
     </section>
   )
@@ -149,5 +153,35 @@ function LoginModal({ row, onClose, onDone }: { row: CertOverviewRow; onClose: (
         </form>
       )}
     </Modal>
+  )
+}
+
+const STATUS: Record<StudentHelpRow['status'], [string, string]> = { open: ['Waiting for a trainer', 'amber'], assigned: ['Trainer helping', 'blue'], done: ['Solved', 'green'], cancelled: ['Cancelled', 'slate'] }
+
+/** A student's project / study help requests and which trainer took each one. */
+function HelpModal({ row, onClose }: { row: CertOverviewRow; onClose: () => void }) {
+  const [list, setList] = useState<StudentHelpRow[] | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => { studentHelpAction(row.registrationId).then((r) => { if (r.ok) setList(r.data ?? []); else { setError(r.error); setList([]) } }) }, [row.registrationId])
+  return (
+    <WideModal wide title={`Project help — ${row.name} (${row.regNo})`} onClose={onClose}>
+      <Err msg={error} />
+      {list === null ? <p className="section-hint">Loading…</p> : !list.length ? <p className="section-hint">This student has not asked trainers for help yet.</p> : (
+        <div className="table-scroll"><table>
+          <thead><tr><th>Request</th><th>Asked on</th><th>Status</th><th>Trainer who helped</th></tr></thead>
+          <tbody>{list.map((h) => (
+            <tr key={h.id}>
+              <td style={{ whiteSpace: 'normal', maxWidth: 320 }}><strong>{h.title}</strong><small style={{ display: 'block' }}>{h.no} · {h.kind}</small><small style={{ display: 'block', color: '#64748b' }}>{h.details}</small></td>
+              <td>{day(h.at)}</td>
+              <td><span className={`status-badge status-${STATUS[h.status][1]}`}><span className="status-dot" />{STATUS[h.status][0]}</span></td>
+              <td style={{ whiteSpace: 'normal' }}>{h.trainer
+                ? <><strong>{h.trainer}</strong>{h.trainerBranch && <small style={{ display: 'block' }}>{h.trainerBranch}</small>}{h.trainerEmail && <small style={{ display: 'block' }}><a href={`mailto:${h.trainerEmail}`}>{h.trainerEmail}</a></small>}</>
+                : h.offers.length ? <small>Offered: {h.offers.join(', ')} (student to choose)</small> : <small style={{ color: '#8b98aa' }}>—</small>}</td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      )}
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button></div>
+    </WideModal>
   )
 }

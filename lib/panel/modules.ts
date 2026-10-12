@@ -2,17 +2,20 @@
 import type { Action, Resource } from '@/lib/auth/permissions'
 
 type Ok = (a: Action, r: Resource) => boolean
+/** The teaching pages belong to those who teach or run the teaching (not head office / branch admin). */
+export const TEACHING_ROLES = ['trainer', 'academic_manager']
+const teaches = (roles: string[]) => roles.some((r) => TEACHING_ROLES.includes(r))
 export type ModuleKey =
   | 'Dashboard' | 'My Classes' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution'
   | 'Fees' | 'Collection' | 'Students' | 'Courses' | 'Reports' | 'Graphs' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Recycle Bin' | 'Settings'
 
-export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
+export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok, roles: string[]) => boolean }[] = [
   { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
   // students' questions first: head office sees every branch's tickets here
   { key: 'Help Desk', path: '/help-desk', group: 'Overview', allowed: (ok) => ok('read', 'registration') && (ok('read', 'fee') || ok('update', 'registration')) },
   // the trainer's own panel, and students' project / study help from every branch
-  { key: 'My Classes', path: '/my-classes', group: 'Overview', allowed: (ok) => ok('create', 'attendance') },
-  { key: 'Project Help', path: '/project-help', group: 'Overview', allowed: (ok) => ok('create', 'attendance') },
+  { key: 'My Classes', path: '/my-classes', group: 'Overview', allowed: (ok, roles) => ok('create', 'attendance') && teaches(roles) },
+  { key: 'Project Help', path: '/project-help', group: 'Overview', allowed: (ok, roles) => ok('create', 'attendance') && teaches(roles) },
   { key: 'Random Call', path: '/calls', group: 'Overview', allowed: (ok) => ok('read', 'call') },
   { key: 'Leads', path: '/leads', group: 'Overview', allowed: (ok) => ok('read', 'enquiry') },
   { key: 'Web Leads', path: '/web-leads', group: 'Overview', allowed: (ok) => ok('read', 'weblead') },

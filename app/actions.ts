@@ -18,7 +18,7 @@ import { log } from '@/lib/log'
 import { activateBranch, branchSetup, createBranch, resendLogin, roleNames, setHomeBranch, shareStaff, staffElsewhere, unshareStaff, updateBranch, type CreateBranchInput, type UpdateBranchInput } from '@/modules/branches/service'
 import { mailLogins, type Mailed } from '@/modules/branches/welcome'
 import { eq, sql } from 'drizzle-orm'
-import { askForHelp, batchTeaching, chooseHelper, closeHelp, courseSyllabus, createTest, deleteNote, deleteTest, listNotes, offerHelp, saveSyllabus, saveTestMarks, setDayTopics, setSyllabusFile, setTopicCovered, teachingCalendar, withdrawOffer, type HelpInput, type TestInput, type TopicInput } from '@/modules/teaching/service'
+import { askForHelp, batchTeaching, chooseHelper, closeHelp, courseSyllabus, createTest, deleteNote, deleteTest, listNotes, offerHelp, saveSyllabus, saveTestMarks, setDayTopics, setSyllabusFile, setTopicCovered, studentHelp, teachingCalendar, withdrawOffer, type HelpInput, type TestInput, type TopicInput } from '@/modules/teaching/service'
 import { closeTicket, postAnnouncement, raiseTicket, removeAnnouncement, replyTicket, setAnnouncementPinned, ticketMessages, type AnnouncementInput, type RaiseTicketInput } from '@/modules/support/service'
 import { branches } from '@/lib/db/schema'
 import { appOrigin } from '@/lib/app-url'
@@ -1034,6 +1034,11 @@ export async function updateCourseSkillsAction(id: string, skills: string) {
 }
 
 /** One student's attendance calendar for a month (YYYY-MM), as marked by their trainers. */
+export async function studentHelpAction(registrationId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => studentHelp(tx, actor, registrationId)))
+}
+
 export async function studentAttendanceAction(registrationId: string, month: string) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, (tx) => studentAttendance(tx, actor, registrationId, month)))

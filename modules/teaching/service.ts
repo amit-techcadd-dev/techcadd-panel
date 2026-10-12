@@ -407,3 +407,27 @@ export async function closeHelp(tx: Tx, actor: Actor, requestId: string, outcome
   if (h.status === 'done' || h.status === 'cancelled') throw new Error(`This request is already ${h.status}`)
   await tx.execute(sql`update help_requests set status = ${outcome}, updated_at = now() where id = ${requestId}`)
 }
+
+/** Office view of one student's help requests: what they asked, who offered, and the trainer who took it. */
+export type StudentHelpRow = { id: string; no: string; kind: string; title: string; details: string; status: 'open' | 'assigned' | 'done' | 'cancelled'; at: string; offers: string[]; trainer: string | null; trainerBranch: string | null; trainerEmail: string | null }
+export async function studentHelp(tx: Tx, actor: Actor, registrationId: string): Promise<StudentHelpRow[]> {
+  if (!can(actor, 'read', 'registration')) throw new Error('Forbidden: students')
+  const id = uuid.parse(registrationId)
+  // the registration must be one this person can see (RLS: their branch; every branch for head office)
+  const [reg] = (await tx.execute<{ person_id: string }>(sql`select person_id from registrations where id = ${id}`)).rows
+  if (!reg) throw new Error('Student not found')
+  const reqs = (await tx.execute<{ id: string; request_no: string; kind: string; title: string; details: string; status: StudentHelpRow['status']; created_at: string; chosen_trainer_id: string | null }>(sql`
+    select id, request_no, kind, title, details, status, created_at, chosen_trainer_id from help_requests where person_id = ${reg.person_id} order by created_at desc`)).rows
+  if (!reqs.length) return []
+  const ids = sql.join(reqs.map((r) => sql`${r.id}::uuid`), sql`, `)
+  // trainers can be of any branch: names read on the server's own connection, for exactly these requests
+  const offers = await withSystem(async (sys) => (await sys.execute<{ request_id: string; trainer_id: string; trainer: string; email: string; branch: string | null }>(sql`
+    select o.request_id, o.trainer_id, u.name as trainer, u.email, b.name as branch
+    from help_offers o join users u on u.id = o.trainer_id left join branches b on b.id = u.branch_id where o.request_id in (${ids}) order by o.created_at`)).rows)
+  return reqs.map((h) => {
+    const mine = offers.filter((o) => o.request_id === h.id)
+    const chosen = mine.find((o) => o.trainer_id === h.chosen_trainer_id)
+    return { id: h.id, no: h.request_no, kind: HELP_KINDS.find((k) => k.key === h.kind)?.label ?? h.kind, title: h.title, details: h.details, status: h.status, at: new Date(h.created_at).toISOString(),
+      offers: mine.map((o) => o.trainer), trainer: chosen?.trainer ?? null, trainerBranch: chosen?.branch ?? null, trainerEmail: chosen?.email ?? null }
+  })
+}

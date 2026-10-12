@@ -24,7 +24,7 @@ export const loadPanelBase = cache(async () => {
   })
   const acting = base.branches.find((b) => b.id === actor.branchId)
   const branchName = isSuper ? acting?.name ?? 'All branches' : acting?.name ?? s.branchName ?? 'Branch'
-  const modules = MODULES.filter((m) => m.allowed(ok)).map((m) => m.key)
+  const modules = MODULES.filter((m) => m.allowed(ok, actor.roles ?? [s.role])).map((m) => m.key)
   return {
     session: s, actor, mustChange, isSuper, ok, modules,
     roleRows: base.roleRows,

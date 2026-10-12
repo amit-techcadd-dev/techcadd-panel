@@ -2,6 +2,7 @@
 // person with several roles sees every matching section). RLS keeps every number inside their branch / their leads.
 import { sql } from 'drizzle-orm'
 import { can } from '@/lib/auth/permissions'
+import { TEACHING_ROLES } from '@/lib/panel/modules'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 
 export type HomeTile = { label: string; value: string; tone: 'blue' | 'amber' | 'green' | 'violet' | 'red'; goTo: string }
@@ -93,7 +94,7 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
     certTiles.push({ label: 'Fees cleared, ready to issue', value: String(n(r.n)), tone: n(r.n) ? 'violet' : 'green', goTo: 'Issue Certificate' })
   }
   if (certTiles.length) out.push({ title: 'Certificates', tiles: certTiles })
-  if (can(actor, 'create', 'attendance')) {
+  if (can(actor, 'create', 'attendance') && (actor.roles ?? [actor.role]).some((r) => TEACHING_ROLES.includes(r))) {
     const own = !can(actor, 'update', 'batch')
     const r = await one(sql`select count(*)::int as today,
         count(*) filter (where not exists (select 1 from class_sessions s where s.batch_id = b.id and s.session_date = current_date))::int as unmarked
