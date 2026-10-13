@@ -79,7 +79,8 @@ scheduling, walk-in tokens, campaigns/coupons, events, leaderboards, birthday wi
 
 ### Reports
 - ✅ Branch / all-branch dashboards, dues aging, funnel, sources, graphs, per-staff calls / visits / registrations, collections, logs.
-- ❌ Leaderboards (telecaller conversion %, trainer index, student ranking), campaign ROI / UTM tracking.
+- ✅ Leaderboards (Reports → Leaderboards): telecaller / counselor conversion %, trainer index (attendance, tests, syllabus, help), student ranking (attendance + tests, by batch), over any period.
+- ❌ Campaign ROI / UTM tracking.
 - ❌ Campaigns & coupons, events & workshops, birthday / anniversary wishes.
 
 ### Platform
@@ -124,7 +125,7 @@ scheduling, walk-in tokens, campaigns/coupons, events, leaderboards, birthday wi
 11. Online payment (Razorpay: payment link + webhook → same receipt flow) and pay-from-portal.
 12. Inter-branch transfer (needs one person across branches).
 13. Use `followup.sla_hours`: overdue / hot leads alert the branch manager.
-14. Demo classes (schedule, reminder, feedback) → walk-in tokens → campaigns / coupons → leaderboards → birthday wishes → events.
+14. Demo classes (schedule, reminder, feedback) → walk-in tokens → campaigns / coupons → birthday wishes → events.
 15. Help desk: "super admin first, then forward to branch" if wanted; priority, assignee, SLA, rating; staff tickets.
 
 **Quality**
