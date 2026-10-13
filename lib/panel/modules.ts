@@ -6,11 +6,13 @@ type Ok = (a: Action, r: Resource) => boolean
 export const TEACHING_ROLES = ['trainer', 'academic_manager']
 const teaches = (roles: string[]) => roles.some((r) => TEACHING_ROLES.includes(r))
 export type ModuleKey =
-  | 'Dashboard' | 'My Tickets' | 'My Classes' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students'
+  | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students'
   | 'Fees' | 'Collection' | 'Students' | 'Courses' | 'Reports' | 'Graphs' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Settings'
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok, roles: string[]) => boolean }[] = [
   { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
+  // leads past their follow-up date and fees past their installment date, escalated to the branch manager and head office
+  { key: 'Overdues', path: '/overdues', group: 'Overview', allowed: (ok) => ok('read', 'enquiry') || ok('read', 'call') || ok('read', 'fee') },
   // students' questions first, for head office (every branch's tickets) and branch managers only
   { key: 'Help Desk', path: '/help-desk', group: 'Overview', allowed: (_ok, roles) => roles.includes('super_admin') || roles.includes('branch_manager') },
   // every staff member: internal tickets they raised (to the branch manager or head office) and tickets given to them

@@ -159,6 +159,7 @@ button.top-avatar:hover { transform: scale(1.05); }
 .text-amber { color: #e08a00 !important; }
 .text-green { color: #12a150 !important; }
 .text-red { color: #e5484d !important; }
+.text-violet { color: #7c3aed !important; }
 .system-alerts { margin-bottom: 16px; background: #fff8e6; border-color: #ffe2a1; color: #8a5a00; font-size: 12.5px; }
 .system-alerts strong { display: block; margin-bottom: 6px; color: #6b4500; }
 .system-alerts ul { margin: 0; padding-left: 18px; }

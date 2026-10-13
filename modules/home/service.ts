@@ -5,6 +5,7 @@ import { can } from '@/lib/auth/permissions'
 import { TEACHING_ROLES } from '@/lib/panel/modules'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { canAnswerTickets, escalateOverdue } from '@/modules/support/service'
+import { escalatedToMe } from '@/modules/overdues/service'
 
 export type HomeTile = { label: string; value: string; tone: 'blue' | 'amber' | 'green' | 'violet' | 'red'; goTo: string }
 export type HomeSection = { title: string; tiles: HomeTile[] }
@@ -26,6 +27,10 @@ export async function myAlerts(tx: Tx, actor: Actor): Promise<Alert[]> {
     const r = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from ip_rules where kind = 'block' and auto and created_at > now() - interval '24 hours'`)).rows[0]
     if (Number(r?.n ?? 0) > 0) out.push({ label: 'IPs blocked for too many wrong passwords (last 24 h)', count: Number(r.n), tone: 'red', goTo: 'Sign-in Security' })
   }
+  // overdue leads / fees that have climbed to this person (branch manager, head office)
+  const up = await escalatedToMe(tx, actor)
+  if (up.leads) out.push({ label: 'Overdue leads escalated to you', count: up.leads, tone: 'red', goTo: 'Overdues' })
+  if (up.fees) out.push({ label: 'Overdue fees escalated to you', count: up.fees, tone: 'red', goTo: 'Overdues' })
   for (const t of (await myHome(tx, actor)).flatMap((s) => s.tiles)) {
     if ((t.tone === 'amber' || t.tone === 'red') && /^\d+$/.test(t.value) && Number(t.value) > 0) out.push({ label: t.label, count: Number(t.value), tone: t.tone, goTo: t.goTo })
   }

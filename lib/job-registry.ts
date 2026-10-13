@@ -10,6 +10,7 @@ import { queueBirthdayWishes } from '@/modules/notifications/birthday'
 import { reconcile } from '@/modules/ops/reconcile'
 import { purgeExpired } from '@/modules/ops/recycle'
 import { pruneLoginLog } from '@/modules/auth/guard'
+import { sendEscalationDigest } from '@/modules/overdues/digest'
 
 export const JOBS: Record<JobKey, { label: string; what: string; run: () => Promise<{ ok: boolean; summary: Record<string, unknown> }> }> = {
   reminders: {
@@ -36,6 +37,11 @@ export const JOBS: Record<JobKey, { label: string; what: string; run: () => Prom
     label: 'Empty the Recycle Bin',
     what: 'Removes for good what has been in the Recycle Bin for more than 30 days. Anything with payments, receipts or a certificate is never removed. Also drops sign-in log entries older than 180 days.',
     run: async () => { await pruneLoginLog(); return purgeExpired() },
+  },
+  escalations: {
+    label: 'Overdue escalations',
+    what: 'E-mails each branch manager the overdue leads and fees that have reached them, and head office what has reached head office (days set in Settings → Rules). The same lists are on the Overdues page.',
+    run: () => sendEscalationDigest(),
   },
 }
 

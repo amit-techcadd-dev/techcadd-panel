@@ -25,7 +25,7 @@ export type RemindersConfig = {
   overdueDays: number[]
   texts: { soon: string; today: string; overdue: string }
 }
-export type JobKey = 'reminders' | 'reconcile' | 'purge'
+export type JobKey = 'reminders' | 'reconcile' | 'purge' | 'escalations'
 export type JobsConfig = Record<JobKey, { enabled: boolean; time: string }> & { scheduler: 'panel' | 'external' }
 
 export type ConfigMap = {
@@ -58,7 +58,7 @@ export const DEFAULTS: { [K in ConfigKey]: ConfigMap[K]['config'] } = {
       overdue: 'Dear {{first_name}}, your {{amount}} installment for {{reg_no}} was due on {{due_date}} and is overdue. Please pay at the earliest. - techcadd {{branch}}',
     },
   },
-  jobs: { scheduler: 'panel', reminders: { enabled: true, time: '09:00' }, reconcile: { enabled: true, time: '02:00' }, purge: { enabled: true, time: '03:00' } },
+  jobs: { scheduler: 'panel', reminders: { enabled: true, time: '09:00' }, reconcile: { enabled: true, time: '02:00' }, purge: { enabled: true, time: '03:00' }, escalations: { enabled: true, time: '10:00' } },
 }
 const ENV_SECRETS: { [K in ConfigKey]: ConfigMap[K]['secrets'] } = {
   email: env.EMAIL_PASS ? { password: env.EMAIL_PASS } : {},

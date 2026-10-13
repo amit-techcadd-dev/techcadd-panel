@@ -8,6 +8,11 @@ import type { Actor, Tx } from '@/lib/db/withTenant'
 export const RULES = {
   'certificate.min_attendance_pct': { label: 'Minimum attendance for a certificate (%)', min: 1, max: 100, fallback: 80 },
   'followup.sla_hours': { label: 'Follow-up reminder window (hours)', min: 1, max: 168, fallback: 2 },
+  // Overdues: days past the follow-up / installment date before it reaches the branch manager, then head office
+  'escalation.lead_manager_days': { label: 'Overdue lead: days before it goes to the branch manager', min: 1, max: 60, fallback: 1 },
+  'escalation.lead_head_office_days': { label: 'Overdue lead: days before it goes to head office', min: 1, max: 120, fallback: 3 },
+  'escalation.fee_manager_days': { label: 'Overdue fee: days before it goes to the branch manager', min: 1, max: 90, fallback: 7 },
+  'escalation.fee_head_office_days': { label: 'Overdue fee: days before it goes to head office', min: 1, max: 180, fallback: 30 },
 } as const
 export type RuleKey = keyof typeof RULES
 

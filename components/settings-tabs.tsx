@@ -377,7 +377,7 @@ function JobsTab({ cfg, info, runs, cronSecretSet, origin }: { cfg: JobsConfig; 
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   const save = () => start(async () => { const r = await saveJobsAction(c); if (!r.ok) return setError(r.error); setError(''); notify('Schedule saved'); router.refresh() })
-  const runNow = (job: 'reminders' | 'reconcile' | 'purge') => start(async () => { const r = await runJobNowAction(job); notify(r.ok ? `${info[job].label}: done — ${Object.entries(r.data ?? {}).filter(([, v]) => v != null && typeof v !== 'object').map(([k, v]) => `${k} ${v}`).join(', ')}` : r.error); router.refresh() })
+  const runNow = (job: 'reminders' | 'reconcile' | 'purge' | 'escalations') => start(async () => { const r = await runJobNowAction(job); notify(r.ok ? `${info[job].label}: done — ${Object.entries(r.data ?? {}).filter(([, v]) => v != null && typeof v !== 'object').map(([k, v]) => `${k} ${v}`).join(', ')}` : r.error); router.refresh() })
   const last = (job: string) => runs.find((r) => r.job === job)
   return (
     <>
@@ -387,7 +387,7 @@ function JobsTab({ cfg, info, runs, cronSecretSet, origin }: { cfg: JobsConfig; 
           <label className={`set-check${c.scheduler === 'external' ? ' on' : ''}`}><input type="radio" name="sched" checked={c.scheduler === 'external'} onChange={() => setC({ ...c, scheduler: 'external' })} /><span><b>An outside scheduler</b> (Coolify Scheduled Task or cron) calls the job addresses below.</span></label>
         </div>
       </Section>
-      {(['reminders', 'reconcile', 'purge'] as const).map((job) => {
+      {(['reminders', 'reconcile', 'purge', 'escalations'] as const).map((job) => {
         const l = last(job)
         return (
           <Section key={job} title={info[job].label} about={info[job].what}

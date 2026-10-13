@@ -1331,14 +1331,14 @@ export async function saveRemindersAction(config: z.input<typeof remindersSettin
   })
 }
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time like 09:00')
-const jobsSettings = z.object({ scheduler: z.enum(['panel', 'external']), reminders: z.object({ enabled: z.boolean(), time: hhmm }), reconcile: z.object({ enabled: z.boolean(), time: hhmm }), purge: z.object({ enabled: z.boolean(), time: hhmm }) })
+const jobsSettings = z.object({ scheduler: z.enum(['panel', 'external']), reminders: z.object({ enabled: z.boolean(), time: hhmm }), reconcile: z.object({ enabled: z.boolean(), time: hhmm }), purge: z.object({ enabled: z.boolean(), time: hhmm }), escalations: z.object({ enabled: z.boolean(), time: hhmm }).default({ enabled: true, time: '10:00' }) })
 export async function saveJobsAction(config: z.input<typeof jobsSettings>) {
   return run(async () => { const a = await headOffice(); await saveConfig('jobs', jobsSettings.parse(config), {}, a.userId); await auditSettings(a, 'jobs'); settingsSaved() })
 }
-export async function runJobNowAction(job: 'reminders' | 'reconcile' | 'purge') {
+export async function runJobNowAction(job: 'reminders' | 'reconcile' | 'purge' | 'escalations') {
   return run(async () => {
     await headOffice()
-    const r = await runNamedJob(z.enum(['reminders', 'reconcile', 'purge']).parse(job))
+    const r = await runNamedJob(z.enum(['reminders', 'reconcile', 'purge', 'escalations']).parse(job))
     revalidatePath('/settings')
     if (r.error) throw new Error(r.error)
     return r.summary
