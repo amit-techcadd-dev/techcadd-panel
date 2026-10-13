@@ -6,20 +6,22 @@ import { runJob } from '@/lib/jobs'
 import { providerFor } from '@/lib/notify/providers'
 import { deliverPendingWebhooks } from '@/modules/integrations/webhooks'
 import { dispatchQueued, generateFeeReminders } from '@/modules/notifications/service'
+import { queueBirthdayWishes } from '@/modules/notifications/birthday'
 import { reconcile } from '@/modules/ops/reconcile'
 import { purgeExpired } from '@/modules/ops/recycle'
 import { pruneLoginLog } from '@/modules/auth/guard'
 
 export const JOBS: Record<JobKey, { label: string; what: string; run: () => Promise<{ ok: boolean; summary: Record<string, unknown> }> }> = {
   reminders: {
-    label: 'Fee reminders',
-    what: 'Queues the day’s fee reminders (Settings → Reminders) and sends them on the channels that are set up.',
+    label: 'Fee reminders & birthday wishes',
+    what: 'Queues the day’s fee reminders (Settings → Reminders) and the birthday e-mails of students whose birthday it is, and sends them on the channels that are set up.',
     async run() {
       const cfg = (await getConfig('reminders')).config
       const gen = await withSystem((tx) => generateFeeReminders(tx, cfg))
+      const bday = await withSystem((tx) => queueBirthdayWishes(tx))
       const sent = await withSystem((tx) => dispatchQueued(tx, providerFor))
       const ready = await Promise.all(cfg.channels.map(async (c) => [c, !!(await providerFor(c))] as const))
-      return { ok: true, summary: { channels: cfg.channels.join(', '), notSetUp: ready.filter(([, on]) => !on).map(([c]) => c).join(', ') || null, ...gen, ...sent } }
+      return { ok: true, summary: { channels: cfg.channels.join(', '), notSetUp: ready.filter(([, on]) => !on).map(([c]) => c).join(', ') || null, ...gen, ...bday, ...sent } }
     },
   },
   reconcile: {

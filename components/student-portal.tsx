@@ -5,6 +5,7 @@
 // A student with several enrolments picks one on top. Styles: the "pt-" block in globals.css.
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import Image from 'next/image'
+import { BirthdayCelebration } from '@/components/birthday-celebration'
 import { useRouter, useSearchParams } from 'next/navigation'
 import {
   ArrowRight, Award, BadgeCheck, BookMarked, BookOpen, ExternalLink, HandHelping, Link2, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock,
@@ -146,6 +147,8 @@ export function StudentPortal(p: Props) {
         {BOTTOM.map((k) => { const [, l, I] = TABS.find((t) => t[0] === k)!; return <button key={k} type="button" className={tab === k ? 'on' : ''} onClick={() => go(k)}><I size={20} /><span>{k === 'course' ? 'Course' : l}</span></button> })}
         <button type="button" className={!BOTTOM.includes(tab) ? 'on' : ''} onClick={() => setMore(true)}><MoreHorizontal size={20} /><span>More</span>{answered + offered > 0 && <b className="pt-badge dot" />}</button>
       </nav>
+      {/* the student's birthday: balloons, confetti and a card (a small pill brings it back once closed) */}
+      <BirthdayCelebration birthday={p.profile?.birthday} />
       {askProfile && p.profile && (
         <div className="pt-pop-bg">
           <div className="pt-pop" role="dialog" aria-modal="true" aria-label="Complete your profile">

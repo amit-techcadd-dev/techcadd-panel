@@ -4,6 +4,8 @@ import { createHash } from 'crypto'
 import { desc, eq, sql } from 'drizzle-orm'
 import { persons, registrationDocuments, registrations } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
+import { todayIST } from '@/lib/ist'
+import { ageOn, isBirthday } from '../notifications/birthday'
 import { MAX_DOC_BYTES, sniffMime } from '../documents/service'
 import { cleanAadhaar, isValidAadhaar } from '../people/aadhaar'
 import { certificateOverview, type CertOverviewRow } from '../certificates/service'
@@ -37,11 +39,13 @@ export type MyProfile = {
   /** What is still missing; the portal asks for it on top. */
   pending: ('photo' | 'aadhaarNo' | 'aadhaarCard')[]
   aadhaarLast4: string | null
+  /** set on the student's birthday (India time): the portal opens with a celebration */
+  birthday: { firstName: string; age: number | null; year: string } | null
 }
 
 export async function myProfile(tx: Tx, actor: Actor): Promise<MyProfile | null> {
   if (actor.role !== 'student' || !actor.personId) throw new Error('Forbidden: student portal')
-  const [p] = await tx.select({ aadhaarNo: persons.aadhaarNo }).from(persons).where(eq(persons.id, actor.personId))
+  const [p] = await tx.select({ aadhaarNo: persons.aadhaarNo, dob: persons.dob, firstName: persons.firstName }).from(persons).where(eq(persons.id, actor.personId))
   if (!p) return null
   // the database returns only this student's registrations and their documents
   const docs = await tx.select({ id: registrationDocuments.id, kind: registrationDocuments.kind }).from(registrationDocuments)
@@ -53,7 +57,9 @@ export async function myProfile(tx: Tx, actor: Actor): Promise<MyProfile | null>
   // a picture of the Aadhaar card is enough: the number is asked for only while there is no card
   if (!p.aadhaarNo && !hasCard) pending.push('aadhaarNo')
   if (!hasCard) pending.push('aadhaarCard')
-  return { photoId, pending, aadhaarLast4: p.aadhaarNo ? p.aadhaarNo.slice(-4) : null }
+  const today = todayIST()
+  const birthday = p.dob && isBirthday(String(p.dob), today) ? { firstName: p.firstName, age: ageOn(String(p.dob), today), year: today.slice(0, 4) } : null
+  return { photoId, pending, aadhaarLast4: p.aadhaarNo ? p.aadhaarNo.slice(-4) : null, birthday }
 }
 
 /** The student adds their Aadhaar number themselves. Once on record it is changed only by the office. */

@@ -58,7 +58,7 @@ function sms(c: SmsConfig, authKey: string): Provider {
   }
 }
 
-const SUBJECT: Record<string, string> = { ops_alert: 'techcadd — system alert', password_reset: 'techcadd — reset your password', branch_welcome: 'techcadd — your login', settings_test: 'techcadd — test e-mail' }
+const SUBJECT: Record<string, string> = { ops_alert: 'techcadd — system alert', password_reset: 'techcadd — reset your password', branch_welcome: 'techcadd — your login', settings_test: 'techcadd — test e-mail', birthday: 'Happy Birthday from techcadd! 🎉' }
 const subjectOf = (m: Outgoing) => m.subject ?? SUBJECT[m.template] ?? 'techcadd — fee reminder'
 
 /** Any SMTP mailbox (Gmail: use a Google "app password", not the account password). One transport per mailbox setting. */

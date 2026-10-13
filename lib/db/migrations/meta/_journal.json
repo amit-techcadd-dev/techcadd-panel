@@ -484,6 +484,13 @@
       "when": 1791190000000,
       "tag": "0068_ledger_transfer",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1791200000000,
+      "tag": "0069_notification_html",
+      "breakpoints": true
     }
   ]
 }

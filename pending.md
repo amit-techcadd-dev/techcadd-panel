@@ -81,7 +81,8 @@ scheduling, walk-in tokens, campaigns/coupons, events, leaderboards, birthday wi
 - ✅ Branch / all-branch dashboards, dues aging, funnel, sources, graphs, per-staff calls / visits / registrations, collections, logs.
 - ✅ Leaderboards (Reports → Leaderboards): telecaller / counselor conversion %, trainer index (attendance, tests, syllabus, help), student ranking (attendance + tests, by batch), over any period.
 - ❌ Campaign ROI / UTM tracking.
-- ❌ Campaigns & coupons, events & workshops, birthday / anniversary wishes.
+- ✅ Birthday wishes: a festive e-mail to each active student on their birthday (daily job, once a year per e-mail; 29 Feb → 28 Feb) and a balloons-and-confetti celebration when they open the portal that day.
+- ❌ Campaigns & coupons, events & workshops, anniversary wishes.
 
 ### Platform
 - ✅ RLS on every table, roles as data, 2-step sign-in by e-mail, password policy, encrypted settings secrets, audit log, recycle bin (30 days), reconciliation job, health check, Dockerfile, CI with 22 database test suites + e2e.
@@ -125,7 +126,7 @@ scheduling, walk-in tokens, campaigns/coupons, events, leaderboards, birthday wi
 11. Online payment (Razorpay: payment link + webhook → same receipt flow) and pay-from-portal.
 12. Inter-branch transfer (needs one person across branches).
 13. Use `followup.sla_hours`: overdue / hot leads alert the branch manager.
-14. Demo classes (schedule, reminder, feedback) → walk-in tokens → campaigns / coupons → birthday wishes → events.
+14. Demo classes (schedule, reminder, feedback) → walk-in tokens → campaigns / coupons → events.
 15. Help desk: "super admin first, then forward to branch" if wanted; priority, assignee, SLA, rating; staff tickets.
 
 **Quality**
