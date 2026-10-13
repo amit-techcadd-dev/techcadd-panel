@@ -470,6 +470,20 @@
       "when": 1791170000000,
       "tag": "0066_counselor_requests_fee_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1791180000000,
+      "tag": "0067_branch_transfers",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1791190000000,
+      "tag": "0068_ledger_transfer",
+      "breakpoints": true
     }
   ]
 }

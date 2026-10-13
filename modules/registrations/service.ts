@@ -151,7 +151,7 @@ export async function listRegistrations(
   assertCan(actor, 'read', 'registration')
   const mode = alias(lookups, 'mode')
   const c = cleanQuery({ ...opts.query, q: opts.query?.q ?? opts.q })
-  const status = opts.status ?? c.one(['active', 'on_hold', 'discontinued', 'completed'] as const, 'status')
+  const status = opts.status ?? c.one(['active', 'on_hold', 'discontinued', 'completed', 'transferred'] as const, 'status')
   const kind = c.one(['new', 'upgrade'] as const, 'kind')
   const name = sql<string>`trim(${persons.firstName} || ' ' || coalesce(${persons.lastName}, ''))`
   const where = and(
@@ -373,7 +373,7 @@ export async function updateRegistrationDates(tx: Tx, actor: Actor, raw: RegDate
 }
 
 export type RegistrationDetails = {
-  id: string; regNo: string; status: string; kind: string; active: boolean
+  id: string; regNo: string; status: string; kind: string; active: boolean; personId: string
   branch: string; branchCity: string | null
   name: string; firstName: string; lastName: string | null; phone: string; altPhone: string | null; guardianPhone: string | null; email: string | null
   fatherName: string | null; motherName: string | null; dob: string | null; gender: string | null; address: string | null; aadhaarNo: string | null
@@ -398,7 +398,7 @@ export async function registrationDetails(tx: Tx, actor: Actor, rawId: string): 
       r.expected_end_date::text as expected_end_date, r.class_minutes_per_day, r.class_days_per_week, r.class_start_time, r.course_hours,
       r.list_fee, r.course_fee, r.gst_amount, r.total_fee, r.fee_plan, r.custom_course, r.project_certificate, r.created_at, ${PERSON_COLS},
       br.name as branch, br.city as branch_city, d.name as department, coalesce(c.title, r.custom_course_title) as course, md.value as class_mode, ot.value as occupation,
-      coalesce(b.charged - b.discounted - b.balance, 0)::int as paid, coalesce(b.balance, 0)::int as balance,
+      coalesce(b.paid, 0)::int as paid, coalesce(b.balance, 0)::int as balance, r.person_id,
       e.enquiry_no, pr.reg_no as upgraded_from, u.name as created_by,
       (select dc.id from registration_documents dc where dc.registration_id = r.id and dc.kind = 'photo' order by dc.uploaded_at desc limit 1) as photo_id
     from registrations r join persons p on p.id = r.person_id join branches br on br.id = r.branch_id
@@ -413,7 +413,7 @@ export async function registrationDetails(tx: Tx, actor: Actor, rawId: string): 
     select due_date::text as due_date, amount, status::text as status from installments where registration_id = ${rawId} and status <> 'cancelled' order by due_date, created_at`)
   const custom = r.custom_course as { modules?: { name: string }[] } | null
   return {
-    ...personOf(r), id: r.id, regNo: r.reg_no, status: r.status, kind: r.kind, active: (r.paid as number) >= MIN_FIRST_PAYMENT,
+    ...personOf(r), id: r.id, personId: r.person_id, regNo: r.reg_no, status: r.status, kind: r.kind, active: (r.paid as number) >= MIN_FIRST_PAYMENT,
     branch: r.branch, branchCity: r.branch_city, name: [r.first_name, r.last_name].filter(Boolean).join(' '),
     occupation: r.occupation, department: r.department, course: r.course, customModules: custom?.modules?.map((m) => m.name) ?? [], classMode: r.class_mode,
     enrollmentDate: r.enrollment_date, joiningDate: r.joining_date, expectedEndDate: r.expected_end_date,

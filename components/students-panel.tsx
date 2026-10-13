@@ -76,7 +76,7 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canSe
         <ListToolbar list={list} placeholder="Search name, phone, registration ID or certificate no.…" dateLabel="Enrolled"
           filters={[
             { key: 'cert', label: 'Certificate', options: [{ value: 'eligible', label: 'Eligible now' }, { value: 'blocked', label: 'Not yet eligible' }, { value: 'pending', label: 'Awaiting approval' }, { value: 'issued', label: 'Issued' }, { value: 'revoked', label: 'Revoked' }] },
-            { key: 'status', label: 'Registration', options: [{ value: 'active', label: 'Active' }, { value: 'on_hold', label: 'On hold' }, { value: 'discontinued', label: 'Discontinued' }, { value: 'completed', label: 'Completed' }] },
+            { key: 'status', label: 'Registration', options: [{ value: 'active', label: 'Active' }, { value: 'on_hold', label: 'On hold' }, { value: 'discontinued', label: 'Discontinued' }, { value: 'completed', label: 'Completed' }, { value: 'transferred', label: 'Transferred' }] },
             { key: 'dept', label: 'Department', options: opts(departments, (d) => d.id, (d) => d.name) },
           ]}
           sorts={[

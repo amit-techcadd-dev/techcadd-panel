@@ -1,7 +1,8 @@
 'use client'
 
 import { AddButton } from '@/components/branch-gate'
-import { useEffect, useState, useTransition } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
+import { BranchMatches, fillForm } from '@/components/branch-matches'
 import Link from 'next/link'
 import { Eye, Globe, MapPin, Pencil, PhoneCall, Plus, Trash2, X } from 'lucide-react'
 import { createEnquiryAction, visitSummaryAction, deleteLeadAction, enquiryTimelineAction, followUpLeadAction, queryAllEnquiriesAction, queryEnquiriesAction, queryLeadsAction, queryMyLeadsAction, transitionEnquiryAction, updateLeadAction } from '@/app/actions'
@@ -480,6 +481,8 @@ function EnquiryForm({ asLead, catalogs, onClose, onDone }: { asLead: boolean; c
   const [actual, setActual] = useState('') // the course's actual fee, in rupees; filled from the course, editable
   const [offer, setOffer] = useState('') // the discounted / proposed fee, in rupees
   const [lead, setLead] = useState<Lead>(NEW_LEAD)
+  const [phone, setPhone] = useState('')
+  const formRef = useRef<HTMLFormElement>(null)
   const occName = catalogs.occupationTypes.find((o) => o.id === occId)?.value
   const courses = catalogs.courses.filter((c) => !deptId || c.departmentId === deptId)
 
@@ -511,12 +514,13 @@ function EnquiryForm({ asLead, catalogs, onClose, onDone }: { asLead: boolean; c
 
   return (
     <Modal title={asLead ? 'Add lead' : 'Add visited enquiry'} onClose={onClose}>
-      <form onSubmit={submit}>
+      <form ref={formRef} onSubmit={submit}>
         <div className="form-grid">
           <label>First name<span className="required-mark">*</span><input name="firstName" required /></label>
           <label>Last name<input name="lastName" placeholder="Optional" /></label>
-          <label>Contact no.<span className="required-mark">*</span><input name="phone" type="tel" required placeholder="10-digit mobile" /></label>
+          <label>Contact no.<span className="required-mark">*</span><input name="phone" type="tel" required placeholder="10-digit mobile" onChange={(e) => setPhone(e.target.value)} /></label>
           <label>Alternate no.<input name="altPhone" type="tel" placeholder="Optional" /></label>
+          <BranchMatches phone={phone} onUse={(m) => fillForm(formRef.current, { firstName: m.firstName, lastName: m.lastName, altPhone: m.altPhone })} />
           <label>Current status{!asLead && <span className="required-mark">*</span>}
             <select value={occId} onChange={(e) => setOccId(e.target.value)} required={!asLead}><option value="" disabled={!asLead}>{asLead ? '—' : 'Select current status'}</option>{catalogs.occupationTypes.map((o) => <option key={o.id} value={o.id}>{o.value}</option>)}</select>
           </label>

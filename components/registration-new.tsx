@@ -6,6 +6,7 @@
 import { useEffect, useState, useTransition } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
+import { BranchMatches } from '@/components/branch-matches'
 import { useRouter } from 'next/navigation'
 import { IdCard as IdCardIcon } from 'lucide-react'
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, ListPlus, Plus, Trash2, UserRound, X } from 'lucide-react'
@@ -549,6 +550,11 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
               <label>Mobile no.<span className="required-mark">*</span><input name="phone" type="tel" inputMode="numeric" required pattern={MOBILE} title="10-digit mobile number" value={f.phone} disabled={locked} placeholder="10-digit mobile" autoComplete="off" onChange={(e) => set({ phone: e.target.value })} /></label>
               <label>WhatsApp / alternate no.<input name="altPhone" type="tel" inputMode="numeric" pattern={MOBILE} title="10-digit mobile number" value={f.altPhone} placeholder="If different from the mobile no." autoComplete="off" onChange={(e) => set({ altPhone: e.target.value })} /></label>
               <label>Parent / guardian no.<span className="required-mark">*</span><input name="guardianPhone" type="tel" inputMode="numeric" required pattern={MOBILE} title="10-digit mobile number" value={f.guardianPhone} placeholder="10-digit mobile" autoComplete="off" onChange={(e) => set({ guardianPhone: e.target.value })} /></label>
+              {/* the same student already known here or in another branch: their details can be copied in */}
+              {!locked && <BranchMatches phone={f.phone} email={f.email} dob={f.dob} firstName={f.firstName} onUse={(m) => set({
+                firstName: f.firstName || m.firstName, lastName: f.lastName || m.lastName || '', altPhone: f.altPhone || m.altPhone || '', email: f.email || m.email || '', dob: f.dob || m.dob || '',
+                gender: f.gender || m.gender || '', address: f.address || m.address || '', fatherName: f.fatherName || m.fatherName || '', motherName: f.motherName || m.motherName || '',
+              })} />}
             </div>
           </div>
         )}

@@ -176,7 +176,7 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
   if (cert === 'pending') parts.push(sql`ce.id is null and rq.status = 'pending'`)
   if (cert === 'eligible') parts.push(sql`ce.id is null and ${ELIGIBLE}`)
   if (cert === 'blocked') parts.push(sql`ce.id is null and not ${ELIGIBLE}`)
-  const status = c.one(['active', 'on_hold', 'discontinued', 'completed'] as const, 'status')
+  const status = c.one(['active', 'on_hold', 'discontinued', 'completed', 'transferred'] as const, 'status')
   if (status) parts.push(sql`r.status = ${status}`)
   if (c.id('dept')) parts.push(sql`r.department_id = ${c.id('dept')}`)
   const range = inRange(sql`r.enrollment_date`, c.from, c.to)

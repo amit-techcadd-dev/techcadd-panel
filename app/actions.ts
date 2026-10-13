@@ -21,6 +21,8 @@ import { activateBranch, branchSetup, createBranch, resendLogin, roleNames, setH
 import { mailLogins, type Mailed } from '@/modules/branches/welcome'
 import { eq, sql, type SQL } from 'drizzle-orm'
 import { completeIfDone, completionStatus, markCompleted } from '@/modules/registrations/completion'
+import { acceptTransfer, assertTransferBranch, cancelTransfer, rejectTransfer, requestTransfer } from '@/modules/registrations/transfer'
+import { branchMatches, type MatchQuery } from '@/modules/people/matches'
 import { askForHelp, batchTeaching, chooseHelper, closeHelp, courseSyllabus, createTest, deleteNote, deleteTest, helpMails, listNotes, offerHelp, saveSyllabus, saveTestMarks, setDayTopics, setSyllabusFile, setTopicCovered, studentHelp, teachingCalendar, withdrawOffer, type HelpInput, type TestInput, type TopicInput } from '@/modules/teaching/service'
 import { closeTicket, postAnnouncement, raiseTicket, removeAnnouncement, replyTicket, setAnnouncementPinned, ticketMessages, type AnnouncementInput, type RaiseTicketInput } from '@/modules/support/service'
 import { branches } from '@/lib/db/schema'
@@ -273,6 +275,37 @@ export async function findRegistrationsToUpgradeAction(q: string) {
 export async function registrationForUpgradeAction(registrationId: string) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, (tx) => registrationForUpgrade(tx, actor, registrationId)))
+}
+
+/** The same person in other branches (mobile, e-mail, date of birth), while a call / lead / admission is typed in. */
+export async function branchMatchesAction(q: MatchQuery) {
+  const { actor } = await getActor()
+  return run(() => branchMatches(actor, q))
+}
+/** The branch a student leaves asks to move them; the other branch accepts or turns it down. */
+export async function requestTransferAction(input: { registrationId: string; toBranchId: string; reason: string }) {
+  const { actor } = await getActor()
+  const res = await run(async () => { await assertTransferBranch(input.toBranchId); return withTenant(actor, async (tx) => (await requestTransfer(tx, actor, input)).id) })
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function acceptTransferAction(transferId: string, note: string | null) {
+  const { actor } = await getActor()
+  const res = await run(() => acceptTransfer(actor, transferId, note))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function rejectTransferAction(transferId: string, note: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => rejectTransfer(tx, actor, transferId, note)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function cancelTransferAction(transferId: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => cancelTransfer(tx, actor, transferId)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
 }
 
 /** After a step that may finish a course (a class's topics, a certificate, a letter): completes the registrations whose

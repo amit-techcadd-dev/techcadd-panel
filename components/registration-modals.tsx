@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from 'react'
 import { IdCard, IndianRupee, UserRound, X } from 'lucide-react'
 import { registrationDetailsAction, updateRegistrationDatesAction } from '@/app/actions'
+import { BranchMatches } from '@/components/branch-matches'
 import { DateInput } from '@/components/date-input'
 import { MIN_FIRST_PAYMENT, planLabel } from '@/modules/fees/plan'
 import { formatAadhaar } from '@/modules/people/aadhaar'
@@ -58,6 +59,8 @@ export function DetailsModal({ row, onClose }: { row: Pick<RegistrationRow, 'id'
               </div>
             </div>
           </div>
+          {/* the same student in other branches (or a second record here): by mobile, e-mail, date of birth */}
+          <BranchMatches phone={d.phone} email={d.email} dob={d.dob} firstName={d.firstName} excludePersonId={d.personId} />
           <Section title="Student" rows={[
             ['Father\'s name', d.fatherName], ['Mother\'s name', d.motherName], ['Date of birth', fmt(d.dob)], ['Gender', d.gender ? d.gender[0].toUpperCase() + d.gender.slice(1) : null],
             ['Aadhaar no.', d.aadhaarNo ? formatAadhaar(d.aadhaarNo) : null], ['Email ID', d.email], ['Currently', d.occupation], ['Qualification', d.qualification], ['Workplace / college', d.schoolOrCollege], ['Address', d.address],

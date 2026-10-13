@@ -37,7 +37,7 @@ scheduling, walk-in tokens, campaigns/coupons, events, leaderboards, birthday wi
 - 🔁 Stages are new / contacted / follow-up / demo / joined / not-joined / dead (plan said Hot/Warm/Cold/Dormant).
 - 🟡 Counselor sees the whole branch's enquiries (plan: only own); only telecallers are limited to assigned leads.
 - ❌ Follow-up SLA / auto-escalation to branch manager and super admin make new sidelink for this  — the `followup.sla_hours` setting exists but nothing uses it.
-- ❌ Inter-branch student transfer (also blocked by people being stored per branch).
+- ✅ Inter-branch: a mobile / e-mail / date of birth + name typed on a call, lead, enquiry or admission shows the same person in other branches (and this one) with their call / lead / admission, and copies their details in; the student profile shows the other branches. Transfers: the branch a student leaves asks (Registrations → transfer icon), the other accepts in Admissions → Transfers; the student, course, balance, installments, documents and login move; the old registration stays TRANSFERRED with its payments.
 - ✅ Course completed: on its own once a batch of the student has covered the whole syllabus, the course certificate (with the project certificate when chosen) is issued, and the internship letters picked at admission are issued; a manager can also mark it by hand with a reason (Registrations → Update status).
 - Old-form fields (`fildes.md`) not in the UI:
   - Enquiry: **Demo by**, **Final remarks** (columns exist, no input); visited date not editable; no date for "will take time to register".

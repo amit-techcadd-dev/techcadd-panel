@@ -5,11 +5,11 @@ import { useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { deleteRegistrationAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
-import { CalendarClock, Pencil, Eye, FolderOpen, IdCard, IndianRupee, Plus, RefreshCw, X } from 'lucide-react'
+import { ArrowRightLeft, CalendarClock, Pencil, Eye, FolderOpen, IdCard, IndianRupee, Plus, RefreshCw, X } from 'lucide-react'
 import { RegistrationEditModal } from '@/components/registration-letters'
 import { DatesForm, DetailsModal } from '@/components/registration-modals'
 import { MIN_FIRST_PAYMENT } from '@/modules/fees/plan'
-import { completionStatusAction, deleteDocumentAction, listDocumentsAction, markCompletedAction, queryRegistrationsAction, transitionRegistrationAction } from '@/app/actions'
+import { completionStatusAction, deleteDocumentAction, requestTransferAction, listDocumentsAction, markCompletedAction, queryRegistrationsAction, transitionRegistrationAction } from '@/app/actions'
 import type { Completion } from '@/modules/registrations/completion'
 import { DOC_KINDS, docLabel, type DocumentRow } from '@/modules/documents/kinds'
 import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
@@ -41,7 +41,7 @@ export type RegistrationRow = {
   mode: string | null
 }
 
-const STYLE: Record<RegistrationStatus, string> = { active: 'status-green', on_hold: 'status-amber', discontinued: 'status-red', completed: 'status-blue' }
+const STYLE: Record<RegistrationStatus, string> = { active: 'status-green', on_hold: 'status-amber', discontinued: 'status-red', completed: 'status-blue', transferred: 'status-slate' }
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const fmt = (d: string) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 const val = (fd: FormData, k: string) => { const v = fd.get(k); return typeof v === 'string' && v.trim() !== '' ? v.trim() : null }
@@ -58,7 +58,7 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 }
 
 export function RegistrationsPanel({
-  rows, total, summary, catalogs, canCreate, canUpdate, canReactivate, canDelete = false, needsBranch, mode, notify,
+  rows, total, summary, catalogs, canCreate, canUpdate, canReactivate, canDelete = false, transferBranches = [], needsBranch, mode, notify,
 }: {
   rows: RegistrationRow[]
   total: number
@@ -69,11 +69,14 @@ export function RegistrationsPanel({
   /** Delete (to the Recycle Bin): a registration with no payment. */
   canDelete?: boolean
   canReactivate: boolean
+  /** the branches a student can be moved to (shown to those who may ask for a transfer) */
+  transferBranches?: { id: string; name: string }[]
   needsBranch: boolean
   mode: 'list' | 'update'
   notify: (m: string) => void
 }) {
   const list = usePagedList({ rows, total }, queryRegistrationsAction)
+  const [moving, setMoving] = useState<RegistrationRow | null>(null)
   const router = useRouter() // New registration is its own page
   const [editing, setEditing] = useState<RegistrationRow | null>(null)
   const [docsFor, setDocsFor] = useState<RegistrationRow | null>(null)
@@ -141,6 +144,7 @@ export function RegistrationsPanel({
                     {canUpdate && <button className="filter-button icon-only" title="Edit dates (back-date)" aria-label={`Edit dates of ${r.regNo}`} onClick={() => setDating(r)}><CalendarClock size={15} /></button>}
                     <a className="filter-button icon-only" title="Fees: details, installments and fee update request" aria-label={`Fees of ${r.regNo}`} href={`/fees/${r.id}`}><IndianRupee size={15} /></a>
                     {canUpdate && REG_TRANSITIONS[r.status].length > 0 && (r.status !== 'discontinued' || canReactivate) && <button className="filter-button icon-only" title="Update status" aria-label={`Update status of ${r.regNo}`} onClick={() => setEditing(r)}><RefreshCw size={15} /></button>}
+                    {canReactivate && transferBranches.length > 0 && (r.status === 'active' || r.status === 'on_hold') && <button className="filter-button icon-only" title="Transfer to another branch" aria-label={`Transfer ${r.regNo}`} onClick={() => setMoving(r)}><ArrowRightLeft size={15} /></button>}
                   </div></td>
                 </tr>
               ))}
@@ -153,9 +157,38 @@ export function RegistrationsPanel({
       {docsFor && <DocumentsModal row={docsFor} canEdit={canUpdate} onClose={() => setDocsFor(null)} />}
       {viewing && <DetailsModal row={viewing} onClose={() => setViewing(null)} />}
       {dating && <DatesForm row={dating} onClose={() => setDating(null)} onDone={(m) => { setDating(null); notify(m) }} />}
+      {moving && <TransferForm row={moving} branches={transferBranches} onClose={() => setMoving(null)} onDone={(m) => { setMoving(null); notify(m) }} />}
       {editing && <StatusForm row={editing} canComplete={canReactivate} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
       {lettersFor && <RegistrationEditModal registrationId={lettersFor.id} title={`${lettersFor.name} (${lettersFor.regNo})`} classModes={catalogs.classModes} onClose={() => setLettersFor(null)} onSaved={() => { setLettersFor(null); notify('Registration saved'); router.refresh() }} />}
     </section>
+  )
+}
+
+/** The branch a student leaves asks to move them; the other branch accepts it in Transfers, and only then does anything move. */
+function TransferForm({ row, branches, onClose, onDone }: { row: RegistrationRow; branches: { id: string; name: string }[]; onClose: () => void; onDone: (m: string) => void }) {
+  const [to, setTo] = useState('')
+  const [reason, setReason] = useState('')
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (!to) return setError('Choose the branch the student moves to.')
+    start(async () => {
+      const res = await requestTransferAction({ registrationId: row.id, toBranchId: to, reason })
+      if (!res.ok) return setError(res.error)
+      onDone(`Transfer of ${row.regNo} sent to ${branches.find((b) => b.id === to)?.name}: it moves once they accept`)
+    })
+  }
+  return (
+    <Modal title={`Transfer ${row.regNo}`} onClose={onClose}>
+      <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name}. The other branch accepts it; until then the student stays here. On acceptance they get the student, the course, what is still to pay and the coming installments; payments and receipts made here stay here.</p>
+      <form onSubmit={submit}>
+        <div className="form-grid"><label>Move to branch<span className="required-mark">*</span><select value={to} required onChange={(e) => { setTo(e.target.value); setError('') }}><option value="" disabled>Select branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label></div>
+        <label className="full-label">Reason<span className="required-mark">*</span><textarea value={reason} required onChange={(e) => { setReason(e.target.value); setError('') }} placeholder="e.g. Family moved to Phagwara" /></label>
+        {error && <p role="alert" className="form-problem">{error}</p>}
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Sending…' : 'Ask for transfer'}</button></div>
+      </form>
+    </Modal>
   )
 }
 
@@ -176,7 +209,7 @@ function StatusForm({ row, canComplete, onClose, onDone }: { row: RegistrationRo
         if (!res.ok) return setError(res.error)
         return onDone(`${row.regNo} → Completed`)
       }
-      const res = await transitionRegistrationAction({ registrationId: row.id, to, note })
+      const res = await transitionRegistrationAction({ registrationId: row.id, to: to as 'active' | 'on_hold' | 'discontinued', note })
       if (!res.ok) return setError(res.error)
       onDone(`${row.regNo} → ${REG_STATUS_LABEL[to]}`)
     })

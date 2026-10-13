@@ -532,7 +532,7 @@ function feesWhere(query: ListQuery) {
   if (bal === 'due') parts.push(sql`b.balance > 0`)
   if (bal === 'cleared') parts.push(sql`b.balance <= 0`)
   if (bal === 'overdue') parts.push(sql`b.balance > 0 and nx.due_date < current_date`)
-  const status = c.one(['active', 'on_hold', 'discontinued', 'completed'] as const, 'status')
+  const status = c.one(['active', 'on_hold', 'discontinued', 'completed', 'transferred'] as const, 'status')
   if (status) parts.push(sql`r.status = ${status}`)
   if (c.id('dept')) parts.push(sql`r.department_id = ${c.id('dept')}`)
   const range = inRange(sql`nx.due_date`, c.from, c.to)

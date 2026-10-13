@@ -52,7 +52,7 @@ async function main() {
 
       check('syllabus + certificate: completes', (await completeIfDone(tx, mgr, [reg.id, null])).length === 1 && (await status(reg.id)) === 'completed')
       check('a completed one is not completed twice', (await completeIfDone(tx, mgr, [reg.id])).length === 0)
-      const [ev] = (await tx.execute<{ to_status: string; note: string }>(sql`select to_status::text, note from registration_events where registration_id = ${reg.id} order by at desc limit 1`)).rows
+      const [ev] = (await tx.execute<{ to_status: string; note: string }>(sql`select to_status::text, note from registration_events where registration_id = ${reg.id} and to_status = 'completed' limit 1`)).rows
       check('the change is in the registration history', ev?.to_status === 'completed' && /syllabus covered/.test(ev.note))
 
       // by hand

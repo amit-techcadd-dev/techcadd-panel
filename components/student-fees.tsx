@@ -17,11 +17,11 @@ import type { StudentFees } from '@/modules/fees/service'
 const inr = (paise: number | null) => (paise == null ? '—' : '₹' + (paise / 100).toLocaleString('en-IN'))
 const fmt = (d: string | null) => (d ? new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)
-const LEDGER: Record<string, string> = { charge: 'Fee charged', discount: 'Discount', payment: 'Payment', refund: 'Refund', adjustment: 'Adjustment' }
+const LEDGER: Record<string, string> = { charge: 'Fee charged', discount: 'Discount', payment: 'Payment', refund: 'Refund', adjustment: 'Adjustment', transfer: 'Moved to another branch' }
 // How each kind of entry is drawn in the fee history: its name, colour and icon.
 const LEDGER_LOOK: Record<string, [string, string, typeof Banknote]> = {
   charge: ['Fee charged', 'indigo', ReceiptText], discount: ['Discount', 'violet', Percent], payment: ['Payment received', 'green', Banknote],
-  refund: ['Refund', 'red', Undo2], adjustment: ['Adjustment', 'amber', SlidersHorizontal],
+  refund: ['Refund', 'red', Undo2], adjustment: ['Adjustment', 'amber', SlidersHorizontal], transfer: ['Moved to another branch', 'slate', SlidersHorizontal],
 }
 const fmtTime = (d: string) => new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 const REQ: Record<string, [string, string]> = { pending: ['Waiting with accounts', 'status-amber'], approved: ['Approved', 'status-green'], rejected: ['Rejected', 'status-red'] }

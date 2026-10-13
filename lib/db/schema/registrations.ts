@@ -5,7 +5,7 @@ import type { FeePlan } from '@/modules/fees/plan'
 
 const id = () => uuid('id').primaryKey().defaultRandom()
 
-export const registrationStatusEnum = pgEnum('registration_status', ['active', 'on_hold', 'discontinued', 'completed'])
+export const registrationStatusEnum = pgEnum('registration_status', ['active', 'on_hold', 'discontinued', 'completed', 'transferred'])
 export const registrationKindEnum = pgEnum('registration_kind', ['new', 'upgrade'])
 
 // A person enrolling in a course. Personal details live on `persons` (P2), not here.

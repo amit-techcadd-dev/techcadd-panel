@@ -5,7 +5,7 @@ import { registrations } from './registrations'
 
 const id = () => uuid('id').primaryKey().defaultRandom()
 
-export const ledgerEntryEnum = pgEnum('ledger_entry_type', ['charge', 'discount', 'payment', 'refund', 'adjustment'])
+export const ledgerEntryEnum = pgEnum('ledger_entry_type', ['charge', 'discount', 'payment', 'refund', 'adjustment', 'transfer'])
 export const installmentStatusEnum = pgEnum('installment_status', ['scheduled', 'paid', 'cancelled'])
 
 // Money is a ledger (P4): append-only, signed paise. balance = sum(amount). charge/refund +, discount/payment -.

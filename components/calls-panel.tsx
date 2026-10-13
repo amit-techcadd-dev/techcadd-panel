@@ -1,7 +1,8 @@
 'use client'
 
 import { AddButton } from '@/components/branch-gate'
-import { useEffect, useState, useTransition } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
+import { BranchMatches, fillForm } from '@/components/branch-matches'
 import { Eye, Pencil, PhoneCall, Plus, Trash2 } from 'lucide-react'
 import { callFollowUpsAction, deleteCallAction, followUpCallAction, logCallAction, promoteCallAction, queryCallsAction, updateCallAction } from '@/app/actions'
 import { fmtDateTime, heat, Interest, localInput } from '@/components/enquiries-panel'
@@ -196,6 +197,8 @@ function CallForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClose: 
   const [deptId, setDeptId] = useState('')
   const [lead, setLead] = useState<Lead>(NEW_LEAD)
   const [followUp, setFollowUp] = useState('')
+  const [phone, setPhone] = useState('')
+  const formRef = useRef<HTMLFormElement>(null)
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -216,13 +219,14 @@ function CallForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClose: 
   }
   return (
     <Modal title="Log random call" onClose={onClose}>
-      <form onSubmit={submit}>
+      <form ref={formRef} onSubmit={submit}>
         <div className="form-grid">
           <p className="form-legend">Caller</p>
           <label>First name<span className="required-mark">*</span><input name="firstName" required autoFocus placeholder="e.g. Aman" /></label>
           <label>Last name<input name="lastName" placeholder="Optional" /></label>
-          <label>Contact no.<span className="required-mark">*</span><input name="phone" type="tel" required placeholder="10-digit mobile" /></label>
+          <label>Contact no.<span className="required-mark">*</span><input name="phone" type="tel" required placeholder="10-digit mobile" onChange={(e) => setPhone(e.target.value)} /></label>
           <label>Alternate no.<input name="altPhone" type="tel" placeholder="Optional" /></label>
+          <BranchMatches phone={phone} onUse={(m) => fillForm(formRef.current, { firstName: m.firstName, lastName: m.lastName, altPhone: m.altPhone })} />
           <label>Qualification<input name="qualification" placeholder="e.g. B.Tech, 12th" /></label>
           <label>College / school name<input name="college" placeholder="Optional" /></label>
           <p className="form-legend">Interested in</p>
