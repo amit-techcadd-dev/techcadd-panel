@@ -7,7 +7,7 @@ import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 
-export type TemplateKey = 'birthday_email' | 'birthday_card' | 'ticket_reply_email' | 'help_request_email' | 'help_chosen_email'
+export type TemplateKey = 'birthday_email' | 'birthday_card' | 'certificate_email' | 'ticket_reply_email' | 'help_request_email' | 'help_chosen_email'
 type Def = { label: string; about: string; subjectLabel: string; bodyLabel: string; vars: Record<string, string>; subject: string; body: string }
 
 export const TEMPLATES: Record<TemplateKey, Def> = {
@@ -29,6 +29,28 @@ Team techcadd`,
     subjectLabel: 'Heading', bodyLabel: 'Message', vars: { first_name: 'First name', branch: 'Branch name', age: 'Age reached today' },
     subject: 'Happy Birthday, {{first_name}}!',
     body: 'Wishing you a fantastic day and a year full of learning, success and happiness. Keep shining — we are proud to be part of your journey!',
+  },
+  certificate_email: {
+    label: 'Certificate issued e-mail', about: 'Sent to the student as soon as their course certificate is issued, with the links to view, download and verify it.',
+    subjectLabel: 'Subject', bodyLabel: 'Message',
+    vars: { first_name: 'First name', course: 'Course', cert_no: 'Certificate number', branch: 'Branch name', certificate_link: 'Link to view / download the certificate', project_link: 'Link to the project certificate (empty when there is none)', verify_link: 'Public verification link' },
+    subject: 'Congratulations {{first_name}}! Your techcadd certificate is ready 🎓',
+    body: `Dear {{first_name}},
+
+Congratulations on completing {{course}}! 🎉
+
+Your certificate {{cert_no}} has been issued by {{branch}}.
+
+View and download it: {{certificate_link}}
+{{project_link}}
+
+Anyone (an employer, a college) can check it is genuine here: {{verify_link}}
+
+You can also find it any time in your student portal (Documents).
+
+We wish you every success ahead!
+
+Team techcadd`,
   },
   ticket_reply_email: {
     label: 'Help desk reply e-mail', about: 'Sent to a student when the branch answers their help desk ticket.',

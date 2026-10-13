@@ -21,6 +21,7 @@ import { activateBranch, branchSetup, createBranch, resendLogin, roleNames, setH
 import { mailLogins, type Mailed } from '@/modules/branches/welcome'
 import { eq, sql, type SQL } from 'drizzle-orm'
 import { completeIfDone, completionStatus, markCompleted } from '@/modules/registrations/completion'
+import { certificateIssuedMail } from '@/modules/certificates/mail'
 import { acceptTransfer, assertTransferBranch, cancelTransfer, rejectTransfer, requestTransfer } from '@/modules/registrations/transfer'
 import { branchMatches, type MatchQuery } from '@/modules/people/matches'
 import { deleteAnnouncementTemplate, fillTemplate, resetTemplate as resetMessageTemplate, resolveTemplate, saveAnnouncementTemplate, saveTemplate as saveMessageTemplate } from '@/modules/templates/service'
@@ -559,7 +560,19 @@ export async function approveCertificateAction(requestId: string) {
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await approveCertificate(tx, actor, requestId)).certNo))
-  if (res.ok) { await completeCoursesOf(actor, sql`select registration_id as id from certificate_requests where id = ${requestId}::uuid`); revalidatePath('/', 'layout') }
+  if (res.ok) {
+    await completeCoursesOf(actor, sql`select registration_id as id from certificate_requests where id = ${requestId}::uuid`)
+    revalidatePath('/', 'layout')
+    // the student is told by e-mail, after the response (best effort: the portal shows it anyway)
+    const origin = await appOrigin()
+    after(async () => {
+      try {
+        const m = await certificateIssuedMail(requestId, origin)
+        const mail = m ? await providerFor('email', m.branchId) : null
+        if (m && mail) { const r = await mail.send({ channel: 'email', to: m.to, template: 'certificate_issued', subject: m.subject, body: m.body }); if (!r.ok) log.warn('certificate.mail_failed', { requestId, error: r.error }) }
+      } catch (e) { log.warn('certificate.mail_failed', { requestId, error: e instanceof Error ? e.message : String(e) }) }
+    })
+  }
   return res
 }
 
