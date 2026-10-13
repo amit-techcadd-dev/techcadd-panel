@@ -104,7 +104,7 @@ export function RegistrationsPanel({
         <div><strong className="text-blue">{summary.toConvert}</strong><span>Enquiries to convert</span></div>
       </div>
       <div className="panel table-panel">
-        <ListToolbar list={list} placeholder={mode === 'update' ? 'Search by registration ID…' : 'Search name, phone or registration ID…'} autoFocus={mode === 'update'} dateLabel="Enrolled"
+        <ListToolbar list={list} exportList={'registrations'} placeholder={mode === 'update' ? 'Search by registration ID…' : 'Search name, phone or registration ID…'} autoFocus={mode === 'update'} dateLabel="Enrolled"
           filters={[
             { key: 'status', label: 'Status', options: (Object.keys(REG_STATUS_LABEL) as RegistrationStatus[]).map((k) => ({ value: k, label: REG_STATUS_LABEL[k] })) },
             { key: 'dept', label: 'Department', options: opts(catalogs.departments, (d) => d.id, (d) => d.name) },

@@ -64,7 +64,7 @@ export function LogsPanel({ rows, total, filters, branches, deleted, canRestore,
         </div>
       )}
       <div className="panel table-panel" style={tab === 'activity' ? undefined : { display: 'none' }}>
-        <ListToolbar list={list} placeholder="Search person, action or record…" dateLabel="When"
+        <ListToolbar list={list} exportList={'logs'} placeholder="Search person, action or record…" dateLabel="When"
           filters={[
             ...(showBranch ? [{ key: 'branch', label: 'Branch', options: branches.map((b) => ({ value: b.id, label: `${b.code} — ${b.name}` })) }] : []),
             { key: 'entity', label: 'Area', options: filters.entities },

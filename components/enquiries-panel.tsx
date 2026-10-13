@@ -173,7 +173,7 @@ export function EnquiriesPanel({
       </div>
 
       <div className="panel table-panel">
-        <ListToolbar list={list} placeholder={mode === 'update' ? 'Search by phone no.…' : 'Search name, phone or enquiry no.…'} autoFocus={mode === 'update'} dateLabel={mode === 'list' ? 'Visit date' : 'Enquiry date'}
+        <ListToolbar list={list} exportList={mode === 'mine' ? 'my-leads' : mode === 'leads' ? 'leads' : mode === 'update' ? 'enquiry-update' : 'enquiries'} placeholder={mode === 'update' ? 'Search by phone no.…' : 'Search name, phone or enquiry no.…'} autoFocus={mode === 'update'} dateLabel={mode === 'list' ? 'Visit date' : 'Enquiry date'}
           filters={[
             { key: 'status', label: 'Status', options: (Object.keys(STATUS_LABEL) as EnquiryStatus[]).map((k) => ({ value: k, label: STATUS_LABEL[k] })) },
             { key: 'follow', label: 'Follow-up', options: FOLLOW },

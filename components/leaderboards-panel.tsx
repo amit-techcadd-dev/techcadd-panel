@@ -4,6 +4,7 @@
 import { useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { DateInput } from '@/components/date-input'
+import { ExportButton } from '@/components/export-button'
 import type { Leaderboards } from '@/modules/reports/leaderboards'
 import { MIN_LEADS } from '@/modules/reports/leaderboard-rules'
 
@@ -57,6 +58,8 @@ export function LeaderboardsPanel({ data, from, to, today, batch, me, scope, sho
           <h1>Leaderboards</h1>
           <p className="subheading">Who led from {long(from)} to {long(to)}{scope ? ` · ${scope}` : ''}. Worked out live from the records; your own row is shaded.</p>
         </div>
+        {/* the board on screen, for the same period (and batch) */}
+        <div className="heading-actions"><ExportButton list={`leaderboard-${tab}`} query={{ from, to, f: batch ? { batch } : {} }} /></div>
       </div>
 
       <div className="panel col-filters">

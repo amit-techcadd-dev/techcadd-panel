@@ -88,7 +88,7 @@ export function FeesPanel({
       {requests.length > 0 && <FeeRequests requests={requests} canDecide={canEdit} notify={notify} />}
       <DueMonths dues={dues} active={list.filter('month') || null} pick={(k) => list.setFilter('month', k)} />
       <div className="panel table-panel">
-        <ListToolbar list={list} placeholder="Search by registration ID, name or phone…" dateLabel="Next due" dateFuture
+        <ListToolbar list={list} exportList={'fees'} placeholder="Search by registration ID, name or phone…" dateLabel="Next due" dateFuture
           filters={[
             { key: 'month', label: 'Due in', options: dues.map((m) => ({ value: m.key, label: monthName(m.key) })) },
             { key: 'balance', label: 'Balance', options: [{ value: 'due', label: 'Has dues' }, { value: 'overdue', label: 'Overdue' }, { value: 'cleared', label: 'Cleared' }] },

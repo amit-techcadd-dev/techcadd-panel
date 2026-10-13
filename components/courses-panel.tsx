@@ -81,7 +81,7 @@ export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, canS
         </div>
       )}
       <div className="panel table-panel">
-        <ListToolbar list={list} placeholder="Search courses…"
+        <ListToolbar list={list} exportList="courses" placeholder="Search courses…"
           filters={[
             { key: 'dept', label: 'Department', options: [...new Set(rows.map((c) => c.department))].sort().map((d) => ({ value: d, label: d })) },
             { key: 'fee', label: 'Fee', options: [{ value: 'u25', label: 'Under ₹25,000' }, { value: '25to50', label: '₹25,000 – ₹50,000' }, { value: 'o50', label: 'Over ₹50,000' }] },

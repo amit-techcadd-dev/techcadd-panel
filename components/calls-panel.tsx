@@ -134,7 +134,7 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
         <div><strong className="text-amber">{summary.total - summary.converted}</strong><span>Not visited yet</span></div>
       </div>
       <div className="panel table-panel">
-        <ListToolbar list={list} placeholder="Search name, phone, status or remarks…" dateLabel="Call date"
+        <ListToolbar list={list} exportList={'calls'} placeholder="Search name, phone, status or remarks…" dateLabel="Call date"
           filters={[
             ...(showBranch ? [{ key: 'branch', label: 'Branch', options: opts(branches, (b) => b.id, (b) => `${b.code} — ${b.name}`) }] : []),
             { key: 'converted', label: 'Visit', options: [{ value: 'no', label: 'Not visited yet' }, { value: 'yes', label: 'Visited (enquiry)' }] },

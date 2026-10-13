@@ -24,7 +24,6 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 
 **Biggest things still missing:**
 - Online payment gateway and a GST tax invoice.
-- Excel export.
 - Database backup.
 - Expenses and staff attendance / payroll.
 - Demo-class scheduling and walk-in tokens.
@@ -114,7 +113,7 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 - ✅ Leaderboards: telecaller / counselor conversion %, trainer index, student ranking.
 - 🐞 Collections count reversed payments; transferred students are counted twice in registration counts and graphs; the dues figures differ between Reports and the Fees page (section 3).
 - ❌ Campaign ROI / UTM tracking.
-- ❌ **No Excel / CSV download** of any list (only through the API).
+- ✅ **Export to Excel (.xlsx), CSV and PDF** on every list — enquiries, leads, my leads, all enquiries, random calls, registrations, fees, students, activity log, courses, users & staff, transfers, help desk tickets and the three leaderboards — with the screen's search, filters, dates and sort, all pages (up to 10,000 rows); every download is in the activity log. 🟡 PDFs print "Rs." and "?" for Indian scripts (standard fonts).
 
 ### Platform
 - ✅ CI runs the typecheck and every test suite.
@@ -210,7 +209,7 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 
 1. **Fix the 🐞 money bugs 1–12 and the 🔒 items 1–3** (section 3) before going live.
 2. **Daily database backup** (pg_dump to off-site storage) + a restore drill.
-3. **Excel download** on Fees (dues, collection), Registrations, Enquiries, Students, Leaderboards.
+3. ✅ Excel / CSV / PDF export on every list (done). Next: collection and dues reports, attendance and internship lists.
 4. **GST tax invoice**: CGST / SGST split, SAC code, its own invoice series per branch per financial year (or decide to drop GST).
 5. **Online payment** (Razorpay / Cashfree / UPI) from the portal and a WhatsApp pay-link; the receipt comes from the same flow.
 6. **WhatsApp provider set-up** for reminders, certificate issued, birthday, ticket replies (the queue is ready).

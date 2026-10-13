@@ -73,7 +73,7 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canSe
         <div><strong className="text-blue">{summary.issued}</strong><span>Issued</span></div>
       </div>
       <div className="panel table-panel">
-        <ListToolbar list={list} placeholder="Search name, phone, registration ID or certificate no.…" dateLabel="Enrolled"
+        <ListToolbar list={list} exportList={'students'} placeholder="Search name, phone, registration ID or certificate no.…" dateLabel="Enrolled"
           filters={[
             { key: 'cert', label: 'Certificate', options: [{ value: 'eligible', label: 'Eligible now' }, { value: 'blocked', label: 'Not yet eligible' }, { value: 'pending', label: 'Awaiting approval' }, { value: 'issued', label: 'Issued' }, { value: 'revoked', label: 'Revoked' }] },
             { key: 'status', label: 'Registration', options: [{ value: 'active', label: 'Active' }, { value: 'on_hold', label: 'On hold' }, { value: 'discontinued', label: 'Discontinued' }, { value: 'completed', label: 'Completed' }, { value: 'transferred', label: 'Transferred' }] },

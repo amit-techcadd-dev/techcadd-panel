@@ -51,7 +51,7 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
         <div className="heading-actions">{canCreate && <button className="button primary" onClick={() => setAdding(true)}><Plus size={17} /> Add staff</button>}</div>
       </div>
       <div className="panel table-panel">
-        <ListToolbar list={list} placeholder="Search name, e-mail, phone or role…" dateLabel="Added"
+        <ListToolbar list={list} exportList="staff" placeholder="Search name, e-mail, phone or role…" dateLabel="Added"
           filters={[
             { key: 'role', label: 'Role', options: roles.map((r) => ({ value: r.key, label: r.name })) },
             ...(branchOpts.length > 1 ? [{ key: 'branch', label: 'Branch', options: branchOpts }] : []),

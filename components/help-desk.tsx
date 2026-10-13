@@ -9,6 +9,7 @@ import { AlertTriangle, CheckCircle2, Clock, LifeBuoy, Plus, Send, Star, UserRou
 import { Rate, Stars } from '@/components/ticket-rating'
 import { assignTicketAction, closeTicketAction, escalateTicketAction, raiseInternalTicketAction, replyTicketAction, setTicketPriorityAction, ticketAssigneesAction, ticketMessagesAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
+import { ExportButton } from '@/components/export-button'
 import { useNotify } from '@/components/panel-shell'
 import type { TicketMessage, TicketRow } from '@/modules/support/service'
 
@@ -68,6 +69,7 @@ export function HelpDesk({ rows, categories, internalCategories = [], priorities
         </div>
         <div className="heading-actions">
           {avg != null && <span className="status-badge status-slate" title={`${rated.length} rating${rated.length === 1 ? '' : 's'}`}><Star size={13} fill="#f59e0b" color="#f59e0b" /> {avg} / 5</span>}
+          {mode === 'desk' && <ExportButton list="tickets" />}
           {internalCategories.length > 0 && <button type="button" className="button primary" onClick={() => setRaising(true)}><Plus size={16} /> Raise a ticket</button>}
         </div>
       </div>

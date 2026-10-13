@@ -21,3 +21,6 @@ deploy.env
 
 # legacy import reject reports (contain student data)
 import-rejects-*.csv
+
+# files made by pnpm test:export
+/.export-test/

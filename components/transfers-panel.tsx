@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import { ArrowRight } from 'lucide-react'
 import { acceptTransferAction, cancelTransferAction, rejectTransferAction } from '@/app/actions'
 import { Modal } from '@/components/modal'
+import { ExportButton } from '@/components/export-button'
 import type { TransferRow } from '@/modules/registrations/transfer'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
@@ -54,6 +55,7 @@ export function TransfersPanel({ rows, canAccept, canCancel, scope }: { rows: Tr
           <h1>Student transfers</h1>
           <p className="subheading">Students moving between branches{scope ? ` · ${scope}` : ''}. The branch a student leaves asks (Registrations → transfer icon); the branch they go to accepts here. Until then the student stays where they are.</p>
         </div>
+        <div className="heading-actions"><ExportButton list="transfers" /></div>
       </div>
       <div className="table-summary">
         <div><strong className="text-amber">{count((r) => r.status === 'pending')}</strong><span>Waiting</span></div>

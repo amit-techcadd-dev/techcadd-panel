@@ -1,6 +1,7 @@
 'use client'
 // One toolbar for every list screen: search, screen-specific filters, a date range (presets or custom) and sort.
 import { useState } from 'react'
+import { ExportButton } from '@/components/export-button'
 import { ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, Search, X } from 'lucide-react'
 import type { ListQuery } from '@/lib/list-query'
 import { DateInput } from '@/components/date-input'
@@ -43,8 +44,10 @@ function preset(key: string): [string, string] {
 const PAST = [['today', 'Today'], ['yesterday', 'Yesterday'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days'], ['month', 'This month'], ['last_month', 'Last month']]
 const FUTURE = [['today', 'Today'], ['next7', 'Next 7 days'], ['7d', 'Last 7 days'], ['month', 'This month'], ['last_month', 'Last month']]
 
-export function ListToolbar({ list, placeholder, autoFocus, filters = [], dateLabel, dateFuture, sorts = [] }: {
+export function ListToolbar({ list, placeholder, autoFocus, filters = [], dateLabel, dateFuture, sorts = [], exportList }: {
   list: ListControls; placeholder: string; autoFocus?: boolean; filters?: FilterDef[]
+  /** the list's key in modules/exports/lists.ts: shows Export (Excel / CSV / PDF of what the list shows, all pages) */
+  exportList?: string
   /** e.g. "Call date"; omit to hide the date filter. */
   dateLabel?: string
   /** Offer "Next 7 days" (for due / follow-up dates). */
@@ -106,6 +109,7 @@ export function ListToolbar({ list, placeholder, autoFocus, filters = [], dateLa
           </label>
         )}
         {(list.filtered || sortValue) && <button type="button" className="filter-button" onClick={() => { setCustom(false); list.reset() }}><X size={13} /> Clear</button>}
+        {exportList && <ExportButton list={exportList} query={list.query} />}
       </div>
     </div>
   )
