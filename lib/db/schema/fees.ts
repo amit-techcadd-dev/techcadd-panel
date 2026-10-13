@@ -1,4 +1,5 @@
-import { bigint, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import { bigint, check, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import type { FeePlanInput } from '@/modules/fees/service'
 import { branches, lookups, users } from './core'
 import { registrations } from './registrations'
@@ -37,7 +38,7 @@ export const installments = pgTable(
     status: installmentStatusEnum('status').notNull().default('scheduled'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('installments_due_idx').on(t.branchId, t.status, t.dueDate)],
+  (t) => [index('installments_due_idx').on(t.branchId, t.status, t.dueDate), index('installments_registration_idx').on(t.registrationId, t.status, t.dueDate)],
 )
 
 export const payments = pgTable(
@@ -56,7 +57,7 @@ export const payments = pgTable(
     receivedBy: uuid('received_by').references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('payments_reg_idx').on(t.registrationId, t.paidAt)],
+  (t) => [index('payments_reg_idx').on(t.registrationId, t.paidAt), index('payments_registration_idx2').on(t.registrationId), index('payments_manual_slip_idx').on(t.branchId, sql`lower(manual_slip_no)`).where(sql`manual_slip_no IS NOT NULL`)],
 )
 
 // Immutable, gapless (per branch per financial year), 1:1 with a payment.
@@ -90,7 +91,7 @@ export const feeChangeRequests = pgTable(
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     decisionNote: text('decision_note'),
   },
-  (t) => [index('fee_change_requests_branch_idx').on(t.branchId, t.status, t.requestedAt)],
+  (t) => [index('fee_change_requests_branch_idx').on(t.branchId, t.status, t.requestedAt), uniqueIndex('fee_change_requests_open_uq').on(t.registrationId).where(sql`status = 'pending'`)],
 )
 
 // Accounts checks the fees admissions collects: a remark on a student's fees (or one receipt) for them to fix.
@@ -109,5 +110,23 @@ export const feeRemarks = pgTable(
     fixedAt: timestamp('fixed_at', { withTimezone: true }),
     fixNote: text('fix_note'),
   },
-  (t) => [index('fee_remarks_branch_idx').on(t.branchId, t.status, t.raisedAt)],
+  (t) => [index('fee_remarks_branch_idx').on(t.branchId, t.status, t.raisedAt), index('fee_remarks_reg_idx').on(t.registrationId)],
+)
+
+// A payment taken back: entered by mistake (wrong_entry) or money given back (refund). The payment row stays; its
+// receipt shows CANCELLED / REFUNDED and the ledger gets the opposite entry.
+export const paymentReversals = pgTable(
+  'payment_reversals',
+  {
+    paymentId: uuid('payment_id').primaryKey().references(() => payments.id),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    registrationId: uuid('registration_id').notNull().references(() => registrations.id),
+    kind: text('kind').notNull(), // wrong_entry | refund
+    reason: text('reason').notNull(),
+    refundMode: text('refund_mode'),
+    refundRef: text('refund_ref'),
+    reversedBy: uuid('reversed_by').references(() => users.id),
+    reversedAt: timestamp('reversed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('payment_reversals_reg_idx').on(t.registrationId), check('payment_reversals_kind_ck', sql`kind IN ('wrong_entry', 'refund')`)],
 )

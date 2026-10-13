@@ -1,6 +1,8 @@
+import { sql } from 'drizzle-orm'
 import { customType, index, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
 import { branches, users } from './core'
 import { registrations } from './registrations'
+import { payments } from './fees'
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' })
 
@@ -13,7 +15,7 @@ export const registrationDocuments = pgTable(
     branchId: uuid('branch_id').notNull().references(() => branches.id),
     registrationId: uuid('registration_id').notNull().references(() => registrations.id),
     kind: text('kind').notNull(), // photo | id_proof | marksheet | payment_proof | other
-    paymentId: uuid('payment_id'), // payment_proof only: the payment it proves
+    paymentId: uuid('payment_id').references(() => payments.id), // payment_proof only: the payment it proves
     fileName: text('file_name').notNull(),
     mime: text('mime').notNull(),
     sizeBytes: integer('size_bytes').notNull(),
@@ -22,5 +24,5 @@ export const registrationDocuments = pgTable(
     uploadedBy: uuid('uploaded_by').references(() => users.id),
     uploadedAt: timestamp('uploaded_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('registration_documents_reg_idx').on(t.registrationId, t.uploadedAt)],
+  (t) => [index('registration_documents_reg_idx').on(t.registrationId, t.uploadedAt), index('registration_documents_payment_idx').on(t.paymentId).where(sql`payment_id IS NOT NULL`)],
 )

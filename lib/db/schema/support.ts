@@ -1,4 +1,5 @@
-import { boolean, date, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import { boolean, date, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { branches, users } from './core'
 import { persons } from './admissions'
 import { registrations } from './registrations'
@@ -7,7 +8,7 @@ import { registrations } from './registrations'
 // status: open (waiting for the branch) -> answered (waiting for the student) -> closed
 export const supportTickets = pgTable('support_tickets', {
   id: uuid('id').primaryKey().defaultRandom(),
-  ticketNo: text('ticket_no').notNull(), // TKT-00001, set by the database
+  ticketNo: text('ticket_no').notNull().default(sql`'TKT-' || lpad(nextval('support_ticket_seq')::text, 5, '0')`), // TKT-00001, set by the database
   branchId: uuid('branch_id').notNull().references(() => branches.id),
   registrationId: uuid('registration_id').references(() => registrations.id),
   personId: uuid('person_id').references(() => persons.id), // the student (null on an internal ticket)
@@ -31,7 +32,8 @@ export const supportTickets = pgTable('support_tickets', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   closedAt: timestamp('closed_at', { withTimezone: true }),
-})
+},
+  (t) => [index('support_tickets_due_idx').on(t.status, t.dueAt), index('support_tickets_created_by_idx').on(t.createdBy), uniqueIndex('support_tickets_no_uq').on(t.ticketNo), index('support_tickets_branch_idx').on(t.branchId, t.status, t.updatedAt), index('support_tickets_person_idx').on(t.personId), index('support_tickets_assigned_idx').on(t.assignedTo, t.status)])
 
 export const supportMessages = pgTable('support_messages', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -41,7 +43,8 @@ export const supportMessages = pgTable('support_messages', {
   fromStaff: boolean('from_staff').notNull().default(false),
   body: text('body').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
+},
+  (t) => [index('support_messages_ticket_idx').on(t.ticketId, t.createdAt)])
 
 // The notice board students see: head office posts to every branch (branchId null) or one; a branch manager to theirs.
 export const announcements = pgTable('announcements', {
@@ -54,4 +57,5 @@ export const announcements = pgTable('announcements', {
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
-})
+},
+  (t) => [index('announcements_branch_idx').on(t.branchId, t.createdAt)])

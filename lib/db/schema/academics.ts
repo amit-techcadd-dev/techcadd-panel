@@ -1,6 +1,9 @@
-import { boolean, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, time, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import { boolean, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, time, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { branches, courses, departments, users } from './core'
 import { registrations } from './registrations'
+import { registrationDocuments } from './documents'
+import { tests } from './teaching'
 
 const id = () => uuid('id').primaryKey().defaultRandom()
 const ts = (n: string) => timestamp(n, { withTimezone: true })
@@ -24,7 +27,7 @@ export const batches = pgTable(
     isActive: boolean('is_active').notNull().default(true),
     createdAt: ts('created_at').notNull().defaultNow(),
     deletedAt: ts('deleted_at'), // in the Recycle Bin
-    deletedBy: uuid('deleted_by'),
+    deletedBy: uuid('deleted_by').references(() => users.id),
   },
   (t) => [unique('batches_branch_name_uq').on(t.branchId, t.name)],
 )
@@ -37,7 +40,7 @@ export const batchMembers = pgTable(
     branchId: uuid('branch_id').notNull().references(() => branches.id),
     joinedAt: ts('joined_at').notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.batchId, t.registrationId] })],
+  (t) => [primaryKey({ columns: [t.batchId, t.registrationId] }), index('batch_members_registration_idx').on(t.registrationId)],
 )
 
 export const classSessions = pgTable(
@@ -62,7 +65,7 @@ export const attendance = pgTable(
     present: boolean('present').notNull(),
     markedBy: uuid('marked_by').references(() => users.id),
   },
-  (t) => [primaryKey({ columns: [t.sessionId, t.registrationId] })],
+  (t) => [primaryKey({ columns: [t.sessionId, t.registrationId] }), index('attendance_registration_idx').on(t.registrationId)],
 )
 
 export const assessmentKindEnum = pgEnum('assessment_kind', ['assignment', 'test', 'capstone'])
@@ -79,12 +82,12 @@ export const assessments = pgTable(
     maxScore: integer('max_score'),
     approvedBy: uuid('approved_by').references(() => users.id), // capstone: trainer sign-off
     approvedAt: ts('approved_at'),
-    testId: uuid('test_id'), // a test of the batch (tests table); null for older one-off grades and the capstone
-    sheetDocId: uuid('sheet_doc_id'), // photo of the answer sheet (registration_documents)
+    testId: uuid('test_id').references(() => tests.id, { onDelete: 'cascade' }), // a test of the batch (tests table); null for older one-off grades and the capstone
+    sheetDocId: uuid('sheet_doc_id').references(() => registrationDocuments.id), // photo of the answer sheet (registration_documents)
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: ts('created_at').notNull().defaultNow(),
   },
-  (t) => [index('assessments_reg_idx').on(t.registrationId, t.kind)],
+  (t) => [index('assessments_reg_idx').on(t.registrationId, t.kind), uniqueIndex('assessments_test_reg_uq').on(t.testId, t.registrationId).where(sql`test_id IS NOT NULL`)],
 )
 
 export const certRequestStatusEnum = pgEnum('cert_request_status', ['pending', 'approved', 'rejected'])
@@ -107,7 +110,7 @@ export const certificateRequests = pgTable(
     certCourseTitle: text('cert_course_title'), // what the certificate should print instead of the course name (null = the course's)
     certTools: text('cert_tools').array(), // the tools / modules it should list instead of the course's (null = the course's)
   },
-  (t) => [index('cert_req_status_idx').on(t.branchId, t.status)],
+  (t) => [index('cert_req_status_idx').on(t.branchId, t.status), index('certificate_requests_registration_idx').on(t.registrationId, t.requestedAt.desc())],
 )
 
 export const certificates = pgTable(

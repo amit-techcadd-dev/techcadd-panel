@@ -1,4 +1,5 @@
-import { boolean, customType, date, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import { boolean, customType, date, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { branches, users } from './core'
 import { registrations } from './registrations'
 
@@ -11,7 +12,8 @@ export const letterTemplates = pgTable('letter_templates', {
   body: text('body').notNull(),
   updatedBy: uuid('updated_by').references(() => users.id),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-})
+},
+  (t) => [uniqueIndex('letter_templates_kind_name_uq').on(t.kind, sql`lower(name)`)])
 
 // An intern and their two letters: the selection letter, then the completion certificate.
 // status: offer_requested -> offer_issued -> completion_requested -> completed (or cancelled)
@@ -41,8 +43,8 @@ export const internships = pgTable('internships', {
   project: text('project'),
   status: text('status').notNull().default('offer_requested'),
   wantsOffer: boolean('wants_offer').notNull().default(true), // false: only the completion certificate is needed
-  offerTemplateId: uuid('offer_template_id'), // null = Standard
-  completionTemplateId: uuid('completion_template_id'),
+  offerTemplateId: uuid('offer_template_id').references(() => letterTemplates.id, { onDelete: 'set null' }), // null = Standard
+  completionTemplateId: uuid('completion_template_id').references(() => letterTemplates.id, { onDelete: 'set null' }),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   offerIssuedBy: uuid('offer_issued_by').references(() => users.id),
@@ -54,7 +56,8 @@ export const internships = pgTable('internships', {
   completedAt: timestamp('completed_at', { withTimezone: true }),
   completionText: text('completion_text'), // the certificate as issued (frozen)
   cancelReason: text('cancel_reason'),
-})
+},
+  (t) => [index('internships_branch_idx').on(t.branchId, t.status, t.toDate), uniqueIndex('internships_ref_uq').on(t.refNo), uniqueIndex('internships_registration_uq').on(t.registrationId).where(sql`registration_id IS NOT NULL AND status <> 'cancelled'`)])
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' })
 

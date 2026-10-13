@@ -39,7 +39,7 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 7. ✅ ~~A staff member moved to another branch keeps the old branch for up to 12 h~~ — fixed: the branch is read live on every request (`lib/auth/acting.ts`), never from the sign-in session.
 8. 🔒 A transfer matches the person in the new branch by mobile only: a shared family number can attach the student to someone else's record or login.
 9. 🔒 Newer tables get DELETE (and UPDATE) through the database's default grant: `fee_remarks`, `registration_transfers`, `syllabus_changes`, `support_messages`.
-10. Drizzle schema is behind the SQL (43 tables in `lib/db/schema` vs the migrations): never run `drizzle-kit push/generate`.
+10. ✅ ~~Drizzle schema is behind the SQL~~ — fixed: `lib/db/schema` now mirrors the database (64 tables: every column, type, default, foreign key and index), and `pnpm test:schema` (in `test:all` / CI) fails on any drift. Migrations stay hand-written SQL: `pnpm db:generate` refuses (snapshots stop at 0028; RLS, functions and triggers live only in SQL).
 
 ---
 

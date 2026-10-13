@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import {
   boolean,
   customType,
@@ -9,13 +10,14 @@ import {
   primaryKey,
   text,
   timestamp,
+  type AnyPgColumn,
   unique,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
 
 /** Binary data (signature images), stored in the database so a redeploy cannot lose it. */
-const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' })
+export const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' })
 
 export const lookupKindEnum = pgEnum('lookup_kind', [
   'enquiry_source',
@@ -53,7 +55,7 @@ export const branches = pgTable(
     isActive: boolean('is_active').notNull().default(true),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex('branches_code_uq').on(t.code), uniqueIndex('branches_cert_code_uq').on(t.certCode)],
+  (t) => [uniqueIndex('branches_code_uq').on(t.code), uniqueIndex('branches_cert_code_uq').on(t.certCode), uniqueIndex('branches_website_host_uq').on(t.websiteHost).where(sql`website_host IS NOT NULL`)],
 )
 
 // ---- Users ----------------------------------------------------------------
@@ -74,7 +76,7 @@ export const users = pgTable(
     branchMade: boolean('branch_made').notNull().default(false), // made by branch staff: the branch may change it; otherwise head office's
     createdAt: createdAt(),
     deletedAt: deletedAt(),
-    deletedBy: uuid('deleted_by'),
+    deletedBy: uuid('deleted_by').references((): AnyPgColumn => users.id),
   },
   (t) => [uniqueIndex('users_email_uq').on(t.email), index('users_branch_idx').on(t.branchId)],
 )
@@ -131,10 +133,10 @@ export const departments = pgTable(
     headSignature: bytea('head_signature'),
     headSignatureMime: text('head_signature_mime'), // image/png | image/jpeg
     status: text('status').notNull().default('approved'), // approved | pending | rejected
-    requestedBy: uuid('requested_by'),
-    requestedBranchId: uuid('requested_branch_id'),
+    requestedBy: uuid('requested_by').references(() => users.id),
+    requestedBranchId: uuid('requested_branch_id').references(() => branches.id),
     requestedAt: timestamp('requested_at', { withTimezone: true }),
-    decidedBy: uuid('decided_by'),
+    decidedBy: uuid('decided_by').references(() => users.id),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     rejectionReason: text('rejection_reason'),
   },
@@ -153,14 +155,14 @@ export const courses = pgTable(
     durationWeeks: integer('duration_weeks'),
     isActive: boolean('is_active').notNull().default(true),
     deletedAt: deletedAt(), // in the Recycle Bin (hidden from the course lists)
-    deletedBy: uuid('deleted_by'),
+    deletedBy: uuid('deleted_by').references(() => users.id),
     skills: text('skills'), // tools / skills taught, for {{skills}} in internship letters
     // head office adds approved courses; a branch admin adds one (pending) and head office approves it
     status: text('status').notNull().default('approved'), // approved | pending | rejected
-    requestedBy: uuid('requested_by'),
-    requestedBranchId: uuid('requested_branch_id'),
+    requestedBy: uuid('requested_by').references(() => users.id),
+    requestedBranchId: uuid('requested_branch_id').references(() => branches.id),
     requestedAt: timestamp('requested_at', { withTimezone: true }),
-    decidedBy: uuid('decided_by'),
+    decidedBy: uuid('decided_by').references(() => users.id),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     rejectionReason: text('rejection_reason'),
   },
@@ -187,7 +189,8 @@ export const leadCategories = pgTable('lead_categories', {
   sortOrder: integer('sort_order').notNull().default(0),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-})
+},
+  (t) => [uniqueIndex('lead_categories_name_uq').on(sql`lower(name)`)])
 
 // ---- Rules as config (global default when branch_id IS NULL) --------------
 export const settings = pgTable(

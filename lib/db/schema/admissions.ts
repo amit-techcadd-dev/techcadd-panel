@@ -1,4 +1,5 @@
-import { boolean, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import { boolean, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { branches, courses, departments, leadCategories, lookups, users } from './core'
 
 const id = () => uuid('id').primaryKey().defaultRandom()
@@ -27,7 +28,7 @@ export const persons = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     userId: uuid('user_id').references(() => users.id).unique(), // student portal login, if any
   },
-  (t) => [unique('persons_branch_phone_uq').on(t.branchId, t.phoneNorm)],
+  (t) => [unique('persons_branch_phone_uq').on(t.branchId, t.phoneNorm), index('persons_email_lower_idx').on(sql`lower(email)`).where(sql`email IS NOT NULL`), index('persons_phone_norm_idx').on(t.phoneNorm), index('persons_dob_idx').on(t.dob).where(sql`dob IS NOT NULL`)],
 )
 
 // Latest row per person is the current occupation snapshot.
@@ -82,7 +83,7 @@ export const calls = pgTable(
     deletedBy: uuid('deleted_by').references(() => users.id),
     createdAt: createdAt(),
   },
-  (t) => [index('calls_branch_at_idx').on(t.branchId, t.calledAt)],
+  (t) => [index('calls_branch_at_idx').on(t.branchId, t.calledAt), index('calls_assigned_idx').on(t.assignedTo)],
 )
 
 // Every follow-up call made on a random call (history; the call row holds the latest state).
@@ -154,6 +155,7 @@ export const enquiries = pgTable(
     index('enquiries_branch_status_idx').on(t.branchId, t.status),
     index('enquiries_person_idx').on(t.personId),
     index('enquiries_assigned_idx').on(t.assignedTo, t.status),
+    index('enquiries_created_idx').on(t.branchId, t.createdAt.desc()),
   ],
 )
 
@@ -201,5 +203,5 @@ export const webLeads = pgTable('web_leads', {
   placedAt: timestamp('placed_at', { withTimezone: true }),
   createdAt: createdAt(),
   deletedAt: timestamp('deleted_at', { withTimezone: true }), // in the Recycle Bin (hidden by the database)
-  deletedBy: uuid('deleted_by'),
-}, (t) => [index('web_leads_branch_idx').on(t.branchId, t.submittedAt), index('web_leads_site_idx').on(t.siteHost, t.submittedAt)])
+  deletedBy: uuid('deleted_by').references(() => users.id),
+}, (t) => [index('web_leads_branch_idx').on(t.branchId, t.submittedAt), index('web_leads_site_idx').on(t.siteHost, t.submittedAt), uniqueIndex('web_leads_site_ext_uq').on(t.siteHost, t.externalId).where(sql`external_id IS NOT NULL`)])

@@ -2,6 +2,7 @@ import { boolean, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp,
 import { branches, courses, departments, lookups, users } from './core'
 import { enquiries, persons } from './admissions'
 import type { FeePlan } from '@/modules/fees/plan'
+import { letterTemplates } from './letters'
 
 const id = () => uuid('id').primaryKey().defaultRandom()
 
@@ -42,8 +43,8 @@ export const registrations = pgTable(
     // internship letters the student needs, and from which template (null = Standard); set up in Internship Requests
     internshipOffer: boolean('internship_offer').notNull().default(false),
     internshipCompletion: boolean('internship_completion').notNull().default(false),
-    offerTemplateId: uuid('offer_template_id'),
-    completionTemplateId: uuid('completion_template_id'), // a project certificate is given with the course certificate
+    offerTemplateId: uuid('offer_template_id').references(() => letterTemplates.id, { onDelete: 'set null' }),
+    completionTemplateId: uuid('completion_template_id').references(() => letterTemplates.id, { onDelete: 'set null' }), // a project certificate is given with the course certificate
     status: registrationStatusEnum('status').notNull().default('active'),
     // carried over from the branch a transferred student came from: classes held / attended there, capstone approved there
     priorSessions: integer('prior_sessions').notNull().default(0),
@@ -53,7 +54,7 @@ export const registrations = pgTable(
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp('deleted_at', { withTimezone: true }), // in the Recycle Bin (hidden by the database, policy not_deleted)
-    deletedBy: uuid('deleted_by'),
+    deletedBy: uuid('deleted_by').references(() => users.id),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -62,6 +63,7 @@ export const registrations = pgTable(
     unique('registrations_legacy_uq').on(t.branchId, t.legacyRegNo), // re-running an import never duplicates
     index('registrations_branch_status_idx').on(t.branchId, t.status),
     index('registrations_person_idx').on(t.personId),
+    index('registrations_created_idx').on(t.branchId, t.createdAt.desc()),
   ],
 )
 
