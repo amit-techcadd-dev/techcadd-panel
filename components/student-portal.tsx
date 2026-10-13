@@ -7,9 +7,10 @@ import { useEffect, useMemo, useState, useTransition } from 'react'
 import Image from 'next/image'
 import { BirthdayCelebration } from '@/components/birthday-celebration'
 import { Rate } from '@/components/ticket-rating'
+import { InterviewPrep } from '@/components/interview-prep'
 import { useRouter, useSearchParams } from 'next/navigation'
 import {
-  ArrowRight, Award, BadgeCheck, BookMarked, BookOpen, ExternalLink, HandHelping, Link2, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock,
+  ArrowRight, Award, BadgeCheck, BookMarked, BookOpen, Briefcase, ExternalLink, HandHelping, Link2, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock,
   FileText, GraduationCap, Home, IdCard, LifeBuoy, LogOut, Mail, MapPin, Megaphone, MoreHorizontal, Phone, Pin, Printer, Receipt,
   Send, ShieldCheck, Sparkles, User, Wallet, X,
 } from 'lucide-react'
@@ -36,13 +37,13 @@ const pctOf = (a: number, b: number) => (b > 0 ? Math.max(0, Math.min(100, Math.
 
 const TABS = [
   ['home', 'Home', Home], ['course', 'My course', BookOpen], ['learn', 'Syllabus & notes', BookMarked], ['fees', 'Fees', Wallet], ['attendance', 'Attendance', CalendarCheck],
-  ['grades', 'Grades', Award], ['documents', 'Documents', FileText], ['help', 'Help desk', LifeBuoy], ['trainer', 'Ask a trainer', HandHelping], ['account', 'Account', User],
+  ['grades', 'Grades', Award], ['documents', 'Documents', FileText], ['interview', 'Interview prep', Briefcase], ['help', 'Help desk', LifeBuoy], ['trainer', 'Ask a trainer', HandHelping], ['account', 'Account', User],
 ] as const
 type Tab = (typeof TABS)[number][0]
 const BOTTOM: Tab[] = ['home', 'course', 'fees', 'attendance']
 const SUBTITLE: Record<Tab, string> = {
   home: 'Your day at a glance', course: 'Your course, batch and trainer', learn: 'What you have covered, and your trainer’s notes', fees: 'What you paid and what is next', attendance: 'Every class, day by day',
-  grades: 'Tests, assignments and your project', documents: 'ID card, certificate and letters', help: 'Ask your branch anything', trainer: 'Project or study help from any trainer', account: 'Your details and password',
+  grades: 'Tests, assignments and your project', documents: 'ID card, certificate and letters', interview: 'Practise, polish your resume and get job-ready', help: 'Ask your branch anything', trainer: 'Project or study help from any trainer', account: 'Your details and password',
 }
 
 type Props = {
@@ -135,6 +136,7 @@ export function StudentPortal(p: Props) {
               {tab === 'attendance' && <AttendanceTab s={s} min={item.cert?.eligibility.minAttendancePct ?? 80} />}
               {tab === 'grades' && <GradesTab s={s} />}
               {tab === 'documents' && <DocumentsTab p={p} s={s} item={item} say={say} />}
+              {tab === 'interview' && <InterviewPrep course={s.course} regId={s.registrationId} onAskTrainer={() => go('trainer')} />}
               {tab === 'help' && <HelpTab p={p} s={s} say={say} />}
               {tab === 'trainer' && <TrainerHelp p={p} s={s} say={say} />}
               {tab === 'account' && <AccountTab p={p} s={s} avatar={avatar('lg')} />}
@@ -322,6 +324,7 @@ function HomeTab({ p, s, item, go }: { p: Props; s: Study; item: PortalItem; go:
             <button type="button" onClick={() => go('grades')} className="t-violet"><span><Award size={19} /></span>Grades</button>
             <button type="button" onClick={() => go('documents')} className="t-amber"><span><BadgeCheck size={19} /></span>Certificate</button>
             <button type="button" onClick={() => go('help')} className="t-red"><span><LifeBuoy size={19} /></span>Get help</button>
+            <button type="button" onClick={() => go('interview')} className="t-indigo"><span><Briefcase size={19} /></span>Interview prep</button>
           </div>
         </Card>
       </div>
