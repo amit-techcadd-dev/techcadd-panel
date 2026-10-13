@@ -1,4 +1,5 @@
 import { can } from '../lib/auth/permissions'
+import { actingBranch } from '../lib/auth/acting'
 let failed = 0
 const t = (name: string, ok: boolean) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); if (!ok) failed++ }
 t('super admin can delete branch', can('super_admin', 'delete', 'branch'))
@@ -15,4 +16,16 @@ t('counselor takes payments but only requests fee changes', can('counselor', 'cr
 t('accountant approves fee changes', can('accountant', 'update', 'fee'))
 t('counselor cannot raise fee remarks', !can('counselor', 'clear', 'fee'))
 t('multi-role union works', can(['front_desk', 'accountant'], 'create', 'enquiry') && can(['front_desk', 'accountant'], 'clear', 'fee'))
+
+// the acting branch comes from the LIVE state, never the sign-in session
+const A = '11111111-1111-4111-8111-111111111111', B = '22222222-2222-4222-8222-222222222222', C = '33333333-3333-4333-8333-333333333333'
+const br = (id: string, access: 'own' | 'full') => ({ id, code: id.slice(0, 3), name: id, access })
+const movedToB = { homeBranchId: B, branches: [br(B, 'full')] }
+t('moved by head office: works in the new branch at once', actingBranch(movedToB, 'counselor', undefined).branchId === B)
+t('moved: the old branch picked in the switcher is ignored', actingBranch(movedToB, 'counselor', A).branchId === B)
+t('moved, old branch kept: may still pick it', actingBranch({ homeBranchId: B, branches: [br(B, 'full'), br(A, 'full')] }, 'counselor', A).branchId === A)
+t('a second branch shared for own work only', JSON.stringify(actingBranch({ homeBranchId: A, branches: [br(A, 'full'), br(C, 'own')] }, 'trainer', C)) === JSON.stringify({ branchId: C, ownOnly: true }))
+t('home branch is never own-only', !actingBranch({ homeBranchId: A, branches: [br(A, 'full'), br(C, 'own')] }, 'trainer', A).ownOnly)
+t('no home branch left: no branch (signed out)', actingBranch({ homeBranchId: null, branches: [] }, 'counselor', A).branchId === null)
+t('super admin acts in the picked branch, or all', actingBranch({ homeBranchId: null, branches: [] }, 'super_admin', C).branchId === C && actingBranch({ homeBranchId: null, branches: [] }, 'super_admin', 'x').branchId === null)
 process.exitCode = failed ? 1 : 0

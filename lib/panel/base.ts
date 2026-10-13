@@ -23,7 +23,8 @@ export const loadPanelBase = cache(async () => {
     return { branches, setupPct: setupPct as Record<string, number>, roleRows }
   })
   const acting = base.branches.find((b) => b.id === actor.branchId)
-  const branchName = isSuper ? acting?.name ?? 'All branches' : acting?.name ?? s.branchName ?? 'Branch'
+  // the name from the live branch (the session's copy is as old as the sign-in)
+  const branchName = isSuper ? acting?.name ?? 'All branches' : acting?.name ?? myBranches.find((b) => b.id === actor.branchId)?.name ?? 'Branch'
   const modules = MODULES.filter((m) => m.allowed(ok, actor.roles ?? [s.role])).map((m) => m.key)
   return {
     session: s, actor, mustChange, isSuper, ok, modules,

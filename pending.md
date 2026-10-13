@@ -36,7 +36,7 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 4. ✅ ~~Money on a transferred record~~ — fixed: payments, discounts, fee changes, plans and reversals are refused on a TRANSFERRED registration, and a fee-change request waiting there is closed on transfer.
 5. ✅ ~~Certificate blocked after a transfer~~ — fixed: the old branch's classes, attendance and approved capstone are carried to the new registration, so the NEW branch issues the certificate (with its own certificate number).
 6. 🐞 A revoked certificate can never be issued again (unique registration + "already issued" check).
-7. 🔒 A staff member moved to another branch keeps the old branch for up to 12 h (the branch comes from the sign-in session).
+7. ✅ ~~A staff member moved to another branch keeps the old branch for up to 12 h~~ — fixed: the branch is read live on every request (`lib/auth/acting.ts`), never from the sign-in session.
 8. 🔒 A transfer matches the person in the new branch by mobile only: a shared family number can attach the student to someone else's record or login.
 9. 🔒 Newer tables get DELETE (and UPDATE) through the database's default grant: `fee_remarks`, `registration_transfers`, `syllabus_changes`, `support_messages`.
 10. Drizzle schema is behind the SQL (43 tables in `lib/db/schema` vs the migrations): never run `drizzle-kit push/generate`.
@@ -165,7 +165,7 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
     - Fix: join registrations with status active / on_hold in `modules/reports/service.ts:101-103, 154`.
 
 ### Security & permissions (🔒)
-1. **Branch move takes up to 12 h** — `lib/auth/current.ts:37,45`, `modules/branches/service.ts:252`.
+1. ✅ ~~**Branch move takes up to 12 h**~~ — fixed: live branch on every request (`test:unit` covers the move).
    - Fix: use the live home branch in `getActor`, or sign the person out (bump `password_changed_at`) in `setHomeBranch`.
 2. **Transfer person match by mobile only** — `modules/registrations/transfer.ts:106,118-122`.
    - Fix: also match the name and DOB/e-mail, and refuse or ask when the record differs or already has its own login.
