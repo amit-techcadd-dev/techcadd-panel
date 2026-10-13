@@ -9,7 +9,8 @@ import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
 import type { Summaries } from '@/modules/reports/service'
-import type { FeeChangeRequestRow, FeeRow, InstallmentRow, MonthDue } from '@/modules/fees/service'
+import type { FeeChangeRequestRow, FeeRemarkRow, FeeRow, InstallmentRow, MonthDue } from '@/modules/fees/service'
+import { FeeRemarks } from '@/components/fee-remarks'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -52,10 +53,13 @@ function Frame({ inline, title, onClose, children }: { inline?: boolean; title: 
 }
 
 export function FeesPanel({
-  rows, total, summary, departments, requests, dues, canCollect, notify,
+  rows, total, summary, departments, requests, remarks = [], canFix = false, dues, canCollect, canEdit = canCollect, notify,
 }: {
   /** Fee changes asked for by admissions, waiting for accounts. */
   requests: FeeChangeRequestRow[]
+  /** Accounts' remarks still open. */
+  remarks?: FeeRemarkRow[]
+  canFix?: boolean
   /** Dues by month: overdue, this month and the next five. */
   dues: MonthDue[]
   rows: FeeRow[]
@@ -63,6 +67,8 @@ export function FeesPanel({
   summary: Summaries['fees']
   departments: { id: string; name: string }[]
   canCollect: boolean
+  /** changes total fees and plans, decides requests */
+  canEdit?: boolean
   canDiscount: boolean
   notify: (m: string) => void
 }) {
@@ -78,7 +84,8 @@ export function FeesPanel({
         <div><strong className="text-red">{summary.overdue}</strong><span>Overdue installments</span></div>
         <div><strong>{summary.registrations.toLocaleString('en-IN')}</strong><span>Registrations</span></div>
       </div>
-      {requests.length > 0 && <FeeRequests requests={requests} canDecide={canCollect} notify={notify} />}
+      {remarks.length > 0 && <FeeRemarks remarks={remarks} canFix={canFix} showStudent notify={notify} />}
+      {requests.length > 0 && <FeeRequests requests={requests} canDecide={canEdit} notify={notify} />}
       <DueMonths dues={dues} active={list.filter('month') || null} pick={(k) => list.setFilter('month', k)} />
       <div className="panel table-panel">
         <ListToolbar list={list} placeholder="Search by registration ID, name or phone…" dateLabel="Next due" dateFuture

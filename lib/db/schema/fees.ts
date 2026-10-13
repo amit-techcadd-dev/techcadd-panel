@@ -92,3 +92,22 @@ export const feeChangeRequests = pgTable(
   },
   (t) => [index('fee_change_requests_branch_idx').on(t.branchId, t.status, t.requestedAt)],
 )
+
+// Accounts checks the fees admissions collects: a remark on a student's fees (or one receipt) for them to fix.
+export const feeRemarks = pgTable(
+  'fee_remarks',
+  {
+    id: id(),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    registrationId: uuid('registration_id').notNull().references(() => registrations.id),
+    receiptNo: text('receipt_no'), // the receipt it is about, when it is about one payment
+    note: text('note').notNull(),
+    status: text('status').notNull().default('open'), // open | fixed
+    raisedBy: uuid('raised_by').references(() => users.id),
+    raisedAt: timestamp('raised_at', { withTimezone: true }).notNull().defaultNow(),
+    fixedBy: uuid('fixed_by').references(() => users.id),
+    fixedAt: timestamp('fixed_at', { withTimezone: true }),
+    fixNote: text('fix_note'),
+  },
+  (t) => [index('fee_remarks_branch_idx').on(t.branchId, t.status, t.raisedAt)],
+)

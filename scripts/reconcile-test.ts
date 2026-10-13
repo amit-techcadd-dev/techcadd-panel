@@ -27,8 +27,8 @@ async function main() {
 
       await applyTenant(tx, counselor)
       const reg = await createRegistration(tx, counselor, { person: { firstName: 'Recon', phone: '9866600001' }, departmentId: dept.id, totalFee: 1000000, enrollmentDate: '2026-10-01' })
-      await recordPayment(tx, acct, { registrationId: reg.id, amount: 400000, modeId: cash.id, nextInstallmentDate: '2026-11-01', nextInstallmentAmount: 600000 })
-      await recordPayment(tx, acct, { registrationId: reg.id, amount: 600000, modeId: cash.id })
+      await recordPayment(tx, counselor, { registrationId: reg.id, amount: 400000, modeId: cash.id, nextInstallmentDate: '2026-11-01', nextInstallmentAmount: 600000 })
+      await recordPayment(tx, counselor, { registrationId: reg.id, amount: 600000, modeId: cash.id })
 
       await tx.execute(sql`reset role`)
       await applyTenant(tx, sup)

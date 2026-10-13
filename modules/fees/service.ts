@@ -4,7 +4,7 @@ import { and, eq, sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
-import { branches, feeChangeRequests, feeLedger, installments, lookups, payments, receipts, registrationDocuments, registrations } from '@/lib/db/schema'
+import { branches, feeChangeRequests, feeLedger, feeRemarks, installments, lookups, payments, receipts, registrationDocuments, registrations } from '@/lib/db/schema'
 import { buildPlan, MAX_INSTALLMENTS, MIN_FIRST_PAYMENT, paymentChannel, dayLabel, paymentProblem, planLimits, planProblem, todayIST, type FeePlan, type PlanLimits, type PlanLine } from './plan'
 import { attachPaymentProof } from '../documents/service'
 import type { Actor, Tx } from '@/lib/db/withTenant'
@@ -193,9 +193,9 @@ export async function writeFeePlan(tx: Tx, reg: RegRef, balance: number, raw: Fe
   return lines
 }
 
-/** Accounts sets or changes how the rest of a student's fee is paid. */
+/** Accounts (or whoever may change fees) sets or changes how the rest of a student's fee is paid. */
 export async function setFeePlan(tx: Tx, actor: Actor, raw: { registrationId: string; plan: FeePlanInput }) {
-  assertCan(actor, 'create', 'fee')
+  assertCan(actor, 'update', 'fee')
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, z.string().uuid().parse(raw.registrationId))).for('update')
   if (!reg) throw new Error('Registration not found')
   const { balance } = await getBalance(tx, reg.id)
@@ -228,7 +228,7 @@ export type FeeChangeInput = z.infer<typeof feeChangeInput>
 
 /** Changes the total fees of a registration. A rise is a further charge, a cut a discount, so the ledger stays the record. */
 export async function changeTotalFee(tx: Tx, actor: Actor, raw: FeeChangeInput) {
-  assertCan(actor, 'create', 'fee')
+  assertCan(actor, 'update', 'fee')
   const input = feeChangeInput.parse(raw)
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, input.registrationId)).for('update')
   if (!reg) throw new Error('Registration not found')
@@ -288,7 +288,7 @@ export async function listFeeChangeRequests(tx: Tx, actor: Actor): Promise<FeeCh
 
 /** Accounts approves (the total fees are then changed) or rejects a request. */
 export async function decideFeeChange(tx: Tx, actor: Actor, raw: { requestId: string; approve: boolean; note?: string | null }) {
-  assertCan(actor, 'create', 'fee')
+  assertCan(actor, 'update', 'fee')
   const [q] = await tx.select().from(feeChangeRequests).where(eq(feeChangeRequests.id, z.string().uuid().parse(raw.requestId))).for('update')
   if (!q || q.status !== 'pending') throw new Error('This request is no longer waiting')
   const note = raw.note?.trim().slice(0, 300) || null
@@ -306,6 +306,69 @@ export async function decideFeeChange(tx: Tx, actor: Actor, raw: { requestId: st
   await tx.update(feeChangeRequests).set({ status: raw.approve ? 'approved' : 'rejected', decidedBy: actor.userId, decidedAt: new Date(), decisionNote: note }).where(eq(feeChangeRequests.id, q.id))
   await audit(tx, actor, { action: raw.approve ? 'approve' : 'reject', entity: 'fee_change_request', entityId: q.id, after: { registrationId: q.registrationId, newTotal: q.newTotal, note } })
   return { approved: raw.approve }
+}
+
+// ---- Accounts checks the fees admissions collects: a remark on anything wrong, fixed by whoever collects ----
+
+export const feeRemarkInput = z.object({
+  registrationId: z.string().uuid(),
+  /** the receipt it is about, when it is about one payment */
+  receiptNo: z.string().trim().max(60).optional().nullable(),
+  note: z.string().trim().min(5, 'Write what is wrong (at least a few words)').max(500),
+})
+export type FeeRemarkInput = z.infer<typeof feeRemarkInput>
+export type FeeRemarkRow = {
+  id: string; registrationId: string; regNo: string; name: string; receiptNo: string | null; note: string; status: 'open' | 'fixed'
+  raisedBy: string | null; raisedAt: string; fixedBy: string | null; fixedAt: string | null; fixNote: string | null
+}
+
+/** Who fixes a remark: whoever collects or changes fees (and branch heads). */
+export const mayFixFees = (a: Actor) => can(a, 'create', 'fee') || can(a, 'update', 'fee') || can(a, 'approve', 'fee')
+
+/** Accounts raises a remark on a student's fees, or on one of their receipts. */
+export async function raiseFeeRemark(tx: Tx, actor: Actor, raw: FeeRemarkInput) {
+  assertCan(actor, 'clear', 'fee')
+  const input = feeRemarkInput.parse(raw)
+  const [reg] = await tx.select({ id: registrations.id, branchId: registrations.branchId }).from(registrations).where(eq(registrations.id, input.registrationId))
+  if (!reg) throw new Error('Registration not found')
+  const receiptNo = input.receiptNo || null
+  if (receiptNo) {
+    const [rc] = await tx.select({ no: receipts.receiptNo }).from(receipts).innerJoin(payments, eq(payments.id, receipts.paymentId))
+      .where(and(eq(receipts.receiptNo, receiptNo), eq(payments.registrationId, reg.id)))
+    if (!rc) throw new Error('That receipt is not one of this student’s')
+  }
+  const [row] = await tx.insert(feeRemarks).values({ branchId: reg.branchId, registrationId: reg.id, receiptNo, note: input.note, raisedBy: actor.userId }).returning({ id: feeRemarks.id })
+  await audit(tx, actor, { action: 'create', entity: 'fee_remark', entityId: row.id, after: { registrationId: reg.id, receiptNo, note: input.note } })
+  return row
+}
+
+/** Marks a remark fixed, saying what was done. Whoever collects fees does it; the one who raised it may also close it. */
+export async function fixFeeRemark(tx: Tx, actor: Actor, raw: { remarkId: string; note: string }) {
+  const [q] = await tx.select().from(feeRemarks).where(eq(feeRemarks.id, z.string().uuid().parse(raw.remarkId))).for('update')
+  if (!q) throw new Error('Remark not found')
+  if (!mayFixFees(actor) && q.raisedBy !== actor.userId) throw new Error('Forbidden: fix a fee remark')
+  if (q.status !== 'open') throw new Error('This remark is already fixed')
+  const note = z.string().trim().min(3, 'Say what was fixed').max(500).parse(raw.note)
+  await tx.update(feeRemarks).set({ status: 'fixed', fixedBy: actor.userId, fixedAt: new Date(), fixNote: note }).where(eq(feeRemarks.id, q.id))
+  await audit(tx, actor, { action: 'update', entity: 'fee_remark', entityId: q.id, before: { status: 'open' }, after: { status: 'fixed', note } })
+  return { fixed: true }
+}
+
+const remarkRow = (r: Record<string, never>): FeeRemarkRow => ({
+  id: r.id, registrationId: r.registration_id, regNo: r.reg_no, name: r.name, receiptNo: r.receipt_no, note: r.note, status: r.status,
+  raisedBy: r.raised_by, raisedAt: new Date(r.raised_at).toISOString(), fixedBy: r.fixed_by, fixedAt: r.fixed_at ? new Date(r.fixed_at).toISOString() : null, fixNote: r.fix_note,
+})
+const remarksSql = (where: SQL) => sql`
+  select q.id, q.registration_id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, q.receipt_no, q.note, q.status,
+    u.name as raised_by, q.raised_at, fu.name as fixed_by, q.fixed_at, q.fix_note
+  from fee_remarks q join registrations r on r.id = q.registration_id join persons p on p.id = r.person_id
+    left join users u on u.id = q.raised_by left join users fu on fu.id = q.fixed_by
+  where ${where} order by q.status = 'open' desc, q.raised_at desc limit 100`
+
+/** The remarks still open in the branch, for the fees page. */
+export async function listOpenFeeRemarks(tx: Tx, actor: Actor): Promise<FeeRemarkRow[]> {
+  assertCan(actor, 'read', 'fee')
+  return (await tx.execute<Record<string, never>>(remarksSql(sql`q.status = 'open'`))).rows.map(remarkRow)
 }
 
 // ---- Correcting a payment: it is reversed, never edited (payments, receipts and the ledger are append-only) ----
@@ -638,6 +701,8 @@ export type StudentFees = {
   receipts: { receiptNo: string; amount: number; paidAt: string; mode: string; txnRef: string | null; paperSlip: boolean; receivedBy: string | null; proofs: { id: string; fileName: string; mime: string; slip: boolean }[]; reversal: Reversal | null }[]
   ledger: { at: string; type: string; amount: number; note: string | null; by: string | null }[]
   requests: { id: string; status: string; currentTotal: number; newTotal: number; plan: FeePlanInput | null; reason: string; requestedBy: string | null; requestedAt: string; decidedBy: string | null; decidedAt: string | null; decisionNote: string | null }[]
+  /** accounts' remarks on these fees, open ones first */
+  remarks: FeeRemarkRow[]
 }
 
 /** Everything about one student's fees, for their fees page. Open to accounts and to admissions (who can only send requests). */
@@ -668,6 +733,7 @@ export async function studentFees(tx: Tx, actor: Actor, rawId: string): Promise<
   const req = await tx.execute<Record<string, never>>(sql`
     select q.id, q.status, q.current_total, q.new_total, q.requested_plan, q.reason, q.requested_at, q.decided_at, q.decision_note, u.name as requested_by, du.name as decided_by
     from fee_change_requests q left join users u on u.id = q.requested_by left join users du on du.id = q.decided_by where q.registration_id = ${id.data} order by q.requested_at desc`)
+  const remarks = (await tx.execute<Record<string, never>>(remarksSql(sql`q.registration_id = ${id.data}`))).rows.map(remarkRow)
   const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null)
   return {
     row: {
@@ -681,5 +747,6 @@ export async function studentFees(tx: Tx, actor: Actor, rawId: string): Promise<
     receipts: rec.map((x) => ({ receiptNo: x.receipt_no, amount: x.amount, paidAt: new Date(x.paid_at).toISOString(), mode: x.mode, txnRef: x.txn_ref, paperSlip: !!x.manual_slip_no, receivedBy: x.received_by, proofs: x.proofs, reversal: x.reversal ? { ...(x.reversal as Reversal), at: new Date((x.reversal as Reversal).at).toISOString() } : null })),
     ledger: led.rows.map((l) => ({ at: iso(l.created_at)!, type: l.type, amount: l.amount, note: l.note, by: l.by })),
     requests: req.rows.map((q) => ({ id: q.id, status: q.status, currentTotal: q.current_total, newTotal: q.new_total, plan: q.requested_plan, reason: q.reason, requestedBy: q.requested_by, requestedAt: iso(q.requested_at)!, decidedBy: q.decided_by, decidedAt: iso(q.decided_at), decisionNote: q.decision_note })),
+    remarks,
   }
 }

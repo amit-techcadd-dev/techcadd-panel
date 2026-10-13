@@ -4,7 +4,7 @@ import { db, pool } from '../lib/db/client'
 import { branches, departments, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { rupeesInWords } from '../lib/money'
-import { applyDiscount, getBalance, getReceipt, listFees, listReceipts, recordPayment, verifyReceiptIn } from '../modules/fees/service'
+import { applyDiscount, fixFeeRemark, getBalance, getReceipt, listFees, listOpenFeeRemarks, listReceipts, raiseFeeRemark, recordPayment, verifyReceiptIn } from '../modules/fees/service'
 import { createRegistration } from '../modules/registrations/service'
 
 class Rollback extends Error {}
@@ -33,21 +33,23 @@ async function main() {
       const acct: Actor = { ...counselor, role: 'accountant' }
       const mgr: Actor = { ...counselor, role: 'branch_manager' }
       const acctB: Actor = { userId: ub.id, role: 'accountant', branchId: b.id }
+      const counselorB: Actor = { ...acctB, role: 'counselor' }
 
       await applyTenant(tx, counselor)
       const reg = await createRegistration(tx, counselor, { person: { firstName: 'Fee Student', phone: '9855500001' }, departmentId: dept.id, totalFee: 3000000, enrollmentDate: '2026-10-01' })
       let bal = await getBalance(tx, reg.id)
       check('registration posts a CHARGE: balance = total fee', bal.charged === 3000000 && bal.balance === 3000000)
 
-      await throws(tx, 'counselor cannot take payments', () => recordPayment(tx, counselor, { registrationId: reg.id, amount: 100, modeId: cash.id }), /Forbidden/)
-      await throws(tx, 'partial payment WITHOUT next installment is rejected (fildes.md rule)', () => recordPayment(tx, acct, { registrationId: reg.id, amount: 1000000, modeId: cash.id }), /mandatory/)
-      await throws(tx, 'overpayment rejected', () => recordPayment(tx, acct, { registrationId: reg.id, amount: 3000001, modeId: cash.id, nextInstallmentDate: '2026-11-01', nextInstallmentAmount: 1 }), /more than/)
+      // admissions (the counselor) collects fees; accounts only checks them
+      await throws(tx, 'accountant cannot take payments', () => recordPayment(tx, acct, { registrationId: reg.id, amount: 100000, modeId: cash.id }), /Forbidden/)
+      await throws(tx, 'partial payment WITHOUT next installment is rejected (fildes.md rule)', () => recordPayment(tx, counselor, { registrationId: reg.id, amount: 1000000, modeId: cash.id }), /mandatory/)
+      await throws(tx, 'overpayment rejected', () => recordPayment(tx, counselor, { registrationId: reg.id, amount: 3000001, modeId: cash.id, nextInstallmentDate: '2026-11-01', nextInstallmentAmount: 1 }), /more than/)
 
-      const p1 = await recordPayment(tx, acct, { registrationId: reg.id, amount: 1000000, modeId: cash.id, nextInstallmentDate: '2026-11-01', nextInstallmentAmount: 1000000 })
+      const p1 = await recordPayment(tx, counselor, { registrationId: reg.id, amount: 1000000, modeId: cash.id, nextInstallmentDate: '2026-11-01', nextInstallmentAmount: 1000000 })
       check('payment reduces balance', p1.balanceAfter === 2000000 && (await getBalance(tx, reg.id)).balance === 2000000)
       check('receipt numbered in financial-year format', /^RCP-FA1-\d{4}-\d{2}-00001$/.test(p1.receipt.receiptNo), p1.receipt.receiptNo)
 
-      const p2 = await recordPayment(tx, acct, { registrationId: reg.id, amount: 1000000, modeId: cash.id, nextInstallmentDate: '2026-12-01', nextInstallmentAmount: 1000000 })
+      const p2 = await recordPayment(tx, counselor, { registrationId: reg.id, amount: 1000000, modeId: cash.id, nextInstallmentDate: '2026-12-01', nextInstallmentAmount: 1000000 })
       check('receipt numbers are sequential and gapless', p2.receipt.receiptNo.endsWith('-00002'))
 
       const g1 = await getReceipt(tx, acct, p1.receipt.receiptNo)
@@ -65,13 +67,13 @@ async function main() {
       check('fee list shows the single next installment (Dec, not Nov)', row.nextDue === '2026-12-01' && row.balance === 1000000, `${row.nextDue}`)
 
       // discount rules: > 25% of fee needs a manager
-      await throws(tx, 'accountant cannot give a 27% discount', () => applyDiscount(tx, acct, { registrationId: reg.id, amount: 800000, reason: 'festival' }), /manager approval/)
-      const afterSmall = await applyDiscount(tx, acct, { registrationId: reg.id, amount: 100000, reason: 'early bird' })
-      check('small discount by accountant allowed and lowers balance', afterSmall.balance === 900000 && afterSmall.discounted === 100000)
+      await throws(tx, 'counselor cannot give a 27% discount', () => applyDiscount(tx, counselor, { registrationId: reg.id, amount: 800000, reason: 'festival' }), /branch manager/)
+      const afterSmall = await applyDiscount(tx, counselor, { registrationId: reg.id, amount: 100000, reason: 'early bird' })
+      check('small discount by counselor allowed and lowers balance', afterSmall.balance === 900000 && afterSmall.discounted === 100000)
 
-      const last = await recordPayment(tx, acct, { registrationId: reg.id, amount: 900000, modeId: cash.id })
+      const last = await recordPayment(tx, counselor, { registrationId: reg.id, amount: 900000, modeId: cash.id })
       check('final payment clears balance with no next installment needed', last.balanceAfter === 0)
-      await throws(tx, 'nothing left to pay', () => recordPayment(tx, acct, { registrationId: reg.id, amount: 1, modeId: cash.id }), /Nothing is due/)
+      await throws(tx, 'nothing left to pay', () => recordPayment(tx, counselor, { registrationId: reg.id, amount: 1, modeId: cash.id }), /Nothing is due/)
       check('all 3 receipts listed', (await listReceipts(tx, acct, reg.id)).length === 3)
 
       // P10: money history cannot be edited or deleted, even by the table owner path
@@ -85,11 +87,21 @@ async function main() {
       const md = await applyDiscount(tx, mgr, { registrationId: reg2.id, amount: 400000, reason: 'scholarship' })
       check('manager can approve a 40% discount', md.balance === 600000)
 
+      // accounts checks: a remark on a receipt, fixed by admissions
+      await throws(tx, 'counselor cannot raise a fee remark', () => raiseFeeRemark(tx, counselor, { registrationId: reg.id, note: 'looks wrong' }), /Forbidden/)
+      await throws(tx, 'a remark on another student’s receipt is refused', () => raiseFeeRemark(tx, acct, { registrationId: reg2.id, receiptNo: p1.receipt.receiptNo, note: 'amount differs' }), /not one of this student/)
+      const rm = await raiseFeeRemark(tx, acct, { registrationId: reg.id, receiptNo: p1.receipt.receiptNo, note: 'Amount differs from the bank statement' })
+      check('accountant raises a remark; it is open on the fees page', (await listOpenFeeRemarks(tx, acct)).some((x) => x.id === rm.id && x.receiptNo === p1.receipt.receiptNo))
+      await throws(tx, 'fixing needs a note', () => fixFeeRemark(tx, counselor, { remarkId: rm.id, note: '' }), /what was fixed/)
+      await fixFeeRemark(tx, counselor, { remarkId: rm.id, note: 'Checked with the bank: entered right' })
+      check('counselor marks it fixed; it leaves the open list', !(await listOpenFeeRemarks(tx, acct)).some((x) => x.id === rm.id))
+      await throws(tx, 'a fixed remark cannot be fixed again', () => fixFeeRemark(tx, counselor, { remarkId: rm.id, note: 'again' }), /already fixed/)
+
       // RLS: another branch's accountant sees nothing
       await tx.execute(sql`reset role`)
       await applyTenant(tx, acctB)
       check('branch B accountant sees no fee rows of branch A', (await listFees(tx, acctB)).length === 0)
-      await throws(tx, 'branch B cannot pay branch A registration', () => recordPayment(tx, acctB, { registrationId: reg.id, amount: 1, modeId: cash.id }), /not found/)
+      await throws(tx, 'branch B cannot pay branch A registration', () => recordPayment(tx, counselorB, { registrationId: reg.id, amount: 1, modeId: cash.id }), /not found/)
       throw new Rollback()
     })
   } catch (e) {

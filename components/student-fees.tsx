@@ -1,12 +1,14 @@
 'use client'
 // One student's fees on a page of its own: what is charged, paid and still due, the installments, receipts and
-// history, and everything that can be done about them. Accounts changes the fees here; admissions sends a request.
+// history, and everything that can be done about them. Whoever collects fees works them here; accounts checks them
+// and raises remarks for them to fix.
 import { useState, useTransition } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { ArrowLeft, Banknote, CalendarRange, CircleDollarSign, FilePenLine, History, IdCard, LayoutList, Paperclip, Percent, ReceiptText, Send, SlidersHorizontal, Undo2, FileImage, Printer, X } from 'lucide-react'
+import { ArrowLeft, Banknote, CalendarRange, CircleDollarSign, FilePenLine, History, IdCard, LayoutList, MessageSquareWarning, Paperclip, Percent, ReceiptText, Send, SlidersHorizontal, Undo2, FileImage, Printer, X } from 'lucide-react'
 import { decideFeeChangeAction, requestFeeChangeAction, reversePaymentAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import { FeePlanEditor, newPlanState, planPayload, planStateProblem, type PlanState } from '@/components/fee-plan-editor'
+import { FeeRemarks, RaiseRemarkForm } from '@/components/fee-remarks'
 import { DiscountForm, PlanForm, TotalForm } from '@/components/fees-panel'
 import { PaymentForm } from '@/components/payment-form'
 import { MIN_FIRST_PAYMENT, paymentChannel, planLabel, planLimits } from '@/modules/fees/plan'
@@ -25,16 +27,22 @@ const fmtTime = (d: string) => new Date(d).toLocaleString('en-IN', { day: 'numer
 const REQ: Record<string, [string, string]> = { pending: ['Waiting with accounts', 'status-amber'], approved: ['Approved', 'status-green'], rejected: ['Rejected', 'status-red'] }
 const REG: Record<string, string> = { active: 'Active', on_hold: 'On hold', discontinued: 'Discontinued', completed: 'Completed' }
 
-export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canRequest, canReverse = false, backHref, notify }: {
+export function StudentFeesPage({ d, paymentModes, canCollect, canEdit = canCollect, canDiscount, canRequest, canReverse = false, canRemark = false, canFix = false, backHref, notify }: {
   d: StudentFees
   paymentModes: { id: string; value: string }[]
-  /** Accounts: takes payments, changes the total and the plan, decides requests. */
+  /** Takes payments (admissions). */
   canCollect: boolean
+  /** Changes the total and the plan, decides requests. */
+  canEdit?: boolean
   canDiscount: boolean
   /** Admissions: may ask accounts for a change. */
   canRequest: boolean
   /** Branch manager / head office: reverses a wrong payment or records a refund. */
   canReverse?: boolean
+  /** Accounts: raises a remark on these fees. */
+  canRemark?: boolean
+  /** Fixes accounts' remarks (whoever collects fees). */
+  canFix?: boolean
   backHref: string
   notify: (m: string) => void
 }) {
@@ -44,9 +52,9 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
   const history = d.ledger.map((l, k) => ({ ...l, balance: d.ledger.slice(0, k + 1).reduce((sum, x) => sum + x.amount, 0) }))
   // The page is worked through tabs (also reachable as /fees/<id>?tab=pay): nothing opens in a pop-up.
   const tabs = ([
-    ['overview', 'Overview', LayoutList, true], ['pay', 'Record payment', CircleDollarSign, canCollect], ['plan', 'Payment plan', CalendarRange, canCollect],
-    ['total', 'Change total fees', FilePenLine, canCollect], ['discount', 'Discount', Percent, canDiscount], ['request', 'Request fee update', Send, !canCollect && canRequest],
-    ['history', 'Receipts and history', History, true],
+    ['overview', 'Overview', LayoutList, true], ['pay', 'Record payment', CircleDollarSign, canCollect], ['plan', 'Payment plan', CalendarRange, canEdit],
+    ['total', 'Change total fees', FilePenLine, canEdit], ['discount', 'Discount', Percent, canDiscount], ['request', 'Request fee update', Send, !canEdit && canRequest],
+    ['remark', 'Raise a remark', MessageSquareWarning, canRemark], ['history', 'Receipts and history', History, true],
   ] as const).filter((t) => t[3])
   type Tab = (typeof tabs)[number][0]
   const asked = useSearchParams().get('tab')
@@ -55,6 +63,7 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
   const [preview, setPreview] = useState<{ r: StudentFees['receipts'][number]; show: 'receipt' | 'proof' } | null>(null) // a receipt or proof, shown in a small pop-up
   const [reversing, setReversing] = useState<StudentFees['receipts'][number] | null>(null)
   const pending = d.requests.find((q) => q.status === 'pending')
+  const openRemarks = d.remarks.filter((q) => q.status === 'open')
   const inactive = r.status === 'active' && total - r.balance < MIN_FIRST_PAYMENT
   const router = useRouter()
   // after any save the page reloads its figures (balance, plan, history) at once: no manual refresh
@@ -84,7 +93,8 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
       </div>
       {inactive && <p className="fee-note">This student is not active yet. They become active once at least {inr(MIN_FIRST_PAYMENT)} of the fee is received.</p>}
 
-      {pending && <PendingRequest q={pending} total={total} canDecide={canCollect} notify={done} />}
+      {pending && <PendingRequest q={pending} total={total} canDecide={canEdit} notify={done} />}
+      {openRemarks.length > 0 && <FeeRemarks remarks={openRemarks} canFix={canFix} notify={done} />}
 
       <div className="fee-tabs" role="tablist" aria-label="Fees">
         {tabs.map(([k, label, Icon]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><Icon size={16} /> {label}</button>)}
@@ -144,6 +154,12 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
       {tab === 'request' && (pending
         ? <p className="fee-note">A request is already waiting with accounts (shown above). A new one can be sent once it is decided.</p>
         : <RequestForm key={ver} d={d} notify={done} />)}
+      {tab === 'remark' && (
+        <div className="panel">
+          <div className="panel-header"><div><h2>Raise a remark</h2><span>Something wrong in these fees or a receipt? Say what; whoever collects fees corrects it and marks it fixed.</span></div></div>
+          <RaiseRemarkForm key={ver} registrationId={r.registrationId} receipts={d.receipts.map((x) => ({ receiptNo: x.receiptNo, label: `${x.receiptNo} · ${inr(x.amount)} · ${fmt(x.paidAt)}${x.reversal ? ' (cancelled)' : ''}` }))} notify={done} />
+        </div>
+      )}
 
       {tab === 'history' && (
         <>
@@ -183,6 +199,8 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
           </tbody>
         </table></div>
       </div>
+
+      {d.remarks.length > 0 && <FeeRemarks remarks={d.remarks} canFix={canFix} notify={done} />}
 
       <div className="fee-grid">
         <div className="panel table-panel">

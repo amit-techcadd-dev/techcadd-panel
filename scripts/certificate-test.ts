@@ -62,7 +62,7 @@ async function main() {
       }, /Fees: ₹10,000 pending/)
 
       // fees
-      await recordPayment(tx, acct, { registrationId: reg.id, amount: 1000000, modeId: cash.id })
+      await recordPayment(tx, counselor, { registrationId: reg.id, amount: 1000000, modeId: cash.id })
       // attendance: 10 sessions, present 7 -> 70% (blocks), then 9/10... use 5 more present
       const days = Array.from({ length: 10 }, (_, i) => `2026-10-${String(i + 2).padStart(2, '0')}`)
       const sessions: Awaited<ReturnType<typeof createSession>>[] = []

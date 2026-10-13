@@ -4,10 +4,10 @@ import { Screen } from '@/components/screen'
 import { withTenant } from '@/lib/db/withTenant'
 import { loadPanelBase } from '@/lib/panel/base'
 import { loadCatalogs } from '@/modules/catalog/service'
-import { studentFees } from '@/modules/fees/service'
+import { mayFixFees, studentFees } from '@/modules/fees/service'
 
 // One student's fees on a page of its own (opened from the registrations table and the fees table).
-// Accounts updates the fees here; admissions sees everything and sends accounts a request for a change.
+// Whoever collects fees (admissions) works them here; accounts checks them and raises remarks for them to fix.
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const b = await loadPanelBase()
   if (b.mustChange || b.session.role === 'student') redirect('/')
@@ -18,7 +18,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   if (!d.fees) notFound()
   return <Screen name="studentFees" props={{
     d: d.fees, paymentModes: d.catalogs.paymentModes, backHref: accounts ? '/fees' : '/registrations',
-    canCollect: b.ok('create', 'fee'), canDiscount: b.ok('create', 'fee') || b.ok('approve', 'fee'), canReverse: b.ok('approve', 'fee'),
+    canCollect: b.ok('create', 'fee'), canEdit: b.ok('update', 'fee'), canRemark: b.ok('clear', 'fee'), canFix: mayFixFees(b.actor), canDiscount: b.ok('create', 'fee') || b.ok('approve', 'fee'), canReverse: b.ok('approve', 'fee'),
     canRequest: b.ok('update', 'registration') || b.ok('create', 'registration'),
   }} />
 }

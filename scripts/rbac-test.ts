@@ -34,7 +34,7 @@ async function live(tx: Tx, userId: string, branchId: string | null): Promise<Ac
 
 async function main() {
   check('default telecaller can work leads but not assign them', can('telecaller', 'read', 'lead') && !can('telecaller', 'assign', 'lead'))
-  check('accountant clears fees, counselor issues certificates, neither does the other', can('accountant', 'clear', 'certificate') && !can('accountant', 'approve', 'certificate') && can('counselor', 'approve', 'certificate') && !can('counselor', 'clear', 'certificate'))
+  check('accountant clears fees and issues certificates; counselor collects fees but clears nothing', can('accountant', 'clear', 'certificate') && can('accountant', 'approve', 'certificate') && !can('accountant', 'create', 'fee') && can('counselor', 'create', 'fee') && !can('counselor', 'clear', 'certificate'))
   check('multi-role union: counselor + telecaller', can(['counselor', 'telecaller'], 'read', 'lead') && can(['counselor', 'telecaller'], 'create', 'registration'))
   const head = { isSuper: false, perms: [...(await import('../lib/auth/permissions')).DEFAULT_ROLE.branch_manager.perms] }
   const def = (await import('../lib/auth/permissions')).DEFAULT_ROLE

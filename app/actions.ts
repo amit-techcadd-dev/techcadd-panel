@@ -27,7 +27,7 @@ import { appOrigin } from '@/lib/app-url'
 import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, visitSummary, followUpCall, followUpLead, leadRecord, logCall, restoreDeleted, transitionEnquiry, updateCall, updateLead } from '@/modules/enquiries/service'
 import type { CreateEnquiryInput, FollowUpCallInput, FollowUpLeadInput, LogCallInput, TransitionInput, UpdateCallInput, UpdateLeadInput } from '@/modules/enquiries/validators'
 import { applyDiscount, listReceipts, recordPayment, reversePayment, type DiscountInput, type RecordPaymentInput, type ReversalInput } from '@/modules/fees/service'
-import { studentFees, changeTotalFee, decideFeeChange, feeSchedule, requestFeeChange, setFeePlan, type FeeChangeInput, type FeePlanInput } from '@/modules/fees/service'
+import { studentFees, changeTotalFee, decideFeeChange, feeSchedule, fixFeeRemark, raiseFeeRemark, requestFeeChange, setFeePlan, type FeeChangeInput, type FeePlanInput, type FeeRemarkInput } from '@/modules/fees/service'
 import type { RegDatesInput } from '@/modules/registrations/validators'
 import { setMyAadhaar } from '@/modules/portal/service'
 import { clearLock, listLoginLog, removeIpRule, setIpRule, type loginLogQuery } from '@/modules/auth/guard'
@@ -327,6 +327,21 @@ export async function setFeePlanAction(input: { registrationId: string; plan: Fe
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await setFeePlan(tx, actor, input)).length))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+/** Accounts raises a remark on a student's fees (or one receipt) for admissions to fix. */
+export async function raiseFeeRemarkAction(input: FeeRemarkInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => (await raiseFeeRemark(tx, actor, input)).id))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+export async function fixFeeRemarkAction(input: { remarkId: string; note: string }) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => fixFeeRemark(tx, actor, input)))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }

@@ -449,6 +449,20 @@
       "when": 1791140000000,
       "tag": "0063_payment_reversals",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1791150000000,
+      "tag": "0064_fee_update_perm",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1791160000000,
+      "tag": "0065_fee_remarks",
+      "breakpoints": true
     }
   ]
 }
