@@ -521,7 +521,8 @@ const FEES_FROM = sql`
  */
 function feesWhere(query: ListQuery) {
   const c = cleanQuery(query)
-  const parts = [sql`true`]
+  // the branch's own students only: a student shared INTO this branch for some classes is not one of its registrations
+  const parts = [sql`(app_branch() is null or r.branch_id = app_branch())`]
   if (c.like) parts.push(sql`(p.first_name ilike ${c.like} or p.last_name ilike ${c.like} or trim(p.first_name || ' ' || coalesce(p.last_name, '')) ilike ${c.like} or p.phone ilike ${c.like} or r.reg_no ilike ${c.like})`)
   const bal = c.one(['due', 'cleared', 'overdue'] as const, 'balance')
   if (bal === 'due') parts.push(sql`b.balance > 0`)

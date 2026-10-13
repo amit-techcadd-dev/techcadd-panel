@@ -36,7 +36,8 @@ export async function getActor(opts: { allowMustChange?: boolean } = {}): Promis
 
   const roles = state!.roles
   const role = primaryRole(roles) // from the LIVE roles: granting or removing super admin applies at once
-  let branchId = session.branchId
+  // the LIVE home branch (a move by head office applies at once, not when the session runs out)
+  let branchId = state!.homeBranchId ?? session.branchId
   if (role === 'super_admin') {
     const c = (await cookies()).get(ACTING_BRANCH_COOKIE)?.value
     branchId = c && UUID.test(c) ? c : null
@@ -46,5 +47,7 @@ export async function getActor(opts: { allowMustChange?: boolean } = {}): Promis
     const c = (await cookies()).get(ACTING_BRANCH_COOKIE)?.value
     if (c && state!.branches.some((b) => b.id === c)) branchId = c
   }
-  return { session: { ...session, role, roles }, mustChange, myBranches: state!.branches, actor: { userId: session.userId, role, roles, perms: state!.perms, branchId, personId: session.personId ?? null } }
+  // in a second branch shared for their own work only, the database shows them only their own work (app.own_only)
+  const ownOnly = role !== 'super_admin' && !!branchId && branchId !== state!.homeBranchId && state!.branches.find((b) => b.id === branchId)?.access === 'own'
+  return { session: { ...session, role, roles }, mustChange, myBranches: state!.branches, actor: { userId: session.userId, role, roles, perms: state!.perms, branchId, personId: session.personId ?? null, ownOnly } }
 }

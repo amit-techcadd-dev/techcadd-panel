@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react'
 import { Building2, KeyRound, Plus, Power, PowerOff, ShieldCheck, X } from 'lucide-react'
-import { createUserAction, deleteUserAction, resetUserPasswordAction, setHomeBranchAction, setUserActiveAction, setUserRolesAction, shareStaffAction, unshareStaffAction, type NewMember } from '@/app/actions'
+import { createUserAction, deleteUserAction, resetUserPasswordAction, setHomeBranchAction, setStaffAccessAction, setUserActiveAction, setUserRolesAction, shareStaffAction, unshareStaffAction, type NewMember } from '@/app/actions'
 import { useRouter } from 'next/navigation'
 import { DeleteButton } from '@/components/delete-button'
 import { Err, Modal } from '@/components/modal'
@@ -208,7 +208,7 @@ function BranchesForm({ user, branches, onClose, notify, onChanged }: {
     if (!b) return
     const r = await shareStaffAction(b.id, user.id)
     if (!r.ok) return setError(r.error)
-    setAlso([...also, b].sort((x, y) => x.code.localeCompare(y.code))); setPick(''); notify(`${user.name} now also works in ${b.name}`); onChanged()
+    setAlso([...also, { ...b, access: 'own' as const }].sort((x, y) => x.code.localeCompare(y.code))); setPick(''); notify(`${user.name} now also works in ${b.name}`); onChanged()
   })
   const remove = (b: { id: string; name: string }) => start(async () => {
     setError('')
@@ -216,12 +216,19 @@ function BranchesForm({ user, branches, onClose, notify, onChanged }: {
     if (!r.ok) return setError(r.error)
     setAlso(also.filter((a) => a.id !== b.id)); notify(`${user.name} no longer works in ${b.name}`); onChanged()
   })
+  // in a branch they are shared with they see only their own work, unless given full access there
+  const setAccess = (b: { id: string; name: string }, access: 'own' | 'full') => start(async () => {
+    setError('')
+    const r = await setStaffAccessAction(b.id, user.id, access)
+    if (!r.ok) return setError(r.error)
+    setAlso(also.map((a) => (a.id === b.id ? { ...a, access } : a))); notify(`${user.name}: ${access === 'full' ? 'full access' : 'own work only'} in ${b.name}`); onChanged()
+  })
   /** `b` becomes the home branch; the old home stays an extra branch (`keepOld`) or is left. */
   const makeHome = (b: { id: string; code: string; name: string }, keepOld: boolean) => start(async () => {
     setError('')
     const r = await setHomeBranchAction(user.id, b.id, keepOld)
     if (!r.ok) return setError(r.error)
-    setAlso([...also.filter((a) => a.id !== b.id), ...(keepOld ? [home] : [])].sort((x, y) => x.code.localeCompare(y.code)))
+    setAlso([...also.filter((a) => a.id !== b.id), ...(keepOld ? [{ ...home, access: 'full' as const }] : [])].sort((x, y) => x.code.localeCompare(y.code)))
     notify(keepOld ? `${b.name} is now ${user.name}'s home branch` : `${user.name} left ${home.name}; ${b.name} is now their home branch`)
     setHome(b); onChanged()
   })
@@ -238,6 +245,7 @@ function BranchesForm({ user, branches, onClose, notify, onChanged }: {
           <div key={b.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderTop: '1px solid #eef1f5' }}>
             <span>{b.code} — {b.name}</span>
             <span className="row-actions" style={{ display: 'flex', gap: 6 }}>
+              <select aria-label={`What ${user.name} sees in ${b.name}`} title="Own work: only the leads, calls, students, batches and tickets that are theirs. Full: everything their role allows there." value={b.access ?? 'own'} disabled={pending} onChange={(e) => setAccess(b, e.target.value as 'own' | 'full')}><option value="own">Own work only</option><option value="full">Full access</option></select>
               <button type="button" className="filter-button" disabled={pending} onClick={() => makeHome(b, true)} title={`Make ${b.name} the home branch (${home.name} stays as an extra branch)`}>Make home</button>
               <button type="button" className="filter-button" disabled={pending} onClick={() => remove(b)} aria-label={`Remove ${b.name}`}><X size={13} /> Remove</button>
             </span>

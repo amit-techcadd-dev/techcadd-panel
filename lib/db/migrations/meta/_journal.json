@@ -533,6 +533,20 @@
       "when": 1791260000000,
       "tag": "0075_certificate_custom_wording",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1791270000000,
+      "tag": "0076_shared_students_own_work",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1791280000000,
+      "tag": "0077_own_work_no_recursion",
+      "breakpoints": true
     }
   ]
 }

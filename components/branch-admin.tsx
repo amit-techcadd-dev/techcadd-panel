@@ -3,7 +3,7 @@
 // Nobody of a branch can sign in before activation; activation e-mails everyone their login.
 import { useEffect, useState, useTransition } from 'react'
 import { ArrowLeft, CheckCircle2, Circle, Plus, X } from 'lucide-react'
-import { activateBranchAction, branchSetupAction, createBranchAction, createUserAction, resendLoginAction, setUserRolesAction, shareStaffAction, staffElsewhereAction, unshareStaffAction, updateBranchAction, type MailedLogin } from '@/app/actions'
+import { activateBranchAction, branchSetupAction, createBranchAction, createUserAction, resendLoginAction, setStaffAccessAction, setUserRolesAction, shareStaffAction, staffElsewhereAction, unshareStaffAction, updateBranchAction, type MailedLogin } from '@/app/actions'
 import { codeForCity, nextFreeCode } from '@/lib/branch-code'
 import type { RoleOpt } from '@/components/users-panel'
 import type { BranchSetup, StaffOption } from '@/modules/branches/service'
@@ -167,6 +167,13 @@ function BranchDetail({ branch, roles, notify, onBack }: { branch: BranchOpt; ro
     setError(''); notify(`${m.name} no longer works in ${branch.name}`); await load()
   })
 
+  // a person shared with this branch sees only their own work here, unless head office opens all of it to them
+  const setAccess = (m: { id: string; name: string }, access: 'own' | 'full') => start(async () => {
+    const r = await setStaffAccessAction(branch.id, m.id, access)
+    if (!r.ok) return setError(r.error)
+    setError(''); notify(access === 'full' ? `${m.name} now sees all of ${branch.name}'s work their role allows` : `${m.name} now sees only their own work in ${branch.name}`); await load()
+  })
+
   function save(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const fd = new FormData(e.currentTarget)
@@ -257,6 +264,7 @@ function BranchDetail({ branch, roles, notify, onBack }: { branch: BranchOpt; ro
           {setup?.team.length ? setup.team.map((m) => (
             <div key={m.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '8px 0', borderTop: '1px solid #f0f2f5', fontSize: 11 }}>
               <span style={{ flex: 1 }}><strong>{m.name}</strong> <span style={{ color: '#8b98aa' }}>{m.email}{m.phone ? ` · ${m.phone}` : ''}</span><br />{m.roles.map(label).join(', ')}{!m.isActive && ' · deactivated'}{m.home && <> · <span className="status-badge status-blue">Shared from {m.home}</span></>}</span>
+              {m.home && <select aria-label={`What ${m.name} sees in ${branch.name}`} title="Own work: only the leads, calls, students, batches and tickets that are theirs. Full: everything their role allows here." value={m.access ?? 'own'} disabled={pending} onChange={(e) => setAccess(m, e.target.value as 'own' | 'full')}><option value="own">Own work only</option><option value="full">Full access</option></select>}
               {m.home
                 ? <button className="filter-button" disabled={pending} title="They keep their own branch; they just stop working in this one" onClick={() => unshare(m)}>Remove</button>
                 : <span style={{ color: m.signedIn ? '#16a34a' : '#8b98aa' }}>{m.signedIn ? 'Signed in' : setup.status === 'active' ? 'Login sent' : 'Waiting for activation'}</span>}

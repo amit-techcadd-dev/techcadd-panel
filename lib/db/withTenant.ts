@@ -7,6 +7,7 @@ export type Actor = {
   role: Role
   branchId: string | null // null only for super_admin
   personId?: string | null // set for student logins: the database then only shows that person's rows
+  ownOnly?: boolean // working in a second branch for their own work only: the database shows only their own work there
   roles?: string[] // every role the person holds
   perms?: string[] // live union of those roles' permissions; when absent, the default role definitions apply
 }
@@ -28,7 +29,8 @@ export async function applyTenant(tx: Tx, actor: Actor) {
     set_config('app.role', ${actor.role}, true),
     set_config('app.branch_id', ${actor.branchId ?? ''}, true),
     set_config('app.is_super', ${isSuper ? 'true' : 'false'}, true),
-    set_config('app.person_id', ${actor.personId ?? ''}, true)`)
+    set_config('app.person_id', ${actor.personId ?? ''}, true),
+    set_config('app.own_only', ${actor.ownOnly ? 'true' : 'false'}, true)`)
 }
 
 export async function withTenant<T>(actor: Actor, fn: (tx: Tx) => Promise<T>): Promise<T> {

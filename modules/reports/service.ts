@@ -148,17 +148,17 @@ export async function summaries(tx: Tx, actor: Actor): Promise<Summaries> {
   const e = await one(sql`select count(*)::int as total, count(*) filter (where status = 'new')::int as "new",
     count(*) filter (where status = 'follow_up')::int as follow_up, count(*) filter (where status = 'joined')::int as joined from enquiries`)
   const r = await one(sql`select count(*)::int as total, count(*) filter (where status = 'active')::int as active,
-    count(*) filter (where status = 'on_hold')::int as on_hold from registrations`)
+    count(*) filter (where status = 'on_hold')::int as on_hold from registrations where app_branch() is null or branch_id = app_branch()`)
   const conv = await one(sql`select count(*)::int as n from enquiries e where e.status <> 'dead' and not exists (select 1 from registrations r where r.enquiry_id = e.id)`)
   const f = await one(sql`select coalesce(sum(amount), 0)::bigint as collected from v_live_payments`)
-  const f2 = await one(sql`select coalesce(sum(balance) filter (where balance > 0), 0)::bigint as pending, count(*)::int as regs from v_fee_balance`)
+  const f2 = await one(sql`select coalesce(sum(balance) filter (where balance > 0), 0)::bigint as pending, count(*)::int as regs from v_fee_balance where app_branch() is null or branch_id = app_branch()`)
   const od = await one(sql`select count(*)::int as n from v_dues where days_overdue > 0`)
   const c = await one(sql`select count(*)::int as total, count(*) filter (where enquiry_id is not null)::int as converted from calls`)
   const st = await one(sql`select count(*)::int as total,
       count(*) filter (where e.registration_status in ('active','completed') and e.fee_balance <= 0 and e.sessions_total > 0
                          and e.attendance_pct >= e.min_attendance_pct and e.capstone_ok
                          and not exists (select 1 from certificates c where c.registration_id = e.registration_id))::int as eligible
-    from v_certificate_eligibility e`)
+    from v_certificate_eligibility e where app_branch() is null or e.branch_id = app_branch()`)
   const aw = await one(sql`select count(*)::int as n from certificate_requests q where q.status = 'pending'
     and not exists (select 1 from certificates c where c.registration_id = q.registration_id)`)
   const iss = await one(sql`select count(*)::int as n from certificates where not is_revoked`)

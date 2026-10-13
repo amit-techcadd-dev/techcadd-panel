@@ -202,7 +202,8 @@ const CERT_SORTS: Record<string, string> = {
 export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number; query?: ListQuery } = {}): Promise<{ rows: CertOverviewRow[]; total: number }> {
   assertCan(actor, 'read', 'certificate')
   const c = cleanQuery({ ...opts.query, q: opts.query?.q ?? opts.q })
-  const parts = [sql`true`]
+  // the branch's own students only: a student shared INTO this branch for some classes is not one of its registrations
+  const parts = [sql`(app_branch() is null or r.branch_id = app_branch())`]
   if (c.like) parts.push(sql`(p.first_name ilike ${c.like} or p.last_name ilike ${c.like} or trim(p.first_name || ' ' || coalesce(p.last_name, '')) ilike ${c.like} or p.phone ilike ${c.like} or r.reg_no ilike ${c.like} or ce.cert_no ilike ${c.like})`)
   const cert = c.one(['eligible', 'blocked', 'pending', 'issued', 'revoked'] as const, 'cert')
   if (cert === 'issued') parts.push(sql`ce.id is not null and not ce.is_revoked`)

@@ -75,6 +75,7 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 
 ### Teaching & students
 - ✅ Syllabus per course, **shared by every branch with head office approval** (a change waits, head office sees the difference and approves or turns it down, ticks are kept).
+- ✅ **Shared students**: a student's own branch asks (Registrations → share icon) another branch to take them for some classes (classroom or online, days/times); that branch accepts into one of its batches in Admissions → Shared Students. The host sees only that student (no fees, not in its registrations); attendance and marks there count for the certificate at home; either side ends it (`test:share`).
 - ✅ Trainer My Classes: today's class + attendance + topics; tests with marks and answer-sheet photo; notes; calendar.
 - ✅ Student portal:
   - course and trainer, fees and receipts, attendance calendar;
@@ -117,6 +118,7 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 
 ### Platform
 - ✅ CI runs the typecheck and every test suite.
+- ✅ **Own work only in a second branch**: staff shared with another branch see there only their own leads, calls, students, batches and tickets; head office switches a person to full access per branch (Branches → team, or Users → Branches). Existing shares were kept at full access.
 - ❌ No database backup job (no `pg_dump` anywhere) — set up a daily backup before going live.
 - ❌ No lint step in CI.
 - 🟡 Long lists are cut off without pages:
@@ -199,7 +201,10 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 - Areas with no test:
   - payment reversal / refund, 2-step sign-in, API keys and webhooks;
   - leaderboards, trainer notes / tests, message-template sending.
-- Fix or update the three suites that already fail (`test:lists`, `test:student`, `test:rbac`).
+- Fix or update the suites that already fail:
+  - `test:ops`, `test:notify`, `test:student`, `test:concurrency` record payments as an accountant, who no longer collects fees (counselors do);
+  - `test:lists` (lead delete checks), `test:rbac` (branch head promoting a head-office-made login), `test:branches` (expects the 7 seeded branches);
+  - `test:auth` fails locally only because the dev DB admin password no longer matches `SEED_ADMIN_PASSWORD`.
 
 ---
 

@@ -149,6 +149,8 @@ export async function listRegistrations(
   const kind = c.one(['new', 'upgrade'] as const, 'kind')
   const name = sql<string>`trim(${persons.firstName} || ' ' || coalesce(${persons.lastName}, ''))`
   const where = and(
+    // the branch's own students only: a student shared INTO this branch for some classes is not one of its registrations
+    sql`(app_branch() is null or ${registrations.branchId} = app_branch())`,
     status ? eq(registrations.status, status) : undefined,
     kind ? eq(registrations.kind, kind) : undefined,
     c.id('dept') ? eq(registrations.departmentId, c.id('dept')!) : undefined,
@@ -196,7 +198,7 @@ export async function searchActiveRegistrations(tx: Tx, actor: Actor, q: string)
   const res = await tx.execute<{ id: string; reg_no: string; name: string }>(sql`
     select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name
     from registrations r join persons p on p.id = r.person_id
-    where r.status = 'active' and (${q.trim() === ''} or p.first_name ilike ${like} or p.last_name ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like} or r.legacy_reg_no ilike ${like})
+    where r.status = 'active' and (app_branch() is null or r.branch_id = app_branch()) and (${q.trim() === ''} or p.first_name ilike ${like} or p.last_name ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like} or r.legacy_reg_no ilike ${like})
     order by r.created_at desc limit 20`)
   return res.rows.map((r) => ({ id: r.id, label: `${r.reg_no} · ${r.name}` }))
 }

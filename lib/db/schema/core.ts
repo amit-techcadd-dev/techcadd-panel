@@ -110,6 +110,7 @@ export const userBranches = pgTable(
   {
     userId: uuid('user_id').notNull().references(() => users.id),
     branchId: uuid('branch_id').notNull().references(() => branches.id),
+    access: text('access').notNull().default('own'), // own: only their own work in this branch; full: as their role allows
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.branchId] }), index('user_branches_branch_idx').on(t.branchId)],

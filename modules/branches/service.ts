@@ -122,18 +122,19 @@ export async function updateBranch(tx: Tx, actor: Actor, raw: UpdateBranchInput)
 
 export type SetupStep = { key: 'details' | 'counselor' | 'accountant'; label: string; done: boolean; people: string[] }
 export type BranchSetup = { branchId: string; status: string; pct: number; ready: boolean; steps: SetupStep[]; team: TeamMember[] }
-/** `home` is set for someone shared from another branch: the code of the branch they belong to. */
-export type TeamMember = { id: string; name: string; email: string; phone: string | null; roles: string[]; isActive: boolean; signedIn: boolean; home: string | null }
+/** `home` is set for someone shared from another branch: the code of the branch they belong to; `access` what they see here. */
+export type TeamMember = { id: string; name: string; email: string; phone: string | null; roles: string[]; isActive: boolean; signedIn: boolean; home: string | null; access: 'own' | 'full' | null }
 
 export async function branchTeam(tx: Tx, branchId: string): Promise<TeamMember[]> {
-  const rows = await tx.execute<{ id: string; name: string; email: string; phone: string | null; is_active: boolean; last_login_at: string | null; roles: string[]; home: string | null }>(sql`
+  const rows = await tx.execute<{ id: string; name: string; email: string; phone: string | null; is_active: boolean; last_login_at: string | null; roles: string[]; home: string | null; access: string | null }>(sql`
     select u.id, u.name, u.email, u.phone, u.is_active, u.last_login_at::text,
       coalesce((select array_agg(ur.role order by ur.role) from user_roles ur where ur.user_id = u.id), '{}') as roles,
-      case when u.branch_id = ${branchId} then null else (select hb.code from branches hb where hb.id = u.branch_id) end as home
+      case when u.branch_id = ${branchId} then null else (select hb.code from branches hb where hb.id = u.branch_id) end as home,
+      (select ub.access from user_branches ub where ub.user_id = u.id and ub.branch_id = ${branchId} and u.branch_id <> ${branchId}) as access
     from users u where (u.branch_id = ${branchId} or exists (select 1 from user_branches ub where ub.user_id = u.id and ub.branch_id = ${branchId})) and u.deleted_at is null
       and not exists (select 1 from user_roles s where s.user_id = u.id and s.role = 'student')
     order by (u.branch_id = ${branchId}) desc, u.created_at desc`)
-  return rows.rows.map((r) => ({ id: r.id, name: r.name, email: r.email, phone: r.phone, roles: r.roles, isActive: r.is_active, signedIn: !!r.last_login_at, home: r.home }))
+  return rows.rows.map((r) => ({ id: r.id, name: r.name, email: r.email, phone: r.phone, roles: r.roles, isActive: r.is_active, signedIn: !!r.last_login_at, home: r.home, access: r.home ? (r.access === 'full' ? 'full' : 'own') : null }))
 }
 
 export async function branchSetup(tx: Tx, actor: Actor, branchId: string): Promise<BranchSetup> {
@@ -251,9 +252,19 @@ export async function setHomeBranch(tx: Tx, actor: Actor, userId: string, branch
   if (held.includes('student')) throw new Error('A student belongs to the branch they registered in')
   await tx.update(users).set({ branchId }).where(eq(users.id, userId))
   await tx.delete(userBranches).where(and(eq(userBranches.userId, userId), eq(userBranches.branchId, branchId)))
-  if (keepOld) await tx.insert(userBranches).values({ userId, branchId: u.branchId }).onConflictDoNothing()
+  // their old home: they keep seeing it as before
+  if (keepOld) await tx.insert(userBranches).values({ userId, branchId: u.branchId, access: 'full' }).onConflictDoNothing()
   await audit(tx, actor, { action: 'set_home_branch', entity: 'user', entityId: userId, before: { branchId: u.branchId }, after: { branchId, keepOld } })
   return { name: u.name, branch: b.name }
+}
+
+/** In a branch they are shared with, a person sees only their own work there ('own', the default) or all of it as their role allows ('full'). */
+export async function setStaffAccess(tx: Tx, actor: Actor, branchId: string, userId: string, access: 'own' | 'full') {
+  assertCan(actor, 'update', 'branch')
+  if (access !== 'own' && access !== 'full') throw new Error('Choose own work or full access')
+  const [row] = await tx.update(userBranches).set({ access }).where(and(eq(userBranches.userId, userId), eq(userBranches.branchId, branchId))).returning({ userId: userBranches.userId })
+  if (!row) throw new Error('This person is not shared with this branch')
+  await audit(tx, actor, { action: 'set_staff_access', entity: 'branch', entityId: branchId, after: { userId, access } })
 }
 
 export async function unshareStaff(tx: Tx, actor: Actor, branchId: string, userId: string) {

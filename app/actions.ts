@@ -17,12 +17,13 @@ import { runNamedJob } from '@/lib/job-registry'
 import { createWebhook, deleteWebhook, listDeliveries, testWebhook, updateWebhook, webhookSecret } from '@/modules/integrations/webhooks'
 import { createApiKey, revokeApiKey } from '@/modules/integrations/api'
 import { log } from '@/lib/log'
-import { activateBranch, branchSetup, createBranch, resendLogin, roleNames, setHomeBranch, shareStaff, staffElsewhere, unshareStaff, updateBranch, type CreateBranchInput, type UpdateBranchInput } from '@/modules/branches/service'
+import { activateBranch, branchSetup, createBranch, resendLogin, roleNames, setHomeBranch, setStaffAccess, shareStaff, staffElsewhere, unshareStaff, updateBranch, type CreateBranchInput, type UpdateBranchInput } from '@/modules/branches/service'
 import { mailLogins, type Mailed } from '@/modules/branches/welcome'
 import { eq, sql, type SQL } from 'drizzle-orm'
 import { completeIfDone, completionStatus, markCompleted } from '@/modules/registrations/completion'
 import { certificateIssuedMail } from '@/modules/certificates/mail'
 import { acceptTransfer, assertTransferBranch, cancelTransfer, rejectTransfer, requestTransfer } from '@/modules/registrations/transfer'
+import { acceptShare, askShare, declineShare, endShare, type ShareAsk } from '@/modules/registrations/shares'
 import { branchMatches, type MatchQuery } from '@/modules/people/matches'
 import { deleteAnnouncementTemplate, fillTemplate, resetTemplate as resetMessageTemplate, resolveTemplate, saveAnnouncementTemplate, saveTemplate as saveMessageTemplate } from '@/modules/templates/service'
 import { askForHelp, batchTeaching, chooseHelper, closeHelp, courseSyllabus, createTest, decideSyllabusChange, deleteNote, deleteTest, helpMails, listNotes, offerHelp, saveSyllabus, saveTestMarks, setDayTopics, setSyllabusFile, setTopicCovered, studentHelp, teachingCalendar, withdrawOffer, type HelpInput, type TestInput, type TopicInput } from '@/modules/teaching/service'
@@ -112,6 +113,12 @@ export async function setHomeBranchAction(userId: string, branchId: string, keep
   const res = await run(() => withTenant(actor, (tx) => setHomeBranch(tx, actor, userId, branchId, keepOld)))
   if (res.ok) revalidatePath('/', 'layout')
   return res
+}
+
+/** Head office: in a branch they are shared with, the person sees only their own work there, or all of it. */
+export async function setStaffAccessAction(branchId: string, userId: string, access: 'own' | 'full') {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => setStaffAccess(tx, actor, branchId, userId, access)))
 }
 
 export async function unshareStaffAction(branchId: string, userId: string) {
@@ -332,6 +339,32 @@ export async function rejectTransferAction(transferId: string, note: string) {
 export async function cancelTransferAction(transferId: string) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => cancelTransfer(tx, actor, transferId)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+/** Shared students: the home branch asks another branch to take its student for some classes; the host accepts into a batch. */
+export async function askShareAction(input: ShareAsk) {
+  const { actor } = await getActor()
+  const res = await run(async () => { await assertTransferBranch(input.toBranchId); return withTenant(actor, async (tx) => (await askShare(tx, actor, input)).id) })
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function acceptShareAction(shareId: string, batchId: string, note: string | null) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => acceptShare(tx, actor, shareId, batchId, note)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function declineShareAction(shareId: string, reason: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => declineShare(tx, actor, shareId, reason)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function endShareAction(shareId: string, reason: string) {
+  const { actor } = await getActor()
+  const res = await run(() => endShare(actor, shareId, reason))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }
