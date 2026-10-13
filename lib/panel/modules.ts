@@ -11,8 +11,8 @@ export type ModuleKey =
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok, roles: string[]) => boolean }[] = [
   { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
-  // students' questions first: head office sees every branch's tickets here
-  { key: 'Help Desk', path: '/help-desk', group: 'Overview', allowed: (ok) => ok('read', 'registration') && (ok('read', 'fee') || ok('update', 'registration')) },
+  // students' questions first, for head office (every branch's tickets) and branch managers only
+  { key: 'Help Desk', path: '/help-desk', group: 'Overview', allowed: (_ok, roles) => roles.includes('super_admin') || roles.includes('branch_manager') },
   // the trainer's own panel, and students' project / study help from every branch
   { key: 'My Classes', path: '/my-classes', group: 'Overview', allowed: (ok, roles) => ok('create', 'attendance') && teaches(roles) },
   { key: 'Project Help', path: '/project-help', group: 'Overview', allowed: (ok, roles) => ok('create', 'attendance') && teaches(roles) },

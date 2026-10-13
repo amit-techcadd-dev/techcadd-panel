@@ -5,7 +5,6 @@
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
-import { can } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 
 export const TICKET_CATEGORIES = [
@@ -22,7 +21,8 @@ export const categoryLabel = (k: string) => TICKET_CATEGORIES.find((c) => c.key 
 
 const isStudent = (a: Actor) => a.role === 'student'
 /** Staff who answer tickets: those who handle students' records (accounts, admissions, help desk, managers) — not trainers. */
-export const canAnswerTickets = (a: Actor) => !isStudent(a) && can(a, 'read', 'registration') && (can(a, 'read', 'fee') || can(a, 'update', 'registration'))
+/** Who answers students' tickets: head office and branch managers only. */
+export const canAnswerTickets = (a: Actor) => a.role === 'super_admin' || a.role === 'branch_manager' || !!a.roles?.includes('branch_manager')
 /** Who posts announcements: head office, or a branch manager for their branch. */
 export const canPostAnnouncements = (a: Actor) => a.role === 'super_admin' || a.role === 'branch_manager' || !!a.roles?.includes('branch_manager')
 

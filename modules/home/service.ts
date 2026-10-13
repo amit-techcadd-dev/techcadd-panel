@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm'
 import { can } from '@/lib/auth/permissions'
 import { TEACHING_ROLES } from '@/lib/panel/modules'
 import type { Actor, Tx } from '@/lib/db/withTenant'
+import { canAnswerTickets } from '@/modules/support/service'
 
 export type HomeTile = { label: string; value: string; tone: 'blue' | 'amber' | 'green' | 'violet' | 'red'; goTo: string }
 export type HomeSection = { title: string; tiles: HomeTile[] }
@@ -39,7 +40,7 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
   const out: HomeSection[] = []
 
   // the help desk comes first (head office sees every branch's questions; a branch, its own)
-  if (can(actor, 'read', 'registration') && (can(actor, 'read', 'fee') || can(actor, 'update', 'registration'))) {
+  if (canAnswerTickets(actor)) {
     const r = await one(sql`select count(*) filter (where status = 'open')::int as waiting, count(*) filter (where status = 'answered')::int as answered
       from support_tickets where ${actor.role === 'super_admin' && !actor.branchId} or branch_id = ${actor.branchId}`)
     out.push({ title: 'Help desk', tiles: [
