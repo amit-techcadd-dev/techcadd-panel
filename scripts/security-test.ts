@@ -96,6 +96,43 @@ async function main() {
       check('CSV: formulas shown as text, plain numbers kept', cells.startsWith(`"'=HYPERLINK`) && cells.includes(',-500,') && cells.includes(",'+91 98,") && cells.includes(",'@SUM(1),") && cells.endsWith(',Riya,-12.5'), cells)
       check('a malformed id is "not found", never a database error', (await ownsRegistration(tx, '-'.repeat(36))) === false)
 
+      // ---- 4. internal tickets: the raiser, the assignee, the branch manager (not tickets for head office), head office
+      const [c2] = [await mk('couns2', a.id)]
+      const couns2: Actor = { userId: c2.id, role: 'counselor', branchId: a.id }
+      const mgrA: Actor = { userId: (await mk('mgra', a.id)).id, role: 'branch_manager', branchId: a.id }
+      await as(tx, counsA)
+      const [it1] = (await tx.execute<{ id: string }>(sql`insert into support_tickets (branch_id, created_by, kind, category, subject, to_head_office) values (${a.id}, ${cnA.id}, 'internal', 'it', 'Printer broken', false) returning id`)).rows
+      const [it2] = (await tx.execute<{ id: string }>(sql`insert into support_tickets (branch_id, created_by, kind, category, subject, to_head_office) values (${a.id}, ${cnA.id}, 'internal', 'hr', 'About my manager', true) returning id`)).rows
+      await tx.execute(sql`insert into support_messages (ticket_id, branch_id, author_id, from_staff, body) values (${it2.id}, ${a.id}, ${cnA.id}, true, 'private')`)
+      const sees = async (who: Actor, id: string) => { await as(tx, who); return (await tx.execute(sql`select 1 from support_tickets where id = ${id}`)).rows.length === 1 }
+      check('internal ticket: a colleague of the branch cannot read it', !(await sees(couns2, it1.id)))
+      check('... the branch manager can', await sees(mgrA, it1.id))
+      check('a ticket for head office: not even the branch manager', !(await sees(mgrA, it2.id)))
+      check('... nor its messages', (await tx.execute(sql`select 1 from support_messages where ticket_id = ${it2.id}`)).rows.length === 0)
+      check('the raiser still sees both', (await sees(counsA, it1.id)) && (await sees(counsA, it2.id)))
+      const head: Actor = { userId: ua.id, role: 'super_admin', branchId: null }
+      check('head office sees the one for head office', await sees(head, it2.id))
+
+      // ---- 5. the syllabus: only head office writes the live topics; a change only by its author
+      const [course] = (await tx.execute<{ id: string }>(sql`select id from courses limit 1`)).rows
+      await as(tx, mgrA)
+      await throws(tx, 'a branch manager cannot write the live syllabus directly', () => tx.execute(sql`insert into course_topics (course_id, title) values (${course.id}, 'Sneaky topic')`), /Failed query|row-level/)
+      await as(tx, head)
+      await tx.execute(sql`insert into syllabus_changes (course_id, branch_id, topics, proposed_by) values (${course.id}, ${a.id}, '[]'::jsonb, ${mgrA.userId}) on conflict do nothing`)
+      const [chg] = (await tx.execute<{ id: string; proposed_by: string }>(sql`select id, proposed_by from syllabus_changes where course_id = ${course.id} and status = 'pending'`)).rows
+      await as(tx, couns2)
+      check('nobody but its author (or head office) can change a waiting change', (await tx.execute(sql`update syllabus_changes set status = 'approved' where id = ${chg.id} returning 1`)).rows.length === 0)
+      await as(tx, head)
+      check('head office can', (await tx.execute(sql`update syllabus_changes set status = 'rejected', decision_note = 'test' where id = ${chg.id} returning 1`)).rows.length === 1)
+
+      // ---- 6. notes shared with trainers: teaching staff only
+      await as(tx, trainerB)
+      await tx.execute(sql`insert into notes (branch_id, title, share_trainers, share_students, created_by) values (${b.id}, 'Trainer tips', true, false, ${trB.id})`)
+      await as(tx, trainerC)
+      check('a note shared with trainers: another trainer sees it', (await tx.execute(sql`select 1 from notes where title = 'Trainer tips'`)).rows.length === 1)
+      await as(tx, frontA)
+      check('... front desk of another branch does not', (await tx.execute(sql`select 1 from notes where title = 'Trainer tips'`)).rows.length === 0)
+
       throw new Rollback()
     })
   } catch (e) {

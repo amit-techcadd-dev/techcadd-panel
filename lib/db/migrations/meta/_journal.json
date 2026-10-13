@@ -582,6 +582,13 @@
       "when": 1791330000000,
       "tag": "0082_old_system_import",
       "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1791340000000,
+      "tag": "0083_tickets_syllabus_notes_scope",
+      "breakpoints": true
     }
   ]
 }

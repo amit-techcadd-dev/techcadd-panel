@@ -81,7 +81,8 @@ async function applyTopics(tx: Tx, actor: Actor, courseId: string, list: z.infer
 
 /** The change waiting for this course, to add to: the author's own; someone else's blocks a second one. */
 async function myPending(tx: Tx, actor: Actor, courseId: string) {
-  const [c] = (await tx.execute<{ id: string; proposed_by: string | null }>(sql`select id, proposed_by from syllabus_changes where course_id = ${courseId} and status = 'pending' for update`)).rows
+  // read, not locked: only its author may change a pending change (the one-pending-per-course index guards a race)
+  const [c] = (await tx.execute<{ id: string; proposed_by: string | null }>(sql`select id, proposed_by from syllabus_changes where course_id = ${courseId} and status = 'pending'`)).rows
   if (c && c.proposed_by !== actor.userId) throw new Error('Another change to this syllabus is waiting for head office. It must be approved or turned down first.')
   return c?.id ?? null
 }
@@ -155,8 +156,10 @@ export async function listSyllabusChanges(tx: Tx, actor: Actor): Promise<Syllabu
 /** Head office approves (the change goes live for every branch) or turns it down with a reason; the author may withdraw it. */
 export async function decideSyllabusChange(tx: Tx, actor: Actor, changeId: string, approve: boolean, note: string | null) {
   const [c] = (await tx.execute<{ id: string; course_id: string; status: string; proposed_by: string | null; topics: unknown; file_action: string | null; file_name: string | null; mime: string | null; data: Buffer | null }>(sql`
-    select id, course_id, status, proposed_by, topics, file_action, file_name, mime, data from syllabus_changes where id = ${uuid.parse(changeId)} for update`)).rows
+    select id, course_id, status, proposed_by, topics, file_action, file_name, mime, data from syllabus_changes where id = ${uuid.parse(changeId)}`)).rows
   if (!c) throw new Error('Change not found')
+  // locked only once allowed: only head office (or the author withdrawing) may change it, and a lock needs that right
+  if (approvesSyllabus(actor) || (!approve && c.proposed_by === actor.userId)) await tx.execute(sql`select 1 from syllabus_changes where id = ${c.id} for update`)
   if (c.status !== 'pending') throw new Error(`This change is already ${c.status}`)
   const withdraw = !approve && !approvesSyllabus(actor) && c.proposed_by === actor.userId
   if (!approvesSyllabus(actor) && !withdraw) throw new Error('Only head office approves syllabus changes')
