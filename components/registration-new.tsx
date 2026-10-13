@@ -25,7 +25,7 @@ const money = (paise: number) => (paise ? `₹${(paise / 100).toLocaleString('en
 const inr = (paise: number | null) => (paise ? `₹${(paise / 100).toLocaleString('en-IN')}` : '—')
 const fmtDay = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const STATUS: Record<string, string> = { new: 'New', contacted: 'Contacted', follow_up: 'Follow-up', demo: 'Demo', joined: 'Joined', not_joined: 'Not joined', dead: 'Dead' }
-const GST_RATES = ['0', '5', '12', '18']
+const GST_RATES = ['0', '5', '6', '12', '18']
 const MOBILE = '(\\+?91[\\s\\-]?)?[6-9][0-9]{9}' // a 10-digit Indian mobile, with or without +91
 /** "24 weeks (about 6 months)" */
 const duration = (weeks: number | null | undefined) => (weeks ? `${weeks} week${weeks === 1 ? '' : 's'}${weeks >= 8 ? ` (about ${Math.round(weeks / 4.345)} months)` : ''}` : 'Not set for this course')
