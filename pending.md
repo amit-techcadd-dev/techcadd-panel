@@ -47,7 +47,7 @@ scheduling, walk-in tokens, campaigns/coupons, events, leaderboards, birthday wi
 ### Fees
 - ✅ Payment + ledger + receipt in one step; gapless receipt numbers per branch per financial year; PDF with QR; public receipt check.
 - ✅ Fee plans (monthly / alternate / custom), fee-change approval, payment proof upload, reminders (WhatsApp / SMS / e-mail — queued until a provider is set up).
-- ✅ Counselors collect fees (payments, total fees, payment plans); accountants only check them and raise **remarks** (whole fees or one receipt) that the counselor fixes and marks fixed with a note. New tick: Fees → "Check fees / raise remarks"; "Change total fees / payment plan" is its own tick.
+- ✅ Counselors take fee payments and send fee-change requests (total, plan, discount); accountants or the branch head approve them. Accountants don't take payments: they check them and raise **remarks** (whole fees or one receipt) that the counselor fixes and marks fixed with a note. Ticks: Fees → "Take payments", "Change fees / discounts, approve fee requests", "Check fees / raise remarks".
 - ✅ Payment reversal (wrong entry / refund) by the branch head; receipt kept as CANCELLED.
 - 🟡 Discount rule (>25 % needs manager) applies only to `applyDiscount`; the offer at registration and "change total fee" skip it, and the offer is not a DISCOUNT ledger row.
 - 🔁 GST is captured (0/5/12/18 %), although the plan decided "no GST". Decide; if kept, a proper GST invoice is needed.
