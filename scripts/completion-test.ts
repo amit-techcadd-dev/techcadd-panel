@@ -36,7 +36,10 @@ async function main() {
       let c = (await completionStatus(tx, mgr, reg.id))!
       check('no syllabus: not ready, says so', !c.ready && c.missing.some((m) => /No syllabus/.test(m)), c.missing.join(' | '))
 
+      // set-up: a syllabus (only head office writes the live syllabus, so it is added as the owner here)
+      await tx.execute(sql`reset role`)
       const topics = (await tx.execute<{ id: string }>(sql`insert into course_topics (course_id, title, sort_order) values (${course.id}, 'One', 1), (${course.id}, 'Two', 2) returning id`)).rows
+      await applyTenant(tx, mgr)
       await tx.execute(sql`insert into batch_topics (batch_id, topic_id, branch_id, covered_on) values (${batch.id}, ${topics[0].id}, ${a.id}, '2026-10-05')`)
       c = (await completionStatus(tx, mgr, reg.id))!
       check('half the syllabus: 1 of 2 covered', c.syllabus.covered === 1 && c.syllabus.total === 2 && !c.syllabus.done)
