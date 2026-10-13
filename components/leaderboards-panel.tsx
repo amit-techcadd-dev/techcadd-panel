@@ -4,7 +4,8 @@
 import { useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { DateInput } from '@/components/date-input'
-import { MIN_LEADS, type Leaderboards } from '@/modules/reports/leaderboards'
+import type { Leaderboards } from '@/modules/reports/leaderboards'
+import { MIN_LEADS } from '@/modules/reports/leaderboard-rules'
 
 const long = (k: string) => new Date(`${k}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 const shiftDays = (k: string, n: number) => new Date(Date.parse(`${k}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10)

@@ -9,6 +9,7 @@
 // board of their branch (names and totals only), not just their own rows.
 import { sql } from 'drizzle-orm'
 import { withSystem, type Actor } from '@/lib/db/withTenant'
+import { MIN_LEADS } from './leaderboard-rules'
 
 export type Period = { from: string; to: string }
 export type AdmissionsRow = { userId: string; name: string; branch: string | null; leads: number; visited: number; joined: number; conversion: number; followUps: number }
@@ -19,8 +20,6 @@ export type TrainerRow = {
 export type StudentRow = { registrationId: string; regNo: string; name: string; course: string; batch: string | null; branch: string | null; attendance: number | null; sessions: number; testAvg: number | null; tests: number; score: number }
 export type Leaderboards = { admissions: AdmissionsRow[] | null; trainers: TrainerRow[] | null; students: StudentRow[] | null; batches: { id: string; name: string }[] }
 
-/** Leads needed before a conversion % ranks ahead of plain numbers (1 of 1 is not 100 % in earnest). */
-export const MIN_LEADS = 5
 const pct = (v: unknown) => (v == null ? null : Math.round(Number(v) * 1000) / 10)
 const day = (col: ReturnType<typeof sql>) => sql`(${col} at time zone 'Asia/Kolkata')::date`
 
