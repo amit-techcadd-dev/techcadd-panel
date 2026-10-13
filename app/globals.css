@@ -1999,8 +1999,13 @@ html:has(.sp) { scroll-behavior: smooth; }
 @media (max-width: 760px) { .ls-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* The panel's own dropdown list (components/select-popup.tsx) — opens for every <select> instead of the browser's grey one. */
-:where(select:not([multiple]):not([size])) { appearance: none; padding-right: 30px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b7394' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; cursor: pointer; }
-.branch-select select { background-image: none; padding-right: 0; }
+:where(select:not([multiple]):not([size])) { appearance: none; height: 38px; padding: 0 32px 0 12px; border: 1px solid #dcdff0; border-radius: 10px; outline: none; background-color: #fff; color: var(--ink); font-weight: 500; transition: border-color .15s, box-shadow .15s; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b7394' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; cursor: pointer; }
+.branch-select select { height: auto; padding: 0; background-image: none; box-shadow: none; }
+:where(select:not([multiple]):not([size])):hover { border-color: #c3c8e6; }
+:where(select:not([multiple]):not([size])):focus-visible, :where(select:not([multiple]):not([size])):focus { border-color: var(--indigo); box-shadow: 0 0 0 3px #4a4af41f; }
+:where(select:not([multiple]):not([size])):disabled { opacity: .6; background-color: var(--tint-2); cursor: not-allowed; }
+/* A dropdown in a full-width field looks like the text box under it. */
+.full-label select { display: block; width: 100%; height: 48px; margin-top: 8px; padding: 0 38px 0 14px; border-radius: 12px; font-size: 15px; font-weight: 400; background-position: right 14px center; }
 select.toolbar-select, select.toolbar-select.is-set { padding-right: 30px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b7394' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; }
 .sp-pop { position: fixed; z-index: 1000; display: flex; flex-direction: column; overflow: hidden; padding: 6px; border: 1px solid var(--line); border-radius: 14px; background: #fff; color: var(--ink); font-size: 13.5px; font-weight: 500; text-align: left; letter-spacing: normal; text-transform: none; box-shadow: 0 1px 2px #10186a0f, 0 18px 44px -12px #10186a47; animation: sp-in .12s ease-out; }
 @keyframes sp-in { from { opacity: 0; } }
