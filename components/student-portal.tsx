@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import Image from 'next/image'
 import { BirthdayCelebration } from '@/components/birthday-celebration'
+import { Rate } from '@/components/ticket-rating'
 import { useRouter, useSearchParams } from 'next/navigation'
 import {
   ArrowRight, Award, BadgeCheck, BookMarked, BookOpen, ExternalLink, HandHelping, Link2, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock,
@@ -706,6 +707,7 @@ function Thread({ t, say }: { t: TicketRow; say: (m: string) => void }) {
   const close = () => start(async () => { const r = await closeTicketAction(t.id); if (!r.ok) return setError(r.error); say(`${t.ticketNo} closed. Glad we could help!`) })
   return (
     <div className="pt-chat">
+      {t.status === 'open' && t.dueAt && <p className="pt-note">The branch usually replies by {when(t.dueAt)}.</p>}
       {msgs === null ? <p className="pt-note">Loading…</p> : msgs.map((m) => (
         <div key={m.id} className={`pt-msg ${m.fromStaff ? 'them' : 'me'}`}>
           {m.fromStaff && <span className="pt-avatar pt-initials xs">TC</span>}
@@ -718,6 +720,8 @@ function Thread({ t, say }: { t: TicketRow; say: (m: string) => void }) {
       </div>
       <Err msg={error} />
       {t.status !== 'closed' && <button type="button" className="pt-link" disabled={pending} onClick={close}><Check size={14} /> My question is answered — close it</button>}
+      {/* once the branch has answered: how was the help? */}
+      {t.status !== 'open' && <Rate t={t} onChanged={say} />}
     </div>
   )
 }

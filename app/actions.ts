@@ -25,7 +25,7 @@ import { acceptTransfer, assertTransferBranch, cancelTransfer, rejectTransfer, r
 import { branchMatches, type MatchQuery } from '@/modules/people/matches'
 import { deleteAnnouncementTemplate, fillTemplate, resetTemplate as resetMessageTemplate, resolveTemplate, saveAnnouncementTemplate, saveTemplate as saveMessageTemplate } from '@/modules/templates/service'
 import { askForHelp, batchTeaching, chooseHelper, closeHelp, courseSyllabus, createTest, decideSyllabusChange, deleteNote, deleteTest, helpMails, listNotes, offerHelp, saveSyllabus, saveTestMarks, setDayTopics, setSyllabusFile, setTopicCovered, studentHelp, teachingCalendar, withdrawOffer, type HelpInput, type TestInput, type TopicInput } from '@/modules/teaching/service'
-import { closeTicket, postAnnouncement, raiseTicket, removeAnnouncement, replyTicket, setAnnouncementPinned, ticketMessages, type AnnouncementInput, type RaiseTicketInput } from '@/modules/support/service'
+import { assignTicket, closeTicket, escalateTicket, postAnnouncement, raiseInternalTicket, raiseTicket, rateTicket, removeAnnouncement, replyTicket, setAnnouncementPinned, setTicketPriority, ticketAssignees, ticketMessages, type AnnouncementInput, type InternalTicketInput, type RaiseTicketInput } from '@/modules/support/service'
 import { branches } from '@/lib/db/schema'
 import { appOrigin } from '@/lib/app-url'
 import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, visitSummary, followUpCall, followUpLead, leadRecord, logCall, restoreDeleted, transitionEnquiry, updateCall, updateLead } from '@/modules/enquiries/service'
@@ -1417,7 +1417,55 @@ export async function replyTicketAction(ticketId: string, body: string) {
       if (mail && p.email) await mail.send({ channel: 'email', to: p.email, template: 'ticket_reply', subject: fillTemplate(t.subject, vars), body: fillTemplate(t.body, vars) })
     } catch (e) { log.warn('ticket.reply_mail_failed', { error: e instanceof Error ? e.message : String(e) }) }
   }
+  // an internal ticket answered: its raiser hears too
+  if (r.requesterId) await mailStaff(r.requesterId, r.branchId, `techcadd — reply to your ticket ${r.ticketNo}`, `Your ticket ${r.ticketNo} has a reply:\n\n${body.trim()}\n\nOpen it in the panel: My Tickets.`)
   return { ok: true as const }
+}
+/** A short e-mail to a staff member (best effort: the panel shows everything anyway). */
+async function mailStaff(userId: string, branchId: string | null, subject: string, text: string) {
+  try {
+    const [u] = (await withSystem((tx) => tx.execute<{ email: string; name: string }>(sql`select email, name from users where id = ${userId} and is_active`))).rows
+    const mail = u?.email ? await providerFor('email', branchId) : null
+    if (mail) await mail.send({ channel: 'email', to: u.email, template: 'ticket_staff', subject, body: `Dear ${u.name},\n\n${text}\n\n- techcadd` })
+  } catch (e) { log.warn('ticket.staff_mail_failed', { error: e instanceof Error ? e.message : String(e) }) }
+}
+/** Staff raise an internal ticket (to their branch manager, or to head office). */
+export async function raiseInternalTicketAction(input: InternalTicketInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => raiseInternalTicket(tx, actor, input)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function ticketAssigneesAction(ticketId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => ticketAssignees(tx, actor, ticketId)))
+}
+export async function assignTicketAction(ticketId: string, userId: string | null) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => assignTicket(tx, actor, ticketId, userId)))
+  if (res.ok) {
+    revalidatePath('/', 'layout')
+    if (res.data!.assignee && res.data!.assignee !== actor.userId) await mailStaff(res.data!.assignee, actor.branchId, `techcadd — ticket ${res.data!.ticketNo} is yours`, `Ticket ${res.data!.ticketNo} has been given to you. Open it in the panel: My Tickets.`)
+  }
+  return res
+}
+export async function setTicketPriorityAction(ticketId: string, priority: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => setTicketPriority(tx, actor, ticketId, priority)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function escalateTicketAction(ticketId: string, note: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => escalateTicket(tx, actor, ticketId, note)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function rateTicketAction(ticketId: string, rating: number, note: string | null) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => rateTicket(tx, actor, ticketId, rating, note)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
 }
 export async function closeTicketAction(ticketId: string) {
   const { actor } = await getActor()

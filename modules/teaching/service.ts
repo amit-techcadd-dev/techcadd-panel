@@ -65,7 +65,7 @@ const topicInput = z.object({
   title: z.string().trim().min(2, 'Every topic needs a title').max(200),
   details: z.preprocess((v) => (v == null ? null : String(v).trim() || null), z.string().max(1000).nullable()),
 })
-export type TopicInput = z.input<typeof topicInput>
+export type TopicInput = { id?: string | null; module?: string | null; title: string; details?: string | null }
 
 /** Puts a topic list live, in this order. Topics kept keep their id (so batches' ticks stay); removed ones go. */
 async function applyTopics(tx: Tx, actor: Actor, courseId: string, list: z.infer<typeof topicInput>[]) {

@@ -4,7 +4,7 @@ import { sql } from 'drizzle-orm'
 import { can } from '@/lib/auth/permissions'
 import { TEACHING_ROLES } from '@/lib/panel/modules'
 import type { Actor, Tx } from '@/lib/db/withTenant'
-import { canAnswerTickets } from '@/modules/support/service'
+import { canAnswerTickets, escalateOverdue } from '@/modules/support/service'
 
 export type HomeTile = { label: string; value: string; tone: 'blue' | 'amber' | 'green' | 'violet' | 'red'; goTo: string }
 export type HomeSection = { title: string; tiles: HomeTile[] }
@@ -41,11 +41,26 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
 
   // the help desk comes first (head office sees every branch's questions; a branch, its own)
   if (canAnswerTickets(actor)) {
-    const r = await one(sql`select count(*) filter (where status = 'open')::int as waiting, count(*) filter (where status = 'answered')::int as answered
-      from support_tickets where ${actor.role === 'super_admin' && !actor.branchId} or branch_id = ${actor.branchId}`)
+    await escalateOverdue(tx)
+    const r = await one(sql`select count(*) filter (where status = 'open')::int as waiting, count(*) filter (where status = 'answered')::int as answered,
+        count(*) filter (where status = 'open' and due_at < now())::int as overdue, count(*) filter (where status <> 'closed' and escalation_level > 0)::int as escalated
+      from support_tickets where (${actor.role === 'super_admin' && !actor.branchId} or branch_id = ${actor.branchId}) and (${actor.role === 'super_admin'} or not to_head_office)`)
     out.push({ title: 'Help desk', tiles: [
-      { label: 'Student questions waiting for a reply', value: String(n(r.waiting)), tone: n(r.waiting) ? 'red' : 'green', goTo: 'Help Desk' },
-      { label: 'Answered, waiting on the student', value: String(n(r.answered)), tone: 'blue', goTo: 'Help Desk' },
+      { label: 'Tickets waiting for a reply', value: String(n(r.waiting)), tone: n(r.waiting) ? 'red' : 'green', goTo: 'Help Desk' },
+      { label: 'Past their reply time (SLA)', value: String(n(r.overdue)), tone: n(r.overdue) ? 'red' : 'green', goTo: 'Help Desk' },
+      { label: 'Escalated', value: String(n(r.escalated)), tone: n(r.escalated) ? 'red' : 'green', goTo: 'Help Desk' },
+      { label: 'Answered, waiting on the other side', value: String(n(r.answered)), tone: 'blue', goTo: 'Help Desk' },
+    ] })
+  }
+
+  // every staff member: tickets given to them, and their own tickets that got an answer
+  {
+    const r = await one(sql`select count(*) filter (where assigned_to = ${actor.userId} and status = 'open')::int as mine,
+        count(*) filter (where created_by = ${actor.userId} and kind = 'internal' and status = 'answered')::int as answered
+      from support_tickets where assigned_to = ${actor.userId} or (created_by = ${actor.userId} and kind = 'internal')`)
+    if (n(r.mine) || n(r.answered)) out.push({ title: 'My tickets', tiles: [
+      { label: 'Given to me, waiting for my reply', value: String(n(r.mine)), tone: n(r.mine) ? 'red' : 'green', goTo: 'My Tickets' },
+      { label: 'My tickets answered', value: String(n(r.answered)), tone: 'blue', goTo: 'My Tickets' },
     ] })
   }
 

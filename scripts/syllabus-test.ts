@@ -44,7 +44,7 @@ async function main() {
       check('the author updates their own waiting change (still one)', n === 1)
       await setSyllabusFile(tx, amA, course.id, { fileName: 'syl.pdf', bytes: Buffer.from('%PDF-1.4\n%test\n') })
       await applyTenant(tx, amB)
-      await throws(tx, 'another branch cannot send a second change while one waits', () => saveSyllabus(tx, amB, course.id, [{ title: 'Other' }]), /waiting for head office/)
+      await throws(tx, 'another branch cannot send a second change while one waits', () => saveSyllabus(tx, amB, course.id, [{ module: null, title: 'Other', details: null }]), /waiting for head office/)
       await throws(tx, 'an academic manager cannot approve', async () => {
         const [c] = (await tx.execute<{ id: string }>(sql`select id from syllabus_changes where course_id = ${course.id} and status = 'pending'`)).rows
         await decideSyllabusChange(tx, amB, c.id, true, null)
@@ -67,14 +67,14 @@ async function main() {
 
       // turned down, and withdrawn
       await applyTenant(tx, amB)
-      await saveSyllabus(tx, amB, course.id, [{ title: 'Only one topic' }])
+      await saveSyllabus(tx, amB, course.id, [{ module: null, title: 'Only one topic', details: null }])
       await applyTenant(tx, sup)
       const [c2] = (await tx.execute<{ id: string }>(sql`select id from syllabus_changes where course_id = ${course.id} and status = 'pending'`)).rows
       await throws(tx, 'turning down needs a reason', () => decideSyllabusChange(tx, sup, c2.id, false, null), /Say why/)
       await decideSyllabusChange(tx, sup, c2.id, false, 'Too short')
       check('turned down: the live syllabus stays', (await live()).length === 3)
       await applyTenant(tx, amB)
-      await saveSyllabus(tx, amB, course.id, [{ title: 'Second try' }])
+      await saveSyllabus(tx, amB, course.id, [{ module: null, title: 'Second try', details: null }])
       const [c3] = (await tx.execute<{ id: string }>(sql`select id from syllabus_changes where course_id = ${course.id} and status = 'pending'`)).rows
       const w = await decideSyllabusChange(tx, amB, c3.id, false, null)
       check('the author can withdraw their change', w.status === 'withdrawn' && (await live()).length === 3)

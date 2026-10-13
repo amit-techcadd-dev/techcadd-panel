@@ -1,4 +1,4 @@
-import { boolean, date, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { boolean, date, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
 import { branches, users } from './core'
 import { persons } from './admissions'
 import { registrations } from './registrations'
@@ -10,11 +10,24 @@ export const supportTickets = pgTable('support_tickets', {
   ticketNo: text('ticket_no').notNull(), // TKT-00001, set by the database
   branchId: uuid('branch_id').notNull().references(() => branches.id),
   registrationId: uuid('registration_id').references(() => registrations.id),
-  personId: uuid('person_id').notNull().references(() => persons.id),
+  personId: uuid('person_id').references(() => persons.id), // the student (null on an internal ticket)
   createdBy: uuid('created_by').references(() => users.id),
-  category: text('category').notNull(), // fees | course | attendance | certificate | id_card | login | other
+  kind: text('kind').notNull().default('student'), // student | internal (raised by staff)
+  category: text('category').notNull(), // student: fees | course | ...; internal: it | accounts | ...
   subject: text('subject').notNull(),
   status: text('status').notNull().default('open'),
+  priority: text('priority').notNull().default('normal'), // low | normal | high | urgent
+  assignedTo: uuid('assigned_to').references(() => users.id),
+  assignedAt: timestamp('assigned_at', { withTimezone: true }),
+  dueAt: timestamp('due_at', { withTimezone: true }), // SLA: a reply is due by then, while it waits for the branch
+  firstReplyAt: timestamp('first_reply_at', { withTimezone: true }),
+  escalationLevel: integer('escalation_level').notNull().default(0), // 0 none, 1 branch manager, 2 head office
+  escalatedAt: timestamp('escalated_at', { withTimezone: true }),
+  escalationNote: text('escalation_note'),
+  toHeadOffice: boolean('to_head_office').notNull().default(false), // an internal ticket for head office
+  rating: integer('rating'), // 1-5, from whoever raised it
+  ratingNote: text('rating_note'),
+  ratedAt: timestamp('rated_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   closedAt: timestamp('closed_at', { withTimezone: true }),
