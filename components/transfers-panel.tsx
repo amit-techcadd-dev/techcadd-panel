@@ -2,13 +2,13 @@
 // Students moving between branches. Out: asked by this branch, waiting for the other to accept (and cancellable while
 // it waits). In: asked by another branch, accepted or turned down here. Accepting moves the student, the course, what
 // is still to pay and the coming installments; until then the branch they leave keeps everything.
-import { useState, useTransition } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowRight } from 'lucide-react'
-import { acceptTransferAction, cancelTransferAction, rejectTransferAction } from '@/app/actions'
+import { acceptTransferAction, cancelTransferAction, rejectTransferAction, transferPersonCheckAction } from '@/app/actions'
 import { Modal } from '@/components/modal'
 import { ExportButton } from '@/components/export-button'
-import type { TransferRow } from '@/modules/registrations/transfer'
+import type { PersonMatch, TransferRow } from '@/modules/registrations/transfer'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -24,6 +24,17 @@ export function TransfersPanel({ rows, canAccept, canCancel, scope }: { rows: Tr
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
   const [pending, start] = useTransition()
+  // accepting: who the student is in this branch (a record with the same mobile is used only if it is them)
+  const [match, setMatch] = useState<PersonMatch | null>(null)
+  const [same, setSame] = useState(false)
+  useEffect(() => {
+    setMatch(null); setSame(false)
+    if (!deciding?.accept) return
+    let live = true
+    void transferPersonCheckAction(deciding.row.id).then((r) => { if (live) r.ok ? setMatch(r.data ?? null) : setError(r.error) })
+    return () => { live = false }
+  }, [deciding])
+  const blocked = match?.kind === 'other' || match?.kind === 'login'
   const shown = rows.filter((r) => view === 'all' || (view === 'pending' ? r.status === 'pending' : r.direction === view || r.direction === 'both'))
   const count = (f: (r: TransferRow) => boolean) => rows.filter(f).length
 
@@ -31,8 +42,9 @@ export function TransfersPanel({ rows, canAccept, canCancel, scope }: { rows: Tr
     if (!deciding) return
     const { row, accept } = deciding
     if (!accept && note.trim().length < 3) return setError('Say why the transfer is turned down.')
+    if (accept && match?.kind === 'maybe' && !same) return setError('Confirm it is the same student first.')
     start(async () => {
-      const res = accept ? await acceptTransferAction(row.id, note || null) : await rejectTransferAction(row.id, note)
+      const res = accept ? await acceptTransferAction(row.id, note || null, same) : await rejectTransferAction(row.id, note)
       if (!res.ok) return setError(res.error)
       setDeciding(null); setNote(''); setError('')
       setMsg(accept ? `${row.name} is now ${(res.data as { regNo: string }).regNo} in ${row.toBranch}` : `Transfer of ${row.name} turned down`)
@@ -102,9 +114,24 @@ export function TransfersPanel({ rows, canAccept, canCancel, scope }: { rows: Tr
               ? `${deciding.row.name} (${deciding.row.fromRegNo}) joins ${deciding.row.toBranch} with a new registration number, the same course and total fees, what was paid at ${deciding.row.fromBranch} written in, and ${deciding.row.balance > 0 ? `${inr(deciding.row.balance)} still to pay` : 'nothing left to pay'}. Their login moves too.`
               : `${deciding.row.name} stays at ${deciding.row.fromBranch}.`}
           </p>
+          {deciding.accept && (!match
+            ? <p className="section-hint">Checking the student&apos;s record in this branch…</p>
+            : match.kind === 'none'
+              ? <p className="section-hint">No record in this branch has this mobile: a new student record is made.</p>
+              : (
+                <div className={`review-card${blocked ? ' text-red' : ''}`} style={{ display: 'block', marginBottom: 12 }}>
+                  <strong>{match.kind === 'same' ? 'Already in this branch' : blocked ? 'This mobile belongs to someone else here' : 'Is this the same student?'}</strong>
+                  <div style={{ fontSize: 12, marginTop: 6 }}>
+                    <div>Moving in: <b>{match.student.name}</b>{match.student.dob ? ` · born ${match.student.dob}` : ''}{match.student.email ? ` · ${match.student.email}` : ''}</div>
+                    <div>Record here: <b>{match.existing.name}</b>{match.existing.dob ? ` · born ${match.existing.dob}` : ''}{match.existing.email ? ` · ${match.existing.email}` : ''}{match.existing.hasLogin ? ' · has a student login' : ''}</div>
+                    <div style={{ marginTop: 4 }}>{match.kind === 'same' ? `The same student (${match.why}): the transfer is added to this record.` : blocked ? `Cannot accept: ${match.why}. Correct the mobile on one of the two records${match.kind === 'login' ? ', or ask head office' : ''}, then accept.` : `Not sure: ${match.why}.`}</div>
+                  </div>
+                  {match.kind === 'maybe' && <label style={{ display: 'flex', gap: 6, marginTop: 8, fontSize: 12 }}><input type="checkbox" checked={same} onChange={(e) => { setSame(e.target.checked); setError('') }} /> Yes, it is the same student: add the transfer to this record</label>}
+                </div>
+              ))}
           <label className="full-label">{deciding.accept ? 'Note (optional)' : 'Reason'}{!deciding.accept && <span className="required-mark">*</span>}<textarea value={note} onChange={(e) => { setNote(e.target.value); setError('') }} placeholder={deciding.accept ? 'e.g. Joins the evening batch' : 'e.g. No seat in this course'} /></label>
           {error && <p role="alert" className="form-problem">{error}</p>}
-          <div className="modal-actions"><button type="button" className="button secondary" onClick={() => setDeciding(null)}>Cancel</button><button type="button" className="button primary" disabled={pending} onClick={decide}>{pending ? 'Saving…' : deciding.accept ? 'Accept transfer' : 'Turn down'}</button></div>
+          <div className="modal-actions"><button type="button" className="button secondary" onClick={() => setDeciding(null)}>Cancel</button><button type="button" className="button primary" disabled={pending || (deciding.accept && (!match || blocked))} onClick={decide}>{pending ? 'Saving…' : deciding.accept ? 'Accept transfer' : 'Turn down'}</button></div>
         </Modal>
       )}
     </section>

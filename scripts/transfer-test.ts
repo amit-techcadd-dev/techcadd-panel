@@ -114,6 +114,62 @@ async function main() {
       const t3 = await requestTransfer(tx, mgrA, { registrationId: r2.id, toBranchId: b.id, reason: 'Asking again later' })
       await cancelTransfer(tx, mgrA, t3.id)
       check('Mohali can cancel while it waits', (await listTransfers(tx, mgrA)).find((x) => x.id === t3.id)?.status === 'cancelled')
+
+      // ---- who the student is in the new branch: a shared family mobile never attaches them to someone else
+      const ask = async (first: string, last: string | null, phone: string, extra: { dob?: string; email?: string } = {}) => {
+        await applyTenant(tx, mgrA)
+        const rg = await createRegistration(tx, counselorA, { person: { firstName: first, lastName: last ?? undefined, phone }, departmentId: dept.id, totalFee: 100000, enrollmentDate: '2026-07-01' })
+        if (extra.dob || extra.email) { await tx.execute(sql`reset role`); await tx.execute(sql`update persons set dob = ${extra.dob ?? null}, email = ${extra.email ?? null} where id = ${rg.personId}`); await applyTenant(tx, mgrA) }
+        const tr = await requestTransfer(tx, mgrA, { registrationId: rg.id, toBranchId: b.id, reason: 'Moving to Phagwara' })
+        return { rg, tr }
+      }
+      const atB = async (first: string, last: string | null, phone: string, extra: { dob?: string; email?: string; userId?: string } = {}) => {
+        await tx.execute(sql`reset role`)
+        const [x] = (await tx.execute<{ id: string }>(sql`insert into persons (branch_id, first_name, last_name, phone, phone_norm, dob, email, user_id)
+          values (${b.id}, ${first}, ${last}, ${phone}, ${phone}, ${extra.dob ?? null}, ${extra.email ?? null}, ${extra.userId ?? null}) returning id`)).rows
+        return x.id
+      }
+      const accept = async (id: string, same = false) => { await tx.execute(sql`reset role`); await applyTenant(tx, counselorB); await tx.execute(sql`select set_config('app.is_super', 'true', true)`); return acceptTransferIn(tx, counselorB, id, null, { samePerson: same }) }
+      const personOf = async (regId: string) => (await tx.execute<{ person_id: string }>(sql`select person_id from registrations where id = ${regId}`)).rows[0].person_id
+
+      // 1. the mobile belongs to someone else in Phagwara (a sibling): refused, nothing moves
+      await atB('Ravi', 'Kumar', '9811100011')
+      const m1 = await ask('Simran', 'Kumar', '9811100011')
+      await throws(tx, 'a sibling on the same mobile: refused (the name is different)', () => accept(m1.tr.id), /Ravi Kumar.*name is different/)
+      await applyTenant(tx, mgrA)
+      check('... and the student stays in Mohali', (await tx.execute<{ status: string }>(sql`select status::text from registrations where id = ${m1.rg.id}`)).rows[0].status === 'active')
+
+      // 2. a different date of birth: someone else, refused
+      await atB('Aman', 'Gill', '9811100012', { dob: '2001-01-01' })
+      const m2 = await ask('Aman', 'Gill', '9811100012', { dob: '2005-05-05' })
+      await throws(tx, 'same name, different date of birth: refused', () => accept(m2.tr.id), /date of birth is different/)
+
+      // 3. same name, nothing else to compare: the branch must confirm
+      const mp3 = await atB('Neha', 'Sharma', '9811100013')
+      const m3 = await ask('Neha', 'Sharma', '9811100013')
+      await throws(tx, 'same name only: the branch must confirm first', () => accept(m3.tr.id), /Check the student first/)
+      const md3 = await accept(m3.tr.id, true)
+      check('confirmed: the transfer joins the existing record', (await personOf(md3.registrationId)) === mp3)
+
+      // 4. same name and date of birth: the same student, used without asking
+      const mp4 = await atB('Karan', 'Mehta', '9811100014', { dob: '2003-03-03' })
+      const m4 = await ask('Karan', 'Mehta', '9811100014', { dob: '2003-03-03' })
+      const md4 = await accept(m4.tr.id)
+      check('same name and date of birth: joins the existing record', (await personOf(md4.registrationId)) === mp4)
+
+      // 5. the record there already has its own student login: refused
+      await tx.execute(sql`reset role`)
+      const [lu] = (await tx.execute<{ id: string }>(sql`insert into users (branch_id, name, email, password_hash) values (${b.id}, 'Old Login', 'old.login@transfer.test.invalid', 'x') returning id`)).rows
+      await atB('Pooja', 'Rani', '9811100015', { userId: lu.id })
+      const m5 = await ask('Pooja', 'Rani', '9811100015')
+      const [su] = (await tx.execute<{ id: string }>(sql`insert into users (branch_id, name, email, password_hash) values (${a.id}, 'Pooja Login', 'pooja.login@transfer.test.invalid', 'x') returning id`)).rows
+      await tx.execute(sql`reset role`); await tx.execute(sql`update persons set user_id = ${su.id} where id = ${m5.rg.personId}`)
+      await throws(tx, 'the record there has its own login: refused', () => accept(m5.tr.id, true), /own student login/)
+
+      // 6. no record with that mobile: a new one is made (as before)
+      const m6 = await ask('Fresh', null, '9811100016')
+      const md6 = await accept(m6.tr.id)
+      check('no record with the mobile: a new record in Phagwara', (await personOf(md6.registrationId)) !== m6.rg.personId)
       throw new Rollback()
     })
   } catch (e) {

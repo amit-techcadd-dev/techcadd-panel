@@ -22,7 +22,7 @@ import { mailLogins, type Mailed } from '@/modules/branches/welcome'
 import { eq, sql, type SQL } from 'drizzle-orm'
 import { completeIfDone, completionStatus, markCompleted } from '@/modules/registrations/completion'
 import { certificateIssuedMail } from '@/modules/certificates/mail'
-import { acceptTransfer, assertTransferBranch, cancelTransfer, rejectTransfer, requestTransfer } from '@/modules/registrations/transfer'
+import { acceptTransfer, assertTransferBranch, cancelTransfer, rejectTransfer, requestTransfer, transferPersonCheck } from '@/modules/registrations/transfer'
 import { acceptShare, askShare, declineShare, endShare, type ShareAsk } from '@/modules/registrations/shares'
 import { branchMatches, type MatchQuery } from '@/modules/people/matches'
 import { deleteAnnouncementTemplate, fillTemplate, resetTemplate as resetMessageTemplate, resolveTemplate, saveAnnouncementTemplate, saveTemplate as saveMessageTemplate } from '@/modules/templates/service'
@@ -324,9 +324,14 @@ export async function requestTransferAction(input: { registrationId: string; toB
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }
-export async function acceptTransferAction(transferId: string, note: string | null) {
+/** Before accepting: is the student already on a record in this branch (same mobile), and is it really them? */
+export async function transferPersonCheckAction(transferId: string) {
   const { actor } = await getActor()
-  const res = await run(() => acceptTransfer(actor, transferId, note))
+  return run(() => transferPersonCheck(actor, transferId))
+}
+export async function acceptTransferAction(transferId: string, note: string | null, samePerson = false) {
+  const { actor } = await getActor()
+  const res = await run(() => acceptTransfer(actor, transferId, note, { samePerson }))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }

@@ -15,9 +15,6 @@ Legend: 🔒 security · 🐞 bug · ⚠️ must have before going live
 
 ## 🔒 Security
 
-1. **Transfer matches the person in the new branch by mobile only** — `modules/registrations/transfer.ts:106,118-122`.
-   A shared family number can attach the student to someone else's record or login.
-   - Fix: also match name and date of birth / e-mail; refuse (or ask) when the record differs or already has its own login.
 2. **Branch matching shows full personal details to front desk and telecallers of every branch** — `modules/people/matches.ts`.
    - Fix: show only name, branch and record type; give the full details on "Use these details"; audit and rate-limit the lookup.
 3. **Help requests and offers are open to all staff in the database** — `USING (true)` in `0061_teaching.sql:139,141`.

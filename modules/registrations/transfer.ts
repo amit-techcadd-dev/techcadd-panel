@@ -81,10 +81,65 @@ export async function rejectTransfer(tx: Tx, actor: Actor, transferId: string, n
 }
 
 /** The new branch accepts: the student, their fees and their login move (see the top of this file). */
-export const acceptTransfer = (actor: Actor, transferId: string, note: string | null) => withSystem((tx) => acceptTransferIn(tx, actor, transferId, note))
+export const acceptTransfer = (actor: Actor, transferId: string, note: string | null, opts: AcceptOpts = {}) => withSystem((tx) => acceptTransferIn(tx, actor, transferId, note, opts))
+
+// ---- who the student is in the new branch -----------------------------------------------------------
+// A branch keeps one record per mobile number, and a family often shares one. So the record the new branch already has
+// with the student's mobile is used only when it is clearly the same person: the same name and the same date of birth or
+// e-mail (with nothing that contradicts it). Unsure (same name, nothing else to compare): the accepting branch is shown
+// both and must confirm. Someone else (another name, another date of birth / e-mail), or a record with its own login:
+// the transfer is refused until the mobile is corrected on one of the records.
+type PersonFacts = { name: string; dob: string | null; email: string | null; hasLogin: boolean }
+export type PersonMatch =
+  | { kind: 'none' } // no record with this mobile: a new one is made
+  | { kind: 'same' | 'maybe' | 'other' | 'login'; existing: PersonFacts & { id: string }; student: PersonFacts; why: string }
+export type AcceptOpts = { samePerson?: boolean }
+
+const norm = (s: unknown) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
+const dayOf = (v: unknown) => (v == null ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10))
+
+async function matchPerson(tx: Tx, oldPersonId: string, toBranch: string): Promise<PersonMatch & { studentUser?: string | null; existingUser?: string | null }> {
+  const pick = sql`id, trim(first_name || ' ' || coalesce(last_name, '')) as name, first_name, dob, email, user_id, phone_norm`
+  const [p] = (await tx.execute<Record<string, unknown>>(sql`select ${pick} from persons where id = ${oldPersonId}`)).rows
+  const [e] = (await tx.execute<Record<string, unknown>>(sql`select ${pick} from persons where branch_id = ${toBranch} and phone_norm = ${p.phone_norm as string} and deleted_at is null`)).rows
+  if (!e) return { kind: 'none', studentUser: (p.user_id as string) ?? null }
+  const facts = (r: Record<string, unknown>): PersonFacts => ({ name: String(r.name), dob: dayOf(r.dob), email: (r.email as string) || null, hasLogin: !!r.user_id })
+  const student = facts(p), existing = { id: String(e.id), ...facts(e) }
+  const base = { existing, student, studentUser: (p.user_id as string) ?? null, existingUser: (e.user_id as string) ?? null }
+  const dobDiffers = !!(student.dob && existing.dob && student.dob !== existing.dob)
+  const emailDiffers = !!(student.email && existing.email && norm(student.email) !== norm(existing.email))
+  const sameName = norm(student.name) === norm(existing.name)
+  const sameFirst = norm(p.first_name) === norm(e.first_name)
+  const proof = (student.dob && student.dob === existing.dob) || (student.email && norm(student.email) === norm(existing.email))
+  if (!sameFirst || dobDiffers || emailDiffers)
+    return { kind: 'other', ...base, why: !sameFirst ? 'the name is different' : dobDiffers ? 'the date of birth is different' : 'the e-mail is different' }
+  if (e.user_id && e.user_id !== p.user_id) return { kind: 'login', ...base, why: 'that record already has its own student login' }
+  if (sameName && proof) return { kind: 'same', ...base, why: student.dob && student.dob === existing.dob ? 'same name and date of birth' : 'same name and e-mail' }
+  return { kind: 'maybe', ...base, why: sameName ? 'same name, but no date of birth or e-mail to compare' : 'the same first name, but the full name differs' }
+}
+
+const refusal = (m: Exclude<PersonMatch, { kind: 'none' }>) =>
+  `In the new branch, this mobile is already on the record of ${m.existing.name}${m.existing.dob ? ` (born ${m.existing.dob})` : ''}, and ${m.why}. ` +
+  (m.kind === 'login'
+    ? 'Two student logins cannot be joined: ask head office to sort the two records out first.'
+    : `Correct the mobile on ${m.existing.name}'s record or on ${m.student.name}'s, then accept.`)
+
+/** What accepting would do with the student's record (shown to the accepting branch before it accepts). */
+export async function transferPersonCheck(actor: Actor, transferId: string): Promise<PersonMatch> {
+  if (!mayAcceptTransfer(actor)) throw new Error('Forbidden: decide transfers')
+  return withSystem(async (tx) => {
+    const [t] = (await tx.execute<{ to_branch_id: string; person_id: string }>(sql`
+      select t.to_branch_id, r.person_id from registration_transfers t join registrations r on r.id = t.from_registration_id where t.id = ${uuid.parse(transferId)}`)).rows
+    if (!t) throw new Error('Transfer not found')
+    if (actor.branchId ? t.to_branch_id !== actor.branchId : actor.role !== 'super_admin') throw new Error('Only the branch the student is moving to can accept')
+    const { studentUser: _s, existingUser: _e, ...m } = await matchPerson(tx, t.person_id, t.to_branch_id)
+    void _s; void _e
+    return m
+  })
+}
 
 /** The acceptance itself, on a connection that sees both branches. */
-export async function acceptTransferIn(tx: Tx, actor: Actor, transferId: string, note: string | null) {
+export async function acceptTransferIn(tx: Tx, actor: Actor, transferId: string, note: string | null, opts: AcceptOpts = {}) {
   if (!mayAcceptTransfer(actor)) throw new Error('Forbidden: decide transfers')
   const id = uuid.parse(transferId)
   {
@@ -101,9 +156,13 @@ export async function acceptTransferIn(tx: Tx, actor: Actor, transferId: string,
       select f.name as from_name, b.code as to_code, b.name as to_name from branches f, branches b where f.id = ${t.from_branch_id} and b.id = ${t.to_branch_id}`)).rows
     const to = t.to_branch_id, oldPerson = r.person_id as string
 
-    // the person in the new branch: the one it already has with this mobile, or a copy
+    // the person in the new branch: the record it already has with this mobile only when it is the same student
+    // (sure, or confirmed by the accepting branch); someone else's record, or one with its own login: refused
     const [p] = (await tx.execute<Record<string, unknown>>(sql`select * from persons where id = ${oldPerson}`)).rows
-    let [np] = (await tx.execute<{ id: string; user_id: string | null }>(sql`select id, user_id from persons where branch_id = ${to} and phone_norm = ${p.phone_norm as string} and deleted_at is null`)).rows
+    const match = await matchPerson(tx, oldPerson, to)
+    if (match.kind === 'other' || match.kind === 'login') throw new Error(refusal(match))
+    if (match.kind === 'maybe' && !opts.samePerson) throw new Error(`Check the student first: ${match.existing.name} in this branch has the same mobile (${match.why}). If it is the same student, confirm it and accept again.`)
+    let np = match.kind === 'none' ? undefined : { id: match.existing.id, user_id: match.existingUser ?? null }
     if (!np) {
       ;[np] = (await tx.execute<{ id: string; user_id: string | null }>(sql`
         insert into persons (branch_id, first_name, last_name, father_name, mother_name, gender, dob, phone, phone_norm, alt_phone, guardian_phone, email, address, aadhaar_no)
@@ -164,7 +223,7 @@ export async function acceptTransferIn(tx: Tx, actor: Actor, transferId: string,
     await tx.execute(sql`insert into registration_events (registration_id, branch_id, by_user, from_status, to_status, note) values (${t.from_registration_id}, ${t.from_branch_id}, ${actor.userId}, ${r.status as string}::registration_status, 'transferred', ${`Transferred to ${names.to_name} (${regNo})`})`)
 
     await tx.execute(sql`update registration_transfers set status = 'accepted', to_registration_id = ${nr.id}, decided_by = ${actor.userId}, decided_at = now(), decision_note = ${note?.trim().slice(0, 500) || null} where id = ${id}`)
-    await audit(tx, actor, { action: 'accept_transfer', entity: 'registration_transfer', entityId: id, after: { from: fromNo, to: regNo, balance: bal.balance } })
+    await audit(tx, actor, { action: 'accept_transfer', entity: 'registration_transfer', entityId: id, after: { from: fromNo, to: regNo, balance: bal.balance, person: match.kind === 'none' ? 'new record' : `existing record (${match.kind === 'same' ? match.why : 'confirmed by the branch'})` } })
     return { regNo, registrationId: nr.id }
   }
 }
