@@ -502,7 +502,8 @@ export async function listHelp(tx: Tx, actor: Actor): Promise<HelpRequest[]> {
 
 export async function offerHelp(tx: Tx, actor: Actor, requestId: string, message: string | null) {
   if (isStudent(actor) || !canTeach(actor)) throw new Error('Only a trainer offers help')
-  const [h] = (await tx.execute<{ status: string }>(sql`select status from help_requests where id = ${uuid.parse(requestId)} for update`)).rows
+  // read, not locked: a trainer of another branch may see the request but not change it (a lock needs that right)
+  const [h] = (await tx.execute<{ status: string }>(sql`select status from help_requests where id = ${uuid.parse(requestId)}`)).rows
   if (!h) throw new Error('Request not found')
   if (h.status !== 'open') throw new Error('This request already has a trainer')
   await tx.execute(sql`insert into help_offers (request_id, trainer_id, message) values (${requestId}, ${actor.userId}, ${message?.trim().slice(0, 1000) || null}) on conflict (request_id, trainer_id) do update set message = excluded.message`)
@@ -510,7 +511,7 @@ export async function offerHelp(tx: Tx, actor: Actor, requestId: string, message
 }
 
 export async function withdrawOffer(tx: Tx, actor: Actor, requestId: string) {
-  const [h] = (await tx.execute<{ status: string; chosen_trainer_id: string | null }>(sql`select status, chosen_trainer_id from help_requests where id = ${uuid.parse(requestId)} for update`)).rows
+  const [h] = (await tx.execute<{ status: string; chosen_trainer_id: string | null }>(sql`select status, chosen_trainer_id from help_requests where id = ${uuid.parse(requestId)}`)).rows
   if (!h) throw new Error('Request not found')
   if (h.chosen_trainer_id === actor.userId && h.status === 'assigned') throw new Error('The student chose you: mark it done, or ask the student to pick someone else')
   await tx.execute(sql`delete from help_offers where request_id = ${requestId} and trainer_id = ${actor.userId}`)

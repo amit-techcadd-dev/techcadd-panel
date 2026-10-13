@@ -4,6 +4,8 @@ import { db, pool } from '../lib/db/client'
 import { branches, departments, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { branchMatchDetailsIn, branchMatchesIn } from '../modules/people/matches'
+import { createRegistration } from '../modules/registrations/service'
+import { askForHelp, chooseHelper, closeHelp, listHelp, offerHelp, withdrawOffer } from '../modules/teaching/service'
 
 class Rollback extends Error {}
 let failed = 0
@@ -22,10 +24,9 @@ async function main() {
     await db.transaction(async (tx) => {
       const [a] = await tx.insert(branches).values({ code: 'SCA', name: 'Sec A', status: 'active' }).returning()
       const [b] = await tx.insert(branches).values({ code: 'SCB', name: 'Sec B', status: 'active' }).returning()
-      const mk = async (name: string, branchId: string) => (await tx.insert(users).values({ branchId, name, email: `${name}@sec.test.invalid`, passwordHash: 'x' }).returning())[0]
+      const mk = async (name: string, branchId: string) => (await tx.execute(sql`reset role`), await tx.insert(users).values({ branchId, name, email: `${name}@sec.test.invalid`, passwordHash: 'x' }).returning())[0]
       const [ua, ub] = [await mk('fa', a.id), await mk('fb', b.id)]
       const [dept] = await tx.select().from(departments).limit(1)
-      void dept
       const frontA: Actor = { userId: ua.id, role: 'front_desk', branchId: a.id }
       const frontB: Actor = { userId: ub.id, role: 'front_desk', branchId: b.id }
 
@@ -47,6 +48,41 @@ async function main() {
       check('... and the look-up is in the activity log', after === before + 1)
       await throws(tx, 'details only for a person that matches what was typed', () => branchMatchDetailsIn(tx, frontB, { phone: '9855500002' }, m.personId), /does not match/)
       await as(tx, frontA)
+
+      // ---- 2. project help: only the branch, teaching staff and the student — not every staff login
+      const role = async (u: { id: string }, r: string) => { await tx.execute(sql`reset role`); await tx.execute(sql`insert into user_roles (user_id, role) values (${u.id}, ${r}) on conflict do nothing`) }
+      const [trB, trC, cnA, stU] = [await mk('trainerb', b.id), await mk('trainerc', b.id), await mk('counsa', a.id), await mk('stud', a.id)]
+      await role(trB, 'trainer'); await role(trC, 'trainer'); await role(cnA, 'counselor'); await role(ub, 'front_desk')
+      const trainerB: Actor = { userId: trB.id, role: 'trainer', branchId: b.id }
+      const trainerC: Actor = { userId: trC.id, role: 'trainer', branchId: b.id }
+      const counsA: Actor = { userId: cnA.id, role: 'counselor', branchId: a.id }
+      await as(tx, counsA)
+      const reg = await createRegistration(tx, counsA, { person: { firstName: 'Asker', phone: '9855500009' }, departmentId: dept.id, totalFee: 100000, enrollmentDate: '2026-07-01' })
+      await tx.execute(sql`reset role`); await tx.execute(sql`update persons set user_id = ${stU.id} where id = ${reg.personId}`)
+      const student: Actor = { userId: stU.id, role: 'student', branchId: a.id, personId: reg.personId }
+      await as(tx, student)
+      const hr = await askForHelp(tx, student, { kind: (await import('../modules/teaching/service')).HELP_KINDS[0].key, title: 'Stuck on React hooks', details: 'useEffect runs twice' })
+      const seen = async (who: Actor) => { await as(tx, who); return (await tx.execute<{ n: number }>(sql`select count(*)::int as n from help_requests where id = ${hr.id}`)).rows[0].n === 1 }
+      check('a trainer of another branch sees the open request (to offer help)', await seen(trainerB))
+      check('the student\'s branch sees it', await seen(counsA))
+      check('front desk of another branch does not', !(await seen(frontB)))
+      await as(tx, frontB)
+      await throws(tx, 'non-teaching staff cannot offer', () => tx.execute(sql`insert into help_offers (request_id, trainer_id) values (${hr.id}, ${ub.id})`), /Failed query|row-level security/)
+      await throws(tx, 'nor change a request of another branch', async () => { const r = await tx.execute(sql`update help_requests set status = 'cancelled' where id = ${hr.id} returning id`); if (!r.rows.length) throw new Error('row-level security: no row') }, /row-level security/)
+      await as(tx, trainerB)
+      await offerHelp(tx, trainerB, hr.id, 'I can help on Saturday')
+      await as(tx, trainerC)
+      await offerHelp(tx, trainerC, hr.id, 'Me too')
+      await throws(tx, 'a trainer cannot remove another trainer\'s offer', async () => { const r = await tx.execute(sql`delete from help_offers where request_id = ${hr.id} and trainer_id = ${trB.id} returning 1`); if (!r.rows.length) throw new Error('row-level security: no row') }, /row-level security/)
+      await withdrawOffer(tx, trainerC, hr.id)
+      await as(tx, student)
+      check('the student sees their request and the one offer left', (await listHelp(tx, student)).some((x) => x.id === hr.id) && (await tx.execute<{ n: number }>(sql`select count(*)::int as n from help_offers where request_id = ${hr.id}`)).rows[0].n === 1)
+      await chooseHelper(tx, student, hr.id, trB.id)
+      check('assigned: another trainer no longer sees it', !(await seen(trainerC)))
+      check('the chosen trainer still does', await seen(trainerB))
+      await as(tx, trainerB)
+      await closeHelp(tx, trainerB, hr.id, 'done')
+      check('the chosen trainer marks it done', (await tx.execute<{ status: string }>(sql`select status from help_requests where id = ${hr.id}`)).rows[0]?.status === 'done')
 
       throw new Rollback()
     })

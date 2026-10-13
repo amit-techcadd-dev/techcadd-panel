@@ -15,8 +15,6 @@ Legend: 🔒 security · 🐞 bug · ⚠️ must have before going live
 
 ## 🔒 Security
 
-3. **Help requests and offers are open to all staff in the database** — `USING (true)` in `0061_teaching.sql:139,141`.
-   - Fix: limit to the request's branch, the trainers, or the offering trainer.
 4. **Internal tickets (also those meant for head office) are readable by the whole branch in the database**; only the code hides them.
    - Fix: an RLS policy for `kind = 'internal'`: the raiser, the assignee, the branch manager, head office.
 5. **Syllabus approval is enforced only in the code.** `course_topics`, `course_syllabus_files` and `syllabus_changes`
