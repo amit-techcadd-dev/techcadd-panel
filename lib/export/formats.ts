@@ -2,7 +2,8 @@ import 'server-only'
 // A list as a file: Excel (.xlsx), CSV or PDF. No extra libraries: the .xlsx is a small zip of XML parts written here
 // (Node's own deflate), the PDF a landscape table drawn with pdf-lib. Every cell that would start a formula is defused.
 import { deflateRawSync } from 'node:zlib'
-import { PDFDocument, rgb, StandardFonts, type PDFFont } from 'pdf-lib'
+import { PDFDocument, rgb } from 'pdf-lib'
+import { embedFaces, type Face } from '@/lib/pdf-fonts'
 
 export type Cell = string | number | null | undefined
 export type Column = { label: string; kind?: 'text' | 'money' | 'number' | 'date' | 'datetime'; width?: number }
@@ -113,43 +114,41 @@ export function toXlsx(s: Sheet): Buffer {
 
 // ---- PDF: landscape A4 table, header repeated on every page, page numbers
 
-// the built-in PDF fonts cannot draw ₹ or Indian scripts: "Rs." and "?" stand in (as on receipts)
-const safe = (s: string) => s.replace(/₹/g, 'Rs.').replace(/[‐-―]/g, '-').replace(/[^\x20-\x7e\xa0-\xff]/g, '?')
-function fit(s: string, font: PDFFont, size: number, w: number) {
-  let t = safe(s)
+function fit(s: string, font: Face, size: number, w: number) {
+  let t = s
   if (font.widthOfTextAtSize(t, size) <= w) return t
-  while (t.length > 1 && font.widthOfTextAtSize(t + '...', size) > w) t = t.slice(0, -1)
+  while (t.length > 1 && font.widthOfTextAtSize(t + '...', size) > w) t = [...t].slice(0, -1).join('')
   return t + '...'
 }
 
 export async function toPdf(s: Sheet): Promise<Buffer> {
   const doc = await PDFDocument.create()
   doc.setTitle(s.title); doc.setCreator('techcadd ERP')
-  const font = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold)
+  const { sans: font, sansBold: bold } = await embedFaces(doc, ['sans', 'sansBold'])
   const W = 842, H = 595, M = 28, size = 7.5, rowH = 15
   const navy = rgb(0.063, 0.094, 0.416), line = rgb(0.88, 0.89, 0.94), zebra = rgb(0.965, 0.97, 0.99), muted = rgb(0.42, 0.45, 0.55)
   const cells = s.rows.map((r) => r.map((v, i) => display(v, s.columns[i]?.kind)))
   // column widths from the content, squeezed to the page width
-  const want = s.columns.map((c, i) => Math.min(170, Math.max(bold.widthOfTextAtSize(safe(c.label), size), ...cells.slice(0, 400).map((r) => font.widthOfTextAtSize(safe(r[i] ?? ''), size))) + 8))
+  const want = s.columns.map((c, i) => Math.min(170, Math.max(bold.widthOfTextAtSize(c.label, size), ...cells.slice(0, 400).map((r) => font.widthOfTextAtSize(r[i] ?? '', size))) + 8))
   const total = want.reduce((a, b) => a + b, 0), avail = W - 2 * M
   const widths = want.map((w) => (total > avail ? (w * avail) / total : w))
   const right = s.columns.map((c) => c.kind === 'money' || c.kind === 'number')
   const made = display(new Date().toISOString(), 'datetime')
   let page = doc.addPage([W, H]), y = 0, n = 0
   const head = () => {
-    page.drawText(safe(s.title), { x: M, y: H - M - 4, size: 14, font: bold, color: navy })
-    page.drawText(safe(`${s.subtitle ? s.subtitle + '  ·  ' : ''}${s.rows.length} row${s.rows.length === 1 ? '' : 's'}  ·  made ${made}`), { x: M, y: H - M - 20, size: 8, font, color: muted })
+    bold.draw(page, s.title, { x: M, y: H - M - 4, size: 14, color: navy })
+    font.draw(page, (`${s.subtitle ? s.subtitle + '  ·  ' : ''}${s.rows.length} row${s.rows.length === 1 ? '' : 's'}  ·  made ${made}`), { x: M, y: H - M - 20, size: 8, color: muted })
     y = H - M - 36
     page.drawRectangle({ x: M, y: y - rowH + 4, width: avail, height: rowH, color: navy })
     let x = M
     s.columns.forEach((c, i) => {
       const t = fit(c.label, bold, size, widths[i] - 6)
-      page.drawText(t, { x: right[i] ? x + widths[i] - 4 - bold.widthOfTextAtSize(t, size) : x + 4, y: y - 6, size, font: bold, color: rgb(1, 1, 1) })
+      bold.draw(page, t, { x: right[i] ? x + widths[i] - 4 - bold.widthOfTextAtSize(t, size) : x + 4, y: y - 6, size, color: rgb(1, 1, 1) })
       x += widths[i]
     })
     y -= rowH
   }
-  const foot = () => page.drawText(`techcadd  ·  page ${doc.getPageCount()}`, { x: W - M - 80, y: M - 14, size: 7, font, color: muted })
+  const foot = () => font.draw(page, `techcadd  ·  page ${doc.getPageCount()}`, { x: W - M - 80, y: M - 14, size: 7, color: muted })
   head()
   for (const r of cells) {
     if (y - rowH < M) { foot(); page = doc.addPage([W, H]); head() }
@@ -157,13 +156,13 @@ export async function toPdf(s: Sheet): Promise<Buffer> {
     let x = M
     r.forEach((v, i) => {
       const t = fit(v, font, size, widths[i] - 6)
-      page.drawText(t, { x: right[i] ? x + widths[i] - 4 - font.widthOfTextAtSize(t, size) : x + 4, y: y - 6, size, font })
+      font.draw(page, t, { x: right[i] ? x + widths[i] - 4 - font.widthOfTextAtSize(t, size) : x + 4, y: y - 6, size })
       x += widths[i]
     })
     page.drawLine({ start: { x: M, y: y - rowH + 4 }, end: { x: M + avail, y: y - rowH + 4 }, thickness: 0.4, color: line })
     y -= rowH
   }
-  if (!cells.length) page.drawText('Nothing to show for these filters.', { x: M, y: y - 8, size: 9, font, color: muted })
+  if (!cells.length) font.draw(page, 'Nothing to show for these filters.', { x: M, y: y - 8, size: 9, color: muted })
   foot()
   return Buffer.from(await doc.save())
 }

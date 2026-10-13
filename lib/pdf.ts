@@ -1,7 +1,8 @@
 import 'server-only'
 // Server-generated PDFs for receipts and certificates (the HTML pages remain for on-screen printing).
-// Built-in PDF fonts only: no font files to ship. They cannot draw "₹", so amounts print as "Rs.".
-import { PDFDocument, rgb, StandardFonts, degrees, type PDFFont, type PDFPage, type RGB } from 'pdf-lib'
+// Unicode fonts (lib/pdf-fonts.ts): amounts carry "₹" and Punjabi / Hindi names print as written.
+import { PDFDocument, rgb, type PDFPage, type RGB } from 'pdf-lib'
+import { embedFaces, inrPdf, type Face } from '@/lib/pdf-fonts'
 import QRCode from 'qrcode'
 import { arcLetters, durationText, fmtCertDate, ring, rosette, SEAL_TOP } from '@/lib/cert-art'
 import { rupeesInWords } from '@/lib/money'
@@ -9,9 +10,7 @@ import { paymentChannel } from '@/modules/fees/plan'
 import type { ReceiptView } from '@/modules/fees/service'
 
 const MM = 72 / 25.4
-const rs = (paise: number) => 'Rs. ' + (paise / 100).toLocaleString('en-IN', { minimumFractionDigits: paise % 100 ? 2 : 0 })
-// WinAnsi (the built-in fonts' encoding) has no characters outside Latin-1: replace anything else rather than crash.
-const safe = (s: string) => s.replace(/₹/g, 'Rs.').replace(/[‐-―]/g, '-').replace(/[^\x20-\x7e\xa0-\xff]/g, '?')
+const rs = inrPdf
 const hex = (h: string): RGB => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255)
 
 function drawQr(page: PDFPage, text: string, x: number, y: number, size: number, color = rgb(0.07, 0.09, 0.15)) {
@@ -23,15 +22,15 @@ function drawQr(page: PDFPage, text: string, x: number, y: number, size: number,
       if (qr.modules.get(r, c)) page.drawRectangle({ x: x + c * cell, y: y + size - (r + 1) * cell, width: cell + 0.05, height: cell + 0.05, color })
 }
 
-function text(page: PDFPage, s: string, x: number, y: number, font: PDFFont, size: number, opts: { color?: RGB; align?: 'left' | 'center' | 'right'; maxWidth?: number } = {}) {
-  let str = safe(s)
+function text(page: PDFPage, s: string, x: number, y: number, font: Face, size: number, opts: { color?: RGB; align?: 'left' | 'center' | 'right'; maxWidth?: number } = {}) {
+  let str = s
   if (opts.maxWidth && font.widthOfTextAtSize(str, size) > opts.maxWidth) {
-    while (str.length > 1 && font.widthOfTextAtSize(str + '...', size) > opts.maxWidth) str = str.slice(0, -1)
+    while (str.length > 1 && font.widthOfTextAtSize(str + '...', size) > opts.maxWidth) str = [...str].slice(0, -1).join('')
     str += '...'
   }
   const w = font.widthOfTextAtSize(str, size)
   const dx = opts.align === 'center' ? -w / 2 : opts.align === 'right' ? -w : 0
-  page.drawText(str, { x: x + dx, y, size, font, color: opts.color ?? rgb(0.07, 0.09, 0.15) })
+  font.draw(page, str, { x: x + dx, y, size, color: opts.color ?? rgb(0.07, 0.09, 0.15) })
 }
 
 /** A5 landscape fee receipt, same content as the printable page. */
@@ -40,9 +39,7 @@ export async function receiptPdf(r: ReceiptView, verifyUrl: string): Promise<Uin
   doc.setTitle(`Receipt ${r.receiptNo}`); doc.setAuthor('techcadd'); doc.setCreator('techcadd ERP')
   const page = doc.addPage([210 * MM, 148 * MM])
   const { width: W, height: H } = page.getSize()
-  const reg = await doc.embedFont(StandardFonts.Helvetica)
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold)
-  const ital = await doc.embedFont(StandardFonts.HelveticaOblique)
+  const { sans: reg, sansBold: bold, sansItalic: ital } = await embedFaces(doc, ['sans', 'sansBold', 'sansItalic'])
   const grey = rgb(0.42, 0.45, 0.5)
   const L = 12 * MM, R = W - 12 * MM
   let y = H - 16 * MM
@@ -53,9 +50,9 @@ export async function receiptPdf(r: ReceiptView, verifyUrl: string): Promise<Uin
   if (r.reversal) {
     // a reversed payment: the receipt is kept, plainly marked as no longer counting
     const word = r.reversal.kind === 'refund' ? 'REFUNDED' : 'CANCELLED'
-    page.drawText(word, { x: W / 2 - 130, y: H / 2 - 60, size: 62, font: bold, color: rgb(0.86, 0.15, 0.15), opacity: 0.28, rotate: degrees(24) })
+    bold.draw(page, word, { x: W / 2 - 130, y: H / 2 - 60, size: 62, color: rgb(0.86, 0.15, 0.15), opacity: 0.28, rotate: 24 })
     text(page, `${word} ${new Date(r.reversal.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}: ${r.reversal.reason}`.slice(0, 140), L, 8 * MM, bold, 8, { color: rgb(0.7, 0.1, 0.2) })
-  } else page.drawText('NON-REFUNDABLE', { x: W / 2 - 150, y: H / 2 - 75, size: 46, font: bold, color: rgb(0.86, 0.15, 0.15), opacity: 0.09, rotate: degrees(24) })
+  } else bold.draw(page, 'NON-REFUNDABLE', { x: W / 2 - 150, y: H / 2 - 75, size: 46, color: rgb(0.86, 0.15, 0.15), opacity: 0.09, rotate: 24 })
 
   text(page, 'techcadd', L, y, bold, 18)
   text(page, online ? 'E-RECEIPT' : 'FEE RECEIPT', R, y, bold, 14, { align: 'right' })
@@ -78,7 +75,7 @@ export async function receiptPdf(r: ReceiptView, verifyUrl: string): Promise<Uin
       text(page, k, x, yy, reg, 9, { color: grey })
       const f = strong ? bold : reg, max = 56 * MM
       let size = 9.5 // long course names: shrink to fit first, cut only below 7pt
-      while (size > 7 && f.widthOfTextAtSize(safe(v), size) > max) size -= 0.25
+      while (size > 7 && f.widthOfTextAtSize(v, size) > max) size -= 0.25
       text(page, v, x + 34 * MM, yy, f, size, { maxWidth: max })
       yy -= 15
     }
@@ -121,19 +118,19 @@ export type CertPdfData = {
 }
 
 /** Text wrapped to a width, line by line from the top (y is the first line's baseline). Returns the y after the last line. */
-function para(page: PDFPage, s: string, x: number, y: number, font: PDFFont, size: number, width: number, lead: number, color: RGB) {
-  const words = safe(s).split(/\s+/)
+function para(page: PDFPage, s: string, x: number, y: number, font: Face, size: number, width: number, lead: number, color: RGB) {
+  const words = s.split(/\s+/)
   let line = ''
   for (const w of words) {
     const t = line ? `${line} ${w}` : w
-    if (font.widthOfTextAtSize(t, size) > width && line) { page.drawText(line, { x, y, size, font, color }); y -= lead; line = w } else line = t
+    if (font.widthOfTextAtSize(t, size) > width && line) { font.draw(page, line, { x, y, size, color }); y -= lead; line = w } else line = t
   }
-  if (line) { page.drawText(line, { x, y, size, font, color }); y -= lead }
+  if (line) { font.draw(page, line, { x, y, size, color }); y -= lead }
   return y
 }
 
 /** The techcadd seal, same as on the printable page: dotted edge, words round it, the name in the middle. (cx, cy in mm from the top-left.) */
-function sealPdf(page: PDFPage, H: number, cx: number, cy: number, r: number, color: RGB, navy: RGB, sans: PDFFont) {
+function sealPdf(page: PDFPage, H: number, cx: number, cy: number, r: number, color: RGB, navy: RGB, sans: Face) {
   const at = (mmX: number, mmY: number) => ({ x: mmX * MM, y: H - mmY * MM })
   page.drawCircle({ ...at(cx, cy), size: r * MM, color: rgb(1, 1, 1), borderColor: color, borderWidth: 0.5 * MM })
   page.drawSvgPath(ring(cx, cy, r - 1.6, 64, 0.32), { x: 0, y: H, scale: MM, color })
@@ -145,7 +142,7 @@ function sealPdf(page: PDFPage, H: number, cx: number, cy: number, r: number, co
     const rad = (-l.deg * Math.PI) / 180
     // centre each letter on its point on the circle, turned to follow the circle
     const p = at(l.x, l.y)
-    page.drawText(safe(l.ch), { x: p.x - (w / 2) * Math.cos(rad) + (size / 3) * Math.sin(rad), y: p.y - (w / 2) * Math.sin(rad) - (size / 3) * Math.cos(rad), size, font: sans, color, rotate: degrees(-l.deg) })
+    sans.draw(page, l.ch, { x: p.x - (w / 2) * Math.cos(rad) + (size / 3) * Math.sin(rad), y: p.y - (w / 2) * Math.sin(rad) - (size / 3) * Math.cos(rad), size, color, rotate: -l.deg })
   }
   text(page, 'techcadd', cx * MM, H - (cy - 1) * MM, sans, r * 0.19 * MM, { align: 'center', color: navy })
   text(page, 'CERTIFIED', cx * MM, H - (cy + r * 0.2) * MM, sans, r * 0.1 * MM, { align: 'center', color })
@@ -153,7 +150,7 @@ function sealPdf(page: PDFPage, H: number, cx: number, cy: number, r: number, co
 
 type PdfSigner = { image: string | null; name: string | null; title: string }
 /** Signature blocks side by side from (x, lineY): the image above the line (or a blank line), the name and title below. */
-async function signersPdf(doc: PDFDocument, page: PDFPage, list: PdfSigner[], x: number, lineY: number, font: PDFFont, bold: PDFFont, grey: RGB, ink: RGB) {
+async function signersPdf(doc: PDFDocument, page: PDFPage, list: PdfSigner[], x: number, lineY: number, font: Face, bold: Face, grey: RGB, ink: RGB) {
   for (const [i, s] of list.entries()) {
     const left = x + i * 70 * MM
     if (s.image) {
@@ -187,9 +184,7 @@ export async function certificatePdf(v: CertPdfData, _hash: string, verifyUrl: s
   doc.setTitle(`${kind === 'project' ? 'Project certificate' : 'Certificate'} ${v.certNo}`); doc.setAuthor('techcadd'); doc.setCreator('techcadd ERP')
   const page = doc.addPage([297 * MM, 210 * MM])
   const { width: W, height: H } = page.getSize()
-  const serif = await doc.embedFont(StandardFonts.TimesRoman)
-  const sans = await doc.embedFont(StandardFonts.Helvetica)
-  const sansB = await doc.embedFont(StandardFonts.HelveticaBold)
+  const { serif, sans, sansBold: sansB } = await embedFaces(doc, ['serif', 'sans', 'sansBold'])
   const logo = await certLogo(doc)
   const navy = hex('#1f2a6b'), ink = hex('#2b2f38'), grey = hex('#555b66'), link = hex('#1d4ed8')
   const y = (mm: number) => H - mm * MM // from the top, in mm
@@ -266,7 +261,7 @@ export async function certificatePdf(v: CertPdfData, _hash: string, verifyUrl: s
 
   if (v.revoked) {
     const red = rgb(0.86, 0.15, 0.15)
-    page.drawText('REVOKED', { x: W / 2 - 105 * MM, y: H / 2 - 45 * MM, size: 120, font: sansB, color: red, opacity: 0.22, rotate: degrees(20) })
+    sansB.draw(page, 'REVOKED', { x: W / 2 - 105 * MM, y: H / 2 - 45 * MM, size: 120, color: red, opacity: 0.22, rotate: 20 })
   }
   return doc.save()
 }

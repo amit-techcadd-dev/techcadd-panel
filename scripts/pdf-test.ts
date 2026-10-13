@@ -1,6 +1,6 @@
 // Server-generated PDFs from a real receipt / certificate in the DB (rolled back). Run with --conditions react-server.
 import { eq, sql } from 'drizzle-orm'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, PDFName } from 'pdf-lib'
 import { db, pool } from '../lib/db/client'
 import { branches, departments, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor } from '../lib/db/withTenant'
@@ -40,6 +40,16 @@ async function main() {
       let threw = false
       try { await certificatePdf({ name: 'नाम 名前 ₹', course: '—', branch: 'x', certNo: 'c', issuedAt: new Date().toISOString(), revoked: false, department: 'Computer', joined: '2026-01-05', ended: '2026-06-30', durationWeeks: 24, hours: 240, modules: ['HTML', 'React'], }, '00'.repeat(32), 'u') } catch { threw = true }
       check('characters the PDF fonts cannot draw never crash generation', !threw)
+
+      // ₹ and Punjabi / Hindi names: drawn in the Unicode fonts, shaped (conjuncts, vowel signs), never "Rs." or "?"
+      const fontsOf = async (bytes: Uint8Array) => (await PDFDocument.load(bytes)).context.enumerateIndirectObjects()
+        .map(([, o]) => String((o as { get?: (k: unknown) => unknown }).get?.(PDFName.of('BaseFont')) ?? '')).filter(Boolean).join(' ')
+      const indian = await receiptPdf({ ...view, studentName: 'ਗੁਰਪ੍ਰੀਤ ਸਿੰਘ', course: 'वेब डिज़ाइन', receivedBy: 'प्रियंका शर्मा' }, 'https://example.test/verify/receipt/x')
+      const f = await fontsOf(indian)
+      check('a receipt with Punjabi and Hindi names embeds the Gurmukhi and Devanagari fonts', /NotoSansGurmukhi/.test(f) && /NotoSansDevanagari/.test(f), f)
+      check('... and the Latin font for ₹ (no built-in Helvetica)', /NotoSans-(Regular|Bold)/.test(f) && !/Helvetica/.test(f), f)
+      check('the fonts keep a receipt small (under 120 KB)', bytes.length < 120_000 && indian.length < 120_000, `${bytes.length} / ${indian.length} bytes`)
+      check('a name in Punjabi on a certificate is generated', (await PDFDocument.load(await certificatePdf({ name: 'ਹਰਪ੍ਰੀਤ ਕੌਰ', course: 'Web Design', branch: 'x', certNo: 'c2', issuedAt: new Date().toISOString(), revoked: false, department: 'Computer', joined: '2026-01-05', ended: null, durationWeeks: null, hours: null, modules: [] }, '00'.repeat(32), 'u', 'project'))).getPageCount() === 1)
       throw new Rollback()
     })
   } catch (e) {

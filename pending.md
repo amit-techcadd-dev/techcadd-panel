@@ -94,7 +94,7 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 - ✅ The student is **e-mailed when the certificate is issued** (view / download / project certificate / verify links; editable template). ❌ No WhatsApp yet.
 - 🐞 A revoked certificate cannot be issued again (section 3).
 - ❌ Certificate template builder (the design is fixed in code).
-- 🟡 PDFs print "Rs." for ₹ and "?" for Punjabi / Hindi names (standard PDF fonts).
+- ✅ PDFs (receipts, certificates, list exports) print ₹ and Punjabi / Hindi names as written: Noto Sans / Serif with Noto Sans Gurmukhi and Devanagari, shaped and embedded (`lib/pdf-fonts.ts`, `test:pdf`).
 
 ### Help desk & communication
 - ✅ Student tickets and **internal tickets** (My Tickets, to the branch manager or head office), with:
