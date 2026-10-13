@@ -526,6 +526,13 @@
       "when": 1791250000000,
       "tag": "0074_fee_total_net_transfer_carry",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1791260000000,
+      "tag": "0075_certificate_custom_wording",
+      "breakpoints": true
     }
   ]
 }

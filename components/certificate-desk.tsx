@@ -4,10 +4,10 @@
 //             with the button for the next step: Request (branch staff) -> Approve (accounts) -> on to Issue Certificate.
 //   issue:    students whose course is complete and whose request accounts approved -> Issue; and the issued ones.
 // Filters and search live in the address, so a view can be bookmarked.
-import { useState, useTransition } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { CheckCircle2, FileBadge, Search, Send, ShieldCheck, X } from 'lucide-react'
-import { approveCertificateAction, clearCertificateFeesAction, rejectCertificateAction, requestCertificateAction } from '@/app/actions'
+import { approveCertificateAction, certificateWordingAction, clearCertificateFeesAction, rejectCertificateAction, requestCertificateAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { CertDesk, CertDeskRow, CertStage } from '@/modules/certificates/documents'
@@ -38,6 +38,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
   const [pending, start] = useTransition()
   const [busy, setBusy] = useState<string | null>(null)
   const [rejecting, setRejecting] = useState<CertDeskRow | null>(null)
+  const [asking, setAsking] = useState<CertDeskRow | null>(null) // the request form: the course name and tools to print
   const [q, setQ] = useState(filters.q)
   const go = (patch: Partial<typeof filters>) => {
     const next = { ...filters, ...patch }
@@ -133,6 +134,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
                     {r.requestedAt && r.stage !== 'issued' && <small>Requested {day(r.requestedAt)}{r.requestedBy ? ` by ${r.requestedBy}` : ''}</small>}
                     {r.clearedAt && r.stage !== 'issued' && <small>Accounts approved {day(r.clearedAt)}{r.clearedBy ? ` (${r.clearedBy})` : ''}</small>}
                     {r.stage === 'rejected' && r.rejectionReason && <small className="text-red">Reason: {r.rejectionReason}</small>}
+                    {(r.certCourseTitle || r.certTools) && r.stage !== 'issued' && <small className="text-amber" title="Asked for with the request: printed instead of the course's own">Prints: {r.certCourseTitle ?? r.course}{r.certTools ? ` · ${r.certTools.join(', ')}` : ''}</small>}
                     {r.certNo && <small>{r.certNo} · {day(r.issuedAt)}</small>}
                   </td>
                   <td>
@@ -140,7 +142,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
                       {(r.stage === 'none' || r.stage === 'rejected') && (can.request
                         ? <span className="cd-req">
                             {/* fees due: the request waits until they are paid */}
-                            <button className="button primary small" disabled={pending || r.balance > 0} title={r.balance > 0 ? `Fees of ${inr(r.balance)} are due. Collect them first.` : 'Ask for this student\'s certificate'} onClick={() => act(r.registrationId, () => requestCertificateAction(r.registrationId), `Certificate requested for ${r.name}`)}>{busy === r.registrationId ? 'Requesting…' : 'Request certificate'}</button>
+                            <button className="button primary small" disabled={pending || r.balance > 0} title={r.balance > 0 ? `Fees of ${inr(r.balance)} are due. Collect them first.` : 'Ask for this student\'s certificate'} onClick={() => setAsking(r)}>Request certificate</button>
                             {r.balance > 0 && <small className="text-red">Fees due: {inr(r.balance)}</small>}
                           </span>
                         : <small>Branch staff request it</small>)}
@@ -172,6 +174,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
       </div>
 
       {rejecting && <RejectModal row={rejecting} onClose={() => setRejecting(null)} onDone={() => { setRejecting(null); router.refresh() }} />}
+      {asking && <RequestModal row={asking} onClose={() => setAsking(null)} onDone={(m) => { setAsking(null); notify(m); router.refresh() }} />}
     </section>
   )
 }
@@ -189,6 +192,56 @@ function RejectModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () =
         <Err msg={err} />
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Reject'}</button></div>
       </form>
+    </Modal>
+  )
+}
+
+/**
+ * Asking for a student's certificate. It prints the course's name and its tools (a customized course: its own title
+ * and modules) — or, when the student learnt something else, a name and tools written here. Frozen at issue.
+ */
+function RequestModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () => void; onDone: (m: string) => void }) {
+  const [def, setDef] = useState<{ course: string; tools: string[]; toolsLabel: string } | null>(null)
+  const [custom, setCustom] = useState(false)
+  const [title, setTitle] = useState('')
+  const [tools, setTools] = useState('')
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  useEffect(() => {
+    void certificateWordingAction(row.registrationId).then((r) => {
+      if (!r.ok || !r.data) return setError(r.ok ? 'Course not found' : r.error)
+      setDef(r.data); setTitle(r.data.course); setTools(r.data.tools.join('\n'))
+    })
+  }, [row.registrationId])
+  const list = tools.split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean)
+  const send = () => start(async () => {
+    if (custom && title.trim().length < 2) return setError('Write the course name to print')
+    const r = await requestCertificateAction(row.registrationId, custom ? { courseTitle: title, tools } : undefined)
+    if (!r.ok) return setError(r.error)
+    onDone(`Certificate requested for ${row.name}${custom ? ' (own course name / tools)' : ''}`)
+  })
+  return (
+    <Modal title={`Request the certificate of ${row.name}`} onClose={onClose}>
+      {!def ? <p className="section-hint">{error || 'Loading…'}</p> : (
+        <>
+          <p className="section-hint" style={{ margin: '-8px 0 12px' }}>{row.regNo} · {row.course}. What the certificate prints is frozen when it is issued.</p>
+          <div style={{ display: 'grid', gap: 8 }}>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><input type="radio" checked={!custom} onChange={() => setCustom(false)} style={{ width: 'auto', marginTop: 3 }} />
+              <span><strong>As the course</strong><small style={{ display: 'block' }}>{def.course}{def.tools.length ? ` · ${def.toolsLabel}: ${def.tools.join(', ')}` : ''}</small></span></label>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><input type="radio" checked={custom} onChange={() => setCustom(true)} style={{ width: 'auto', marginTop: 3 }} />
+              <span><strong>Own course name and tools</strong><small style={{ display: 'block' }}>When the student learnt different tools, or the certificate should carry another name.</small></span></label>
+          </div>
+          {custom && (
+            <div style={{ marginTop: 12 }}>
+              <label className="full-label">Course name on the certificate<span className="required-mark">*</span><input value={title} maxLength={150} onChange={(e) => { setTitle(e.target.value); setError('') }} /></label>
+              <label className="full-label">Tools covered (one per line, or separated by commas — up to 12)<textarea rows={5} value={tools} onChange={(e) => setTools(e.target.value)} placeholder={'e.g.\nAutoCAD\nRevit\n3ds Max'} /></label>
+              {list.length > 0 && <div className="chip-list" style={{ marginTop: 6 }}>{list.slice(0, 12).map((t) => <span key={t} className="chip">{t}</span>)}</div>}
+            </div>
+          )}
+          <Err msg={error} />
+          <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button type="button" className="button primary" disabled={pending} onClick={send}>{pending ? 'Requesting…' : 'Request certificate'}</button></div>
+        </>
+      )}
     </Modal>
   )
 }

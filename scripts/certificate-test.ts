@@ -100,12 +100,12 @@ async function main() {
       check('request made when eligible has no blockers recorded', (pending.blockingReasons as string[]).length === 0)
       await throws(tx, 'a trainer cannot issue certificates', () => approveCertificate(tx, trainer, pending.id), /Forbidden/)
       await throws(tx, 'a counselor cannot clear fees (that is accounts)', () => clearCertificateFees(tx, counselor, pending.id), /Forbidden/)
-      await throws(tx, 'counselor cannot issue before the fees are cleared', () => approveCertificate(tx, counselor, pending.id), /not cleared the fees/)
+      await throws(tx, 'a counselor cannot issue certificates', () => approveCertificate(tx, counselor, pending.id), /Forbidden/)
+      await throws(tx, 'accounts cannot issue before the fees are cleared', () => approveCertificate(tx, acct, pending.id), /not cleared the fees/)
       await clearCertificateFees(tx, acct, pending.id)
       await throws(tx, 'fees cannot be cleared twice', () => clearCertificateFees(tx, acct, pending.id), /already cleared/)
-      await throws(tx, 'an accountant cannot issue the certificate', () => approveCertificate(tx, acct, pending.id), /Forbidden/)
       check('overview shows the clearance', (await certificateOverview(tx, mgr)).find((o) => o.registrationId === reg.id)?.feeCleared === true)
-      const cert = await approveCertificate(tx, counselor, pending.id) // accounts cleared -> counselor issues the digital certificate
+      const cert = await approveCertificate(tx, acct, pending.id) // accounts cleared the fees -> accounts issues the certificate
       check('certificate number format + 64-char hash', /^CERT-CA1-\d{4}-0001$/.test(cert.certNo) && cert.verificationHash.length === 64, cert.certNo)
       await throws(tx, 'cannot request again after issue', () => requestCertificate(tx, counselor, reg.id), /already been issued/)
 

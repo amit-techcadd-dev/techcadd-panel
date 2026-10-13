@@ -116,7 +116,7 @@ export async function receiptPdf(r: ReceiptView, verifyUrl: string): Promise<Uin
 
 export type CertPdfData = {
   name: string; course: string; branch: string; certNo: string; issuedAt: string; revoked: boolean
-  department: string; joined: string; ended: string | null; durationWeeks: number | null; hours: number | null; modules: string[]
+  department: string; joined: string; ended: string | null; durationWeeks: number | null; hours: number | null; modules: string[]; toolsLabel?: string
   signatures?: { course: PdfSigner[]; project: PdfSigner[] }
 }
 
@@ -241,7 +241,7 @@ export async function certificatePdf(v: CertPdfData, _hash: string, verifyUrl: s
       fy = (H - para(page, val, 8 * MM, y(fy + 3.6), sans, 7.8, 58 * MM, 10, hex('#273049'))) / MM + 2.2
     }
     if (v.modules.length) {
-      text(page, 'Modules', 8 * MM, y(fy), sansB, 7.8, { color: hex('#273049') })
+      text(page, v.toolsLabel ?? 'Modules', 8 * MM, y(fy), sansB, 7.8, { color: hex('#273049') })
       for (const m of v.modules.slice(0, 8)) { fy += 3.6; text(page, m, 8 * MM, y(fy), sans, 7.8, { color: hex('#273049'), maxWidth: 58 * MM }) }
     }
 

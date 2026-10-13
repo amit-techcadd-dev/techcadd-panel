@@ -18,6 +18,8 @@ export type CertDeskRow = {
   stage: CertStage
   requestId: string | null; requestedAt: string | null; requestedBy: string | null
   clearedAt: string | null; clearedBy: string | null; rejectionReason: string | null
+  /** what the certificate will print instead of the course's own (asked for with the request); null = the course's */
+  certCourseTitle: string | null; certTools: string[] | null
   certificateId: string | null; certNo: string | null; issuedAt: string | null; verificationHash: string | null
   blockers: string[] // what still stops the certificate being issued (fees, attendance, capstone, course not finished)
 }
@@ -79,7 +81,7 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
       r.total_fee, coalesce(fb.balance, 0)::bigint as balance, coalesce(fb.charged - fb.discounted - fb.balance, 0)::bigint as paid,
       (r.expected_end_date - ${q.today}::date) as days_left,
       ${stageSql} as stage, rq.id as request_id, rq.requested_at::text as requested_at, rb.name as requested_by,
-      rq.fee_cleared_at::text as cleared_at, cb.name as cleared_by, rq.rejection_reason,
+      rq.fee_cleared_at::text as cleared_at, cb.name as cleared_by, rq.rejection_reason, rq.cert_course_title, rq.cert_tools,
       ce.id as certificate_id, ce.cert_no, ce.issued_at::text as issued_at, ce.verification_hash,
       r.status::text as reg_status, el.sessions_total, el.attendance_pct, el.min_attendance_pct, el.capstone_ok
     ${FROM} where ${filtered}
@@ -119,6 +121,7 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
         stage: r.stage as CertStage,
         requestId: (r.request_id as string) ?? null, requestedAt: (r.requested_at as string) ?? null, requestedBy: (r.requested_by as string) ?? null,
         clearedAt: (r.cleared_at as string) ?? null, clearedBy: (r.cleared_by as string) ?? null, rejectionReason: (r.rejection_reason as string) ?? null,
+        certCourseTitle: (r.cert_course_title as string) ?? null, certTools: (r.cert_tools as string[]) ?? null,
         certificateId: (r.certificate_id as string) ?? null, certNo: (r.cert_no as string) ?? null, issuedAt: (r.issued_at as string) ?? null, verificationHash: (r.verification_hash as string) ?? null,
         blockers,
       }

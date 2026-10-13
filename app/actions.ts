@@ -466,7 +466,7 @@ export async function applyDiscountAction(input: DiscountInput) {
 // ---- Academics & certificates ---------------------------------------------
 import { cancelTrainerRequest, decideTrainerRequest, otherBranchTrainers, requestTrainer } from '@/modules/academics/trainer-requests'
 import { addAssessment, addBatchMember, approveCapstone, batchRoster, createBatch, createSession, markAttendance, removeBatchMember, setBatchTrainer, studentAttendance, type CreateBatchInput } from '@/modules/academics/service'
-import { approveCertificate, clearCertificateFees, rejectCertificate, requestCertificate, revokeCertificate } from '@/modules/certificates/service'
+import { approveCertificate, certificateWording, clearCertificateFees, rejectCertificate, requestCertificate, revokeCertificate, type CertWordingInput } from '@/modules/certificates/service'
 import { addLeadCategory, createCourse, decideCourse, updateLeadCategory, type CreateCourseInput, updateCourseSkills } from '@/modules/catalog/service'
 
 export async function createCourseAction(input: CreateCourseInput) {
@@ -548,12 +548,17 @@ export async function approveCapstoneAction(assessmentId: string) {
   return res
 }
 
-export async function requestCertificateAction(registrationId: string) {
+export async function requestCertificateAction(registrationId: string, wording?: CertWordingInput) {
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
-  const res = await run(() => withTenant(actor, async (tx) => (await requestCertificate(tx, actor, registrationId)).eligibility.reasons))
+  const res = await run(() => withTenant(actor, async (tx) => (await requestCertificate(tx, actor, registrationId, wording)).eligibility.reasons))
   if (res.ok) revalidatePath('/', 'layout')
   return res
+}
+/** What a certificate would print (course name, tools / modules), to start the request form from. */
+export async function certificateWordingAction(registrationId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => certificateWording(tx, z.string().uuid().parse(registrationId))))
 }
 
 export async function approveCertificateAction(requestId: string) {

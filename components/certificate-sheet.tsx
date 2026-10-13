@@ -8,7 +8,7 @@ import { arcLetters, durationText, fmtCertDate, ring, rosette, SEAL_TOP } from '
 
 export type CertData = {
   name: string; course: string; branch: string; certNo: string; issuedAt: string; revoked: boolean
-  projectCertificate: boolean; department: string; joined: string; ended: string | null; durationWeeks: number | null; hours: number | null; modules: string[]
+  projectCertificate: boolean; department: string; joined: string; ended: string | null; durationWeeks: number | null; hours: number | null; modules: string[]; toolsLabel?: string
   signatures: { course: Signer[]; project: Signer[] }
 }
 export type CertKind = 'course' | 'project'
@@ -161,7 +161,7 @@ function ProjectSheet({ v, qr, verifyUrl }: { v: CertData; qr: string; verifyUrl
       <div style={{ position: 'absolute', left: '8mm', top: '92mm', width: '58mm', fontFamily: 'system-ui, sans-serif', fontSize: '2.9mm', color: '#273049', lineHeight: 1.45 }}>
         {facts.map(([k, val]) => <div key={k} style={{ marginBottom: '2.4mm' }}><div style={{ fontWeight: 700 }}>{k}</div><div>{val}</div></div>)}
         {v.modules.length > 0 && (
-          <div><div style={{ fontWeight: 700 }}>Modules</div>{v.modules.slice(0, 8).map((m) => <div key={m}>{m}</div>)}</div>
+          <div><div style={{ fontWeight: 700 }}>{v.toolsLabel ?? 'Modules'}</div>{v.modules.slice(0, 8).map((m) => <div key={m}>{m}</div>)}</div>
         )}
       </div>
 

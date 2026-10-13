@@ -3,8 +3,7 @@
 Checked on 13 Oct 2026 at commit `aceeffd`. This is a deep, read-only review of the code, migrations (0000–0073) and tests, in three
 parts: security & permissions, money & data correctness, and features vs the plans (`project.md`, the old `insti.md` /
 `fildes.md`). Typecheck passes. The suites written this month pass against the local database: fees, transfer,
-completion, birthday, templates, syllabus, tickets, registration, enquiry, reconcile, RLS. Three suites already
-failed before this month's work: `test:lists` (3 checks), `test:student` (1), `test:rbac` (1 — "branch head cannot promote").
+completion, birthday, templates, syllabus, tickets, registration, enquiry, reconcile, RLS. Suites that still fail from before: `test:lists` (3 checks), `test:student` (1), `test:rbac` (1 — "branch head cannot promote"). `test:certificate` and `test:pdf` were brought up to date (13 Oct).
 
 Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently from the plan (on purpose) · 🐞 bug found in review
 
@@ -90,6 +89,7 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 
 ### Certificates & documents
 - ✅ Request → accounts clear fees → issue; eligibility re-checked at issue; HMAC hash; /verify page; revoke; signatures; internship letters with templates.
+- ✅ **Course name and tools on the certificate**: the request asks "as the course" (the course's name and its skills as **Tools**; a customized course's own title and its **Modules**) or an own name and up to 12 tools; the issuer sees what will print; the words are frozen on the certificate at issue (later course changes never alter it).
 - ✅ The student is **e-mailed when the certificate is issued** (view / download / project certificate / verify links; editable template). ❌ No WhatsApp yet.
 - 🐞 A revoked certificate cannot be issued again (section 3).
 - ❌ Certificate template builder (the design is fixed in code).

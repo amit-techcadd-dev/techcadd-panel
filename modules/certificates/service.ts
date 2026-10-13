@@ -50,7 +50,28 @@ export async function getEligibility(tx: Tx, registrationId: string): Promise<El
   return eligibilityFrom(registrationId, res.rows[0])
 }
 
-export async function requestCertificate(tx: Tx, actor: Actor, registrationId: string) {
+export type CertWording = { course: string; tools: string[]; toolsLabel: 'Tools' | 'Modules' }
+
+/**
+ * What a certificate prints by default: the course's name and its tools (the course's skills list) — or, for a
+ * customized course, its own title and its modules.
+ */
+export async function certificateWording(tx: Tx, registrationId: string): Promise<CertWording | null> {
+  const [r] = (await tx.execute<{ course: string | null; custom_title: string | null; dept: string | null; skills: string | null; custom: { modules?: { name?: string }[] } | null }>(sql`
+    select c.title as course, r.custom_course_title as custom_title, d.name as dept, c.skills, r.custom_course as custom
+    from registrations r left join courses c on c.id = r.course_id left join departments d on d.id = r.department_id where r.id = ${registrationId}`)).rows
+  if (!r) return null
+  const modules = (r.custom?.modules ?? []).map((m) => m.name?.trim()).filter((x): x is string => !!x)
+  if (r.custom_title || modules.length) return { course: r.custom_title ?? r.course ?? r.dept ?? 'Course', tools: modules, toolsLabel: 'Modules' }
+  return { course: r.course ?? r.dept ?? 'Course', tools: splitTools(r.skills ?? ''), toolsLabel: 'Tools' }
+}
+/** "AutoCAD, Revit; 3ds Max" or one per line -> a clean list (at most 12, each 60 characters). */
+export const splitTools = (s: string) => [...new Set(s.split(/[\n,;]+/).map((x) => x.trim().replace(/\s+/g, ' ').slice(0, 60)).filter(Boolean))].slice(0, 12)
+
+/** A different name / tools for this certificate, asked for with the request (staff only; null = the course's own). */
+export type CertWordingInput = { courseTitle?: string | null; tools?: string | string[] | null }
+
+export async function requestCertificate(tx: Tx, actor: Actor, registrationId: string, wording?: CertWordingInput) {
   assertCan(actor, 'create', 'certificate')
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, registrationId))
   if (!reg) throw new Error('Registration not found')
@@ -59,13 +80,19 @@ export async function requestCertificate(tx: Tx, actor: Actor, registrationId: s
   const [open] = await tx.select({ id: certificateRequests.id }).from(certificateRequests).where(and(eq(certificateRequests.registrationId, registrationId), eq(certificateRequests.status, 'pending')))
   if (open) throw new Error('A request is already pending')
   const el = await getEligibility(tx, registrationId)
+  // the wording only when it differs from the course's own (a student asking from the portal cannot change it)
+  const def = await certificateWording(tx, registrationId)
+  const title = actor.role !== 'student' ? wording?.courseTitle?.trim().replace(/\s+/g, ' ').slice(0, 150) || null : null
+  const tools = actor.role !== 'student' && wording?.tools != null ? (Array.isArray(wording.tools) ? splitTools(wording.tools.join('\n')) : splitTools(wording.tools)) : null
+  const certCourseTitle = title && title !== def?.course ? title : null
+  const certTools = tools && tools.join('|') !== (def?.tools ?? []).join('|') ? tools : null
   const [req] = await tx
     .insert(certificateRequests)
-    .values({ branchId: reg.branchId, registrationId, requestedBy: actor.userId, blockingReasons: el.reasons,
+    .values({ branchId: reg.branchId, registrationId, requestedBy: actor.userId, blockingReasons: el.reasons, certCourseTitle, certTools,
       // asked by head office or the branch manager with nothing due: no need to wait for accounts
       ...(skipsAccounts(actor) && el.feeBalance <= 0 ? { feeClearedBy: actor.userId, feeClearedAt: new Date() } : {}) })
     .returning()
-  await audit(tx, actor, { action: 'request', entity: 'certificate_request', entityId: req.id, after: { eligible: el.eligible, reasons: el.reasons, feesCleared: !!req.feeClearedAt } })
+  await audit(tx, actor, { action: 'request', entity: 'certificate_request', entityId: req.id, after: { eligible: el.eligible, reasons: el.reasons, feesCleared: !!req.feeClearedAt, courseTitle: certCourseTitle, tools: certTools } })
   return { request: req, eligibility: el }
 }
 
@@ -104,7 +131,14 @@ export async function approveCertificate(tx: Tx, actor: Actor, requestId: string
   const issuedAt = new Date()
   const [cert] = await tx
     .insert(certificates)
-    .values({ certNo, branchId: req.branchId, registrationId: req.registrationId, requestId: req.id, issuedAt, issuedBy: actor.userId, verificationHash: certHash(certNo, req.registrationId, issuedAt) })
+    .values({
+      certNo, branchId: req.branchId, registrationId: req.registrationId, requestId: req.id, issuedAt, issuedBy: actor.userId, verificationHash: certHash(certNo, req.registrationId, issuedAt),
+      // the words it prints, frozen now: the request's own, else the course's
+      ...(await (async () => {
+        const def = await certificateWording(tx, req.registrationId)
+        return { courseTitle: req.certCourseTitle ?? def?.course ?? null, tools: req.certTools ?? def?.tools ?? [], toolsLabel: req.certTools ? 'Tools' : def?.toolsLabel ?? 'Tools' }
+      })()),
+    })
     .returning()
   await tx.update(certificateRequests).set({ status: 'approved', decidedBy: actor.userId, decidedAt: new Date() }).where(eq(certificateRequests.id, req.id))
   await audit(tx, actor, { action: 'issue', entity: 'certificate', entityId: cert.id, after: { certNo } })
@@ -236,6 +270,8 @@ export type Verification =
       found: true; revoked: boolean; certNo: string; name: string; course: string; branch: string; issuedAt: string; revokedReason: string | null
       // for the two certificate designs (course completion, and the project certificate when the registration includes one)
       projectCertificate: boolean; department: string; joined: string; ended: string | null; durationWeeks: number | null; hours: number | null; modules: string[]
+      /** the heading of that list: 'Tools' or 'Modules' (a customized course) */
+      toolsLabel: string
       signatures: CertSignatures
     }
 
@@ -262,9 +298,10 @@ export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verific
       .where(eq(registrations.id, c.registrationId))
     return {
       found: true, revoked: c.isRevoked, revokedReason: c.revokedReason, certNo: c.certNo,
-      name: `${row.first} ${row.last ?? ''}`.trim(), course: row.course ?? row.dept, branch: row.branch, issuedAt: c.issuedAt.toISOString(),
+      name: `${row.first} ${row.last ?? ''}`.trim(), course: c.courseTitle ?? row.course ?? row.dept, branch: row.branch, issuedAt: c.issuedAt.toISOString(),
       projectCertificate: row.project, department: row.dept, joined: row.joined, ended: row.ended, durationWeeks: row.weeks, hours: row.hours,
-      modules: (row.custom?.modules ?? []).map((m) => m.name).filter(Boolean),
+      modules: c.tools ?? (row.custom?.modules ?? []).map((m) => m.name).filter(Boolean),
+      toolsLabel: c.toolsLabel ?? 'Modules',
       signatures: await certSignatures(tx, row.deptId, row.dept, row.headName),
     } as const
   }

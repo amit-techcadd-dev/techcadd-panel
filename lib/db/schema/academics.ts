@@ -104,6 +104,8 @@ export const certificateRequests = pgTable(
     rejectionReason: text('rejection_reason'),
     feeClearedBy: uuid('fee_cleared_by').references(() => users.id), // accounts confirms nothing is due before issue
     feeClearedAt: ts('fee_cleared_at'),
+    certCourseTitle: text('cert_course_title'), // what the certificate should print instead of the course name (null = the course's)
+    certTools: text('cert_tools').array(), // the tools / modules it should list instead of the course's (null = the course's)
   },
   (t) => [index('cert_req_status_idx').on(t.branchId, t.status)],
 )
@@ -121,5 +123,9 @@ export const certificates = pgTable(
     verificationHash: text('verification_hash').notNull().unique(),
     isRevoked: boolean('is_revoked').notNull().default(false),
     revokedReason: text('revoked_reason'),
+    // the words printed, frozen at issue (null on older certificates: the course's own words are shown)
+    courseTitle: text('course_title'),
+    tools: text('tools').array(),
+    toolsLabel: text('tools_label'), // 'Tools' or 'Modules'
   },
 )

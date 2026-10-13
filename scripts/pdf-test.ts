@@ -24,7 +24,7 @@ async function main() {
       await applyTenant(tx, { ...acct, role: 'counselor' })
       const reg = await createRegistration(tx, { ...acct, role: 'counselor' }, { person: { firstName: 'Pdf', lastName: 'Student', phone: '9899900001' }, departmentId: dept.id, totalFee: 2500000, enrollmentDate: '2026-10-01' })
       await tx.execute(sql`reset role`); await applyTenant(tx, acct)
-      const pay = await recordPayment(tx, acct, { registrationId: reg.id, amount: 1000050, modeId: cash.id, nextInstallmentDate: '2026-11-01', nextInstallmentAmount: 1499950 })
+      const pay = await recordPayment(tx, { ...acct, role: 'counselor' }, { registrationId: reg.id, amount: 1000050, modeId: cash.id, nextInstallmentDate: '2026-11-01', nextInstallmentAmount: 1499950 })
       const view = await getReceipt(tx, acct, pay.receipt.receiptNo)
 
       const bytes = await receiptPdf(view, 'https://example.test/verify/receipt/x')
