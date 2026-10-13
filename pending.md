@@ -62,7 +62,7 @@ scheduling, walk-in tokens, campaigns/coupons, events, leaderboards, birthday wi
 - ✅ Office: Students list icons — attendance calendar pop-up, project help (requests + trainer who helped), full profile.
 - 🟡 "Only their own batches" for trainers is enforced in the app, not in the database (RLS is branch-wide).
 - 🟡 Syllabus is shared by all branches: any branch's academic manager can change it for everyone.
-- ❌ Notifications to trainers when a student asks for help (only a dashboard tile / bell count).
+- ✅ Trainers are e-mailed when a student asks for help (branch trainers + academic managers + the student's batch trainer; every branch's trainers when the branch has none) and when the student chooses them. Needs e-mail set up in Settings.
 - ❌ Biometric attendance, Zoom / Meet classes.
 
 ### Certificates & documents
@@ -120,7 +120,7 @@ scheduling, walk-in tokens, campaigns/coupons, events, leaderboards, birthday wi
 
 **Next (product)**
 9. Fill the old-form gaps: Demo by, Final remarks, editable visited date, full occupation fields on registration.
-10. "Mark course completed" (manager), certificate-issued e-mail to the student, trainer e-mail when a student asks for help.
+10. "Mark course completed" (manager), certificate-issued e-mail to the student.
 11. Online payment (Razorpay: payment link + webhook → same receipt flow) and pay-from-portal.
 12. Inter-branch transfer (needs one person across branches).
 13. Use `followup.sla_hours`: overdue / hot leads alert the branch manager.

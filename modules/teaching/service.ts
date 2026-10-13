@@ -330,6 +330,54 @@ export async function askForHelp(tx: Tx, actor: Actor, raw: HelpInput) {
   return { id: h.id, no: h.request_no }
 }
 
+/** Who is e-mailed about a help request: on a new one, the trainers and academic managers of the student's branch and
+ * the trainers of the student's batches (none there: every branch's, as all of them may offer); once the student
+ * chooses, the chosen trainer. */
+export type HelpMail = { to: string; subject: string; body: string; branchId: string }
+export async function helpMails(requestId: string, event: 'new' | 'chosen', origin: string): Promise<HelpMail[]> {
+  return withSystem(async (sys) => {
+    const [h] = (await sys.execute<{ request_no: string; kind: string; title: string; details: string; branch_id: string; registration_id: string | null; chosen_trainer_id: string | null; student: string; course: string | null; branch: string | null }>(sql`
+      select h.request_no, h.kind, h.title, h.details, h.branch_id, h.registration_id, h.chosen_trainer_id, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as student,
+        coalesce(c.title, r.custom_course_title) as course, b.name as branch
+      from help_requests h join persons p on p.id = h.person_id left join registrations r on r.id = h.registration_id left join courses c on c.id = r.course_id left join branches b on b.id = h.branch_id
+      where h.id = ${uuid.parse(requestId)}`)).rows
+    if (!h) return []
+    const teaches = sql`exists (select 1 from user_roles ur where ur.user_id = u.id and ur.role in ('trainer', 'academic_manager'))`
+    let to = (await sys.execute<{ email: string; name: string }>(event === 'chosen'
+      ? sql`select email, name from users where id = ${h.chosen_trainer_id} and is_active and deleted_at is null`
+      : sql`select distinct u.email, u.name from users u where u.is_active and u.deleted_at is null and (
+          u.id in (select b.trainer_id from batch_members m join batches b on b.id = m.batch_id where m.registration_id = ${h.registration_id})
+          or (u.branch_id = ${h.branch_id} and ${teaches}))
+        limit 50`)).rows
+    if (!to.length && event === 'new') to = (await sys.execute<{ email: string; name: string }>(sql`select u.email, u.name from users u where u.is_active and u.deleted_at is null and ${teaches} limit 50`)).rows
+    const kind = HELP_KINDS.find((k) => k.key === h.kind)?.label ?? h.kind
+    const about = `${h.student}${h.course ? `, ${h.course}` : ''}${h.branch ? ` (${h.branch})` : ''}`
+    const details = h.details.length > 600 ? `${h.details.slice(0, 600)}…` : h.details
+    return to.filter((u) => u.email).map((u) => event === 'chosen'
+      ? { to: u.email, branchId: h.branch_id, subject: `techcadd — ${h.student} chose you for ${h.request_no}`, body: `Dear ${u.name},
+
+${about} chose you to help with ${h.request_no}: ${h.title}
+
+Their phone and e-mail are in Project Help: ${origin}/project-help
+
+Mark it done there once you have helped.
+
+- techcadd` }
+      : { to: u.email, branchId: h.branch_id, subject: `techcadd — a student asks for help: ${h.title}`, body: `Dear ${u.name},
+
+${about} asks for help (${kind}), ${h.request_no}:
+
+${h.title}
+
+${details}
+
+If you can help, offer it in Project Help: ${origin}/project-help
+The student chooses one of the trainers who offered.
+
+- techcadd` })
+  })
+}
+
 /**
  * Help requests. A student: their own, with every trainer's offer and (once chosen) the trainer's contact.
  * A trainer: open ones from every branch, and those they offered on or were chosen for (with the student's contact).

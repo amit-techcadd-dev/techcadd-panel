@@ -20,7 +20,7 @@ import { log } from '@/lib/log'
 import { activateBranch, branchSetup, createBranch, resendLogin, roleNames, setHomeBranch, shareStaff, staffElsewhere, unshareStaff, updateBranch, type CreateBranchInput, type UpdateBranchInput } from '@/modules/branches/service'
 import { mailLogins, type Mailed } from '@/modules/branches/welcome'
 import { eq, sql } from 'drizzle-orm'
-import { askForHelp, batchTeaching, chooseHelper, closeHelp, courseSyllabus, createTest, deleteNote, deleteTest, listNotes, offerHelp, saveSyllabus, saveTestMarks, setDayTopics, setSyllabusFile, setTopicCovered, studentHelp, teachingCalendar, withdrawOffer, type HelpInput, type TestInput, type TopicInput } from '@/modules/teaching/service'
+import { askForHelp, batchTeaching, chooseHelper, closeHelp, courseSyllabus, createTest, deleteNote, deleteTest, helpMails, listNotes, offerHelp, saveSyllabus, saveTestMarks, setDayTopics, setSyllabusFile, setTopicCovered, studentHelp, teachingCalendar, withdrawOffer, type HelpInput, type TestInput, type TopicInput } from '@/modules/teaching/service'
 import { closeTicket, postAnnouncement, raiseTicket, removeAnnouncement, replyTicket, setAnnouncementPinned, ticketMessages, type AnnouncementInput, type RaiseTicketInput } from '@/modules/support/service'
 import { branches } from '@/lib/db/schema'
 import { appOrigin } from '@/lib/app-url'
@@ -1431,8 +1431,23 @@ export async function teachingCalendarAction(month: string) {
 export async function askHelpAction(input: HelpInput) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => askForHelp(tx, actor, input)))
-  if (res.ok) revalidatePath('/', 'layout')
+  if (res.ok) { revalidatePath('/', 'layout'); await mailHelp(res.data!.id, 'new') }
   return res
+}
+/** Tells trainers about a help request by e-mail, after the response (best effort: the panel shows it anyway). */
+async function mailHelp(requestId: string, event: 'new' | 'chosen') {
+  const origin = await appOrigin()
+  after(async () => {
+    try {
+      const mails = await helpMails(requestId, event, origin)
+      const mail = mails.length ? await providerFor('email', mails[0].branchId) : null
+      if (!mail) return
+      for (const m of mails) {
+        const r = await mail.send({ channel: 'email', to: m.to, template: 'help_request', subject: m.subject, body: m.body })
+        if (!r.ok) log.warn('help.mail_failed', { requestId, error: r.error })
+      }
+    } catch (e) { log.warn('help.mail_failed', { requestId, error: e instanceof Error ? e.message : String(e) }) }
+  })
 }
 export async function offerHelpAction(requestId: string, message: string | null) {
   const { actor } = await getActor()
@@ -1449,7 +1464,7 @@ export async function withdrawOfferAction(requestId: string) {
 export async function chooseHelperAction(requestId: string, trainerId: string) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => chooseHelper(tx, actor, requestId, trainerId)))
-  if (res.ok) revalidatePath('/', 'layout')
+  if (res.ok) { revalidatePath('/', 'layout'); await mailHelp(requestId, 'chosen') }
   return res
 }
 export async function closeHelpAction(requestId: string, outcome: 'done' | 'cancelled') {
