@@ -9,7 +9,7 @@ Legend: 🔒 security · 🐞 bug · ⚠️ must have before going live
 
 ## ⚠️ Before going live
 
-1. **Turn on the database backup on the server (a few clicks in Coolify; the app cannot do it).** Steps in `DEPLOY.md` §6:
+1. **Turn on the database backup on the server (you are doing this) (a few clicks in Coolify; the app cannot do it).** Steps in `DEPLOY.md` §6:
    Coolify → Settings → S3 Storages → add a bucket (Cloudflare R2 / Backblaze B2 have free tiers) → on `techcadd-panel-postgres` →
    Backups → daily `0 2 * * *`, tick "Save to S3", keep 14 days. Then run `ops/backup-restore-check.sh` once on the server
    to prove a restore works (and monthly from cron).
@@ -17,14 +17,24 @@ Legend: 🔒 security · 🐞 bug · ⚠️ must have before going live
 
 ## Old system import (to do, per branch)
 
-1. Branches → the branch → **Registration numbers**: set the format, e.g. `TCD/4002/{n}` (Hoshiarpur), `TCD/4001/{n}` (Jalandhar).
-2. phpMyAdmin → `hsp_registration` (or `jal_registration` …) → Export → CSV, tick "Put columns names in the first row". Same for `fee`.
-3. Dry run: `pnpm import:legacy --branch <CODE> --as <head office e-mail> --old-registrations hsp_registration.csv --old-fees fee.csv`
-   — read the report (rows refused and why, numbers used twice, old "paid" not matching the payments). For course types with
-   no department here (Spoken English, IELTS …), add them to a `map.csv` (`course_type,department`) and pass `--map map.csv`.
-4. The same with `--commit`. It can be run again later (while the old system is still used): only new rows are added.
-   Old centre codes: 4001 Jalandhar, 4002 Hoshiarpur, 4003 Maqsudan, 4004 Kot Fatuhi, 4005 Jalandhar (2nd), 4006 Phagwara,
-   4007 gangatech, 4008 Ludhiana, 4009 Mohali.
+**Trial done (13 Oct 2026, nothing saved)** on the real Jalandhar and Hoshiarpur data:
+Jalandhar 3,071 of 3,201 students (96%) and 5,416 payments; Hoshiarpur 2,502 of 2,585 (97%) and 4,171 payments.
+Review lists (who was refused and why, numbers used twice, payments to check): `D:\Techcadd-prpject-web-app\old-data-review\`.
+
+Decide / fix before the real import:
+- Course types with no department here: Interior Design (13), IACD (3), "10" (3) in Jalandhar; Spoken English (17), IELTS (11) in
+  Hoshiarpur — create the departments or say which department each belongs to (`--map`).
+- Students sharing a mobile with a different-named student (41 + 40): give one of them their own number in the old system.
+- No fee and nothing paid in the old record (50 + 13), invalid or foreign mobiles (~20 + 2), 1 with no name.
+- Money to look at: possible double entries (17 + 12), old "paid" differing from the payments (31 + 7), paid more than the fee (38 + 16).
+- Other branches (Maqsudan, Kot Fatuhi, Jalandhar 2nd, Phagwara, gangatech, Ludhiana, fp): Chrome blocked the extra downloads —
+  allow "automatic downloads" for techcadd.com, then their trial can run the same way.
+- Where the real import goes (production through an SSH tunnel, DEPLOY.md §9), once the above is settled.
+
+Steps for each branch: Branches → Registration numbers (e.g. `TCD/4002/{n}`) → export the branch table and `fee` as CSV →
+`pnpm import:legacy --branch <CODE> --as <head office e-mail> --old-registrations <file> --old-fees fee.csv [--map map.csv]`
+(dry run) → the same with `--commit`. Old centre codes: 4001 Jalandhar, 4002 Hoshiarpur, 4003 Maqsudan, 4004 Kot Fatuhi,
+4005 Jalandhar (2nd), 4006 Phagwara, 4007 gangatech, 4008 Ludhiana, 4009 Mohali.
 
 ---
 
