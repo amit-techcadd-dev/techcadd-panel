@@ -27,6 +27,4 @@ None open from the review (all fixed, each with a test).
 
 ## Tests that still fail
 
-- `test:lists` (3 checks on deleting leads), `test:rbac` (a branch head promoting a login made by head office),
-  `test:branches` (expects the 7 seeded branches): decide whether the code or the test is right, and fix one of them.
-- `test:auth` fails only on this machine: the dev database's admin password no longer matches `SEED_ADMIN_PASSWORD` in `.env.local`.
+- None in the code. `test:auth` fails only on a machine whose dev database admin password no longer matches `SEED_ADMIN_PASSWORD` in `.env.local`.

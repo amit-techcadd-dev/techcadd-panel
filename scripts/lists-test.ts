@@ -115,7 +115,13 @@ async function main() {
       const tl = await enquiryTimeline(tx, act, lead.enquiry.id)
       check('lead follow-up: kept in the history with who and when', tl.length === 2 && tl.some((h) => h.toStatus === 'follow_up' && h.followUpDate === '2030-02-01' && h.note === 'call back next week' && h.by === 'Lister'))
       const before = { enq: (await enq({})).total, calls: (await calls({})).total }
-      check('delete: a visited enquiry cannot be deleted', await fails(() => deleteLead(tx, act, e1.enquiry.id)))
+      // the rule since the Recycle Bin (10 Oct): any lead can be deleted (it waits 30 days in the bin), except one already registered
+      await tx.execute(sql`savepoint del_sp`)
+      check('delete: a visited enquiry can be deleted too (to the Recycle Bin)', !(await fails(() => deleteLead(tx, act, e1.enquiry.id))))
+      const regd = await createEnquiry(tx, act, { person: { firstName: 'Reggie', phone: '9811100099' }, departmentId: d1.id, proposedFee: 100000 })
+      await createRegistration(tx, act, { enquiryId: regd.enquiry.id, enrollmentDate: '2026-01-15' })
+      check('delete: a lead already registered cannot be deleted', await fails(() => deleteLead(tx, act, regd.enquiry.id)))
+      await tx.execute(sql`rollback to savepoint del_sp`)
       check('delete: a call that became an enquiry cannot be deleted', await fails(() => deleteCall(tx, act, c2.call.id)))
       check('delete: needs the delete permission', await fails(() => deleteLead(tx, { ...act, role: 'counselor' }, lead.enquiry.id)) && await fails(() => deleteCall(tx, { ...act, role: 'counselor' }, c1.call.id)))
       await deleteLead(tx, act, lead.enquiry.id)
