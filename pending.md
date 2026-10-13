@@ -166,7 +166,6 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 
 ### Security & permissions (🔒)
 1. ✅ ~~**Branch move takes up to 12 h**~~ — fixed: live branch on every request (`test:unit` covers the move).
-   - Fix: use the live home branch in `getActor`, or sign the person out (bump `password_changed_at`) in `setHomeBranch`.
 2. **Transfer person match by mobile only** — `modules/registrations/transfer.ts:106,118-122`.
    - Fix: also match the name and DOB/e-mail, and refuse or ask when the record differs or already has its own login.
 3. **Default grant gives DELETE / UPDATE on every new table** (`0001_rls_policies.sql:16`).
