@@ -21,9 +21,7 @@ No open security issue from the review (all fixed; `pnpm test:security` checks t
 
 ## 🐞 Important bugs (money and reports)
 
-4. **Transferred students are counted twice** in graphs, the calendar and registration counts (`modules/reports/graphs.ts`,
-   `calendar.ts`, `service.ts`: the new registration keeps the enrolment date) and in `collection.ts:48`.
-   - Fix: leave out registrations that came in through an accepted transfer; count people by mobile.
+None open from the review (all fixed, each with a test).
 
 ---
 

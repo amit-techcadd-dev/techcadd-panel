@@ -99,6 +99,10 @@ async function main() {
       check('the student login now belongs to Phagwara', u.branch_id === b.id)
       const [bm] = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from batch_members where registration_id = ${reg.id}`)).rows
       check('left the Mohali batch', bm.n === 0)
+      // the admission is counted once: at the branch the student joined, not again where they moved
+      const rep2 = await reports(tx, { userId: ua.id, role: 'super_admin', branchId: null }, null)
+      const adm = (code: string) => rep2.branches.find((x) => x.code === code)?.registrations
+      check('reports count the admission once (Mohali 1, Phagwara 0)', adm('TRA') === 1 && adm('TRB') === 0, `TRA ${adm('TRA')} TRB ${adm('TRB')}`)
       await throws(tx, 'cannot accept twice', () => acceptTransferIn(tx, counselorB, t.id, null), /already accepted/)
 
       // a second student: turned down, then another request cancelled

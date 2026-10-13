@@ -4,6 +4,7 @@
 import { sql, type SQL } from 'drizzle-orm'
 import { can } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
+import { NOT_TRANSFERRED_IN } from '@/lib/report-filters'
 
 export type DayCounts = {
   calls: number; followUpCalls: number; leads: number; webLeads: number; visits: number
@@ -82,7 +83,7 @@ export async function calendar(tx: Tx, actor: Actor, q: { view: CalendarView; mo
     put(await rows<{ d: string; n: number }>(sql`select ${ist('w.submitted_at')} as d, count(*)::int as n from web_leads w where (${b}::uuid is null or w.branch_id = ${b}::uuid) and ${inMonth(ist('w.submitted_at'))} group by 1`), 'webLeads')
   }
   if (show.registrations) {
-    put(await rows<{ d: string; n: number }>(sql`select r.enrollment_date as d, count(*)::int as n from registrations r where ${inBranch('r.branch_id')} and ${inMonth(sql`r.enrollment_date`)} group by 1`), 'registrations')
+    put(await rows<{ d: string; n: number }>(sql`select r.enrollment_date as d, count(*)::int as n from registrations r where ${inBranch('r.branch_id')} and ${inMonth(sql`r.enrollment_date`)} and ${NOT_TRANSFERRED_IN} group by 1`), 'registrations')
   }
   if (show.payments) {
     put(await rows<{ d: string; n: number; s: number }>(sql`select ${ist('p.paid_at')} as d, count(*)::int as n, sum(p.amount)::bigint as s from v_live_payments p where ${inBranch('p.branch_id')} and ${inMonth(ist('p.paid_at'))} group by 1`), 'payments', 'collected')
@@ -145,7 +146,7 @@ export async function calendar(tx: Tx, actor: Actor, q: { view: CalendarView; mo
     const r = await rows<{ reg_no: string; name: string; phone: string; course: string | null; fee: number; status: string }>(sql`
       select r.reg_no, ${name('p')} as name, p.phone, coalesce(co.title, r.custom_course_title) as course, r.total_fee as fee, r.status::text as status
       from registrations r join persons p on p.id = r.person_id left join courses co on co.id = r.course_id
-      where ${inBranch('r.branch_id')} and ${onDay(sql`r.enrollment_date`)} order by r.created_at limit ${LIMIT}`)
+      where ${inBranch('r.branch_id')} and ${onDay(sql`r.enrollment_date`)} and ${NOT_TRANSFERRED_IN} order by r.created_at limit ${LIMIT}`)
     detail.registrations = r.map((x) => ({ regNo: x.reg_no, name: x.name, phone: x.phone, course: x.course, fee: n(x.fee), status: x.status }))
   }
   if (show.payments) {

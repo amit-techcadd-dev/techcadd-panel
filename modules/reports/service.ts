@@ -4,6 +4,7 @@
 import { sql } from 'drizzle-orm'
 import { assertCan } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
+import { NOT_TRANSFERRED_IN } from '@/lib/report-filters'
 
 export type Delta = { value: number; changePct: number | null } // changePct vs previous month, null when no baseline
 
@@ -34,9 +35,9 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null): 
       (select count(*)::int from enquiries where (${b}::uuid is null and branch_id in (select id from branches where is_active) or branch_id = ${b})) as enq_total,
       (select count(*)::int from enquiries where date_trunc('month', created_at) = date_trunc('month', now()) and (${b}::uuid is null and branch_id in (select id from branches where is_active) or branch_id = ${b})) as enq_cur,
       (select count(*)::int from enquiries where date_trunc('month', created_at) = date_trunc('month', now() - interval '1 month') and (${b}::uuid is null and branch_id in (select id from branches where is_active) or branch_id = ${b})) as enq_prev,
-      (select count(*)::int from registrations where (${b}::uuid is null and branch_id in (select id from branches where is_active) or branch_id = ${b})) as reg_total,
-      (select count(*)::int from registrations where date_trunc('month', created_at) = date_trunc('month', now()) and (${b}::uuid is null and branch_id in (select id from branches where is_active) or branch_id = ${b})) as reg_cur,
-      (select count(*)::int from registrations where date_trunc('month', created_at) = date_trunc('month', now() - interval '1 month') and (${b}::uuid is null and branch_id in (select id from branches where is_active) or branch_id = ${b})) as reg_prev,
+      (select count(*)::int from registrations r where (${b}::uuid is null and branch_id in (select id from branches where is_active) or branch_id = ${b}) and ${NOT_TRANSFERRED_IN}) as reg_total,
+      (select count(*)::int from registrations r where date_trunc('month', created_at) = date_trunc('month', now()) and (${b}::uuid is null and branch_id in (select id from branches where is_active) or branch_id = ${b}) and ${NOT_TRANSFERRED_IN}) as reg_cur,
+      (select count(*)::int from registrations r where date_trunc('month', created_at) = date_trunc('month', now() - interval '1 month') and (${b}::uuid is null and branch_id in (select id from branches where is_active) or branch_id = ${b}) and ${NOT_TRANSFERRED_IN}) as reg_prev,
       (select count(*)::int from registrations where status = 'active' and (${b}::uuid is null and branch_id in (select id from branches where is_active) or branch_id = ${b})) as students,
       (select count(*)::int from enquiries where next_follow_up <= current_date and status not in ('joined', 'dead') and (${b}::uuid is null and branch_id in (select id from branches where is_active) or branch_id = ${b})) as due`)
 
@@ -52,7 +53,7 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null): 
   const series = await one<{ label: string; enquiries: number; registrations: number }>(sql`
     select to_char(m, 'Mon') as label,
       (select count(*)::int from enquiries e where date_trunc('month', e.created_at) = m and (${b}::uuid is null and e.branch_id in (select id from branches where is_active) or e.branch_id = ${b})) as enquiries,
-      (select count(*)::int from registrations r where date_trunc('month', r.created_at) = m and (${b}::uuid is null and r.branch_id in (select id from branches where is_active) or r.branch_id = ${b})) as registrations
+      (select count(*)::int from registrations r where date_trunc('month', r.created_at) = m and (${b}::uuid is null and r.branch_id in (select id from branches where is_active) or r.branch_id = ${b}) and ${NOT_TRANSFERRED_IN}) as registrations
     from generate_series(date_trunc('month', now()) - interval '11 months', date_trunc('month', now()), interval '1 month') m order by m`)
 
   const byDepartment = await one<{ name: string; count: number }>(sql`
@@ -116,7 +117,7 @@ export async function reports(tx: Tx, actor: Actor, branchId: string | null): Pr
   const branches = await rows<{ code: string; name: string; enquiries: number; registrations: number; collected: number; pending: number }>(sql`
     select br.code, br.name,
       (select count(*)::int from enquiries e where e.branch_id = br.id) as enquiries,
-      (select count(*)::int from registrations r where r.branch_id = br.id) as registrations,
+      (select count(*)::int from registrations r where r.branch_id = br.id and ${NOT_TRANSFERRED_IN}) as registrations,
       (select coalesce(sum(p.amount), 0)::bigint from v_live_payments p where p.branch_id = br.id) as collected,
       (select coalesce(sum(v.balance) filter (where v.balance > 0), 0)::bigint from v_fee_balance v where v.branch_id = br.id) as pending
     from branches br where br.is_active and (${b}::uuid is null or br.id = ${b}) order by br.name`)

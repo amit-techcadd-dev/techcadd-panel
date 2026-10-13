@@ -6,6 +6,7 @@ import { TEACHING_ROLES } from '@/lib/panel/modules'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { canAnswerTickets, escalateOverdue } from '@/modules/support/service'
 import { escalatedToMe } from '@/modules/overdues/service'
+import { NOT_TRANSFERRED_IN } from '@/lib/report-filters'
 
 export type HomeTile = { label: string; value: string; tone: 'blue' | 'amber' | 'green' | 'violet' | 'red'; goTo: string }
 export type HomeSection = { title: string; tiles: HomeTile[] }
@@ -98,7 +99,7 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
   if (can(actor, 'create', 'registration')) {
     const r = await one(sql`select count(*) filter (where created_at::date = current_date)::int as today,
         count(*) filter (where date_trunc('month', created_at) = date_trunc('month', now()))::int as month
-      from registrations where ${actor.role === 'super_admin' && !actor.branchId} or branch_id = ${actor.branchId}`)
+      from registrations r where (${actor.role === 'super_admin' && !actor.branchId} or branch_id = ${actor.branchId}) and ${NOT_TRANSFERRED_IN}`)
     out.push({ title: 'Admissions', tiles: [
       { label: 'Admissions today', value: String(n(r.today)), tone: 'green', goTo: 'Registration' },
       { label: 'Admissions this month', value: String(n(r.month)), tone: 'blue', goTo: 'Registration' },

@@ -45,7 +45,7 @@ export async function collectionReport(tx: Tx, actor: Actor, q: CollectionQuery)
   const bucket = by === 'day' ? sql`to_char(${day}, 'YYYY-MM-DD')` : sql`to_char(${day}, 'YYYY-MM')`
   const num = <T extends { total: unknown; count: unknown }>(r: T) => ({ ...r, total: Number(r.total), count: Number(r.count) }) as Omit<T, 'total' | 'count'> & { total: number; count: number }
 
-  const [tot] = (await tx.execute<{ total: string; count: string; students: string }>(sql`select coalesce(sum(pay.amount), 0) as total, count(*) as count, count(distinct r.person_id) as students ${from} where ${where}`)).rows
+  const [tot] = (await tx.execute<{ total: string; count: string; students: string }>(sql`select coalesce(sum(pay.amount), 0) as total, count(*) as count, count(distinct p.phone_norm) as students ${from} where ${where}`)).rows
   const series = (await tx.execute<{ key: string; total: string; count: string }>(sql`select ${bucket} as key, sum(pay.amount) as total, count(*) as count ${from} where ${where} group by 1 order by 1`)).rows.map(num)
   const byMode = (await tx.execute<{ name: string; total: string; count: string }>(sql`select m.value as name, sum(pay.amount) as total, count(*) as count ${from} where ${where} group by 1 order by 2 desc`)).rows.map(num)
   const byCourse = (await tx.execute<{ name: string; total: string; count: string }>(sql`select ${course} as name, sum(pay.amount) as total, count(*) as count ${from} where ${where} group by 1 order by 2 desc`)).rows.map(num)
