@@ -21,6 +21,8 @@ export type CertDeskRow = {
   /** what the certificate will print instead of the course's own (asked for with the request); null = the course's */
   certCourseTitle: string | null; certTools: string[] | null
   certificateId: string | null; certNo: string | null; issuedAt: string | null; verificationHash: string | null
+  /** the latest certificate was revoked (by head office): why, when, by whom */
+  revoked: { reason: string | null; at: string | null; by: string | null } | null
   blockers: string[] // what still stops the certificate being issued (fees, attendance, capstone, course not finished)
 }
 export type CertDesk = { rows: CertDeskRow[]; total: number; counts: Record<CertStage | 'due' | 'clear' | 'ready' | 'thisMonth' | 'nextMonth' | 'all', number> }
@@ -35,8 +37,9 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
   const like = term ? `%${term.replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null
 
   const stageSql = sql`(case
-      when ce.id is not null and ce.is_revoked then 'revoked'
-      when ce.id is not null then 'issued'
+      when ce.id is not null and not ce.is_revoked then 'issued'
+      -- revoked, and not asked for again since: still 'revoked' (asked again: the new request's step below)
+      when ce.id is not null and (rq.id is null or rq.id = ce.request_id or (ce.request_id is null and rq.requested_at < ce.issued_at)) then 'revoked'
       when rq.status = 'rejected' then 'rejected'
       when rq.status = 'pending' and rq.fee_cleared_at is not null then 'approved'
       when rq.status = 'pending' then 'waiting'
@@ -70,10 +73,11 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
     left join courses co on co.id = r.course_id
     left join v_fee_balance fb on fb.registration_id = r.id
     left join v_certificate_eligibility el on el.registration_id = r.id
-    left join lateral (select x.* from certificate_requests x where x.registration_id = r.id order by x.requested_at desc limit 1) rq on true
+    left join lateral (select x.* from certificate_requests x where x.registration_id = r.id order by x.requested_at desc, (x.status = 'pending') desc limit 1) rq on true
     left join users rb on rb.id = rq.requested_by
     left join users cb on cb.id = rq.fee_cleared_by
-    left join certificates ce on ce.registration_id = r.id`
+    left join lateral (select x.* from certificates x where x.registration_id = r.id order by x.is_revoked, x.issued_at desc limit 1) ce on true
+    left join users vb on vb.id = ce.revoked_by`
 
   const rows = (await tx.execute<Record<string, unknown>>(sql`
     select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, coalesce(co.title, r.custom_course_title, '—') as course, br.name as branch,
@@ -83,6 +87,7 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
       ${stageSql} as stage, rq.id as request_id, rq.requested_at::text as requested_at, rb.name as requested_by,
       rq.fee_cleared_at::text as cleared_at, cb.name as cleared_by, rq.rejection_reason, rq.cert_course_title, rq.cert_tools,
       ce.id as certificate_id, ce.cert_no, ce.issued_at::text as issued_at, ce.verification_hash,
+      ce.is_revoked, ce.revoked_reason, ce.revoked_at::text as revoked_at, vb.name as revoked_by,
       r.status::text as reg_status, el.sessions_total, el.attendance_pct, el.min_attendance_pct, el.capstone_ok
     ${FROM} where ${filtered}
     order by ${q.period ? sql`r.expected_end_date asc,` : sql``} coalesce(ce.issued_at, rq.requested_at, r.created_at) desc
@@ -123,6 +128,7 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
         clearedAt: (r.cleared_at as string) ?? null, clearedBy: (r.cleared_by as string) ?? null, rejectionReason: (r.rejection_reason as string) ?? null,
         certCourseTitle: (r.cert_course_title as string) ?? null, certTools: (r.cert_tools as string[]) ?? null,
         certificateId: (r.certificate_id as string) ?? null, certNo: (r.cert_no as string) ?? null, issuedAt: (r.issued_at as string) ?? null, verificationHash: (r.verification_hash as string) ?? null,
+        revoked: r.is_revoked ? { reason: (r.revoked_reason as string) ?? null, at: (r.revoked_at as string) ?? null, by: (r.revoked_by as string) ?? null } : null,
         blockers,
       }
     }),

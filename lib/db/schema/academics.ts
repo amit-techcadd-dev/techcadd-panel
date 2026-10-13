@@ -119,16 +119,22 @@ export const certificates = pgTable(
     id: id(),
     certNo: text('cert_no').notNull().unique(),
     branchId: uuid('branch_id').notNull().references(() => branches.id),
-    registrationId: uuid('registration_id').notNull().unique().references(() => registrations.id),
+    registrationId: uuid('registration_id').notNull().references(() => registrations.id), // one LIVE certificate each (a revoked one may be followed by a new one)
     requestId: uuid('request_id').references(() => certificateRequests.id),
     issuedAt: ts('issued_at').notNull().defaultNow(),
     issuedBy: uuid('issued_by').references(() => users.id),
     verificationHash: text('verification_hash').notNull().unique(),
     isRevoked: boolean('is_revoked').notNull().default(false),
     revokedReason: text('revoked_reason'),
+    revokedAt: ts('revoked_at'), // revoking: head office only
+    revokedBy: uuid('revoked_by').references(() => users.id),
     // the words printed, frozen at issue (null on older certificates: the course's own words are shown)
     courseTitle: text('course_title'),
     tools: text('tools').array(),
     toolsLabel: text('tools_label'), // 'Tools' or 'Modules'
   },
+  (t) => [
+    uniqueIndex('certificates_live_uq').on(t.registrationId).where(sql`NOT is_revoked`),
+    index('certificates_registration_idx').on(t.registrationId, t.issuedAt.desc()),
+  ],
 )

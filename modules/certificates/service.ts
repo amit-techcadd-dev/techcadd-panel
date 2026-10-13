@@ -75,7 +75,8 @@ export async function requestCertificate(tx: Tx, actor: Actor, registrationId: s
   assertCan(actor, 'create', 'certificate')
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, registrationId))
   if (!reg) throw new Error('Registration not found')
-  const [issued] = await tx.select({ id: certificates.id }).from(certificates).where(eq(certificates.registrationId, registrationId))
+  // a revoked certificate does not count: the student can be issued a new one
+  const [issued] = await tx.select({ id: certificates.id }).from(certificates).where(and(eq(certificates.registrationId, registrationId), eq(certificates.isRevoked, false)))
   if (issued) throw new Error('A certificate has already been issued for this registration')
   const [open] = await tx.select({ id: certificateRequests.id }).from(certificateRequests).where(and(eq(certificateRequests.registrationId, registrationId), eq(certificateRequests.status, 'pending')))
   if (open) throw new Error('A request is already pending')
@@ -156,12 +157,18 @@ export async function rejectCertificate(tx: Tx, actor: Actor, requestId: string,
   await audit(tx, actor, { action: 'reject', entity: 'certificate_request', entityId: requestId, after: { reason } })
 }
 
+/** Only head office revokes (the database checks it too). The certificate stays on record and its verify link says
+ * REVOKED; the student no longer sees it, and the branch can request and issue a new one (a new number). */
+export const mayRevokeCertificate = (actor: Actor) => actor.role === 'super_admin'
 export async function revokeCertificate(tx: Tx, actor: Actor, certificateId: string, reason: string) {
-  assertCan(actor, 'approve', 'certificate')
-  if (!reason.trim()) throw new Error('A reason is required')
-  const [c] = await tx.update(certificates).set({ isRevoked: true, revokedReason: reason }).where(eq(certificates.id, certificateId)).returning()
-  if (!c) throw new Error('Certificate not found')
-  await audit(tx, actor, { action: 'revoke', entity: 'certificate', entityId: c.id, after: { reason } })
+  if (!mayRevokeCertificate(actor)) throw new Error('Only head office can revoke a certificate')
+  const why = reason.trim()
+  if (why.length < 3) throw new Error('A reason is required')
+  const [old] = await tx.select().from(certificates).where(eq(certificates.id, certificateId)).for('update')
+  if (!old) throw new Error('Certificate not found')
+  if (old.isRevoked) throw new Error('This certificate is already revoked')
+  const [c] = await tx.update(certificates).set({ isRevoked: true, revokedReason: why.slice(0, 500), revokedAt: new Date(), revokedBy: actor.userId }).where(eq(certificates.id, certificateId)).returning()
+  await audit(tx, actor, { action: 'revoke', entity: 'certificate', entityId: c.id, after: { certNo: c.certNo, reason: c.revokedReason } })
   return c
 }
 
@@ -183,8 +190,8 @@ const CERT_FROM = sql`
     join departments d on d.id = r.department_id
     left join courses c on c.id = r.course_id
     join v_certificate_eligibility e on e.registration_id = r.id
-    left join lateral (select q.id, q.status, q.fee_cleared_at is not null as cleared from certificate_requests q where q.registration_id = r.id order by q.requested_at desc limit 1) rq on true
-    left join certificates ce on ce.registration_id = r.id
+    left join lateral (select q.id, q.status, q.fee_cleared_at is not null as cleared from certificate_requests q where q.registration_id = r.id order by q.requested_at desc, (q.status = 'pending') desc limit 1) rq on true
+    left join lateral (select x.* from certificates x where x.registration_id = r.id order by x.is_revoked, x.issued_at desc limit 1) ce on true
     left join lateral (select i.offer_issued_at, i.completed_at, i.status, i.wants_offer from internships i where i.registration_id = r.id and i.status <> 'cancelled' order by i.created_at desc limit 1) it on true`
 
 const ELIGIBLE = sql`(e.registration_status in ('active', 'completed') and e.fee_balance <= 0 and e.sessions_total > 0 and e.attendance_pct >= e.min_attendance_pct and e.capstone_ok)`

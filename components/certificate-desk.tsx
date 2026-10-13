@@ -6,8 +6,8 @@
 // Filters and search live in the address, so a view can be bookmarked.
 import { useEffect, useState, useTransition } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { CheckCircle2, FileBadge, Search, Send, ShieldCheck, X } from 'lucide-react'
-import { approveCertificateAction, certificateWordingAction, clearCertificateFeesAction, rejectCertificateAction, requestCertificateAction } from '@/app/actions'
+import { Ban, CheckCircle2, FileBadge, RotateCcw, Search, Send, ShieldCheck, X } from 'lucide-react'
+import { approveCertificateAction, certificateWordingAction, clearCertificateFeesAction, rejectCertificateAction, requestCertificateAction, revokeCertificateAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { CertDesk, CertDeskRow, CertStage } from '@/modules/certificates/documents'
@@ -21,15 +21,15 @@ const STAGE: Record<CertStage, { label: string; tone: string; what: string }> = 
   approved: { label: 'Approved by accounts', tone: 'blue', what: 'Fees confirmed clear; ready to issue once the course is complete.' },
   rejected: { label: 'Rejected', tone: 'red', what: 'The request was turned down; it can be requested again.' },
   issued: { label: 'Issued', tone: 'green', what: 'The certificate has been issued.' },
-  revoked: { label: 'Revoked', tone: 'red', what: 'The certificate was issued and later revoked.' },
+  revoked: { label: 'Revoked', tone: 'red', what: 'Head office revoked the certificate. The student no longer sees it; it can be requested and issued again (a new number).' },
 }
 
 export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
   list: 'requests' | 'issue'
   data: CertDesk
   filters: { q: string; stage: string; fee: string; period: string }
-  /** skipAccounts: head office / branch manager, who issue without waiting for accounts. */
-  can: { request: boolean; clear: boolean; issue: boolean; skipAccounts: boolean }
+  /** skipAccounts: head office / branch manager, who issue without waiting for accounts. revoke: head office only. */
+  can: { request: boolean; clear: boolean; issue: boolean; skipAccounts: boolean; revoke?: boolean }
   showBranch: boolean
 }) {
   const router = useRouter()
@@ -38,6 +38,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
   const [pending, start] = useTransition()
   const [busy, setBusy] = useState<string | null>(null)
   const [rejecting, setRejecting] = useState<CertDeskRow | null>(null)
+  const [revoking, setRevoking] = useState<CertDeskRow | null>(null)
   const [asking, setAsking] = useState<CertDeskRow | null>(null) // the request form: the course name and tools to print
   const [q, setQ] = useState(filters.q)
   const go = (patch: Partial<typeof filters>) => {
@@ -135,7 +136,8 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
                     {r.clearedAt && r.stage !== 'issued' && <small>Accounts approved {day(r.clearedAt)}{r.clearedBy ? ` (${r.clearedBy})` : ''}</small>}
                     {r.stage === 'rejected' && r.rejectionReason && <small className="text-red">Reason: {r.rejectionReason}</small>}
                     {(r.certCourseTitle || r.certTools) && r.stage !== 'issued' && <small className="text-amber" title="Asked for with the request: printed instead of the course's own">Prints: {r.certCourseTitle ?? r.course}{r.certTools ? ` · ${r.certTools.join(', ')}` : ''}</small>}
-                    {r.certNo && <small>{r.certNo} · {day(r.issuedAt)}</small>}
+                    {r.certNo && <small className={r.revoked ? 'text-red' : undefined}>{r.certNo} · {day(r.issuedAt)}{r.revoked ? ' · revoked' : ''}</small>}
+                    {r.revoked && <small className="text-red" title={r.revoked.reason ?? ''}>Revoked {day(r.revoked.at)}{r.revoked.by ? ` by ${r.revoked.by}` : ''}{r.revoked.reason ? `: ${r.revoked.reason}` : ''}</small>}
                   </td>
                   <td>
                     <div className="row-actions">
@@ -161,8 +163,12 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
                           : <small>Ready: a manager issues it</small>
                         : <small>Issue after the course ends</small>)}
                       {(r.stage === 'waiting' || r.stage === 'approved') && can.issue && <button className="filter-button" disabled={pending} onClick={() => setRejecting(r)}><X size={14} /> Reject</button>}
-                      {r.verificationHash && <a className="filter-button" href={`/verify/${r.verificationHash}/certificate`} target="_blank" rel="noreferrer">{r.stage === 'revoked' ? 'View' : 'Print / verify'}</a>}
-                      {r.verificationHash && r.projectCertificate && <a className="filter-button" href={`/verify/${r.verificationHash}/certificate?kind=project`} target="_blank" rel="noreferrer">Project certificate</a>}
+                      {r.stage === 'revoked' && (can.request
+                        ? <button className="button primary small" disabled={pending || r.balance > 0} title={r.balance > 0 ? `Fees of ${inr(r.balance)} are due. Collect them first.` : 'Request a new certificate (a new number); then issue it as usual'} onClick={() => setAsking(r)}><RotateCcw size={14} /> Issue again</button>
+                        : <small>The branch can request it again</small>)}
+                      {r.stage === 'issued' && can.revoke && <button className="filter-button" disabled={pending} title="Head office: the certificate stops being valid and the student no longer sees it" onClick={() => setRevoking(r)}><Ban size={14} /> Revoke</button>}
+                      {r.verificationHash && <a className="filter-button" href={`/verify/${r.verificationHash}/certificate`} target="_blank" rel="noreferrer">{r.revoked ? 'View revoked' : 'Print / verify'}</a>}
+                      {r.verificationHash && !r.revoked && r.projectCertificate && <a className="filter-button" href={`/verify/${r.verificationHash}/certificate?kind=project`} target="_blank" rel="noreferrer">Project certificate</a>}
                     </div>
                   </td>
                 </tr>
@@ -173,9 +179,28 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
         </table></div>
       </div>
 
+      {revoking && <RevokeModal row={revoking} onClose={() => setRevoking(null)} onDone={() => { setRevoking(null); router.refresh() }} />}
       {rejecting && <RejectModal row={rejecting} onClose={() => setRejecting(null)} onDone={() => { setRejecting(null); router.refresh() }} />}
       {asking && <RequestModal row={asking} onClose={() => setAsking(null)} onDone={(m) => { setAsking(null); notify(m); router.refresh() }} />}
     </section>
+  )
+}
+
+/** Head office revokes an issued certificate, with the reason (shown on its verify page). */
+function RevokeModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () => void; onDone: () => void }) {
+  const notify = useNotify()
+  const [reason, setReason] = useState('')
+  const [err, setErr] = useState('')
+  const [pending, start] = useTransition()
+  return (
+    <Modal title={`Revoke certificate ${row.certNo} — ${row.name}`} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); start(async () => { const res = await revokeCertificateAction(row.certificateId!, reason); if (!res.ok) return setErr(res.error); notify(`Certificate ${row.certNo} revoked`); onDone() }) }}>
+        <p className="section-hint">The certificate stops being valid: its verify link shows REVOKED with this reason, and the student no longer sees it. It stays on record. The branch can then request a new one and issue it again (with a new number).</p>
+        <label>Reason<span className="required-mark">*</span><textarea required minLength={3} value={reason} onChange={(e) => { setReason(e.target.value); setErr('') }} rows={3} placeholder="e.g. Wrong course name printed" /></label>
+        <Err msg={err} />
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Revoking…' : 'Revoke certificate'}</button></div>
+      </form>
+    </Modal>
   )
 }
 

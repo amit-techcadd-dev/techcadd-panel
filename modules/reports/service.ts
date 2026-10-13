@@ -157,10 +157,10 @@ export async function summaries(tx: Tx, actor: Actor): Promise<Summaries> {
   const st = await one(sql`select count(*)::int as total,
       count(*) filter (where e.registration_status in ('active','completed') and e.fee_balance <= 0 and e.sessions_total > 0
                          and e.attendance_pct >= e.min_attendance_pct and e.capstone_ok
-                         and not exists (select 1 from certificates c where c.registration_id = e.registration_id))::int as eligible
+                         and not exists (select 1 from certificates c where c.registration_id = e.registration_id and not c.is_revoked))::int as eligible
     from v_certificate_eligibility e where app_branch() is null or e.branch_id = app_branch()`)
   const aw = await one(sql`select count(*)::int as n from certificate_requests q where q.status = 'pending'
-    and not exists (select 1 from certificates c where c.registration_id = q.registration_id)`)
+    and not exists (select 1 from certificates c where c.registration_id = q.registration_id and not c.is_revoked)`)
   const iss = await one(sql`select count(*)::int as n from certificates where not is_revoked`)
   void actor
   return {

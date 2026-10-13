@@ -35,7 +35,7 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 3. ✅ ~~Total fee gross vs net~~ — fixed: the total fee is always the fee after discounts (a discount lowers it, with its GST split; old rows corrected by migration 0074); the money check compares it with charges less discounts.
 4. ✅ ~~Money on a transferred record~~ — fixed: payments, discounts, fee changes, plans and reversals are refused on a TRANSFERRED registration, and a fee-change request waiting there is closed on transfer.
 5. ✅ ~~Certificate blocked after a transfer~~ — fixed: the old branch's classes, attendance and approved capstone are carried to the new registration, so the NEW branch issues the certificate (with its own certificate number).
-6. 🐞 A revoked certificate can never be issued again (unique registration + "already issued" check).
+6. ✅ ~~A revoked certificate can never be issued again~~ — fixed: only head office revokes (with a reason; the database checks it too); the student no longer sees it; "Issue again" requests a new one with a new number, and the old number keeps verifying as REVOKED.
 7. ✅ ~~A staff member moved to another branch keeps the old branch for up to 12 h~~ — fixed: the branch is read live on every request (`lib/auth/acting.ts`), never from the sign-in session.
 8. 🔒 A transfer matches the person in the new branch by mobile only: a shared family number can attach the student to someone else's record or login.
 9. 🔒 Newer tables get DELETE (and UPDATE) through the database's default grant: `fee_remarks`, `registration_transfers`, `syllabus_changes`, `support_messages`.
@@ -92,7 +92,7 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 - ✅ Request → accounts clear fees → issue; eligibility re-checked at issue; HMAC hash; /verify page; revoke; signatures; internship letters with templates.
 - ✅ **Course name and tools on the certificate**: the request asks "as the course" (the course's name and its skills as **Tools**; a customized course's own title and its **Modules**) or an own name and up to 12 tools; the issuer sees what will print; the words are frozen on the certificate at issue (later course changes never alter it).
 - ✅ The student is **e-mailed when the certificate is issued** (view / download / project certificate / verify links; editable template). ❌ No WhatsApp yet.
-- 🐞 A revoked certificate cannot be issued again (section 3).
+- ✅ Revoke (head office only, with a reason) and issue again with a new number; the student sees only the live certificate.
 - ❌ Certificate template builder (the design is fixed in code).
 - ✅ PDFs (receipts, certificates, list exports) print ₹ and Punjabi / Hindi names as written: Noto Sans / Serif with Noto Sans Gurmukhi and Devanagari, shaped and embedded (`lib/pdf-fonts.ts`, `test:pdf`).
 
@@ -157,8 +157,7 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 9. ✅ ~~**Certificate blocked after a transfer.**~~ — fixed (prior_sessions / prior_present / prior_capstone_ok carried over; views add them).
    - Attendance and the capstone stay on the old registration (`v_certificate_eligibility`).
    - Fix: let eligibility follow `previous_registration_id`, or copy the capstone over.
-10. **A revoked certificate cannot be reissued** — `modules/certificates/service.ts:57` and the unique index in migration 0008.
-    - Fix: a partial unique index `where not is_revoked`.
+10. ✅ ~~**A revoked certificate cannot be reissued**~~ — fixed in migration 0078 (one live certificate per registration).
 11. **Receipt "paid to date" ignores reversals** — `modules/fees/service.ts:645`.
     - Fix: include `refund` rows, as `v_fee_balance` does.
 12. **Dues disagree**: Reports read `v_dues` for every status; the Fees page only counts active and on-hold.

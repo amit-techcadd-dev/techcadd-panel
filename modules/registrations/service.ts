@@ -433,7 +433,7 @@ async function lettersView(tx: Tx, id: string): Promise<RegistrationLettersView>
     from registrations r left join letter_templates ot on ot.id = r.offer_template_id left join letter_templates ct on ct.id = r.completion_template_id where r.id = ${id}`)).rows
   const [i] = (await tx.execute<Record<string, unknown>>(sql`
     select id, ref_no, status, designation, offer_issued_at, completed_at, wants_offer from internships where registration_id = ${id} and status <> 'cancelled' order by created_at desc limit 1`)).rows
-  const [c] = (await tx.execute<Record<string, unknown>>(sql`select cert_no, verification_hash, issued_at, is_revoked from certificates where registration_id = ${id}`)).rows
+  const [c] = (await tx.execute<Record<string, unknown>>(sql`select cert_no, verification_hash, issued_at, is_revoked from certificates where registration_id = ${id} order by is_revoked, issued_at desc limit 1`)).rows
   const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null)
   return {
     offer: !!r?.internship_offer, completion: !!r?.internship_completion, offerTemplate: (r?.offer_tpl as string) ?? 'Standard', completionTemplate: (r?.completion_tpl as string) ?? 'Standard',

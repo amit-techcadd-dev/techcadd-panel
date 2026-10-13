@@ -6,6 +6,7 @@ import { branches, departments, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { addAssessment, addBatchMember, approveCapstone, batchRoster, createBatch, createSession, markAttendance } from '../modules/academics/service'
 import { approveCertificate, certificateOverview, clearCertificateFees, getEligibility, rejectCertificate, requestCertificate, revokeCertificate, verifyCertificateIn } from '../modules/certificates/service'
+import { certificateDesk } from '../modules/certificates/documents'
 import { createEnquiry } from '../modules/enquiries/service'
 import { recordPayment } from '../modules/fees/service'
 import { createRegistration } from '../modules/registrations/service'
@@ -116,10 +117,42 @@ async function main() {
       await throws(tx, 'tampering with the stored hash is rejected by the DB', () => tx.execute(sql`update certificates set verification_hash = repeat('a', 64)`), /immutable|permission denied/)
       await throws(tx, 'certificates cannot be deleted', () => tx.execute(sql`delete from certificates`), /permission denied|cannot be deleted/)
 
-      await revokeCertificate(tx, mgr, cert.id, 'issued in error')
+      // revoking: head office only (the app, and the database too)
+      await throws(tx, 'a branch manager cannot revoke', () => revokeCertificate(tx, mgr, cert.id, 'issued in error'), /Only head office/)
+      await throws(tx, 'the database refuses a revoke that is not head office', () => tx.execute(sql`update certificates set is_revoked = true where id = ${cert.id}`), /only head office/)
+      const head: Actor = { userId: um.id, role: 'super_admin', branchId: null }
+      await tx.execute(sql`reset role`); await applyTenant(tx, head)
+      await throws(tx, 'a reason is needed', () => revokeCertificate(tx, head, cert.id, ' '), /reason/)
+      const rv = await revokeCertificate(tx, head, cert.id, 'issued in error')
+      check('revoked by head office, with who and when', rv.isRevoked && rv.revokedBy === um.id && !!rv.revokedAt)
+      await throws(tx, 'cannot revoke twice', () => revokeCertificate(tx, head, cert.id, 'again'), /already revoked/)
+      await tx.execute(sql`reset role`); await applyTenant(tx, mgr)
       const v2 = await verifyCertificateIn(tx, cert.verificationHash)
       check('revoked certificate still verifies but is flagged REVOKED', v2.found && v2.revoked && v2.revokedReason === 'issued in error')
       await throws(tx, 'a revoked certificate cannot be un-revoked', () => tx.execute(sql`update certificates set is_revoked = false`), /un-revoked|permission denied/)
+      const deskRow = async () => (await certificateDesk(tx, mgr, { list: 'requests', today: '2027-01-01', branchId: a.id })).rows.find((x) => x.registrationId === reg.id)
+      check('the desk shows it revoked, with the reason', (await deskRow())?.stage === 'revoked' && (await deskRow())?.revoked?.reason === 'issued in error')
+
+      // the student no longer sees it
+      const student: Actor = { userId: uc.id, role: 'student', branchId: a.id, personId: reg.personId }
+      await tx.execute(sql`reset role`); await applyTenant(tx, student)
+      const [seen] = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from certificates where registration_id = ${reg.id}`)).rows
+      check('the student cannot see the revoked certificate', seen.n === 0)
+      check('... nor in their portal overview', !(await certificateOverview(tx, student)).find((o) => o.registrationId === reg.id)?.certificateId)
+      await tx.execute(sql`reset role`); await applyTenant(tx, mgr)
+
+      // issued again: a new request, a new number; the old one stays revoked
+      const again = (await requestCertificate(tx, counselor, reg.id)).request
+      check('after revoking, the certificate can be requested again', !!again.id)
+      check('the desk follows the new request', ['waiting', 'approved'].includes((await deskRow())?.stage ?? ''), (await deskRow())?.stage)
+      const cert2 = await approveCertificate(tx, mgr, again.id)
+      check('issued again with a new number', cert2.certNo !== cert.certNo && /-0002$/.test(cert2.certNo), cert2.certNo)
+      check('the desk shows the new certificate as issued', (await deskRow())?.certNo === cert2.certNo && (await deskRow())?.stage === 'issued')
+      check('the old number still verifies as REVOKED', (await verifyCertificateIn(tx, cert.verificationHash) as { revoked?: boolean }).revoked === true)
+      await throws(tx, 'only one live certificate per student', () => requestCertificate(tx, counselor, reg.id), /already been issued/)
+      await tx.execute(sql`reset role`); await applyTenant(tx, student)
+      check('the student sees the new certificate', (await certificateOverview(tx, student)).find((o) => o.registrationId === reg.id)?.certNo === cert2.certNo)
+      await tx.execute(sql`reset role`); await applyTenant(tx, mgr)
 
       // rejection path on a second student
       const r3 = await createRegistration(tx, counselor, { person: { firstName: 'Nope', phone: '9866600003' }, departmentId: dept.id, totalFee: 5000, enrollmentDate: '2026-10-01' })

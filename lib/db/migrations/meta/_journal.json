@@ -547,6 +547,13 @@
       "when": 1791280000000,
       "tag": "0077_own_work_no_recursion",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1791290000000,
+      "tag": "0078_certificate_reissue",
+      "breakpoints": true
     }
   ]
 }
