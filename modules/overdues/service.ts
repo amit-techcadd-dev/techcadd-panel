@@ -68,7 +68,7 @@ export function overdueFeesSql(t: Thresholds, where: SQL = sql`true`) {
         d.n as installments, d.oldest as oldest_due, (current_date - d.oldest) as days, r.created_by as owner_id
       from d join registrations r on r.id = d.registration_id join persons p on p.id = r.person_id
         join v_fee_balance fb on fb.registration_id = r.id left join courses co on co.id = r.course_id
-      where r.status in ('active', 'on_hold', 'completed') and fb.balance > 0
+      where r.status in ('active', 'on_hold') and fb.balance > 0 -- students still studying, as on the Fees page and in Reports
     )
     select x.*, ${level(sql`x.days`, t.feeManager, t.feeHeadOffice)} as level, b.name as branch, u.name as owner
     from x join branches b on b.id = x.branch_id left join users u on u.id = x.owner_id

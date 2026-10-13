@@ -61,6 +61,12 @@ async function main() {
       const bucket = Object.fromEntries(r.dues.map((x) => [x.bucket, x]))
       check('dues aging: 20 days overdue lands in 16-30', bucket['16-30'].count === 1 && bucket['16-30'].amount === 600000 && bucket['0-15'].count === 0)
       check('funnel', r.funnel.enquiries === 3 && r.funnel.joined === 1 && r.funnel.registered === 1)
+      // a student who has stopped (discontinued) is not counted in the dues, as on the Fees page
+      await tx.execute(sql`savepoint dues_sp`)
+      await tx.execute(sql`reset role`); await tx.execute(sql`update registrations set status = 'discontinued' where id = ${reg.id}`); await applyTenant(tx, mgr)
+      const rd = Object.fromEntries((await reports(tx, mgr, null)).dues.map((x) => [x.bucket, x]))
+      check('dues aging leaves out a discontinued student (same as the Fees page)', !rd['16-30'] || rd['16-30'].count === 0, JSON.stringify(rd['16-30']))
+      await tx.execute(sql`rollback to savepoint dues_sp`)
       check('a manager sees only their own branch in the branch table', r.branches.length === 1 && r.branches[0].code === 'OA1' && r.branches[0].collected === 400000)
       check('source breakdown adds up', r.sources.reduce((n, s) => n + s.enquiries, 0) === 3)
       await throws(tx, 'counselor cannot open reports', () => reports(tx, counselor, null), /Forbidden/)

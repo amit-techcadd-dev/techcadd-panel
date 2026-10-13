@@ -101,7 +101,8 @@ export async function reports(tx: Tx, actor: Actor, branchId: string | null): Pr
 
   const dues = await rows<{ bucket: string; count: number; amount: number }>(sql`
     select bucket, count(*)::int as count, sum(amount)::bigint as amount from v_dues
-    where (${b}::uuid is null and branch_id in (select id from branches where is_active) or branch_id = ${b}) group by bucket`)
+    -- dues of students still studying (active / on hold), as on the Fees page
+    where (${b}::uuid is null and branch_id in (select id from branches where is_active) or branch_id = ${b}) and registration_id in (select id from registrations where status in ('active', 'on_hold')) group by bucket`)
   const order = ['upcoming', '0-15', '16-30', '30+']
 
   const [f] = await rows<{ enquiries: number; demo: number; joined: number; registered: number; dead: number }>(sql`
@@ -152,7 +153,7 @@ export async function summaries(tx: Tx, actor: Actor): Promise<Summaries> {
   const conv = await one(sql`select count(*)::int as n from enquiries e where e.status <> 'dead' and not exists (select 1 from registrations r where r.enquiry_id = e.id)`)
   const f = await one(sql`select coalesce(sum(amount), 0)::bigint as collected from v_live_payments`)
   const f2 = await one(sql`select coalesce(sum(balance) filter (where balance > 0), 0)::bigint as pending, count(*)::int as regs from v_fee_balance where app_branch() is null or branch_id = app_branch()`)
-  const od = await one(sql`select count(*)::int as n from v_dues where days_overdue > 0`)
+  const od = await one(sql`select count(*)::int as n from v_dues where days_overdue > 0 and registration_id in (select id from registrations where status in ('active', 'on_hold'))`)
   const c = await one(sql`select count(*)::int as total, count(*) filter (where enquiry_id is not null)::int as converted from calls`)
   const st = await one(sql`select count(*)::int as total,
       count(*) filter (where e.registration_status in ('active','completed') and e.fee_balance <= 0 and e.sessions_total > 0
