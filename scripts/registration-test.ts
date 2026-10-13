@@ -4,7 +4,9 @@ import { db, pool } from '../lib/db/client'
 import { branches, departments, enquiries, persons, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { createEnquiry } from '../modules/enquiries/service'
-import { createRegistration, listRegistrations, registrationHistory, transitionRegistration } from '../modules/registrations/service'
+import { createRegistration, listRegistrations, registrationHistory, transitionRegistration, upcomingRegNo } from '../modules/registrations/service'
+import { setRegNumbering } from '../modules/branches/service'
+import { regFormatProblem, regNumberOf } from '../lib/numbering'
 
 class Rollback extends Error {}
 let failed = 0
@@ -62,6 +64,28 @@ async function main() {
       const list = await listRegistrations(tx, actA, { q: '5678' })
       check('search by phone finds both registrations of the student', list.total === 2, String(list.total))
       await throws(tx, 'accountant cannot create registrations', () => createRegistration(tx, { ...actA, role: 'accountant' }, { person: { firstName: 'Z', phone: '9700000009' }, departmentId: dept.id, totalFee: 1, enrollmentDate: '2026-10-02' }), /Forbidden/)
+
+      // ---- the branch's own registration number format (carrying on the old records' numbering)
+      check('a branch with no format keeps REG-year-code-0001', /^REG-\d{4}-RA1-\d{4}$/.test(reg.regNo), reg.regNo)
+      check('format check: the number must be in it', !!regFormatProblem('TCD/4002/') && !regFormatProblem('TCD/4002/{n}') && !!regFormatProblem('TCD/{x}/{n}') && !!regFormatProblem('TCD/{n}/{n}'))
+      check('reading the number back from a registration number', regNumberOf('TCD/4002/{n}', 'RA1', 'TCD/4002/2577') === 2577 && regNumberOf('TCD/4002/{n}', 'RA1', 'TCD/4001/5') === null)
+      await throws(tx, 'only head office sets the numbering', () => setRegNumbering(tx, mgr, a.id, 'TCD/4002/{n}', 2586), /Only head office/)
+      const head: Actor = { userId: ua.id, role: 'super_admin', branchId: a.id }
+      await tx.execute(sql`reset role`); await applyTenant(tx, head)
+      await throws(tx, 'a bad format is refused', () => setRegNumbering(tx, head, a.id, 'TCD-{n}-{n}', null), /once/)
+      const set = await setRegNumbering(tx, head, a.id, 'TCD/4002/{n}', 2586)
+      check('the next number is shown as set', set.next === 'TCD/4002/2586', set.next)
+      await tx.execute(sql`reset role`); await applyTenant(tx, actA)
+      check('the form shows the number the next student gets', (await upcomingRegNo(tx, actA)) === 'TCD/4002/2586')
+      const t1 = await createRegistration(tx, actA, { person: { firstName: 'Old', phone: '9700000021' }, departmentId: dept.id, totalFee: 100, enrollmentDate: '2026-10-02' })
+      check('a new admission carries on the series', t1.regNo === 'TCD/4002/2586', t1.regNo)
+      // a number already used (brought over from the old records) is skipped
+      await tx.execute(sql`reset role`); await tx.execute(sql`update registrations set reg_no = 'TCD/4002/2587' where id = ${reg.id}`); await applyTenant(tx, actA)
+      const t2 = await createRegistration(tx, actA, { person: { firstName: 'Next', phone: '9700000022' }, departmentId: dept.id, totalFee: 100, enrollmentDate: '2026-10-02' })
+      check('a number already used is never given again', t2.regNo === 'TCD/4002/2588', t2.regNo)
+      await tx.execute(sql`reset role`); await applyTenant(tx, head)
+      const low = await setRegNumbering(tx, head, a.id, 'TCD/4002/{n}', 5)
+      check('the counter never goes back below a number already used', low.next === 'TCD/4002/2589', low.next)
       throw new Rollback()
     })
   } catch (e) {

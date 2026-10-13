@@ -45,6 +45,7 @@ export const branches = pgTable(
     pincode: text('pincode'),
     email: text('email'), // the branch's own address: its admin login is created for it and login details are mailed to it
     certCode: text('cert_code'), // printed in certificate numbers, e.g. CERT-<certCode>-2026-0001
+    regFormat: text('reg_format'), // registration number format, e.g. TCD/4002/{n}; null = REG-{yyyy}-{code}-{nnnn} (lib/numbering.ts)
     status: text('status').notNull().default('setup'), // setup -> active: nobody of the branch can sign in until it is activated
     activatedAt: timestamp('activated_at', { withTimezone: true }),
     gstin: text('gstin'),

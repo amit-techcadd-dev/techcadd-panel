@@ -6,6 +6,7 @@ import { hashPassword } from '@/lib/auth/password'
 import { assertCan } from '@/lib/auth/permissions'
 import { passwordProblem } from '@/lib/auth/validity'
 import { codeForCity, nextFreeCode } from '@/lib/branch-code'
+import { peekRegNo, REG_DEFAULT_FORMAT, regFormatProblem, renderRegNo, setRegCounter } from '@/lib/numbering'
 import { emailOwner, emailTakenMessage } from '@/lib/email-taken'
 import { branches, certificates, roles, userBranches, userRoles, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
@@ -271,4 +272,35 @@ export async function unshareStaff(tx: Tx, actor: Actor, branchId: string, userI
   assertCan(actor, 'update', 'branch')
   await tx.delete(userBranches).where(and(eq(userBranches.userId, userId), eq(userBranches.branchId, branchId)))
   await audit(tx, actor, { action: 'unshare_staff', entity: 'branch', entityId: branchId, before: { userId } })
+}
+
+// ---- registration numbers ------------------------------------------------------------------------------
+
+export type RegNumbering = { format: string | null; defaultFormat: string; next: string; example: string; code: string }
+
+/** How the branch numbers its registrations, and the number the next one gets. */
+export async function regNumbering(tx: Tx, actor: Actor, branchId: string): Promise<RegNumbering> {
+  assertCan(actor, 'read', 'branch')
+  const [b] = await tx.select({ code: branches.code, regFormat: branches.regFormat }).from(branches).where(eq(branches.id, branchId))
+  if (!b) throw new Error('Branch not found')
+  const f = b.regFormat || REG_DEFAULT_FORMAT
+  return { format: b.regFormat, defaultFormat: REG_DEFAULT_FORMAT, next: await peekRegNo(tx, branchId, b.code), example: renderRegNo(f, b.code, 1), code: b.code }
+}
+
+/**
+ * Head office sets the branch's registration number format (null: the default) and, if given, the number the next
+ * registration gets — e.g. TCD/4002/{n} from 2586, to carry on the old records' numbering. Numbers already used are
+ * never given again (the counter never goes below the highest one in this format, and a used number is skipped).
+ */
+export async function setRegNumbering(tx: Tx, actor: Actor, branchId: string, rawFormat: string | null, next: number | null) {
+  if (actor.role !== 'super_admin') throw new Error('Only head office sets registration numbers')
+  const format = rawFormat?.trim() || null
+  if (format) { const why = regFormatProblem(format); if (why) throw new Error(`Number format: ${why}`) }
+  if (next != null && (!Number.isInteger(next) || next < 1 || next > 99_999_999)) throw new Error('Next number: a whole number from 1')
+  const [b] = await tx.select({ code: branches.code, regFormat: branches.regFormat }).from(branches).where(eq(branches.id, branchId))
+  if (!b) throw new Error('Branch not found')
+  await tx.update(branches).set({ regFormat: format }).where(eq(branches.id, branchId))
+  const counter = await setRegCounter(tx, branchId, b.code, next)
+  await audit(tx, actor, { action: 'set_reg_numbering', entity: 'branch', entityId: branchId, before: { format: b.regFormat }, after: { format, next: counter.next } })
+  return regNumbering(tx, actor, branchId)
 }

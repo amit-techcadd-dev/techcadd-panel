@@ -17,7 +17,7 @@ import { runNamedJob } from '@/lib/job-registry'
 import { createWebhook, deleteWebhook, listDeliveries, testWebhook, updateWebhook, webhookSecret } from '@/modules/integrations/webhooks'
 import { createApiKey, revokeApiKey } from '@/modules/integrations/api'
 import { log } from '@/lib/log'
-import { activateBranch, branchSetup, createBranch, resendLogin, roleNames, setHomeBranch, setStaffAccess, shareStaff, staffElsewhere, unshareStaff, updateBranch, type CreateBranchInput, type UpdateBranchInput } from '@/modules/branches/service'
+import { activateBranch, branchSetup, createBranch, regNumbering, resendLogin, roleNames, setHomeBranch, setRegNumbering, setStaffAccess, shareStaff, staffElsewhere, unshareStaff, updateBranch, type CreateBranchInput, type UpdateBranchInput } from '@/modules/branches/service'
 import { mailLogins, type Mailed } from '@/modules/branches/welcome'
 import { eq, sql, type SQL } from 'drizzle-orm'
 import { completeIfDone, completionStatus, markCompleted } from '@/modules/registrations/completion'
@@ -87,6 +87,18 @@ export async function createBranchAction(input: CreateBranchInput): Promise<Acti
 export async function updateBranchAction(input: UpdateBranchInput) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => updateBranch(tx, actor, input)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+/** How a branch numbers its registrations (head office sets it). */
+export async function regNumberingAction(branchId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => regNumbering(tx, actor, branchId)))
+}
+export async function setRegNumberingAction(branchId: string, format: string | null, next: number | null) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => setRegNumbering(tx, actor, branchId, format, next)))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }

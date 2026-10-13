@@ -3,7 +3,7 @@
 // Nobody of a branch can sign in before activation; activation e-mails everyone their login.
 import { useEffect, useState, useTransition } from 'react'
 import { ArrowLeft, CheckCircle2, Circle, Plus, X } from 'lucide-react'
-import { activateBranchAction, branchSetupAction, createBranchAction, createUserAction, resendLoginAction, setStaffAccessAction, setUserRolesAction, shareStaffAction, staffElsewhereAction, unshareStaffAction, updateBranchAction, type MailedLogin } from '@/app/actions'
+import { activateBranchAction, branchSetupAction, createBranchAction, createUserAction, resendLoginAction, regNumberingAction, setRegNumberingAction, setStaffAccessAction, setUserRolesAction, shareStaffAction, staffElsewhereAction, unshareStaffAction, updateBranchAction, type MailedLogin } from '@/app/actions'
 import { codeForCity, nextFreeCode } from '@/lib/branch-code'
 import type { RoleOpt } from '@/components/users-panel'
 import type { BranchSetup, StaffOption } from '@/modules/branches/service'
@@ -274,7 +274,48 @@ function BranchDetail({ branch, roles, notify, onBack }: { branch: BranchOpt; ro
           {adding && <MemberForm branchId={branch.id} roles={roles} preset={adding} onDone={async (msg) => { setAdding(null); notify(msg); await load() }} onCancel={() => setAdding(null)} />}
         </div>
       </div>
+      <RegNumbers branchId={branch.id} notify={notify} />
     </section>
+  )
+}
+
+/**
+ * How this branch numbers its registrations (head office). A format with {n} carries on an old series, e.g.
+ * TCD/4002/{n} from 2586; numbers already used are never given again.
+ */
+function RegNumbers({ branchId, notify }: { branchId: string; notify: (m: string) => void }) {
+  const [d, setD] = useState<{ format: string | null; defaultFormat: string; next: string; example: string; code: string } | null>(null)
+  const [format, setFormat] = useState('')
+  const [next, setNext] = useState('')
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  useEffect(() => { void regNumberingAction(branchId).then((r) => { if (r.ok && r.data) { setD(r.data); setFormat(r.data.format ?? '') } }) }, [branchId])
+  const f = format.trim() || d?.defaultFormat || ''
+  const n = Number(next) || 1
+  const sample = f.replace('{yyyy}', String(new Date().getFullYear())).replace('{yy}', String(new Date().getFullYear()).slice(2)).replace('{code}', d?.code ?? '').replace('{nnnn}', String(n).padStart(4, '0')).replace('{n}', String(n))
+  const save = () => start(async () => {
+    setError('')
+    const r = await setRegNumberingAction(branchId, format.trim() || null, next.trim() ? Number(next) : null)
+    if (!r.ok) return setError(r.error)
+    setD(r.data!); setNext(''); notify(`Registration numbers saved: the next one is ${r.data!.next}`)
+  })
+  if (!d) return null
+  return (
+    <div className="panel" style={{ marginTop: 14 }}>
+      <h2 style={{ fontSize: 13, margin: '0 0 6px' }}>Registration numbers</h2>
+      <p className="section-hint" style={{ margin: '0 0 12px' }}>
+        The next registration gets <b>{d.next}</b>. To carry on your old numbering, give the format and the next number — e.g. <code>TCD/4002/{'{n}'}</code> from <code>2586</code>.
+        Parts: <code>{'{n}'}</code> the number as is, <code>{'{nnnn}'}</code> 4 digits, <code>{'{yyyy}'}</code> / <code>{'{yy}'}</code> the year (count restarts each year), <code>{'{code}'}</code> the branch code ({d.code}). Empty = the default <code>{d.defaultFormat}</code>.
+        A number already used is never given again.
+      </p>
+      <div className="form-grid">
+        <label>Number format<input value={format} maxLength={40} placeholder={d.defaultFormat} onChange={(e) => { setFormat(e.target.value); setError('') }} /></label>
+        <label>Next number (optional)<input value={next} inputMode="numeric" placeholder="Leave empty to carry on" onChange={(e) => { setNext(e.target.value.replace(/\D/g, '')); setError('') }} /></label>
+        <label>Will look like<input value={sample} readOnly disabled /></label>
+      </div>
+      {error && <p role="alert" className="form-problem">{error}</p>}
+      <div className="modal-actions"><button type="button" className="button primary" disabled={pending} onClick={save}>{pending ? 'Saving…' : 'Save numbering'}</button></div>
+    </div>
   )
 }
 
