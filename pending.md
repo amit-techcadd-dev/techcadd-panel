@@ -20,15 +20,8 @@ Legend: 🔒 security · 🐞 bug · ⚠️ must have before going live
 5. **Syllabus approval is enforced only in the code.** `course_topics`, `course_syllabus_files` and `syllabus_changes`
    can be written by any staff role at the database level.
    - Fix: live topics / files writable by head office only; a change writable by its author.
-6. **Note links accept `javascript:` / `data:` URLs** — `modules/teaching/service.ts:315` (`z.string().url()` lets them through).
-   - Fix: allow `http://` and `https://` only.
 7. **Notes "shared with trainers" reach every staff role** — `0061_teaching.sql:133`.
    - Fix: trainers and academic managers only.
-8. **CSV formula injection in the API export** — `modules/integrations/api.ts:158-163`.
-   - Fix: prefix cells that start with `=`, `+`, `-` or `@` with `'`.
-9. **Bad ids give a server error (500) instead of "not found"** — `app/letters/[id]/[kind]/page.tsx:22`, `modules/portal/study.ts:96`.
-   - Fix: validate with `z.string().uuid()` first.
-
 ---
 
 ## 🐞 Important bugs (money and reports)

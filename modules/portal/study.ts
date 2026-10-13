@@ -5,6 +5,7 @@
 import { sql } from 'drizzle-orm'
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
 import { feeSchedule } from '../fees/service'
+import { UUID } from '@/lib/auth/acting'
 
 export type StudyBatch = { name: string; days: number[] | null; start: string | null; end: string | null; timing: string | null; room: string | null; trainer: string | null; trainerEmail: string | null; trainerPhone: string | null }
 export type StudyClass = { date: string; present: boolean; topic: string | null; batch: string }
@@ -93,6 +94,6 @@ export async function myStudy(tx: Tx, actor: Actor): Promise<Study[]> {
 
 /** Whether this registration is the signed-in student's own (the student rule returns only theirs). */
 export async function ownsRegistration(tx: Tx, registrationId: string) {
-  if (!/^[0-9a-f-]{36}$/i.test(registrationId)) return false
+  if (!UUID.test(registrationId)) return false
   return (await tx.execute(sql`select 1 from registrations where id = ${registrationId}`)).rows.length > 0
 }

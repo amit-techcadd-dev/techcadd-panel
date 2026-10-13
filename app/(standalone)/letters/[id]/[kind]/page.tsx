@@ -9,6 +9,7 @@ import { longDate } from '@/lib/letters/render'
 import { requirePage } from '@/lib/panel/base'
 import { letterFor } from '@/modules/letters/service'
 import { ownsRegistration } from '@/modules/portal/study'
+import { UUID } from '@/lib/auth/acting'
 
 // One internship letter on letterhead, ready to print or save as PDF: /letters/<intern>/internship_offer or
 // /letters/<intern>/internship_completion. An issued letter shows its frozen text; otherwise a marked draft.
@@ -19,7 +20,7 @@ export default async function Page({ params }: { params: Promise<{ id: string; k
   const student = me.role === 'student'
   let l
   if (student) {
-    if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
+    if (!UUID.test(id)) notFound()
     const office: Actor = { userId: me.userId, role: 'super_admin', branchId: null }
     const [i] = (await withSystem((tx) => tx.execute<{ registration_id: string | null }>(sql`select registration_id from internships where id = ${id}`))).rows
     if (!i?.registration_id || !(await withTenant(me, (tx) => ownsRegistration(tx, i.registration_id!)))) notFound()
@@ -27,6 +28,7 @@ export default async function Page({ params }: { params: Promise<{ id: string; k
     if (l?.draft) notFound()
   } else {
     const { actor } = await requirePage('Internship Requests')
+    if (!UUID.test(id)) notFound()
     l = await withTenant(actor, (tx) => letterFor(tx, actor, id, kind).catch(() => null))
   }
   if (!l) notFound()

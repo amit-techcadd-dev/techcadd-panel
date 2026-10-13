@@ -155,9 +155,11 @@ export type ApiAnswer = { status: number; body: string; type: string }
 const json = (status: number, v: unknown): ApiAnswer => ({ status, body: JSON.stringify(v), type: 'application/json; charset=utf-8' })
 const isDay = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null)
 
-function toCsv(rows: Record<string, unknown>[], fields: string[]) {
+export function toCsv(rows: Record<string, unknown>[], fields: string[]) {
   const cell = (v: unknown) => {
-    const s = v == null ? '' : v instanceof Date ? v.toISOString() : String(v)
+    let s = v == null ? '' : v instanceof Date ? v.toISOString() : String(v)
+    // a cell Excel / Sheets would run as a formula is shown as text instead (a plain number, e.g. -500, stays a number)
+    if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = `'${s}`
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
   return [fields.join(','), ...rows.map((r) => fields.map((f) => cell(r[f])).join(','))].join('\r\n')

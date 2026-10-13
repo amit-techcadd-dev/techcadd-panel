@@ -5,6 +5,9 @@ import { branches, departments, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { branchMatchDetailsIn, branchMatchesIn } from '../modules/people/matches'
 import { createRegistration } from '../modules/registrations/service'
+import { toCsv } from '../modules/integrations/api'
+import { ownsRegistration } from '../modules/portal/study'
+import { createNote } from '../modules/teaching/service'
 import { askForHelp, chooseHelper, closeHelp, listHelp, offerHelp, withdrawOffer } from '../modules/teaching/service'
 
 class Rollback extends Error {}
@@ -83,6 +86,15 @@ async function main() {
       await as(tx, trainerB)
       await closeHelp(tx, trainerB, hr.id, 'done')
       check('the chosen trainer marks it done', (await tx.execute<{ status: string }>(sql`select status from help_requests where id = ${hr.id}`)).rows[0]?.status === 'done')
+
+      // ---- 3. small hardening: note links, CSV formulas, malformed ids
+      await as(tx, trainerB)
+      await throws(tx, 'a note link must be a web address (javascript: refused)', () => createNote(tx, trainerB, { title: 'x', url: 'javascript:alert(1)' } as never), /http/)
+      await throws(tx, '... and data: refused', () => createNote(tx, trainerB, { title: 'x', url: 'data:text/html,<b>hi</b>' } as never), /http/)
+      const csv = toCsv([{ a: '=HYPERLINK("http://x")', b: '-500', c: '+91 98', d: '@SUM(1)', e: 'Riya', f: -12.5 }], ['a', 'b', 'c', 'd', 'e', 'f'])
+      const cells = csv.split('\r\n')[1]
+      check('CSV: formulas shown as text, plain numbers kept', cells.startsWith(`"'=HYPERLINK`) && cells.includes(',-500,') && cells.includes(",'+91 98,") && cells.includes(",'@SUM(1),") && cells.endsWith(',Riya,-12.5'), cells)
+      check('a malformed id is "not found", never a database error', (await ownsRegistration(tx, '-'.repeat(36))) === false)
 
       throw new Rollback()
     })

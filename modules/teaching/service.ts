@@ -312,7 +312,7 @@ const noteInput = z.object({
   batchId: uuid.nullable().optional(),
   title: z.string().trim().min(2, 'Give the note a title').max(150),
   body: z.preprocess((v) => (v == null ? null : String(v).trim() || null), z.string().max(5000).nullable()),
-  url: z.preprocess((v) => (v == null ? null : String(v).trim() || null), z.string().url('The link must start with http:// or https://').max(1000).nullable()),
+  url: z.preprocess((v) => (v == null ? null : String(v).trim() || null), z.string().url('The link must start with http:// or https://').max(1000).refine((u) => /^https?:\/\//i.test(u), 'The link must start with http:// or https://').nullable()),
   shareStudents: z.boolean(),
   shareTrainers: z.boolean(),
 })
