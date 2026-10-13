@@ -66,10 +66,10 @@ async function main() {
       const row = fees.find((f) => f.registrationId === reg.id)!
       check('fee list shows the single next installment (Dec, not Nov)', row.nextDue === '2026-12-01' && row.balance === 1000000, `${row.nextDue}`)
 
-      // discount rules: > 25% of fee needs a manager
-      await throws(tx, 'accountant cannot give a 27% discount', () => applyDiscount(tx, acct, { registrationId: reg.id, amount: 800000, reason: 'festival' }), /branch manager/)
-      const afterSmall = await applyDiscount(tx, acct, { registrationId: reg.id, amount: 100000, reason: 'early bird' })
-      check('small discount by accountant allowed and lowers balance', afterSmall.balance === 900000 && afterSmall.discounted === 100000)
+      // discounts: no fixed limit; the counselor gives what the student needs (never more than what is due)
+      await throws(tx, 'a discount cannot be more than what is due', () => applyDiscount(tx, counselor, { registrationId: reg.id, amount: 1000001, reason: 'too much' }), /more than the outstanding/)
+      const afterSmall = await applyDiscount(tx, counselor, { registrationId: reg.id, amount: 100000, reason: 'early bird' })
+      check('the counselor gives a discount and it lowers the balance', afterSmall.balance === 900000 && afterSmall.discounted === 100000)
 
       const last = await recordPayment(tx, counselor, { registrationId: reg.id, amount: 900000, modeId: cash.id })
       check('final payment clears balance with no next installment needed', last.balanceAfter === 0)
@@ -81,13 +81,13 @@ async function main() {
       await throws(tx, 'payment cannot be deleted', () => tx.execute(sql`delete from payments`), /permission denied|append-only|not allowed/)
       await throws(tx, 'receipt number cannot be changed', () => tx.execute(sql`update receipts set receipt_no = 'X'`), /permission denied|immutable/)
 
-      // manager may approve a large discount on a fresh registration
+      // no 25% rule any more: a counselor may give a large discount (a scholarship) on their own
       await applyTenant(tx, counselor).catch(() => {})
-      const reg2 = await createRegistration(tx, counselor, { person: { firstName: 'Big Disc', phone: '9855500002' }, departmentId: dept.id, totalFee: 1000000, enrollmentDate: '2026-10-01' })
-      const md = await applyDiscount(tx, mgr, { registrationId: reg2.id, amount: 400000, reason: 'scholarship' })
-      check('manager can approve a 40% discount', md.balance === 600000)
-
-      await throws(tx, 'counselor cannot give a discount (asks accounts)', () => applyDiscount(tx, counselor, { registrationId: reg.id, amount: 1000, reason: 'x' }), /Forbidden/)
+      const reg2 = await createRegistration(tx, counselor, { person: { firstName: 'Big Disc', phone: '9855500002' }, departmentId: dept.id, totalFee: 1000000, listFee: 2000000, enrollmentDate: '2026-10-01' })
+      check('an offer fee of half the full fee is accepted at registration', (await getBalance(tx, reg2.id)).balance === 1000000)
+      const md = await applyDiscount(tx, counselor, { registrationId: reg2.id, amount: 600000, reason: 'scholarship' })
+      check('the counselor gives a 60% discount without a manager', md.balance === 400000)
+      await throws(tx, 'a trainer cannot give a discount', () => applyDiscount(tx, { ...counselor, role: 'trainer' }, { registrationId: reg2.id, amount: 1000, reason: 'x' }), /Forbidden/)
 
       // accounts checks: a remark on a receipt, fixed by admissions
       await throws(tx, 'counselor cannot raise a fee remark', () => raiseFeeRemark(tx, counselor, { registrationId: reg.id, note: 'looks wrong' }), /Forbidden/)

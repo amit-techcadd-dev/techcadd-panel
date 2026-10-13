@@ -10,7 +10,7 @@ import { branches, courses, departments, enquiries, lookups, personOccupations, 
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { nextRegNo, peekRegNo } from '@/lib/numbering'
 import { transitionEnquiry } from '../enquiries/service'
-import { assertDiscountAllowed, postCharge, writeFeePlan } from '../fees/service'
+import { postCharge, writeFeePlan } from '../fees/service'
 import { MIN_FIRST_PAYMENT, type FeePlan } from '../fees/plan'
 import { upsertPerson } from '../people/upsert'
 import { REG_TRANSITIONS } from './status'
@@ -61,13 +61,7 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
   if (custom) courseId = null // a customized course replaces the one from the list (also the enquiry's)
   if (!departmentId) throw new Error('Department is required')
   if (!totalFee || totalFee <= 0) throw new Error('Total fee is required')
-  // An offer below the full fee (and a course fee below the course's own): above the limit in Settings only the
-  // branch manager / head office may give it; others register at the allowed fee and send a fee change request.
-  await assertDiscountAllowed(tx, actor, branchId, input.listFee ?? null, totalFee, 'The offer fee')
-  if (courseId && input.courseFee != null) {
-    const [c] = await tx.select({ baseFee: courses.baseFee }).from(courses).where(eq(courses.id, courseId))
-    await assertDiscountAllowed(tx, actor, branchId, c?.baseFee ?? null, input.courseFee, 'The course fee')
-  }
+  // the offer fee (below the full fee) is up to whoever admits the student: no fixed discount limit
 
   if (input.kind === 'upgrade') {
     if (!input.previousRegistrationId) throw new Error('An upgrade must point to the previous registration')

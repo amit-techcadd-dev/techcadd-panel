@@ -18,7 +18,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   if (!d.fees) notFound()
   return <Screen name="studentFees" props={{
     d: d.fees, paymentModes: d.catalogs.paymentModes, backHref: accounts ? '/fees' : '/registrations',
-    canCollect: b.ok('create', 'fee'), canEdit: b.ok('update', 'fee'), canRemark: b.ok('clear', 'fee'), canFix: mayFixFees(b.actor), canDiscount: b.ok('update', 'fee') || b.ok('approve', 'fee'), canReverse: b.ok('approve', 'fee'),
+    canCollect: b.ok('create', 'fee'), canEdit: b.ok('update', 'fee'), canRemark: b.ok('clear', 'fee'), canFix: mayFixFees(b.actor), canDiscount: b.ok('create', 'fee') || b.ok('update', 'fee') || b.ok('approve', 'fee'), canReverse: b.ok('approve', 'fee'),
     canRequest: b.ok('update', 'registration') || b.ok('create', 'registration'),
   }} />
 }

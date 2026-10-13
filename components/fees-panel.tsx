@@ -259,7 +259,7 @@ export function DiscountForm({ row, onClose, onDone, inline }: { row: FeeRow; on
   }
   return (
     <Frame inline={inline} title={`Discount — ${row.regNo}`} onClose={onClose}>
-      <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name} · outstanding <strong>{inr(row.balance)}</strong>. Above 25% of the fee needs a manager.</p>
+      <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name} · outstanding <strong>{inr(row.balance)}</strong>. Give what the student needs, with a reason.</p>
       <form onSubmit={submit}>
         <div className="form-grid"><label>Discount amount (₹)<span className="required-mark">*</span><input name="amount" type="number" min="1" step="0.01" required /></label></div>
         <label className="full-label">Reason<span className="required-mark">*</span><textarea name="reason" required minLength={3} /></label>

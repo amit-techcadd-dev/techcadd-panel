@@ -20,7 +20,6 @@ const LOOKUPS: Record<(typeof lookups.$inferInsert)['kind'], string[]> = {
 
 const SETTINGS: Record<string, unknown> = {
   'certificate.min_attendance_pct': 80,
-  'discount.manager_approval_above_pct': 25,
   'followup.sla_hours': 2,
 }
 

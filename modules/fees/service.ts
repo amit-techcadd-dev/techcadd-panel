@@ -236,11 +236,6 @@ export async function changeTotalFee(tx: Tx, actor: Actor, raw: FeeChangeInput) 
   if (delta === 0) throw new Error('That is already the total fees')
   const { balance } = await getBalance(tx, reg.id)
   if (balance + delta < 0) throw new Error(`The student has already paid more than that: the total cannot go below ₹${((reg.totalFee - balance) / 100).toLocaleString('en-IN')}`)
-  // a cut is measured from the full fee (the list fee, or the first charge), so several small cuts cannot add up past the limit
-  if (delta < 0) {
-    const [first] = (await tx.execute<{ amount: number }>(sql`select amount from fee_ledger where registration_id = ${reg.id} and entry_type = 'charge' order by seq limit 1`)).rows
-    await assertDiscountAllowed(tx, actor, reg.branchId, reg.listFee ?? first?.amount ?? reg.totalFee, input.newTotal, 'The new total')
-  }
 
   await tx.insert(feeLedger).values({ branchId: reg.branchId, registrationId: reg.id, entryType: delta > 0 ? 'charge' : 'discount', amount: delta, note: `Total fees changed: ${input.reason}`, createdBy: actor.userId })
   // The fee's parts follow in the same proportion (course fee + GST = total; the list fee is never below it).
@@ -436,39 +431,15 @@ export async function recordPaymentWithProof(tx: Tx, actor: Actor, raw: RecordPa
   return r
 }
 
-/** The most a fee may come down without the branch manager, in % (Settings; a branch's own value over head office's). */
-export async function discountLimitPct(tx: Tx, branchId: string | null): Promise<number> {
-  const [r] = (await tx.execute<{ value: unknown }>(sql`
-    select value from settings where key = 'discount.manager_approval_above_pct' and (branch_id is null or branch_id = ${branchId})
-    order by branch_id nulls last limit 1`)).rows
-  const n = Number(r?.value ?? 25)
-  return Number.isFinite(n) && n >= 0 && n <= 100 ? n : 25
-}
-
-/**
- * A fee brought down from `base` to `fee` (an offer at registration, a cut of the total, a discount): above the limit
- * only someone who approves fees (branch manager, head office) may do it. Others get told to ask.
- */
-export async function assertDiscountAllowed(tx: Tx, actor: Actor, branchId: string, base: number | null | undefined, fee: number, what: string) {
-  if (!base || base <= 0 || fee >= base || can(actor, 'approve', 'fee')) return
-  const limit = await discountLimitPct(tx, branchId)
-  const pct = ((base - fee) / base) * 100
-  if (pct > limit + 1e-9) throw new Error(`${what} is ${Math.round(pct * 10) / 10}% below ₹${(base / 100).toLocaleString('en-IN')}: more than ${limit}% needs the branch manager. Ask the branch manager, or send a fee change request.`)
-}
-
 export async function applyDiscount(tx: Tx, actor: Actor, raw: DiscountInput) {
-  // Accountants may grant small discounts; managers approve larger ones.
-  if (!can(actor, 'update', 'fee') && !can(actor, 'approve', 'fee')) throw new Error('Forbidden: discount fee')
+  // No fixed limit: whoever takes payments (counselors) or changes fees gives the discount the student needs, with a
+  // reason; it is in the fee history and the activity log, and accounts can raise a remark on it.
+  if (!can(actor, 'create', 'fee') && !can(actor, 'update', 'fee') && !can(actor, 'approve', 'fee')) throw new Error('Forbidden: discount fee')
   const input = discountInput.parse(raw)
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, input.registrationId)).for('update')
   if (!reg) throw new Error('Registration not found')
   const { balance } = await getBalance(tx, reg.id)
   if (input.amount > balance) throw new Error('Discount is more than the outstanding balance')
-
-  // Rule as config (P7): counted on the full fee (list fee when there is one), together with what was already taken off.
-  const { discounted } = await getBalance(tx, reg.id)
-  const base = reg.listFee ?? reg.totalFee + discounted
-  await assertDiscountAllowed(tx, actor, reg.branchId, base, reg.totalFee - input.amount, 'This discount')
   const pct = (input.amount / reg.totalFee) * 100
 
   await tx.insert(feeLedger).values({ branchId: reg.branchId, registrationId: reg.id, entryType: 'discount', amount: -input.amount, note: input.reason, createdBy: actor.userId })

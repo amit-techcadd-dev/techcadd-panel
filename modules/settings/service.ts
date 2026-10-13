@@ -7,7 +7,6 @@ import type { Actor, Tx } from '@/lib/db/withTenant'
 
 export const RULES = {
   'certificate.min_attendance_pct': { label: 'Minimum attendance for a certificate (%)', min: 1, max: 100, fallback: 80 },
-  'discount.manager_approval_above_pct': { label: 'Discounts above this % of the fee need a manager', min: 0, max: 100, fallback: 25 },
   'followup.sla_hours': { label: 'Follow-up reminder window (hours)', min: 1, max: 168, fallback: 2 },
 } as const
 export type RuleKey = keyof typeof RULES

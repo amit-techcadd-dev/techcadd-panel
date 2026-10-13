@@ -31,7 +31,7 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 - Biometric attendance.
 
 **Fix before relying on it in production (top 10, from the review — section 3 has the details):**
-1. 🐞 The 25 % discount limit can be beaten by giving several small discounts (each is checked alone).
+1. ✅ ~~Discount limit bypass~~ — the 25 % limit is removed on purpose: counselors give the discount a student needs.
 2. 🐞 Collections on the dashboard and Reports still count reversed payments (and use the entry date, not the paid date).
 3. 🐞 "Total fee" means gross in some places and net in others, so a later fee change or a transfer gets the total wrong, and the money check raises false alarms.
 4. 🐞 After a transfer, the old branch can still reverse a payment, or approve a fee change waiting there, putting money on a closed record.
@@ -67,7 +67,7 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 - ✅ Fee plans, payment proof upload, fee-change requests, reminders (queued; they go out once a provider is set up).
 - ✅ Counselors take payments and send fee-change requests; accountants or the branch head approve. Accountants check payments and raise **remarks**, which the counselor fixes.
 - ✅ Payment reversal (wrong entry / refund) by the branch head; the receipt is kept as CANCELLED.
-- ✅ The discount rule is checked for applyDiscount, the registration offer and a new total. 🐞 But repeated discounts get past it (section 3).
+- ✅ **No fixed discount limit** (decided 13 Oct 2026): counselors (and accounts, the branch head) give the discount a student needs, with a reason — at registration (offer fee) or later (Discount tab). It is in the fee history and the activity log, and accounts can raise a remark on it. The 25 % rule and its Settings entry are gone.
 - 🟡 The registration offer is not a DISCOUNT ledger row (the discount shows only as list fee − total fee).
 - 🟡 GST is captured, but the receipt shows only the GSTIN: no CGST / SGST split, no SAC code, no separate tax-invoice series.
 - 🟡 WhatsApp / SMS providers exist in code but are not set up, so those messages stay queued.
@@ -130,9 +130,7 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 ## 3. Review findings — what to CHANGE (bugs)
 
 ### Money & data (🐞) — all confirmed by reading the code
-1. **Discount limit bypass** — `modules/fees/service.ts:470-471`.
-   - It checks `totalFee - amount` against the list fee and ignores earlier discounts. Four discounts of 25 % waive the whole fee.
-   - Fix: check `charged - discounted - amount`.
+1. ✅ ~~Discount limit bypass~~ — no longer applies: the discount limit was removed on purpose (13 Oct 2026).
 2. **Collections count reversed payments** — `modules/reports/service.ts:45-47, 118, 152`.
    - They sum ledger `payment` rows, never subtract the `refund`, and bucket by entry date.
    - Fix: sum `v_live_payments.amount` by `paid_at` (IST).
