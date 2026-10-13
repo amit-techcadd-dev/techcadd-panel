@@ -6,7 +6,8 @@
 // as it was (minus the password), and every old payment is kept with its date, mode and old receipt number.
 // Re-running is safe (rows already brought over are skipped), so it can be run again while the old system is still
 // in use. Every row runs in its own savepoint: a row that cannot be brought over is listed with the reason.
-import { and, eq, sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
+import { z } from 'zod'
 import { branches, departments, courses, registrations, registrationEvents } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { regNumberOf, setRegCounter } from '@/lib/numbering'
@@ -23,6 +24,7 @@ export type OldReport = {
 export const DEFAULT_DEPT_MAP: Record<string, string> = {
   'computer application': 'Basic & Accounting', it: 'CSE-IT', mechanical: 'CAD/CAM', civil: 'CAD/CAM', electrical: 'CAD/CAM',
   'civil architecture': 'CAD/CAM', architecture: 'CAD/CAM', 'digital marketing': 'Digital Marketing', 'graphic designing': 'Graphic Designing',
+  computer: 'Basic & Accounting', 'cnc programming': 'CAD/CAM', automobile: 'CAD/CAM',
 }
 // an empty course type: guessed from words in the course name
 const GUESS: [RegExp, string][] = [
@@ -38,6 +40,7 @@ const rupees = (v: string) => { const n = Number(v.replace(/[,₹\s]/g, '')); re
 const title = (s: string) => (s === s.toUpperCase() ? s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : s)
 const phoneOf = (v: string) => { const p = normalizePhone(v); return p.length === 10 ? p : null }
 /** The old row without what must not be copied (the plain-text password, the photo path). */
+const isEmail = (v: string) => z.string().email().safeParse(v).success
 const keep = (r: Row) => Object.fromEntries(Object.entries(r).filter(([k]) => !['passcode', 'password', 'image'].includes(k)))
 
 async function each(tx: Tx, rep: OldReport, rows: Row[], keyOf: (r: Row, i: number) => string, fn: (r: Row) => Promise<'created' | 'skipped'>) {
@@ -93,17 +96,26 @@ export async function importOldRegistrations(tx: Tx, actor: Actor, rows: Row[], 
     const deptName = typ ? map[typ] ?? typ : ''
     const departmentId = course?.dept ?? depts.get(deptName.toLowerCase())
     if (!departmentId) throw new Error(`no department for course type "${clean(r.coursetype) || '(empty)'}"${deptName ? ` (looked for "${deptName}")` : ''}: add it with --map or create the department`)
-    const enrolled = isDay(clean(r.date)) ? clean(r.date) : isDay(clean(r.j_date)) ? clean(r.j_date) : null
+    // the old entry date is sometimes after the joining date: the earlier of the two is the enrolment date
+    const days = [clean(r.date), clean(r.j_date)].filter(isDay).sort()
+    const enrolled = days[0] ?? null
     if (!enrolled) throw new Error(`date "${clean(r.date)}" is not a date (yyyy-mm-dd)`)
-    const total = rupees(clean(r.total_fee)) || rupees(clean(r.fee)) || null
+    const joining = isDay(clean(r.j_date)) ? clean(r.j_date) : null
+    // no total fee written in the old record: what was paid stands for it (noted); neither: refused
+    let total = rupees(clean(r.total_fee)) || rupees(clean(r.fee)) || null
+    if (!total) {
+      total = rupees(clean(r.paid)) || null
+      if (!total) throw new Error('no total fee and nothing paid in the old record: give the fee and run again')
+      rep.notes.push(`${regno}: no total fee in the old record, the amount paid (${clean(r.paid)}) is used`)
+    }
     const dob = isDay(clean(r.dob)) ? clean(r.dob) : null
-    const email = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(clean(r.email)) ? clean(r.email) : null
+    const email = isEmail(clean(r.email)) ? clean(r.email) : null // a malformed e-mail is left out, not a reason to refuse
     const alt = phoneOf(clean(r.whatsappno)), guardian = phoneOf(clean(r.parents))
 
     const reg = await createRegistration(tx, actor, {
       person: { firstName: first, lastName: rest.join(' ') || undefined, phone, email },
       profile: { fatherName: title(clean(r.f_name)) || null, dob, email, altPhone: alt && alt !== phone ? alt : null, guardianPhone: guardian, address: clean(r.address) || null },
-      departmentId, courseId: course?.id ?? null, enrollmentDate: enrolled, joiningDate: isDay(clean(r.j_date)) ? clean(r.j_date) : null,
+      departmentId, courseId: course?.id ?? null, enrollmentDate: enrolled, joiningDate: joining,
       totalFee: total,
     })
     // the old number: as it was; an old number used twice (the old system allowed it) gets -2, -3 ... and a note
@@ -135,12 +147,34 @@ export async function importOldFees(tx: Tx, actor: Actor, rows: Row[]): Promise<
   const b = await branchOf(tx, actor)
   const regs = new Map((await tx.execute<{ id: string; reg_no: string; legacy_reg_no: string | null }>(sql`
     select id, reg_no, legacy_reg_no from registrations where branch_id = ${b.id}`)).rows.flatMap((r) => [[r.reg_no, r.id], ...(r.legacy_reg_no ? [[r.legacy_reg_no, r.id]] : [])] as [string, string][]))
-  let otherBranch = 0, zero = 0
+  let zero = 0
   const touched = new Set<string>()
+  // the fee table is shared by every branch: only this branch's students (brought over) are taken
+  const all = rows.filter((r) => regs.has(clean(r.regno)))
+  const otherBranch = rows.length - all.length
+  rep.skipped += otherBranch
+  // the old system sometimes saved one payment several times (same receipt no., student, amount and day): taken once
+  const seen = new Set<string>(), sameDay = new Map<string, string[]>()
+  let repeated = 0
+  const mine = all.filter((r) => {
+    const recep = clean(r.recep)
+    const key = `${clean(r.regno)}|${recep}|${clean(r.paid)}|${clean(r.feedate)}`
+    if (recep && seen.has(key)) { repeated++; return false }
+    seen.add(key)
+    const day = `${clean(r.regno)}|${clean(r.paid)}|${clean(r.feedate)}`
+    if (rupees(clean(r.paid))) sameDay.set(day, [...(sameDay.get(day) ?? []), recep || `id ${clean(r.id)}`])
+    return true
+  })
+  rep.skipped += repeated
+  if (repeated) rep.notes.push(`${repeated} payment rows were the same receipt saved again in the old system: taken once`)
+  // two different receipts for the same amount on the same day: kept (they may be real), listed to be checked
+  for (const [k, receipts] of sameDay) if (receipts.length > 1) {
+    const [regno, paid, day] = k.split('|')
+    rep.notes.push(`${regno}: check — receipts ${receipts.join(', ')} are the same amount (${paid}) on the same day (${day}); both are counted`)
+  }
 
-  await each(tx, rep, rows, (r, i) => clean(r.recep) || clean(r.id) || `line ${i + 2}`, async (r) => {
-    const regId = regs.get(clean(r.regno))
-    if (!regId) { otherBranch++; return 'skipped' } // another branch's student (the fee table is shared), or not brought over
+  await each(tx, rep, mine, (r, i) => clean(r.recep) || clean(r.id) || `line ${i + 2}`, async (r) => {
+    const regId = regs.get(clean(r.regno))!
     const amount = rupees(clean(r.paid))
     if (!amount) { zero++; return 'skipped' }
     const oldId = clean(r.id) || null

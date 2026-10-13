@@ -47,6 +47,7 @@ const OLD_FEE = `id,regno,cname,fname,course,type,totalfee,totalremain,paid,rema
 103,TCD/4002/2,Manjot Singh,Rajeshwar,Civil CAD,,10500,6500,1000,6500,Cash,Nill,2021-02-07,9877042673,TCD/103,4002,0,NULL,0
 104,TCD/4001/3200,Someone,Else,Basic,,6500,0,6500,0,Cash,Nill,2026-10-09,7696139311,TCD/104,4001,0,NULL,122
 105,TCD/4002/2577,Anu,Ram,Basic,,4500,4500,0,4500,Cash,Nill,2026-09-08,9501029178,TCD/105,4002,0,NULL,0
+106,TCD/4002/2,Manjot Singh,Rajeshwar,Civil CAD,,10500,6500,3000,7500,G-Pay,Nill,2021-01-07,9877042673,TCD/102,4002,0,NULL,0
 `
 
 async function main() {
@@ -129,6 +130,7 @@ async function main() {
 
       const f = await importOldFees(tx, ha, parseCsv(OLD_FEE))
       check('old payments: 3 brought over; other branch and zero rows left out', f.created === 3 && f.notes.some((n) => /other branches/.test(n)) && f.notes.some((n) => /nothing paid/.test(n)), JSON.stringify(f))
+      check('the same receipt saved twice in the old system is taken once', f.notes.some((n) => /1 payment rows were the same receipt saved again/.test(n)))
       const bal2 = await getBalance(tx, (await old('TCD/4002/2')).id)
       check('balance from the old payments: 10,500 - (3,000 + 1,000) = 6,500', bal2.balance === 650000, JSON.stringify(bal2))
       const lp = (await tx.execute<{ receipt_no: string; mode: string; paid_on: string; book_no: string | null }>(sql`select receipt_no, mode, paid_on::text, book_no from legacy_payments where registration_id = ${d1.id}`)).rows
