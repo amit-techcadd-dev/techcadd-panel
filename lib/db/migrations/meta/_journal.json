@@ -575,6 +575,13 @@
       "when": 1791320000000,
       "tag": "0081_branch_reg_format",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1791330000000,
+      "tag": "0082_old_system_import",
+      "breakpoints": true
     }
   ]
 }

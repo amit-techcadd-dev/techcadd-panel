@@ -200,6 +200,28 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canEdit = canColl
         </table></div>
       </div>
 
+      {d.oldPayments.length > 0 && (
+        <div className="panel table-panel">
+          <div className="panel-header"><div><h2>Payments in the old system</h2><span>Brought over from the old records{d.legacyRegNo ? ` (${d.legacyRegNo})` : ''}, with their old receipt numbers. They count in the balance above; no new receipt is made for them.</span></div></div>
+          <div className="table-scroll"><table style={{ minWidth: 0 }}>
+            <thead><tr><th>Old receipt</th><th>Date</th><th>Mode</th><th>Book no.</th><th>Note</th><th style={{ textAlign: 'right' }}>Amount</th></tr></thead>
+            <tbody>
+              {d.oldPayments.map((x, i) => (
+                <tr key={`${x.receiptNo}-${i}`}>
+                  <td><strong className="id-text">{x.receiptNo ?? '—'}</strong></td>
+                  <td>{fmt(x.paidOn)}</td>
+                  <td>{x.mode ?? '—'}</td>
+                  <td>{x.bookNo && x.bookNo !== '0' ? x.bookNo : '—'}</td>
+                  <td>{x.note ?? ''}</td>
+                  <td style={{ textAlign: 'right' }}><strong>{inr(x.amount)}</strong></td>
+                </tr>
+              ))}
+              <tr><td colSpan={5} style={{ textAlign: 'right', color: 'var(--muted)' }}>Total paid in the old system</td><td style={{ textAlign: 'right' }}><strong>{inr(d.oldPayments.reduce((n, x) => n + x.amount, 0))}</strong></td></tr>
+            </tbody>
+          </table></div>
+        </div>
+      )}
+
       {d.remarks.length > 0 && <FeeRemarks remarks={d.remarks} canFix={canFix} notify={done} />}
 
       <div className="fee-grid">

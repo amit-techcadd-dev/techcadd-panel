@@ -130,3 +130,28 @@ export const paymentReversals = pgTable(
   },
   (t) => [index('payment_reversals_reg_idx').on(t.registrationId), check('payment_reversals_kind_ck', sql`kind IN ('wrong_entry', 'refund')`)],
 )
+
+// Payments made in the old system (history; the money reaches the balance through a ledger adjustment per payment).
+export const legacyPayments = pgTable(
+  'legacy_payments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    registrationId: uuid('registration_id').notNull().references(() => registrations.id),
+    paidOn: date('paid_on').notNull(),
+    amount: bigint('amount', { mode: 'number' }).notNull(), // paise
+    mode: text('mode'), // as the old system wrote it
+    receiptNo: text('receipt_no'), // the old receipt, e.g. TCD/17266
+    bookNo: text('book_no'),
+    note: text('note'),
+    oldId: text('old_id'), // the old fee table's id (re-runs never add a payment twice)
+    raw: jsonb('raw'),
+    importedBy: uuid('imported_by').references(() => users.id),
+    importedAt: timestamp('imported_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('legacy_payments_old_uq').on(t.branchId, t.oldId).where(sql`old_id IS NOT NULL`),
+    index('legacy_payments_reg_idx').on(t.registrationId, t.paidOn),
+    check('legacy_payments_amount_ck', sql`amount > 0`),
+  ],
+)

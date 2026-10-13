@@ -699,6 +699,10 @@ export type StudentFees = {
   requests: { id: string; status: string; currentTotal: number; newTotal: number; plan: FeePlanInput | null; reason: string; requestedBy: string | null; requestedAt: string; decidedBy: string | null; decidedAt: string | null; decisionNote: string | null }[]
   /** accounts' remarks on these fees, open ones first */
   remarks: FeeRemarkRow[]
+  /** payments made in the old system (brought over on import): their old receipt, date, mode and book no. */
+  oldPayments: { paidOn: string; amount: number; mode: string | null; receiptNo: string | null; bookNo: string | null; note: string | null }[]
+  /** the student's old registration number, if brought over from the old system */
+  legacyRegNo: string | null
 }
 
 /** Everything about one student's fees, for their fees page. Open to accounts and to admissions (who can only send requests). */
@@ -730,6 +734,9 @@ export async function studentFees(tx: Tx, actor: Actor, rawId: string): Promise<
     select q.id, q.status, q.current_total, q.new_total, q.requested_plan, q.reason, q.requested_at, q.decided_at, q.decision_note, u.name as requested_by, du.name as decided_by
     from fee_change_requests q left join users u on u.id = q.requested_by left join users du on du.id = q.decided_by where q.registration_id = ${id.data} order by q.requested_at desc`)
   const remarks = (await tx.execute<Record<string, never>>(remarksSql(sql`q.registration_id = ${id.data}`))).rows.map(remarkRow)
+  const oldPay = (await tx.execute<{ paid_on: string; amount: number; mode: string | null; receipt_no: string | null; book_no: string | null; note: string | null }>(sql`
+    select paid_on::text, amount, mode, receipt_no, book_no, note from legacy_payments where registration_id = ${id.data} order by paid_on, imported_at`)).rows
+  const [legacy] = (await tx.execute<{ legacy_reg_no: string | null }>(sql`select legacy_reg_no from registrations where id = ${id.data}`)).rows
   const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null)
   return {
     row: {
@@ -744,5 +751,7 @@ export async function studentFees(tx: Tx, actor: Actor, rawId: string): Promise<
     ledger: led.rows.map((l) => ({ at: iso(l.created_at)!, type: l.type, amount: l.amount, note: l.note, by: l.by })),
     requests: req.rows.map((q) => ({ id: q.id, status: q.status, currentTotal: q.current_total, newTotal: q.new_total, plan: q.requested_plan, reason: q.reason, requestedBy: q.requested_by, requestedAt: iso(q.requested_at)!, decidedBy: q.decided_by, decidedAt: iso(q.decided_at), decisionNote: q.decision_note })),
     remarks,
+    oldPayments: oldPay.map((x) => ({ paidOn: x.paid_on, amount: Number(x.amount), mode: x.mode, receiptNo: x.receipt_no, bookNo: x.book_no, note: x.note })),
+    legacyRegNo: legacy?.legacy_reg_no ?? null,
   }
 }
