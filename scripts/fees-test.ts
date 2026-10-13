@@ -4,7 +4,7 @@ import { db, pool } from '../lib/db/client'
 import { branches, departments, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { rupeesInWords } from '../lib/money'
-import { applyDiscount, fixFeeRemark, getBalance, getReceipt, listFees, listOpenFeeRemarks, listReceipts, raiseFeeRemark, recordPayment, verifyReceiptIn } from '../modules/fees/service'
+import { applyDiscount, fixFeeRemark, getBalance, getReceipt, listFees, listOpenFeeRemarks, listReceipts, raiseFeeRemark, recordPayment, reversePayment, verifyReceiptIn } from '../modules/fees/service'
 import { createRegistration } from '../modules/registrations/service'
 
 class Rollback extends Error {}
@@ -98,6 +98,22 @@ async function main() {
       await fixFeeRemark(tx, counselor, { remarkId: rm.id, note: 'Checked with the bank: entered right' })
       check('counselor marks it fixed; it leaves the open list', !(await listOpenFeeRemarks(tx, acct)).some((x) => x.id === rm.id))
       await throws(tx, 'a fixed remark cannot be fixed again', () => fixFeeRemark(tx, counselor, { remarkId: rm.id, note: 'again' }), /already fixed/)
+
+      // a payment entered wrongly and reversed: its UPI / cheque reference can be entered again
+      const [online] = await tx.select().from(lookups).where(eq(lookups.value, 'Online'))
+      const r9 = await createRegistration(tx, counselor, { person: { firstName: 'Ref Again', phone: '9855500019' }, departmentId: dept.id, totalFee: 3000000, enrollmentDate: '2026-10-01' })
+      const w1 = await recordPayment(tx, counselor, { registrationId: r9.id, amount: 1000000, modeId: online.id, txnRef: 'UTR-778899', nextInstallmentDate: '2026-12-01', nextInstallmentAmount: 2000000 })
+      await throws(tx, 'the same reference twice is refused', () => recordPayment(tx, counselor, { registrationId: r9.id, amount: 500000, modeId: online.id, txnRef: 'utr-778899', nextInstallmentDate: '2026-12-01', nextInstallmentAmount: 1500000 }), /already recorded/)
+      await reversePayment(tx, mgr, { receiptNo: w1.receipt.receiptNo, kind: 'wrong_entry', reason: 'Wrong student' })
+      const w2 = await recordPayment(tx, counselor, { registrationId: r9.id, amount: 1000000, modeId: online.id, txnRef: 'UTR-778899', nextInstallmentDate: '2026-12-01', nextInstallmentAmount: 2000000 })
+      check('after a wrong entry is reversed, its reference can be entered again', !!w2.receipt.receiptNo)
+      // a refund lowers "paid to date" on the receipts that follow (as the balance does)
+      const c1 = await recordPayment(tx, counselor, { registrationId: r9.id, amount: 500000, modeId: cash.id, nextInstallmentDate: '2026-12-01', nextInstallmentAmount: 1500000 })
+      await reversePayment(tx, mgr, { receiptNo: c1.receipt.receiptNo, kind: 'refund', reason: 'Paid twice', refundMode: 'Cash' })
+      const c2 = await recordPayment(tx, counselor, { registrationId: r9.id, amount: 200000, modeId: cash.id, nextInstallmentDate: '2026-12-01', nextInstallmentAmount: 1800000 })
+      const rc2 = await getReceipt(tx, acct, c2.receipt.receiptNo)
+      const bal9 = await getBalance(tx, r9.id)
+      check('receipt "paid to date" counts the refund: 10,000 + 2,000 = 12,000 (not 17,000)', rc2.paidToDate === 1200000 && rc2.paidToDate === bal9.paid, `${rc2.paidToDate} / balance view ${bal9.paid}`)
 
       // RLS: another branch's accountant sees nothing
       await tx.execute(sql`reset role`)

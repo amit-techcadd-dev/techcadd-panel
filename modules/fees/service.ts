@@ -92,9 +92,9 @@ export async function recordPayment(tx: Tx, actor: Actor, raw: RecordPaymentInpu
   const today = todayIST()
   if (input.paidOn && input.paidOn > today) throw new Error('The payment date cannot be in the future')
   if (input.paidOn && input.paidOn < String(reg.enrollmentDate)) throw new Error('The payment date cannot be before the registration date')
-  // The same transfer or cheque is not taken twice.
+  // The same transfer or cheque is not taken twice (a reversed payment — e.g. entered wrongly — does not count).
   if (input.txnRef && paymentChannel(mode.value) !== 'cash') {
-    const dup = await tx.execute<{ receipt_no: string }>(sql`select rc.receipt_no from payments p join receipts rc on rc.payment_id = p.id where p.mode_id = ${mode.id} and lower(p.txn_ref) = lower(${input.txnRef}) limit 1`)
+    const dup = await tx.execute<{ receipt_no: string }>(sql`select rc.receipt_no from v_live_payments p join receipts rc on rc.payment_id = p.id where p.mode_id = ${mode.id} and lower(p.txn_ref) = lower(${input.txnRef}) limit 1`)
     if (dup.rows[0]) throw new Error(`This reference is already recorded on receipt ${dup.rows[0].receipt_no}`)
   }
   const { balance } = await getBalance(tx, reg.id)
@@ -638,7 +638,7 @@ export async function getReceipt(tx: Tx, actor: Actor, receiptNo: string): Promi
       b.name as bname, b.address as baddr, b.phone as bphone, b.gstin, u.name as received_by,
       coalesce(sum(l.amount) filter (where l.entry_type = 'charge'), 0)::int as charged,
       coalesce(-sum(l.amount) filter (where l.entry_type = 'discount'), 0)::int as discounted,
-      coalesce(-sum(l.amount) filter (where l.entry_type in ('payment', 'adjustment')), 0)::int as paid_to_date,
+      coalesce(-sum(l.amount) filter (where l.entry_type in ('payment', 'adjustment', 'refund')), 0)::int as paid_to_date, -- as v_fee_balance: a refund lowers it
       coalesce(sum(l.amount), 0)::int as balance_after, ${reversalSql(sql`pay.id`)} as reversal
     from receipts rc
     join payments pay on pay.id = rc.payment_id

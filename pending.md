@@ -21,11 +21,6 @@ No open security issue from the review (all fixed; `pnpm test:security` checks t
 
 ## 🐞 Important bugs (money and reports)
 
-1. **A reversed payment's UPI / cheque reference cannot be used again** — `modules/fees/service.ts:96-97`.
-   Re-entering a payment after a "wrong entry" reversal is refused as a duplicate.
-   - Fix: leave reversed payments out of the duplicate check.
-2. **Receipt "paid to date" ignores reversals** — `modules/fees/service.ts:641`.
-   - Fix: count `refund` rows, as `v_fee_balance` does.
 3. **Dues differ between Reports and the Fees page.** Reports read `v_dues` for every registration status; the Fees page
    counts only active and on-hold — `modules/reports/service.ts:101-103, 154`.
    - Fix: join registrations and keep status active / on_hold in Reports.
