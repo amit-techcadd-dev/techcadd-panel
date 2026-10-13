@@ -463,6 +463,13 @@
       "when": 1791160000000,
       "tag": "0065_fee_remarks",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1791170000000,
+      "tag": "0066_counselor_requests_fee_changes",
+      "breakpoints": true
     }
   ]
 }

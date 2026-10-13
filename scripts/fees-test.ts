@@ -67,9 +67,9 @@ async function main() {
       check('fee list shows the single next installment (Dec, not Nov)', row.nextDue === '2026-12-01' && row.balance === 1000000, `${row.nextDue}`)
 
       // discount rules: > 25% of fee needs a manager
-      await throws(tx, 'counselor cannot give a 27% discount', () => applyDiscount(tx, counselor, { registrationId: reg.id, amount: 800000, reason: 'festival' }), /branch manager/)
-      const afterSmall = await applyDiscount(tx, counselor, { registrationId: reg.id, amount: 100000, reason: 'early bird' })
-      check('small discount by counselor allowed and lowers balance', afterSmall.balance === 900000 && afterSmall.discounted === 100000)
+      await throws(tx, 'accountant cannot give a 27% discount', () => applyDiscount(tx, acct, { registrationId: reg.id, amount: 800000, reason: 'festival' }), /branch manager/)
+      const afterSmall = await applyDiscount(tx, acct, { registrationId: reg.id, amount: 100000, reason: 'early bird' })
+      check('small discount by accountant allowed and lowers balance', afterSmall.balance === 900000 && afterSmall.discounted === 100000)
 
       const last = await recordPayment(tx, counselor, { registrationId: reg.id, amount: 900000, modeId: cash.id })
       check('final payment clears balance with no next installment needed', last.balanceAfter === 0)
@@ -86,6 +86,8 @@ async function main() {
       const reg2 = await createRegistration(tx, counselor, { person: { firstName: 'Big Disc', phone: '9855500002' }, departmentId: dept.id, totalFee: 1000000, enrollmentDate: '2026-10-01' })
       const md = await applyDiscount(tx, mgr, { registrationId: reg2.id, amount: 400000, reason: 'scholarship' })
       check('manager can approve a 40% discount', md.balance === 600000)
+
+      await throws(tx, 'counselor cannot give a discount (asks accounts)', () => applyDiscount(tx, counselor, { registrationId: reg.id, amount: 1000, reason: 'x' }), /Forbidden/)
 
       // accounts checks: a remark on a receipt, fixed by admissions
       await throws(tx, 'counselor cannot raise a fee remark', () => raiseFeeRemark(tx, counselor, { registrationId: reg.id, note: 'looks wrong' }), /Forbidden/)

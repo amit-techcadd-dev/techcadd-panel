@@ -458,7 +458,7 @@ export async function assertDiscountAllowed(tx: Tx, actor: Actor, branchId: stri
 
 export async function applyDiscount(tx: Tx, actor: Actor, raw: DiscountInput) {
   // Accountants may grant small discounts; managers approve larger ones.
-  if (!can(actor, 'create', 'fee') && !can(actor, 'approve', 'fee')) throw new Error('Forbidden: discount fee')
+  if (!can(actor, 'update', 'fee') && !can(actor, 'approve', 'fee')) throw new Error('Forbidden: discount fee')
   const input = discountInput.parse(raw)
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, input.registrationId)).for('update')
   if (!reg) throw new Error('Registration not found')
