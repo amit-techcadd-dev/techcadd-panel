@@ -5,6 +5,7 @@ import { notifications } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import type { Channel, Provider } from '@/lib/notify/providers'
 import type { RemindersConfig } from '@/lib/config/store'
+import { todayIST } from '@/lib/ist'
 
 /** The reminder stages from Settings → Reminders: days before the due date, the due date, days overdue. */
 export function reminderStages(c: RemindersConfig) {
@@ -29,7 +30,7 @@ export function reminderText(text: string, v: { name: string; amount: number; du
  * times a day: each (installment, stage, channel) has a unique dedupe key, so nothing is ever queued twice.
  * Skips students who are on hold / discontinued and installments already paid.
  */
-export async function generateFeeReminders(tx: Tx, cfg: RemindersConfig, today = new Date().toISOString().slice(0, 10)) {
+export async function generateFeeReminders(tx: Tx, cfg: RemindersConfig, today = todayIST()) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new Error('today must be YYYY-MM-DD')
   const stages = reminderStages(cfg).filter((s) => Number.isInteger(s.offset) && Math.abs(s.offset) <= 365)
   if (!stages.length || !cfg.channels.length) return { considered: 0, queued: 0 }

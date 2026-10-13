@@ -5,6 +5,7 @@ import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { assessments, attendance, batchMembers, batches, classSessions, registrations } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
+import { monthIST, todayIST } from '@/lib/ist'
 
 const uuid = z.string().uuid()
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -261,7 +262,7 @@ export type StudentAttendance = {
 export async function studentAttendance(tx: Tx, actor: Actor, registrationId: string, month: string): Promise<StudentAttendance | null> {
   assertCan(actor, 'read', 'attendance')
   const id = uuid.parse(registrationId)
-  const m = /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : new Date().toISOString().slice(0, 7)
+  const m = /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : monthIST()
   const [who] = (await tx.execute<{ name: string; reg_no: string; start: string }>(sql`
     select trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, r.reg_no, coalesce(r.joining_date, r.enrollment_date)::text as start
     from registrations r join persons p on p.id = r.person_id where r.id = ${id}`)).rows
@@ -283,7 +284,7 @@ export async function studentAttendance(tx: Tx, actor: Actor, registrationId: st
     from attendance a where a.registration_id = ${id}`)).rows
   const days: AttendanceDay[] = marks.map((r) => ({ date: r.date, present: r.present, batch: r.batch, trainer: r.trainer, topic: r.topic, markedBy: r.marked_by }))
   // class days of the student's batches (up to today) that the trainer has not marked yet
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayIST()
   const [y, mo] = m.split('-').map(Number)
   const last = new Date(Date.UTC(y, mo, 0)).getUTCDate()
   for (const b of bs) {

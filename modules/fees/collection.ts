@@ -1,4 +1,5 @@
-// Fee collection over a period: what came in, when, from whom and how. Read-only; the numbers are the payments themselves.
+// Fee collection over a period: what came in, when, from whom and how. Read-only; the numbers are the payments that
+// stand (a reversed payment, wrong entry or refund, is left out: v_live_payments).
 import { sql } from 'drizzle-orm'
 import { assertCan } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
@@ -34,7 +35,7 @@ export async function collectionReport(tx: Tx, actor: Actor, q: CollectionQuery)
   const day = sql`(pay.paid_at at time zone ${IST})::date`
   const where = sql`${day} between ${q.from}::date and ${q.to}::date
     and (${branchId}::uuid is null or pay.branch_id = ${branchId}::uuid) and (${modeId}::uuid is null or pay.mode_id = ${modeId}::uuid)`
-  const from = sql`from payments pay join receipts rc on rc.payment_id = pay.id join lookups m on m.id = pay.mode_id
+  const from = sql`from v_live_payments pay join receipts rc on rc.payment_id = pay.id join lookups m on m.id = pay.mode_id
     join registrations r on r.id = pay.registration_id join persons p on p.id = r.person_id join branches br on br.id = pay.branch_id
     left join departments d on d.id = r.department_id left join courses c on c.id = r.course_id left join users u on u.id = pay.received_by`
   const course = sql`coalesce(c.title, r.custom_course_title, d.name, 'Other')`

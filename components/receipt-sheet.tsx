@@ -76,6 +76,12 @@ export function ReceiptSheet({ r, qr, verifyUrl }: { r: ReceiptView; qr: string;
         }
       `}</style>
       <PrintButton label={online ? 'Print e-slip' : 'Print receipt'} pdfHref={`/receipts/${encodeURIComponent(r.receiptNo)}/pdf`} />
+      {r.reversal && (
+        <div role="alert" style={{ width: 'min(194mm, 100%)', padding: '12px 18px', borderRadius: 12, background: '#ffe4ec', color: '#9f1239', fontSize: 13, lineHeight: 1.45 }}>
+          <strong>{r.reversal.kind === 'refund' ? 'REFUNDED' : 'CANCELLED'}</strong> on {new Date(r.reversal.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })}: {r.reversal.reason}
+          {r.reversal.kind === 'refund' && r.reversal.refundMode ? ` · given back by ${r.reversal.refundMode}${r.reversal.refundRef ? ` (${r.reversal.refundRef})` : ''}` : ''}. This receipt no longer counts as a payment.
+        </div>
+      )}
       <article className="rc">
         <header className="rc-head">
           <div>
@@ -138,7 +144,7 @@ export function ReceiptSheet({ r, qr, verifyUrl }: { r: ReceiptView; qr: string;
             : <div className="rc-sign">Authorised signatory</div>}
         </footer>
         <div className="rc-terms">Fees once paid are non-refundable and non-transferable</div>
-        <div className="rc-mark" aria-hidden><span>NON-REFUNDABLE</span></div>
+        <div className="rc-mark" aria-hidden><span style={r.reversal ? { opacity: 0.3 } : undefined}>{r.reversal ? (r.reversal.kind === 'refund' ? 'REFUNDED' : 'CANCELLED') : 'NON-REFUNDABLE'}</span></div>
       </article>
       <div className="rc-url no-print">{verifyUrl}</div>
     </main>

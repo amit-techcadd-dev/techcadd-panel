@@ -26,7 +26,7 @@ import { branches } from '@/lib/db/schema'
 import { appOrigin } from '@/lib/app-url'
 import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, visitSummary, followUpCall, followUpLead, leadRecord, logCall, restoreDeleted, transitionEnquiry, updateCall, updateLead } from '@/modules/enquiries/service'
 import type { CreateEnquiryInput, FollowUpCallInput, FollowUpLeadInput, LogCallInput, TransitionInput, UpdateCallInput, UpdateLeadInput } from '@/modules/enquiries/validators'
-import { applyDiscount, listReceipts, recordPayment, type DiscountInput, type RecordPaymentInput } from '@/modules/fees/service'
+import { applyDiscount, listReceipts, recordPayment, reversePayment, type DiscountInput, type RecordPaymentInput, type ReversalInput } from '@/modules/fees/service'
 import { studentFees, changeTotalFee, decideFeeChange, feeSchedule, requestFeeChange, setFeePlan, type FeeChangeInput, type FeePlanInput } from '@/modules/fees/service'
 import type { RegDatesInput } from '@/modules/registrations/validators'
 import { setMyAadhaar } from '@/modules/portal/service'
@@ -347,6 +347,15 @@ export async function recordPaymentAction(input: RecordPaymentInput) {
   revalidatePath('/', 'layout')
   // the first (token) fee gives the student a portal login, e-mailed to them
   return { ...res, data: { ...res.data!, login: await loginAfterFirstPayment(actor, input.registrationId) } }
+}
+
+/** Branch manager / head office: reverses a wrong payment or records a refund (the receipt stays, marked cancelled). */
+export async function reversePaymentAction(input: ReversalInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => reversePayment(tx, actor, input)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
 }
 
 export async function applyDiscountAction(input: DiscountInput) {

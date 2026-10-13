@@ -19,7 +19,9 @@ export default async function VerifyReceiptPage({ params }: { params: Promise<{ 
           </>
         ) : (
           <>
-            <h1 style={{ color: '#15803d', fontSize: 22 }}>Genuine receipt</h1>
+            {v.cancelled
+              ? <><h1 style={{ color: '#b45309', fontSize: 22 }}>Genuine receipt, but cancelled</h1><p style={{ color: '#475569' }}>techcadd issued this receipt, but the payment was later reversed (a wrong entry or a refund). It no longer counts as a payment.</p></>
+              : <h1 style={{ color: '#15803d', fontSize: 22 }}>Genuine receipt</h1>}
             <dl style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: '8px 12px', fontSize: 14, color: '#1e293b' }}>
               <dt style={{ color: '#64748b' }}>Receipt no.</dt><dd style={{ margin: 0, fontWeight: 600 }}>{v.receiptNo}</dd>
               <dt style={{ color: '#64748b' }}>Amount</dt><dd style={{ margin: 0 }}>{inr(v.amount)}</dd>

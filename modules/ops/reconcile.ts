@@ -30,6 +30,10 @@ export async function reconcile(tx: Tx): Promise<ReconcileResult> {
       from payments p join branches b on b.id = p.branch_id
       where not exists (select 1 from receipts r where r.payment_id = p.id)
     union all
+    select b.code, v.payment_id::text, 'reversed payment has no matching refund ledger row'
+      from payment_reversals v join payments p on p.id = v.payment_id join branches b on b.id = v.branch_id
+      where (select count(*) from fee_ledger l where l.ref_id = v.payment_id and l.entry_type = 'refund' and l.amount = p.amount) <> 1
+    union all
     select b.code, l.id::text, 'ledger payment row has no payment'
       from fee_ledger l join branches b on b.id = l.branch_id
       where l.entry_type = 'payment' and not exists (select 1 from payments p where p.id = l.ref_id)`)) {

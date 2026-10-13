@@ -4,7 +4,8 @@
 import { useState, useTransition } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ArrowLeft, Banknote, CalendarRange, CircleDollarSign, FilePenLine, History, IdCard, LayoutList, Paperclip, Percent, ReceiptText, Send, SlidersHorizontal, Undo2, FileImage, Printer, X } from 'lucide-react'
-import { decideFeeChangeAction, requestFeeChangeAction } from '@/app/actions'
+import { decideFeeChangeAction, requestFeeChangeAction, reversePaymentAction } from '@/app/actions'
+import { Err, Modal } from '@/components/modal'
 import { FeePlanEditor, newPlanState, planPayload, planStateProblem, type PlanState } from '@/components/fee-plan-editor'
 import { DiscountForm, PlanForm, TotalForm } from '@/components/fees-panel'
 import { PaymentForm } from '@/components/payment-form'
@@ -24,7 +25,7 @@ const fmtTime = (d: string) => new Date(d).toLocaleString('en-IN', { day: 'numer
 const REQ: Record<string, [string, string]> = { pending: ['Waiting with accounts', 'status-amber'], approved: ['Approved', 'status-green'], rejected: ['Rejected', 'status-red'] }
 const REG: Record<string, string> = { active: 'Active', on_hold: 'On hold', discontinued: 'Discontinued', completed: 'Completed' }
 
-export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canRequest, backHref, notify }: {
+export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canRequest, canReverse = false, backHref, notify }: {
   d: StudentFees
   paymentModes: { id: string; value: string }[]
   /** Accounts: takes payments, changes the total and the plan, decides requests. */
@@ -32,6 +33,8 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
   canDiscount: boolean
   /** Admissions: may ask accounts for a change. */
   canRequest: boolean
+  /** Branch manager / head office: reverses a wrong payment or records a refund. */
+  canReverse?: boolean
   backHref: string
   notify: (m: string) => void
 }) {
@@ -50,6 +53,7 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
   const [tab, setTab] = useState<Tab>(() => tabs.find((t) => t[0] === asked)?.[0] ?? 'overview')
   const [ver, setVer] = useState(0) // a saved form starts empty again
   const [preview, setPreview] = useState<{ r: StudentFees['receipts'][number]; show: 'receipt' | 'proof' } | null>(null) // a receipt or proof, shown in a small pop-up
+  const [reversing, setReversing] = useState<StudentFees['receipts'][number] | null>(null)
   const pending = d.requests.find((q) => q.status === 'pending')
   const inactive = r.status === 'active' && total - r.balance < MIN_FIRST_PAYMENT
   const router = useRouter()
@@ -146,7 +150,7 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
       <div className="panel table-panel">
         <div className="panel-header"><div><h2>Receipts</h2><span>Every payment with its receipt (uploaded paper slip, e-receipt or printed receipt) and the proof of payment. The student sees only the receipt.</span></div></div>
         <div className="table-scroll"><table style={{ minWidth: 0 }}>
-          <thead><tr><th>No.</th><th>Date</th><th>Mode</th><th>Receipt</th><th>Proof of payment</th><th>Received by</th><th style={{ textAlign: 'right' }}>Amount</th></tr></thead>
+          <thead><tr><th>No.</th><th>Date</th><th>Mode</th><th>Receipt</th><th>Proof of payment</th><th>Received by</th><th style={{ textAlign: 'right' }}>Amount</th><th /></tr></thead>
           <tbody>
             {d.receipts.map((x) => {
               const channel = paymentChannel(x.mode)
@@ -167,11 +171,15 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
                       ? proofs.map((pf) => <button key={pf.id} type="button" className="filter-button" title={pf.fileName} onClick={() => setPreview({ r: x, show: 'proof' })}><Paperclip size={14} /> View proof</button>)
                       : <span style={{ color: 'var(--faint)' }}>{channel === 'cash' ? 'Not needed (cash)' : 'Not uploaded'}</span>}
                   </td>
-                  <td>{x.receivedBy ?? '—'}</td><td style={{ textAlign: 'right' }}><strong>{inr(x.amount)}</strong></td>
+                  <td>{x.receivedBy ?? '—'}</td>
+                  <td style={{ textAlign: 'right' }}>{x.reversal ? <s style={{ color: 'var(--faint)' }}>{inr(x.amount)}</s> : <strong>{inr(x.amount)}</strong>}</td>
+                  <td>{x.reversal
+                    ? <span className="status-badge status-red" title={`${x.reversal.reason}${x.reversal.by ? ` · by ${x.reversal.by}` : ''} · ${fmt(x.reversal.at)}`}><span className="status-dot" />{x.reversal.kind === 'refund' ? 'Refunded' : 'Cancelled'}</span>
+                    : canReverse && <button type="button" className="filter-button" title="Wrong entry or refund: the receipt stays, marked cancelled, and the amount goes back on the balance" onClick={() => setReversing(x)}><Undo2 size={14} /> Reverse</button>}</td>
                 </tr>
               )
             })}
-            {!d.receipts.length && <tr><td colSpan={7} style={{ padding: 18, color: '#8b98aa' }}>No payment received yet.</td></tr>}
+            {!d.receipts.length && <tr><td colSpan={8} style={{ padding: 18, color: '#8b98aa' }}>No payment received yet.</td></tr>}
           </tbody>
         </table></div>
       </div>
@@ -222,6 +230,7 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canDiscount, canR
         </>
       )}
       {preview && <ReceiptPreview r={preview.r} show={preview.show} name={r.name} onClose={() => setPreview(null)} />}
+      {reversing && <ReverseForm r={reversing} onClose={() => setReversing(null)} onDone={(m) => { setReversing(null); done(m) }} />}
     </section>
   )
 }
@@ -307,6 +316,40 @@ function RequestForm({ d, notify }: { d: StudentFees; notify: (m: string) => voi
 }
 
 /** A receipt or a proof of payment in a small pop-up: the uploaded picture, or the receipt's main lines. */
+/** Reverses a payment: a wrong entry (never received / entered twice) or a refund (money given back). */
+function ReverseForm({ r, onClose, onDone }: { r: StudentFees['receipts'][number]; onClose: () => void; onDone: (m: string) => void }) {
+  const [kind, setKind] = useState<'wrong_entry' | 'refund'>('wrong_entry')
+  const [reason, setReason] = useState('')
+  const [mode, setMode] = useState('')
+  const [ref, setRef] = useState('')
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  return (
+    <Modal title={`Reverse receipt ${r.receiptNo}`} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); start(async () => {
+        const res = await reversePaymentAction({ receiptNo: r.receiptNo, kind, reason, refundMode: kind === 'refund' ? mode : null, refundRef: kind === 'refund' ? ref || null : null })
+        if (!res.ok) return setError(res.error)
+        onDone(`${r.receiptNo} ${kind === 'refund' ? 'refunded' : 'cancelled'}: ${inr(r.amount)} is back on the balance`)
+      }) }}>
+        <p className="section-hint" style={{ margin: '-8px 0 12px' }}>{inr(r.amount)} paid on {fmt(r.paidAt)} ({r.mode}). The receipt is kept and shown as cancelled; the amount goes back on the student&apos;s balance and onto the coming installments. This cannot be undone.</p>
+        <div className="form-grid" style={{ gridTemplateColumns: '1fr' }}>
+          <div className="tp-chips" role="radiogroup" aria-label="What happened">
+            <button type="button" role="radio" aria-checked={kind === 'wrong_entry'} className={kind === 'wrong_entry' ? 'on' : ''} onClick={() => setKind('wrong_entry')}>Wrong entry (not received / entered twice)</button>
+            <button type="button" role="radio" aria-checked={kind === 'refund'} className={kind === 'refund' ? 'on' : ''} onClick={() => setKind('refund')}>Refund (money given back)</button>
+          </div>
+          <label>Why<span className="required-mark">*</span><textarea required rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={kind === 'refund' ? 'e.g. Student left in the first week; refund approved' : 'e.g. Same UPI payment entered twice'} /></label>
+          {kind === 'refund' && <>
+            <label>How it was given back<span className="required-mark">*</span><input required maxLength={40} value={mode} onChange={(e) => setMode(e.target.value)} placeholder="Cash, UPI, bank transfer…" /></label>
+            <label>Reference (optional)<input maxLength={80} value={ref} onChange={(e) => setRef(e.target.value)} placeholder="UPI / transfer reference" /></label>
+          </>}
+        </div>
+        <Err msg={error} />
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending || reason.trim().length < 5 || (kind === 'refund' && !mode.trim())}>{pending ? 'Saving…' : kind === 'refund' ? 'Record refund' : 'Cancel this payment'}</button></div>
+      </form>
+    </Modal>
+  )
+}
+
 function ReceiptPreview({ r, show, name, onClose }: { r: StudentFees['receipts'][number]; show: 'receipt' | 'proof'; name: string; onClose: () => void }) {
   const online = paymentChannel(r.mode) === 'online'
   // the uploaded paper slip is the receipt of an offline-slip payment; the proof is the payment's own screenshot or cheque

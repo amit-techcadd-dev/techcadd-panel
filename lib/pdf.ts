@@ -50,7 +50,12 @@ export async function receiptPdf(r: ReceiptView, verifyUrl: string): Promise<Uin
   const channel = paymentChannel(r.mode)
   const online = channel === 'online'
   // Watermark, drawn first so that everything else is on top of it.
-  page.drawText('NON-REFUNDABLE', { x: W / 2 - 150, y: H / 2 - 75, size: 46, font: bold, color: rgb(0.86, 0.15, 0.15), opacity: 0.09, rotate: degrees(24) })
+  if (r.reversal) {
+    // a reversed payment: the receipt is kept, plainly marked as no longer counting
+    const word = r.reversal.kind === 'refund' ? 'REFUNDED' : 'CANCELLED'
+    page.drawText(word, { x: W / 2 - 130, y: H / 2 - 60, size: 62, font: bold, color: rgb(0.86, 0.15, 0.15), opacity: 0.28, rotate: degrees(24) })
+    text(page, `${word} ${new Date(r.reversal.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}: ${r.reversal.reason}`.slice(0, 140), L, 8 * MM, bold, 8, { color: rgb(0.7, 0.1, 0.2) })
+  } else page.drawText('NON-REFUNDABLE', { x: W / 2 - 150, y: H / 2 - 75, size: 46, font: bold, color: rgb(0.86, 0.15, 0.15), opacity: 0.09, rotate: degrees(24) })
 
   text(page, 'techcadd', L, y, bold, 18)
   text(page, online ? 'E-RECEIPT' : 'FEE RECEIPT', R, y, bold, 14, { align: 'right' })

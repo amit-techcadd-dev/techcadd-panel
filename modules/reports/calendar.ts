@@ -85,7 +85,7 @@ export async function calendar(tx: Tx, actor: Actor, q: { view: CalendarView; mo
     put(await rows<{ d: string; n: number }>(sql`select r.enrollment_date as d, count(*)::int as n from registrations r where ${inBranch('r.branch_id')} and ${inMonth(sql`r.enrollment_date`)} group by 1`), 'registrations')
   }
   if (show.payments) {
-    put(await rows<{ d: string; n: number; s: number }>(sql`select ${ist('p.paid_at')} as d, count(*)::int as n, sum(p.amount)::bigint as s from payments p where ${inBranch('p.branch_id')} and ${inMonth(ist('p.paid_at'))} group by 1`), 'payments', 'collected')
+    put(await rows<{ d: string; n: number; s: number }>(sql`select ${ist('p.paid_at')} as d, count(*)::int as n, sum(p.amount)::bigint as s from v_live_payments p where ${inBranch('p.branch_id')} and ${inMonth(ist('p.paid_at'))} group by 1`), 'payments', 'collected')
   }
 
   const totals = { ...ZERO }
@@ -151,7 +151,7 @@ export async function calendar(tx: Tx, actor: Actor, q: { view: CalendarView; mo
   if (show.payments) {
     const p = await rows<{ at: string; receipt_no: string; name: string; reg_no: string; mode: string; amount: number }>(sql`
       select pay.paid_at as at, rc.receipt_no, ${name('pe')} as name, r.reg_no, coalesce(m.value, '') as mode, pay.amount
-      from payments pay join receipts rc on rc.payment_id = pay.id join registrations r on r.id = pay.registration_id join persons pe on pe.id = r.person_id left join lookups m on m.id = pay.mode_id
+      from v_live_payments pay join receipts rc on rc.payment_id = pay.id join registrations r on r.id = pay.registration_id join persons pe on pe.id = r.person_id left join lookups m on m.id = pay.mode_id
       where ${inBranch('pay.branch_id')} and ${onDay(ist('pay.paid_at'))} order by pay.paid_at limit ${LIMIT}`)
     detail.payments = p.map((x) => ({ at: new Date(x.at).toISOString(), receiptNo: x.receipt_no, name: x.name, regNo: x.reg_no, mode: x.mode, amount: n(x.amount) }))
   }

@@ -9,6 +9,7 @@ import { DeleteButton } from '@/components/delete-button'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { Announcement } from '@/modules/support/service'
+import { todayIST } from '@/lib/ist'
 
 const day = (d: string) => new Date(d.length > 10 ? d : `${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 
@@ -19,7 +20,7 @@ export function AnnouncementsPanel({ rows, canPost, isSuper, branches, actingBra
   const notify = useNotify()
   const [adding, setAdding] = useState(false)
   const [pending, start] = useTransition()
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayIST()
   const pin = (a: Announcement) => start(async () => { const r = await pinAnnouncementAction(a.id, !a.pinned); notify(r.ok ? (a.pinned ? 'Unpinned' : 'Pinned to the top') : r.error); router.refresh() })
   return (
     <section className="page-container table-page">

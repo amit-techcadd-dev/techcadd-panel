@@ -10,6 +10,7 @@ import { audit } from '@/lib/audit'
 import { can } from '@/lib/auth/permissions'
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
 import { MAX_DOC_BYTES, sniffMime } from '@/modules/documents/service'
+import { monthIST } from '@/lib/ist'
 
 const uuid = z.string().uuid()
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick a date')
@@ -270,7 +271,7 @@ export type CalendarDay = { kind: 'class' | 'planned' | 'test'; date: string; ba
 /** The month across the trainer's batches (or the branch's, for a manager): classes held, classes coming up, tests. */
 export async function teachingCalendar(tx: Tx, actor: Actor, month: string): Promise<CalendarDay[]> {
   if (!canTeach(actor)) throw new Error('Forbidden: teaching')
-  const m = /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : new Date().toISOString().slice(0, 7)
+  const m = /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : monthIST()
   const mine = can(actor, 'update', 'batch') ? sql`` : sql`and b.trainer_id = ${actor.userId}`
   const time = sql`case when b.start_time is not null then to_char(b.start_time, 'HH24:MI') || '–' || to_char(b.end_time, 'HH24:MI') end`
   const members = sql`(select count(*)::int from batch_members x where x.batch_id = b.id)`

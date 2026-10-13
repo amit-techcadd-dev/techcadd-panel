@@ -14,6 +14,7 @@ import type { RosterRow } from '@/modules/academics/service'
 import type { Catalogs } from '@/modules/catalog/service'
 import type { IncomingTrainerRequest, OutgoingTrainerRequest, TrainerOption } from '@/modules/academics/trainer-requests'
 import { DateInput } from '@/components/date-input'
+import { todayIST } from '@/lib/ist'
 
 export type BatchRow = { id: string; name: string; department: string; course: string | null; trainer: string | null; trainerId?: string | null; timing: string | null; capacity: number | null; members: number
   /** A batch of another branch that this trainer teaches (that branch's name). */
@@ -21,7 +22,7 @@ export type BatchRow = { id: string; name: string; department: string; course: s
 export type StudentOpt = { id: string; label: string }
 export type TrainerOpt = { id: string; name: string }
 
-const today = () => new Date().toISOString().slice(0, 10)
+const today = () => todayIST()
 
 export function AttendancePanel({
   batches, catalogs, trainers, canCreateBatch, canAddMember = canCreateBatch, canMark, canApproveCapstone, needsBranch, notify, top, canAskTrainer = false, requestsOut = [], requestsIn = [],

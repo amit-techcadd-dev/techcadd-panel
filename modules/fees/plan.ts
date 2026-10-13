@@ -59,7 +59,7 @@ export function limitsLabel(l: PlanLimits): string {
   return `${head}: up to ${l.maxCount} installments, the last by ${dayLabel(l.lastDue)}.`
 }
 /** Today in India, 'YYYY-MM-DD' (the server's clock is UTC). */
-export const todayIST = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10)
+export { todayIST } from '@/lib/ist'
 
 /** What is wrong with a set of installments for `total`; '' when it is fine. `limits` = what the course allows (none when its dates are not known). */
 export function planProblem(total: number, lines: PlanLine[], limits?: PlanLimits | null): string {

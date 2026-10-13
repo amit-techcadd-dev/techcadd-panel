@@ -4,7 +4,7 @@ import { and, eq, sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
-import { branches, feeChangeRequests, feeLedger, installments, lookups, payments, receipts, registrationDocuments, registrations, settings } from '@/lib/db/schema'
+import { branches, feeChangeRequests, feeLedger, installments, lookups, payments, receipts, registrationDocuments, registrations } from '@/lib/db/schema'
 import { buildPlan, MAX_INSTALLMENTS, MIN_FIRST_PAYMENT, paymentChannel, dayLabel, paymentProblem, planLimits, planProblem, todayIST, type FeePlan, type PlanLimits, type PlanLine } from './plan'
 import { attachPaymentProof } from '../documents/service'
 import type { Actor, Tx } from '@/lib/db/withTenant'
@@ -83,7 +83,7 @@ export async function recordPayment(tx: Tx, actor: Actor, raw: RecordPaymentInpu
   const [mode] = await tx.select().from(lookups).where(and(eq(lookups.id, input.modeId), eq(lookups.kind, 'payment_mode')))
   if (!mode) throw new Error('Invalid payment mode')
 
-  const today = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10) // the date in India
+  const today = todayIST()
   if (input.paidOn && input.paidOn > today) throw new Error('The payment date cannot be in the future')
   if (input.paidOn && input.paidOn < String(reg.enrollmentDate)) throw new Error('The payment date cannot be before the registration date')
   // The same transfer or cheque is not taken twice.
@@ -236,6 +236,11 @@ export async function changeTotalFee(tx: Tx, actor: Actor, raw: FeeChangeInput) 
   if (delta === 0) throw new Error('That is already the total fees')
   const { balance } = await getBalance(tx, reg.id)
   if (balance + delta < 0) throw new Error(`The student has already paid more than that: the total cannot go below ₹${((reg.totalFee - balance) / 100).toLocaleString('en-IN')}`)
+  // a cut is measured from the full fee (the list fee, or the first charge), so several small cuts cannot add up past the limit
+  if (delta < 0) {
+    const [first] = (await tx.execute<{ amount: number }>(sql`select amount from fee_ledger where registration_id = ${reg.id} and entry_type = 'charge' order by seq limit 1`)).rows
+    await assertDiscountAllowed(tx, actor, reg.branchId, reg.listFee ?? first?.amount ?? reg.totalFee, input.newTotal, 'The new total')
+  }
 
   await tx.insert(feeLedger).values({ branchId: reg.branchId, registrationId: reg.id, entryType: delta > 0 ? 'charge' : 'discount', amount: delta, note: `Total fees changed: ${input.reason}`, createdBy: actor.userId })
   // The fee's parts follow in the same proportion (course fee + GST = total; the list fee is never below it).
@@ -303,6 +308,50 @@ export async function decideFeeChange(tx: Tx, actor: Actor, raw: { requestId: st
   return { approved: raw.approve }
 }
 
+// ---- Correcting a payment: it is reversed, never edited (payments, receipts and the ledger are append-only) ----
+
+export const reversalInput = z.object({
+  receiptNo: z.string().trim().min(3).max(60),
+  kind: z.enum(['wrong_entry', 'refund']),
+  reason: z.string().trim().min(5, 'Write why (at least a few words)').max(300),
+  /** a refund: how the money went back (cash, UPI…) and its reference */
+  refundMode: z.string().trim().max(40).optional().nullable(),
+  refundRef: z.string().trim().max(80).optional().nullable(),
+})
+export type ReversalInput = z.infer<typeof reversalInput>
+
+/**
+ * Reverses a payment: a wrong entry (the money never came, or it was entered twice) or a refund (money given back).
+ * The receipt stays, marked CANCELLED; a REFUND ledger row puts the amount back on the balance, and the coming
+ * installments grow by it. Only who approves fees (branch manager, head office) does this; once per payment.
+ */
+export async function reversePayment(tx: Tx, actor: Actor, raw: ReversalInput) {
+  assertCan(actor, 'approve', 'fee')
+  const input = reversalInput.parse(raw)
+  if (input.kind === 'refund' && !input.refundMode) throw new Error('Say how the money was given back (cash, UPI, bank transfer…)')
+  const [p] = (await tx.execute<{ id: string; amount: number; registration_id: string; branch_id: string }>(sql`
+    select pay.id, pay.amount, pay.registration_id, pay.branch_id from receipts rc join payments pay on pay.id = rc.payment_id where rc.receipt_no = ${input.receiptNo}`)).rows
+  if (!p) throw new Error('Receipt not found')
+  // one at a time per student: the registration row is the lock (payments themselves are never updated)
+  const [reg] = await tx.select().from(registrations).where(eq(registrations.id, p.registration_id)).for('update')
+  if (!reg) throw new Error('Registration not found')
+  const [done] = (await tx.execute(sql`select 1 from payment_reversals where payment_id = ${p.id}`)).rows
+  if (done) throw new Error('This payment is already reversed')
+
+  await tx.execute(sql`insert into payment_reversals (payment_id, branch_id, registration_id, kind, reason, refund_mode, refund_ref, reversed_by)
+    values (${p.id}, ${p.branch_id}, ${reg.id}, ${input.kind}, ${input.reason}, ${input.kind === 'refund' ? input.refundMode ?? null : null}, ${input.kind === 'refund' ? input.refundRef || null : null}, ${actor.userId})`)
+  const label = input.kind === 'refund' ? 'Refund' : 'Wrong entry reversed'
+  await tx.insert(feeLedger).values({ branchId: reg.branchId, registrationId: reg.id, entryType: 'refund', amount: p.amount, refId: p.id, note: `${label} · receipt ${input.receiptNo} · ${input.reason}`, createdBy: actor.userId })
+  const { balance } = await getBalance(tx, reg.id)
+  if (balance > 0) await settleInstallments(tx, reg, balance)
+  await audit(tx, actor, { action: input.kind === 'refund' ? 'refund' : 'reverse', entity: 'payment', entityId: p.id, after: { receiptNo: input.receiptNo, amount: p.amount, kind: input.kind, reason: input.reason } })
+  return { receiptNo: input.receiptNo, amount: p.amount, balance }
+}
+
+export type Reversal = { kind: 'wrong_entry' | 'refund'; reason: string; refundMode: string | null; refundRef: string | null; by: string | null; at: string }
+const reversalSql = (paymentCol: SQL) => sql`(select json_build_object('kind', v.kind, 'reason', v.reason, 'refundMode', v.refund_mode, 'refundRef', v.refund_ref, 'by', vu.name, 'at', v.reversed_at)
+  from payment_reversals v left join users vu on vu.id = v.reversed_by where v.payment_id = ${paymentCol})`
+
 /**
  * A payment taken at the desk, with its proof: an online payment or a cheque needs its reference number and a
  * picture of it; cash may have one. Everything is saved together.
@@ -324,6 +373,26 @@ export async function recordPaymentWithProof(tx: Tx, actor: Actor, raw: RecordPa
   return r
 }
 
+/** The most a fee may come down without the branch manager, in % (Settings; a branch's own value over head office's). */
+export async function discountLimitPct(tx: Tx, branchId: string | null): Promise<number> {
+  const [r] = (await tx.execute<{ value: unknown }>(sql`
+    select value from settings where key = 'discount.manager_approval_above_pct' and (branch_id is null or branch_id = ${branchId})
+    order by branch_id nulls last limit 1`)).rows
+  const n = Number(r?.value ?? 25)
+  return Number.isFinite(n) && n >= 0 && n <= 100 ? n : 25
+}
+
+/**
+ * A fee brought down from `base` to `fee` (an offer at registration, a cut of the total, a discount): above the limit
+ * only someone who approves fees (branch manager, head office) may do it. Others get told to ask.
+ */
+export async function assertDiscountAllowed(tx: Tx, actor: Actor, branchId: string, base: number | null | undefined, fee: number, what: string) {
+  if (!base || base <= 0 || fee >= base || can(actor, 'approve', 'fee')) return
+  const limit = await discountLimitPct(tx, branchId)
+  const pct = ((base - fee) / base) * 100
+  if (pct > limit + 1e-9) throw new Error(`${what} is ${Math.round(pct * 10) / 10}% below ₹${(base / 100).toLocaleString('en-IN')}: more than ${limit}% needs the branch manager. Ask the branch manager, or send a fee change request.`)
+}
+
 export async function applyDiscount(tx: Tx, actor: Actor, raw: DiscountInput) {
   // Accountants may grant small discounts; managers approve larger ones.
   if (!can(actor, 'create', 'fee') && !can(actor, 'approve', 'fee')) throw new Error('Forbidden: discount fee')
@@ -333,11 +402,11 @@ export async function applyDiscount(tx: Tx, actor: Actor, raw: DiscountInput) {
   const { balance } = await getBalance(tx, reg.id)
   if (input.amount > balance) throw new Error('Discount is more than the outstanding balance')
 
-  // Rule as config (P7): above N% of the course fee needs a manager.
-  const [cfg] = await tx.select().from(settings).where(and(eq(settings.key, 'discount.manager_approval_above_pct')))
-  const limitPct = Number(cfg?.value ?? 25)
+  // Rule as config (P7): counted on the full fee (list fee when there is one), together with what was already taken off.
+  const { discounted } = await getBalance(tx, reg.id)
+  const base = reg.listFee ?? reg.totalFee + discounted
+  await assertDiscountAllowed(tx, actor, reg.branchId, base, reg.totalFee - input.amount, 'This discount')
   const pct = (input.amount / reg.totalFee) * 100
-  if (pct > limitPct && !can(actor, 'approve', 'fee')) throw new Error(`Discounts above ${limitPct}% need manager approval`)
 
   await tx.insert(feeLedger).values({ branchId: reg.branchId, registrationId: reg.id, entryType: 'discount', amount: -input.amount, note: input.reason, createdBy: actor.userId })
   await audit(tx, actor, { action: 'discount', entity: 'registration', entityId: reg.id, after: { amount: input.amount, pct: Math.round(pct * 10) / 10, reason: input.reason } })
@@ -467,7 +536,8 @@ export async function duesByMonth(tx: Tx, actor: Actor): Promise<MonthDue[]> {
 export async function listReceipts(tx: Tx, actor: Actor, registrationId: string) {
   assertCan(actor, 'read', 'receipt')
   return tx
-    .select({ receiptNo: receipts.receiptNo, amount: payments.amount, paidAt: payments.paidAt, mode: lookups.value, txnRef: payments.txnRef, slipId: payments.manualSlipNo })
+    .select({ receiptNo: receipts.receiptNo, amount: payments.amount, paidAt: payments.paidAt, mode: lookups.value, txnRef: payments.txnRef, slipId: payments.manualSlipNo,
+      cancelled: sql<boolean>`exists (select 1 from payment_reversals v where v.payment_id = ${payments.id})` })
     .from(receipts)
     .innerJoin(payments, eq(payments.id, receipts.paymentId))
     .innerJoin(lookups, eq(lookups.id, payments.modeId))
@@ -491,6 +561,8 @@ export type ReceiptView = {
   studentName: string; phone: string; regNo: string; course: string
   branchName: string; branchAddress: string | null; branchPhone: string | null; gstin: string | null
   charged: number; discounted: number; paidToDate: number; balanceAfter: number; receivedBy: string | null
+  /** The payment was reversed (wrong entry / refund): the receipt is CANCELLED. */
+  reversal: Reversal | null
 }
 
 /** Everything printed on a receipt. Balances are as at the moment of THIS payment (ledger rows up to and including it). */
@@ -500,7 +572,7 @@ export async function getReceipt(tx: Tx, actor: Actor, receiptNo: string): Promi
     receipt_no: string; payment_id: string; amount: number; paid_at: string; mode: string; txn_ref: string | null; manual_slip_no: string | null
     name: string; phone: string; reg_no: string; course: string
     bname: string; baddr: string | null; bphone: string | null; gstin: string | null; received_by: string | null
-    charged: number; discounted: number; paid_to_date: number; balance_after: number
+    charged: number; discounted: number; paid_to_date: number; balance_after: number; reversal: Reversal | null
   }>(sql`
     select rc.receipt_no, pay.id as payment_id, pay.amount, pay.paid_at::text, m.value as mode, pay.txn_ref, pay.manual_slip_no,
       trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, r.reg_no, coalesce(c.title, r.custom_course_title, d.name) as course,
@@ -508,7 +580,7 @@ export async function getReceipt(tx: Tx, actor: Actor, receiptNo: string): Promi
       coalesce(sum(l.amount) filter (where l.entry_type = 'charge'), 0)::int as charged,
       coalesce(-sum(l.amount) filter (where l.entry_type = 'discount'), 0)::int as discounted,
       coalesce(-sum(l.amount) filter (where l.entry_type in ('payment', 'adjustment')), 0)::int as paid_to_date,
-      coalesce(sum(l.amount), 0)::int as balance_after
+      coalesce(sum(l.amount), 0)::int as balance_after, ${reversalSql(sql`pay.id`)} as reversal
     from receipts rc
     join payments pay on pay.id = rc.payment_id
     join lookups m on m.id = pay.mode_id
@@ -530,10 +602,11 @@ export async function getReceipt(tx: Tx, actor: Actor, receiptNo: string): Promi
     studentName: r.name, phone: r.phone, regNo: r.reg_no, course: r.course,
     branchName: r.bname, branchAddress: r.baddr, branchPhone: r.bphone, gstin: r.gstin,
     charged: r.charged, discounted: r.discounted, paidToDate: r.paid_to_date, balanceAfter: r.balance_after, receivedBy: r.received_by,
+    reversal: r.reversal ? { ...r.reversal, at: new Date(r.reversal.at).toISOString() } : null,
   };
 }
 
-export type ReceiptCheck = { valid: false } | { valid: true; receiptNo: string; amount: number; paidAt: string; mode: string; branch: string };
+export type ReceiptCheck = { valid: false } | { valid: true; receiptNo: string; amount: number; paidAt: string; mode: string; branch: string; cancelled: boolean };
 
 /** Public: confirms a QR token is genuine. Reveals amount/date/branch only - no student identity. */
 export const verifyReceipt = (token: string): Promise<ReceiptCheck> => withSystem((tx) => verifyReceiptIn(tx, token));
@@ -541,13 +614,14 @@ export const verifyReceipt = (token: string): Promise<ReceiptCheck> => withSyste
 export async function verifyReceiptIn(tx: Tx, token: string): Promise<ReceiptCheck> {
   const t = parseReceiptToken(token);
   if (!t) return { valid: false } as const;
-  const res = await tx.execute<{ payment_id: string; amount: number; paid_at: string; mode: string; branch: string }>(sql`
-    select pay.id as payment_id, pay.amount, pay.paid_at::text, m.value as mode, b.name as branch
+  const res = await tx.execute<{ payment_id: string; amount: number; paid_at: string; mode: string; branch: string; cancelled: boolean }>(sql`
+    select pay.id as payment_id, pay.amount, pay.paid_at::text, m.value as mode, b.name as branch,
+      exists (select 1 from payment_reversals v where v.payment_id = pay.id) as cancelled
     from receipts rc join payments pay on pay.id = rc.payment_id join lookups m on m.id = pay.mode_id join branches b on b.id = rc.branch_id
     where rc.receipt_no = ${t.receiptNo}`);
   const r = res.rows[0];
   if (!r || !receiptTokenValid(t.receiptNo, r.payment_id, r.amount, t.mac)) return { valid: false } as const;
-  return { valid: true, receiptNo: t.receiptNo, amount: r.amount, paidAt: r.paid_at, mode: r.mode, branch: r.branch } as const;
+  return { valid: true, receiptNo: t.receiptNo, amount: r.amount, paidAt: r.paid_at, mode: r.mode, branch: r.branch, cancelled: r.cancelled } as const;
 }
 
 export async function listFeesPage(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number; query?: ListQuery } = {}): Promise<{ rows: FeeRow[]; total: number }> {
@@ -561,7 +635,7 @@ export type StudentFees = {
   row: FeeRow
   branch: string; department: string | null; enrollmentDate: string; listFee: number | null; gstAmount: number | null; totalFee: number
   installments: InstallmentRow[]
-  receipts: { receiptNo: string; amount: number; paidAt: string; mode: string; txnRef: string | null; paperSlip: boolean; receivedBy: string | null; proofs: { id: string; fileName: string; mime: string; slip: boolean }[] }[]
+  receipts: { receiptNo: string; amount: number; paidAt: string; mode: string; txnRef: string | null; paperSlip: boolean; receivedBy: string | null; proofs: { id: string; fileName: string; mime: string; slip: boolean }[]; reversal: Reversal | null }[]
   ledger: { at: string; type: string; amount: number; note: string | null; by: string | null }[]
   requests: { id: string; status: string; currentTotal: number; newTotal: number; plan: FeePlanInput | null; reason: string; requestedBy: string | null; requestedAt: string; decidedBy: string | null; decidedAt: string | null; decisionNote: string | null }[]
 }
@@ -585,7 +659,8 @@ export async function studentFees(tx: Tx, actor: Actor, rawId: string): Promise<
   const inst = await tx.select().from(installments).where(and(eq(installments.registrationId, id.data), sql`${installments.status} <> 'cancelled'`)).orderBy(installments.dueDate, installments.createdAt)
   const rec = can(actor, 'read', 'receipt') ? (await tx.execute<Record<string, never>>(sql`
     select rc.receipt_no, pay.amount, pay.paid_at, m.value as mode, pay.txn_ref, pay.manual_slip_no, u.name as received_by,
-      coalesce((select json_agg(json_build_object('id', dc.id, 'fileName', dc.file_name, 'mime', dc.mime, 'slip', dc.kind = 'payment_slip') order by dc.kind desc, dc.uploaded_at) from registration_documents dc where dc.payment_id = pay.id), '[]'::json) as proofs
+      coalesce((select json_agg(json_build_object('id', dc.id, 'fileName', dc.file_name, 'mime', dc.mime, 'slip', dc.kind = 'payment_slip') order by dc.kind desc, dc.uploaded_at) from registration_documents dc where dc.payment_id = pay.id), '[]'::json) as proofs,
+      ${reversalSql(sql`pay.id`)} as reversal
     from receipts rc join payments pay on pay.id = rc.payment_id join lookups m on m.id = pay.mode_id left join users u on u.id = pay.received_by
     where pay.registration_id = ${id.data} order by pay.paid_at desc, rc.receipt_no desc`)).rows : []
   const led = await tx.execute<Record<string, never>>(sql`
@@ -603,7 +678,7 @@ export async function studentFees(tx: Tx, actor: Actor, rawId: string): Promise<
     },
     branch: r.branch, department: r.department, enrollmentDate: r.enrollment_date, listFee: r.list_fee, gstAmount: r.gst_amount, totalFee: r.total_fee,
     installments: inst.map((i) => ({ id: i.id, dueDate: String(i.dueDate), amount: i.amount, status: i.status })),
-    receipts: rec.map((x) => ({ receiptNo: x.receipt_no, amount: x.amount, paidAt: new Date(x.paid_at).toISOString(), mode: x.mode, txnRef: x.txn_ref, paperSlip: !!x.manual_slip_no, receivedBy: x.received_by, proofs: x.proofs })),
+    receipts: rec.map((x) => ({ receiptNo: x.receipt_no, amount: x.amount, paidAt: new Date(x.paid_at).toISOString(), mode: x.mode, txnRef: x.txn_ref, paperSlip: !!x.manual_slip_no, receivedBy: x.received_by, proofs: x.proofs, reversal: x.reversal ? { ...(x.reversal as Reversal), at: new Date((x.reversal as Reversal).at).toISOString() } : null })),
     ledger: led.rows.map((l) => ({ at: iso(l.created_at)!, type: l.type, amount: l.amount, note: l.note, by: l.by })),
     requests: req.rows.map((q) => ({ id: q.id, status: q.status, currentTotal: q.current_total, newTotal: q.new_total, plan: q.requested_plan, reason: q.reason, requestedBy: q.requested_by, requestedAt: iso(q.requested_at)!, decidedBy: q.decided_by, decidedAt: iso(q.decided_at), decisionNote: q.decision_note })),
   }

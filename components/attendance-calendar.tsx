@@ -7,13 +7,14 @@ import { studentAttendanceAction } from '@/app/actions'
 import { Err } from '@/components/modal'
 import { Modal } from '@/components/registration-modals'
 import type { StudentAttendance } from '@/modules/academics/service'
+import { monthIST, todayIST } from '@/lib/ist'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const shift = (m: string, n: number) => { const [y, mo] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mo - 1 + n, 1)); return d.toISOString().slice(0, 7) }
 
 export function AttendanceCalendar({ registrationId, title, onClose }: { registrationId: string; title: string; onClose: () => void }) {
-  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7))
+  const [month, setMonth] = useState(() => monthIST())
   const [d, setD] = useState<StudentAttendance | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -31,7 +32,7 @@ export function AttendanceCalendar({ registrationId, title, onClose }: { registr
   const [y, mo] = month.split('-').map(Number)
   const first = (new Date(Date.UTC(y, mo - 1, 1)).getUTCDay() + 6) % 7 // blanks before the 1st (weeks start Monday)
   const count = new Date(Date.UTC(y, mo, 0)).getUTCDate()
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayIST()
   const inMonth = d?.month === month ? d.days : []
   const present = inMonth.filter((x) => x.present === true).length
   const absent = inMonth.filter((x) => x.present === false).length

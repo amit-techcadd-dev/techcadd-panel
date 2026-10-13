@@ -36,11 +36,9 @@ scheduling, walk-in tokens, campaigns/coupons, events, leaderboards, birthday wi
 - ✅ Registration (REG-year-branch-0001), upgrade, status update (active / hold / discontinued) with reason; Aadhaar check; photo with face check; documents.
 - 🔁 Stages are new / contacted / follow-up / demo / joined / not-joined / dead (plan said Hot/Warm/Cold/Dormant).
 - 🟡 Counselor sees the whole branch's enquiries (plan: only own); only telecallers are limited to assigned leads.
-- ❌ Meta / Google Ads lead webhooks · call recordings · call disposition tags (lookup exists, unused).
-- ❌ Follow-up SLA / auto-escalation to branch manager — the `followup.sla_hours` setting exists but nothing uses it.
+- ❌ Follow-up SLA / auto-escalation to branch manager and super admin make new sidelink for this  — the `followup.sla_hours` setting exists but nothing uses it.
 - ❌ Inter-branch student transfer (also blocked by people being stored per branch).
-- ❌ "Mark course completed" — no status change leads to *completed* (only the importer sets it).
-- ❌ Walk-in tokens / counters · career questionnaire · demo-class scheduling, reminders and feedback.
+- ❌ "Mark course completed " — no status change leads to *completed* (only the importer sets it). and also auto complete course when its syllbus fully marketrd and ceretificates are issued all project , inetrship that slescted in adminsion time 
 - Old-form fields (`fildes.md`) not in the UI:
   - Enquiry: **Demo by**, **Final remarks** (columns exist, no input); visited date not editable; no date for "will take time to register".
   - Registration: Semester, Job role, Company, Skills, Country (in DB, not on the form); "Workplace" saved as college.

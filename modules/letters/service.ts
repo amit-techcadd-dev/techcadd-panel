@@ -11,6 +11,7 @@ import { branches, courses, internships, letterTemplates, registrations } from '
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { durationWords, fill, longDate, monthYear } from '@/lib/letters/render'
 import { STANDARD, type LetterKind } from '@/lib/letters/standard'
+import { todayIST, yearIST } from '@/lib/ist'
 
 export const COMPANY = 'techcadd Computer Education (OPC) Private Ltd.'
 export const HR_PHONE = '98881-22291'
@@ -174,7 +175,7 @@ export const VAR_KEYS = new Set(['name', 'first_name', 'salutation', 'address', 
 async function nextRef(tx: Tx, branchId: string) {
   const [b] = await tx.select({ code: branches.code }).from(branches).where(eq(branches.id, branchId)).for('update')
   if (!b) throw new Error('Branch not found')
-  const yy = new Date().getFullYear().toString().slice(2)
+  const yy = String(yearIST()).slice(2)
   const prefix = `INT-${b.code}-${yy}-`
   const [r] = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from internships where ref_no like ${prefix + '%'}`)).rows
   return `${prefix}${String(Number(r?.n ?? 0) + 1).padStart(4, '0')}`
@@ -224,7 +225,7 @@ async function render(tx: Tx, i: InternRow, kind: LetterKind) {
   // training and working location not set on the intern follow the branch
   const place = b ? branchPlace(b) : null
   const withDates = place ? { ...dated, trainingLocation: dated.trainingLocation || place.training || null, workLocation: dated.workLocation || place.work || null } : dated
-  return fill(body, variablesFor(withDates as InternRow, `techcadd ${(b?.name ?? '').replace(/^techcadd\s*/i, '')}`.trim(), new Date().toISOString().slice(0, 10), c))
+  return fill(body, variablesFor(withDates as InternRow, `techcadd ${(b?.name ?? '').replace(/^techcadd\s*/i, '')}`.trim(), todayIST(), c))
 }
 
 const lock = async (tx: Tx, id: string) => {

@@ -457,7 +457,7 @@ function FeesTab({ s, item }: { s: Study; item: PortalItem }) {
                 return (
                   <div key={r.receiptNo} className="pt-list-row">
                     <span className="pt-tile-ic t-green"><Receipt size={17} /></span>
-                    <div><strong>{inr(r.amount)}</strong><small>{fmt(r.paidAt)} · {r.paperSlip ? `Slip · ${r.mode}` : online ? 'Online' : r.mode}</small><small className="mono">{r.receiptNo}</small></div>
+                    <div><strong>{r.cancelled ? <s>{inr(r.amount)}</s> : inr(r.amount)}</strong><small>{fmt(r.paidAt)} · {r.paperSlip ? `Slip · ${r.mode}` : online ? 'Online' : r.mode}{r.cancelled ? ' · Cancelled' : ''}</small><small className="mono">{r.receiptNo}</small></div>
                     <div className="pt-list-act">
                       <a href={`/receipts/${encodeURIComponent(r.receiptNo)}`} target="_blank" rel="noreferrer">View</a>
                       <a href={`/receipts/${encodeURIComponent(r.receiptNo)}/pdf`} aria-label="Download PDF">PDF</a>
