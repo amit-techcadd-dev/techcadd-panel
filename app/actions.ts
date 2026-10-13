@@ -19,7 +19,8 @@ import { createApiKey, revokeApiKey } from '@/modules/integrations/api'
 import { log } from '@/lib/log'
 import { activateBranch, branchSetup, createBranch, resendLogin, roleNames, setHomeBranch, shareStaff, staffElsewhere, unshareStaff, updateBranch, type CreateBranchInput, type UpdateBranchInput } from '@/modules/branches/service'
 import { mailLogins, type Mailed } from '@/modules/branches/welcome'
-import { eq, sql } from 'drizzle-orm'
+import { eq, sql, type SQL } from 'drizzle-orm'
+import { completeIfDone, completionStatus, markCompleted } from '@/modules/registrations/completion'
 import { askForHelp, batchTeaching, chooseHelper, closeHelp, courseSyllabus, createTest, deleteNote, deleteTest, helpMails, listNotes, offerHelp, saveSyllabus, saveTestMarks, setDayTopics, setSyllabusFile, setTopicCovered, studentHelp, teachingCalendar, withdrawOffer, type HelpInput, type TestInput, type TopicInput } from '@/modules/teaching/service'
 import { closeTicket, postAnnouncement, raiseTicket, removeAnnouncement, replyTicket, setAnnouncementPinned, ticketMessages, type AnnouncementInput, type RaiseTicketInput } from '@/modules/support/service'
 import { branches } from '@/lib/db/schema'
@@ -274,6 +275,26 @@ export async function registrationForUpgradeAction(registrationId: string) {
   return run(() => withTenant(actor, (tx) => registrationForUpgrade(tx, actor, registrationId)))
 }
 
+/** After a step that may finish a course (a class's topics, a certificate, a letter): completes the registrations whose
+ * list is now done. On the server's own connection (a trainer may be from another branch); best effort. */
+async function completeCoursesOf(actor: Actor, find: SQL) {
+  try {
+    await withSystem(async (tx) => completeIfDone(tx, actor, (await tx.execute<{ id: string | null }>(find)).rows.map((r) => r.id)))
+  } catch (e) { log.warn('course.complete_failed', { error: e instanceof Error ? e.message : String(e) }) }
+}
+export async function completionStatusAction(registrationId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => completionStatus(tx, actor, registrationId)))
+}
+/** A manager marks a course completed by hand. */
+export async function markCompletedAction(input: { registrationId: string; note: string }) {
+  const gate = await branchEmailGate(); if (gate) return gate
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => markCompleted(tx, actor, input)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
 export async function transitionRegistrationAction(input: RegTransitionInput) {
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
@@ -478,7 +499,7 @@ export async function approveCertificateAction(requestId: string) {
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await approveCertificate(tx, actor, requestId)).certNo))
-  if (res.ok) revalidatePath('/', 'layout')
+  if (res.ok) { await completeCoursesOf(actor, sql`select registration_id as id from certificate_requests where id = ${requestId}::uuid`); revalidatePath('/', 'layout') }
   return res
 }
 
@@ -959,7 +980,7 @@ export async function issueOfferAction(id: string) {
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => issueOffer(tx, actor, id)))
-  if (res.ok) revalidatePath('/', 'layout')
+  if (res.ok) { await completeCoursesOf(actor, sql`select registration_id as id from internships where id = ${id}::uuid`); revalidatePath('/', 'layout') }
   return res
 }
 export async function requestCompletionAction(id: string, work: { domain?: string | null; skills?: string | null; project?: string | null }) {
@@ -973,7 +994,7 @@ export async function issueCompletionAction(id: string) {
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => issueCompletion(tx, actor, id)))
-  if (res.ok) revalidatePath('/', 'layout')
+  if (res.ok) { await completeCoursesOf(actor, sql`select registration_id as id from internships where id = ${id}::uuid`); revalidatePath('/', 'layout') }
   return res
 }
 export async function cancelInternshipAction(id: string, reason: string) {
@@ -1390,15 +1411,19 @@ export async function batchTeachingAction(batchId: string) {
 export async function saveClassAction(batchId: string, date: string, marks: { registrationId: string; present: boolean }[], topicIds: string[], extra: string | null) {
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
-  return run(() => withTenant(actor, async (tx) => {
+  const res = await run(() => withTenant(actor, async (tx) => {
     const sessionId = await setDayTopics(tx, actor, batchId, date, topicIds, extra)
     if (marks.length) await markAttendance(tx, actor, sessionId, marks)
     return batchRoster(tx, actor, batchId, date)
   }))
+  if (res.ok && topicIds.length) await completeCoursesOf(actor, sql`select registration_id as id from batch_members where batch_id = ${batchId}::uuid`)
+  return res
 }
 export async function setTopicCoveredAction(batchId: string, topicId: string, coveredOn: string | null) {
   const { actor } = await getActor()
-  return run(() => withTenant(actor, (tx) => setTopicCovered(tx, actor, batchId, topicId, coveredOn)))
+  const res = await run(() => withTenant(actor, (tx) => setTopicCovered(tx, actor, batchId, topicId, coveredOn)))
+  if (res.ok && coveredOn) await completeCoursesOf(actor, sql`select registration_id as id from batch_members where batch_id = ${batchId}::uuid`)
+  return res
 }
 export async function createTestAction(batchId: string, input: TestInput) {
   const gate = await branchEmailGate(); if (gate) return gate

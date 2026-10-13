@@ -9,7 +9,8 @@ import { CalendarClock, Pencil, Eye, FolderOpen, IdCard, IndianRupee, Plus, Refr
 import { RegistrationEditModal } from '@/components/registration-letters'
 import { DatesForm, DetailsModal } from '@/components/registration-modals'
 import { MIN_FIRST_PAYMENT } from '@/modules/fees/plan'
-import { deleteDocumentAction, listDocumentsAction, queryRegistrationsAction, transitionRegistrationAction } from '@/app/actions'
+import { completionStatusAction, deleteDocumentAction, listDocumentsAction, markCompletedAction, queryRegistrationsAction, transitionRegistrationAction } from '@/app/actions'
+import type { Completion } from '@/modules/registrations/completion'
 import { DOC_KINDS, docLabel, type DocumentRow } from '@/modules/documents/kinds'
 import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
@@ -152,21 +153,29 @@ export function RegistrationsPanel({
       {docsFor && <DocumentsModal row={docsFor} canEdit={canUpdate} onClose={() => setDocsFor(null)} />}
       {viewing && <DetailsModal row={viewing} onClose={() => setViewing(null)} />}
       {dating && <DatesForm row={dating} onClose={() => setDating(null)} onDone={(m) => { setDating(null); notify(m) }} />}
-      {editing && <StatusForm row={editing} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
+      {editing && <StatusForm row={editing} canComplete={canReactivate} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
       {lettersFor && <RegistrationEditModal registrationId={lettersFor.id} title={`${lettersFor.name} (${lettersFor.regNo})`} classModes={catalogs.classModes} onClose={() => setLettersFor(null)} onSaved={() => { setLettersFor(null); notify('Registration saved'); router.refresh() }} />}
     </section>
   )
 }
 
-function StatusForm({ row, onClose, onDone }: { row: RegistrationRow; onClose: () => void; onDone: (m: string) => void }) {
-  const options = REG_TRANSITIONS[row.status].filter((s): s is 'active' | 'on_hold' | 'discontinued' => s !== 'completed')
+function StatusForm({ row, canComplete, onClose, onDone }: { row: RegistrationRow; canComplete: boolean; onClose: () => void; onDone: (m: string) => void }) {
+  // a manager may also mark the course completed (it is otherwise done on its own once the syllabus and certificates are)
+  const options: RegistrationStatus[] = [...REG_TRANSITIONS[row.status].filter((s) => s !== 'completed'), ...(canComplete && (row.status === 'active' || row.status === 'on_hold') ? ['completed' as const] : [])]
   const [to, setTo] = useState(options[0])
+  const [check, setCheck] = useState<Completion | null>(null)
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
+  useEffect(() => { if (to === 'completed' && !check) void completionStatusAction(row.id).then((r) => r.ok && setCheck(r.data ?? null)) }, [to]) // eslint-disable-line react-hooks/exhaustive-deps
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const note = val(new FormData(e.currentTarget), 'note')
     start(async () => {
+      if (to === 'completed') {
+        const res = await markCompletedAction({ registrationId: row.id, note: note ?? '' })
+        if (!res.ok) return setError(res.error)
+        return onDone(`${row.regNo} → Completed`)
+      }
       const res = await transitionRegistrationAction({ registrationId: row.id, to, note })
       if (!res.ok) return setError(res.error)
       onDone(`${row.regNo} → ${REG_STATUS_LABEL[to]}`)
@@ -176,7 +185,14 @@ function StatusForm({ row, onClose, onDone }: { row: RegistrationRow; onClose: (
     <Modal title={`Update ${row.regNo}`} onClose={onClose}>
       <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name} · now <strong>{REG_STATUS_LABEL[row.status]}</strong></p>
       <form onSubmit={submit}>
-        <div className="form-grid"><label>Status update<select value={to} onChange={(e) => setTo(e.target.value as typeof to)}>{options.map((s) => <option key={s} value={s}>{REG_STATUS_LABEL[s]}</option>)}</select></label></div>
+        <div className="form-grid"><label>Status update<select value={to} onChange={(e) => setTo(e.target.value as typeof to)}>{options.map((s) => <option key={s} value={s}>{s === 'completed' ? 'Completed (mark course completed)' : REG_STATUS_LABEL[s]}</option>)}</select></label></div>
+        {to === 'completed' && (
+          <div className="fee-note" style={{ marginTop: 12 }}>
+            {!check ? 'Checking the syllabus and certificates…' : check.ready
+              ? 'Everything is done: syllabus covered and certificates issued.'
+              : <>Still missing (it can be marked completed anyway, with a reason):<ul style={{ margin: '6px 0 0 18px' }}>{check.missing.map((m) => <li key={m}>{m}</li>)}</ul></>}
+          </div>
+        )}
         <label className="full-label">Reason / note{to !== 'active' && <span className="required-mark">*</span>}<textarea name="note" required={to !== 'active'} /></label>
         {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11, marginTop: 10 }}>{error}</p>}
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Update status'}</button></div>

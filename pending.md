@@ -38,7 +38,7 @@ scheduling, walk-in tokens, campaigns/coupons, events, leaderboards, birthday wi
 - 🟡 Counselor sees the whole branch's enquiries (plan: only own); only telecallers are limited to assigned leads.
 - ❌ Follow-up SLA / auto-escalation to branch manager and super admin make new sidelink for this  — the `followup.sla_hours` setting exists but nothing uses it.
 - ❌ Inter-branch student transfer (also blocked by people being stored per branch).
-- ❌ "Mark course completed " — no status change leads to *completed* (only the importer sets it). and also auto complete course when its syllbus fully marketrd and ceretificates are issued all project , inetrship that slescted in adminsion time 
+- ✅ Course completed: on its own once a batch of the student has covered the whole syllabus, the course certificate (with the project certificate when chosen) is issued, and the internship letters picked at admission are issued; a manager can also mark it by hand with a reason (Registrations → Update status).
 - Old-form fields (`fildes.md`) not in the UI:
   - Enquiry: **Demo by**, **Final remarks** (columns exist, no input); visited date not editable; no date for "will take time to register".
   - Registration: Semester, Job role, Company, Skills, Country (in DB, not on the form); "Workplace" saved as college.
@@ -120,7 +120,7 @@ scheduling, walk-in tokens, campaigns/coupons, events, leaderboards, birthday wi
 
 **Next (product)**
 9. Fill the old-form gaps: Demo by, Final remarks, editable visited date, full occupation fields on registration.
-10. "Mark course completed" (manager), certificate-issued e-mail to the student.
+10. Certificate-issued e-mail to the student.
 11. Online payment (Razorpay: payment link + webhook → same receipt flow) and pay-from-portal.
 12. Inter-branch transfer (needs one person across branches).
 13. Use `followup.sla_hours`: overdue / hot leads alert the branch manager.
