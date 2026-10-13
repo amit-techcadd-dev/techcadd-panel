@@ -38,7 +38,7 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 6. ✅ ~~A revoked certificate can never be issued again~~ — fixed: only head office revokes (with a reason; the database checks it too); the student no longer sees it; "Issue again" requests a new one with a new number, and the old number keeps verifying as REVOKED.
 7. ✅ ~~A staff member moved to another branch keeps the old branch for up to 12 h~~ — fixed: the branch is read live on every request (`lib/auth/acting.ts`), never from the sign-in session.
 8. 🔒 A transfer matches the person in the new branch by mobile only: a shared family number can attach the student to someone else's record or login.
-9. 🔒 Newer tables get DELETE (and UPDATE) through the database's default grant: `fee_remarks`, `registration_transfers`, `syllabus_changes`, `support_messages`.
+9. ✅ ~~Newer tables get DELETE (and UPDATE) through the database's default grant~~ — fixed (migration 0079): new tables get SELECT / INSERT only; UPDATE is granted on the 47 tables the app edits, DELETE on the 18 it removes rows from; ledgers, payments, receipts, certificates, events and support messages cannot be changed or emptied. `test:schema` guards it.
 10. ✅ ~~Drizzle schema is behind the SQL~~ — fixed: `lib/db/schema` now mirrors the database (64 tables: every column, type, default, foreign key and index), and `pnpm test:schema` (in `test:all` / CI) fails on any drift. Migrations stay hand-written SQL: `pnpm db:generate` refuses (snapshots stop at 0028; RLS, functions and triggers live only in SQL).
 
 ---
@@ -167,8 +167,7 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 1. ✅ ~~**Branch move takes up to 12 h**~~ — fixed: live branch on every request (`test:unit` covers the move).
 2. **Transfer person match by mobile only** — `modules/registrations/transfer.ts:106,118-122`.
    - Fix: also match the name and DOB/e-mail, and refuse or ask when the record differs or already has its own login.
-3. **Default grant gives DELETE / UPDATE on every new table** (`0001_rls_policies.sql:16`).
-   - Fix: `REVOKE DELETE` (and `UPDATE` where rows never change) on `fee_remarks`, `registration_transfers`, `syllabus_changes` and `support_messages`, plus immutability triggers where needed.
+3. ✅ ~~**Default grant gives DELETE / UPDATE on every new table**~~ — fixed in migration 0079 (least privilege per table; new tables read / add only).
 4. **Branch matching shows full personal details to front desk and telecallers in every branch** — `modules/people/matches.ts`.
    - Fix: show name, branch and record type first; give the full details only on "Use these details"; audit and rate-limit the lookup.
 5. **Syllabus approval is only enforced in code.**
@@ -200,7 +199,6 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
   - payment reversal / refund, 2-step sign-in, API keys and webhooks;
   - leaderboards, trainer notes / tests, message-template sending.
 - Fix or update the suites that already fail:
-  - `test:ops`, `test:notify`, `test:student`, `test:concurrency` record payments as an accountant, who no longer collects fees (counselors do);
   - `test:lists` (lead delete checks), `test:rbac` (branch head promoting a head-office-made login), `test:branches` (expects the 7 seeded branches);
   - `test:auth` fails locally only because the dev DB admin password no longer matches `SEED_ADMIN_PASSWORD`.
 

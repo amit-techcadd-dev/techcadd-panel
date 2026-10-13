@@ -30,7 +30,7 @@ async function main() {
       const due = '2026-11-10'
       const mkStudent = async (fn: string, phone: string) => {
         const reg = await createRegistration(tx, counselor, { person: { firstName: fn, phone }, departmentId: dept.id, totalFee: 1000000, enrollmentDate: '2026-10-01' })
-        await recordPayment(tx, acct, { registrationId: reg.id, amount: 400000, modeId: cash.id, nextInstallmentDate: due, nextInstallmentAmount: 600000 })
+        await recordPayment(tx, counselor, { registrationId: reg.id, amount: 400000, modeId: cash.id, nextInstallmentDate: due, nextInstallmentAmount: 600000 })
         return reg
       }
       const s1 = await mkStudent('Ravi', '9200000001')

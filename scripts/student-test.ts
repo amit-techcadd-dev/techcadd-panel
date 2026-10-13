@@ -40,8 +40,8 @@ async function main() {
 
       const r1 = await createRegistration(tx, counselor, { person: { firstName: 'Stu', lastName: 'One', phone: '9300000001' }, departmentId: dept.id, totalFee: 1000000, enrollmentDate: '2026-10-01' })
       const r2 = await createRegistration(tx, counselor, { person: { firstName: 'Stu', lastName: 'Two', phone: '9300000002' }, departmentId: dept.id, totalFee: 2000000, enrollmentDate: '2026-10-01' })
-      const p1 = await recordPayment(tx, acct, { registrationId: r1.id, amount: 300000, modeId: cash.id, nextInstallmentDate: '2026-12-01', nextInstallmentAmount: 700000 })
-      const p2 = await recordPayment(tx, acct, { registrationId: r2.id, amount: 500000, modeId: cash.id, nextInstallmentDate: '2026-12-01', nextInstallmentAmount: 1500000 })
+      const p1 = await recordPayment(tx, counselor, { registrationId: r1.id, amount: 300000, modeId: cash.id, nextInstallmentDate: '2026-12-01', nextInstallmentAmount: 700000 })
+      const p2 = await recordPayment(tx, counselor, { registrationId: r2.id, amount: 500000, modeId: cash.id, nextInstallmentDate: '2026-12-01', nextInstallmentAmount: 1500000 })
       await createEnquiry(tx, counselor, { person: { firstName: 'Lead', phone: '9300000003' }, departmentId: dept.id })
 
       // ---- logins -----------------------------------------------------------------

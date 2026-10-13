@@ -44,7 +44,7 @@ async function main() {
       await createEnquiry(tx, counselor, { person: { firstName: 'E2', phone: '9100000002' }, departmentId: dept.id })
       const e3 = await createEnquiry(tx, counselor, { person: { firstName: 'E3', phone: '9100000003' }, departmentId: dept.id, proposedFee: 1000000 })
       const reg = await createRegistration(tx, counselor, { enquiryId: e3.enquiry.id, enrollmentDate: iso(0) })
-      await recordPayment(tx, acct, { registrationId: reg.id, amount: 400000, modeId: cash.id, nextInstallmentDate: iso(-20), nextInstallmentAmount: 600000 })
+      await recordPayment(tx, counselor, { registrationId: reg.id, amount: 400000, modeId: cash.id, nextInstallmentDate: iso(-20), nextInstallmentAmount: 600000 })
 
       const d = await dashboard(tx, mgr, a.id)
       check('enquiries total and this month', d.enquiries.total === 3 && d.enquiries.value === 3, JSON.stringify(d.enquiries))

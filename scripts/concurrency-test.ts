@@ -23,18 +23,20 @@ async function main() {
   const acct: Actor = { userId: ua.id, role: 'accountant', branchId: b.id }
 
   // ---- 1. simultaneous payments can never overpay, and receipt numbers stay gapless ---------------
-  const reg = await withTenant(counselor, (tx) => createRegistration(tx, counselor, { person: { firstName: 'Race', phone: `93${RUN}001`.slice(0, 10) }, departmentId: dept.id, totalFee: 30000, enrollmentDate: '2026-10-01' }))
+  const reg = await withTenant(counselor, (tx) => createRegistration(tx, counselor, { person: { firstName: 'Race', phone: `93${RUN}001`.slice(0, 10) }, departmentId: dept.id, totalFee: 80000, enrollmentDate: '2026-10-01' }))
+  // the first payment has its own minimum (₹500): taken first, then the race on the ₹300 left
+  await withTenant(counselor, (tx) => recordPayment(tx, counselor, { registrationId: reg.id, amount: 50000, modeId: cash.id, nextInstallmentDate: '2027-01-01', nextInstallmentAmount: 30000 }))
   const pays = await Promise.allSettled(
     Array.from({ length: 8 }, () =>
-      withTenant(acct, (tx) => recordPayment(tx, acct, { registrationId: reg.id, amount: 10000, modeId: cash.id, nextInstallmentDate: '2027-01-01', nextInstallmentAmount: 1 })),
+      withTenant(counselor, (tx) => recordPayment(tx, counselor, { registrationId: reg.id, amount: 10000, modeId: cash.id, nextInstallmentDate: '2027-01-01', nextInstallmentAmount: 1 })),
     ),
   )
   const won = pays.filter((p) => p.status === 'fulfilled') as PromiseFulfilledResult<Awaited<ReturnType<typeof recordPayment>>>[]
   check('8 simultaneous Rs.100 payments on a Rs.300 balance: exactly 3 succeed', won.length === 3, `${won.length} succeeded`)
   const bal = await withTenant(acct, (tx) => getBalance(tx, reg.id))
-  check('balance ends at exactly zero (never negative = never overpaid)', bal.balance === 0 && bal.paid === 30000, JSON.stringify(bal))
+  check('balance ends at exactly zero (never negative = never overpaid)', bal.balance === 0 && bal.paid === 80000, JSON.stringify(bal))
   const nums = won.map((w) => Number(w.value.receipt.receiptNo.split('-').pop())).sort((x, y) => x - y)
-  check('receipt numbers are gapless 1,2,3 despite the race', nums.join() === '1,2,3', nums.join())
+  check('receipt numbers are gapless 2,3,4 despite the race', nums.join() === '2,3,4', nums.join())
   const rejected = pays.filter((p) => p.status === 'rejected').map((p) => String((p as PromiseRejectedResult).reason))
   check('the losers get a clear business error, not a crash', rejected.length === 5 && rejected.every((m) => /Nothing is due|more than the outstanding/.test(m)), rejected[0]?.slice(0, 60))
 

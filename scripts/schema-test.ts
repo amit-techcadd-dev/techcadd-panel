@@ -61,6 +61,14 @@ async function main() {
     check('defaults match (present or not)', !bad.defaults.length, bad.defaults.join('; '))
     check('foreign keys match', !bad.fks.length, bad.fks.join('; '))
     check('every database index is named in the schema', !bad.indexes.length, bad.indexes.join('; '))
+    // what the app's role may do: new tables get read / add only, and records that must never change stay that way
+    const [acl] = (await pool.query<{ a: string | null }>(`select string_agg(defaclacl::text, ' ') as a from pg_default_acl where defaclobjtype = 'r'`)).rows
+    check('new tables are not writable by default (no UPDATE / DELETE for the app)', !/techcadd_app=[a-zA-Z]*[wd]/.test(acl?.a ?? ''), acl?.a ?? '')
+    const LOCKED = ['audit_logs', 'fee_ledger', 'payments', 'payment_reversals', 'receipts', 'certificates', 'registration_events', 'enquiry_events', 'support_messages', 'call_followups']
+    const open = (await pool.query<{ t: string; u: boolean; d: boolean }>(`select t, has_table_privilege('techcadd_app', t, 'UPDATE') u, has_table_privilege('techcadd_app', t, 'DELETE') d from unnest($1::text[]) t`, [LOCKED])).rows.filter((r) => r.u || r.d)
+    check('append-only and immutable tables cannot be changed or emptied by the app', !open.length, open.map((r) => `${r.t}${r.u ? ' UPDATE' : ''}${r.d ? ' DELETE' : ''}`).join(', '))
+    const wide = (await pool.query<{ n: number }>(`select count(*)::int n from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname = 'public' and c.relkind in ('r','p') and has_table_privilege('techcadd_app', c.oid, 'DELETE')`)).rows[0].n
+    check('DELETE is granted on few tables (where the code removes rows)', wide <= 20, `${wide} tables`)
     console.log(`(${code.size} tables, ${[...code.values()].reduce((n, c) => n + c.columns.length, 0)} columns)`)
   } catch (e) { console.error(e); failed++ }
   await pool.end()
