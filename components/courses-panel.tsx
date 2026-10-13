@@ -9,6 +9,7 @@ import { DeleteButton } from '@/components/delete-button'
 import { createCourseAction, decideCourseAction, updateCourseSkillsAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import { SyllabusEditor } from '@/components/syllabus-editor'
+import type { SyllabusChangeRow } from '@/modules/teaching/service'
 import { ListToolbar, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { useLocalList } from '@/components/use-local-list'
@@ -21,8 +22,8 @@ export type CourseRow = {
   topics: number; syllabusFile: boolean
 }
 
-export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, canSyllabus, notify }: {
-  rows: CourseRow[]; catalogs: Catalogs; canCreate: boolean; canEdit: boolean; isSuper: boolean; canSyllabus: boolean; notify: (m: string) => void
+export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, canSyllabus, syllabusChanges = [], notify }: {
+  rows: CourseRow[]; catalogs: Catalogs; canCreate: boolean; canEdit: boolean; isSuper: boolean; canSyllabus: boolean; syllabusChanges?: SyllabusChangeRow[]; notify: (m: string) => void
 }) {
   const [syllabusOf, setSyllabusOf] = useState<{ id: string; title: string; fresh?: boolean } | null>(null)
   const [rejecting, setRejecting] = useState<CourseRow | null>(null)
@@ -63,6 +64,22 @@ export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, canS
         <div><p className="eyebrow">Management / Courses</p><h1>Course catalogue</h1><p className="subheading">The single list every enquiry, registration and batch picks from.{isSuper ? (waiting ? ` ${waiting} course${waiting === 1 ? '' : 's'} added by branches wait${waiting === 1 ? 's' : ''} for your approval (at the top).` : '') : canCreate ? ' A course you add waits for head office to approve it before it can be used.' : ''}</p></div>
         <div className="heading-actions">{canCreate && <button className="button primary" onClick={() => { setNewSkills(''); setAdding(true) }}><Plus size={17} /> Add course</button>}</div>
       </div>
+      {syllabusChanges.length > 0 && (
+        <div className="panel fee-requests">
+          <div className="panel-header"><div><h2>Syllabus changes waiting for approval · {syllabusChanges.length}</h2><span>Sent by branches. The syllabus is shared: once approved, the change reaches every branch&apos;s trainers and students.</span></div></div>
+          <div className="table-scroll"><table style={{ minWidth: 0 }}>
+            <thead><tr><th>Course</th><th>Sent by</th><th>What changes</th><th /></tr></thead>
+            <tbody>{syllabusChanges.map((c) => (
+              <tr key={c.id}>
+                <td><strong>{c.course}</strong></td>
+                <td>{c.by ?? '—'}<small>{c.branch ?? 'Head office'} · {new Date(c.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</small></td>
+                <td>{c.topics != null ? `Topics (${c.topics})` : ''}{c.topics != null && c.file ? ' · ' : ''}{c.file === 'replace' ? 'New syllabus file' : c.file === 'remove' ? 'Remove the file' : ''}</td>
+                <td><button type="button" className="filter-button" onClick={() => setSyllabusOf({ id: c.courseId, title: c.course })}>Review</button></td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        </div>
+      )}
       <div className="panel table-panel">
         <ListToolbar list={list} placeholder="Search courses…"
           filters={[

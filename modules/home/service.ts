@@ -49,6 +49,12 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
     ] })
   }
 
+  // head office: syllabus changes the branches sent, waiting for approval
+  if (actor.role === 'super_admin') {
+    const r = await one(sql`select count(*)::int as n from syllabus_changes where status = 'pending'`)
+    if (n(r.n)) out.push({ title: 'Syllabus', tiles: [{ label: 'Syllabus changes waiting for approval', value: String(n(r.n)), tone: 'red', goTo: 'Courses' }] })
+  }
+
   if (can(actor, 'read', 'lead')) {
     const r = await one(sql`select count(*) filter (where status not in ('joined', 'dead'))::int as open,
         count(*) filter (where status not in ('joined', 'dead') and next_follow_up <= current_date)::int as due

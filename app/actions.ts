@@ -24,7 +24,7 @@ import { completeIfDone, completionStatus, markCompleted } from '@/modules/regis
 import { acceptTransfer, assertTransferBranch, cancelTransfer, rejectTransfer, requestTransfer } from '@/modules/registrations/transfer'
 import { branchMatches, type MatchQuery } from '@/modules/people/matches'
 import { deleteAnnouncementTemplate, fillTemplate, resetTemplate as resetMessageTemplate, resolveTemplate, saveAnnouncementTemplate, saveTemplate as saveMessageTemplate } from '@/modules/templates/service'
-import { askForHelp, batchTeaching, chooseHelper, closeHelp, courseSyllabus, createTest, deleteNote, deleteTest, helpMails, listNotes, offerHelp, saveSyllabus, saveTestMarks, setDayTopics, setSyllabusFile, setTopicCovered, studentHelp, teachingCalendar, withdrawOffer, type HelpInput, type TestInput, type TopicInput } from '@/modules/teaching/service'
+import { askForHelp, batchTeaching, chooseHelper, closeHelp, courseSyllabus, createTest, decideSyllabusChange, deleteNote, deleteTest, helpMails, listNotes, offerHelp, saveSyllabus, saveTestMarks, setDayTopics, setSyllabusFile, setTopicCovered, studentHelp, teachingCalendar, withdrawOffer, type HelpInput, type TestInput, type TopicInput } from '@/modules/teaching/service'
 import { closeTicket, postAnnouncement, raiseTicket, removeAnnouncement, replyTicket, setAnnouncementPinned, ticketMessages, type AnnouncementInput, type RaiseTicketInput } from '@/modules/support/service'
 import { branches } from '@/lib/db/schema'
 import { appOrigin } from '@/lib/app-url'
@@ -1447,7 +1447,14 @@ export async function removeAnnouncementAction(id: string) {
 // ---- Teaching: syllabus, the day's class, tests, notes, calendar, help from trainers (modules/teaching/service.ts)
 export async function syllabusAction(courseId: string) {
   const { actor } = await getActor()
-  return run(() => withTenant(actor, (tx) => courseSyllabus(tx, courseId)))
+  return run(() => withTenant(actor, (tx) => courseSyllabus(tx, courseId, actor)))
+}
+/** Head office approves a syllabus change (it goes live for every branch) or turns it down; its author may withdraw it. */
+export async function decideSyllabusChangeAction(changeId: string, approve: boolean, note: string | null) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => decideSyllabusChange(tx, actor, changeId, approve, note)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
 }
 export async function saveSyllabusAction(courseId: string, topics: TopicInput[]) {
   const { actor } = await getActor()
@@ -1457,7 +1464,9 @@ export async function saveSyllabusAction(courseId: string, topics: TopicInput[])
 }
 export async function removeSyllabusFileAction(courseId: string) {
   const { actor } = await getActor()
-  return run(() => withTenant(actor, (tx) => setSyllabusFile(tx, actor, courseId, null)))
+  const res = await run(() => withTenant(actor, (tx) => setSyllabusFile(tx, actor, courseId, null)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
 }
 export async function batchTeachingAction(batchId: string) {
   const { actor } = await getActor()

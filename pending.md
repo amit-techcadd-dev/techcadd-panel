@@ -83,6 +83,7 @@ scheduling, walk-in tokens, campaigns/coupons, events, leaderboards, birthday wi
 - ❌ Campaign ROI / UTM tracking.
 - ✅ Birthday wishes: a festive e-mail to each active student on their birthday (daily job, once a year per e-mail; 29 Feb → 28 Feb) and a balloons-and-confetti celebration when they open the portal that day.
 - ✅ Message templates (Management → Message templates, head office + branch managers): birthday e-mail and card, help desk reply e-mail, trainer help e-mails, ready-made announcements; head office default, branch's own wins. Staff see today's student birthdays bottom-right with a WhatsApp wish.
+- ✅ Syllabus shared by every branch with head office approval: an academic manager / branch manager sends a change (topics and file), head office sees what changes and approves (live for all branches, batches' ticks kept) or turns it down; the author can withdraw. Students of every branch see their course's syllabus.
 - ❌ Campaigns & coupons, events & workshops, anniversary wishes.
 
 ### Platform

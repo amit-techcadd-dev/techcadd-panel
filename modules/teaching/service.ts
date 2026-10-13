@@ -26,15 +26,37 @@ export const canTeach = (a: Actor) => !isStudent(a) && can(a, 'create', 'attenda
 // ---- syllabus
 
 export type Topic = { id: string; module: string | null; title: string; details: string | null; sort: number }
-export type Syllabus = { courseId: string; topics: Topic[]; file: { name: string; size: number; at: string } | null }
+export type SyllabusChange = {
+  id: string; by: string | null; branch: string | null; at: string; mine: boolean
+  /** the whole proposed list (null: the topics are not changed) */
+  topics: { id: string | null; module: string | null; title: string; details: string | null }[] | null
+  file: { action: 'replace' | 'remove'; name: string | null } | null
+}
+export type Syllabus = { courseId: string; topics: Topic[]; file: { name: string; size: number; at: string } | null; pending: SyllabusChange | null; headOffice: boolean }
 
-export async function courseSyllabus(tx: Tx, courseId: string): Promise<Syllabus> {
+/** Head office approves syllabus changes; its own edits apply at once. */
+export const approvesSyllabus = (a: Actor) => a.role === 'super_admin'
+
+export async function courseSyllabus(tx: Tx, courseId: string, actor?: Actor): Promise<Syllabus> {
   const id = uuid.parse(courseId)
   const topics = (await tx.execute<{ id: string; module: string | null; title: string; details: string | null; sort_order: number }>(sql`
     select id, module, title, details, sort_order from course_topics where course_id = ${id} order by sort_order, created_at`)).rows
   const [f] = (await tx.execute<{ file_name: string; size_bytes: number; uploaded_at: string }>(sql`
     select file_name, size_bytes, uploaded_at from course_syllabus_files where course_id = ${id}`)).rows
-  return { courseId: id, topics: topics.map((t) => ({ id: t.id, module: t.module, title: t.title, details: t.details, sort: t.sort_order })), file: f ? { name: f.file_name, size: f.size_bytes, at: new Date(f.uploaded_at).toISOString() } : null }
+  return {
+    courseId: id, topics: topics.map((t) => ({ id: t.id, module: t.module, title: t.title, details: t.details, sort: t.sort_order })),
+    file: f ? { name: f.file_name, size: f.size_bytes, at: new Date(f.uploaded_at).toISOString() } : null,
+    pending: actor && !isStudent(actor) ? await pendingChange(id, actor) : null, headOffice: !!actor && approvesSyllabus(actor),
+  }
+}
+
+/** The change waiting for a course, with who proposed it and from where (names across branches: the server's own connection). */
+async function pendingChange(courseId: string, actor: Actor): Promise<SyllabusChange | null> {
+  const [c] = await withSystem(async (sys) => (await sys.execute<{ id: string; topics: SyllabusChange['topics']; file_action: 'replace' | 'remove' | null; file_name: string | null; proposed_by: string | null; by: string | null; branch: string | null; updated_at: string }>(sql`
+    select s.id, s.topics, s.file_action, s.file_name, s.proposed_by, u.name as by, b.name as branch, s.updated_at
+    from syllabus_changes s left join users u on u.id = s.proposed_by left join branches b on b.id = s.branch_id
+    where s.course_id = ${courseId} and s.status = 'pending'`)).rows)
+  return c ? { id: c.id, by: c.by, branch: c.branch, at: new Date(c.updated_at).toISOString(), mine: c.proposed_by === actor.userId, topics: c.topics, file: c.file_action ? { action: c.file_action, name: c.file_name } : null } : null
 }
 
 const topicInput = z.object({
@@ -45,36 +67,110 @@ const topicInput = z.object({
 })
 export type TopicInput = z.input<typeof topicInput>
 
-/** Saves the whole topic list in this order. Topics kept keep their id (so a batch's ticks stay); removed ones go. */
+/** Puts a topic list live, in this order. Topics kept keep their id (so batches' ticks stay); removed ones go. */
+async function applyTopics(tx: Tx, actor: Actor, courseId: string, list: z.infer<typeof topicInput>[]) {
+  const live = (await tx.execute<{ id: string }>(sql`select id from course_topics where course_id = ${courseId}`)).rows.map((r) => r.id)
+  const keep = list.map((t) => t.id).filter((x): x is string => !!x && live.includes(x))
+  await tx.execute(sql`delete from course_topics where course_id = ${courseId} ${keep.length ? sql`and id not in (${sql.join(keep.map((k) => sql`${k}::uuid`), sql`, `)})` : sql``}`)
+  for (const [i, t] of list.entries()) {
+    // a topic removed meanwhile (another change approved) comes back as a new one
+    if (t.id && keep.includes(t.id)) await tx.execute(sql`update course_topics set module = ${t.module}, title = ${t.title}, details = ${t.details}, sort_order = ${i} where id = ${t.id} and course_id = ${courseId}`)
+    else await tx.execute(sql`insert into course_topics (course_id, module, title, details, sort_order, created_by) values (${courseId}, ${t.module}, ${t.title}, ${t.details}, ${i}, ${actor.userId})`)
+  }
+}
+
+/** The change waiting for this course, to add to: the author's own; someone else's blocks a second one. */
+async function myPending(tx: Tx, actor: Actor, courseId: string) {
+  const [c] = (await tx.execute<{ id: string; proposed_by: string | null }>(sql`select id, proposed_by from syllabus_changes where course_id = ${courseId} and status = 'pending' for update`)).rows
+  if (c && c.proposed_by !== actor.userId) throw new Error('Another change to this syllabus is waiting for head office. It must be approved or turned down first.')
+  return c?.id ?? null
+}
+
+/**
+ * Saves the whole topic list. Head office: live at once, for every branch. Anyone else who may edit the syllabus:
+ * a change waiting for head office's approval (their own waiting change is updated).
+ */
 export async function saveSyllabus(tx: Tx, actor: Actor, courseId: string, raw: TopicInput[]) {
   if (!canEditSyllabus(actor)) throw new Error('Only head office, a branch manager or the academic manager sets the syllabus')
   const id = uuid.parse(courseId)
   const list = z.array(topicInput).max(300, 'At most 300 topics').parse(raw)
   const [c] = (await tx.execute<{ id: string }>(sql`select id from courses where id = ${id}`)).rows
   if (!c) throw new Error('Course not found')
-  const keep = list.map((t) => t.id).filter(Boolean) as string[]
-  await tx.execute(sql`delete from course_topics where course_id = ${id} ${keep.length ? sql`and id not in (${sql.join(keep.map((k) => sql`${k}::uuid`), sql`, `)})` : sql``}`)
-  for (const [i, t] of list.entries()) {
-    if (t.id) await tx.execute(sql`update course_topics set module = ${t.module}, title = ${t.title}, details = ${t.details}, sort_order = ${i} where id = ${t.id} and course_id = ${id}`)
-    else await tx.execute(sql`insert into course_topics (course_id, module, title, details, sort_order, created_by) values (${id}, ${t.module}, ${t.title}, ${t.details}, ${i}, ${actor.userId})`)
+  if (approvesSyllabus(actor)) {
+    await applyTopics(tx, actor, id, list)
+    await audit(tx, actor, { action: 'set_syllabus', entity: 'course', entityId: id, after: { topics: list.length } })
+    return { pending: false, topics: list.length }
   }
-  await audit(tx, actor, { action: 'set_syllabus', entity: 'course', entityId: id, after: { topics: list.length } })
-  return courseSyllabus(tx, id)
+  const mine = await myPending(tx, actor, id)
+  if (mine) await tx.execute(sql`update syllabus_changes set topics = ${JSON.stringify(list)}::jsonb, updated_at = now() where id = ${mine}`)
+  else await tx.execute(sql`insert into syllabus_changes (course_id, branch_id, topics, proposed_by) values (${id}, ${actor.branchId ?? null}, ${JSON.stringify(list)}::jsonb, ${actor.userId})`)
+  await audit(tx, actor, { action: 'propose_syllabus', entity: 'course', entityId: id, after: { topics: list.length } })
+  return { pending: true, topics: list.length }
 }
 
-export async function setSyllabusFile(tx: Tx, actor: Actor, courseId: string, file: { fileName: string; bytes: Buffer } | null) {
-  if (!canEditSyllabus(actor)) throw new Error('Only head office, a branch manager or the academic manager sets the syllabus')
-  const id = uuid.parse(courseId)
-  if (!file) { await tx.execute(sql`delete from course_syllabus_files where course_id = ${id}`); return }
+function checkFile(file: { fileName: string; bytes: Buffer }) {
   if (!file.bytes.length) throw new Error('The file is empty')
   if (file.bytes.length > 10 * 1024 * 1024) throw new Error('The syllabus file must be 10 MB or smaller')
   const mime = sniffMime(file.bytes)
   if (!mime) throw new Error('Upload the syllabus as a PDF or a picture')
-  const name = (file.fileName.trim() || 'syllabus').slice(0, 200).replace(/[\/\r\n"]/g, '_')
+  return { mime, name: (file.fileName.trim() || 'syllabus').slice(0, 200).replace(/[\/\r\n"]/g, '_') }
+}
+async function applyFile(tx: Tx, actor: Actor, courseId: string, file: { name: string; mime: string; bytes: Buffer } | null) {
+  if (!file) { await tx.execute(sql`delete from course_syllabus_files where course_id = ${courseId}`); return }
   await tx.execute(sql`
-    insert into course_syllabus_files (course_id, file_name, mime, size_bytes, data, uploaded_by) values (${id}, ${name}, ${mime}, ${file.bytes.length}, ${file.bytes}, ${actor.userId})
+    insert into course_syllabus_files (course_id, file_name, mime, size_bytes, data, uploaded_by) values (${courseId}, ${file.name}, ${file.mime}, ${file.bytes.length}, ${file.bytes}, ${actor.userId})
     on conflict (course_id) do update set file_name = excluded.file_name, mime = excluded.mime, size_bytes = excluded.size_bytes, data = excluded.data, uploaded_by = excluded.uploaded_by, uploaded_at = now()`)
-  await audit(tx, actor, { action: 'syllabus_file', entity: 'course', entityId: id, after: { name } })
+}
+
+/** The syllabus file (or its removal, with null): live at once for head office, otherwise part of the waiting change. */
+export async function setSyllabusFile(tx: Tx, actor: Actor, courseId: string, file: { fileName: string; bytes: Buffer } | null) {
+  if (!canEditSyllabus(actor)) throw new Error('Only head office, a branch manager or the academic manager sets the syllabus')
+  const id = uuid.parse(courseId)
+  const f = file ? checkFile(file) : null
+  if (approvesSyllabus(actor)) {
+    await applyFile(tx, actor, id, f && file ? { ...f, bytes: file.bytes } : null)
+    await audit(tx, actor, { action: 'syllabus_file', entity: 'course', entityId: id, after: { name: f?.name ?? null } })
+    return { pending: false }
+  }
+  const mine = await myPending(tx, actor, id)
+  const fa = f && file ? 'replace' : 'remove', fn = f?.name ?? null, fm = f?.mime ?? null, fs = file?.bytes.length ?? null, fd = f && file ? file.bytes : null
+  if (mine) await tx.execute(sql`update syllabus_changes set file_action = ${fa}, file_name = ${fn}, mime = ${fm}, size_bytes = ${fs}, data = ${fd}, updated_at = now() where id = ${mine}`)
+  else await tx.execute(sql`insert into syllabus_changes (course_id, branch_id, file_action, file_name, mime, size_bytes, data, proposed_by) values (${id}, ${actor.branchId ?? null}, ${fa}, ${fn}, ${fm}, ${fs}, ${fd}, ${actor.userId})`)
+  await audit(tx, actor, { action: 'propose_syllabus_file', entity: 'course', entityId: id, after: { name: fn } })
+  return { pending: true }
+}
+
+export type SyllabusChangeRow = { id: string; courseId: string; course: string; by: string | null; branch: string | null; at: string; topics: number | null; file: 'replace' | 'remove' | null }
+
+/** Head office: the syllabus changes waiting for approval, from every branch. */
+export async function listSyllabusChanges(tx: Tx, actor: Actor): Promise<SyllabusChangeRow[]> {
+  if (!approvesSyllabus(actor)) return []
+  const rows = (await tx.execute<{ id: string; course_id: string; course: string; by: string | null; branch: string | null; updated_at: string; n: number | null; file_action: 'replace' | 'remove' | null }>(sql`
+    select s.id, s.course_id, c.title as course, u.name as by, b.name as branch, s.updated_at, jsonb_array_length(s.topics) as n, s.file_action
+    from syllabus_changes s join courses c on c.id = s.course_id left join users u on u.id = s.proposed_by left join branches b on b.id = s.branch_id
+    where s.status = 'pending' order by s.updated_at`)).rows
+  return rows.map((r) => ({ id: r.id, courseId: r.course_id, course: r.course, by: r.by, branch: r.branch, at: new Date(r.updated_at).toISOString(), topics: r.n, file: r.file_action }))
+}
+
+/** Head office approves (the change goes live for every branch) or turns it down with a reason; the author may withdraw it. */
+export async function decideSyllabusChange(tx: Tx, actor: Actor, changeId: string, approve: boolean, note: string | null) {
+  const [c] = (await tx.execute<{ id: string; course_id: string; status: string; proposed_by: string | null; topics: unknown; file_action: string | null; file_name: string | null; mime: string | null; data: Buffer | null }>(sql`
+    select id, course_id, status, proposed_by, topics, file_action, file_name, mime, data from syllabus_changes where id = ${uuid.parse(changeId)} for update`)).rows
+  if (!c) throw new Error('Change not found')
+  if (c.status !== 'pending') throw new Error(`This change is already ${c.status}`)
+  const withdraw = !approve && !approvesSyllabus(actor) && c.proposed_by === actor.userId
+  if (!approvesSyllabus(actor) && !withdraw) throw new Error('Only head office approves syllabus changes')
+  const why = note?.trim().slice(0, 500) || null
+  if (!approve && !withdraw && !why) throw new Error('Say why the change is turned down')
+  if (approve) {
+    if (c.topics) await applyTopics(tx, actor, c.course_id, z.array(topicInput).parse(c.topics))
+    if (c.file_action === 'remove') await applyFile(tx, actor, c.course_id, null)
+    if (c.file_action === 'replace' && c.data) await applyFile(tx, actor, c.course_id, { name: c.file_name ?? 'syllabus', mime: c.mime ?? 'application/pdf', bytes: c.data })
+  }
+  const status = approve ? 'approved' : withdraw ? 'withdrawn' : 'rejected'
+  await tx.execute(sql`update syllabus_changes set status = ${status}, decided_by = ${actor.userId}, decided_at = now(), decision_note = ${why} where id = ${c.id}`)
+  await audit(tx, actor, { action: `syllabus_${status}`, entity: 'course', entityId: c.course_id, after: { changeId: c.id, note: why } })
+  return { status }
 }
 
 export async function syllabusFile(tx: Tx, courseId: string) {
