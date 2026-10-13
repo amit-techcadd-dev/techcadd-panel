@@ -11,6 +11,7 @@ import { can } from '@/lib/auth/permissions'
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
 import { MAX_DOC_BYTES, sniffMime } from '@/modules/documents/service'
 import { monthIST } from '@/lib/ist'
+import { fillTemplate, resolveTemplate } from '@/modules/templates/service'
 
 const uuid = z.string().uuid()
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick a date')
@@ -353,28 +354,11 @@ export async function helpMails(requestId: string, event: 'new' | 'chosen', orig
     const kind = HELP_KINDS.find((k) => k.key === h.kind)?.label ?? h.kind
     const about = `${h.student}${h.course ? `, ${h.course}` : ''}${h.branch ? ` (${h.branch})` : ''}`
     const details = h.details.length > 600 ? `${h.details.slice(0, 600)}…` : h.details
-    return to.filter((u) => u.email).map((u) => event === 'chosen'
-      ? { to: u.email, branchId: h.branch_id, subject: `techcadd — ${h.student} chose you for ${h.request_no}`, body: `Dear ${u.name},
-
-${about} chose you to help with ${h.request_no}: ${h.title}
-
-Their phone and e-mail are in Project Help: ${origin}/project-help
-
-Mark it done there once you have helped.
-
-- techcadd` }
-      : { to: u.email, branchId: h.branch_id, subject: `techcadd — a student asks for help: ${h.title}`, body: `Dear ${u.name},
-
-${about} asks for help (${kind}), ${h.request_no}:
-
-${h.title}
-
-${details}
-
-If you can help, offer it in Project Help: ${origin}/project-help
-The student chooses one of the trainers who offered.
-
-- techcadd` })
+    const t = await resolveTemplate(sys, event === 'chosen' ? 'help_chosen_email' : 'help_request_email', h.branch_id)
+    return to.filter((u) => u.email).map((u) => {
+      const vars = { trainer: u.name, student: about, kind, request_no: h.request_no, title: h.title, details, link: `${origin}/project-help` }
+      return { to: u.email, branchId: h.branch_id, subject: fillTemplate(t.subject, vars), body: fillTemplate(t.body, vars) }
+    })
   })
 }
 

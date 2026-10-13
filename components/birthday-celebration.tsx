@@ -8,7 +8,7 @@ const COLORS = ['#f43f5e', '#f59e0b', '#10b981', '#3b82f6', '#8b5cf6', '#ec4899'
 // a fixed pseudo-random spread, so the server and the browser draw the same picture
 const rnd = (i: number, salt: number) => { const x = Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453; return x - Math.floor(x) }
 
-export function BirthdayCelebration({ birthday }: { birthday: { firstName: string; age: number | null; year: string } | null | undefined }) {
+export function BirthdayCelebration({ birthday }: { birthday: { firstName: string; age: number | null; year: string; heading?: string; message?: string } | null | undefined }) {
   const key = birthday ? `tc-bday-${birthday.year}` : ''
   const [open, setOpen] = useState(false)
   useEffect(() => {
@@ -59,9 +59,9 @@ export function BirthdayCelebration({ birthday }: { birthday: { firstName: strin
           {confetti.map((c, i) => <span key={`c${i}`} aria-hidden className="bd-confetti" style={{ left: `${c.left}%`, width: c.w, height: c.round ? c.w : c.w * 1.8, background: c.color, borderRadius: c.round ? '50%' : 2, transform: `rotate(${c.rot}deg)`, animationDuration: `${c.dur}s`, animationDelay: `${c.delay}s` }} />)}
           <div className="bd-card">
             <span className="bd-cake" aria-hidden>🎂</span>
-            <h2>Happy Birthday,<br /><span>{birthday.firstName}!</span></h2>
+            <h2>{birthday.heading ? <span>{birthday.heading}</span> : <>Happy Birthday,<br /><span>{birthday.firstName}!</span></>}</h2>
             {birthday.age && <div className="bd-age">🎉 {birthday.age} today 🎉</div>}
-            <p>Wishing you a fantastic day and a year full of learning, success and happiness. Keep shining — we are proud to be part of your journey!</p>
+            <p style={{ whiteSpace: 'pre-line' }}>{birthday.message ?? 'Wishing you a fantastic day and a year full of learning, success and happiness. Keep shining — we are proud to be part of your journey!'}</p>
             <button type="button" onClick={close} autoFocus>Thank you! 🎈</button>
             <div className="bd-sign">With warm wishes, from everyone at techcadd</div>
           </div>

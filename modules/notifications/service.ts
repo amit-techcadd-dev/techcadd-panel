@@ -71,7 +71,7 @@ export async function dispatchQueued(tx: Tx, providerFor: (c: Channel, branchId?
   for (const n of rows) {
     const provider = await providerFor(n.channel, n.branchId) // e-mail goes out from the branch's own server when it has one
     if (!provider) { out.waiting++; continue }
-    const r = await provider.send({ channel: n.channel, to: n.toAddress, body: n.body, template: n.template, ...(n.html ? { html: n.html } : {}) }).catch((e) => ({ ok: false as const, error: String(e), retryable: true }))
+    const r = await provider.send({ channel: n.channel, to: n.toAddress, body: n.body, template: n.template, ...(n.html ? { html: n.html } : {}), ...(n.subject ? { subject: n.subject } : {}) }).catch((e) => ({ ok: false as const, error: String(e), retryable: true }))
     if (r.ok) {
       await tx.update(notifications).set({ status: 'sent', sentAt: new Date(), providerRef: r.ref ?? null, error: null }).where(eq(notifications.id, n.id))
       out.sent++

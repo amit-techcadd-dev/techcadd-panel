@@ -6,6 +6,8 @@ import { persons, registrationDocuments, registrations } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
 import { ageOn, isBirthday } from '../notifications/birthday'
+import { fillTemplate, resolveTemplate } from '../templates/service'
+import { withSystem } from '@/lib/db/withTenant'
 import { MAX_DOC_BYTES, sniffMime } from '../documents/service'
 import { cleanAadhaar, isValidAadhaar } from '../people/aadhaar'
 import { certificateOverview, type CertOverviewRow } from '../certificates/service'
@@ -40,12 +42,12 @@ export type MyProfile = {
   pending: ('photo' | 'aadhaarNo' | 'aadhaarCard')[]
   aadhaarLast4: string | null
   /** set on the student's birthday (India time): the portal opens with a celebration */
-  birthday: { firstName: string; age: number | null; year: string } | null
+  birthday: { firstName: string; age: number | null; year: string; heading: string; message: string } | null
 }
 
 export async function myProfile(tx: Tx, actor: Actor): Promise<MyProfile | null> {
   if (actor.role !== 'student' || !actor.personId) throw new Error('Forbidden: student portal')
-  const [p] = await tx.select({ aadhaarNo: persons.aadhaarNo, dob: persons.dob, firstName: persons.firstName }).from(persons).where(eq(persons.id, actor.personId))
+  const [p] = await tx.select({ aadhaarNo: persons.aadhaarNo, dob: persons.dob, firstName: persons.firstName, branchId: persons.branchId }).from(persons).where(eq(persons.id, actor.personId))
   if (!p) return null
   // the database returns only this student's registrations and their documents
   const docs = await tx.select({ id: registrationDocuments.id, kind: registrationDocuments.kind }).from(registrationDocuments)
@@ -58,7 +60,17 @@ export async function myProfile(tx: Tx, actor: Actor): Promise<MyProfile | null>
   if (!p.aadhaarNo && !hasCard) pending.push('aadhaarNo')
   if (!hasCard) pending.push('aadhaarCard')
   const today = todayIST()
-  const birthday = p.dob && isBirthday(String(p.dob), today) ? { firstName: p.firstName, age: ageOn(String(p.dob), today), year: today.slice(0, 4) } : null
+  let birthday: MyProfile['birthday'] = null
+  if (p.dob && isBirthday(String(p.dob), today)) {
+    // the branch's words for the card (templates are staff-only rows: read on the server's own connection)
+    const { t, branch } = await withSystem(async (sys) => ({
+      t: await resolveTemplate(sys, 'birthday_card', p.branchId),
+      branch: (await sys.execute<{ name: string }>(sql`select name from branches where id = ${p.branchId}`)).rows[0]?.name ?? 'techcadd',
+    }))
+    const age = ageOn(String(p.dob), today)
+    const vars = { first_name: p.firstName, branch, age }
+    birthday = { firstName: p.firstName, age, year: today.slice(0, 4), heading: fillTemplate(t.subject, vars), message: fillTemplate(t.body, vars) }
+  }
   return { photoId, pending, aadhaarLast4: p.aadhaarNo ? p.aadhaarNo.slice(-4) : null, birthday }
 }
 

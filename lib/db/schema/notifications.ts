@@ -18,6 +18,7 @@ export const notifications = pgTable(
     template: text('template').notNull(), // e.g. fee_due_soon, fee_overdue
     toAddress: text('to_address').notNull(),
     body: text('body').notNull(),
+    subject: text('subject'), // its own subject (e-mail), when it has one; otherwise the template's usual one
     html: text('html'), // its own HTML body, when it has one (e.g. a birthday wish); otherwise made from the text
     dedupeKey: text('dedupe_key').notNull().unique(), // "fee:<installmentId>:<stage>:<channel>" - same event never queues twice
     status: notificationStatusEnum('status').notNull().default('queued'),

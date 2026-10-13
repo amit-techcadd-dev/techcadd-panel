@@ -1,7 +1,7 @@
 'use client'
 // Announcements: the notice board students see on their portal home. Head office posts to every branch or to one;
 // a branch manager to their own branch. Pinned ones stay on top; an end date takes one down by itself.
-import { useState, useTransition } from 'react'
+import { useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Megaphone, Pin, PinOff, Plus } from 'lucide-react'
 import { pinAnnouncementAction, postAnnouncementAction, removeAnnouncementAction } from '@/app/actions'
@@ -13,8 +13,10 @@ import { todayIST } from '@/lib/ist'
 
 const day = (d: string) => new Date(d.length > 10 ? d : `${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 
-export function AnnouncementsPanel({ rows, canPost, isSuper, branches, actingBranchId }: {
+export function AnnouncementsPanel({ rows, canPost, isSuper, branches, actingBranchId, templates = [] }: {
   rows: Announcement[]; canPost: boolean; isSuper: boolean; branches: { id: string; code: string; name: string }[]; actingBranchId: string | null
+  /** ready-made announcements (Message templates) to start from */
+  templates?: { title: string; body: string }[]
 }) {
   const router = useRouter()
   const notify = useNotify()
@@ -47,12 +49,20 @@ export function AnnouncementsPanel({ rows, canPost, isSuper, branches, actingBra
         })}
         {!rows.length && <div className="panel hd-empty"><Megaphone size={34} /><p>No announcements yet.{canPost ? ' Post one and every student sees it on their portal.' : ''}</p></div>}
       </div>
-      {adding && <AddForm isSuper={isSuper} branches={branches} actingBranchId={actingBranchId} onClose={() => setAdding(false)} onDone={() => { setAdding(false); notify('Announcement posted'); router.refresh() }} />}
+      {adding && <AddForm isSuper={isSuper} branches={branches} actingBranchId={actingBranchId} templates={templates} onClose={() => setAdding(false)} onDone={() => { setAdding(false); notify('Announcement posted'); router.refresh() }} />}
     </section>
   )
 }
 
-function AddForm({ isSuper, branches, actingBranchId, onClose, onDone }: { isSuper: boolean; branches: { id: string; code: string; name: string }[]; actingBranchId: string | null; onClose: () => void; onDone: () => void }) {
+function AddForm({ isSuper, branches, actingBranchId, templates, onClose, onDone }: { isSuper: boolean; branches: { id: string; code: string; name: string }[]; actingBranchId: string | null; templates: { title: string; body: string }[]; onClose: () => void; onDone: () => void }) {
+  const formRef = useRef<HTMLFormElement>(null)
+  /** puts a ready-made announcement in the title and message, to finish off */
+  const applyTemplate = (i: number) => {
+    const t = templates[i], f = formRef.current
+    if (!t || !f) return
+    ;(f.elements.namedItem('title') as HTMLInputElement).value = t.title
+    ;(f.elements.namedItem('body') as HTMLTextAreaElement).value = t.body
+  }
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -69,8 +79,9 @@ function AddForm({ isSuper, branches, actingBranchId, onClose, onDone }: { isSup
   }
   return (
     <Modal title="New announcement" onClose={onClose}>
-      <form onSubmit={submit}>
+      <form ref={formRef} onSubmit={submit}>
         <div className="form-grid" style={{ gridTemplateColumns: '1fr' }}>
+          {templates.length > 0 && <label>Start from a template<select defaultValue="" onChange={(e) => e.target.value !== '' && applyTemplate(Number(e.target.value))}><option value="">— Write from scratch —</option>{templates.map((t, i) => <option key={i} value={i}>{t.title}</option>)}</select><small className="reg-note">Fills the title and message; change the [bracketed] parts before posting. Edit these in Message templates.</small></label>}
           <label>Title<span className="required-mark">*</span><input name="title" required maxLength={150} placeholder="e.g. Diwali holidays: 31 Oct – 3 Nov" /></label>
           <label className="full-label">Message<span className="required-mark">*</span><textarea name="body" rows={5} required maxLength={5000} placeholder="What students should know" /></label>
           {isSuper && <label>Shown to<select name="branch" defaultValue={actingBranchId ?? ''}><option value="">Every branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</select></label>}

@@ -82,6 +82,7 @@ scheduling, walk-in tokens, campaigns/coupons, events, leaderboards, birthday wi
 - ✅ Leaderboards (Reports → Leaderboards): telecaller / counselor conversion %, trainer index (attendance, tests, syllabus, help), student ranking (attendance + tests, by batch), over any period.
 - ❌ Campaign ROI / UTM tracking.
 - ✅ Birthday wishes: a festive e-mail to each active student on their birthday (daily job, once a year per e-mail; 29 Feb → 28 Feb) and a balloons-and-confetti celebration when they open the portal that day.
+- ✅ Message templates (Management → Message templates, head office + branch managers): birthday e-mail and card, help desk reply e-mail, trainer help e-mails, ready-made announcements; head office default, branch's own wins. Staff see today's student birthdays bottom-right with a WhatsApp wish.
 - ❌ Campaigns & coupons, events & workshops, anniversary wishes.
 
 ### Platform

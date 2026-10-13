@@ -23,6 +23,7 @@ import { eq, sql, type SQL } from 'drizzle-orm'
 import { completeIfDone, completionStatus, markCompleted } from '@/modules/registrations/completion'
 import { acceptTransfer, assertTransferBranch, cancelTransfer, rejectTransfer, requestTransfer } from '@/modules/registrations/transfer'
 import { branchMatches, type MatchQuery } from '@/modules/people/matches'
+import { deleteAnnouncementTemplate, fillTemplate, resetTemplate as resetMessageTemplate, resolveTemplate, saveAnnouncementTemplate, saveTemplate as saveMessageTemplate } from '@/modules/templates/service'
 import { askForHelp, batchTeaching, chooseHelper, closeHelp, courseSyllabus, createTest, deleteNote, deleteTest, helpMails, listNotes, offerHelp, saveSyllabus, saveTestMarks, setDayTopics, setSyllabusFile, setTopicCovered, studentHelp, teachingCalendar, withdrawOffer, type HelpInput, type TestInput, type TopicInput } from '@/modules/teaching/service'
 import { closeTicket, postAnnouncement, raiseTicket, removeAnnouncement, replyTicket, setAnnouncementPinned, ticketMessages, type AnnouncementInput, type RaiseTicketInput } from '@/modules/support/service'
 import { branches } from '@/lib/db/schema'
@@ -275,6 +276,32 @@ export async function findRegistrationsToUpgradeAction(q: string) {
 export async function registrationForUpgradeAction(registrationId: string) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, (tx) => registrationForUpgrade(tx, actor, registrationId)))
+}
+
+/** Message templates (head office: the default for all; a branch manager: their branch's own). */
+export async function saveTemplateAction(input: { key: string; subject: string; body: string }) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => saveMessageTemplate(tx, actor, input as Parameters<typeof saveMessageTemplate>[2])))
+  if (res.ok) revalidatePath('/message-templates')
+  return res
+}
+export async function resetTemplateAction(key: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => resetMessageTemplate(tx, actor, key)))
+  if (res.ok) revalidatePath('/message-templates')
+  return res
+}
+export async function saveAnnouncementTemplateAction(input: { id?: string | null; title: string; body: string }) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => saveAnnouncementTemplate(tx, actor, input)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function deleteAnnouncementTemplateAction(id: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => deleteAnnouncementTemplate(tx, actor, id)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
 }
 
 /** The same person in other branches (mobile, e-mail, date of birth), while a call / lead / admission is typed in. */
@@ -1380,18 +1407,14 @@ export async function replyTicketAction(ticketId: string, body: string) {
   const r = res.data!
   if (r.staff) {
     try {
-      const [p] = (await withSystem((tx) => tx.execute<{ email: string | null; first_name: string }>(sql`select email, first_name from persons where id = ${r.personId}`))).rows
+      const { p, t, branch } = await withSystem(async (tx) => ({
+        p: (await tx.execute<{ email: string | null; first_name: string }>(sql`select email, first_name from persons where id = ${r.personId}`)).rows[0],
+        t: await resolveTemplate(tx, 'ticket_reply_email', r.branchId),
+        branch: (await tx.execute<{ name: string }>(sql`select name from branches where id = ${r.branchId}`)).rows[0]?.name ?? 'techcadd',
+      }))
       const mail = p?.email ? await providerFor('email', r.branchId) : null
-      if (mail && p.email) await mail.send({ channel: 'email', to: p.email, template: 'ticket_reply', subject: `techcadd — reply to your ticket ${r.ticketNo}`,
-        body: `Dear ${p.first_name},
-
-Your ticket ${r.ticketNo} has a reply:
-
-${body.trim()}
-
-Sign in to your student portal (Help) to read it or answer.
-
-- techcadd` })
+      const vars = { first_name: p?.first_name, ticket_no: r.ticketNo, reply: body.trim(), branch }
+      if (mail && p.email) await mail.send({ channel: 'email', to: p.email, template: 'ticket_reply', subject: fillTemplate(t.subject, vars), body: fillTemplate(t.body, vars) })
     } catch (e) { log.warn('ticket.reply_mail_failed', { error: e instanceof Error ? e.message : String(e) }) }
   }
   return { ok: true as const }
