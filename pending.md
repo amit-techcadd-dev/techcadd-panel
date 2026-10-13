@@ -32,10 +32,10 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 
 **Fix before relying on it in production (top 10, from the review — section 3 has the details):**
 1. ✅ ~~Discount limit bypass~~ — the 25 % limit is removed on purpose: counselors give the discount a student needs.
-2. 🐞 Collections on the dashboard and Reports still count reversed payments (and use the entry date, not the paid date).
-3. 🐞 "Total fee" means gross in some places and net in others, so a later fee change or a transfer gets the total wrong, and the money check raises false alarms.
-4. 🐞 After a transfer, the old branch can still reverse a payment, or approve a fee change waiting there, putting money on a closed record.
-5. 🐞 After a transfer the certificate is blocked: attendance and the capstone stay on the old registration.
+2. ✅ ~~Collections count reversed payments~~ — fixed: dashboard, Reports and "collected today" count only payments that stand, by the date they were paid.
+3. ✅ ~~Total fee gross vs net~~ — fixed: the total fee is always the fee after discounts (a discount lowers it, with its GST split; old rows corrected by migration 0074); the money check compares it with charges less discounts.
+4. ✅ ~~Money on a transferred record~~ — fixed: payments, discounts, fee changes, plans and reversals are refused on a TRANSFERRED registration, and a fee-change request waiting there is closed on transfer.
+5. ✅ ~~Certificate blocked after a transfer~~ — fixed: the old branch's classes, attendance and approved capstone are carried to the new registration, so the NEW branch issues the certificate (with its own certificate number).
 6. 🐞 A revoked certificate can never be issued again (unique registration + "already issued" check).
 7. 🔒 A staff member moved to another branch keeps the old branch for up to 12 h (the branch comes from the sign-in session).
 8. 🔒 A transfer matches the person in the new branch by mobile only: a shared family number can attach the student to someone else's record or login.
@@ -131,28 +131,28 @@ Legend: ✅ done · 🟡 partly done · ❌ not done · 🔁 built differently f
 
 ### Money & data (🐞) — all confirmed by reading the code
 1. ✅ ~~Discount limit bypass~~ — no longer applies: the discount limit was removed on purpose (13 Oct 2026).
-2. **Collections count reversed payments** — `modules/reports/service.ts:45-47, 118, 152`.
+2. ✅ ~~**Collections count reversed payments**~~ — fixed (v_live_payments by paid date) in `modules/reports/service.ts` and `modules/home/service.ts`.
    - They sum ledger `payment` rows, never subtract the `refund`, and bucket by entry date.
    - Fix: sum `v_live_payments.amount` by `paid_at` (IST).
-3. **`total_fee` is gross in one place and net in another.**
+3. ✅ ~~**`total_fee` is gross in one place and net in another.**~~ — fixed: always after discounts (migration 0074 corrects old rows).
    - `applyDiscount` leaves it gross; `changeTotalFee` treats it as net; a transfer copies the gross `charged`. Reconcile check 4 alarms on every fee cut.
    - Fix: make it net everywhere (applyDiscount lowers it too) and compare the check with charge + discount.
-4. **Reversing a payment after a transfer** — `modules/fees/service.ts:391-409`.
+4. ✅ ~~**Reversing a payment after a transfer**~~ — fixed (`assertOpenFees`).
    - The amount goes back on the closed old registration while the new branch still credits it.
    - Fix: block reversal when the registration is `transferred`, or post the matching charge on the new one.
-5. **A fee-change request waiting at the old branch survives the transfer.**
+5. ✅ ~~**A fee-change request waiting at the old branch survives the transfer.**~~ — fixed (closed on accept; refused on a transferred record).
    - Fix: cancel pending requests on accept; reject `transferred` in `changeTotalFee`.
 6. **Transferred students counted twice**:
    - in `modules/reports/graphs.ts`, `calendar.ts` and `service.ts` (the new registration keeps the enrolment date);
    - in `collection.ts:48` (distinct person per branch).
    - Fix: leave out registrations that came in through an accepted transfer; count people by mobile.
-7. **A discount leaves old installments in place** — `modules/fees/service.ts:474`.
+7. ✅ ~~**A discount leaves old installments in place**~~ — fixed (installments shrink with the balance).
    - The balance is 0, but the installments stay overdue for ever.
    - Fix: call `settleInstallments` after a discount.
 8. **A wrong entry cannot be entered again with the same UPI / cheque reference** — `modules/fees/service.ts:90-93`.
    - Reversed payments are counted as duplicates.
    - Fix: leave reversed payments out of the duplicate check.
-9. **Certificate blocked after a transfer.**
+9. ✅ ~~**Certificate blocked after a transfer.**~~ — fixed (prior_sessions / prior_present / prior_capstone_ok carried over; views add them).
    - Attendance and the capstone stay on the old registration (`v_certificate_eligibility`).
    - Fix: let eligibility follow `previous_registration_id`, or copy the capstone over.
 10. **A revoked certificate cannot be reissued** — `modules/certificates/service.ts:57` and the unique index in migration 0008.

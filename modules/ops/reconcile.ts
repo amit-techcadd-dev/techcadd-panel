@@ -53,13 +53,13 @@ export async function reconcile(tx: Tx): Promise<ReconcileResult> {
     if (r.n !== r.top || r.seq !== r.top) add(r.code, 'receipt numbers gapless', `${r.period}: ${r.n} receipts, highest no. ${r.top}, counter ${r.seq ?? 'missing'}`)
   }
 
-  // 4. The fee charged in the ledger equals the registration's total fee.
+  // 4. The registration's total fee (after discounts) equals the ledger's charges less its discounts.
   for (const r of await rows<{ code: string; reg_no: string; fee: number; charged: string }>(sql`
     select b.code, g.reg_no, g.total_fee as fee,
-      (select coalesce(sum(l.amount), 0) from fee_ledger l where l.registration_id = g.id and l.entry_type = 'charge')::text as charged
+      (select coalesce(sum(l.amount), 0) from fee_ledger l where l.registration_id = g.id and l.entry_type in ('charge', 'discount'))::text as charged
     from registrations g join branches b on b.id = g.branch_id
-    where g.total_fee <> (select coalesce(sum(l.amount), 0) from fee_ledger l where l.registration_id = g.id and l.entry_type = 'charge')`)) {
-    add(r.code, 'charge = total fee', `${r.reg_no}: total fee ${r.fee}, charged ${r.charged}`)
+    where g.total_fee <> (select coalesce(sum(l.amount), 0) from fee_ledger l where l.registration_id = g.id and l.entry_type in ('charge', 'discount'))`)) {
+    add(r.code, 'total fee = charges less discounts', `${r.reg_no}: total fee ${r.fee}, charges less discounts ${r.charged}`)
   }
 
   // 5. Nobody has paid more than they owe.

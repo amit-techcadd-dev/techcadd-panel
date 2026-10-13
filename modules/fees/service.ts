@@ -75,11 +75,17 @@ export async function postOpeningBalance(tx: Tx, actor: Actor, reg: { id: string
   return { balance: remaining }
 }
 
+/** A registration moved to another branch is closed for money: payments, discounts, fee changes and reversals are made at the new branch. */
+export function assertOpenFees(reg: { status: string }) {
+  if (reg.status === 'transferred') throw new Error('This student was transferred to another branch: their fees are handled there now')
+}
+
 export async function recordPayment(tx: Tx, actor: Actor, raw: RecordPaymentInput) {
   assertCan(actor, 'create', 'fee')
   const input = recordPaymentInput.parse(raw)
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, input.registrationId)).for('update')
   if (!reg) throw new Error('Registration not found')
+  assertOpenFees(reg)
   const [mode] = await tx.select().from(lookups).where(and(eq(lookups.id, input.modeId), eq(lookups.kind, 'payment_mode')))
   if (!mode) throw new Error('Invalid payment mode')
 
@@ -198,6 +204,7 @@ export async function setFeePlan(tx: Tx, actor: Actor, raw: { registrationId: st
   assertCan(actor, 'update', 'fee')
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, z.string().uuid().parse(raw.registrationId))).for('update')
   if (!reg) throw new Error('Registration not found')
+  assertOpenFees(reg)
   const { balance } = await getBalance(tx, reg.id)
   if (balance <= 0) throw new Error('Nothing is left to pay on this registration')
   const lines = await writeFeePlan(tx, reg, balance, raw.plan)
@@ -232,10 +239,13 @@ export async function changeTotalFee(tx: Tx, actor: Actor, raw: FeeChangeInput) 
   const input = feeChangeInput.parse(raw)
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, input.registrationId)).for('update')
   if (!reg) throw new Error('Registration not found')
-  const delta = input.newTotal - reg.totalFee
+  assertOpenFees(reg)
+  // the total fee is what the student owes in all after discounts: the ledger's charges less its discounts
+  const { balance, charged, discounted } = await getBalance(tx, reg.id)
+  const current = charged - discounted
+  const delta = input.newTotal - current
   if (delta === 0) throw new Error('That is already the total fees')
-  const { balance } = await getBalance(tx, reg.id)
-  if (balance + delta < 0) throw new Error(`The student has already paid more than that: the total cannot go below ₹${((reg.totalFee - balance) / 100).toLocaleString('en-IN')}`)
+  if (balance + delta < 0) throw new Error(`The student has already paid more than that: the total cannot go below ₹${((current - balance) / 100).toLocaleString('en-IN')}`)
 
   await tx.insert(feeLedger).values({ branchId: reg.branchId, registrationId: reg.id, entryType: delta > 0 ? 'charge' : 'discount', amount: delta, note: `Total fees changed: ${input.reason}`, createdBy: actor.userId })
   // The fee's parts follow in the same proportion (course fee + GST = total; the list fee is never below it).
@@ -246,7 +256,7 @@ export async function changeTotalFee(tx: Tx, actor: Actor, raw: FeeChangeInput) 
     ...(reg.listFee != null && reg.listFee < input.newTotal ? { listFee: input.newTotal } : {}),
   }).where(eq(registrations.id, reg.id))
   await settleInstallments(tx, reg, balance + delta, 'fee_cut')
-  await audit(tx, actor, { action: 'update', entity: 'registration_fee', entityId: reg.id, before: { totalFee: reg.totalFee }, after: { totalFee: input.newTotal, reason: input.reason } })
+  await audit(tx, actor, { action: 'update', entity: 'registration_fee', entityId: reg.id, before: { totalFee: current }, after: { totalFee: input.newTotal, reason: input.reason } })
   return { totalFee: input.newTotal, balance: balance + delta }
 }
 
@@ -256,6 +266,7 @@ export async function requestFeeChange(tx: Tx, actor: Actor, raw: FeeChangeInput
   const input = feeChangeInput.parse(raw)
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, input.registrationId))
   if (!reg) throw new Error('Registration not found')
+  assertOpenFees(reg)
   if (input.newTotal === reg.totalFee && !input.plan) throw new Error('Nothing is asked to change: give new total fees or a new payment plan')
   const [open] = await tx.select({ id: feeChangeRequests.id }).from(feeChangeRequests).where(and(eq(feeChangeRequests.registrationId, reg.id), eq(feeChangeRequests.status, 'pending')))
   if (open) throw new Error('A fee change is already waiting with accounts for this student')
@@ -290,6 +301,7 @@ export async function decideFeeChange(tx: Tx, actor: Actor, raw: { requestId: st
   if (!raw.approve && !note) throw new Error('Say why the request is rejected')
   if (raw.approve) {
     const [reg] = await tx.select().from(registrations).where(eq(registrations.id, q.registrationId)).for('update')
+    assertOpenFees(reg)
     if (q.newTotal !== reg.totalFee) await changeTotalFee(tx, actor, { registrationId: q.registrationId, newTotal: q.newTotal, reason: q.reason })
     if (q.requestedPlan) {
       const { balance } = await getBalance(tx, reg.id)
@@ -393,6 +405,8 @@ export async function reversePayment(tx: Tx, actor: Actor, raw: ReversalInput) {
   // one at a time per student: the registration row is the lock (payments themselves are never updated)
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, p.registration_id)).for('update')
   if (!reg) throw new Error('Registration not found')
+  // after a transfer the payment is counted at the new branch: a refund there is made at the new branch
+  assertOpenFees(reg)
   const [done] = (await tx.execute(sql`select 1 from payment_reversals where payment_id = ${p.id}`)).rows
   if (done) throw new Error('This payment is already reversed')
 
@@ -438,11 +452,21 @@ export async function applyDiscount(tx: Tx, actor: Actor, raw: DiscountInput) {
   const input = discountInput.parse(raw)
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, input.registrationId)).for('update')
   if (!reg) throw new Error('Registration not found')
+  assertOpenFees(reg)
   const { balance } = await getBalance(tx, reg.id)
   if (input.amount > balance) throw new Error('Discount is more than the outstanding balance')
-  const pct = (input.amount / reg.totalFee) * 100
+  const pct = reg.totalFee > 0 ? (input.amount / reg.totalFee) * 100 : 0
 
   await tx.insert(feeLedger).values({ branchId: reg.branchId, registrationId: reg.id, entryType: 'discount', amount: -input.amount, note: input.reason, createdBy: actor.userId })
+  // the total fee is after discounts: it comes down too (with its course fee / GST split), the full fee stays as the list fee
+  const newTotal = reg.totalFee - input.amount
+  const gst = reg.courseFee != null && reg.gstAmount != null && reg.totalFee > 0 ? Math.round(newTotal * reg.gstAmount / reg.totalFee) : null
+  await tx.update(registrations).set({
+    totalFee: newTotal, listFee: reg.listFee ?? reg.totalFee, updatedAt: new Date(),
+    ...(gst != null ? { gstAmount: gst, courseFee: newTotal - gst } : {}),
+  }).where(eq(registrations.id, reg.id))
+  // the coming installments shrink with the balance (a discount of everything due leaves none overdue)
+  await settleInstallments(tx, reg, balance - input.amount, 'fee_cut')
   await audit(tx, actor, { action: 'discount', entity: 'registration', entityId: reg.id, after: { amount: input.amount, pct: Math.round(pct * 10) / 10, reason: input.reason } })
   return getBalance(tx, reg.id)
 }

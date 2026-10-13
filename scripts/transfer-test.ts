@@ -4,8 +4,11 @@ import { eq, sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
 import { branches, departments, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
-import { addBatchMember, createBatch } from '../modules/academics/service'
-import { getBalance, recordPayment } from '../modules/fees/service'
+import { addAssessment, addBatchMember, approveCapstone, createBatch, createSession, markAttendance } from '../modules/academics/service'
+import { applyDiscount, decideFeeChange, getBalance, recordPayment, requestFeeChange, reversePayment } from '../modules/fees/service'
+import { getEligibility } from '../modules/certificates/service'
+import { reconcile } from '../modules/ops/reconcile'
+import { reports } from '../modules/reports/service'
 import { createRegistration } from '../modules/registrations/service'
 import { acceptTransferIn, cancelTransfer, listTransfers, rejectTransfer, requestTransfer } from '../modules/registrations/transfer'
 
@@ -38,13 +41,32 @@ async function main() {
       await addBatchMember(tx, mgrA, batch.id, reg.id)
       await tx.execute(sql`update persons set user_id = ${us.id} where id = ${reg.personId}`)
 
+      // a discount lowers the TOTAL fee too (total = after discounts); the full fee stays as the list fee
+      await applyDiscount(tx, counselorA, { registrationId: reg.id, amount: 200000, reason: 'Sibling discount' })
+      const [tf] = (await tx.execute<{ total_fee: number; list_fee: number }>(sql`select total_fee, list_fee from registrations where id = ${reg.id}`)).rows
+      check('a discount brings the total fee down (30,000 -> 28,000), list fee stays 30,000', tf.total_fee === 2800000 && tf.list_fee === 3000000, JSON.stringify(tf))
+      // two classes (one attended) and an approved capstone at the old branch
+      for (const [d, present] of [['2026-09-01', true], ['2026-09-02', false]] as const) {
+        const ses = await createSession(tx, mgrA, { batchId: batch.id, sessionDate: d })
+        await markAttendance(tx, mgrA, ses.id, [{ registrationId: reg.id, present }])
+      }
+      const cap = await addAssessment(tx, mgrA, { registrationId: reg.id, kind: 'capstone', title: 'Portfolio site' })
+      await approveCapstone(tx, mgrA, cap.id)
+      // a payment entered by mistake and reversed: not money in, in the collections
+      const wrong = await recordPayment(tx, counselorA, { registrationId: reg.id, amount: 100000, modeId: cash.id, nextInstallmentDate: '2026-11-01', nextInstallmentAmount: 1000000 })
+      await reversePayment(tx, mgrA, { receiptNo: wrong.receipt.receiptNo, kind: 'wrong_entry', reason: 'Entered twice by mistake' })
+      const repA = await reports(tx, mgrA, a.id)
+      check('collections leave the reversed payment out (10,000, not 11,000)', repA.branches.find((x) => x.code === 'TRA')?.collected === 1000000, JSON.stringify(repA.branches.find((x) => x.code === 'TRA')))
+      // a fee change still waiting when the student leaves
+      await requestFeeChange(tx, counselorA, { registrationId: reg.id, newTotal: 2500000, reason: 'Asked for a lower fee' })
+
       await throws(tx, 'a counselor cannot ask for a transfer', () => requestTransfer(tx, counselorA, { registrationId: reg.id, toBranchId: b.id, reason: 'Moving house' }), /Forbidden/)
       await throws(tx, 'not to its own branch', () => requestTransfer(tx, mgrA, { registrationId: reg.id, toBranchId: a.id, reason: 'Moving house' }), /already in that branch/)
       const t = await requestTransfer(tx, mgrA, { registrationId: reg.id, toBranchId: b.id, reason: 'Family moved to Phagwara' })
       await throws(tx, 'one open transfer at a time', () => requestTransfer(tx, mgrA, { registrationId: reg.id, toBranchId: b.id, reason: 'Again please' }), /already waiting/)
       await throws(tx, 'the old branch cannot accept or reject its own request', () => rejectTransfer(tx, mgrA, t.id, 'not this one'), /moving to/)
       const listed = await listTransfers(tx, mgrA)
-      check('Mohali sees it going out, waiting, with the balance', listed.some((x) => x.id === t.id && x.direction === 'out' && x.status === 'pending' && x.balance === 2000000))
+      check('Mohali sees it going out, waiting, with the balance (18,000)', listed.some((x) => x.id === t.id && x.direction === 'out' && x.status === 'pending' && x.balance === 1800000))
 
       // Phagwara accepts (the accept runs on a connection that sees both branches)
       await applyTenant(tx, counselorB)
@@ -53,7 +75,17 @@ async function main() {
       const done = await acceptTransferIn(tx, counselorB, t.id, null)
       check('new registration numbered in Phagwara', /^REG-\d{4}-TRB-\d{4}$/.test(done.regNo), done.regNo)
       const nb = await getBalance(tx, done.registrationId), ob = await getBalance(tx, reg.id)
-      check('the balance carries over exactly: 30,000 total, 10,000 paid, 20,000 due', nb.charged === 3000000 && nb.paid === 1000000 && nb.balance === 2000000, JSON.stringify(nb))
+      check('the balance carries over exactly: 30,000 charged, 2,000 off, 10,000 paid, 18,000 due', nb.charged === 3000000 && nb.discounted === 200000 && nb.paid === 1000000 && nb.balance === 1800000, JSON.stringify(nb))
+      const [ntf] = (await tx.execute<{ total_fee: number }>(sql`select total_fee from registrations where id = ${done.registrationId}`)).rows
+      check('the new branch’s total fee is the fee after discounts (28,000)', ntf.total_fee === 2800000, JSON.stringify(ntf))
+      const el = await getEligibility(tx, done.registrationId)
+      check('the certificate counts the old branch’s classes and capstone (2 classes, 50%, capstone ok)', el.sessionsTotal === 2 && el.attendancePct === 50 && el.capstoneOk, JSON.stringify(el))
+      await throws(tx, 'the old branch cannot reverse a payment after the transfer', () => reversePayment(tx, mgrA, { receiptNo: (wrong.receipt.receiptNo.replace(/\d+$/, (n) => String(Number(n) - 1).padStart(n.length, '0'))), kind: 'refund', reason: 'Money given back', refundMode: 'Cash' }), /transferred to another branch/)
+      const [fq] = (await tx.execute<{ status: string; decision_note: string }>(sql`select status, decision_note from fee_change_requests where registration_id = ${reg.id}`)).rows
+      check('the fee change waiting at the old branch is closed', fq.status === 'rejected' && /transferred/.test(fq.decision_note), JSON.stringify(fq))
+      await throws(tx, 'a discount on the transferred record is refused', () => applyDiscount(tx, mgrA, { registrationId: reg.id, amount: 1000, reason: 'late discount' }), /transferred to another branch/)
+      const rec = await reconcile(tx)
+      check('the money check is clean for both branches', !rec.problems.some((x) => x.branch === 'TRA' || x.branch === 'TRB'), JSON.stringify(rec.problems.filter((x) => x.branch === 'TRA' || x.branch === 'TRB')))
       check('the old registration owes nothing more and still shows only what was paid there', ob.balance === 0 && ob.paid === 1000000, JSON.stringify(ob))
       const [old] = (await tx.execute<{ status: string }>(sql`select status::text from registrations where id = ${reg.id}`)).rows
       check('the old registration is TRANSFERRED', old.status === 'transferred')
@@ -62,7 +94,7 @@ async function main() {
       const [nr] = (await tx.execute<{ branch_id: string; person_id: string; total_fee: number; enrollment_date: string }>(sql`select branch_id, person_id, total_fee, enrollment_date::text from registrations where id = ${done.registrationId}`)).rows
       const [np] = (await tx.execute<{ branch_id: string; user_id: string | null; first_name: string }>(sql`select branch_id, user_id, first_name from persons where id = ${nr.person_id}`)).rows
       check('a copy of the person in Phagwara, with the login', np.branch_id === b.id && np.user_id === us.id && np.first_name === 'Moving')
-      check('same enrolment date, total fee = charges', nr.enrollment_date === '2026-07-01' && nr.total_fee === 3000000)
+      check('same enrolment date, total fee after discounts', nr.enrollment_date === '2026-07-01' && nr.total_fee === 2800000)
       const [u] = (await tx.execute<{ branch_id: string }>(sql`select branch_id from users where id = ${us.id}`)).rows
       check('the student login now belongs to Phagwara', u.branch_id === b.id)
       const [bm] = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from batch_members where registration_id = ${reg.id}`)).rows

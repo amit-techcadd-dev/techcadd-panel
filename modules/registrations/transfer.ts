@@ -139,7 +139,14 @@ export async function acceptTransferIn(tx: Tx, actor: Actor, transferId: string,
     await ledger(nr.id, to, 'charge', bal.charged, `Total fees (transferred from ${names.from_name}, ${fromNo})`)
     await ledger(nr.id, to, 'discount', -bal.discounted, `Discount given at ${names.from_name} (${fromNo})`)
     await ledger(nr.id, to, 'adjustment', -bal.paid, `Paid at ${names.from_name} before the transfer (${fromNo})`)
-    await tx.execute(sql`update registrations set total_fee = ${bal.charged} where id = ${nr.id}`)
+    await tx.execute(sql`update registrations set total_fee = ${bal.charged - bal.discounted} where id = ${nr.id}`)
+    // the classes held and attended at the old branch (and its approved capstone) count here: the new branch issues the certificate
+    await tx.execute(sql`
+      update registrations n set
+        prior_sessions = o.prior_sessions + (select count(*) from attendance a where a.registration_id = o.id),
+        prior_present = o.prior_present + (select count(*) filter (where a.present) from attendance a where a.registration_id = o.id),
+        prior_capstone_ok = o.prior_capstone_ok or exists (select 1 from assessments x where x.registration_id = o.id and x.kind = 'capstone' and x.approved_at is not null)
+      from registrations o where o.id = ${t.from_registration_id} and n.id = ${nr.id}`)
     await tx.execute(sql`insert into installments (branch_id, registration_id, due_date, amount) select ${to}, ${nr.id}, due_date, amount from installments where registration_id = ${t.from_registration_id} and status = 'scheduled'`)
     await tx.execute(sql`
       insert into registration_documents (branch_id, registration_id, kind, file_name, mime, size_bytes, sha256, data, uploaded_by, uploaded_at)
@@ -152,6 +159,8 @@ export async function acceptTransferIn(tx: Tx, actor: Actor, transferId: string,
     await tx.execute(sql`update installments set status = 'cancelled' where registration_id = ${t.from_registration_id} and status = 'scheduled'`)
     await tx.execute(sql`delete from batch_members where registration_id = ${t.from_registration_id}`)
     await tx.execute(sql`update registrations set status = 'transferred', updated_at = now() where id = ${t.from_registration_id}`)
+    await tx.execute(sql`update fee_change_requests set status = 'rejected', decided_by = ${actor.userId}, decided_at = now(), decision_note = ${`Closed: transferred to ${names.to_name}`}
+      where registration_id = ${t.from_registration_id} and status = 'pending'`)
     await tx.execute(sql`insert into registration_events (registration_id, branch_id, by_user, from_status, to_status, note) values (${t.from_registration_id}, ${t.from_branch_id}, ${actor.userId}, ${r.status as string}::registration_status, 'transferred', ${`Transferred to ${names.to_name} (${regNo})`})`)
 
     await tx.execute(sql`update registration_transfers set status = 'accepted', to_registration_id = ${nr.id}, decided_by = ${actor.userId}, decided_at = now(), decision_note = ${note?.trim().slice(0, 500) || null} where id = ${id}`)

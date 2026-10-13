@@ -48,7 +48,7 @@ async function main() {
 
       await tx.insert(feeLedger).values({ branchId: a.id, registrationId: reg.id, entryType: 'charge', amount: 100 })
       p = await mine()
-      check('a charge that differs from the total fee is caught', p.some((x) => x.check === 'charge = total fee'))
+      check('a charge that differs from the total fee is caught', p.some((x) => x.check === 'total fee = charges less discounts'))
       await tx.insert(feeLedger).values({ branchId: a.id, registrationId: reg.id, entryType: 'adjustment', amount: -5000 })
       p = await mine()
       check('a negative balance (overpaid) is caught', p.some((x) => x.check === 'no overpayment'), JSON.stringify(p.map((x) => x.check)))

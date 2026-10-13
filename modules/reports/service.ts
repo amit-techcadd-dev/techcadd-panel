@@ -40,13 +40,14 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null): 
       (select count(*)::int from registrations where status = 'active' and (${b}::uuid is null and branch_id in (select id from branches where is_active) or branch_id = ${b})) as students,
       (select count(*)::int from enquiries where next_follow_up <= current_date and status not in ('joined', 'dead') and (${b}::uuid is null and branch_id in (select id from branches where is_active) or branch_id = ${b})) as due`)
 
+  // collected = payments that stand (a reversed one is not money in), in the month they were PAID (India time)
   const [money] = await one<{ total: number; cur: number; prev: number; pending: number }>(sql`
     select
-      coalesce(-sum(amount) filter (where entry_type = 'payment'), 0)::bigint as total,
-      coalesce(-sum(amount) filter (where entry_type = 'payment' and date_trunc('month', created_at) = date_trunc('month', now())), 0)::bigint as cur,
-      coalesce(-sum(amount) filter (where entry_type = 'payment' and date_trunc('month', created_at) = date_trunc('month', now() - interval '1 month')), 0)::bigint as prev,
+      coalesce(sum(amount), 0)::bigint as total,
+      coalesce(sum(amount) filter (where date_trunc('month', paid_at) = date_trunc('month', now())), 0)::bigint as cur,
+      coalesce(sum(amount) filter (where date_trunc('month', paid_at) = date_trunc('month', now() - interval '1 month')), 0)::bigint as prev,
       (select coalesce(sum(balance) filter (where balance > 0), 0)::bigint from v_fee_balance where (${b}::uuid is null and branch_id in (select id from branches where is_active) or branch_id = ${b})) as pending
-    from fee_ledger where (${b}::uuid is null and branch_id in (select id from branches where is_active) or branch_id = ${b})`)
+    from v_live_payments where (${b}::uuid is null and branch_id in (select id from branches where is_active) or branch_id = ${b})`)
 
   const series = await one<{ label: string; enquiries: number; registrations: number }>(sql`
     select to_char(m, 'Mon') as label,
@@ -115,7 +116,7 @@ export async function reports(tx: Tx, actor: Actor, branchId: string | null): Pr
     select br.code, br.name,
       (select count(*)::int from enquiries e where e.branch_id = br.id) as enquiries,
       (select count(*)::int from registrations r where r.branch_id = br.id) as registrations,
-      (select coalesce(-sum(l.amount) filter (where l.entry_type = 'payment'), 0)::bigint from fee_ledger l where l.branch_id = br.id) as collected,
+      (select coalesce(sum(p.amount), 0)::bigint from v_live_payments p where p.branch_id = br.id) as collected,
       (select coalesce(sum(v.balance) filter (where v.balance > 0), 0)::bigint from v_fee_balance v where v.branch_id = br.id) as pending
     from branches br where br.is_active and (${b}::uuid is null or br.id = ${b}) order by br.name`)
 
@@ -149,7 +150,7 @@ export async function summaries(tx: Tx, actor: Actor): Promise<Summaries> {
   const r = await one(sql`select count(*)::int as total, count(*) filter (where status = 'active')::int as active,
     count(*) filter (where status = 'on_hold')::int as on_hold from registrations`)
   const conv = await one(sql`select count(*)::int as n from enquiries e where e.status <> 'dead' and not exists (select 1 from registrations r where r.enquiry_id = e.id)`)
-  const f = await one(sql`select coalesce(-sum(amount) filter (where entry_type = 'payment'), 0)::bigint as collected from fee_ledger`)
+  const f = await one(sql`select coalesce(sum(amount), 0)::bigint as collected from v_live_payments`)
   const f2 = await one(sql`select coalesce(sum(balance) filter (where balance > 0), 0)::bigint as pending, count(*)::int as regs from v_fee_balance`)
   const od = await one(sql`select count(*)::int as n from v_dues where days_overdue > 0`)
   const c = await one(sql`select count(*)::int as total, count(*) filter (where enquiry_id is not null)::int as converted from calls`)

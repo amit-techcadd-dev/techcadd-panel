@@ -101,7 +101,7 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
   }
   if (can(actor, 'read', 'fee')) {
     const r = await one(sql`select
-        (select coalesce(-sum(amount), 0) from fee_ledger where entry_type = 'payment' and created_at::date = current_date
+        (select coalesce(sum(amount), 0) from v_live_payments where paid_at::date = current_date
            and (${actor.role === 'super_admin' && !actor.branchId} or branch_id = ${actor.branchId}))::bigint as today,
         (select count(*) from v_dues where days_overdue > 0 and (${actor.role === 'super_admin' && !actor.branchId} or branch_id = ${actor.branchId}))::int as overdue,
         (select coalesce(sum(balance) filter (where balance > 0), 0) from v_fee_balance where ${actor.role === 'super_admin' && !actor.branchId} or branch_id = ${actor.branchId})::bigint as pending`)

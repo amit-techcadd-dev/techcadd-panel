@@ -45,6 +45,10 @@ export const registrations = pgTable(
     offerTemplateId: uuid('offer_template_id'),
     completionTemplateId: uuid('completion_template_id'), // a project certificate is given with the course certificate
     status: registrationStatusEnum('status').notNull().default('active'),
+    // carried over from the branch a transferred student came from: classes held / attended there, capstone approved there
+    priorSessions: integer('prior_sessions').notNull().default(0),
+    priorPresent: integer('prior_present').notNull().default(0),
+    priorCapstoneOk: boolean('prior_capstone_ok').notNull().default(false),
     legacyRegNo: text('legacy_reg_no'), // ID from the old records (Excel/paper), kept as-is on import (insti.md §11)
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
