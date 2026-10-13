@@ -24,7 +24,7 @@ import { completeIfDone, completionStatus, markCompleted } from '@/modules/regis
 import { certificateIssuedMail } from '@/modules/certificates/mail'
 import { acceptTransfer, assertTransferBranch, cancelTransfer, rejectTransfer, requestTransfer, transferPersonCheck } from '@/modules/registrations/transfer'
 import { acceptShare, askShare, declineShare, endShare, type ShareAsk } from '@/modules/registrations/shares'
-import { branchMatches, type MatchQuery } from '@/modules/people/matches'
+import { branchMatchDetails, branchMatches, type MatchQuery } from '@/modules/people/matches'
 import { deleteAnnouncementTemplate, fillTemplate, resetTemplate as resetMessageTemplate, resolveTemplate, saveAnnouncementTemplate, saveTemplate as saveMessageTemplate } from '@/modules/templates/service'
 import { askForHelp, batchTeaching, chooseHelper, closeHelp, courseSyllabus, createTest, decideSyllabusChange, deleteNote, deleteTest, helpMails, listNotes, offerHelp, saveSyllabus, saveTestMarks, setDayTopics, setSyllabusFile, setTopicCovered, studentHelp, teachingCalendar, withdrawOffer, type HelpInput, type TestInput, type TopicInput } from '@/modules/teaching/service'
 import { assignTicket, closeTicket, escalateTicket, postAnnouncement, raiseInternalTicket, raiseTicket, rateTicket, removeAnnouncement, replyTicket, setAnnouncementPinned, setTicketPriority, ticketAssignees, ticketMessages, type AnnouncementInput, type InternalTicketInput, type RaiseTicketInput } from '@/modules/support/service'
@@ -316,6 +316,11 @@ export async function deleteAnnouncementTemplateAction(id: string) {
 export async function branchMatchesAction(q: MatchQuery) {
   const { actor } = await getActor()
   return run(() => branchMatches(actor, q))
+}
+/** "Use these details": one match in full (re-checked against what was typed; logged). */
+export async function branchMatchDetailsAction(q: MatchQuery, personId: string) {
+  const { actor } = await getActor()
+  return run(() => branchMatchDetails(actor, q, personId))
 }
 /** The branch a student leaves asks to move them; the other branch accepts or turns it down. */
 export async function requestTransferAction(input: { registrationId: string; toBranchId: string; reason: string }) {

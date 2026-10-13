@@ -15,8 +15,6 @@ Legend: 🔒 security · 🐞 bug · ⚠️ must have before going live
 
 ## 🔒 Security
 
-2. **Branch matching shows full personal details to front desk and telecallers of every branch** — `modules/people/matches.ts`.
-   - Fix: show only name, branch and record type; give the full details on "Use these details"; audit and rate-limit the lookup.
 3. **Help requests and offers are open to all staff in the database** — `USING (true)` in `0061_teaching.sql:139,141`.
    - Fix: limit to the request's branch, the trainers, or the offering trainer.
 4. **Internal tickets (also those meant for head office) are readable by the whole branch in the database**; only the code hides them.
