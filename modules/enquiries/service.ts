@@ -4,8 +4,8 @@ import { and, desc, eq, ilike, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { audit } from '@/lib/audit'
 import type { ListQuery } from '@/lib/list-query'
-import { cleanQuery, inRange, orderFrom } from '@/lib/list-query-sql'
-import { assertCan } from '@/lib/auth/permissions'
+import { cleanQuery, inRange, orderFrom, escapeLike } from '@/lib/list-query-sql'
+import { assertCan, can } from '@/lib/auth/permissions'
 import { auditLogs, branches, callFollowups, calls, courses, departments, enquiries, enquiryEvents, leadCategories, lookups, personOccupations, persons, users } from '@/lib/db/schema'
 import type { EnquiryStatus } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
@@ -87,6 +87,16 @@ export async function createEnquiry(tx: Tx, actor: Actor, raw: CreateEnquiryInpu
   const { person, created } = await upsertPerson(tx, branchId, input.person)
   if (input.occupation) await tx.insert(personOccupations).values({ personId: person.id, branchId, ...input.occupation })
 
+  // a new lead is the creator's own; giving it to someone else is lead distribution (lead:assign), and only to an
+  // active login of this branch (head office: any active login) - an outsider would otherwise get to read the person
+  let assignedTo = actor.userId
+  if (input.assignedTo && input.assignedTo !== actor.userId) {
+    if (!can(actor, 'assign', 'lead')) throw new Error('Forbidden: only someone who hands out leads can assign this lead to another person')
+    const [t] = await tx.select({ isActive: users.isActive, branchId: users.branchId, deletedAt: users.deletedAt }).from(users).where(eq(users.id, input.assignedTo))
+    if (!t || !t.isActive || t.deletedAt || (actor.role !== 'super_admin' && t.branchId !== branchId)) throw new Error('Assign the lead to an active member of this branch')
+    assignedTo = input.assignedTo
+  }
+
   const enquiryNo = await nextEnquiryNo(tx, branchId, branch.code)
   const [enq] = await tx
     .insert(enquiries)
@@ -94,7 +104,7 @@ export async function createEnquiry(tx: Tx, actor: Actor, raw: CreateEnquiryInpu
       enquiryNo, branchId, personId: person.id,
       sourceId: input.sourceId, departmentId: input.departmentId, courseId: input.courseId, classModeId: input.classModeId,
       courseFee: input.courseFee, proposedFee: input.proposedFee, actualFee: input.actualFee, demoBy: input.demoBy,
-      assignedTo: input.assignedTo ?? actor.userId,
+      assignedTo,
       expectedJoinDate: input.expectedJoinDate, nextFollowUp: input.followUpDate,
       createdBy: actor.userId,
       // No lead details given (imports, a call made into an enquiry): an enquiry is someone who came to the office.
@@ -578,7 +588,7 @@ export async function listCallsPage(tx: Tx, actor: Actor, opts: { q?: string; li
 /** Enquiries that can still become a registration (not dead, not already registered). For the registration form's search box. */
 export async function searchConvertibleEnquiries(tx: Tx, actor: Actor, q: string) {
   assertCan(actor, 'read', 'enquiry')
-  const like = `%${q.trim()}%`
+  const like = `%${escapeLike(q.trim())}%`
   const res = await tx.execute<{ id: string; enquiry_no: string; name: string; phone: string; fee: number | null }>(sql`
     select e.id, e.enquiry_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, coalesce(e.actual_fee, e.proposed_fee) as fee
     from enquiries e join persons p on p.id = e.person_id

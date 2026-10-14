@@ -165,8 +165,8 @@ export async function acceptTransferIn(tx: Tx, actor: Actor, transferId: string,
     let np = match.kind === 'none' ? undefined : { id: match.existing.id, user_id: match.existingUser ?? null }
     if (!np) {
       ;[np] = (await tx.execute<{ id: string; user_id: string | null }>(sql`
-        insert into persons (branch_id, first_name, last_name, father_name, mother_name, gender, dob, phone, phone_norm, alt_phone, guardian_phone, email, address, aadhaar_no)
-        select ${to}, first_name, last_name, father_name, mother_name, gender, dob, phone, phone_norm, alt_phone, guardian_phone, email, address, aadhaar_no from persons where id = ${oldPerson}
+        insert into persons (branch_id, first_name, last_name, father_name, mother_name, gender, dob, phone, phone_norm, alt_phone, guardian_phone, email, address, aadhaar_no, aadhaar_last4)
+        select ${to}, first_name, last_name, father_name, mother_name, gender, dob, phone, phone_norm, alt_phone, guardian_phone, email, address, aadhaar_no, aadhaar_last4 from persons where id = ${oldPerson}
         returning id, user_id`)).rows
       await tx.execute(sql`
         insert into person_occupations (person_id, branch_id, type_id, school_or_college, qualification, semester, job_role, company, skills, country)

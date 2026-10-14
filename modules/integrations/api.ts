@@ -8,6 +8,7 @@ import { createHash, randomBytes } from 'crypto'
 import { sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import { withSystem, type Tx } from '@/lib/db/withTenant'
+import { underLimit } from '@/lib/redis'
 
 type Dataset = {
   label: string; what: string; dateField: string
@@ -50,7 +51,7 @@ export const DATASETS: Record<string, Dataset> = {
         round((coalesce(fb.charged, 0) - coalesce(fb.discounted, 0)) / 100.0, 2) as total_fee, round(coalesce(fb.paid, 0) / 100.0, 2) as paid, round(coalesce(fb.balance, 0) / 100.0, 2) as balance
       from registrations r join persons p on p.id = r.person_id join branches b on b.id = r.branch_id join departments d on d.id = r.department_id
       left join courses c on c.id = r.course_id left join v_fee_balance fb on fb.registration_id = r.id
-      where true ${range(sql`r.enrollment_date`, w.from, w.to)} ${branch(sql`r.branch_id`, w.branchId)}
+      where r.deleted_at is null ${range(sql`r.enrollment_date`, w.from, w.to)} ${branch(sql`r.branch_id`, w.branchId)}
       order by r.enrollment_date desc, r.reg_no limit ${w.limit} offset ${w.offset}`,
   },
   payments: {
@@ -63,7 +64,7 @@ export const DATASETS: Record<string, Dataset> = {
       select rc.receipt_no, pm.paid_at, round(pm.amount / 100.0, 2) as amount, m.value as mode, pm.txn_ref, r.reg_no, ${NAME} as name, b.code as branch
       from payments pm join registrations r on r.id = pm.registration_id join persons p on p.id = r.person_id join branches b on b.id = pm.branch_id
       left join receipts rc on rc.payment_id = pm.id left join lookups m on m.id = pm.mode_id
-      where true ${range(sql`pm.paid_at`, w.from, w.to)} ${branch(sql`pm.branch_id`, w.branchId)}
+      where r.deleted_at is null ${range(sql`pm.paid_at`, w.from, w.to)} ${branch(sql`pm.branch_id`, w.branchId)}
       order by pm.paid_at desc limit ${w.limit} offset ${w.offset}`,
   },
   students: {
@@ -78,7 +79,7 @@ export const DATASETS: Record<string, Dataset> = {
         a.pct as attendance_pct, (select count(*)::int from attendance t where t.registration_id = r.id) as classes, ce.cert_no as certificate_no, p.user_id is not null as has_portal_login
       from registrations r join persons p on p.id = r.person_id join branches b on b.id = r.branch_id join departments d on d.id = r.department_id
       left join courses c on c.id = r.course_id left join v_attendance_pct a on a.registration_id = r.id left join certificates ce on ce.registration_id = r.id and not ce.is_revoked
-      where true ${range(sql`r.enrollment_date`, w.from, w.to)} ${branch(sql`r.branch_id`, w.branchId)}
+      where r.deleted_at is null ${range(sql`r.enrollment_date`, w.from, w.to)} ${branch(sql`r.branch_id`, w.branchId)}
       order by r.enrollment_date desc, r.reg_no limit ${w.limit} offset ${w.offset}`,
   },
   attendance: {
@@ -91,7 +92,7 @@ export const DATASETS: Record<string, Dataset> = {
       select s.session_date as date, bt.name as batch, u.name as trainer, r.reg_no, ${NAME} as name, a.present, b.code as branch
       from attendance a join class_sessions s on s.id = a.session_id join batches bt on bt.id = s.batch_id left join users u on u.id = bt.trainer_id
       join registrations r on r.id = a.registration_id join persons p on p.id = r.person_id join branches b on b.id = a.branch_id
-      where true ${range(sql`s.session_date`, w.from, w.to)} ${branch(sql`a.branch_id`, w.branchId)}
+      where r.deleted_at is null ${range(sql`s.session_date`, w.from, w.to)} ${branch(sql`a.branch_id`, w.branchId)}
       order by s.session_date desc, bt.name, r.reg_no limit ${w.limit} offset ${w.offset}`,
   },
   certificates: {
@@ -104,7 +105,7 @@ export const DATASETS: Record<string, Dataset> = {
       select ce.cert_no, ce.issued_at, ce.is_revoked as revoked, r.reg_no, ${NAME} as name, coalesce(c.title, r.custom_course_title, d.name) as course, b.code as branch
       from certificates ce join registrations r on r.id = ce.registration_id join persons p on p.id = r.person_id join branches b on b.id = ce.branch_id
       join departments d on d.id = r.department_id left join courses c on c.id = r.course_id
-      where true ${range(sql`ce.issued_at`, w.from, w.to)} ${branch(sql`ce.branch_id`, w.branchId)}
+      where r.deleted_at is null ${range(sql`ce.issued_at`, w.from, w.to)} ${branch(sql`ce.branch_id`, w.branchId)}
       order by ce.issued_at desc limit ${w.limit} offset ${w.offset}`,
   },
 }
@@ -178,6 +179,8 @@ export async function serveApi(datasetKey: string, req: Request): Promise<ApiAns
       select id, scopes, branch_id, expires_at, revoked_at from api_keys where key_hash = ${hash(auth)}`)).rows
     if (!k || k.revoked_at || (k.expires_at && new Date(k.expires_at) < new Date())) return json(401, { error: 'This API key is not valid (revoked, expired or wrong)' })
     if (!k.scopes.includes(datasetKey)) return json(403, { error: `This key may not read ${datasetKey}. It may read: ${k.scopes.join(', ')}` })
+    // a leaked key must not be able to pull everything in one go: 60 calls a minute and 2,000 an hour per key
+    if (!(await underLimit(`api:min:${k.id}`, 60, 60)) || !(await underLimit(`api:hour:${k.id}`, 2000, 3600))) return json(429, { error: 'Too many requests with this key: slow down and try again in a minute' })
     await tx.execute(sql`update api_keys set last_used_at = now(), last_used_ip = ${ip}, use_count = use_count + 1 where id = ${k.id}`)
     let branchId = k.branch_id
     const code = url.searchParams.get('branch')
@@ -186,8 +189,9 @@ export async function serveApi(datasetKey: string, req: Request): Promise<ApiAns
       if (!b) return json(400, { error: `No branch with code ${code}` })
       branchId = b.id
     }
-    const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 1000, 1), 5000)
-    const offset = Math.max(Number(url.searchParams.get('offset')) || 0, 0)
+    const num = (v: string | null, dflt: number) => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? n : dflt }
+    const limit = Math.min(Math.max(num(url.searchParams.get('limit'), 1000) || 1000, 1), 5000)
+    const offset = Math.min(Math.max(num(url.searchParams.get('offset'), 0), 0), 10_000_000)
     const from = isDay(url.searchParams.get('from')), to = isDay(url.searchParams.get('to'))
     const rows = (await tx.execute<Record<string, unknown>>(ds.query({ from, to, branchId, limit, offset }))).rows
     const fields = ds.fields.map((f) => f.key)

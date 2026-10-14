@@ -3,10 +3,10 @@
 // Each token carries `pwv` = the user's password_changed_at (ms) at the moment it was issued. Any later change or reset
 // moves that value, so every older token stops matching - exactly, with no time-window.
 
-export type UserState = { isActive: boolean; deleted: boolean; passwordChangedAt: Date }
+export type UserState = { isActive: boolean; deleted: boolean; passwordChangedAt: Date; signedOut?: boolean }
 
 export function sessionValidity(pwv: number | undefined, user: UserState | undefined): 'ok' | 'revoked' {
-  if (!user || !user.isActive || user.deleted) return 'revoked'
+  if (!user || !user.isActive || user.deleted || user.signedOut) return 'revoked'
   if (pwv === undefined || pwv !== user.passwordChangedAt.getTime()) return 'revoked'
   return 'ok'
 }

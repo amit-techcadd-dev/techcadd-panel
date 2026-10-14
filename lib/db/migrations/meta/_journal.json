@@ -589,6 +589,13 @@
       "when": 1791340000000,
       "tag": "0083_tickets_syllabus_notes_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1791440000000,
+      "tag": "0084_security_review",
+      "breakpoints": true
     }
   ]
 }

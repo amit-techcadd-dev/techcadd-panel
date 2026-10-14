@@ -224,7 +224,7 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
   const range = inRange(sql`r.enrollment_date`, c.from, c.to)
   if (range) parts.push(range)
   const where = sql.join(parts, sql` and `)
-  const order = sql.raw(CERT_SORTS[c.sort] ? `${CERT_SORTS[c.sort]} ${c.dir} nulls last, r.id` : 'r.created_at desc, r.id')
+  const order = sql.raw(Object.hasOwn(CERT_SORTS, c.sort) ? `${CERT_SORTS[c.sort]} ${c.dir} nulls last, r.id` : 'r.created_at desc, r.id')
   const res = await tx.execute<EligibilityRow & {
     id: string; reg_no: string; name: string; course: string; req_id: string | null; req_status: string | null; req_cleared: boolean | null
     cert_id: string | null; cert_no: string | null; hash: string | null; revoked: boolean | null; user_id: string | null; email: string | null

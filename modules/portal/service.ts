@@ -12,6 +12,7 @@ import { MAX_DOC_BYTES, sniffMime } from '../documents/service'
 import { cleanAadhaar, isValidAadhaar } from '../people/aadhaar'
 import { certificateOverview, type CertOverviewRow } from '../certificates/service'
 import { listFees, listReceipts, type FeeRow } from '../fees/service'
+import { aadhaarColumns, openAadhaar } from '../people/aadhaar-store'
 
 export type PortalItem = {
   fee: FeeRow
@@ -47,7 +48,7 @@ export type MyProfile = {
 
 export async function myProfile(tx: Tx, actor: Actor): Promise<MyProfile | null> {
   if (actor.role !== 'student' || !actor.personId) throw new Error('Forbidden: student portal')
-  const [p] = await tx.select({ aadhaarNo: persons.aadhaarNo, dob: persons.dob, firstName: persons.firstName, branchId: persons.branchId }).from(persons).where(eq(persons.id, actor.personId))
+  const [p] = await tx.select({ aadhaarNo: persons.aadhaarNo, aadhaarLast4: persons.aadhaarLast4, dob: persons.dob, firstName: persons.firstName, branchId: persons.branchId }).from(persons).where(eq(persons.id, actor.personId))
   if (!p) return null
   // the database returns only this student's registrations and their documents
   const docs = await tx.select({ id: registrationDocuments.id, kind: registrationDocuments.kind }).from(registrationDocuments)
@@ -71,7 +72,7 @@ export async function myProfile(tx: Tx, actor: Actor): Promise<MyProfile | null>
     const vars = { first_name: p.firstName, branch, age }
     birthday = { firstName: p.firstName, age, year: today.slice(0, 4), heading: fillTemplate(t.subject, vars), message: fillTemplate(t.body, vars) }
   }
-  return { photoId, pending, aadhaarLast4: p.aadhaarNo ? p.aadhaarNo.slice(-4) : null, birthday }
+  return { photoId, pending, aadhaarLast4: p.aadhaarNo ? (p.aadhaarLast4 ?? openAadhaar(p.aadhaarNo)?.slice(-4) ?? null) : null, birthday }
 }
 
 /** The student adds their Aadhaar number themselves. Once on record it is changed only by the office. */
@@ -81,7 +82,7 @@ export async function setMyAadhaar(tx: Tx, actor: Actor, raw: string) {
   const [p] = await tx.select({ aadhaarNo: persons.aadhaarNo }).from(persons).where(eq(persons.id, actor.personId))
   if (!p) throw new Error('Your record was not found')
   if (p.aadhaarNo) throw new Error('Your Aadhaar number is already on record. Ask the office to correct it.')
-  await tx.update(persons).set({ aadhaarNo: cleanAadhaar(raw) }).where(eq(persons.id, actor.personId))
+  await tx.update(persons).set(aadhaarColumns(cleanAadhaar(raw))).where(eq(persons.id, actor.personId))
 }
 
 /** The student uploads their own photo (a new one replaces the old on the ID card) or their Aadhaar card. */

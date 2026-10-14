@@ -103,12 +103,16 @@ export const DEFAULT_ROLES: RoleDef[] = [
 export const DEFAULT_ROLE = Object.fromEntries(DEFAULT_ROLES.map((r) => [r.key, r])) as Record<string, RoleDef>
 
 /** Who is asking: an actor with live permissions (loaded from the roles table), or bare role key(s) -> default roles. */
-export type Subject = string | readonly string[] | { role: string; roles?: readonly string[]; perms?: readonly string[] }
+export type Subject = string | readonly string[] | { role: string; roles?: readonly string[]; perms?: readonly string[]; ownOnly?: boolean }
+
+/** Areas that run a branch (its staff, roles, settings). Someone working in a branch for their own work only just sees them. */
+const BRANCH_ADMIN: readonly string[] = ['user', 'role', 'branch', 'setting']
 
 function permSet(s: Subject): Set<string> {
   if (typeof s === 'object' && !Array.isArray(s) && 'role' in s) {
-    if (s.perms) return new Set(s.perms)
-    return permSet(s.roles ?? [s.role])
+    const all = s.perms ? new Set(s.perms) : permSet(s.roles ?? [s.role])
+    if (s.ownOnly) for (const perm of all) if (BRANCH_ADMIN.includes(perm.split(':')[0]) && !perm.endsWith(':read')) all.delete(perm)
+    return all
   }
   const keys = typeof s === 'string' ? [s] : (s as readonly string[])
   return new Set(keys.flatMap((k) => DEFAULT_ROLE[k]?.perms ?? []))

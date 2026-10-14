@@ -12,6 +12,7 @@ import { audit } from '@/lib/audit'
 import { deleteBatch, deleteCourse, deleteRegistration, deleteUser, deleteWebLeadSoft, purgeItem, restoreItem, type Kind as RecycleKind } from '@/modules/ops/recycle'
 import { z } from 'zod'
 import { branchEmailBlock, canManageBranchEmail, dropConfigCache, saveBranchEmail, saveConfig } from '@/lib/config/store'
+import { assertPublicHost } from '@/lib/net-guard'
 import { providerFor } from '@/lib/notify/providers'
 import { runNamedJob } from '@/lib/job-registry'
 import { createWebhook, deleteWebhook, listDeliveries, testWebhook, updateWebhook, webhookSecret } from '@/modules/integrations/webhooks'
@@ -41,6 +42,7 @@ import { fillIpGeo } from '@/lib/ip-geo'
 import { callForRegistration, registrationDetails, updateRegistrationDates, createRegistration, enquiryForRegistration, registrationForUpgrade, searchRegistrationSources, searchRegistrationsToUpgrade, transitionRegistration, type SourceFilter, registrationOptions, updateRegistrationOptions } from '@/modules/registrations/service'
 import type { CreateRegistrationInput, RegTransitionInput } from '@/modules/registrations/validators'
 import { assignWebLead, listWebLeads, editWebLead } from '@/modules/web-leads/service'
+import { userMessage } from '@/lib/errors'
 
 type LoginLogQuery = import('zod').input<typeof loginLogQuery>
 
@@ -50,11 +52,8 @@ async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
   try {
     return { ok: true, data: await fn() }
   } catch (e) {
-    const zod = (e as { issues?: { message: string; path: (string | number)[] }[] }).issues
-    // Business rules throw plain Errors (shown to the user). Database/driver failures carry a code or a cause: log those.
-    if (!zod && ((e as { code?: unknown }).code || (e as { cause?: unknown }).cause || !(e instanceof Error))) log.error('action.error', { error: e })
-    const msg = zod ? zod.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') : e instanceof Error ? e.message : 'Something went wrong'
-    return { ok: false, error: msg }
+    // business rules throw plain Errors (shown to the user); database/driver failures are logged and never shown as they are
+    return { ok: false, error: userMessage(e, 'Something went wrong. Please try again.', 'action.error') }
   }
 }
 
@@ -1296,7 +1295,12 @@ async function branchEmailOwner() {
 export async function saveBranchEmailAction(config: z.input<typeof emailSettings>, password: string | null) {
   return run(async () => {
     const a = await branchEmailOwner()
-    await saveBranchEmail(a.branchId, emailSettings.parse({ ...config, alertEmail: '' }), password, a.userId)
+    const c = emailSettings.parse({ ...config, alertEmail: '' })
+    // a branch's mail server: a public one, on a mail port, with the password always sent encrypted
+    if (![25, 465, 587, 2525].includes(c.port)) throw new Error('Use a mail port: 465 (SSL) or 587 (STARTTLS)')
+    if (c.security === 'none') throw new Error('Choose SSL or STARTTLS: the mailbox password must not be sent unencrypted')
+    await assertPublicHost(c.host)
+    await saveBranchEmail(a.branchId, c, password, a.userId)
     await auditSettings(a, `email@${a.branchId}`)
     settingsSaved()
     revalidatePath('/', 'layout')

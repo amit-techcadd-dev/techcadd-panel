@@ -3,7 +3,7 @@ import pg from 'pg'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
 
-const url = process.env.DATABASE_URL
+const url = process.env.DATABASE_OWNER_URL || process.env.DATABASE_URL // the tables' owner when the app has its own login
 if (!url) {
   console.error('[migrate] DATABASE_URL is not set')
   process.exit(1)

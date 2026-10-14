@@ -40,7 +40,19 @@ Steps for each branch: Branches → Registration numbers (e.g. `TCD/4002/{n}`) �
 
 ## 🔒 Security
 
-No open security issue from the review (all fixed; `pnpm test:security` checks them).
+Second review (14 Oct 2026): the code fixes are done and `pnpm test:security` checks them. Two steps on the server are left:
+
+1. **Give the panel its own database login** (`DEPLOY.md` §3a). The live app still signs in as `postgres`, which can turn
+   off row-level security and run programs on the database server. Coolify → `techcadd-panel` → Terminal →
+   `node scripts/create-db-login.mjs`, then in Environment Variables add `DATABASE_OWNER_URL` = the current
+   `DATABASE_URL` and set `DATABASE_URL` = the printed URL, and redeploy.
+2. **Lock down Coolify** (`DEPLOY.md` §3b). The dashboard answers on plain `http://200.234.38.152:8000`: give it an
+   HTTPS domain, switch on two-factor sign-in, and close port 8000 to everyone but the office.
+
+Left as they are, on purpose:
+- Discounts have no limit for whoever takes payments (the earlier decision; every discount is logged and accounts can remark on it).
+- Signature images and letter templates can be read by every login (they are printed on certificates and letters anyway).
+- `emit_event` can queue an event from any branch transaction (that is how webhooks are fed).
 
 ---
 
@@ -52,4 +64,7 @@ None open from the review (all fixed, each with a test).
 
 ## Tests that still fail
 
-- None in the code. `test:auth` fails only on a machine whose dev database admin password no longer matches `SEED_ADMIN_PASSWORD` in `.env.local`.
+- `pnpm test:e2e:full` (browser): its steps fell behind this week's screens. Fixed up to step 16 (a new course's syllabus
+  pop-up, counselors now see Fees); "log a random call" now fails because Status became a drop-down. Update the rest.
+
+- `test:auth` fails only on a machine whose dev database admin password no longer matches `SEED_ADMIN_PASSWORD` in `.env.local`.

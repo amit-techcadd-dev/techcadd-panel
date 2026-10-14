@@ -6,6 +6,7 @@ import { createHmac, randomBytes } from 'crypto'
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { seal, unseal } from '@/lib/secret-box'
+import { assertPublicHost } from '@/lib/net-guard'
 import { withSystem, type Tx } from '@/lib/db/withTenant'
 
 export const EVENTS = [
@@ -34,6 +35,12 @@ const input = z.object({
   url: z.string().trim().url('Enter the full address, e.g. https://n8n.example.com/webhook/…').refine((u) => /^https?:\/\//i.test(u), 'Use an http(s) address'),
   events: z.array(z.string().refine((e) => e === '*' || EVENTS.some((x) => x.key === e), 'Unknown event')).min(1, 'Pick at least one event'),
 })
+/** Student data goes out in these calls: only to a public address, and encrypted when the panel is live. */
+async function checkUrl(url: string) {
+  const u = new URL(url)
+  if (process.env.NODE_ENV === 'production' && u.protocol !== 'https:') throw new Error('Use an https address')
+  await assertPublicHost(u.hostname)
+}
 
 export async function listWebhooks(tx: Tx): Promise<WebhookRow[]> {
   const rows = (await tx.execute<Record<string, unknown>>(sql`
@@ -51,6 +58,7 @@ export async function listWebhooks(tx: Tx): Promise<WebhookRow[]> {
 /** Adds a webhook. Its signing secret is returned (and can be shown again later). */
 export async function createWebhook(tx: Tx, userId: string, raw: { name: string; url: string; events: string[] }) {
   const v = input.parse(raw)
+  await checkUrl(v.url)
   const secret = `whsec_${randomBytes(24).toString('base64url')}`
   const [r] = (await tx.execute<{ id: string }>(sql`
     insert into webhooks (name, url, secret, events, created_by) values (${v.name}, ${v.url}, ${seal(secret)}, ${`{${v.events.map((e) => `"${e.replace(/"/g, '')}"`).join(',')}}`}::text[], ${userId}) returning id`)).rows
@@ -59,6 +67,7 @@ export async function createWebhook(tx: Tx, userId: string, raw: { name: string;
 
 export async function updateWebhook(tx: Tx, id: string, raw: { name: string; url: string; events: string[]; isActive: boolean }) {
   const v = input.parse(raw)
+  await checkUrl(v.url)
   await tx.execute(sql`update webhooks set name = ${v.name}, url = ${v.url}, events = ${`{${v.events.map((e) => `"${e.replace(/"/g, '')}"`).join(',')}}`}::text[], is_active = ${raw.isActive} where id = ${z.string().uuid().parse(id)}`)
 }
 
@@ -86,8 +95,9 @@ async function post(url: string, secret: string, event: string, deliveryId: stri
   const body = JSON.stringify(payload)
   const sig = createHmac('sha256', secret).update(body).digest('hex')
   try {
+    await checkUrl(url) // again at send time: the name may point somewhere else since it was saved
     const res = await fetch(url, {
-      method: 'POST', body, signal: AbortSignal.timeout(10000),
+      method: 'POST', body, signal: AbortSignal.timeout(10000), redirect: 'manual', // a redirect could lead to an internal address
       headers: { 'Content-Type': 'application/json', 'User-Agent': 'techcadd-webhooks/1', 'X-Techcadd-Event': event, 'X-Techcadd-Delivery': deliveryId, 'X-Techcadd-Signature': `sha256=${sig}` },
     })
     const text = (await res.text().catch(() => '')).slice(0, 500)
@@ -108,7 +118,7 @@ export async function testWebhook(tx: Tx, id: string) {
   const r = await post(w.url, secret, 'ping', d.id, payload)
   await tx.execute(sql`update webhook_deliveries set status = ${r.ok ? 'sent' : 'failed'}, attempts = 1, response_status = ${r.status}, response_body = ${r.body}, error = ${r.error}, sent_at = ${r.ok ? sql`now()` : null} where id = ${d.id}`)
   await tx.execute(sql`update webhooks set last_status = ${r.status}, last_delivery_at = now(), last_error = ${r.error} where id = ${w.id}`)
-  return { ok: r.ok, status: r.status, error: r.error, body: r.body }
+  return { ok: r.ok, status: r.status, error: r.error }
 }
 
 const BACKOFF_MIN = [1, 5, 30, 120, 360]
@@ -132,6 +142,11 @@ export async function deliverPendingWebhooks(limit = 50) {
         next_attempt_at = now() + make_interval(mins => ${BACKOFF_MIN[Math.min(attempts - 1, BACKOFF_MIN.length - 1)]}) where id = ${d.id}`)
       await tx.execute(sql`update webhooks set last_status = ${r.status}, last_delivery_at = now(), last_error = ${r.error} where id = ${d.webhook_id}`)
     }
+    // keep student data in the delivery log no longer than needed: a paused webhook's calls give up after 7 days,
+    // and finished calls are cleared after 30
+    await tx.execute(sql`update webhook_deliveries d set status = 'failed', error = 'Webhook paused' from webhooks w
+      where w.id = d.webhook_id and not w.is_active and d.status = 'pending' and d.created_at < now() - interval '7 days'`)
+    await tx.execute(sql`delete from webhook_deliveries where status <> 'pending' and created_at < now() - interval '30 days'`)
     return { due: due.length, sent, failed }
   })
 }

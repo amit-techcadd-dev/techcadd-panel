@@ -137,7 +137,10 @@ async function main() {
       const r = await sp.request.get(`${BASE}/login`)
       const h = r.headers()
       if (!/max-age=\d+/.test(h['strict-transport-security'] ?? '')) throw new Error('no HSTS header')
-      if (!/frame-ancestors 'none'/.test(h['content-security-policy'] ?? '') || /unsafe-eval/.test(h['content-security-policy'] ?? '')) throw new Error(`bad CSP: ${h['content-security-policy']}`)
+      const csp = h['content-security-policy'] ?? ''
+      const scripts = /script-src ([^;]*)/.exec(csp)?.[1] ?? ''
+      // scripts only with this request's nonce: no inline script without it, no eval
+      if (!/frame-ancestors 'none'/.test(csp) || !/'nonce-[A-Za-z0-9+/=]{16,}'/.test(scripts) || /'unsafe-inline'|'unsafe-eval'/.test(scripts)) throw new Error(`bad CSP: ${csp}`)
     }, sp)
 
     await ok('scheduled jobs refuse callers without the secret; reconciliation runs clean', async () => {
@@ -192,6 +195,8 @@ async function main() {
       await m.getByLabel('Duration').fill('12')
       await m.getByRole('button', { name: 'Add course' }).click()
       await toast(sp, 'Course added'); await expectText(sp, COURSE)
+      // a new course opens its syllabus right away: the topics can wait
+      await sp.locator('.modal-card').getByRole('button', { name: 'Later' }).click()
     }, sp)
 
     for (const [key, role] of [['counselor', 'Counselor'], ['accountant', 'Accountant'], ['trainer', 'Trainer'], ['manager', 'Branch Manager']] as const) {
@@ -229,12 +234,12 @@ async function main() {
     // ============ COUNSELOR: call -> enquiry -> registration ============
     const co = await login(browser, creds.counselor.email, creds.counselor.pw, 'counselor')
     const cp = co.page
-    await ok('counselor menu shows admissions but NOT fees / users / reports', async () => {
-      await nav(cp, 'Random Call').waitFor(); await nav(cp, 'Visited Enquiry').waitFor()
-      for (const hidden of ['Fees', 'Users & Staff', 'Reports']) if (await nav(cp, hidden).count()) throw new Error(`${hidden} should be hidden`)
+    await ok('counselor menu shows admissions and fees but NOT users / reports', async () => {
+      await nav(cp, 'Random Call').waitFor(); await nav(cp, 'Visited Enquiry').waitFor(); await nav(cp, 'Fees').waitFor() // counselors take payments
+      for (const hidden of ['Users & Staff', 'Reports']) if (await nav(cp, hidden).count()) throw new Error(`${hidden} should be hidden`)
       // every section is its own page; opening one that is not yours by address sends you back to your dashboard
       await cp.goto(`${BASE}/roles`); await cp.waitForURL((u) => u.pathname === '/dashboard')
-      await cp.goto(`${BASE}/fees`); await cp.waitForURL((u) => u.pathname === '/dashboard')
+      await cp.goto(`${BASE}/users`); await cp.waitForURL((u) => u.pathname === '/dashboard')
     }, cp)
 
     await ok('log a random call', async () => {

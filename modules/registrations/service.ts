@@ -4,7 +4,7 @@ import { and, eq, ilike, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { audit } from '@/lib/audit'
 import type { ListQuery } from '@/lib/list-query'
-import { cleanQuery, inRange, orderFrom } from '@/lib/list-query-sql'
+import { cleanQuery, inRange, orderFrom, escapeLike } from '@/lib/list-query-sql'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { branches, courses, departments, enquiries, lookups, personOccupations, persons, registrationEvents, registrations } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
@@ -14,6 +14,7 @@ import { postCharge, writeFeePlan } from '../fees/service'
 import { MIN_FIRST_PAYMENT, type FeePlan } from '../fees/plan'
 import { upsertPerson } from '../people/upsert'
 import { REG_TRANSITIONS } from './status'
+import { aadhaarColumns, openAadhaar } from '../people/aadhaar-store'
 import {
   createRegistrationInput, regDatesInput, regTransitionInput,
   type CreateRegistrationInput, type RegDatesInput, type RegTransitionInput,
@@ -73,7 +74,7 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
   const prof = input.profile
   if (prof) {
     const patch = Object.fromEntries(
-      Object.entries({ fatherName: prof.fatherName, motherName: prof.motherName, gender: prof.gender, dob: prof.dob, altPhone: prof.altPhone, guardianPhone: prof.guardianPhone, email: prof.email, address: prof.address, aadhaarNo: prof.aadhaarNo })
+      Object.entries({ fatherName: prof.fatherName, motherName: prof.motherName, gender: prof.gender, dob: prof.dob, altPhone: prof.altPhone, guardianPhone: prof.guardianPhone, email: prof.email, address: prof.address, ...(prof.aadhaarNo ? aadhaarColumns(prof.aadhaarNo) : {}) })
         .filter(([, v]) => v != null && v !== ''),
     )
     if (Object.keys(patch).length) await tx.update(persons).set(patch).where(eq(persons.id, personId))
@@ -194,7 +195,7 @@ export async function registrationHistory(tx: Tx, actor: Actor, registrationId: 
 /** Active registrations matching a search, for pickers (e.g. "add a student to a batch"). Max 20. */
 export async function searchActiveRegistrations(tx: Tx, actor: Actor, q: string) {
   assertCan(actor, 'read', 'registration')
-  const like = `%${q.trim()}%`
+  const like = `%${escapeLike(q.trim())}%`
   const res = await tx.execute<{ id: string; reg_no: string; name: string }>(sql`
     select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name
     from registrations r join persons p on p.id = r.person_id
@@ -233,7 +234,7 @@ export async function enquiryForRegistration(tx: Tx, actor: Actor, rawId: string
     id: r.id, enquiryNo: r.enquiry_no, status: r.status, visited: r.visited, visitedAt: iso(r.visited_at), createdAt: iso(r.created_at)!,
     firstName: r.first_name, lastName: r.last_name, phone: r.phone, altPhone: r.alt_phone, email: r.email, dob: r.dob, gender: r.gender, address: r.address,
     fatherName: r.father_name, motherName: r.mother_name, guardianPhone: r.guardian_phone,
-    aadhaarNo: r.aadhaar_no, occupationTypeId: r.occupation_type_id, qualification: r.qualification, schoolOrCollege: r.school_or_college,
+    aadhaarNo: openAadhaar(r.aadhaar_no), occupationTypeId: r.occupation_type_id, qualification: r.qualification, schoolOrCollege: r.school_or_college,
     departmentId: r.department_id, department: r.department, courseId: r.course_id, course: r.course, classModeId: r.class_mode_id, classMode: r.class_mode,
     courseFee: r.course_fee, proposedFee: r.proposed_fee, source: r.source, category: r.category, assignedTo: r.assigned_to, callRemark: r.call_remark,
   }
@@ -252,7 +253,7 @@ const PERSON_COLS = sql`p.first_name, p.last_name, p.phone, p.alt_phone, p.email
 const LATEST_OCC = sql`left join lateral (select o.type_id, o.qualification, o.school_or_college from person_occupations o where o.person_id = p.id order by o.valid_from desc limit 1) occ on true`
 const personOf = (r: Record<string, never>) => ({
   firstName: r.first_name, lastName: r.last_name, phone: r.phone, altPhone: r.alt_phone, email: r.email, dob: r.dob, gender: r.gender, address: r.address,
-  fatherName: r.father_name, motherName: r.mother_name, guardianPhone: r.guardian_phone, aadhaarNo: r.aadhaar_no,
+  fatherName: r.father_name, motherName: r.mother_name, guardianPhone: r.guardian_phone, aadhaarNo: openAadhaar(r.aadhaar_no),
   occupationTypeId: r.occupation_type_id, qualification: r.qualification, schoolOrCollege: r.school_or_college,
 }) as Pick<StudentPrefill, 'firstName' | 'lastName' | 'phone' | 'altPhone' | 'email' | 'dob' | 'gender' | 'address' | 'fatherName' | 'motherName' | 'guardianPhone' | 'aadhaarNo' | 'occupationTypeId' | 'qualification' | 'schoolOrCollege'>
 
@@ -265,7 +266,7 @@ export async function searchRegistrationSources(tx: Tx, actor: Actor, q: string,
   assertCan(actor, 'create', 'registration')
   const term = q.trim()
   if (!term) return []
-  const like = `%${term}%`
+  const like = `%${escapeLike(term)}%`
   const name = sql`trim(p.first_name || ' ' || coalesce(p.last_name, ''))`
   const hits: (SourceHit & { at: string })[] = []
   if (filter !== 'call' && can(actor, 'read', 'enquiry')) {
@@ -317,7 +318,7 @@ export async function searchRegistrationsToUpgrade(tx: Tx, actor: Actor, q: stri
   assertCan(actor, 'create', 'registration')
   const term = q.trim()
   if (!term) return []
-  const like = `%${term}%`
+  const like = `%${escapeLike(term)}%`
   const res = await tx.execute<Record<string, never>>(sql`
     select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, r.total_fee
     from registrations r join persons p on p.id = r.person_id

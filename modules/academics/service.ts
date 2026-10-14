@@ -122,6 +122,8 @@ export async function markAttendance(tx: Tx, actor: Actor, sessionId: string, ma
   assertCan(actor, 'create', 'attendance')
   const [s] = await tx.select().from(classSessions).where(eq(classSessions.id, sessionId))
   if (!s) throw new Error('Session not found')
+  // attendance is for a class that has happened: marking days ahead would lift attendance % (and certificate eligibility)
+  if (String(s.sessionDate) > todayIST()) throw new Error('Attendance can be marked only for today or an earlier day')
   await assertBatchAccess(tx, actor, s.batchId)
   const ids = marks.map((m) => m.registrationId)
   const members = await tx.select({ id: batchMembers.registrationId }).from(batchMembers).where(and(eq(batchMembers.batchId, s.batchId), inArray(batchMembers.registrationId, ids)))

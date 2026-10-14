@@ -7,10 +7,12 @@ import { withSystem } from '@/lib/db/withTenant'
 import { log } from '@/lib/log'
 import { getConfig } from '@/lib/config/store'
 import { providerFor } from '@/lib/notify/providers'
+import { serverSecret } from '@/lib/auth/secret'
 
 /** True when the request carries `Authorization: Bearer $CRON_SECRET`. */
 export function jobAuthorized(req: Request): boolean {
-  const secret = process.env.CRON_SECRET
+  let secret: string
+  try { secret = serverSecret('CRON_SECRET') } catch { return false } // unset or too short: outside job calls stay off
   const given = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
   const a = Buffer.from(given), b = Buffer.from(secret ?? '')
   return !!secret && a.length === b.length && timingSafeEqual(a, b)

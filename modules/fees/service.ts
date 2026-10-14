@@ -547,7 +547,7 @@ export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?:
   assertCan(actor, 'read', 'fee')
   const { c, where } = feesWhere({ ...opts.query, q: opts.query?.q ?? opts.q })
   const month = dueMonth(c)
-  const order = FEE_SORTS[c.sort]
+  const order = Object.hasOwn(FEE_SORTS, c.sort)
     ? sql.raw(`${FEE_SORTS[c.sort]} ${c.dir} nulls last, r.created_at desc`)
     : month ? sql`nx.due_date nulls last, r.created_at desc` : sql`r.created_at desc` // newest first; a "Due in" month lists by due date
   const res = await tx.execute<{

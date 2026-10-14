@@ -3,6 +3,7 @@ import { getActor } from '@/lib/auth/current'
 import { branchEmailBlock } from '@/lib/config/store'
 import { withTenant } from '@/lib/db/withTenant'
 import { MAX_DOC_BYTES, uploadDocument } from '@/modules/documents/service'
+import { userMessage } from '@/lib/errors'
 
 export const dynamic = 'force-dynamic'
 
@@ -31,6 +32,6 @@ export async function POST(req: Request) {
     return Response.json({ ok: true, id: doc.id })
   } catch (e) {
     const zod = (e as { issues?: { message: string }[] }).issues
-    return Response.json({ ok: false, error: zod ? 'Invalid upload details' : e instanceof Error ? e.message : 'Upload failed' }, { status: 400 })
+    return Response.json({ ok: false, error: zod ? 'Invalid upload details' : userMessage(e, 'Upload failed') }, { status: 400 })
   }
 }

@@ -1,10 +1,7 @@
 import { createHmac, timingSafeEqual } from 'crypto'
+import { serverSecret } from './auth/secret'
 
-const key = () => {
-  const s = process.env.CERT_SECRET
-  if (!s || s.startsWith('generate-with')) throw new Error('CERT_SECRET is not set')
-  return s
-}
+const key = () => serverSecret('CERT_SECRET')
 const mac = (receiptNo: string, paymentId: string, amount: number) =>
   createHmac('sha256', key()).update(`receipt|${receiptNo}|${paymentId}|${amount}`).digest('hex').slice(0, 24)
 

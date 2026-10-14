@@ -9,7 +9,7 @@ import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan } from '@/lib/auth/permissions'
-import { db } from '@/lib/db/client'
+import { ownerDb as db } from '@/lib/db/client' // owner: TRUNCATE / purge (see lib/db/client.ts)
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { log } from '@/lib/log'
 import { assertBranchMayChange } from '@/modules/users/service'

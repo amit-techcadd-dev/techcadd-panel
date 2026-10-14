@@ -29,7 +29,7 @@ export async function requireSession(): Promise<Session> {
  */
 export async function getActor(opts: { allowMustChange?: boolean } = {}): Promise<{ session: Session; actor: Actor; mustChange: boolean; myBranches: WorkBranch[] }> {
   const session = await requireSession()
-  const state = await loadUserState(session.userId)
+  const state = await loadUserState(session.userId, session.sid)
   if (sessionValidity(session.pwv, state) === 'revoked' || !state?.roles.length || !state.branchActive) redirect('/api/logout')
   const mustChange = state!.mustChange
   if (mustChange && !opts.allowMustChange) throw new Error('Password change required: sign in again and choose a new password')

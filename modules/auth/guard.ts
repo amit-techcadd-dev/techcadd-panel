@@ -44,9 +44,19 @@ export async function recordAttempt(tx: Tx, a: { email: string | null; userId?: 
 
 /** Before the password is checked: null to go ahead, or the message (the attempt is then logged as locked / blocked). */
 export async function checkGate(tx: Tx, email: string, ctx: Ctx): Promise<string | null> {
+  // one sign-in at a time per account and per IP (until this transaction ends), so a burst of parallel guesses cannot
+  // all pass the check below before the first wrong one is counted. Always the account first, then the IP: no deadlock.
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${emailKey(email)}))`)
+  if (ctx.ip) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${ipKey(ctx.ip)}))`)
   const rule = ctx.ip ? (await tx.execute<{ kind: 'block' | 'allow' }>(sql`select kind from ip_rules where ip = ${ctx.ip}`)).rows[0]?.kind : undefined
   if (rule === 'block') { await recordAttempt(tx, { email, result: 'blocked_ip', ...ctx }); return BLOCKED_MSG }
-  const keys = [emailKey(email), ...(ctx.ip && rule !== 'allow' ? [ipKey(ctx.ip)] : [])]
+  // A lock on the account (wrong passwords from anywhere) does not hold back a trusted IP, or one this account has
+  // signed in from in the last 30 days: otherwise anyone could keep a real person (even head office) locked out.
+  // Wrong passwords from there still count, and still lock the IP.
+  const knownIp = !!ctx.ip && rule !== 'allow' && (await tx.execute(sql`select 1 from login_attempts
+    where email = ${email} and ip = ${ctx.ip} and result in ('success', 'two_factor_sent') and at > now() - interval '30 days' limit 1`)).rows.length > 0
+  const keys = [...(rule === 'allow' || knownIp ? [] : [emailKey(email)]), ...(ctx.ip && rule !== 'allow' ? [ipKey(ctx.ip)] : [])]
+  if (!keys.length) return null
   const r = (await tx.execute<{ wait: number }>(sql`
     select greatest(0, extract(epoch from max(locked_until) - now()))::float as wait from login_locks
     where key in (${sql.join(keys.map((k) => sql`${k}`), sql`, `)}) and locked_until > now()`)).rows[0]

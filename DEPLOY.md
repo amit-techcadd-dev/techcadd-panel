@@ -6,20 +6,21 @@ The **Dockerfile has not been built** on this machine (no Docker installed) — 
 ## 1. Create the application
 1. Coolify → project `techcadd-panel` → **New Resource → Application → Git repository** (this repo, branch `feat/m0-m1-foundation` or `main` after merge).
 2. Build pack: **Dockerfile** (root `Dockerfile`). Port: **3000**. Health check path: **/api/health**.
-3. Domain: set the real one (HTTPS is automatic). Put the same URL in `APP_URL` (used inside QR codes).
+3. Domain: set the real one (HTTPS is automatic). Put the same URL in `APP_URL` (required: QR codes, receipts, password-reset and login e-mails).
 
 ## 2. Environment variables (Application → Environment Variables)
 | Name | Value |
 |---|---|
-| `DATABASE_URL` | Use the **internal** URL of `techcadd-panel-postgres` from its Coolify page (host = container name, port 5432), db `techcadd_panel` — not the public IP/port |
+| `DATABASE_URL` | Use the **internal** URL of `techcadd-panel-postgres` from its Coolify page (host = container name, port 5432), db `techcadd_panel` — not the public IP/port. After the first run, switch it to the app's own login (§3a) |
+| `DATABASE_OWNER_URL` | Set in §3a: the owner's URL (the first `DATABASE_URL`). Used only for migrations, data reset and Recycle Bin purge |
 | `REDIS_URL` | Internal URL of `techcadd-panel-redis` (port 6379) |
-| `AUTH_SECRET` | `openssl rand -base64 32` — **new value for production** |
-| `CERT_SECRET` | `openssl rand -base64 32` — signs certificates and receipt QR codes. **Never change it later** (it would invalidate every issued certificate) and back it up |
-| `CRON_SECRET` | random string; used by the daily jobs (reminders, reconciliation) |
+| `AUTH_SECRET` | `openssl rand -base64 32` — **new value for production** (at least 32 characters; the panel refuses shorter ones). **Never change it later**: it also encrypts saved mail passwords and students' Aadhaar numbers |
+| `CERT_SECRET` | `openssl rand -base64 32` (at least 32 characters) — signs certificates and receipt QR codes. **Never change it later** (it would invalidate every issued certificate) and back it up |
+| `CRON_SECRET` | `openssl rand -base64 32` (at least 32 characters); used by the daily jobs (reminders, reconciliation). Shorter: outside job calls are refused |
 | `WEBLEADS_SECRET` | `openssl rand -base64 32` (at least 24 characters). The institute websites send their form leads to `POST /api/webhooks/web-leads` with `Authorization: Bearer <this>`, from their server only. Unset = the endpoint refuses everything |
 | `EMAIL_USER`, `EMAIL_PASS` | **E-mail (needed for branch logins and "forgot password").** The SMTP mailbox that sends everything; Gmail by default (`EMAIL_PASS` = a Google app password). Optional `EMAIL_HOST`, `EMAIL_PORT`, `MAIL_FROM` |
 | `ALERT_EMAIL` | Optional. Gets an e-mail when a daily job fails or money does not reconcile (needs the SendGrid variables). Alerts always show on the super admin dashboard |
-| `APP_URL` | The panel's public address (`https://<your panel domain>`), set once the domain is chosen. Used in QR codes, login e-mails and receipt links. Not set: the address the panel was opened on is used |
+| `APP_URL` | **Required.** The panel's public address (`https://<your panel domain>`). Used in QR codes, login e-mails, password-reset links and receipt links. The live panel never builds these from the request's address (an attacker could make a reset link point to their own site) |
 | `RUN_MIGRATIONS` | `true` (default). The container applies pending migrations on start |
 | `FEE_REMINDER_CHANNEL`, `MSG91_*`, `WHATSAPP_*`, `SENDGRID_API_KEY`, `MAIL_FROM` | Optional. Leave blank until you have accounts; reminders then wait in the queue (visible under Reports) |
 
@@ -30,6 +31,19 @@ Then create the first super admin and the catalogs **once**, from a machine that
 SEED_ADMIN_EMAIL=you@example.com SEED_ADMIN_PASSWORD='choose-a-long-one' pnpm db:seed
 ```
 (the seed is idempotent). Sign in, change the password policy you use, then add the real branches (Settings), courses (Courses) and staff (Users & Staff).
+
+## 3a. Give the panel its own database login (once)
+By default the app signs in to the database as its owner (`postgres`), which can do anything: turn off row-level
+security, read server files, run programs. Give it a login that can only act as the app:
+1. Coolify → `techcadd-panel` → **Terminal**: `node scripts/create-db-login.mjs`. It creates the login `techcadd_web` and prints its URL.
+2. Environment Variables: add `DATABASE_OWNER_URL` = the current `DATABASE_URL` (unchanged), then set `DATABASE_URL` = the printed URL.
+3. Redeploy. Migrations, data reset and Recycle Bin purge use the owner URL; everything else the new login.
+
+## 3b. Coolify itself
+The Coolify dashboard is the key to everything (every secret, the database). Open it only over HTTPS on a domain
+(Settings → Instance's Domain, e.g. `https://coolify.<your domain>`), switch on two-factor sign-in for every Coolify
+user (Profile → Two-factor), and close port 8000 to the internet (server firewall: allow it from your office IP only,
+or use the domain). Sign-in over plain `http://<ip>:8000` sends the password unencrypted.
 
 ## 4. Daily jobs
 Application → **Scheduled Tasks** → add these two:

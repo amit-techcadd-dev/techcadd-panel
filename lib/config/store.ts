@@ -128,8 +128,8 @@ export async function getBranchEmail(branchId: string): Promise<BranchEmail> {
   return value
 }
 
-/** Who sets a branch's mail server: its branch manager, or head office while working in that branch. */
-export const canManageBranchEmail = (a: Actor) => !!a.branchId && (a.role === 'super_admin' || a.role === 'branch_manager' || !!a.roles?.includes('branch_manager'))
+/** Who sets a branch's mail server: its branch manager (not one shared in for their own work only), or head office while working in that branch. */
+export const canManageBranchEmail = (a: Actor) => !!a.branchId && !a.ownOnly && (a.role === 'super_admin' || a.role === 'branch_manager' || !!a.roles?.includes('branch_manager'))
 
 /**
  * A branch works only once its own mail server is set up: until then its staff cannot add or change anything (head

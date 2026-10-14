@@ -3,6 +3,7 @@ import { getActor } from '@/lib/auth/current'
 import { branchEmailBlock } from '@/lib/config/store'
 import { withTenant } from '@/lib/db/withTenant'
 import { createNote, setSyllabusFile, uploadAnswerSheet } from '@/modules/teaching/service'
+import { userMessage } from '@/lib/errors'
 
 export const dynamic = 'force-dynamic'
 
@@ -38,7 +39,6 @@ export async function POST(req: Request) {
     revalidatePath('/', 'layout')
     return Response.json({ ok: true, data })
   } catch (e) {
-    const zod = (e as { issues?: { message: string }[] }).issues
-    return Response.json({ ok: false, error: zod ? zod.map((i) => i.message).join('; ') : e instanceof Error ? e.message : 'Upload failed' }, { status: 400 })
+    return Response.json({ ok: false, error: userMessage(e, 'Upload failed') }, { status: 400 })
   }
 }

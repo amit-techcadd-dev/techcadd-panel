@@ -5,6 +5,7 @@ import { toCsv, toPdf, toXlsx, type Sheet } from '@/lib/export/formats'
 import { todayIST } from '@/lib/ist'
 import type { ListQuery } from '@/lib/list-query'
 import { EXPORTS, MAX_ROWS } from '@/modules/exports/lists'
+import { userMessage } from '@/lib/errors'
 
 export const dynamic = 'force-dynamic'
 
@@ -51,6 +52,6 @@ export async function GET(req: Request) {
       headers: { 'Content-Type': TYPES[format], 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' },
     })
   } catch (e) {
-    return new Response(e instanceof Error ? e.message : 'Could not make the file', { status: 500 })
+    return new Response(userMessage(e, 'Could not make the file'), { status: 500 })
   }
 }

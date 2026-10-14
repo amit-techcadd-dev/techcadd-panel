@@ -5,6 +5,7 @@
 // once it is set up there; until then, from the central one.
 import { branchEmailReady, getBranchEmail, getConfig, type Channel, type EmailConfig, type SmsConfig, type WhatsAppConfig } from '@/lib/config/store'
 import { emailHtml, emailText, LOGO_CID, logoPng } from './layout'
+import { assertPublicHost } from '@/lib/net-guard'
 
 export type { Channel }
 export type Outgoing = { channel: Channel; to: string; body: string; template: string; subject?: string; html?: string }
@@ -63,11 +64,23 @@ const subjectOf = (m: Outgoing) => m.subject ?? SUBJECT[m.template] ?? 'techcadd
 
 /** Any SMTP mailbox (Gmail: use a Google "app password", not the account password). One transport per mailbox setting. */
 const transports = new Map<string, import('nodemailer').Transporter>()
+/** What a branch sees when its mail server fails: the kind of failure, never the server's own reply (no probing with it). */
+function plainSmtpError(e: unknown): string {
+  const { code, responseCode } = e as { code?: string; responseCode?: number }
+  if (code === 'EAUTH') return 'The mail server refused the login: check the user and password (Gmail needs an app password)'
+  if (code === 'ETLS') return 'The secure connection failed: check the security setting (SSL for port 465, STARTTLS for 587)'
+  if (code && ['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'EDNS', 'ECONNREFUSED', 'EHOSTUNREACH'].includes(code)) return 'Could not connect to the mail server: check the address, port and security'
+  if (code === 'EENVELOPE') return 'The mail server refused the sender or recipient address'
+  return responseCode ? `The mail server refused the message (code ${responseCode})` : 'The e-mail could not be sent'
+}
+
 function smtp(c: EmailConfig, password: string, name = 'smtp'): Provider {
+  const branch = name === 'branch-smtp'
   return {
     name,
     async send(m: Outgoing): Promise<SendResult> {
       try {
+        if (branch) await assertPublicHost(c.host) // checked again here: the name may point somewhere else since it was saved
         const id = JSON.stringify([c.host, c.port, c.security, c.user, password])
         let t = transports.get(id)
         if (!t) {
@@ -89,7 +102,8 @@ function smtp(c: EmailConfig, password: string, name = 'smtp'): Provider {
       } catch (e) {
         const code = (e as { responseCode?: number }).responseCode
         // 5xx = rejected for good (bad address, bad login); anything else (network, 4xx) is worth retrying
-        return { ok: false, error: `SMTP: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300), retryable: !(code && code >= 500) }
+        const error = branch ? plainSmtpError(e) : `SMTP: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300)
+        return { ok: false, error, retryable: !(code && code >= 500) }
       }
     },
   }

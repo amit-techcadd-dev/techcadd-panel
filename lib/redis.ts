@@ -32,6 +32,16 @@ export async function underLimit(key: string, limit: number, windowSec: number):
   }
 }
 
+/** True once `key` has been counted `limit` times in its window (reads only; does not count). */
+export async function limitReached(key: string, limit: number): Promise<boolean> {
+  try {
+    return Number(await redis.get(key)) >= limit
+  } catch {
+    const cur = mem.get(key)
+    return !!cur && cur.until >= Date.now() && cur.n >= limit
+  }
+}
+
 export async function clearLimit(key: string) {
   mem.delete(key)
   await redis.del(key).catch(() => {})

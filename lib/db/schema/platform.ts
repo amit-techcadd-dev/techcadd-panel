@@ -59,6 +59,12 @@ export const loginLocks = pgTable('login_locks', {
   lastFailedAt: timestamp('last_failed_at', { withTimezone: true }),
 })
 
+/** Sign-ins ended with "Sign out": the session id, until its cookie would have expired anyway. */
+export const revokedSessions = pgTable('revoked_sessions', {
+  sid: text('sid').primaryKey(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+}, (t) => [index('revoked_sessions_expires_idx').on(t.expiresAt)])
+
 /** IPs blocked (by hand, or automatically after the ladder) or always allowed. */
 export const ipRules = pgTable(
   'ip_rules',

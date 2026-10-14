@@ -9,6 +9,15 @@ import { toCsv } from '../modules/integrations/api'
 import { ownsRegistration } from '../modules/portal/study'
 import { createNote } from '../modules/teaching/service'
 import { askForHelp, chooseHelper, closeHelp, listHelp, offerHelp, withdrawOffer } from '../modules/teaching/service'
+import { can } from '../lib/auth/permissions'
+import { canManageBranchEmail } from '../lib/config/store'
+import { createEnquiry } from '../modules/enquiries/service'
+import { cleanQuery } from '../lib/list-query-sql'
+import { assertPublicHost, isInternalIp } from '../lib/net-guard'
+import { userMessage } from '../lib/errors'
+import { serverSecret } from '../lib/auth/secret'
+import { loadUserStateIn } from '../modules/auth/account'
+import { aadhaarColumns, openAadhaar } from '../modules/people/aadhaar-store'
 
 class Rollback extends Error {}
 let failed = 0
@@ -16,7 +25,7 @@ const check = (n: string, ok: boolean, x = '') => { console.log(`${ok ? 'PASS' :
 async function throws(tx: Tx, name: string, fn: () => Promise<unknown>, match?: RegExp) {
   await tx.execute(sql`savepoint sp`)
   try { await fn(); check(name, false, 'expected error') }
-  catch (e) { await tx.execute(sql`rollback to savepoint sp`); const msg = String(e); check(name, !match || match.test(msg), match ? msg.slice(0, 140) : '') }
+  catch (e) { await tx.execute(sql`rollback to savepoint sp`); const msg = `${e} ${(e as { cause?: unknown }).cause ?? ''}`; check(name, !match || match.test(msg), match ? msg.slice(0, 140) : '') }
 }
 const as = async (tx: Tx, a: Actor) => { await tx.execute(sql`reset role`); await applyTenant(tx, a) }
 /** The server's own connection (as the lookups run): sees every branch. */
@@ -132,6 +141,46 @@ async function main() {
       check('a note shared with trainers: another trainer sees it', (await tx.execute(sql`select 1 from notes where title = 'Trainer tips'`)).rows.length === 1)
       await as(tx, frontA)
       check('... front desk of another branch does not', (await tx.execute(sql`select 1 from notes where title = 'Trainer tips'`)).rows.length === 0)
+
+      // ---- 7. the October 2026 review
+      // the database itself refuses what only head office may do
+      await as(tx, mgrA)
+      await throws(tx, 'a branch cannot give the super admin role (database rule)', () => tx.execute(sql`insert into user_roles (user_id, role) values (${couns2.userId}, 'super_admin')`), /Only head office can give/)
+      await throws(tx, 'a branch cannot reset a login head office made (database rule)', () => tx.execute(sql`update users set password_hash = 'x2' where id = ${cnA.id}`), /Head office made this login/)
+      await throws(tx, 'a branch cannot move a person to another branch by an edit (database rule)', () => tx.execute(sql`update persons set branch_id = ${b.id} where phone = '9855500001'`), /transfer|row-level|Failed query/)
+      await tx.execute(sql`reset role`)
+      // staff shared into a branch for their own work only do not run that branch
+      const shared = { role: 'branch_manager', roles: ['branch_manager'], ownOnly: true }
+      check('own work only: no user management or settings in that branch', !can(shared, 'update', 'user') && !can(shared, 'create', 'user') && !can(shared, 'update', 'setting') && can(shared, 'read', 'user'))
+      check('own work only: not the branch mail server', !canManageBranchEmail({ userId: ua.id, role: 'branch_manager', roles: ['branch_manager'], branchId: b.id, ownOnly: true }))
+      check('... their day-to-day work stays', can(shared, 'create', 'registration') && can(shared, 'create', 'fee'))
+      // a new lead is given to someone else only by those who hand out leads
+      await as(tx, frontA)
+      await throws(tx, 'front desk cannot assign a new lead to another login', () => createEnquiry(tx, frontA, { person: { firstName: 'Assign', phone: '9855500044' }, departmentId: dept.id, assignedTo: ub.id }), /Forbidden/)
+      await tx.execute(sql`reset role`)
+      // search and sort input is taken literally
+      check('a search for "%" is not a wildcard', cleanQuery({ q: '50%_off' }).like === String.raw`%50\%\_off%`, String(cleanQuery({ q: '50%_off' }).like))
+      check('an inherited name is not a sort key', cleanQuery({ sort: 'constructor' }).sort === '' && cleanQuery({ sort: '__proto__' }).sort === '' && cleanQuery({ sort: 'name' }).sort === 'name')
+      // outgoing connections never reach the server's own network
+      check('internal addresses are recognised', ['127.0.0.1', '10.0.0.5', '172.17.0.2', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '::1', 'fd00::1', '::ffff:127.0.0.1'].every(isInternalIp) && !isInternalIp('8.8.8.8'))
+      for (const host of ['postgres', 'techcadd-panel-redis', 'localhost', '127.0.0.1', '169.254.169.254']) {
+        check(`a mail server / webhook at "${host}" is refused`, await assertPublicHost(host).then(() => false, () => true))
+      }
+      // database errors are not shown as they are
+      const dbErr = Object.assign(new Error('Failed query: select secret from users'), { cause: Object.assign(new Error('relation "x" does not exist'), { code: '42P01' }) })
+      check('a database error reaches the user as a plain sentence', userMessage(dbErr) === 'Something went wrong. Please try again.')
+      check('... a business rule is shown as written', userMessage(new Error('Nothing is due')) === 'Nothing is due')
+      // weak secrets stop the panel
+      const saved = process.env.CRON_SECRET
+      process.env.CRON_SECRET = 'short'
+      check('a short secret is refused', (() => { try { serverSecret('CRON_SECRET'); return false } catch { return true } })())
+      process.env.CRON_SECRET = saved
+      // "Sign out" ends the sign-in for good
+      await tx.execute(sql`insert into revoked_sessions (sid, expires_at) values ('test-sid-1', now() + interval '1 hour')`)
+      check('a signed-out session is refused', (await loadUserStateIn(tx, ua.id, 'test-sid-1'))?.signedOut === true && (await loadUserStateIn(tx, ua.id, 'other-sid'))?.signedOut === false)
+      // Aadhaar numbers are stored encrypted
+      const aad = aadhaarColumns('2345 6789 0124')
+      check('an Aadhaar number is stored sealed, with the last 4 apart', !!aad.aadhaarNo && !aad.aadhaarNo.includes('234567890124') && aad.aadhaarLast4 === '0124' && openAadhaar(aad.aadhaarNo) === '234567890124')
 
       throw new Rollback()
     })

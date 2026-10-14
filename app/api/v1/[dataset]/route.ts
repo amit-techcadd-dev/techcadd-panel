@@ -1,4 +1,5 @@
 import { serveApi } from '@/modules/integrations/api'
+import { userMessage } from '@/lib/errors'
 
 export const dynamic = 'force-dynamic'
 
@@ -9,6 +10,6 @@ export async function GET(req: Request, ctx: RouteContext<'/api/v1/[dataset]'>) 
     const r = await serveApi(dataset, req)
     return new Response(r.body, { status: r.status, headers: { 'Content-Type': r.type, 'Cache-Control': 'no-store' } })
   } catch (e) {
-    return Response.json({ error: e instanceof Error ? e.message : 'Server error' }, { status: 500 })
+    return Response.json({ error: userMessage(e, 'Server error') }, { status: 500 })
   }
 }

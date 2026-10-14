@@ -33,6 +33,8 @@ export function trainerIndex(t: Pick<TrainerRow, 'attendance' | 'testAvg' | 'syl
 export async function leaderboards(actor: Actor, p: Period, show: { admissions: boolean; teaching: boolean }, batchId: string | null = null): Promise<Leaderboards> {
   const b = actor.branchId ?? null
   const inBranch = (col: ReturnType<typeof sql>) => sql`(${b}::uuid is null or ${col} = ${b}::uuid)`
+  // working in a second branch for their own work only: just their own row, their own batches and their own students
+  const own = actor.ownOnly ? actor.userId : null
   return withSystem(async (tx) => {
     let admissions: AdmissionsRow[] | null = null
     if (show.admissions) {
@@ -52,6 +54,7 @@ export async function leaderboards(actor: Actor, p: Period, show: { admissions: 
         from leads l join users u on u.id = l.uid left join branches br on br.id = u.branch_id left join ups on ups.uid = u.id
         group by u.id, u.name, br.name`)).rows
       admissions = rows
+        .filter((r) => !own || r.id === own)
         .map((r) => ({ userId: r.id, name: r.name, branch: r.branch, leads: r.leads, visited: r.visited, joined: r.joined, conversion: r.leads ? Math.round((r.joined / r.leads) * 1000) / 10 : 0, followUps: r.follow_ups }))
         .sort((x, y) => Number(y.leads >= MIN_LEADS) - Number(x.leads >= MIN_LEADS) || y.conversion - x.conversion || y.joined - x.joined || y.leads - x.leads)
     }
@@ -63,7 +66,7 @@ export async function leaderboards(actor: Actor, p: Period, show: { admissions: 
       const rows = (await tx.execute<{ id: string; name: string; branch: string | null; batches: number; att: string | null; sessions: number; tst: string | null; tests: number; syl: string | null; help: number }>(sql`
         with tb as (
           select b.id, b.trainer_id, b.course_id, b.is_active from batches b
-          where b.deleted_at is null and b.trainer_id is not null and ${inBranch(sql`b.branch_id`)}
+          where b.deleted_at is null and b.trainer_id is not null and ${inBranch(sql`b.branch_id`)} ${own ? sql`and b.trainer_id = ${own}::uuid` : sql``}
         ), att as (
           select tb.trainer_id, avg(a.present::int) as pct, count(distinct s.id)::int as sessions
           from tb join class_sessions s on s.batch_id = tb.id and s.session_date between ${p.from}::date and ${p.to}::date
@@ -108,7 +111,8 @@ export async function leaderboards(actor: Actor, p: Period, show: { admissions: 
         from registrations r join persons p on p.id = r.person_id left join courses c on c.id = r.course_id left join departments d on d.id = r.department_id
           left join branches br on br.id = r.branch_id left join att on att.registration_id = r.id left join tst on tst.registration_id = r.id
         where r.status in ('active', 'completed') and r.deleted_at is null and ${inBranch(sql`r.branch_id`)} and (att.registration_id is not null or tst.registration_id is not null)
-          ${batchId ? sql`and exists (select 1 from batch_members m where m.registration_id = r.id and m.batch_id = ${batchId}::uuid)` : sql``}`)).rows
+          ${batchId ? sql`and exists (select 1 from batch_members m where m.registration_id = r.id and m.batch_id = ${batchId}::uuid)` : sql``}
+          ${own ? sql`and (r.created_by = ${own}::uuid or exists (select 1 from batch_members m join batches ob on ob.id = m.batch_id where m.registration_id = r.id and ob.trainer_id = ${own}::uuid))` : sql``}`)).rows
       students = srows
         .map((r) => {
           const attendance = pct(r.att), testAvg = pct(r.tst)
@@ -118,7 +122,7 @@ export async function leaderboards(actor: Actor, p: Period, show: { admissions: 
         .sort((x, y) => y.score - x.score || y.sessions + y.tests - (x.sessions + x.tests) || x.name.localeCompare(y.name))
         .slice(0, 100)
 
-      batches = (await tx.execute<{ id: string; name: string }>(sql`select id, name from batches where deleted_at is null and is_active and ${inBranch(sql`branch_id`)} order by name limit 300`)).rows
+      batches = (await tx.execute<{ id: string; name: string }>(sql`select id, name from batches where deleted_at is null and is_active and ${inBranch(sql`branch_id`)} ${own ? sql`and trainer_id = ${own}::uuid` : sql``} order by name limit 300`)).rows
     }
     return { admissions, trainers, students, batches }
   })

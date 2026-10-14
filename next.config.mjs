@@ -1,6 +1,7 @@
-// Everything is served from this origin. Next.js inlines small bootstrap scripts and styles, hence 'unsafe-inline';
-// dev mode (React refresh) additionally needs 'unsafe-eval' and a websocket. 'wasm-unsafe-eval' lets the photo check on
-// the registration page run its face detector (WebAssembly, served from this origin).
+// The baseline policy for every response. Pages also get a stricter one per request from proxy.ts (scripts only with
+// that request's nonce); a browser enforces both, so on pages an inline script without the nonce is refused. This one
+// stays for what proxy.ts does not see. Dev mode (React refresh) additionally needs 'unsafe-eval' and a websocket.
+// 'wasm-unsafe-eval' lets the photo check on the registration page run its face detector (WebAssembly, this origin).
 const dev = process.env.NODE_ENV !== 'production'
 const CSP = [
   "default-src 'self'",

@@ -4,13 +4,12 @@
 // not be passed off as a session cookie (or the other way round).
 import { createHmac } from 'crypto'
 import { jwtVerify, SignJWT } from 'jose'
+import { serverSecret } from './secret'
 
 export const RESET_MINUTES = 30
 
 const key = () => {
-  const s = process.env.AUTH_SECRET
-  if (!s || s.startsWith('changeme')) throw new Error('AUTH_SECRET is not set to a real secret')
-  return createHmac('sha256', s).update('password-reset').digest()
+  return createHmac('sha256', serverSecret('AUTH_SECRET')).update('password-reset').digest()
 }
 
 export const signResetToken = (userId: string, pwv: number) =>

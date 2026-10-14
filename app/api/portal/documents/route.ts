@@ -3,6 +3,7 @@ import { getActor } from '@/lib/auth/current'
 import { withTenant } from '@/lib/db/withTenant'
 import { MAX_DOC_BYTES } from '@/modules/documents/service'
 import { myUpload } from '@/modules/portal/service'
+import { userMessage } from '@/lib/errors'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,6 +23,6 @@ export async function POST(req: Request) {
     revalidatePath('/', 'layout')
     return Response.json({ ok: true, id: doc.id })
   } catch (e) {
-    return Response.json({ ok: false, error: e instanceof Error ? e.message : 'Upload failed' }, { status: 400 })
+    return Response.json({ ok: false, error: userMessage(e, 'Upload failed') }, { status: 400 })
   }
 }

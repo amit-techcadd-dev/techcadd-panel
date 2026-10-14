@@ -34,6 +34,8 @@ export type MatchQuery = z.input<typeof query>
 
 /** Anyone who adds people or looks at students may ask. */
 export const mayMatch = (a: Actor) => a.role !== 'student' && (can(a, 'create', 'call') || can(a, 'create', 'enquiry') || can(a, 'create', 'registration') || can(a, 'read', 'registration'))
+/** Opening another branch's person in full is for filling in a new record: only those who add calls, leads or admissions. */
+const mayOpenMatch = (a: Actor) => a.role !== 'student' && (can(a, 'create', 'call') || can(a, 'create', 'enquiry') || can(a, 'create', 'registration'))
 
 const maskPhone = (p: string) => { const d = p.replace(/\D/g, ''); return d.length >= 6 ? `${d.slice(0, 2)}••••••${d.slice(-2)}` : '••••' }
 /** Another branch's person: only enough to recognise them. */
@@ -54,9 +56,10 @@ export async function branchMatchesIn(tx: Tx, actor: Actor, raw: MatchQuery): Pr
 
 /** "Use these details": the full record of one match, only if it really matches what was typed. Logged and rate-limited. */
 export async function branchMatchDetails(actor: Actor, raw: MatchQuery, personId: string): Promise<BranchMatch> {
-  if (!mayMatch(actor)) throw new Error('Forbidden: look up people')
+  if (!mayOpenMatch(actor)) throw new Error('Forbidden: open people from other branches')
   const id = z.string().uuid().parse(personId)
   if (!(await underLimit(`match-detail:${actor.userId}`, 30, 600))) throw new Error('Too many people opened: wait a few minutes')
+  if (!(await underLimit(`match-detail-day:${actor.userId}`, 150, 24 * 3600))) throw new Error('Too many people opened today: try again tomorrow')
   return withSystem((tx) => branchMatchDetailsIn(tx, actor, raw, id))
 }
 export async function branchMatchDetailsIn(tx: Tx, actor: Actor, raw: MatchQuery, personId: string): Promise<BranchMatch> {

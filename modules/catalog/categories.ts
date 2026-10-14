@@ -13,7 +13,7 @@ import { sniffMime } from '@/modules/documents/service'
 export const MAX_SIGNATURE_BYTES = 1024 * 1024
 const isSuper = (a: Actor) => a.role === 'super_admin'
 /** A branch admin may ask for a category; head office adds them directly. */
-export const canRequestCategory = (a: Actor) => isSuper(a) || (a.roles ?? [a.role]).includes('branch_manager')
+export const canRequestCategory = (a: Actor) => isSuper(a) || (!a.ownOnly && (a.roles ?? [a.role]).includes('branch_manager'))
 
 export type CategoryRow = {
   id: string; name: string; remark: string | null; headName: string | null; hasSignature: boolean; isActive: boolean
@@ -86,6 +86,8 @@ function checkSignature(bytes: Buffer) {
 }
 
 export async function setCategorySignature(tx: Tx, actor: Actor, id: string, bytes: Buffer) {
+  // the head's signature prints on certificates: only those who may add a category set it (not any login of the branch)
+  if (!canRequestCategory(actor)) throw new Error('Only a branch admin or head office can set the signature')
   const mime = checkSignature(bytes)
   const [cur] = await tx.select().from(departments).where(eq(departments.id, id)).for('update')
   if (!cur) throw new Error('Category not found')

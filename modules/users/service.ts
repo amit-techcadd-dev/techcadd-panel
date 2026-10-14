@@ -45,8 +45,12 @@ export type StaffRow = { id: string; name: string; email: string; phone: string 
  */
 export async function assertBranchMayChange(tx: Tx, actor: Actor, userId: string) {
   if (actor.role === 'super_admin') return
-  const [u] = await tx.select({ branchMade: users.branchMade }).from(users).where(eq(users.id, userId))
+  const [u] = await tx.select({ branchMade: users.branchMade, branchId: users.branchId }).from(users).where(eq(users.id, userId))
+  if (u && u.branchId !== actor.branchId) throw new Error('This person belongs to another branch; only head office can change them')
   if (u && !u.branchMade) throw new Error('Head office made this login, so only head office can change it')
+  // only someone who could have given every staff role this login holds may change it (no switching off a fellow manager)
+  const held = (await tx.select().from(userRoles).where(eq(userRoles.userId, userId))).map((r) => r.role).filter((r) => r !== 'student')
+  if (held.length) await assertMayGrant(tx, actor, held).catch(() => { throw new Error('Forbidden: only head office can change a manager or admin') })
 }
 
 export async function listUsers(tx: Tx, actor: Actor): Promise<StaffRow[]> {

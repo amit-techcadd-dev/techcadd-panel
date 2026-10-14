@@ -7,6 +7,7 @@ import { jwtVerify, SignJWT } from 'jose'
 import type { Session } from '@/lib/auth/session'
 import { log } from '@/lib/log'
 import { providerFor } from '@/lib/notify/providers'
+import { serverSecret } from '@/lib/auth/secret'
 
 export const TWO_FACTOR_COOKIE = 'tc_2fa'
 export const CODE_MINUTES = 10
@@ -17,8 +18,7 @@ export type Purpose = 'login' | 'enable' | 'password'
 export type Challenge = { userId: string; email: string; purpose: Purpose; ch: string; session?: Session }
 
 const key = () => {
-  const s = process.env.AUTH_SECRET
-  if (!s || s.startsWith('changeme')) throw new Error('AUTH_SECRET is not set to a real secret')
+  const s = serverSecret('AUTH_SECRET')
   // Derived, never the session key itself: a challenge can not be passed off as a session cookie.
   return createHmac('sha256', s).update('two-factor').digest()
 }

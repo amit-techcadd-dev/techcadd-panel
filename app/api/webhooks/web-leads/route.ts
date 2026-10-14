@@ -1,9 +1,9 @@
 import { timingSafeEqual } from 'crypto'
 import { clientIpFrom } from '@/lib/client-ip'
 import { withSystem } from '@/lib/db/withTenant'
-import { log } from '@/lib/log'
 import { underLimit } from '@/lib/redis'
 import { ingestWebLead } from '@/modules/web-leads/service'
+import { userMessage } from '@/lib/errors'
 
 export const dynamic = 'force-dynamic'
 
@@ -40,10 +40,7 @@ export async function POST(req: Request) {
     try {
       results.push(await withSystem((tx) => ingestWebLead(tx, item as never)))
     } catch (e) {
-      const issues = (e as { issues?: { message: string; path: (string | number)[] }[] }).issues
-      const error = issues ? issues.map((i) => `${i.path.join('.') || 'lead'}: ${i.message}`).join('; ') : e instanceof Error ? e.message : 'failed'
-      if (!issues) log.error('weblead.error', { error: e })
-      results.push({ status: 'error', error })
+      results.push({ status: 'error', error: userMessage(e, 'failed', 'weblead.error') })
     }
   }
   const count = (s: string) => results.filter((r) => r.status === s).length

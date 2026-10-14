@@ -2,6 +2,7 @@ import { revalidatePath } from 'next/cache'
 import { getActor } from '@/lib/auth/current'
 import { withTenant } from '@/lib/db/withTenant'
 import { MAX_SIGNATURE_BYTES, setAuthorisedSignature, setCategorySignature } from '@/modules/catalog/categories'
+import { userMessage } from '@/lib/errors'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,6 +27,6 @@ export async function POST(req: Request) {
     revalidatePath('/', 'layout')
     return Response.json({ ok: true })
   } catch (e) {
-    return Response.json({ ok: false, error: e instanceof Error ? e.message : 'Upload failed' }, { status: 400 })
+    return Response.json({ ok: false, error: userMessage(e, 'Upload failed') }, { status: 400 })
   }
 }

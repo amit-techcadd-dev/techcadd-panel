@@ -6,6 +6,7 @@ import { MAX_DOC_BYTES } from '@/modules/documents/service'
 import { MAX_PROOFS, MAX_SLIPS } from '@/modules/fees/plan'
 import { recordPaymentWithProof } from '@/modules/fees/service'
 import { loginAfterFirstPayment } from '@/modules/users/student-login'
+import { userMessage } from '@/lib/errors'
 
 export const dynamic = 'force-dynamic'
 
@@ -35,7 +36,6 @@ export async function POST(req: Request) {
     const login = await loginAfterFirstPayment(actor, text('registrationId') ?? '')
     return Response.json({ ok: true, receiptNo: r.receipt.receiptNo, balanceAfter: r.balanceAfter, login })
   } catch (e) {
-    const zod = (e as { issues?: { message: string }[] }).issues
-    return Response.json({ ok: false, error: zod ? zod.map((i) => i.message).join('; ') : e instanceof Error ? e.message : 'Could not save the payment' }, { status: 400 })
+    return Response.json({ ok: false, error: userMessage(e, 'Could not save the payment') }, { status: 400 })
   }
 }

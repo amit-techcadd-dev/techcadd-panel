@@ -11,7 +11,7 @@ import { randomBytes } from 'crypto'
 import { hash } from '@node-rs/argon2'
 import pg from 'pg'
 
-const url = process.env.DATABASE_URL
+const url = process.env.DATABASE_OWNER_URL || process.env.DATABASE_URL // the tables' owner when the app has its own login
 if (!url) { console.error('DATABASE_URL is not set (run this inside the app container)'); process.exit(1) }
 const email = (process.argv[2] ?? '').trim().toLowerCase()
 const client = new pg.Client({ connectionString: url })

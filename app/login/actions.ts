@@ -4,15 +4,16 @@ import { redirect } from 'next/navigation'
 import { after } from 'next/server'
 import { z } from 'zod'
 import { appOrigin } from '@/lib/app-url'
-import { cookieOptions, SESSION_COOKIE, signSession } from '@/lib/auth/session'
+import { cookieOptions, readSession, SESSION_COOKIE, signSession, type Session } from '@/lib/auth/session'
 import { httpsRequest } from '@/lib/auth/https-request'
 import { audit } from '@/lib/audit'
 import { clientIpFrom } from '@/lib/client-ip'
 import { fillIpGeo } from '@/lib/ip-geo'
 import { withSystem } from '@/lib/db/withTenant'
-import { clearLimit, underLimit } from '@/lib/redis'
+import { clearLimit, limitReached, underLimit } from '@/lib/redis'
 import { logAttempt, type Ctx } from '@/modules/auth/guard'
 import { login } from '@/modules/auth/login'
+import { revokeSession } from '@/modules/auth/account'
 import { CODE_MINUTES, codeMatches, newCode, readChallenge, sendCode, signChallenge, TWO_FACTOR_COOKIE, twoFactorCookieOptions } from '@/modules/auth/two-factor'
 import { resetPasswordByLink, resetRequestAllowed, sendResetLink } from '@/modules/auth/reset'
 
@@ -47,18 +48,25 @@ export async function loginAction(_: { error?: string } | undefined, form: FormD
 export type VerifyState = { error?: string; sent?: boolean } | undefined
 
 const EXPIRED = 'This code has expired. Go back and sign in again.'
+const WRONG_CODES_PER_DAY = 20
+const TOO_MANY_TODAY = 'Too many wrong codes today. Try again tomorrow, or ask head office.'
 
 /** Second step of a two-step sign-in: the e-mailed code starts the session. */
 export async function verifyTwoFactorAction(_: VerifyState, form: FormData): Promise<VerifyState> {
   const jar = await cookies()
   const c = await readChallenge(jar.get(TWO_FACTOR_COOKIE)?.value, 'login')
   if (!c?.session) return { error: EXPIRED }
+  // beyond the short window, a day's cap on wrong codes: guessing a 6-digit code must never become a matter of patience
+  if (await limitReached(`2fa:wrong:${c.userId}`, WRONG_CODES_PER_DAY)) return { error: TOO_MANY_TODAY }
   if (!(await underLimit(`2fa:try:${c.userId}`, 6, CODE_MINUTES * 60))) return { error: 'Too many wrong codes. Sign in again in 10 minutes.' }
   const ctx = await requestCtx()
   if (!codeMatches(c, String(form.get('code') ?? ''))) {
     await logAttempt({ email: c.email, userId: c.userId, result: 'two_factor_wrong', ...ctx })
+    if (!(await underLimit(`2fa:wrong:${c.userId}`, WRONG_CODES_PER_DAY, 24 * 3600))) { jar.delete(TWO_FACTOR_COOKIE); return { error: TOO_MANY_TODAY } }
     return { error: 'That code is not correct' }
   }
+  // a code starts one session only: the same cookie and code cannot be replayed for another
+  if (!(await underLimit(`2fa:used:${c.ch}`, 1, CODE_MINUTES * 60))) return { error: EXPIRED }
   await clearLimit(`2fa:try:${c.userId}`)
   await logAttempt({ email: c.email, userId: c.userId, result: 'success', ...ctx })
   await withSystem((tx) => audit(tx, { userId: c.userId, role: c.session!.role, branchId: c.session!.branchId }, { action: 'login', entity: 'user', entityId: c.userId, ip: ctx.ip ?? undefined }))
@@ -81,6 +89,8 @@ export async function resendTwoFactorAction(): Promise<VerifyState> {
 
 export async function logoutAction() {
   const jar = await cookies()
+  const s = await readSession(jar.get(SESSION_COOKIE)?.value) as (Session & { exp?: number }) | null
+  if (s?.sid && s.exp) await revokeSession(s.sid, new Date(s.exp * 1000)).catch(() => {}) // still signs out this browser
   jar.delete(SESSION_COOKIE)
   jar.delete(TWO_FACTOR_COOKIE)
   redirect('/login')

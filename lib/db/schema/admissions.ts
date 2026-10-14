@@ -23,7 +23,8 @@ export const persons = pgTable(
     guardianPhone: text('guardian_phone'),
     email: text('email'),
     address: text('address'),
-    aadhaarNo: text('aadhaar_no'), // 12 digits, no spaces
+    aadhaarNo: text('aadhaar_no'), // sealed (modules/people/aadhaar-store): never read or written directly
+    aadhaarLast4: text('aadhaar_last4'), // last 4 digits, for display
     createdAt: createdAt(),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     userId: uuid('user_id').references(() => users.id).unique(), // student portal login, if any

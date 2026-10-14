@@ -6,7 +6,7 @@
 // Runs as the database owner (TRUNCATE ignores row-level security and row triggers, so issued certificates and
 // receipts can be cleared). Either everything listed goes, or nothing does.
 import { sql } from 'drizzle-orm'
-import { db } from '@/lib/db/client'
+import { ownerDb as db } from '@/lib/db/client' // owner: TRUNCATE / purge (see lib/db/client.ts)
 import { log } from '@/lib/log'
 
 const KEEP = ['users', 'user_roles', 'roles', 'settings', 'app_config', 'letter_templates', 'signature_images', 'lookups', 'lead_categories', 'departments', 'api_keys', 'webhooks', 'web_leads']
