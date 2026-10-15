@@ -81,17 +81,17 @@ export function RegistrationsPanel({
   const canTransfer = (r: RegistrationRow) => canReactivate && transferBranches.length > 0 && movable('transfer', r)
   const canShare = (r: RegistrationRow) => shareBranches.length > 0 && movable('share', r)
   // everything that can be done to a registration: icons in its row, labelled buttons in its View popup (delete comes last in both)
-  const actionsFor = (r: RegistrationRow): { key: string; label: string; title: string; icon: typeof Eye; href?: string; newTab?: boolean; run?: () => void }[] => [
-    { key: 'id', label: 'ID card', title: 'ID card', icon: IdCard, href: `/registrations/${r.id}/id-card`, newTab: true },
-    { key: 'fees', label: 'Fees', title: 'Fees: details, installments and fee update request', icon: IndianRupee, href: `/fees/${r.id}` },
-    { key: 'docs', label: 'Documents', title: 'Documents', icon: FolderOpen, run: () => setDocsFor(r) },
+  const actionsFor = (r: RegistrationRow): { key: string; label: string; aria: string; title: string; icon: typeof Eye; href?: string; newTab?: boolean; run?: () => void }[] => [
+    { key: 'id', label: 'ID card', aria: `ID card of ${r.regNo}`, title: 'ID card', icon: IdCard, href: `/registrations/${r.id}/id-card`, newTab: true },
+    { key: 'fees', label: 'Fees', aria: `Fees of ${r.regNo}`, title: 'Fees: details, installments and fee update request', icon: IndianRupee, href: `/fees/${r.id}` },
+    { key: 'docs', label: 'Documents', aria: `Documents of ${r.regNo}`, title: 'Documents', icon: FolderOpen, run: () => setDocsFor(r) },
     ...(canUpdate ? [
-      { key: 'edit', label: 'Edit', title: 'Edit: project certificate, mode of classes, internship letters', icon: Pencil, run: () => setLettersFor(r) },
-      { key: 'dates', label: 'Edit dates', title: 'Edit dates (back-date)', icon: CalendarClock, run: () => setDating(r) },
+      { key: 'edit', label: 'Edit', aria: `Edit ${r.regNo}`, title: 'Edit: project certificate, mode of classes, internship letters', icon: Pencil, run: () => setLettersFor(r) },
+      { key: 'dates', label: 'Edit dates', aria: `Edit dates of ${r.regNo}`, title: 'Edit dates (back-date)', icon: CalendarClock, run: () => setDating(r) },
     ] : []),
-    ...(canUpdate && REG_TRANSITIONS[r.status].length > 0 && (r.status !== 'discontinued' || canReactivate) ? [{ key: 'status', label: 'Update status', title: 'Update status: active, on hold, discontinued', icon: RefreshCw, run: () => setEditing(r) }] : []),
-    ...(canTransfer(r) ? [{ key: 'transfer', label: 'Transfer', title: 'Transfer to another branch', icon: ArrowRightLeft, run: () => setMoving(r) }] : []),
-    ...(canShare(r) ? [{ key: 'share', label: 'Share', title: 'Classes in another branch too (shared student)', icon: Share2, run: () => setSharing(r) }] : []),
+    ...(canUpdate && REG_TRANSITIONS[r.status].length > 0 && (r.status !== 'discontinued' || canReactivate) ? [{ key: 'status', label: 'Update status', aria: `Update status of ${r.regNo}`, title: 'Update status: active, on hold, discontinued', icon: RefreshCw, run: () => setEditing(r) }] : []),
+    ...(canTransfer(r) ? [{ key: 'transfer', label: 'Transfer', aria: `Transfer ${r.regNo}`, title: 'Transfer to another branch', icon: ArrowRightLeft, run: () => setMoving(r) }] : []),
+    ...(canShare(r) ? [{ key: 'share', label: 'Share', aria: `Share ${r.regNo} with another branch`, title: 'Classes in another branch too (shared student)', icon: Share2, run: () => setSharing(r) }] : []),
   ]
   const [dating, setDating] = useState<RegistrationRow | null>(null)
   const [lettersFor, setLettersFor] = useState<RegistrationRow | null>(null)
@@ -150,8 +150,8 @@ export function RegistrationsPanel({
                   <td><div className="row-actions">
                     <button className="filter-button icon-only" title="View full details" aria-label={`View ${r.regNo}`} onClick={() => setViewing(r)}><Eye size={15} /></button>
                     {actionsFor(r).map((a) => a.href
-                      ? <a key={a.key} className="filter-button icon-only" title={a.title} aria-label={`${a.label}: ${r.regNo}`} href={a.href} {...(a.newTab ? { target: '_blank', rel: 'noreferrer' } : {})}><a.icon size={15} /></a>
-                      : <button key={a.key} className="filter-button icon-only" title={a.title} aria-label={`${a.label}: ${r.regNo}`} onClick={a.run}><a.icon size={15} /></button>)}
+                      ? <a key={a.key} className="filter-button icon-only" title={a.title} aria-label={a.aria} href={a.href} {...(a.newTab ? { target: '_blank', rel: 'noreferrer' } : {})}><a.icon size={15} /></a>
+                      : <button key={a.key} className="filter-button icon-only" title={a.title} aria-label={a.aria} onClick={a.run}><a.icon size={15} /></button>)}
                     {canDelete && <DeleteButton what={`Registration ${r.regNo}`} run={() => deleteRegistrationAction(r.id)} onDone={() => router.refresh()} />}
                   </div></td>
                 </tr>
