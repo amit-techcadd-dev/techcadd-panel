@@ -7,6 +7,7 @@ import { sql } from 'drizzle-orm'
 import { log } from '@/lib/log'
 import { seal, unseal } from '@/lib/secret-box'
 import { withSystem, type Actor } from '@/lib/db/withTenant'
+import { can } from '@/lib/auth/permissions'
 
 export type Channel = 'whatsapp' | 'sms' | 'email'
 
@@ -129,7 +130,7 @@ export async function getBranchEmail(branchId: string): Promise<BranchEmail> {
 }
 
 /** Who sets a branch's mail server: its branch manager (not one shared in for their own work only), or head office while working in that branch. */
-export const canManageBranchEmail = (a: Actor) => !!a.branchId && !a.ownOnly && (a.role === 'super_admin' || a.role === 'branch_manager' || !!a.roles?.includes('branch_manager'))
+export const canManageBranchEmail = (a: Actor) => !!a.branchId && !a.ownOnly && can(a, 'update', 'branchmail')
 
 /**
  * A branch works only once its own mail server is set up: until then its staff cannot add or change anything (head

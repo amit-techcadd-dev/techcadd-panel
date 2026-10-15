@@ -17,7 +17,7 @@ const LEVEL: Record<Level, { label: string; tone: string }> = {
 }
 type Filters = { tab: string; level: string; age: string; kind: string; mine: string; branch: string; q: string }
 
-export function OverduesPanel({ data: d, filters, branches, showBranch, role }: { data: Overdues; filters: Filters; branches: { id: string; name: string }[]; showBranch: boolean; role: string }) {
+export function OverduesPanel({ data: d, filters, branches, showBranch, role }: { data: Overdues; filters: Filters; branches: { id: string; name: string }[]; showBranch: boolean; role: 'headOffice' | 'manager' | null }) {
   const router = useRouter()
   const path = usePathname()
   const [q, setQ] = useState(filters.q)
@@ -28,7 +28,7 @@ export function OverduesPanel({ data: d, filters, branches, showBranch, role }: 
   const t = d.thresholds
   const leads = d.tab === 'leads'
   const c = leads ? d.counts.leads : d.counts.fees
-  const mine = role === 'super_admin' ? 'headOffice' : role === 'branch_manager' ? 'manager' : null
+  const mine = role
   const levels: [string, string, number][] = [['', 'All overdue', c.all], ['head_office', 'With head office', c.headOffice], ['manager', 'With the branch manager', c.manager], ['owner', 'Not escalated yet', c.owner]]
   const rule = leads
     ? `A lead goes to the branch manager ${t.leadManager} day${t.leadManager === 1 ? '' : 's'} after its follow-up date, and to head office after ${t.leadHeadOffice}.`

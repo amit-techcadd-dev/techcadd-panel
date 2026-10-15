@@ -10,7 +10,7 @@ import type { BinRow, Kind } from '@/modules/ops/recycle'
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })
 
-export function RecycleBin({ rows, days, kinds }: { rows: BinRow[]; days: number; kinds: Record<string, string> }) {
+export function RecycleBin({ rows, days, kinds, canRestore, canPurge, everyBranch }: { rows: BinRow[]; days: number; kinds: Record<string, string>; canRestore: boolean; canPurge: boolean; everyBranch: boolean }) {
   const notify = useNotify()
   const router = useRouter()
   const [kind, setKind] = useState<Kind | ''>('')
@@ -23,7 +23,7 @@ export function RecycleBin({ rows, days, kinds }: { rows: BinRow[]; days: number
   return (
     <section className="page-container table-page">
       <div className="page-heading"><div><p className="eyebrow">Administration / Recycle Bin</p><h1>Recycle Bin</h1>
-        <p className="subheading">Everything deleted in the last {days} days, from every branch. Restore puts it back where it was. After {days} days it is removed for good by itself (Settings → Scheduled jobs). Payments, receipts and issued certificates are never deleted.</p></div></div>
+        <p className="subheading">Everything deleted in the last {days} days, {everyBranch ? 'from every branch' : 'in this branch'}. Restore puts it back where it was. After {days} days it is removed for good by itself (Settings → Scheduled jobs). Payments, receipts and issued certificates are never deleted.</p></div></div>
       <div className="bin-kinds">
         <button type="button" className={!kind ? 'on' : ''} onClick={() => setKind('')}>All <b>{rows.length}</b></button>
         {Object.entries(kinds).map(([k, label]) => <button key={k} type="button" className={kind === k ? 'on' : ''} onClick={() => setKind(k as Kind)}>{label} <b>{counts[k] ?? 0}</b></button>)}
@@ -43,8 +43,8 @@ export function RecycleBin({ rows, days, kinds }: { rows: BinRow[]; days: number
                   <td>{when(r.deletedAt)}<small>by {r.deletedBy ?? '—'}</small></td>
                   <td>{r.purge ? <span className={`status-badge ${r.daysLeft <= 3 ? 'status-red' : r.daysLeft <= 10 ? 'status-amber' : 'status-green'}`}><span className="status-dot" />{r.daysLeft} day{r.daysLeft === 1 ? '' : 's'}</span> : <small>Kept hidden (older records show its name)</small>}</td>
                   <td><div className="row-actions" style={{ justifyContent: 'flex-end' }}>
-                    <button type="button" className="filter-button" disabled={pending} onClick={() => act(() => restoreItemAction(r.kind, r.id), `${r.title} restored`)}><RotateCcw size={14} /> Restore</button>
-                    {r.purge && (confirm === key
+                    {canRestore && <button type="button" className="filter-button" disabled={pending} onClick={() => act(() => restoreItemAction(r.kind, r.id), `${r.title} restored`)}><RotateCcw size={14} /> Restore</button>}
+                    {canPurge && r.purge && (confirm === key
                       ? <button type="button" className="button wl-danger-fill small" disabled={pending} onClick={() => act(() => purgeItemAction(r.kind, r.id), `${r.title} deleted for good`)}>Delete for good</button>
                       : <button type="button" className="filter-button icon-only" title="Delete for good now" aria-label={`Delete ${r.title} for good`} onClick={() => setConfirm(key)}><Trash2 size={14} /></button>)}
                   </div></td>

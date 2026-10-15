@@ -6,6 +6,7 @@ import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import type { Actor, Tx } from '@/lib/db/withTenant'
+import { can } from '@/lib/auth/permissions'
 
 export type TemplateKey = 'birthday_email' | 'birthday_card' | 'certificate_email' | 'ticket_reply_email' | 'help_request_email' | 'help_chosen_email'
 type Def = { label: string; about: string; subjectLabel: string; bodyLabel: string; vars: Record<string, string>; subject: string; body: string }
@@ -115,7 +116,7 @@ export const DEFAULT_ANNOUNCEMENTS = [
 export const fillTemplate = (text: string, vars: Record<string, string | number | null | undefined>) =>
   text.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k: string) => (vars[k] == null ? m : String(vars[k])))
 
-export const canEditTemplates = (a: Actor) => a.role === 'super_admin' || a.role === 'branch_manager' || !!a.roles?.includes('branch_manager')
+export const canEditTemplates = (a: Actor) => can(a, 'update', 'template')
 
 /** The words to use in a branch: its own version, else head office's, else the built-in one. */
 export async function resolveTemplate(tx: Tx, key: TemplateKey, branchId: string | null): Promise<{ subject: string; body: string }> {

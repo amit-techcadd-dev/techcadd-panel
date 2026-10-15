@@ -6,6 +6,7 @@ import { sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import type { Actor, Tx } from '@/lib/db/withTenant'
+import { can } from '@/lib/auth/permissions'
 
 export const TICKET_CATEGORIES = [
   { key: 'fees', label: 'Fees & receipts' },
@@ -43,7 +44,8 @@ const slaHours = (p: string) => PRIORITIES.find((x) => x.key === p)?.hours ?? 24
 export const HEAD_OFFICE_AFTER_HOURS = 24
 
 const isStudent = (a: Actor) => a.role === 'student'
-const isManager = (a: Actor) => a.role === 'super_admin' || a.role === 'branch_manager' || !!a.roles?.includes('branch_manager')
+/** Who runs the help desk of the branch (the branch manager by default; head office for every branch). */
+const isManager = (a: Actor) => a.role !== 'student' && can(a, 'update', 'helpdesk')
 /** Who runs the help desk: head office and branch managers (every ticket of the branch). */
 export const canAnswerTickets = (a: Actor) => isManager(a)
 /** Who posts announcements: head office, or a branch manager for their branch. */

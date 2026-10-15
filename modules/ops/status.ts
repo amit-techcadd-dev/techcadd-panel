@@ -1,6 +1,7 @@
 // What the super admin should know about the background jobs: failures, mismatches, and jobs that stopped running.
 import { sql } from 'drizzle-orm'
 import type { Actor, Tx } from '@/lib/db/withTenant'
+import { can } from '@/lib/auth/permissions'
 
 export type SystemAlert = { job: string; text: string }
 
@@ -9,7 +10,7 @@ const DAILY = ['reminders', 'reconcile']
 const STALE_HOURS = 26
 
 export async function systemAlerts(tx: Tx, actor: Actor): Promise<SystemAlert[]> {
-  if (actor.role !== 'super_admin') return []
+  if (actor.role !== 'super_admin' || !can(actor, 'update', 'setting')) return []
   const last = (
     await tx.execute<{ job: string; started_at: string; finished_at: string | null; ok: boolean | null; error: string | null; problems: number | null }>(sql`
       select distinct on (job) job, started_at::text, finished_at::text, ok, error, (summary->>'problemCount')::int as problems

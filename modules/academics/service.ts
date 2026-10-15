@@ -210,8 +210,9 @@ export async function batchRoster(tx: Tx, actor: Actor, batchId: string, date?: 
 
 export async function listTrainers(tx: Tx) {
   const res = await tx.execute<{ id: string; name: string }>(sql`
-    select u.id, u.name from users u join user_roles ur on ur.user_id = u.id
-    where ur.role = 'trainer' and u.is_active and u.deleted_at is null order by u.name`)
+    -- trainers: whoever holds a role with "teaching:read" (the Trainer role, or any role head office gives it to)
+    select u.id, u.name from users u
+    where exists (select 1 from user_roles ur join roles ro on ro.key = ur.role where ur.user_id = u.id and 'teaching:read' = any(ro.permissions)) and u.is_active and u.deleted_at is null order by u.name`)
   return res.rows
 }
 

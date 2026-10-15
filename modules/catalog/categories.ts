@@ -5,7 +5,7 @@
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
-import { assertCan } from '@/lib/auth/permissions'
+import { assertCan, can } from '@/lib/auth/permissions'
 import { departments, settings, signatureImages } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { sniffMime } from '@/modules/documents/service'
@@ -13,7 +13,7 @@ import { sniffMime } from '@/modules/documents/service'
 export const MAX_SIGNATURE_BYTES = 1024 * 1024
 const isSuper = (a: Actor) => a.role === 'super_admin'
 /** A branch admin may ask for a category; head office adds them directly. */
-export const canRequestCategory = (a: Actor) => isSuper(a) || (!a.ownOnly && (a.roles ?? [a.role]).includes('branch_manager'))
+export const canRequestCategory = (a: Actor) => isSuper(a) || (!a.ownOnly && can(a, 'create', 'catalog'))
 
 export type CategoryRow = {
   id: string; name: string; remark: string | null; headName: string | null; hasSignature: boolean; isActive: boolean

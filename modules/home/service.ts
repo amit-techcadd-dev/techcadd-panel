@@ -2,7 +2,6 @@
 // person with several roles sees every matching section). RLS keeps every number inside their branch / their leads.
 import { sql } from 'drizzle-orm'
 import { can } from '@/lib/auth/permissions'
-import { TEACHING_ROLES } from '@/lib/panel/modules'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { canAnswerTickets, escalateOverdue } from '@/modules/support/service'
 import { escalatedToMe } from '@/modules/overdues/service'
@@ -70,8 +69,8 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
     ] })
   }
 
-  // head office: syllabus changes the branches sent, waiting for approval
-  if (actor.role === 'super_admin') {
+  // whoever approves the syllabus (head office): changes the branches sent, waiting for approval
+  if (can(actor, 'approve', 'teaching')) {
     const r = await one(sql`select count(*)::int as n from syllabus_changes where status = 'pending'`)
     if (n(r.n)) out.push({ title: 'Syllabus', tiles: [{ label: 'Syllabus changes waiting for approval', value: String(n(r.n)), tone: 'red', goTo: 'Courses' }] })
   }
@@ -127,7 +126,7 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
     certTiles.push({ label: 'Fees cleared, ready to issue', value: String(n(r.n)), tone: n(r.n) ? 'violet' : 'green', goTo: 'Issue Certificate' })
   }
   if (certTiles.length) out.push({ title: 'Certificates', tiles: certTiles })
-  if (can(actor, 'create', 'attendance') && (actor.roles ?? [actor.role]).some((r) => TEACHING_ROLES.includes(r))) {
+  if (can(actor, 'read', 'teaching')) {
     const own = !can(actor, 'update', 'batch')
     const r = await one(sql`select count(*)::int as today,
         count(*) filter (where not exists (select 1 from class_sessions s where s.batch_id = b.id and s.session_date = current_date))::int as unmarked

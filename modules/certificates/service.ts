@@ -2,7 +2,7 @@
 import { emitCertificate } from '@/modules/integrations/webhooks'
 import { and, eq, sql } from 'drizzle-orm'
 import { audit } from '@/lib/audit'
-import { assertCan } from '@/lib/auth/permissions'
+import { assertCan, can } from '@/lib/auth/permissions'
 import { certHash, hashMatches } from '@/lib/certificate-hash'
 import { branches, certificateRequests, certificates, courses, departments, persons, registrations } from '@/lib/db/schema'
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
@@ -41,7 +41,7 @@ function eligibilityFrom(registrationId: string, r: EligibilityRow): Eligibility
 }
 
 /** Head office and branch managers need no accounts step: when they request or issue, the fees are cleared by them. */
-export const skipsAccounts = (a: Actor) => a.role === 'super_admin' || a.role === 'branch_manager' || !!a.roles?.includes('branch_manager')
+export const skipsAccounts = (a: Actor) => can(a, 'create', 'certificate') && can(a, 'clear', 'certificate')
 
 export async function getEligibility(tx: Tx, registrationId: string): Promise<Eligibility> {
   const res = await tx.execute<EligibilityRow>(sql`select fee_balance, attendance_pct, min_attendance_pct, sessions_total, capstone_ok, registration_status
@@ -159,7 +159,7 @@ export async function rejectCertificate(tx: Tx, actor: Actor, requestId: string,
 
 /** Only head office revokes (the database checks it too). The certificate stays on record and its verify link says
  * REVOKED; the student no longer sees it, and the branch can request and issue a new one (a new number). */
-export const mayRevokeCertificate = (actor: Actor) => actor.role === 'super_admin'
+export const mayRevokeCertificate = (actor: Actor) => can(actor, 'delete', 'certificate')
 export async function revokeCertificate(tx: Tx, actor: Actor, certificateId: string, reason: string) {
   if (!mayRevokeCertificate(actor)) throw new Error('Only head office can revoke a certificate')
   const why = reason.trim()

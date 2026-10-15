@@ -2,24 +2,21 @@
 import type { Action, Resource } from '@/lib/auth/permissions'
 
 type Ok = (a: Action, r: Resource) => boolean
-/** The teaching pages belong to those who teach or run the teaching (not head office / branch admin). */
-export const TEACHING_ROLES = ['trainer', 'academic_manager']
-const teaches = (roles: string[]) => roles.some((r) => TEACHING_ROLES.includes(r))
 export type ModuleKey =
   | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students'
   | 'Fees' | 'Collection' | 'Students' | 'Courses' | 'Reports' | 'Graphs' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Settings'
 
-export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok, roles: string[]) => boolean }[] = [
+export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
   { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
   // leads past their follow-up date and fees past their installment date, escalated to the branch manager and head office
   { key: 'Overdues', path: '/overdues', group: 'Overview', allowed: (ok) => ok('read', 'enquiry') || ok('read', 'call') || ok('read', 'fee') },
   // students' questions first, for head office (every branch's tickets) and branch managers only
-  { key: 'Help Desk', path: '/help-desk', group: 'Overview', allowed: (_ok, roles) => roles.includes('super_admin') || roles.includes('branch_manager') },
+  { key: 'Help Desk', path: '/help-desk', group: 'Overview', allowed: (ok) => ok('read', 'helpdesk') },
   // every staff member: internal tickets they raised (to the branch manager or head office) and tickets given to them
   { key: 'My Tickets', path: '/my-tickets', group: 'Overview', allowed: () => true },
   // the trainer's own panel, and students' project / study help from every branch
-  { key: 'My Classes', path: '/my-classes', group: 'Overview', allowed: (ok, roles) => ok('create', 'attendance') && teaches(roles) },
-  { key: 'Project Help', path: '/project-help', group: 'Overview', allowed: (ok, roles) => ok('create', 'attendance') && teaches(roles) },
+  { key: 'My Classes', path: '/my-classes', group: 'Overview', allowed: (ok) => ok('read', 'teaching') },
+  { key: 'Project Help', path: '/project-help', group: 'Overview', allowed: (ok) => ok('read', 'teaching') },
   { key: 'Random Call', path: '/calls', group: 'Overview', allowed: (ok) => ok('read', 'call') },
   { key: 'Leads', path: '/leads', group: 'Overview', allowed: (ok) => ok('read', 'enquiry') },
   { key: 'Web Leads', path: '/web-leads', group: 'Overview', allowed: (ok) => ok('read', 'weblead') },
@@ -44,22 +41,22 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Reports', path: '/reports', group: 'Reports', allowed: (ok) => ok('read', 'report') },
   { key: 'Graphs', path: '/graphs', group: 'Reports', allowed: (ok) => ok('read', 'report') },
   // who leads the board: telecallers / counselors (conversion), trainers (index) and students (ranking)
-  { key: 'Leaderboards', path: '/leaderboards', group: 'Reports', allowed: (ok, roles) => ok('read', 'report') || ok('read', 'enquiry') || ok('read', 'lead') || teaches(roles) },
+  { key: 'Leaderboards', path: '/leaderboards', group: 'Reports', allowed: (ok) => ok('read', 'report') || ok('read', 'enquiry') || ok('read', 'lead') || ok('read', 'teaching') },
   { key: 'Calendar', path: '/calendar', group: 'Reports', allowed: (ok) => ok('read', 'call') || ok('read', 'enquiry') || ok('read', 'registration') || ok('read', 'fee') },
   { key: 'Fees', path: '/fees', group: 'Management', allowed: (ok) => ok('read', 'fee') },
   { key: 'Students', path: '/students', group: 'Management', allowed: (ok) => ok('read', 'certificate') || ok('read', 'batch') },
-  { key: 'Courses', path: '/courses', group: 'Management', allowed: () => true },
+  { key: 'Courses', path: '/courses', group: 'Management', allowed: (ok) => ok('read', 'catalog') },
   { key: 'Course Categories', path: '/course-categories', group: 'Management', allowed: (ok) => ok('read', 'catalog') },
   // the student portal's help tickets, answered by the branch; and the notice board students see
   { key: 'Announcements', path: '/announcements', group: 'Management', allowed: (ok) => ok('read', 'registration') },
   // the words of the birthday e-mail and card, help desk and trainer e-mails, ready-made announcements
-  { key: 'Message Templates', path: '/message-templates', group: 'Management', allowed: (_ok, roles) => roles.includes('super_admin') || roles.includes('branch_manager') },
+  { key: 'Message Templates', path: '/message-templates', group: 'Management', allowed: (ok) => ok('read', 'template') },
   { key: 'Users & Staff', path: '/users', group: 'Administration', allowed: (ok) => ok('read', 'user') },
   { key: 'Roles & Permissions', path: '/roles', group: 'Administration', allowed: (ok) => ok('read', 'role') },
   { key: 'Branches', path: '/branches', group: 'Administration', allowed: (ok) => ok('read', 'branch') },
   { key: 'Logs', path: '/logs', group: 'Administration', allowed: (ok) => ok('read', 'audit') },
   { key: 'Sign-in Security', path: '/login-logs', group: 'Administration', allowed: (ok) => ok('update', 'setting') },
-  { key: 'Recycle Bin', path: '/recycle-bin', group: 'Administration', allowed: (ok) => ok('update', 'setting') },
+  { key: 'Recycle Bin', path: '/recycle-bin', group: 'Administration', allowed: (ok) => ok('read', 'recycle') },
   { key: 'Settings', path: '/settings', group: 'Administration', allowed: () => true },
 ]
 /** What the menu and the breadcrumb show, where it differs from the key. */

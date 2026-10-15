@@ -4,7 +4,7 @@ import { useState, useTransition } from 'react'
 import { Info, Lock, Pencil, Plus, Trash2, Users } from 'lucide-react'
 import { deleteRoleAction, saveRoleAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
-import { ACTIONS, CATALOG, PERM_HELP, withRequired, type Resource } from '@/lib/auth/permissions'
+import { ACTIONS, CATALOG, PERM_HELP, RESOURCES, withRequired, type Resource } from '@/lib/auth/permissions'
 import type { RoleRow } from '@/modules/roles/service'
 
 type Details = { key: string | null; name: string; description: string }
@@ -12,10 +12,13 @@ type Details = { key: string | null; name: string; description: string }
 const GROUPS: { title: string; hint: string; areas: Resource[] }[] = [
   { title: 'Leads & admissions', hint: 'From the first call to an admitted student', areas: ['call', 'enquiry', 'lead', 'weblead', 'registration'] },
   { title: 'Fees', hint: 'Money coming in', areas: ['fee', 'receipt'] },
-  { title: 'Academics', hint: 'Classes, grades and certificates', areas: ['batch', 'attendance', 'assessment', 'certificate', 'internship'] },
-  { title: 'Administration', hint: 'People, branches and how the panel is set up', areas: ['branch', 'user', 'role', 'catalog', 'setting'] },
-  { title: 'Oversight', hint: 'Numbers and history', areas: ['report', 'audit'] },
+  { title: 'Academics', hint: 'Classes, teaching, grades and certificates', areas: ['batch', 'attendance', 'assessment', 'teaching', 'certificate', 'internship'] },
+  { title: 'Students & messages', hint: 'Help desk, e-mail wording and the branch mailbox', areas: ['helpdesk', 'template', 'branchmail'] },
+  { title: 'Administration', hint: 'People, branches and how the panel is set up', areas: ['branch', 'user', 'role', 'catalog', 'setting', 'recycle'] },
+  { title: 'Oversight', hint: 'Numbers, escalations and history', areas: ['report', 'overdue', 'audit'] },
 ]
+// every permission area must sit in a group, or it could not be ticked
+for (const r of RESOURCES) if (!GROUPS.some((g) => g.areas.includes(r))) throw new Error(`roles-panel: area "${r}" is in no group`)
 const actionsOf = (res: Resource) => ACTIONS.filter((a) => CATALOG[res].actions[a])
 const TOTAL = GROUPS.reduce((n, g) => n + g.areas.reduce((m, res) => m + actionsOf(res).length, 0), 0)
 

@@ -20,8 +20,8 @@ export async function otherBranchTrainers(actor: Actor): Promise<TrainerOption[]
   assertCan(actor, 'update', 'batch')
   return withSystem(async (tx) => (await tx.execute<TrainerOption>(sql`
     select distinct u.id, u.name, b.name as branch
-    from users u join user_roles ur on ur.user_id = u.id join branches b on b.id = u.branch_id
-    where ur.role = 'trainer' and u.is_active and u.deleted_at is null and u.branch_id is distinct from ${actor.branchId}::uuid
+    from users u join branches b on b.id = u.branch_id
+    where exists (select 1 from user_roles ur join roles ro on ro.key = ur.role where ur.user_id = u.id and 'teaching:read' = any(ro.permissions)) and u.is_active and u.deleted_at is null and u.branch_id is distinct from ${actor.branchId}::uuid
     order by b.name, u.name`)).rows)
 }
 
@@ -40,8 +40,8 @@ export async function requestTrainer(tx: Tx, actor: Actor, raw: { batchId: strin
   if (!b) throw new Error('Batch not found')
   if (b.trainer_id === trainerId) throw new Error('This trainer already teaches this batch')
   const [t] = await withSystem(async (s) => (await s.execute<{ name: string; branch: string; branch_id: string | null }>(sql`
-    select u.name, coalesce(br.name, 'Head office') as branch, u.branch_id from users u join user_roles ur on ur.user_id = u.id left join branches br on br.id = u.branch_id
-    where u.id = ${trainerId} and ur.role = 'trainer' and u.is_active and u.deleted_at is null`)).rows)
+    select u.name, coalesce(br.name, 'Head office') as branch, u.branch_id from users u left join branches br on br.id = u.branch_id
+    where u.id = ${trainerId} and exists (select 1 from user_roles ur join roles ro on ro.key = ur.role where ur.user_id = u.id and 'teaching:read' = any(ro.permissions)) and u.is_active and u.deleted_at is null`)).rows)
   if (!t) throw new Error('Pick a trainer')
   if (t.branch_id === b.branch_id) throw new Error('This trainer is in this branch: choose them as the batch’s trainer instead')
   const [open] = (await tx.execute(sql`select 1 from trainer_requests where batch_id = ${batchId} and status = 'pending'`)).rows

@@ -5,7 +5,8 @@
 export const RESOURCES = [
   'branch', 'user', 'role', 'catalog', 'setting',
   'call', 'enquiry', 'lead', 'weblead', 'registration', 'fee', 'receipt',
-  'batch', 'attendance', 'assessment', 'certificate', 'internship', 'report', 'audit',
+  'batch', 'attendance', 'assessment', 'teaching', 'certificate', 'internship', 'report', 'audit',
+  'helpdesk', 'template', 'overdue', 'branchmail', 'recycle',
 ] as const
 export type Resource = (typeof RESOURCES)[number]
 export const ACTIONS = ['read', 'create', 'update', 'approve', 'delete', 'clear', 'assign'] as const
@@ -17,7 +18,7 @@ export const CATALOG: Record<Resource, { label: string; actions: Partial<Record<
   branch: { label: 'Branches', actions: { read: 'See', create: 'Add', update: 'Edit', delete: 'Delete' } },
   user: { label: 'Users & staff', actions: { read: 'See', create: 'Add', update: 'Edit / deactivate / reset password' } },
   role: { label: 'Roles & permissions', actions: { read: 'See', update: 'Create & edit roles' } },
-  catalog: { label: 'Courses & lists', actions: { read: 'See', create: 'Add courses', update: 'Edit' } },
+  catalog: { label: 'Courses & lists', actions: { read: 'See', create: 'Add courses & categories', update: 'Edit' } },
   setting: { label: 'Settings & rules', actions: { read: 'See', update: 'Edit' } },
   call: { label: 'Random calls', actions: { read: 'See', create: 'Log calls', update: 'Edit / follow up', delete: 'Delete' } },
   enquiry: { label: 'Enquiries', actions: { read: 'See', create: 'Add', update: 'Edit / follow up', approve: 'Approve', delete: 'Delete leads' } },
@@ -29,10 +30,16 @@ export const CATALOG: Record<Resource, { label: string; actions: Partial<Record<
   batch: { label: 'Batches', actions: { read: 'See', create: 'Add batches', update: 'Edit / add students' } },
   attendance: { label: 'Attendance', actions: { read: 'See', create: 'Mark' } },
   assessment: { label: 'Grades & capstone', actions: { read: 'See', create: 'Add grades', update: 'Approve capstone' } },
-  certificate: { label: 'Certificates', actions: { read: 'See', create: 'Request', clear: 'Clear fees (accounts)', approve: 'Issue / reject / revoke' } },
+  teaching: { label: 'Teaching', actions: { read: 'My Classes & Project Help (is a trainer)', create: 'Teach: syllabus, tests, notes, help', approve: 'Approve syllabus changes' } },
+  certificate: { label: 'Certificates', actions: { read: 'See', create: 'Request', clear: 'Clear fees (accounts)', approve: 'Issue / reject', delete: 'Revoke issued certificates' } },
   internship: { label: 'Internship letters', actions: { read: 'See', create: 'Add interns / ask for completion', approve: 'Issue letters / cancel' } },
   report: { label: 'Dashboard & reports', actions: { read: 'See' } },
   audit: { label: 'Audit log', actions: { read: 'See' } },
+  helpdesk: { label: 'Help desk & tickets', actions: { read: 'See the Help Desk', update: 'Answer, assign & close tickets' } },
+  template: { label: 'Message templates', actions: { read: 'See', update: 'Edit the e-mail wording' } },
+  overdue: { label: 'Overdue escalations', actions: { read: 'Receive escalations (branch manager level)' } },
+  branchmail: { label: 'Branch e-mail', actions: { update: 'Set up the branch’s own e-mail' } },
+  recycle: { label: 'Recycle Bin', actions: { read: 'See deleted items', update: 'Restore', delete: 'Delete for good' } },
 }
 export const ALL_PERMS: Perm[] = RESOURCES.flatMap((r) => (Object.keys(CATALOG[r].actions) as Action[]).map((a) => `${r}:${a}` as Perm))
 
@@ -41,7 +48,7 @@ export const PERM_HELP: Record<Resource, { about: string; actions: Partial<Recor
   branch: { about: 'The institute branches (centres) and their details.', actions: { read: 'Open the branch list and see branch details.', create: 'Set up a new branch.', update: 'Change a branch’s details.', delete: 'Remove a branch.' } },
   user: { about: 'The staff logins of the branch and the roles each person holds.', actions: { read: 'See the list of staff and their roles.', create: 'Add a new staff member and give them a login.', update: 'Edit a staff member, switch their login off, or reset their password.' } },
   role: { about: 'This screen: the roles and what each one may do.', actions: { read: 'Open this screen and see every role.', update: 'Create, rename and delete roles, and change their ticks.' } },
-  catalog: { about: 'Courses, departments and the pick-lists used in forms (sources, class modes and so on).', actions: { read: 'See courses and lists. Needed to fill most forms.', create: 'Add new courses.', update: 'Edit courses and lists.' } },
+  catalog: { about: 'Courses, departments and the pick-lists used in forms (sources, class modes and so on).', actions: { read: 'See courses and lists. Needed to fill most forms.', create: 'Add new courses and course categories. Those a branch adds wait for head office to approve them.', update: 'Edit courses and lists.' } },
   setting: { about: 'Branch settings and the rules the panel follows.', actions: { read: 'See the settings.', update: 'Change the settings and rules.' } },
   call: { about: 'Phone calls from people who are not yet an enquiry.', actions: { read: 'See the call log.', create: 'Log a new call.', update: 'Edit a logged call and record follow-up calls.', delete: 'Delete a call that was logged by mistake.' } },
   enquiry: { about: 'People who asked about a course, and the follow-ups with them.', actions: { read: 'See enquiries.', create: 'Add a new enquiry.', update: 'Edit an enquiry and record follow-ups.', approve: 'Approve enquiries that need a manager’s approval.', delete: 'Delete a lead that has not visited yet.' } },
@@ -53,10 +60,16 @@ export const PERM_HELP: Record<Resource, { about: string; actions: Partial<Recor
   batch: { about: 'Batches (class groups) and their class days.', actions: { read: 'See batches.', create: 'Create new batches.', update: 'Edit a batch and add students to it.' } },
   attendance: { about: 'Daily student attendance.', actions: { read: 'See attendance.', create: 'Mark attendance.' } },
   assessment: { about: 'Student grades and the capstone project.', actions: { read: 'See grades.', create: 'Enter grades.', update: 'Approve the capstone project.' } },
-  certificate: { about: 'Course and project certificates. Order: request, accounts clears the fees, then it is issued.', actions: { read: 'See certificates and requests.', create: 'Request a certificate for a student.', clear: 'Confirm the student’s fees are cleared (accounts).', approve: 'Issue, reject or revoke a course or project certificate.' } },
+  teaching: { about: 'Classes, the syllabus, tests, notes and students’ project help.', actions: { read: 'Open My Classes and Project Help, and count as a trainer: shown in the trainer lists of batches and asked for project help.', create: 'Tick the syllabus topics taught, give tests and marks, share notes and offer project help.', approve: 'Approve the syllabus changes branches send (head office).' } },
+  certificate: { about: 'Course and project certificates. Order: request, accounts clears the fees, then it is issued.', actions: { read: 'See certificates and requests.', create: 'Request a certificate for a student.', clear: 'Confirm the student’s fees are cleared (accounts). Someone who can both request and clear (a branch manager) skips the accounts step for their own requests.', approve: 'Issue or reject a course or project certificate.', delete: 'Revoke a certificate already issued.' } },
   internship: { about: 'Internship selection letters and completion certificates, on the letterhead.', actions: { read: 'See interns and their letters.', create: 'Add an intern (or set one up from a registration) and ask for the completion certificate.', approve: 'Issue the selection letter and the completion certificate, or cancel an internship.' } },
   report: { about: 'The dashboard numbers and the reports.', actions: { read: 'See the dashboard and reports.' } },
   audit: { about: 'The record of who did what, and when.', actions: { read: 'See the audit log.' } },
+  helpdesk: { about: 'Students’ questions from the portal, and the staff’s internal tickets to the branch manager.', actions: { read: 'Open the Help Desk.', update: 'Answer, assign and close tickets, and see the branch’s internal tickets.' } },
+  template: { about: 'The wording of the e-mails the panel sends (birthday, certificate, help desk…) and the ready-made announcements.', actions: { read: 'Open Message Templates.', update: 'Change the wording for this branch (head office: for every branch).' } },
+  overdue: { about: 'Leads and fees past their date go up to the branch manager, then to head office.', actions: { read: 'Receive what is escalated to the branch manager: counts on the dashboard and bell, and the morning e-mail.' } },
+  branchmail: { about: 'The branch’s own mail server, so its e-mails go out from the branch’s address.', actions: { update: 'Set up and change the branch e-mail.' } },
+  recycle: { about: 'Deleted records wait here for 30 days. Head office sees every branch; others see their own branch’s.', actions: { read: 'Open the Recycle Bin.', update: 'Restore a deleted record.', delete: 'Delete a record for good before the 30 days.' } },
 }
 
 /** Rule: nobody can act on an area they cannot see. Any tick in an area brings that area's "See" with it. */
@@ -70,13 +83,16 @@ export type RoleDef = { key: string; name: string; description: string; kind: Ro
 
 const p = (r: Resource, ...a: Action[]) => a.map((x) => `${r}:${x}` as Perm)
 /** Shared by every branch (the branch list, roles, courses, global rules), so only head office holds these. */
-const HEAD_OFFICE: Perm[] = [...p('branch', 'read', 'create', 'update', 'delete'), ...p('role', 'read', 'update'), ...p('catalog', 'create', 'update'), ...p('setting', 'update'), ...p('weblead', 'assign')]
+const HEAD_OFFICE: Perm[] = [...p('branch', 'read', 'create', 'update', 'delete'), ...p('role', 'read', 'update'), ...p('catalog', 'update'), ...p('setting', 'update'), ...p('weblead', 'assign'),
+  ...p('teaching', 'approve'), ...p('certificate', 'delete'), ...p('recycle', 'read', 'update', 'delete')]
+/** A branch manager runs the branch but does not teach (is not listed as a trainer). */
+const NOT_MANAGER: Perm[] = [...HEAD_OFFICE, ...p('teaching', 'read')]
 export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'super_admin', name: 'Super Admin', kind: 'super', locked: true, description: 'Head office. Everything, in every branch.', perms: ALL_PERMS },
-  { key: 'branch_manager', name: 'Branch Manager', kind: 'staff', locked: false, description: 'Branch head: everything a super admin can do, inside their own branch.', perms: ALL_PERMS.filter((x) => !HEAD_OFFICE.includes(x)) },
+  { key: 'branch_manager', name: 'Branch Manager', kind: 'staff', locked: false, description: 'Branch head: everything a super admin can do, inside their own branch.', perms: ALL_PERMS.filter((x) => !NOT_MANAGER.includes(x)) },
   { key: 'academic_manager', name: 'Academic Manager', kind: 'staff', locked: false, description: 'Courses, batches, trainers, attendance, grades; requests certificates.', perms: [
     ...p('catalog', 'read', 'create', 'update'), ...p('registration', 'read'), ...p('batch', 'read', 'create', 'update'), ...p('attendance', 'read', 'create'),
-    ...p('assessment', 'read', 'create', 'update'), ...p('certificate', 'read', 'create'), ...p('internship', 'read', 'create'), ...p('report', 'read')] },
+    ...p('assessment', 'read', 'create', 'update'), ...p('teaching', 'read', 'create'), ...p('certificate', 'read', 'create'), ...p('internship', 'read', 'create'), ...p('report', 'read')] },
   { key: 'counselor', name: 'Counselor', kind: 'staff', locked: false, description: 'Enquiries and admissions; collects fee payments and asks accounts for fee changes; requests certificates and internship letters.', perms: [
     ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update'), ...p('enquiry', 'read', 'create', 'update'), ...p('registration', 'read', 'create', 'update'), ...p('fee', 'read', 'create'), ...p('receipt', 'read'),
     ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read', 'create'), ...p('internship', 'read', 'create')] },
@@ -88,7 +104,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'hr', name: 'HR', kind: 'staff', locked: false, description: 'Interns: adds them and issues internship selection letters and completion certificates.', perms: [
     ...p('catalog', 'read'), ...p('registration', 'read'), ...p('internship', 'read', 'create', 'approve')] },
   { key: 'trainer', name: 'Trainer', kind: 'staff', locked: false, description: 'Their own batches: attendance, grades and capstone sign-off.', perms: [
-    ...p('catalog', 'read'), ...p('registration', 'read'), ...p('batch', 'read'), ...p('attendance', 'read', 'create'), ...p('assessment', 'read', 'create', 'update'), ...p('certificate', 'read'), ...p('internship', 'read')] },
+    ...p('catalog', 'read'), ...p('registration', 'read'), ...p('batch', 'read'), ...p('attendance', 'read', 'create'), ...p('assessment', 'read', 'create', 'update'), ...p('teaching', 'read', 'create'), ...p('certificate', 'read'), ...p('internship', 'read')] },
   { key: 'support', name: 'Support Team', kind: 'staff', locked: false, description: 'Read-only view of students, fees, receipts and certificates to answer questions.', perms: [
     ...p('catalog', 'read'), ...p('enquiry', 'read'), ...p('registration', 'read'), ...p('fee', 'read'), ...p('receipt', 'read'),
     ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read'), ...p('internship', 'read')] },
@@ -106,7 +122,7 @@ export const DEFAULT_ROLE = Object.fromEntries(DEFAULT_ROLES.map((r) => [r.key, 
 export type Subject = string | readonly string[] | { role: string; roles?: readonly string[]; perms?: readonly string[]; ownOnly?: boolean }
 
 /** Areas that run a branch (its staff, roles, settings). Someone working in a branch for their own work only just sees them. */
-const BRANCH_ADMIN: readonly string[] = ['user', 'role', 'branch', 'setting']
+const BRANCH_ADMIN: readonly string[] = ['user', 'role', 'branch', 'setting', 'branchmail', 'template', 'helpdesk', 'recycle']
 
 function permSet(s: Subject): Set<string> {
   if (typeof s === 'object' && !Array.isArray(s) && 'role' in s) {
@@ -129,7 +145,7 @@ export function assertCan(who: Subject, action: Action, resource: Resource): voi
 /** Permissions that manage people, money approvals or the system itself (as opposed to day-to-day work). */
 export const isManagementPerm = (perm: string) => {
   const [res, act] = perm.split(':')
-  return ['user', 'role', 'branch', 'setting'].includes(res) || ['approve', 'assign', 'clear', 'delete'].includes(act)
+  return ['user', 'role', 'branch', 'setting', 'branchmail', 'template', 'helpdesk', 'recycle'].includes(res) || ['approve', 'assign', 'clear', 'delete'].includes(act)
 }
 
 /**

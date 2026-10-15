@@ -21,9 +21,11 @@ export async function sendEscalationDigest(): Promise<{ ok: boolean; summary: Re
     const t = await thresholds(tx)
     const leads = (await tx.execute<Lead>(sql`select * from (${overdueLeadsSql(t)}) y where y.level >= 1 order by y.days desc`)).rows
     const fees = (await tx.execute<Fee>(sql`select * from (${overdueFeesSql(t)}) y where y.level >= 1 order by y.days desc`)).rows
-    // branch managers: their home branch, and branches they work in with full access
+    // branch level: whoever holds a staff role with "overdue:read" (the branch manager by default), for their home
+    // branch and the branches they work in with full access
     const managers = (await tx.execute<{ email: string; name: string; branch_id: string }>(sql`
-      select distinct u.email, u.name, b.id as branch_id from users u join user_roles r on r.user_id = u.id and r.role = 'branch_manager'
+      select distinct u.email, u.name, b.id as branch_id from users u join user_roles r on r.user_id = u.id
+        join roles ro on ro.key = r.role and ro.kind = 'staff' and 'overdue:read' = any(ro.permissions)
         join branches b on b.id = u.branch_id or b.id in (select ub.branch_id from user_branches ub where ub.user_id = u.id and ub.access = 'full')
       where u.is_active and u.deleted_at is null and b.status = 'active'`)).rows
     const heads = (await tx.execute<{ email: string; name: string }>(sql`

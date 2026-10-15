@@ -1,7 +1,6 @@
 export const dynamic = 'force-dynamic'
 import { LeaderboardsPanel } from '@/components/leaderboards-panel'
 import { requirePage } from '@/lib/panel/base'
-import { TEACHING_ROLES } from '@/lib/panel/modules'
 import { todayIST } from '@/lib/ist'
 import { leaderboards } from '@/modules/reports/leaderboards'
 
@@ -16,8 +15,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const from = sp.from && ISO.test(sp.from) && sp.from <= today ? sp.from : today.slice(0, 8) + '01'
   const to = sp.to && ISO.test(sp.to) && sp.to >= from && sp.to <= today ? sp.to : today
   const batch = sp.batch && UUID.test(sp.batch) ? sp.batch : null
-  const teaches = (actor.roles ?? [actor.role]).some((r) => TEACHING_ROLES.includes(r))
-  const show = { admissions: ok('read', 'report') || ok('read', 'enquiry') || ok('read', 'lead'), teaching: ok('read', 'report') || teaches || ok('read', 'batch') }
+  const show = { admissions: ok('read', 'report') || ok('read', 'enquiry') || ok('read', 'lead'), teaching: ok('read', 'report') || ok('read', 'teaching') || ok('read', 'batch') }
   const data = await leaderboards(actor, { from, to }, show, batch)
   return <LeaderboardsPanel data={data} from={from} to={to} today={today} batch={batch} me={actor.userId} scope={isSuper ? user.branchName : ''} showBranch={isSuper && !actor.branchId} />
 }

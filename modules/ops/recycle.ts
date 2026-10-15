@@ -8,7 +8,7 @@
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
-import { assertCan } from '@/lib/auth/permissions'
+import { assertCan, can } from '@/lib/auth/permissions'
 import { ownerDb as db } from '@/lib/db/client' // owner: TRUNCATE / purge (see lib/db/client.ts)
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { log } from '@/lib/log'
@@ -98,33 +98,50 @@ export async function deleteWebLeadSoft(tx: Tx, actor: Actor, rawId: string) {
 
 export type BinRow = { kind: Kind; id: string; title: string; detail: string | null; branch: string | null; deletedAt: string; deletedBy: string | null; daysLeft: number; purge: boolean }
 
-/** Everything deleted in the last 30 days, newest first (head office). */
+/** Head office sees (and restores) every branch's deleted records; anyone else given the Recycle Bin, their own branch's. */
+const headOffice = (actor: Actor) => actor.role === 'super_admin'
+
+/** The branch a deleted record belongs to (a course belongs to every branch: null). Read as owner, so deleted rows show. */
+async function itemBranch(kind: Kind, id: string): Promise<string | null> {
+  if (kind === 'course') return null
+  const [r] = (await db.execute<{ branch_id: string | null }>(sql`select branch_id from ${sql.raw(KINDS[kind].table)} where id = ${id}`)).rows
+  return r?.branch_id ?? null
+}
+async function assertMayTouch(actor: Actor, kind: Kind, id: string) {
+  if (headOffice(actor)) return
+  const branch = await itemBranch(kind, id)
+  if (!actor.branchId || branch !== actor.branchId) throw new Error('Only head office can restore or delete this: it is not your branch’s')
+}
+
+/** Everything deleted in the last 30 days, newest first (head office: every branch; others: their own branch). */
 export async function listRecycle(tx: Tx, actor: Actor): Promise<BinRow[]> {
-  if (actor.role !== 'super_admin') throw new Error('Only head office can open the Recycle Bin')
+  assertCan(actor, 'read', 'recycle')
   await showDeleted(tx, true)
   const PERSON = sql`trim(p.first_name || ' ' || coalesce(p.last_name, ''))`
-  const fresh = (col: string) => sql.raw(`${col} > now() - interval '${KEEP_DAYS} days'`)
+  const all = headOffice(actor)
+  const fresh = (col: string, branchCol: string | null) => sql.raw(`${col} > now() - interval '${KEEP_DAYS} days'`
+    + (all ? '' : branchCol ? ` and ${branchCol} = '${actor.branchId ?? '00000000-0000-0000-0000-000000000000'}'::uuid` : ' and false'))
   const rows = (await tx.execute<{ kind: Kind; id: string; title: string; detail: string | null; branch: string | null; deleted_at: string; deleted_by: string | null }>(sql`
     select 'call' as kind, k.id, ${PERSON} as title, p.phone as detail, b.name as branch, k.deleted_at, u.name as deleted_by
-      from calls k left join persons p on p.id = k.person_id left join branches b on b.id = k.branch_id left join users u on u.id = k.deleted_by where ${fresh('k.deleted_at')}
+      from calls k left join persons p on p.id = k.person_id left join branches b on b.id = k.branch_id left join users u on u.id = k.deleted_by where ${fresh('k.deleted_at', 'k.branch_id')}
     union all
     select 'lead', e.id, ${PERSON} || ' · ' || e.enquiry_no, p.phone, b.name, e.deleted_at, u.name
-      from enquiries e join persons p on p.id = e.person_id left join branches b on b.id = e.branch_id left join users u on u.id = e.deleted_by where ${fresh('e.deleted_at')}
+      from enquiries e join persons p on p.id = e.person_id left join branches b on b.id = e.branch_id left join users u on u.id = e.deleted_by where ${fresh('e.deleted_at', 'e.branch_id')}
     union all
     select 'web_lead', w.id, w.name, coalesce(w.phone, '') || ' · ' || w.site_host, b.name, w.deleted_at, u.name
-      from web_leads w left join branches b on b.id = w.branch_id left join users u on u.id = w.deleted_by where ${fresh('w.deleted_at')}
+      from web_leads w left join branches b on b.id = w.branch_id left join users u on u.id = w.deleted_by where ${fresh('w.deleted_at', 'w.branch_id')}
     union all
     select 'registration', r.id, ${PERSON} || ' · ' || r.reg_no, coalesce(c.title, r.custom_course_title), b.name, r.deleted_at, u.name
-      from registrations r join persons p on p.id = r.person_id left join courses c on c.id = r.course_id left join branches b on b.id = r.branch_id left join users u on u.id = r.deleted_by where ${fresh('r.deleted_at')}
+      from registrations r join persons p on p.id = r.person_id left join courses c on c.id = r.course_id left join branches b on b.id = r.branch_id left join users u on u.id = r.deleted_by where ${fresh('r.deleted_at', 'r.branch_id')}
     union all
     select 'course', c.id, c.title, d.name, null, c.deleted_at, u.name
-      from courses c left join departments d on d.id = c.department_id left join users u on u.id = c.deleted_by where ${fresh('c.deleted_at')}
+      from courses c left join departments d on d.id = c.department_id left join users u on u.id = c.deleted_by where ${fresh('c.deleted_at', null)}
     union all
     select 'batch', bt.id, bt.name, null, b.name, bt.deleted_at, u.name
-      from batches bt left join branches b on b.id = bt.branch_id left join users u on u.id = bt.deleted_by where ${fresh('bt.deleted_at')}
+      from batches bt left join branches b on b.id = bt.branch_id left join users u on u.id = bt.deleted_by where ${fresh('bt.deleted_at', 'bt.branch_id')}
     union all
     select 'user', x.id, x.name, x.email, b.name, x.deleted_at, u.name
-      from users x left join branches b on b.id = x.branch_id left join users u on u.id = x.deleted_by where ${fresh('x.deleted_at')}
+      from users x left join branches b on b.id = x.branch_id left join users u on u.id = x.deleted_by where ${fresh('x.deleted_at', 'x.branch_id')}
     order by 6 desc limit 1000`)).rows
   await showDeleted(tx, false)
   return rows.map((r) => ({
@@ -134,9 +151,10 @@ export async function listRecycle(tx: Tx, actor: Actor): Promise<BinRow[]> {
 }
 
 export async function restoreItem(tx: Tx, actor: Actor, kind: Kind, rawId: string) {
-  if (actor.role !== 'super_admin') throw new Error('Only head office can restore')
+  assertCan(actor, 'update', 'recycle')
   if (!KINDS[kind]) throw new Error('Unknown item')
   const id = uuid.parse(rawId)
+  await assertMayTouch(actor, kind, id)
   await showDeleted(tx, true)
   const extra = kind === 'course' || kind === 'batch' || kind === 'user' ? sql`, is_active = true` : sql``
   const res = await tx.execute(sql`update ${sql.raw(KINDS[kind].table)} set deleted_at = null, deleted_by = null ${extra} where id = ${id} and deleted_at is not null returning id`)
@@ -195,11 +213,12 @@ async function purgeOne(kind: Kind, id: string): Promise<string | null> {
   }
 }
 
-/** "Delete for good" from the Recycle Bin (head office). */
+/** "Delete for good" from the Recycle Bin. */
 export async function purgeItem(actor: Actor, kind: Kind, rawId: string) {
-  if (actor.role !== 'super_admin') throw new Error('Only head office can delete for good')
+  if (!can(actor, 'delete', 'recycle')) throw new Error('Forbidden: delete for good')
   if (!KINDS[kind]) throw new Error('Unknown item')
   const id = uuid.parse(rawId)
+  await assertMayTouch(actor, kind, id)
   const why = await purgeOne(kind, id)
   if (why) throw new Error(`Could not delete for good: ${why}`)
   await db.transaction(async (tx) => { await tx.execute(sql`insert into audit_logs (user_id, action, entity, entity_id) values (${actor.userId}, 'purge', ${kind}, ${id})`) })

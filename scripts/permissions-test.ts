@@ -1,4 +1,5 @@
-import { can } from '../lib/auth/permissions'
+import { can, CATALOG, DEFAULT_ROLES, PERM_HELP, RESOURCES } from '../lib/auth/permissions'
+import { MODULES } from '../lib/panel/modules'
 import { actingBranch } from '../lib/auth/acting'
 let failed = 0
 const t = (name: string, ok: boolean) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); if (!ok) failed++ }
@@ -16,6 +17,20 @@ t('counselor takes payments but only requests fee changes', can('counselor', 'cr
 t('accountant approves fee changes', can('accountant', 'update', 'fee'))
 t('counselor cannot raise fee remarks', !can('counselor', 'clear', 'fee'))
 t('multi-role union works', can(['front_desk', 'accountant'], 'create', 'enquiry') && can(['front_desk', 'accountant'], 'clear', 'fee'))
+
+// features follow permissions, not role names: a custom role gets exactly what is ticked
+const custom = (perms: string[]) => ({ role: 'my_custom_role', roles: ['my_custom_role'], perms })
+const menu = (who: Parameters<typeof can>[0]) => MODULES.filter((m) => m.allowed((a, r) => can(who, a, r))).map((m) => m.key)
+t('a custom role with teaching:read gets My Classes and Project Help', ['My Classes', 'Project Help'].every((k) => menu(custom(['teaching:read'])).includes(k as never)))
+t('a custom role with helpdesk:read gets the Help Desk', menu(custom(['helpdesk:read'])).includes('Help Desk'))
+t('a custom role with template:read gets Message Templates', menu(custom(['template:read'])).includes('Message Templates'))
+t('a custom role with recycle:read gets the Recycle Bin', menu(custom(['recycle:read'])).includes('Recycle Bin'))
+t('a custom role with nothing ticked gets only the pages everyone has', menu(custom([])).every((k) => ['Dashboard', 'My Tickets', 'Settings'].includes(k)))
+t('the branch manager runs help desk, templates, escalations and branch e-mail', (['helpdesk:update', 'template:update', 'overdue:read', 'branchmail:update'] as const).every((x) => can('branch_manager', x.split(':')[1] as never, x.split(':')[0] as never)))
+t('the branch manager is not a trainer and does not approve the syllabus', !can('branch_manager', 'read', 'teaching') && !can('branch_manager', 'approve', 'teaching'))
+t('trainers and academic managers teach', can('trainer', 'read', 'teaching') && can('trainer', 'create', 'teaching') && can('academic_manager', 'read', 'teaching'))
+t('only head office revokes certificates by default', !DEFAULT_ROLES.some((r) => r.kind !== 'super' && r.perms.includes('certificate:delete')))
+t('every permission area is explained', RESOURCES.every((r) => PERM_HELP[r] && Object.keys(CATALOG[r].actions).every((a) => PERM_HELP[r].actions[a as never])))
 
 // the acting branch comes from the LIVE state, never the sign-in session
 const A = '11111111-1111-4111-8111-111111111111', B = '22222222-2222-4222-8222-222222222222', C = '33333333-3333-4333-8333-333333333333'

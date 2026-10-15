@@ -133,7 +133,7 @@ export async function overdues(tx: Tx, actor: Actor, q: OverdueQuery = {}): Prom
 /** For the bell and the dashboard: what has reached this person (branch manager: level 1+ in their branch; head office: level 2). */
 export async function escalatedToMe(tx: Tx, actor: Actor): Promise<{ leads: number; fees: number }> {
   const head = actor.role === 'super_admin'
-  if (!head && !(actor.roles ?? [actor.role]).includes('branch_manager')) return { leads: 0, fees: 0 }
+  if (!head && !can(actor, 'read', 'overdue')) return { leads: 0, fees: 0 }
   const t = await thresholds(tx)
   const where = sql`(${actor.branchId}::uuid is null or x.branch_id = ${actor.branchId}::uuid)`
   const min = head ? 2 : 1

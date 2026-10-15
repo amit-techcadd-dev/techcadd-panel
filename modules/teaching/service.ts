@@ -17,12 +17,11 @@ import { fillTemplate, resolveTemplate } from '@/modules/templates/service'
 const uuid = z.string().uuid()
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick a date')
 const isStudent = (a: Actor) => a.role === 'student'
-const isManager = (a: Actor) => a.role === 'super_admin' || a.role === 'branch_manager' || !!a.roles?.includes('branch_manager')
 
-/** Who sets a course's syllabus: head office, a branch manager, or whoever edits courses (the academic manager). */
-export const canEditSyllabus = (a: Actor) => !isStudent(a) && (isManager(a) || can(a, 'update', 'catalog'))
+/** Who sets a course's syllabus: whoever approves it (head office), adds courses (a branch manager) or edits them (the academic manager). */
+export const canEditSyllabus = (a: Actor) => !isStudent(a) && (can(a, 'approve', 'teaching') || can(a, 'create', 'catalog') || can(a, 'update', 'catalog'))
 /** Who teaches: a trainer (their batches), or whoever manages batches. */
-export const canTeach = (a: Actor) => !isStudent(a) && can(a, 'create', 'attendance')
+export const canTeach = (a: Actor) => !isStudent(a) && can(a, 'create', 'teaching')
 
 // ---- syllabus
 
@@ -35,8 +34,8 @@ export type SyllabusChange = {
 }
 export type Syllabus = { courseId: string; topics: Topic[]; file: { name: string; size: number; at: string } | null; pending: SyllabusChange | null; headOffice: boolean }
 
-/** Head office approves syllabus changes; its own edits apply at once. */
-export const approvesSyllabus = (a: Actor) => a.role === 'super_admin'
+/** Whoever approves syllabus changes (head office by default); their own edits apply at once. */
+export const approvesSyllabus = (a: Actor) => !isStudent(a) && can(a, 'approve', 'teaching')
 
 export async function courseSyllabus(tx: Tx, courseId: string, actor?: Actor): Promise<Syllabus> {
   const id = uuid.parse(courseId)
@@ -355,7 +354,7 @@ export async function listNotes(tx: Tx, actor: Actor, batchId?: string | null): 
 }
 
 export async function deleteNote(tx: Tx, actor: Actor, id: string) {
-  const [n] = (await tx.execute<{ id: string }>(sql`update notes set deleted_at = now() where id = ${uuid.parse(id)} and deleted_at is null and (created_by = ${actor.userId} or ${actor.role === 'super_admin'}) returning id`)).rows
+  const [n] = (await tx.execute<{ id: string }>(sql`update notes set deleted_at = now() where id = ${uuid.parse(id)} and deleted_at is null and (created_by = ${actor.userId} or ${approvesSyllabus(actor)}) returning id`)).rows
   if (!n) throw new Error('Only who shared a note removes it')
 }
 
@@ -443,7 +442,7 @@ export async function helpMails(requestId: string, event: 'new' | 'chosen', orig
       from help_requests h join persons p on p.id = h.person_id left join registrations r on r.id = h.registration_id left join courses c on c.id = r.course_id left join branches b on b.id = h.branch_id
       where h.id = ${uuid.parse(requestId)}`)).rows
     if (!h) return []
-    const teaches = sql`exists (select 1 from user_roles ur where ur.user_id = u.id and ur.role in ('trainer', 'academic_manager'))`
+    const teaches = sql`exists (select 1 from user_roles ur join roles ro on ro.key = ur.role where ur.user_id = u.id and 'teaching:read' = any(ro.permissions))`
     let to = (await sys.execute<{ email: string; name: string }>(event === 'chosen'
       ? sql`select email, name from users where id = ${h.chosen_trainer_id} and is_active and deleted_at is null`
       : sql`select distinct u.email, u.name from users u where u.is_active and u.deleted_at is null and (
