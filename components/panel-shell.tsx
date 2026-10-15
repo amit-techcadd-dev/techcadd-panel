@@ -11,6 +11,7 @@ import {
 import { setActingBranchAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
 import { TooltipLayer } from '@/components/tooltip-layer'
+import { PageSkeleton } from '@/components/page-skeleton'
 import { GlobalSearch, NotificationBell, ProfileMenu } from '@/components/topbar'
 import { ABOUT, labelOf, MODULES, moduleForPath, type ModuleKey } from '@/lib/panel/modules'
 
@@ -41,6 +42,19 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, c
   const [sidebarOpen, setSidebarOpen] = useState(false)
   // Phones and tablets show the sidebar as a drawer: it closes on a new page, on Escape, and on a tap outside it (the scrim).
   useEffect(() => { setSidebarOpen(false) }, [pathname])
+  // A menu click shows the page's skeleton at once (the page itself stays mounted, hidden, in case the move is cancelled).
+  const [goingTo, setGoingTo] = useState<string | null>(null)
+  useEffect(() => { setGoingTo(null) }, [pathname])
+  useEffect(() => {
+    if (!goingTo) return
+    const t = window.setTimeout(() => setGoingTo(null), 15000) // never stuck on the skeleton
+    return () => window.clearTimeout(t)
+  }, [goingTo])
+  const go = (path: string) => (e: React.MouseEvent) => {
+    setSidebarOpen(false)
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || path === pathname) return // new tab, or already here
+    setGoingTo(path)
+  }
   useEffect(() => {
     if (!sidebarOpen) return
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setSidebarOpen(false) }
@@ -91,7 +105,7 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, c
                   {items.map(({ key, path }) => {
                     const Icon = ICON[key]
                     return (
-                      <Link key={key} href={path} prefetch={false} className={`nav-item ${active === key ? 'active' : ''}`} aria-current={active === key ? 'page' : undefined} data-tip={ABOUT[key]} data-tip-side="right" onClick={() => setSidebarOpen(false)}>
+                      <Link key={key} href={path} prefetch={false} className={`nav-item ${(goingTo ? goingTo === path : active === key) ? 'active' : ''}`} aria-current={active === key ? 'page' : undefined} data-tip={ABOUT[key]} data-tip-side="right" onClick={go(path)}>
                         <Icon size={17} /><span>{labelOf(key)}</span>
                       </Link>
                     )
@@ -118,7 +132,8 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, c
               <ProfileMenu user={user} />
             </div>
           </header>
-          {children}
+          {goingTo && <PageSkeleton />}
+          <div className="page-slot" hidden={!!goingTo}>{children}</div>
         </main>
         {toast && <div className="toast"><div className="toast-check"><Check size={15} /></div>{toast}</div>}
       </div>

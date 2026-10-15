@@ -27,5 +27,5 @@ export const notifications = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     sentAt: timestamp('sent_at', { withTimezone: true }),
   },
-  (t) => [index('notifications_status_idx').on(t.status, t.createdAt), index('notifications_branch_idx').on(t.branchId, t.createdAt)],
+  (t) => [index('notifications_status_idx').on(t.status, t.createdAt), index('notifications_branch_idx').on(t.branchId, t.createdAt), index('notifications_registration_idx').on(t.registrationId), index('notifications_person_idx').on(t.personId)],
 )

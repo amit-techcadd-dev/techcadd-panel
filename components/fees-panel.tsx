@@ -1,5 +1,6 @@
 'use client'
 
+import { Modal } from '@/components/modal'
 import { useEffect, useState, useTransition } from 'react'
 import { Eye, X } from 'lucide-react'
 import { applyDiscountAction, changeTotalFeeAction, decideFeeChangeAction, feeScheduleAction, queryFeesAction, setFeePlanAction } from '@/app/actions'
@@ -36,16 +37,6 @@ function DueMonths({ dues, active, pick }: { dues: MonthDue[]; active: string | 
   )
 }
 
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.currentTarget === e.target && onClose()}>
-      <div className="modal-card step-modal">
-        <div className="modal-head"><div><h2>{title}</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
-        {children}
-      </div>
-    </div>
-  )
-}
 
 /** A form's frame: a pop-up, or (inline) straight in the page. */
 function Frame({ inline, title, onClose, children }: { inline?: boolean; title: string; onClose: () => void; children: React.ReactNode }) {

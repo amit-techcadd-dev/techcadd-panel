@@ -33,7 +33,7 @@ export const supportTickets = pgTable('support_tickets', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   closedAt: timestamp('closed_at', { withTimezone: true }),
 },
-  (t) => [index('support_tickets_due_idx').on(t.status, t.dueAt), index('support_tickets_created_by_idx').on(t.createdBy), uniqueIndex('support_tickets_no_uq').on(t.ticketNo), index('support_tickets_branch_idx').on(t.branchId, t.status, t.updatedAt), index('support_tickets_person_idx').on(t.personId), index('support_tickets_assigned_idx').on(t.assignedTo, t.status)])
+  (t) => [index('support_tickets_due_idx').on(t.status, t.dueAt), index('support_tickets_created_by_idx').on(t.createdBy), uniqueIndex('support_tickets_no_uq').on(t.ticketNo), index('support_tickets_branch_idx').on(t.branchId, t.status, t.updatedAt), index('support_tickets_person_idx').on(t.personId), index('support_tickets_assigned_idx').on(t.assignedTo, t.status), index('support_tickets_registration_idx').on(t.registrationId)])
 
 export const supportMessages = pgTable('support_messages', {
   id: uuid('id').primaryKey().defaultRandom(),

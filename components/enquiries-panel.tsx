@@ -7,7 +7,7 @@ import Link from 'next/link'
 import { Eye, Globe, MapPin, Pencil, PhoneCall, Plus, Trash2, X } from 'lucide-react'
 import { createEnquiryAction, visitSummaryAction, deleteLeadAction, enquiryTimelineAction, followUpLeadAction, queryAllEnquiriesAction, queryEnquiriesAction, queryLeadsAction, queryMyLeadsAction, transitionEnquiryAction, updateLeadAction } from '@/app/actions'
 import { FOLLOW, ListToolbar, opts, SortTh } from '@/components/list-toolbar'
-import { ConfirmDelete, QuickDate } from '@/components/modal'
+import { ConfirmDelete, Modal, QuickDate } from '@/components/modal'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
 import type { Summaries } from '@/modules/reports/service'
@@ -253,16 +253,6 @@ export function EnquiriesPanel({
   )
 }
 
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.currentTarget === e.target && onClose()}>
-      <div className="modal-card step-modal">
-        <div className="modal-head"><div><h2>{title}</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
-        {children}
-      </div>
-    </div>
-  )
-}
 
 /** The lead questions, asked the same way when a lead is added and when it is updated after a call. */
 function LeadFields({ lead, set, catalogs }: { lead: Lead; set: (l: Lead) => void; catalogs: Catalogs }) {

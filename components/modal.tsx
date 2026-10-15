@@ -1,17 +1,43 @@
 'use client'
-import { useState, useTransition } from 'react'
+// The one popup frame of the panel. It is drawn on the page itself (a portal into <body>), so a popup opened from
+// inside a table (whose action column is sticky) or a scrolling card is never clipped or covered by it.
+import { useEffect, useState, useSyncExternalStore, useTransition } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { DateInput } from '@/components/date-input'
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+const noSubscribe = () => () => {}
+/** True in the browser once the page is live (false on the server and while hydrating, so both render the same). */
+const useClient = () => useSyncExternalStore(noSubscribe, () => true, () => false)
+
+/** Puts its children on the page itself (see above). */
+export function OnPage({ children }: { children: React.ReactNode }) {
+  return useClient() ? createPortal(children, document.body) : <>{children}</>
+}
+
+/** Open popups, oldest first: Escape closes only the one opened last (a confirm over a details popup, say). */
+const open: { close: () => void }[] = []
+if (typeof document !== 'undefined') document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open.length) { e.preventDefault(); open[open.length - 1].close() } })
+function useEscape(onClose: () => void) {
+  const [entry] = useState(() => ({ close: onClose }))
+  entry.close = onClose // always the latest
+  useEffect(() => {
+    open.push(entry)
+    return () => { open.splice(open.indexOf(entry), 1) }
+  }, [entry])
+}
+
+export function Modal({ title, onClose, wide, className, children }: { title: string; onClose: () => void; wide?: boolean; className?: string; children: React.ReactNode }) {
+  useEscape(onClose)
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.currentTarget === e.target && onClose()}>
-      <div className="modal-card step-modal">
-        <div className="modal-head"><div><h2>{title}</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
-        {children}
+    <OnPage>
+      <div className="modal-backdrop" onMouseDown={(e) => e.currentTarget === e.target && onClose()}>
+        <div className={className ?? `modal-card step-modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+          <div className="modal-head"><div><h2>{title}</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
+          {children}
+        </div>
       </div>
-    </div>
+    </OnPage>
   )
 }
 
@@ -33,14 +59,11 @@ export function QuickDate({ label, value, onChange, picks, required, time, max }
   )
 }
 
-/**
- * "Are you sure?" before deleting. onConfirm returns an error message, or nothing when it worked.
- * Drawn on the page itself (a portal), so it covers the screen even when opened from inside a scrolling table.
- */
+/** "Are you sure?" before deleting. onConfirm returns an error message, or nothing when it worked. */
 export function ConfirmDelete({ title, text, onClose, onConfirm }: { title: string; text: string; onClose: () => void; onConfirm: () => Promise<string | void> }) {
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
-  return createPortal(
+  return (
     <Modal title={title} onClose={onClose}>
       <p className="section-hint" style={{ margin: 0, fontSize: 13, whiteSpace: 'normal' }}>{text}</p>
       <Err msg={error} />
@@ -48,7 +71,6 @@ export function ConfirmDelete({ title, text, onClose, onConfirm }: { title: stri
         <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
         <button type="button" className="button danger" disabled={pending} onClick={() => start(async () => { const err = await onConfirm(); if (err) setError(err) })}>{pending ? 'Deleting…' : 'Delete'}</button>
       </div>
-    </Modal>,
-    document.body,
+    </Modal>
   )
 }

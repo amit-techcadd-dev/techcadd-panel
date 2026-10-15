@@ -1,5 +1,6 @@
 'use client'
 // The pop-ups of the registrations table: the student's full details, back-dating, and a fee-change request to accounts.
+import { Modal } from '@/components/modal'
 import { useEffect, useState, useTransition } from 'react'
 import { IdCard, IndianRupee, UserRound, X } from 'lucide-react'
 import { registrationDetailsAction, updateRegistrationDatesAction } from '@/app/actions'
@@ -16,16 +17,7 @@ const fmt = (d: string | null) => (d ? new Date(d.length === 10 ? `${d}T00:00:00
 const clock = (hhmm: string, plusMin = 0) => { const [h, m] = hhmm.split(':').map(Number); const t = (h * 60 + m + plusMin) % 1440; const hh = Math.floor(t / 60); return `${hh % 12 || 12}${t % 60 ? `:${String(t % 60).padStart(2, '0')}` : ''} ${hh < 12 ? 'AM' : 'PM'}` }
 const hours = (min: number) => (min % 60 ? `${min / 60} hours` : `${min / 60} hour${min === 60 ? '' : 's'}`)
 
-export function Modal({ title, onClose, wide, children }: { title: string; onClose: () => void; wide?: boolean; children: React.ReactNode }) {
-  return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.currentTarget === e.target && onClose()}>
-      <div className={`modal-card step-modal${wide ? ' wide' : ''}`}>
-        <div className="modal-head"><div><h2>{title}</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
-        {children}
-      </div>
-    </div>
-  )
-}
+export { Modal } from '@/components/modal'
 const Err = ({ msg }: { msg: string }) => (msg ? <p role="alert" className="form-problem">{msg}</p> : null)
 const Section = ({ title, rows }: { title: string; rows: [string, React.ReactNode][] }) => (
   <section className="reg-view-block"><h3>{title}</h3><dl className="detail-list">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || '—'}</dd></div>)}</dl></section>

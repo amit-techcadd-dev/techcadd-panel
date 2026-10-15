@@ -47,7 +47,7 @@ export const loginAttempts = pgTable(
     userAgent: text('user_agent'),
     result: text('result').notNull(),
   },
-  (t) => [index('login_attempts_at_idx').on(t.at.desc()), index('login_attempts_email_idx').on(t.email, t.at.desc()), index('login_attempts_ip_idx').on(t.ip, t.at.desc())],
+  (t) => [index('login_attempts_at_idx').on(t.at.desc()), index('login_attempts_email_idx').on(t.email, t.at.desc()), index('login_attempts_ip_idx').on(t.ip, t.at.desc()), index('login_attempts_user_idx').on(t.userId)],
 )
 
 /** Wrong-password lockout ladder per e-mail / IP (key): failures in a row, level reached, locked until when. */

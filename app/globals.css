@@ -2043,3 +2043,23 @@ select.toolbar-select, select.toolbar-select.is-set { padding-right: 30px; backg
 .move-pick strong { display: block; font-size: 13px; }
 .move-pick small { display: block; color: #8b98aa; font-size: 11.5px; }
 .move-pick em { font-style: normal; font-size: 11px; color: #64748b; white-space: nowrap; }
+
+/* Loading skeleton (components/page-skeleton.tsx): grey blocks in the page's shape, with a soft shimmer. */
+.sk { display: block; height: 12px; border-radius: 8px; background: linear-gradient(90deg, #e8eaf4 0%, #f4f5fb 40%, #e8eaf4 80%); background-size: 200% 100%; animation: sk-shimmer 1.3s ease-in-out infinite; }
+@keyframes sk-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.sk-eyebrow { width: 150px; height: 22px; margin-bottom: 14px; border-radius: 999px; }
+.sk-title { width: min(320px, 70vw); height: 30px; margin-bottom: 12px; }
+.sk-line { width: min(520px, 80vw); height: 13px; }
+.sk-button { width: 160px; height: 44px; border-radius: 999px; }
+.sk-summary > div { display: grid; gap: 10px; background: var(--tint-2) !important; }
+.sk-num { width: 56px; height: 24px; }
+.sk-small { width: 90px; height: 11px; }
+.sk-table { padding: 16px 18px; }
+.sk-toolbar { display: flex; gap: 10px; flex-wrap: wrap; padding-bottom: 14px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.sk-chip { width: 130px; height: 36px; border-radius: 12px; }
+.sk-row { display: flex; align-items: center; gap: 4%; padding: 17px 0; border-bottom: 1px solid var(--line); }
+.sk-row:last-child { border-bottom: 0; }
+.sk-actions { width: 120px; height: 28px; margin-left: auto; border-radius: 10px; }
+@media (max-width: 720px) { .sk-summary { grid-template-columns: repeat(2, 1fr); } .sk-row > .sk:nth-child(3), .sk-row > .sk:nth-child(4) { display: none; } }
+@media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

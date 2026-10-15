@@ -233,7 +233,7 @@ export const auditLogs = pgTable(
     ip: text('ip'),
     at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('audit_entity_idx').on(t.entity, t.entityId), index('audit_branch_at_idx').on(t.branchId, t.at)],
+  (t) => [index('audit_entity_idx').on(t.entity, t.entityId), index('audit_branch_at_idx').on(t.branchId, t.at), index('audit_logs_user_idx').on(t.userId)],
 )
 
 export type Role = string // a roles.key

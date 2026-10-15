@@ -6,7 +6,7 @@ import { useState, useTransition } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ArrowLeft, Banknote, CalendarRange, CircleDollarSign, FilePenLine, History, IdCard, LayoutList, MessageSquareWarning, Paperclip, Percent, ReceiptText, Send, SlidersHorizontal, Undo2, FileImage, Printer, X } from 'lucide-react'
 import { decideFeeChangeAction, requestFeeChangeAction, reversePaymentAction } from '@/app/actions'
-import { Err, Modal } from '@/components/modal'
+import { Err, Modal, OnPage } from '@/components/modal'
 import { FeePlanEditor, newPlanState, planPayload, planStateProblem, type PlanState } from '@/components/fee-plan-editor'
 import { FeeRemarks, RaiseRemarkForm } from '@/components/fee-remarks'
 import { DiscountForm, PlanForm, TotalForm } from '@/components/fees-panel'
@@ -397,8 +397,9 @@ function ReceiptPreview({ r, show, name, onClose }: { r: StudentFees['receipts']
   const title = show === 'proof' ? 'Proof of payment' : r.paperSlip ? 'Uploaded receipt (paper slip)' : online ? 'E-receipt' : 'Receipt'
   const full = `/receipts/${encodeURIComponent(r.receiptNo)}`
   return (
+    <OnPage>
     <div className="modal-backdrop" onMouseDown={(e) => e.currentTarget === e.target && onClose()}>
-      <div className="modal-card rc-pop" role="dialog" aria-label={title}>
+      <div className="modal-card rc-pop" role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head"><div><h2>{title}</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
         <dl className="rc-pop-lines">
           <div><dt>{r.paperSlip ? 'Slip ID' : 'Receipt no.'}</dt><dd>{r.receiptNo}</dd></div>
@@ -420,5 +421,6 @@ function ReceiptPreview({ r, show, name, onClose }: { r: StudentFees['receipts']
         </div>
       </div>
     </div>
+    </OnPage>
   )
 }

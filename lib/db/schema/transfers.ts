@@ -29,7 +29,7 @@ export const registrationTransfers = pgTable(
     index('registration_transfers_to_idx').on(t.toBranchId, t.status, t.requestedAt),
     check('registration_transfers_branches_ck', sql`from_branch_id <> to_branch_id`),
     check('registration_transfers_status_ck', sql`status IN ('pending', 'accepted', 'rejected', 'cancelled')`),
-  ],
+    index('registration_transfers_to_registration_idx').on(t.toRegistrationId)],
 )
 
 // A student of one branch (home) taking some classes in another (host): the home branch asks, the host accepts into
@@ -61,5 +61,5 @@ export const studentShares = pgTable(
     check('student_shares_mode_ck', sql`mode IN ('classroom', 'online')`),
     check('student_shares_status_ck', sql`status IN ('pending', 'accepted', 'declined', 'cancelled', 'ended')`),
     check('student_shares_branches_ck', sql`from_branch_id <> to_branch_id`),
-  ],
+    index('student_shares_batch_idx').on(t.batchId)],
 )

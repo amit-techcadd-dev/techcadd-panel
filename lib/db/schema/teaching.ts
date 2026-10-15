@@ -72,7 +72,7 @@ export const batchTopics = pgTable(
     coveredOn: date('covered_on').notNull(),
     markedBy: uuid('marked_by').references(() => users.id),
   },
-  (t) => [primaryKey({ columns: [t.batchId, t.topicId] })],
+  (t) => [primaryKey({ columns: [t.batchId, t.topicId] }), index('batch_topics_session_idx').on(t.sessionId), index('batch_topics_topic_idx').on(t.topicId)],
 )
 
 /** A trainer's test for a batch; each student's marks are an assessment of kind 'test'. */
@@ -134,7 +134,7 @@ export const helpRequests = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('help_requests_status_idx').on(t.status, t.createdAt), check('help_requests_status_ck', sql`status IN ('open', 'assigned', 'done', 'cancelled')`)],
+  (t) => [index('help_requests_status_idx').on(t.status, t.createdAt), check('help_requests_status_ck', sql`status IN ('open', 'assigned', 'done', 'cancelled')`), index('help_requests_person_idx').on(t.personId), index('help_requests_chosen_trainer_idx').on(t.chosenTrainerId), index('help_requests_registration_idx').on(t.registrationId)],
 )
 
 export const helpOffers = pgTable(
@@ -146,7 +146,7 @@ export const helpOffers = pgTable(
     message: text('message'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [unique('help_offers_uq').on(t.requestId, t.trainerId)],
+  (t) => [unique('help_offers_uq').on(t.requestId, t.trainerId), index('help_offers_trainer_idx').on(t.trainerId)],
 )
 
 // A branch asks a trainer (of any branch) to take a batch; the trainer accepts or declines. One pending per batch.

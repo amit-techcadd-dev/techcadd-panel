@@ -17,6 +17,7 @@ node_modules
 .DS_Store
 *.tsbuildinfo
 .next-build
+.next-check
 deploy.env
 .devdb
 .e2e-out

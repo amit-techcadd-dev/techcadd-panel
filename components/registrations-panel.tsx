@@ -1,5 +1,6 @@
 'use client'
 
+import { Modal } from '@/components/modal'
 import { AddButton } from '@/components/branch-gate'
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
@@ -48,16 +49,6 @@ const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const fmt = (d: string) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 const val = (fd: FormData, k: string) => { const v = fd.get(k); return typeof v === 'string' && v.trim() !== '' ? v.trim() : null }
 
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.currentTarget === e.target && onClose()}>
-      <div className="modal-card step-modal">
-        <div className="modal-head"><div><h2>{title}</h2></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
-        {children}
-      </div>
-    </div>
-  )
-}
 
 export function RegistrationsPanel({
   rows, total, summary, catalogs, canCreate, canUpdate, canReactivate, canDelete = false, transferBranches = [], shareBranches = [], needsBranch, mode, notify,

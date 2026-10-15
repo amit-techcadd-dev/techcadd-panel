@@ -65,7 +65,7 @@ export const registrations = pgTable(
     index('registrations_branch_status_idx').on(t.branchId, t.status),
     index('registrations_person_idx').on(t.personId),
     index('registrations_created_idx').on(t.branchId, t.createdAt.desc()),
-  ],
+    index('registrations_course_idx').on(t.courseId)],
 )
 
 // Append-only history: covers the "Registration update" screen.

@@ -29,7 +29,7 @@ export const batches = pgTable(
     deletedAt: ts('deleted_at'), // in the Recycle Bin
     deletedBy: uuid('deleted_by').references(() => users.id),
   },
-  (t) => [unique('batches_branch_name_uq').on(t.branchId, t.name)],
+  (t) => [unique('batches_branch_name_uq').on(t.branchId, t.name), index('batches_trainer_idx').on(t.trainerId)],
 )
 
 export const batchMembers = pgTable(
@@ -136,5 +136,5 @@ export const certificates = pgTable(
   (t) => [
     uniqueIndex('certificates_live_uq').on(t.registrationId).where(sql`NOT is_revoked`),
     index('certificates_registration_idx').on(t.registrationId, t.issuedAt.desc()),
-  ],
+    index('certificates_request_idx').on(t.requestId)],
 )
