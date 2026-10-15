@@ -2035,3 +2035,11 @@ select.toolbar-select, select.toolbar-select.is-set { padding-right: 30px; backg
 .sp-group { padding: 10px 10px 4px; color: var(--faint); font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .sp-group:first-child { padding-top: 4px; }
 .sp-empty { padding: 14px 10px; color: var(--muted); font-size: 12.5px; text-align: center; }
+/* Transfers / Shared Students: the student picker before the request form. */
+.move-pick { display: grid; gap: 6px; max-height: 320px; overflow-y: auto; margin-top: 10px; }
+.move-pick button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; text-align: left; cursor: pointer; }
+.move-pick button:hover:not(:disabled) { border-color: var(--navy-900); background: var(--tint); }
+.move-pick button:disabled { opacity: .5; cursor: not-allowed; }
+.move-pick strong { display: block; font-size: 13px; }
+.move-pick small { display: block; color: #8b98aa; font-size: 11.5px; }
+.move-pick em { font-style: normal; font-size: 11px; color: #64748b; white-space: nowrap; }

@@ -8,8 +8,9 @@ import { DeleteButton } from '@/components/delete-button'
 import { ArrowRightLeft, CalendarClock, Share2, Pencil, Eye, FolderOpen, IdCard, IndianRupee, Plus, RefreshCw, X } from 'lucide-react'
 import { RegistrationEditModal } from '@/components/registration-letters'
 import { DatesForm, DetailsModal } from '@/components/registration-modals'
+import { movable, ShareForm, TransferForm } from '@/components/student-move'
 import { MIN_FIRST_PAYMENT } from '@/modules/fees/plan'
-import { completionStatusAction, deleteDocumentAction, askShareAction, requestTransferAction, listDocumentsAction, markCompletedAction, queryRegistrationsAction, transitionRegistrationAction } from '@/app/actions'
+import { completionStatusAction, deleteDocumentAction, listDocumentsAction, markCompletedAction, queryRegistrationsAction, transitionRegistrationAction } from '@/app/actions'
 import type { Completion } from '@/modules/registrations/completion'
 import { DOC_KINDS, docLabel, type DocumentRow } from '@/modules/documents/kinds'
 import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
@@ -86,8 +87,8 @@ export function RegistrationsPanel({
   const [docsFor, setDocsFor] = useState<RegistrationRow | null>(null)
   const [viewing, setViewing] = useState<RegistrationRow | null>(null)
   // who may be moved or shared: the same rules for the row's icons and the buttons in View
-  const canTransfer = (r: RegistrationRow) => canReactivate && transferBranches.length > 0 && (r.status === 'active' || r.status === 'on_hold')
-  const canShare = (r: RegistrationRow) => shareBranches.length > 0 && r.status === 'active'
+  const canTransfer = (r: RegistrationRow) => canReactivate && transferBranches.length > 0 && movable('transfer', r)
+  const canShare = (r: RegistrationRow) => shareBranches.length > 0 && movable('share', r)
   // everything that can be done to a registration: icons in its row, labelled buttons in its View popup (delete comes last in both)
   const actionsFor = (r: RegistrationRow): { key: string; label: string; title: string; icon: typeof Eye; href?: string; newTab?: boolean; run?: () => void }[] => [
     { key: 'id', label: 'ID card', title: 'ID card', icon: IdCard, href: `/registrations/${r.id}/id-card`, newTab: true },
@@ -183,68 +184,6 @@ export function RegistrationsPanel({
       {editing && <StatusForm row={editing} canComplete={canReactivate} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
       {lettersFor && <RegistrationEditModal registrationId={lettersFor.id} title={`${lettersFor.name} (${lettersFor.regNo})`} classModes={catalogs.classModes} onClose={() => setLettersFor(null)} onSaved={() => { setLettersFor(null); notify('Registration saved'); router.refresh() }} />}
     </section>
-  )
-}
-
-/** The branch a student leaves asks to move them; the other branch accepts it in Transfers, and only then does anything move. */
-function TransferForm({ row, branches, onClose, onDone }: { row: RegistrationRow; branches: { id: string; name: string }[]; onClose: () => void; onDone: (m: string) => void }) {
-  const [to, setTo] = useState('')
-  const [reason, setReason] = useState('')
-  const [error, setError] = useState('')
-  const [pending, start] = useTransition()
-  function submit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!to) return setError('Choose the branch the student moves to.')
-    start(async () => {
-      const res = await requestTransferAction({ registrationId: row.id, toBranchId: to, reason })
-      if (!res.ok) return setError(res.error)
-      onDone(`Transfer of ${row.regNo} sent to ${branches.find((b) => b.id === to)?.name}: it moves once they accept`)
-    })
-  }
-  return (
-    <Modal title={`Transfer ${row.regNo}`} onClose={onClose}>
-      <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name}. The other branch accepts it; until then the student stays here. On acceptance they get the student, the course, what is still to pay and the coming installments; payments and receipts made here stay here.</p>
-      <form onSubmit={submit}>
-        <div className="form-grid"><label>Move to branch<span className="required-mark">*</span><select value={to} required onChange={(e) => { setTo(e.target.value); setError('') }}><option value="" disabled>Select branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label></div>
-        <label className="full-label">Reason<span className="required-mark">*</span><textarea value={reason} required onChange={(e) => { setReason(e.target.value); setError('') }} placeholder="e.g. Family moved to Phagwara" /></label>
-        {error && <p role="alert" className="form-problem">{error}</p>}
-        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Sending…' : 'Ask for transfer'}</button></div>
-      </form>
-    </Modal>
-  )
-}
-
-/** The student stays ours and also takes classes in another branch (some days there, or online); that branch accepts in Shared Students. */
-function ShareForm({ row, branches, onClose, onDone }: { row: RegistrationRow; branches: { id: string; name: string }[]; onClose: () => void; onDone: (m: string) => void }) {
-  const [to, setTo] = useState('')
-  const [mode, setMode] = useState<'classroom' | 'online'>('classroom')
-  const [schedule, setSchedule] = useState('')
-  const [note, setNote] = useState('')
-  const [error, setError] = useState('')
-  const [pending, start] = useTransition()
-  function submit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!to) return setError('Choose the branch the student also goes to.')
-    start(async () => {
-      const res = await askShareAction({ registrationId: row.id, toBranchId: to, mode, schedule: schedule || null, note })
-      if (!res.ok) return setError(res.error)
-      onDone(`${row.regNo}: asked ${branches.find((b) => b.id === to)?.name} to take them for classes; they choose the batch when they accept`)
-    })
-  }
-  return (
-    <Modal title={`Classes in another branch — ${row.regNo}`} onClose={onClose}>
-      <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name} stays a student of this branch (fees, certificate and records stay here). The other branch puts them in one of its batches; the attendance and marks there count here. They see only this student, never the fees.</p>
-      <form onSubmit={submit}>
-        <div className="form-grid">
-          <label>Branch<span className="required-mark">*</span><select value={to} required onChange={(e) => { setTo(e.target.value); setError('') }}><option value="" disabled>Select branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
-          <label>How<select value={mode} onChange={(e) => setMode(e.target.value as 'classroom' | 'online')}><option value="classroom">In the classroom</option><option value="online">Online</option></select></label>
-          <label>Days / times<input value={schedule} maxLength={120} onChange={(e) => setSchedule(e.target.value)} placeholder="e.g. Tue, Thu, Sat 4–6 pm" /></label>
-        </div>
-        <label className="full-label">Why<span className="required-mark">*</span><textarea value={note} required onChange={(e) => { setNote(e.target.value); setError('') }} placeholder="e.g. Lives near Mohali; comes there three days a week" /></label>
-        {error && <p role="alert" className="form-problem">{error}</p>}
-        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Sending…' : 'Ask the branch'}</button></div>
-      </form>
-    </Modal>
   )
 }
 

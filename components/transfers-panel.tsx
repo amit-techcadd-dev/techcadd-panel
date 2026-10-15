@@ -8,6 +8,7 @@ import { ArrowRight } from 'lucide-react'
 import { acceptTransferAction, cancelTransferAction, rejectTransferAction, transferPersonCheckAction } from '@/app/actions'
 import { Modal } from '@/components/modal'
 import { ExportButton } from '@/components/export-button'
+import { NewMoveButton } from '@/components/student-move'
 import type { PersonMatch, TransferRow } from '@/modules/registrations/transfer'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
@@ -16,7 +17,7 @@ const STATUS: Record<TransferRow['status'], [string, string]> = {
   pending: ['Waiting', 'status-amber'], accepted: ['Transferred', 'status-green'], rejected: ['Turned down', 'status-red'], cancelled: ['Cancelled', 'status-slate'],
 }
 
-export function TransfersPanel({ rows, canAccept, canCancel, scope }: { rows: TransferRow[]; canAccept: boolean; canCancel: boolean; scope: string }) {
+export function TransfersPanel({ rows, canAccept, canCancel, newBranches, scope }: { rows: TransferRow[]; canAccept: boolean; canCancel: boolean; newBranches: { id: string; name: string }[]; scope: string }) {
   const router = useRouter()
   const [view, setView] = useState<'all' | 'in' | 'out' | 'pending'>(rows.some((r) => r.status === 'pending') ? 'pending' : 'all')
   const [deciding, setDeciding] = useState<{ row: TransferRow; accept: boolean } | null>(null)
@@ -65,9 +66,9 @@ export function TransfersPanel({ rows, canAccept, canCancel, scope }: { rows: Tr
         <div>
           <p className="eyebrow">Admissions / Transfers</p>
           <h1>Student transfers</h1>
-          <p className="subheading">Students moving between branches{scope ? ` · ${scope}` : ''}. The branch a student leaves asks (Registrations → transfer icon); the branch they go to accepts here. Until then the student stays where they are.</p>
+          <p className="subheading">Students moving between branches{scope ? ` · ${scope}` : ''}. The branch a student leaves asks (New transfer, or Registrations → transfer icon); the branch they go to accepts here. Until then the student stays where they are.</p>
         </div>
-        <div className="heading-actions"><ExportButton list="transfers" /></div>
+        <div className="heading-actions"><ExportButton list="transfers" />{newBranches.length > 0 && <NewMoveButton kind="transfer" branches={newBranches} onDone={() => router.refresh()} />}</div>
       </div>
       <div className="table-summary">
         <div><strong className="text-amber">{count((r) => r.status === 'pending')}</strong><span>Waiting</span></div>

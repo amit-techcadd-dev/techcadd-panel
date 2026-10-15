@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation'
 import { ArrowRight } from 'lucide-react'
 import { acceptShareAction, declineShareAction, endShareAction } from '@/app/actions'
 import { Modal } from '@/components/modal'
+import { NewMoveButton } from '@/components/student-move'
 import type { ShareRow } from '@/modules/registrations/shares'
 
 type HostBatch = { id: string; name: string; course: string | null; members: number; capacity: number | null }
@@ -18,7 +19,7 @@ const STATUS: Record<ShareRow['status'], [string, string]> = {
 type Deciding = { row: ShareRow; kind: 'accept' | 'decline' | 'cancel' | 'end' }
 const TITLE: Record<Deciding['kind'], string> = { accept: 'Accept', decline: 'Turn down', cancel: 'Cancel request', end: 'End classes' }
 
-export function SharedStudentsPanel({ rows, batches, canHost, canAsk, scope }: { rows: ShareRow[]; batches: HostBatch[]; canHost: boolean; canAsk: boolean; scope: string }) {
+export function SharedStudentsPanel({ rows, batches, canHost, canAsk, newBranches, scope }: { rows: ShareRow[]; batches: HostBatch[]; canHost: boolean; canAsk: boolean; newBranches: { id: string; name: string }[]; scope: string }) {
   const router = useRouter()
   const [view, setView] = useState<'all' | 'in' | 'out' | 'pending' | 'accepted'>(rows.some((r) => r.status === 'pending') ? 'pending' : 'accepted')
   const [deciding, setDeciding] = useState<Deciding | null>(null)
@@ -53,8 +54,9 @@ export function SharedStudentsPanel({ rows, batches, canHost, canAsk, scope }: {
         <div>
           <p className="eyebrow">Admissions / Shared Students</p>
           <h1>Shared students</h1>
-          <p className="subheading">Students who also take classes in another branch{scope ? ` · ${scope}` : ''}. Their own branch asks (Registrations → share icon); the other branch accepts here into one of its batches. Fees, certificate and records stay with their own branch, where the classes taken here count.</p>
+          <p className="subheading">Students who also take classes in another branch{scope ? ` · ${scope}` : ''}. Their own branch asks (Share a student, or Registrations → share icon); the other branch accepts here into one of its batches. Fees, certificate and records stay with their own branch, where the classes taken here count.</p>
         </div>
+        {newBranches.length > 0 && <div className="heading-actions"><NewMoveButton kind="share" branches={newBranches} onDone={() => router.refresh()} /></div>}
       </div>
       <div className="table-summary">
         <div><strong className="text-amber">{count((r) => r.status === 'pending')}</strong><span>Waiting</span></div>
