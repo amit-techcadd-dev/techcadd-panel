@@ -97,10 +97,10 @@ export function AttendancePanel({
                     <option value="">No trainer</option>{trainers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                   </select>{batch.timing && <span style={{ color: '#8b98aa' }}>· {batch.timing}</span>}</label>
               : batch && <span style={{ fontSize: 11, color: '#8b98aa' }}>{batch.otherBranch ? `${batch.otherBranch} batch · ` : ''}{batch.trainer ? `Trainer: ${batch.trainer}` : 'No trainer'} {batch.timing ? `· ${batch.timing}` : ''}</span>}
-            {batch && canCreateBatch && !batch.otherBranch && <DeleteButton what={`Batch ${batch.name}`} run={() => deleteBatchAction(batch.id)} onDone={() => router.refresh()} />}
             {batch && canAskTrainer && !batch.otherBranch && (waiting
               ? <span className="trainer-waiting">Waiting for {waiting.trainer} to accept <button type="button" className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await cancelTrainerRequestAction(waiting.id); notify(r.ok ? 'Request cancelled' : r.error); if (r.ok) router.refresh() })}>Cancel</button></span>
               : <button type="button" className="filter-button" onClick={() => setAsking(true)} title="Ask a trainer of another branch to take this batch"><ArrowLeftRight size={14} /> Trainer from another branch</button>)}
+            {batch && canCreateBatch && !batch.otherBranch && <DeleteButton what={`Batch ${batch.name}`} run={() => deleteBatchAction(batch.id)} onDone={() => router.refresh()} />}
           </div>
           {canAddMember && (
             <div style={{ display: 'flex', gap: 8, padding: '0 16px 12px' }}>

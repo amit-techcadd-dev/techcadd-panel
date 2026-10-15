@@ -162,7 +162,7 @@ export async function listRegistrations(
   )
   const rows = await tx
     .select({
-      id: registrations.id, enquiryId: registrations.enquiryId, regNo: registrations.regNo, status: registrations.status, kind: registrations.kind,
+      id: registrations.id, branchId: registrations.branchId, enquiryId: registrations.enquiryId, regNo: registrations.regNo, status: registrations.status, kind: registrations.kind,
       enrollmentDate: registrations.enrollmentDate, totalFee: registrations.totalFee,
       joiningDate: sql<string | null>`${registrations.joiningDate}::text`, expectedEndDate: sql<string | null>`${registrations.expectedEndDate}::text`,
       // Paid so far (anything that brought the balance down other than a discount). Below the minimum the student is not active yet.

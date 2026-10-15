@@ -54,9 +54,10 @@ export function DetailsModal({ row, onClose, actions }: { row: Pick<Registration
                 {d.enquiryNo && <span className="status-badge status-slate">From {d.enquiryNo}</span>}
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <a className="button secondary" href={`/registrations/${d.id}/id-card`} target="_blank" rel="noreferrer"><IdCard size={15} /> ID card</a>
-                <a className="button secondary" href={`/fees/${d.id}`}><IndianRupee size={15} /> Fees page</a>
-                {actions}
+                {actions ?? <>
+                  <a className="button secondary" href={`/registrations/${d.id}/id-card`} target="_blank" rel="noreferrer"><IdCard size={15} /> ID card</a>
+                  <a className="button secondary" href={`/fees/${d.id}`}><IndianRupee size={15} /> Fees page</a>
+                </>}
               </div>
             </div>
           </div>

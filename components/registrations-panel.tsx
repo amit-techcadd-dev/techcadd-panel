@@ -22,6 +22,7 @@ import type { EnquiryRow } from '@/components/enquiries-panel'
 
 export type RegistrationRow = {
   id: string
+  branchId: string
   enquiryId: string | null
   regNo: string
   status: RegistrationStatus
@@ -87,6 +88,19 @@ export function RegistrationsPanel({
   // who may be moved or shared: the same rules for the row's icons and the buttons in View
   const canTransfer = (r: RegistrationRow) => canReactivate && transferBranches.length > 0 && (r.status === 'active' || r.status === 'on_hold')
   const canShare = (r: RegistrationRow) => shareBranches.length > 0 && r.status === 'active'
+  // everything that can be done to a registration: icons in its row, labelled buttons in its View popup (delete comes last in both)
+  const actionsFor = (r: RegistrationRow): { key: string; label: string; title: string; icon: typeof Eye; href?: string; newTab?: boolean; run?: () => void }[] => [
+    { key: 'id', label: 'ID card', title: 'ID card', icon: IdCard, href: `/registrations/${r.id}/id-card`, newTab: true },
+    { key: 'fees', label: 'Fees', title: 'Fees: details, installments and fee update request', icon: IndianRupee, href: `/fees/${r.id}` },
+    { key: 'docs', label: 'Documents', title: 'Documents', icon: FolderOpen, run: () => setDocsFor(r) },
+    ...(canUpdate ? [
+      { key: 'edit', label: 'Edit', title: 'Edit: project certificate, mode of classes, internship letters', icon: Pencil, run: () => setLettersFor(r) },
+      { key: 'dates', label: 'Edit dates', title: 'Edit dates (back-date)', icon: CalendarClock, run: () => setDating(r) },
+    ] : []),
+    ...(canUpdate && REG_TRANSITIONS[r.status].length > 0 && (r.status !== 'discontinued' || canReactivate) ? [{ key: 'status', label: 'Update status', title: 'Update status: active, on hold, discontinued', icon: RefreshCw, run: () => setEditing(r) }] : []),
+    ...(canTransfer(r) ? [{ key: 'transfer', label: 'Transfer', title: 'Transfer to another branch', icon: ArrowRightLeft, run: () => setMoving(r) }] : []),
+    ...(canShare(r) ? [{ key: 'share', label: 'Share', title: 'Classes in another branch too (shared student)', icon: Share2, run: () => setSharing(r) }] : []),
+  ]
   const [dating, setDating] = useState<RegistrationRow | null>(null)
   const [lettersFor, setLettersFor] = useState<RegistrationRow | null>(null)
   // A registered student is "inactive" until the first fee (at least the minimum) is received.
@@ -143,15 +157,10 @@ export function RegistrationsPanel({
                   </td>
                   <td><div className="row-actions">
                     <button className="filter-button icon-only" title="View full details" aria-label={`View ${r.regNo}`} onClick={() => setViewing(r)}><Eye size={15} /></button>
-                    <a className="filter-button icon-only" title="ID card" aria-label={`ID card of ${r.regNo}`} href={`/registrations/${r.id}/id-card`} target="_blank" rel="noreferrer"><IdCard size={15} /></a>
-                    <button className="filter-button icon-only" title="Documents" aria-label={`Documents of ${r.regNo}`} onClick={() => setDocsFor(r)}><FolderOpen size={15} /></button>
-                    {canUpdate && <button className="filter-button icon-only" title="Edit: project certificate, mode of classes, internship letters" aria-label={`Edit ${r.regNo}`} onClick={() => setLettersFor(r)}><Pencil size={15} /></button>}
+                    {actionsFor(r).map((a) => a.href
+                      ? <a key={a.key} className="filter-button icon-only" title={a.title} aria-label={`${a.label}: ${r.regNo}`} href={a.href} {...(a.newTab ? { target: '_blank', rel: 'noreferrer' } : {})}><a.icon size={15} /></a>
+                      : <button key={a.key} className="filter-button icon-only" title={a.title} aria-label={`${a.label}: ${r.regNo}`} onClick={a.run}><a.icon size={15} /></button>)}
                     {canDelete && <DeleteButton what={`Registration ${r.regNo}`} run={() => deleteRegistrationAction(r.id)} onDone={() => router.refresh()} />}
-                    {canUpdate && <button className="filter-button icon-only" title="Edit dates (back-date)" aria-label={`Edit dates of ${r.regNo}`} onClick={() => setDating(r)}><CalendarClock size={15} /></button>}
-                    <a className="filter-button icon-only" title="Fees: details, installments and fee update request" aria-label={`Fees of ${r.regNo}`} href={`/fees/${r.id}`}><IndianRupee size={15} /></a>
-                    {canUpdate && REG_TRANSITIONS[r.status].length > 0 && (r.status !== 'discontinued' || canReactivate) && <button className="filter-button icon-only" title="Update status" aria-label={`Update status of ${r.regNo}`} onClick={() => setEditing(r)}><RefreshCw size={15} /></button>}
-                    {canTransfer(r) && <button className="filter-button icon-only" title="Transfer to another branch" aria-label={`Transfer ${r.regNo}`} onClick={() => setMoving(r)}><ArrowRightLeft size={15} /></button>}
-                    {canShare(r) && <button className="filter-button icon-only" title="Classes in another branch too (shared student)" aria-label={`Share ${r.regNo} with another branch`} onClick={() => setSharing(r)}><Share2 size={15} /></button>}
                   </div></td>
                 </tr>
               ))}
@@ -163,12 +172,14 @@ export function RegistrationsPanel({
       </div>
       {docsFor && <DocumentsModal row={docsFor} canEdit={canUpdate} onClose={() => setDocsFor(null)} />}
       {viewing && <DetailsModal row={viewing} onClose={() => setViewing(null)} actions={<>
-        {canTransfer(viewing) && <button type="button" className="button secondary" title="Move this student to another branch" onClick={() => { setMoving(viewing); setViewing(null) }}><ArrowRightLeft size={15} /> Transfer</button>}
-        {canShare(viewing) && <button type="button" className="button secondary" title="Classes in another branch too (shared student)" onClick={() => { setSharing(viewing); setViewing(null) }}><Share2 size={15} /> Share</button>}
+        {actionsFor(viewing).map((a) => a.href
+          ? <a key={a.key} className="button secondary" title={a.title} href={a.href} {...(a.newTab ? { target: '_blank', rel: 'noreferrer' } : {})}><a.icon size={15} /> {a.label}</a>
+          : <button key={a.key} type="button" className="button secondary" title={a.title} onClick={() => { setViewing(null); a.run!() }}><a.icon size={15} /> {a.label}</button>)}
+        {canDelete && <DeleteButton label what={`Registration ${viewing.regNo}`} run={() => deleteRegistrationAction(viewing.id)} onDone={() => { setViewing(null); router.refresh() }} />}
       </>} />}
       {dating && <DatesForm row={dating} onClose={() => setDating(null)} onDone={(m) => { setDating(null); notify(m) }} />}
-      {sharing && <ShareForm row={sharing} branches={shareBranches} onClose={() => setSharing(null)} onDone={(m) => { setSharing(null); notify(m) }} />}
-      {moving && <TransferForm row={moving} branches={transferBranches} onClose={() => setMoving(null)} onDone={(m) => { setMoving(null); notify(m) }} />}
+      {sharing && <ShareForm row={sharing} branches={shareBranches.filter((b) => b.id !== sharing.branchId)} onClose={() => setSharing(null)} onDone={(m) => { setSharing(null); notify(m) }} />}
+      {moving && <TransferForm row={moving} branches={transferBranches.filter((b) => b.id !== moving.branchId)} onClose={() => setMoving(null)} onDone={(m) => { setMoving(null); notify(m) }} />}
       {editing && <StatusForm row={editing} canComplete={canReactivate} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
       {lettersFor && <RegistrationEditModal registrationId={lettersFor.id} title={`${lettersFor.name} (${lettersFor.regNo})`} classModes={catalogs.classModes} onClose={() => setLettersFor(null)} onSaved={() => { setLettersFor(null); notify('Registration saved'); router.refresh() }} />}
     </section>

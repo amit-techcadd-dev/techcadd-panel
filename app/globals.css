@@ -332,6 +332,7 @@ td input, th input { accent-color: var(--indigo); }
 .quick-picks button { height: 26px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--muted); font-size: 11.5px; font-weight: 600; }
 .quick-picks button.on { border-color: var(--navy); background: var(--navy); color: #fff; }
 .button.danger { background: #dc2626; color: #fff; }
+.button.secondary.del-btn { color: #dc2626; }
 /* New registration page */
 .kiosk { min-height: 100vh; background: radial-gradient(40% 30% at 100% 0%, #dfe3ff 0%, transparent 70%), var(--page); }
 .kiosk-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 16px; padding: 12px 28px; border-bottom: 1px solid var(--line); background: #ffffffee; backdrop-filter: blur(10px); }
