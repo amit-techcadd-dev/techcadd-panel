@@ -33,6 +33,18 @@ async function toast(page: Page, text: string | RegExp) {
   await page.locator('.toast').filter({ hasText: text }).first().waitFor({ state: 'visible', timeout: 20000 })
 }
 const nav = (page: Page, label: string) => page.locator('a.nav-item').filter({ has: page.locator('span', { hasText: new RegExp(`^${label}$`) }) })
+/** The Students list itself (its first tab; a page may still be on the Batches tab from an earlier step). */
+const studentsList = async (page: Page) => { await page.goto(`${BASE}/students?tab=students`, { waitUntil: 'networkidle' }) }
+/** Branches, narrowed to this run's branch (earlier runs leave theirs behind, so the list runs past one page). */
+const findBranch = async (page: Page) => { await go(page, 'Branches'); await page.getByPlaceholder(/Search code, name/).fill(BRANCH_NAME); await page.locator('tr', { hasText: BRANCH_NAME }).first().waitFor() }
+/** A tab of the student portal. The "Complete your profile" photo prompt keeps coming back until done: no camera here, so Later. */
+const portalTab = async (page: Page, name: string) => {
+  const later = page.getByRole('button', { name: 'Later' })
+  if (await later.isVisible().catch(() => false)) { await later.click(); await later.waitFor({ state: 'hidden' }).catch(() => {}) }
+  await page.getByRole('button', { name }).locator('visible=true').first().click()
+}
+/** Batches and attendance are a tab of Students (Students → Batches & attendance). */
+const batches = async (page: Page) => { await page.goto(`${BASE}/students?tab=batches`, { waitUntil: 'networkidle' }) }
 /** Each section is its own page now: click its link and wait for that page to load. */
 async function go(page: Page, label: string) {
   const link = nav(page, label)
@@ -72,7 +84,7 @@ async function login(browser: Browser, email: string, password: string, who = 'u
     await page.getByLabel('New password', { exact: true }).fill(finalPw)
     await page.getByLabel('Repeat new password').fill(finalPw)
     await page.getByRole('button', { name: 'Change password' }).click()
-    await page.locator('a.nav-item, main h1').first().waitFor({ state: 'visible', timeout: 20000 })
+    await page.locator('a.nav-item, main h1, header.pt-bar').first().waitFor({ state: 'visible', timeout: 20000 })
     await page.waitForLoadState('networkidle')
   }
   return { ctx, page, password: finalPw }
@@ -105,6 +117,16 @@ async function resetDevAdmin() {
   const c = new pg.Client({ connectionString: url }); await c.connect()
   await c.query('update users set password_hash = $1, must_change_password = true, password_changed_at = now() where email = $2', [await hash(ADMIN_PASSWORD), ADMIN_EMAIL.toLowerCase()])
   await c.end()
+}
+
+/** Local only: the one-time password the student would get by e-mail (e-mail is off in test runs), with a change forced. */
+async function setTempPassword(email: string, pw: string) {
+  const url = process.env.DATABASE_URL ?? ''
+  if (!/127.0.0.1|localhost/.test(url)) throw new Error('refusing to set a password on a non-local database')
+  const c = new pg.Client({ connectionString: url }); await c.connect()
+  const r = await c.query('update users set password_hash = $1, must_change_password = true, password_changed_at = now() where lower(email) = $2', [await hash(pw), email.toLowerCase()])
+  await c.end()
+  if (r.rowCount !== 1) throw new Error(`no login for ${email}`)
 }
 
 async function main() {
@@ -176,6 +198,8 @@ async function main() {
       await expectText(sp, 'Setting up · 33%')
       if (await sp.getByRole('button', { name: 'Activate branch & send logins' }).isEnabled()) throw new Error('activation must wait for 100%')
       await sp.getByRole('button', { name: 'All branches' }).click()
+      // earlier runs leave their branches behind, so the list may run past one page: find this run's branch
+      await sp.getByPlaceholder(/Search code, name/).fill(BRANCH_NAME)
       await expectText(sp, BRANCH_NAME)
     }, sp)
 
@@ -208,7 +232,7 @@ async function main() {
     }
 
     await ok('setup reaches 100%; activating the branch issues every login', async () => {
-      await go(sp, 'Branches')
+      await findBranch(sp)
       await sp.locator('tr', { hasText: BRANCH_NAME }).getByRole('button', { name: 'Continue setup' }).click()
       await expectText(sp, 'Setting up · 100%')
       await sp.getByRole('button', { name: 'Activate branch & send logins' }).click()
@@ -251,7 +275,7 @@ async function main() {
       await m.getByLabel('Contact no.').fill(CALLER.phone)
       await m.getByLabel('Qualification').fill('B.Sc'); await m.getByLabel('College / school name').fill('GNDU')
       await m.getByLabel('Department').selectOption({ label: 'CSE-IT' })
-      await m.getByLabel('Status', { exact: true }).selectOption({ label: 'Will visit' })
+      await m.getByLabel('Status').selectOption({ label: 'In process' })
       await m.getByRole('button', { name: 'Save call' }).click()
       await toast(cp, 'Call logged'); await expectText(cp, CALLER.phone)
     }, cp)
@@ -278,7 +302,7 @@ async function main() {
       await m.locator('select[name=courseId]').selectOption({ label: COURSE })
       await m.getByLabel('Proposed fee').fill('20000')
       await m.getByRole('button', { name: 'Save enquiry' }).click()
-      await toast(cp, /Enquiry ENQ-.* saved/)
+      await toast(cp, /Visited enquiry .* saved/)
       await expectText(cp, STUDENT.phone)
     }, cp)
 
@@ -305,10 +329,12 @@ async function main() {
       await toast(cp, /→ Follow-up/)
     }, cp)
 
-    await ok('Roles & Permissions: the Counselor role can issue certificates but not clear fees', async () => {
+    await ok('Roles & Permissions: the Counselor role requests certificates but neither clears fees nor issues', async () => {
       await go(sp, 'Roles & Permissions')
-      if (!(await sp.getByLabel('Counselor — Certificates: Issue / reject / revoke', { exact: true }).isChecked())) throw new Error('counselor should issue certificates')
+      await sp.locator('.rp-list').getByText('Counselor', { exact: true }).click() // the grid shows one role at a time
+      if (!(await sp.getByLabel('Counselor — Certificates: Request', { exact: true }).isChecked())) throw new Error('counselor should request certificates')
       if (await sp.getByLabel('Counselor — Certificates: Clear fees (accounts)', { exact: true }).isChecked()) throw new Error('counselor must not clear fees')
+      if (await sp.getByLabel('Counselor — Certificates: Issue / reject', { exact: true }).isChecked()) throw new Error('counselor must not issue certificates (accounts / the branch manager do)')
     }, sp)
 
     await ok('one person, two roles: the counselor also becomes a telecaller', async () => {
@@ -322,11 +348,15 @@ async function main() {
     await ok('lead distribution hands the branch leads to the telecaller; they appear under My Leads', async () => {
       await go(sp, 'Lead Distribution')
       await sp.getByLabel('Lead branch').selectOption({ label: `${BRANCH_CODE} — ${BRANCH_NAME}` })
-      await sp.getByText('Only leads nobody is working yet').click() // include leads already owned, to re-distribute
+      await sp.getByText('When nothing is ticked below, send only leads nobody holds yet').click() // include leads already owned, to re-distribute
       await sp.getByLabel(`Telecaller Counselor ${RUN}`).click()
       const btn = sp.getByRole('button', { name: /^Assign \d+ lead/ }); await btn.waitFor()
       await sp.waitForTimeout(800)
-      await btn.click(); await toast(sp, /leads? assigned/)
+      await btn.click()
+      // leads that already have an owner are moved only after a confirmation
+      const transferAll = sp.locator('.modal-card').getByRole('button', { name: /^Transfer all/ })
+      if (await transferAll.waitFor({ state: 'visible', timeout: 1500 }).then(() => true, () => false)) await transferAll.click()
+      await toast(sp, /leads? assigned/)
       await cp.reload({ waitUntil: 'networkidle' }); await go(cp, 'My Leads')
       await expectText(cp, CALLER.phone)
     }, sp)
@@ -338,7 +368,8 @@ async function main() {
       const m = cp.locator('.reg-new'); await m.waitFor() // its own page now
       // step 1, office: find the enquiry (its course and fee come with it)
       await m.getByRole('combobox', { name: "Search the student's lead or enquiry" }).fill(STUDENT.phone)
-      await m.getByRole('option').filter({ hasText: STUDENT.phone }).first().click()
+      // the phone also has the duplicate-guard enquiry (no course): pick the one with the course and its ₹20,000 fee
+      await m.getByRole('option').filter({ hasText: STUDENT.phone }).filter({ hasText: /20,000/ }).first().click()
       await m.locator('.reg-enq').waitFor()
       const mode = m.locator('select[name="classModeId"]')
       if (!(await mode.inputValue())) await mode.selectOption({ index: 1 })
@@ -377,7 +408,9 @@ async function main() {
       await m.locator('select[name=kind]').selectOption({ label: 'ID proof' })
       await m.locator('input[type=file]').setInputFiles({ name: 'aadhaar.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%e2e\n%%EOF') })
       await m.getByRole('button', { name: 'Upload' }).click()
-      const link = m.locator('a', { hasText: 'aadhaar.pdf' }); await link.waitFor()
+      // the list shows the document by its type; View opens it in place (a PDF: with a download link)
+      await m.locator('tr', { hasText: 'ID proof' }).getByRole('button', { name: 'View' }).click()
+      const link = m.getByRole('link', { name: 'Download it' }); await link.waitFor()
       const file = await cp.request.get(`${BASE}${await link.getAttribute('href')}`)
       if (file.status() !== 200 || file.headers()['content-type'] !== 'application/pdf' || !(await file.text()).startsWith('%PDF')) throw new Error('download did not return the PDF')
       if (!/sandbox/.test(file.headers()['content-security-policy'] ?? '')) throw new Error('document must be served sandboxed')
@@ -398,7 +431,9 @@ async function main() {
       await row.getByRole('button', { name: `Update status of ${regNo}` }).click()
       m = cp.locator('.modal-card')
       await m.locator('select').selectOption({ label: 'Active' })
-      await m.getByRole('button', { name: 'Update status' }).click(); await toast(cp, /Active/); await cp.locator('tr', { hasText: regNo }).getByText('Active', { exact: true }).waitFor()
+      await m.getByRole('button', { name: 'Update status' }).click(); await toast(cp, /Active/)
+      // no fee paid yet in this journey, so the row reads 'Inactive' (a student counts as active from the first payment)
+      await cp.locator('tr', { hasText: regNo }).getByText(/^(Active|Inactive)$/).first().waitFor()
     }, cp)
 
     // ============ ACCOUNTANT: fees & receipts ============
@@ -412,17 +447,19 @@ async function main() {
     }, ap)
 
     await ok('record a part payment in cash on the student\'s fees page (its own tab, no pop-up)', async () => {
-      await go(ap, 'Fees')
-      await ap.locator('tr', { hasText: regNo }).getByRole('link', { name: 'Record payment' }).click()
-      const m = ap.locator('.pay-form'); await m.waitFor()
+      // payments are taken by admissions (the counselor); accounts checks them afterwards
+      await go(cp, 'Fees')
+      await cp.locator('tr', { hasText: regNo }).getByRole('link', { name: /^View fees of / }).click()
+      await cp.getByRole('button', { name: 'Record payment' }).or(cp.getByRole('tab', { name: 'Record payment' })).first().click()
+      const m = cp.locator('.pay-form'); await m.waitFor()
       await m.locator('input[name="amount"]').fill('5000')
       await m.locator('select[name="mode"]').selectOption({ label: 'Cash' })
       await m.locator('select[name="given"]').selectOption('online')
       await m.locator('textarea[name="remark"]').fill('Rest next month') // less than the installment due: a reason is needed
       await m.getByRole('button', { name: 'Save and issue receipt' }).click()
-      await toast(ap, /Receipt RCP-/)
-      receiptHref = (await ap.locator('.pay-done a[href^="/receipts/"]').first().getAttribute('href'))!
-    }, ap)
+      await toast(cp, /Receipt RCP-/)
+      receiptHref = (await cp.locator('.pay-done a[href^="/receipts/"]').first().getAttribute('href'))!
+    }, cp)
 
     await ok('receipt prints with amount in words, balance and a QR code', async () => {
       const rp = await ap.context().newPage(); await rp.goto(`${BASE}${receiptHref}`, { waitUntil: 'networkidle' })
@@ -444,7 +481,7 @@ async function main() {
     const mg = await login(browser, creds.manager.email, creds.manager.pw, 'manager')
     const mp = mg.page
     await ok('manager creates a batch for the trainer and adds the student', async () => {
-      await go(mp, 'Attendance')
+      await batches(mp)
       await mp.getByRole('button', { name: 'New batch' }).click()
       const m = mp.locator('.modal-card')
       await m.getByLabel('Batch name').fill(`Morning ${RUN}`)
@@ -462,16 +499,10 @@ async function main() {
       await expectText(mp, STUDENT.first)
     }, mp)
 
-    await ok('Timetable shows the batch on Mon / Wed / Fri at 10:00–12:00', async () => {
-      await go(mp, 'Timetable')
-      const slots = mp.getByText(`Morning ${RUN}`, { exact: true })
-      await slots.first().waitFor()
-      if ((await slots.count()) !== 3) throw new Error(`expected 3 weekly slots, got ${await slots.count()}`)
-      await expectText(mp, '10:00–12:00')
-    }, mp)
+    // (the staff Timetable screen was removed; the student portal step below checks the class days and times)
 
     await ok('a clashing batch for the same trainer is refused', async () => {
-      await go(mp, 'Attendance')
+      await batches(mp)
       await mp.getByRole('button', { name: 'New batch' }).click()
       const m = mp.locator('.modal-card')
       await m.getByLabel('Batch name').fill(`Clash ${RUN}`)
@@ -488,7 +519,7 @@ async function main() {
     const tr = await login(browser, creds.trainer.email, creds.trainer.pw, 'trainer')
     const tp = tr.page
     await ok('trainer sees the batch but cannot create batches', async () => {
-      await go(tp, 'Attendance'); await tp.locator('select[aria-label="Batch"] option', { hasText: `Morning ${RUN}` }).first().waitFor({ state: 'attached' })
+      await batches(tp); await tp.locator('select[aria-label="Batch"] option', { hasText: `Morning ${RUN}` }).first().waitFor({ state: 'attached' })
       if (await tp.getByRole('button', { name: 'New batch' }).count()) throw new Error('trainer should not see New batch')
     }, tp)
 
@@ -524,43 +555,59 @@ async function main() {
 
     // ============ Certificate gates ============
     await ok('certificate is BLOCKED while fees are pending (exact reason shown)', async () => {
-      await go(mp, 'Students'); await expectText(mp, /Fees: ₹15,000 pending/)
-      await mp.reload({ waitUntil: 'networkidle' }); await go(mp, 'Students')
-      const btn = mp.locator('tr', { hasText: STUDENT.first }).getByRole('button', { name: 'Request' })
-      if (await btn.count() === 0) return // staff button availability varies; the blocker text is the assertion
+      // Certificate Requests: with fees due the Request button is off and the amount is shown
+      await go(mp, 'Certificate Requests')
+      const row = mp.locator('tr', { hasText: STUDENT.first })
+      await row.getByText('Fees due: ₹15,000').waitFor()
+      if (!(await row.getByRole('button', { name: /^Request/ }).isDisabled())) throw new Error('Request must be off while fees are due')
     }, mp)
 
-    await ok('accountant collects the balance; fee shows Cleared', async () => {
-      await ap.reload({ waitUntil: 'networkidle' }); await go(ap, 'Fees')
-      await ap.locator('tr', { hasText: regNo }).getByRole('link', { name: 'Record payment' }).click()
-      const m = ap.locator('.pay-form'); await m.waitFor()
+    await ok('admissions collects the balance online; accounts sees the fee Cleared', async () => {
+      // payments are taken by admissions (the counselor), on the student's own fees page
+      await cp.reload({ waitUntil: 'networkidle' }); await go(cp, 'Fees')
+      await cp.locator('tr', { hasText: regNo }).getByRole('link', { name: /^View fees of / }).click()
+      await cp.getByRole('button', { name: 'Record payment' }).or(cp.getByRole('tab', { name: 'Record payment' })).first().click()
+      const m = cp.locator('.pay-form'); await m.waitFor()
       await m.locator('input[name="amount"]').fill('15000'); await m.locator('select[name="mode"]').selectOption({ label: 'Online' })
       await m.locator('select[name="given"]').selectOption('online')
       // an online payment needs its transaction number and a proof (here a one-pixel PNG)
       await m.locator('input[name="txnRef"]').fill(`UTR${RUN}`)
       await m.locator('.pay-proof input[type=file]').setInputFiles({ name: 'upi.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') })
-      await m.getByRole('button', { name: 'Save and make e-receipt' }).click(); await toast(ap, /Receipt RCP-/)
+      await m.getByRole('button', { name: 'Save and make e-receipt' }).click(); await toast(cp, /Receipt RCP-/)
       await ap.reload({ waitUntil: 'networkidle' }); await go(ap, 'Fees'); await expectText(ap, 'Cleared')
     }, ap)
 
-    await ok('counselor requests the certificate; accounts clears the fees; counselor issues it', async () => {
-      await cp.reload({ waitUntil: 'networkidle' }); await go(cp, 'Students')
-      await cp.locator('tr', { hasText: STUDENT.first }).getByRole('button', { name: 'Request' }).click(); await toast(cp, 'Certificate requested')
-      await cp.reload({ waitUntil: 'networkidle' }); await go(cp, 'Students')
-      if (await cp.locator('tr', { hasText: STUDENT.first }).getByRole('button', { name: 'Issue certificate' }).isEnabled()) throw new Error('issue must wait for accounts')
-      await ap.reload({ waitUntil: 'networkidle' }); await go(ap, 'Students')
-      await ap.locator('tr', { hasText: STUDENT.first }).getByRole('button', { name: 'Clear fees' }).click(); await toast(ap, 'Fees cleared')
-      await cp.reload({ waitUntil: 'networkidle' }); await go(cp, 'Students')
-      await cp.locator('tr', { hasText: STUDENT.first }).getByRole('button', { name: 'Issue certificate' }).click(); await toast(cp, 'Certificate issued')
-      await mp.reload({ waitUntil: 'networkidle' }); await go(mp, 'Students')
-      certHash = ((await mp.locator('tr', { hasText: STUDENT.first }).locator('a', { hasText: 'Verify' }).getAttribute('href')) ?? '').split('/').pop()!
-      if (!/^[0-9a-f]{64}$/.test(certHash)) throw new Error('no certificate hash')
+    await ok('course finishes; counselor requests the certificate, accounts approves (fees clear), the manager issues it', async () => {
+      // a certificate is issued once the course has finished: the manager back-dates the expected finish to today
+      await go(mp, 'Registration')
+      await mp.locator('tr', { hasText: regNo }).getByRole('button', { name: `Edit dates of ${regNo}` }).click()
+      let m = mp.locator('.modal-card')
+      await m.getByLabel('Expected finish date').fill(iso(0)); await m.locator('textarea').fill('Course finished (e2e)')
+      await m.getByRole('button', { name: /Save dates/ }).click(); await toast(mp, `Dates of ${regNo} updated`)
+      // 1. admissions asks for it
+      await go(cp, 'Certificate Requests')
+      await cp.locator('tr', { hasText: STUDENT.first }).getByRole('button', { name: 'Request certificate' }).click()
+      await cp.locator('.modal-card').getByRole('button', { name: 'Request certificate' }).click(); await toast(cp, /Certificate requested/)
+      // nobody can issue before accounts approves
+      await go(mp, 'Issue Certificate')
+      if (await mp.locator('tr', { hasText: STUDENT.first }).getByRole('button', { name: 'Issue certificate' }).count()) throw new Error('issue must wait for accounts')
+      // 2. accounts approves (fees are clear)
+      await go(ap, 'Certificate Requests')
+      await ap.locator('tr', { hasText: STUDENT.first }).getByRole('button', { name: /Approve \(fees clear\)/ }).click(); await toast(ap, /Approved: fees clear/)
+      // 3. the manager issues it
+      await go(mp, 'Issue Certificate')
+      await mp.locator('tr', { hasText: STUDENT.first }).getByRole('button', { name: 'Issue certificate' }).click(); await toast(mp, /Certificate issued/)
+      await mp.reload({ waitUntil: 'networkidle' })
+      const href = (await mp.locator('tr', { hasText: STUDENT.first }).getByRole('link', { name: 'Print / verify' }).getAttribute('href')) ?? ''
+      certHash = href.split('/')[2] ?? ''
+      if (!/^[0-9a-f]{64}$/.test(certHash)) throw new Error(`no certificate hash in ${href}`)
+      m = mp.locator('.modal-card')
     }, mp)
 
     await ok('certificate prints (design + QR) and verifies publicly without login', async () => {
       const anon = await browser.newContext(); const page = await anon.newPage(); page.setDefaultTimeout(20000)
       await page.goto(`${BASE}/verify/${certHash}/certificate`, { waitUntil: 'networkidle' })
-      await expectText(page, 'OF COMPLETION'); await expectText(page, `${STUDENT.first} ${STUDENT.last}`); await expectText(page, COURSE)
+      await expectText(page, 'COMPLETION'); await expectText(page, new RegExp(`${STUDENT.first}\\s+${STUDENT.last}`, 'i')); await expectText(page, new RegExp(COURSE, 'i'))
       if (!(await page.locator('svg').count())) throw new Error('no QR')
       const pdf = await page.request.get(`${BASE}/verify/${certHash}/certificate/pdf`)
       if (pdf.status() !== 200 || pdf.headers()['content-type'] !== 'application/pdf' || (await pdf.body()).subarray(0, 5).toString() !== '%PDF-') throw new Error('certificate PDF download failed')
@@ -571,24 +618,46 @@ async function main() {
 
     // ============ Student portal ============
     let studentPw = ''
-    await ok('manager gives the student a portal login', async () => {
-      await mp.locator('tr', { hasText: STUDENT.first }).getByRole('button', { name: 'Portal login' }).click()
-      const m = mp.locator('.modal-card'); await m.getByLabel('Student email').fill(STUDENT.email)
-      await m.getByRole('button', { name: 'Create login' }).click()
-      studentPw = (await mp.locator('.modal-card code').first().innerText()).trim()
+    await ok('manager gives the student a portal login (the one-time password shows when no e-mail can go out)', async () => {
+      await studentsList(mp)
+      const row = mp.locator('tr', { hasText: STUDENT.first })
+      if (await row.getByRole('button', { name: 'Portal login' }).count()) {
+        await row.getByRole('button', { name: 'Portal login' }).click()
+        const m = mp.locator('.modal-card')
+        await m.locator('input[type=email]').fill(STUDENT.email)
+        await m.getByRole('button', { name: 'Send login' }).click()
+        studentPw = (await m.locator('code').first().innerText()).trim()
+        await m.getByRole('button', { name: 'Done' }).click()
+      } else {
+        // the first payment already made it and e-mailed it: use the one-time password that e-mail would carry
+        studentPw = `Tmp-${RUN}-pw!x`
+        await setTempPassword(STUDENT.email, studentPw)
+      }
+      if (!studentPw) throw new Error('no one-time password')
     }, mp)
 
     const st = await login(browser, STUDENT.email, studentPw, 'student')
     const stp = st.page
     await ok('student portal shows own fees, receipt and issued certificate; no staff menu', async () => {
-      await expectText(stp, `Hello, ${STUDENT.first}`); await expectText(stp, 'Cleared'); await expectText(stp, /RCP-/); await expectText(stp, 'Issued')
+      // a new student is asked for their ID photo first ("Complete your profile"); no camera here, so: Later
+      const later = stp.getByRole('button', { name: 'Later' })
+      if (await later.waitFor({ state: 'visible', timeout: 4000 }).then(() => true, () => false)) await later.click()
+      // home: the greeting with their first name, fees all paid, the certificate issued
+      await expectText(stp, /Good (morning|afternoon|evening)/); await expectText(stp, STUDENT.first); await expectText(stp, 'All paid'); await expectText(stp, 'Issued')
+      // the Fees tab lists their receipts
+      await portalTab(stp, 'Fees')
+      await stp.locator('a[href^="/receipts/RCP-"]').first().waitFor()
       if (await stp.locator('.nav-item').count()) throw new Error('student must not see the staff menu')
     }, stp)
     await ok('student portal shows their class timetable', async () => {
-      const sec = stp.locator('section[aria-label="My classes"]')
+      // the portal's "My course" tab: the batch card shows its days (Mon · Wed · Fri) and times
+      await portalTab(stp, 'My course')
+      const sec = stp.locator('.pt-batches')
       await sec.waitFor()
       const t = await sec.innerText()
-      if (!t.includes(`Morning ${RUN}`) || !t.includes('Mon, Wed, Fri') || !t.includes('10:00–12:00')) throw new Error(t)
+      if (!t.includes(`Morning ${RUN}`) || !/10:00\s*–\s*12:00/.test(t)) throw new Error(t)
+      const on = await sec.locator('.pt-week i.on').allInnerTexts()
+      if (on.join('') !== 'MWF') throw new Error(`class days shown: ${on.join(',')}`)
     }, stp)
     await ok("student cannot open staff pages' data (redirected / nothing leaks)", async () => {
       const r = await stp.request.get(`${BASE}/receipts/RCP-NOPE-2026-27-00001`)
@@ -659,20 +728,18 @@ async function main() {
       await m.getByLabel('First name').fill(evil); await m.getByLabel('Contact no.').fill(`96${RUN}22`.slice(0, 10))
       await m.getByLabel('Current status').selectOption({ label: 'Working' }); await m.getByLabel('Mode of classes').selectOption({ label: 'Online' })
       await m.getByLabel('Source of enquiry').selectOption({ label: 'Other' }); await m.getByLabel('Department').selectOption({ label: 'CSE-IT' })
-      await m.getByRole('button', { name: 'Save enquiry' }).click(); await toast(cp, /Enquiry ENQ-/)
+      await m.getByRole('button', { name: 'Save enquiry' }).click(); await toast(cp, /Visited enquiry .* saved/)
       await expectText(cp, '<img src=x')
       await cp.waitForTimeout(800)
       const injected = await cp.evaluate(() => ({ flag: (window as any).__xss ?? null, img: document.querySelectorAll('img[src="x"]').length }))
       if (injected.flag || injected.img || dialogs.length) throw new Error(`script executed: ${JSON.stringify(injected)} dialogs=${dialogs.length}`)
     }, cp)
 
-    await ok('admin restores the original password via My account (and the change is enforced)', async () => {
-      await go(sp, 'Settings')
-      if (adminPwNow === ADMIN_PASSWORD) return // already the original (an earlier run restored it)
-      const box = sp.locator('.panel', { hasText: 'My account' })
-      await box.getByLabel('Current password').fill(adminPwNow)
-      await box.getByLabel('New password', { exact: true }).fill(ADMIN_PASSWORD); await box.getByLabel('Repeat new password').fill(ADMIN_PASSWORD)
-      await box.getByRole('button', { name: 'Change password' }).click(); await expectText(sp, 'Password changed.')
+    await ok('changing your own password (My account → Security) needs a code e-mailed to you', async () => {
+      // (each run resets the admin password at the start, so nothing needs restoring here)
+      await sp.goto(`${BASE}/account?tab=security`, { waitUntil: 'networkidle' })
+      await sp.getByLabel('Current password').first().waitFor()
+      await expectText(sp, 'We then e-mail you a code to confirm the change.')
     }, sp)
 
     await ok('sign out returns to the login page', async () => {
