@@ -51,6 +51,7 @@
     "test:student": "dotenv -e .env.local -- tsx scripts/student-test.ts",
     "dev:db": "tsx scripts/dev-db.ts",
     "test:e2e": "dotenv -e .env.local -- tsx scripts/e2e.ts",
+    "test:ui": "dotenv -e .env.local -- tsx scripts/ui-check.ts",
     "test:e2e:full": "node scripts/e2e-run.mjs",
     "test:account": "dotenv -e .env.local -- tsx scripts/account-test.ts",
     "test:concurrency": "dotenv -e .env.local -- tsx scripts/concurrency-test.ts",
