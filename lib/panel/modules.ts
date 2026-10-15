@@ -65,5 +65,48 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
 /** What the menu and the breadcrumb show, where it differs from the key. */
 export const LABEL: Partial<Record<ModuleKey, string>> = { Enquiry: 'Visited Enquiry', Collection: 'Collections' }
 export const labelOf = (k: ModuleKey) => LABEL[k] ?? k
+/** What each page is for, shown as a tooltip on the menu. */
+export const ABOUT: Record<ModuleKey, string> = {
+  Dashboard: 'Your day at a glance: today’s numbers, tasks and alerts.',
+  Overdues: 'Leads past their follow-up date and fees past their installment date.',
+  'Help Desk': 'Students’ questions from the portal: answer, assign and close tickets.',
+  'My Tickets': 'Tickets you raised to your branch manager or head office, and tickets given to you.',
+  'My Classes': 'Your batches: mark today’s class, tick the syllabus, give marks and share notes.',
+  'Project Help': 'Students asking for project or study help: offer to help and follow up.',
+  'Random Call': 'Log walk-in and phone calls, and follow them up.',
+  Leads: 'People who contacted you (website, e-mail, other) but have not visited yet.',
+  'Web Leads': 'Leads that came from the website and online forms.',
+  'Lead Categories': 'The categories calls, leads and enquiries sit in, and who is in each.',
+  'My Leads': 'The leads given to you to call and follow up.',
+  'Lead Distribution': 'Share out new leads among the counselors and telecallers.',
+  Enquiry: 'People who visited the branch: record and follow up their enquiry.',
+  Registration: 'Enrol students from enquiries or directly, and set them active, on hold or discontinued.',
+  'Enquiry Update': 'Find an enquiry by phone number and update its status.',
+  Transfers: 'Move a student to another branch: ask, accept or reject.',
+  'Shared Students': 'Students taking some classes in another branch.',
+  'Certificate Requests': 'Certificate requests and what still blocks them (fees, attendance, capstone).',
+  'Issue Certificate': 'Issue approved certificates and e-mail them to the students.',
+  'Internship Requests': 'Students’ internship requests.',
+  'Internship Complete': 'Internship letters for students who finished their internship.',
+  'Letter Templates': 'The wording of certificates and letters that get printed.',
+  Collection: 'Fee money collected: by day, mode and counselor.',
+  Reports: 'Reports on admissions and fees, worked out live from the records.',
+  Graphs: 'Charts of leads, admissions and fees over time.',
+  Leaderboards: 'Who leads: counselors by conversion, trainers and students by score.',
+  Calendar: 'Calls, follow-ups, visits and admissions day by day.',
+  Fees: 'Each student’s fee plan, payments, receipts and discounts.',
+  Students: 'Students’ certificates, documents and portal login; batches and attendance.',
+  Courses: 'The course list every enquiry, registration and batch picks from.',
+  'Course Categories': 'Course categories and the head whose signature goes on their certificates.',
+  Announcements: 'Notices shown on the students’ notice board.',
+  'Message Templates': 'The words of the e-mails the panel sends (birthday, certificate, help…).',
+  'Users & Staff': 'Staff accounts: add people, set their role and branch.',
+  'Roles & Permissions': 'What each role is allowed to see and do.',
+  Branches: 'Create a branch and complete its setup.',
+  Logs: 'Who did what and when, across the panel.',
+  'Sign-in Security': 'Sign-in history, locked accounts and allowed IP addresses.',
+  'Recycle Bin': 'Deleted records: restore them if removed by mistake.',
+  Settings: 'How the panel works for every branch: e-mail, messages, reminders and more.',
+}
 export const PATH = Object.fromEntries(MODULES.map((m) => [m.key, m.path])) as Record<ModuleKey, string>
 export const moduleForPath = (p: string) => [...MODULES].sort((a, b) => b.path.length - a.path.length).find((m) => p === m.path || p.startsWith(m.path + '/'))?.key

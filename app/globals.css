@@ -46,6 +46,16 @@ a, button, select, label, [role="button"], [role="option"] { touch-action: manip
 .nav-item.active { background: var(--lime); color: var(--navy-950); font-weight: 700; box-shadow: 0 8px 22px -8px #c9f74a99; transform: none; }
 .nav-item b { margin-left: auto; padding: 2px 8px; border-radius: 999px; background: var(--lime); color: var(--navy-950); font-size: 10px; font-weight: 800; }
 .nav-item.active b { background: var(--navy-950); color: var(--lime); }
+/* The panel's one tooltip (components/tooltip-layer.tsx): menu items, and icon-only buttons in tables and elsewhere. */
+.ui-tip { position: fixed; z-index: 1000; max-width: 260px; padding: 7px 11px; border-radius: 9px; background: var(--navy-950); color: #fff; font-size: 12.5px; font-weight: 500; line-height: 1.45; text-align: left; white-space: normal; box-shadow: 0 10px 30px -8px #060a3088; pointer-events: none; animation: ui-tip-in .12s ease-out both; }
+.ui-tip::before { content: ''; position: absolute; width: 9px; height: 9px; background: inherit; border-radius: 2px; }
+.ui-tip-right { transform: translateY(-50%); --tip-from: translate(-4px, -50%); }
+.ui-tip-right::before { left: -4px; top: 50%; transform: translateY(-50%) rotate(45deg); }
+.ui-tip-top { transform: translate(-50%, -100%); --tip-from: translate(-50%, calc(-100% + 4px)); }
+.ui-tip-top::before { bottom: -4px; left: 50%; transform: translateX(-50%) rotate(45deg); }
+.ui-tip-bottom { transform: translateX(-50%); --tip-from: translate(-50%, -4px); }
+.ui-tip-bottom::before { top: -4px; left: 50%; transform: translateX(-50%) rotate(45deg); }
+@keyframes ui-tip-in { from { opacity: 0; transform: var(--tip-from); } }
 .sidebar-bottom { margin-top: auto; padding-top: 10px; }
 .user-card { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid #ffffff1a; border-radius: 16px; background: #ffffff12; }
 .user-card strong { display: block; font-size: 12.5px; color: #fff; }
@@ -741,7 +751,7 @@ td .src-chip { display: flex; width: fit-content; margin: 4px 0 0; }
 .full-label textarea { height: 92px; padding: 12px 14px; line-height: 1.45; resize: vertical; }
 .form-legend { grid-column: 1 / -1; margin: 8px 0 -4px; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .6px; text-transform: uppercase; }
 .form-legend:first-child { margin-top: 0; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .review-card { display: flex; align-items: center; gap: 10px; padding: 14px; margin-bottom: 4px; border: 1px solid #c9f7da; border-radius: 16px; background: #ecfdf3; color: #12a150; }
 .review-card strong { display: block; color: #0b6b34; font-size: 12.5px; }
 .review-card span { display: block; margin-top: 3px; color: #2f7d4f; font-size: 11.5px; }
@@ -893,7 +903,7 @@ td .src-chip { display: flex; width: fit-content; margin: 4px 0 0; }
   .rp-savebar { border-radius: 22px; }
 }
 @media (max-width: 520px) { .db-stats { grid-template-columns: 1fr; } }
-@media (prefers-reduced-motion: reduce) { .nav-item, .button, .db-stat, .db-log button, .filter-button, .page-btn { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .ui-tip { animation: none; } .nav-item, .button, .db-stat, .db-log button, .filter-button, .page-btn { transition: none; } }
 
 /* ---- Sign-in, forgot and reset pages ---- */
 .login-page { min-height: 100vh; display: grid; grid-template-columns: 1fr 1fr; background: #fff; font-size: 14px; }

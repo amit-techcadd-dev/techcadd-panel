@@ -84,6 +84,9 @@ export function RegistrationsPanel({
   const [editing, setEditing] = useState<RegistrationRow | null>(null)
   const [docsFor, setDocsFor] = useState<RegistrationRow | null>(null)
   const [viewing, setViewing] = useState<RegistrationRow | null>(null)
+  // who may be moved or shared: the same rules for the row's icons and the buttons in View
+  const canTransfer = (r: RegistrationRow) => canReactivate && transferBranches.length > 0 && (r.status === 'active' || r.status === 'on_hold')
+  const canShare = (r: RegistrationRow) => shareBranches.length > 0 && r.status === 'active'
   const [dating, setDating] = useState<RegistrationRow | null>(null)
   const [lettersFor, setLettersFor] = useState<RegistrationRow | null>(null)
   // A registered student is "inactive" until the first fee (at least the minimum) is received.
@@ -147,8 +150,8 @@ export function RegistrationsPanel({
                     {canUpdate && <button className="filter-button icon-only" title="Edit dates (back-date)" aria-label={`Edit dates of ${r.regNo}`} onClick={() => setDating(r)}><CalendarClock size={15} /></button>}
                     <a className="filter-button icon-only" title="Fees: details, installments and fee update request" aria-label={`Fees of ${r.regNo}`} href={`/fees/${r.id}`}><IndianRupee size={15} /></a>
                     {canUpdate && REG_TRANSITIONS[r.status].length > 0 && (r.status !== 'discontinued' || canReactivate) && <button className="filter-button icon-only" title="Update status" aria-label={`Update status of ${r.regNo}`} onClick={() => setEditing(r)}><RefreshCw size={15} /></button>}
-                    {canReactivate && transferBranches.length > 0 && (r.status === 'active' || r.status === 'on_hold') && <button className="filter-button icon-only" title="Transfer to another branch" aria-label={`Transfer ${r.regNo}`} onClick={() => setMoving(r)}><ArrowRightLeft size={15} /></button>}
-                    {shareBranches.length > 0 && r.status === 'active' && <button className="filter-button icon-only" title="Classes in another branch too (shared student)" aria-label={`Share ${r.regNo} with another branch`} onClick={() => setSharing(r)}><Share2 size={15} /></button>}
+                    {canTransfer(r) && <button className="filter-button icon-only" title="Transfer to another branch" aria-label={`Transfer ${r.regNo}`} onClick={() => setMoving(r)}><ArrowRightLeft size={15} /></button>}
+                    {canShare(r) && <button className="filter-button icon-only" title="Classes in another branch too (shared student)" aria-label={`Share ${r.regNo} with another branch`} onClick={() => setSharing(r)}><Share2 size={15} /></button>}
                   </div></td>
                 </tr>
               ))}
@@ -159,7 +162,10 @@ export function RegistrationsPanel({
         <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="registrations" />
       </div>
       {docsFor && <DocumentsModal row={docsFor} canEdit={canUpdate} onClose={() => setDocsFor(null)} />}
-      {viewing && <DetailsModal row={viewing} onClose={() => setViewing(null)} />}
+      {viewing && <DetailsModal row={viewing} onClose={() => setViewing(null)} actions={<>
+        {canTransfer(viewing) && <button type="button" className="button secondary" title="Move this student to another branch" onClick={() => { setMoving(viewing); setViewing(null) }}><ArrowRightLeft size={15} /> Transfer</button>}
+        {canShare(viewing) && <button type="button" className="button secondary" title="Classes in another branch too (shared student)" onClick={() => { setSharing(viewing); setViewing(null) }}><Share2 size={15} /> Share</button>}
+      </>} />}
       {dating && <DatesForm row={dating} onClose={() => setDating(null)} onDone={(m) => { setDating(null); notify(m) }} />}
       {sharing && <ShareForm row={sharing} branches={shareBranches} onClose={() => setSharing(null)} onDone={(m) => { setSharing(null); notify(m) }} />}
       {moving && <TransferForm row={moving} branches={transferBranches} onClose={() => setMoving(null)} onDone={(m) => { setMoving(null); notify(m) }} />}

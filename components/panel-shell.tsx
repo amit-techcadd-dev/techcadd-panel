@@ -10,8 +10,9 @@ import {
   Globe, Inbox, LogOut, Menu, Phone, ScrollText, Settings, ShieldCheck, Tags, Target, Users, WalletCards, X, Trash2, ChartColumn, ChartLine, Trophy, ArrowRightLeft, Share2, AlarmClock, MessageSquareText, Ticket, CalendarRange, FileCheck2, FileBadge, BriefcaseBusiness, Medal, FilePenLine, Layers, LifeBuoy, Megaphone, Presentation, HandHelping, ShieldAlert } from 'lucide-react'
 import { setActingBranchAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
+import { TooltipLayer } from '@/components/tooltip-layer'
 import { GlobalSearch, NotificationBell, ProfileMenu } from '@/components/topbar'
-import { labelOf, MODULES, moduleForPath, type ModuleKey } from '@/lib/panel/modules'
+import { ABOUT, labelOf, MODULES, moduleForPath, type ModuleKey } from '@/lib/panel/modules'
 
 const ICON: Record<ModuleKey, typeof Phone> = {
   Dashboard: LayoutDashboard, 'My Classes': Presentation, 'Project Help': HandHelping, 'Random Call': Phone, Leads: Inbox, 'Web Leads': Globe, 'Lead Categories': Tags, 'My Leads': Phone, 'Lead Distribution': Users, Enquiry: ClipboardList,
@@ -57,6 +58,7 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, c
 
   return (
     <ToastContext.Provider value={notify}>
+      <TooltipLayer />
       <div className="app-shell">
         {sidebarOpen && <button type="button" className="sidebar-scrim" onClick={() => setSidebarOpen(false)} aria-label="Close navigation" tabIndex={-1} />}
         <aside id="panel-sidebar" className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
@@ -89,7 +91,7 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, c
                   {items.map(({ key, path }) => {
                     const Icon = ICON[key]
                     return (
-                      <Link key={key} href={path} prefetch={false} className={`nav-item ${active === key ? 'active' : ''}`} aria-current={active === key ? 'page' : undefined} onClick={() => setSidebarOpen(false)}>
+                      <Link key={key} href={path} prefetch={false} className={`nav-item ${active === key ? 'active' : ''}`} aria-current={active === key ? 'page' : undefined} data-tip={ABOUT[key]} data-tip-side="right" onClick={() => setSidebarOpen(false)}>
                         <Icon size={17} /><span>{labelOf(key)}</span>
                       </Link>
                     )
