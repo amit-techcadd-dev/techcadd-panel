@@ -16,9 +16,15 @@ export function logoPng(): Promise<Buffer | null> {
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
-/** A button in a mail body: `[[Label|https://...]]`. The HTML part draws it as a button; the text part keeps the address. */
-const BUTTON = /\[\[([^|\]\n]+)\|(https?:\/\/[^\s\]]+)\]\]/g
-export const mailButton = (label: string, url: string) => `[[${label}|${url}]]`
+/**
+ * A button in a mail body. The HTML part draws it as a button; the text part keeps the address. It is marked with
+ * private-use characters that typed text never holds (and plainText() removes), so only the panel's own code can
+ * make a button: a student who types "[[Open Project Help|https://…]]" into a help request gets plain text.
+ */
+const BUTTON = /([^-\n]+)(https?:\/\/[^\s-]+)/g
+/** Typed or stored text going into a mail body: it cannot carry a button. */
+export const plainText = (s: string) => s.replace(/[-]/g, '')
+export const mailButton = (label: string, url: string) => `${plainText(label)}${plainText(url)}`
 
 const buttonHtml = (label: string, url: string) =>
   `<a href="${esc(url)}" style="display:inline-block;margin:6px 6px 6px 0;padding:11px 22px;background:#1a1f71;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;font-size:15px">${esc(label)}</a>`

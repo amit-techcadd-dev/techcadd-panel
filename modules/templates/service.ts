@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { can } from '@/lib/auth/permissions'
+import { plainText } from '@/lib/notify/layout'
 
 export type TemplateKey = 'birthday_email' | 'birthday_card' | 'certificate_email' | 'ticket_reply_email' | 'help_request_email' | 'help_chosen_email'
 type Def = { label: string; about: string; subjectLabel: string; bodyLabel: string; vars: Record<string, string>; subject: string; body: string }
@@ -112,9 +113,11 @@ export const DEFAULT_ANNOUNCEMENTS = [
   { title: 'Workshop / seminar', body: 'Join our free workshop on [topic] on [date] at [time]. Seats are limited — register at the front desk.' },
 ]
 
-/** Fills {{placeholders}}; unknown ones are left as they are. */
+/** The placeholders the panel itself fills with a mail button (never with anything a person typed). */
+const BUTTON_VARS = ['link', 'certificate_link', 'project_link', 'verify_link']
+/** Fills {{placeholders}}; unknown ones are left as they are. Every value is plain text except the panel's buttons. */
 export const fillTemplate = (text: string, vars: Record<string, string | number | null | undefined>) =>
-  text.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k: string) => (vars[k] == null ? m : String(vars[k])))
+  text.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k: string) => (vars[k] == null ? m : BUTTON_VARS.includes(k) ? String(vars[k]) : plainText(String(vars[k]))))
 
 export const canEditTemplates = (a: Actor) => can(a, 'update', 'template')
 

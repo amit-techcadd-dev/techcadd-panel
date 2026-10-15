@@ -8,7 +8,7 @@ import { passwordProblem } from '@/lib/auth/validity'
 import { users } from '@/lib/db/schema'
 import { withSystem, type Tx } from '@/lib/db/withTenant'
 import { log } from '@/lib/log'
-import { mailButton } from '@/lib/notify/layout'
+import { mailButton, plainText } from '@/lib/notify/layout'
 import { providerFor } from '@/lib/notify/providers'
 import { underLimit } from '@/lib/redis'
 
@@ -41,7 +41,7 @@ export async function sendResetLink(email: string, origin: string, ip?: string):
     if (process.env.NODE_ENV !== 'production') console.log(`Password reset link for ${u.email}: ${link}`)
     return
   }
-  const body = `Hello ${u.name},\n\nUse the button below to choose a new password for your techcadd account:\n\n${mailButton('Reset password', link)}\n\nThe button works for ${RESET_MINUTES} minutes and only once. If you did not ask for this, ignore this email - your password stays the same.\n\n- techcadd`
+  const body = `Hello ${plainText(u.name)},\n\nUse the button below to choose a new password for your techcadd account:\n\n${mailButton('Reset password', link)}\n\nThe button works for ${RESET_MINUTES} minutes and only once. If you did not ask for this, ignore this email - your password stays the same.\n\n- techcadd`
   const res = await provider.send({ channel: 'email', to: u.email, body, template: 'password_reset' })
   if (!res.ok) log.error('password_reset_email_failed', { userId: u.id, error: res.error })
 }

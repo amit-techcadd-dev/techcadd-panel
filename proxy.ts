@@ -44,8 +44,16 @@ export async function proxy(req: NextRequest) {
   // Visitors who are not signed in get the public landing page at the home address.
   if (!session && pathname === '/') return withCsp(req, (headers) => NextResponse.rewrite(new URL('/support', req.url), { request: { headers } }))
   if (!session) return NextResponse.redirect(new URL('/login', req.url))
+  // Uploaded files (documents, payment slips, notes, syllabus files) are not pages: they get a sandbox and nothing may
+  // load or run, so even a file that slipped past the upload checks cannot act on this site.
+  if (UPLOADED_FILE.test(pathname)) {
+    const out = NextResponse.next()
+    out.headers.set('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'")
+    return out
+  }
   return withCsp(req)
 }
+const UPLOADED_FILE = /^\/(documents\/[^/]+|receipts\/[^/]+\/slip\/[^/]+|api\/notes\/[^/]+|api\/syllabus\/[^/]+)\/?$/
 
 export const config = {
   matcher: ['/((?!_next/|api/health|api/jobs/|api/webhooks/|api/v1/|favicon|icon|apple-icon|placeholder|.*\\.(?:png|jpg|svg|ico|webp)$).*)'],

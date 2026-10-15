@@ -14,6 +14,7 @@ import { z } from 'zod'
 import { branchEmailBlock, canManageBranchEmail, dropConfigCache, saveBranchEmail, saveConfig } from '@/lib/config/store'
 import { assertPublicHost } from '@/lib/net-guard'
 import { providerFor } from '@/lib/notify/providers'
+import { plainText } from '@/lib/notify/layout'
 import { runNamedJob } from '@/lib/job-registry'
 import { createWebhook, deleteWebhook, listDeliveries, testWebhook, updateWebhook, webhookSecret } from '@/modules/integrations/webhooks'
 import { createApiKey, revokeApiKey } from '@/modules/integrations/api'
@@ -1503,7 +1504,7 @@ async function mailStaff(userId: string, branchId: string | null, subject: strin
   try {
     const [u] = (await withSystem((tx) => tx.execute<{ email: string; name: string }>(sql`select email, name from users where id = ${userId} and is_active`))).rows
     const mail = u?.email ? await providerFor('email', branchId) : null
-    if (mail) await mail.send({ channel: 'email', to: u.email, template: 'ticket_staff', subject, body: `Dear ${u.name},\n\n${text}\n\n- techcadd` })
+    if (mail) await mail.send({ channel: 'email', to: u.email, template: 'ticket_staff', subject, body: plainText(`Dear ${u.name},\n\n${text}\n\n- techcadd`) })
   } catch (e) { log.warn('ticket.staff_mail_failed', { error: e instanceof Error ? e.message : String(e) }) }
 }
 /** Staff raise an internal ticket (to their branch manager, or to head office). */
