@@ -16,10 +16,23 @@ export function logoPng(): Promise<Buffer | null> {
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
-/** Plain text turned into simple HTML: paragraphs, line breaks and clickable links. */
+/** A button in a mail body: `[[Label|https://...]]`. The HTML part draws it as a button; the text part keeps the address. */
+const BUTTON = /\[\[([^|\]\n]+)\|(https?:\/\/[^\s\]]+)\]\]/g
+export const mailButton = (label: string, url: string) => `[[${label}|${url}]]`
+
+const buttonHtml = (label: string, url: string) =>
+  `<a href="${esc(url)}" style="display:inline-block;margin:6px 6px 6px 0;padding:11px 22px;background:#1a1f71;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;font-size:15px">${esc(label)}</a>`
+
+const linked = (s: string) => esc(s).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" style="color:#1a1f71">${u}</a>`)
+
+/** Plain text turned into simple HTML: paragraphs, line breaks, buttons and clickable links. */
 function textToHtml(text: string) {
-  return text.trim().split(/\n{2,}/).map((p) =>
-    `<p style="margin:0 0 14px">${esc(p).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" style="color:#1a1f71">${u}</a>`).replace(/\n/g, '<br>')}</p>`).join('')
+  const inline = (s: string) => {
+    let out = '', at = 0
+    for (const m of s.matchAll(BUTTON)) { out += linked(s.slice(at, m.index)) + buttonHtml(m[1], m[2]); at = m.index + m[0].length }
+    return out + linked(s.slice(at))
+  }
+  return text.trim().split(/\n{2,}/).map((p) => `<p style="margin:0 0 14px">${inline(p).replace(/\n/g, '<br>')}</p>`).join('')
 }
 
 /** The full HTML mail: `html` when the sender wrote one, otherwise built from the text. */
@@ -39,4 +52,5 @@ export function emailHtml(m: { body: string; html?: string; subject: string }, w
 }
 
 /** The plain-text part, with the same note at the end. */
-export const emailText = (body: string) => `${body.trimEnd()}\n\n--\n${NO_REPLY}`
+export const emailText = (body: string) =>
+  `${body.replace(BUTTON, (_, label: string, url: string, at: number) => (at === 0 || body[at - 1] === '\n' ? `${label}: ${url}` : url)).trimEnd()}\n\n--\n${NO_REPLY}`

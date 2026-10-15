@@ -3,6 +3,7 @@
 // and the public verification page. Read on the server's own connection (staff templates, the student's e-mail).
 import { sql } from 'drizzle-orm'
 import { withSystem } from '@/lib/db/withTenant'
+import { mailButton } from '@/lib/notify/layout'
 import { fillTemplate, resolveTemplate } from '@/modules/templates/service'
 
 export async function certificateIssuedMail(requestId: string, origin: string) {
@@ -17,7 +18,9 @@ export async function certificateIssuedMail(requestId: string, origin: string) {
     const base = `${origin}/verify/${c.hash}`
     const vars = {
       first_name: c.first_name, course: c.course ?? 'your course', cert_no: c.cert_no, branch: c.branch,
-      certificate_link: `${base}/certificate`, project_link: c.project ? `Your project certificate: ${base}/certificate?kind=project` : '', verify_link: base,
+      certificate_link: mailButton('View / download certificate', `${base}/certificate`),
+      project_link: c.project ? mailButton('Project certificate', `${base}/certificate?kind=project`) : '',
+      verify_link: mailButton('Verify certificate', base),
     }
     return { to: c.email, branchId: c.branch_id, subject: fillTemplate(t.subject, vars), body: fillTemplate(t.body, vars).replace(/\n{3,}/g, '\n\n') }
   })

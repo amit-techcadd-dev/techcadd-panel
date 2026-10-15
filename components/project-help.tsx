@@ -3,7 +3,7 @@
 // trainer offers; the student picks one; the chosen trainer then sees the student's contact and marks it done.
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { Check, HandHelping, Mail, Phone, Send, X } from 'lucide-react'
+import { Check, HandHelping, Mail, Send, X } from 'lucide-react'
 import { closeHelpAction, offerHelpAction, withdrawOfferAction } from '@/app/actions'
 import { Err } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
@@ -52,7 +52,6 @@ function Request({ r, kinds }: { r: HelpRequest; kinds: Record<string, string> }
         <div className="ph-chosen">
           <strong><Check size={15} /> {r.student.split(' ')[0]} chose you. Get in touch:</strong>
           <div className="row-actions">
-            {r.studentContact?.phone && <a className="filter-button" href={`tel:${r.studentContact.phone}`}><Phone size={13} /> {r.studentContact.phone}</a>}
             {r.studentContact?.email && <a className="filter-button" href={`mailto:${r.studentContact.email}`}><Mail size={13} /> {r.studentContact.email}</a>}
             {r.status === 'assigned' && <button type="button" className="button primary small" disabled={pending} onClick={() => act(() => closeHelpAction(r.id, 'done'), 'Marked done. Thank you for helping!')}><Check size={13} /> Mark done</button>}
           </div>

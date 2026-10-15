@@ -395,7 +395,6 @@ function CourseTab({ s }: { s: Study }) {
                   <div><small>Your trainer</small><strong>{b.trainer ?? 'To be assigned'}</strong>{b.trainerEmail && <em>{b.trainerEmail}</em>}</div>
                   <div className="pt-person-act">
                     {b.trainerEmail && <a href={`mailto:${b.trainerEmail}`} title={`E-mail ${b.trainer}`} aria-label="E-mail trainer"><Mail size={16} /></a>}
-                    {b.trainerPhone && <a href={`tel:${b.trainerPhone}`} title={`Call ${b.trainer}`} aria-label="Call trainer"><Phone size={16} /></a>}
                   </div>
                 </div>
               </div>
@@ -859,7 +858,6 @@ function TrainerHelp({ p, s, say }: { p: Props; s: Study; say: (m: string) => vo
                   <div><small>Helping you</small><strong>{h.chosen.trainer}</strong><em>{h.chosen.branch}</em></div>
                   <div className="pt-person-act">
                     {h.chosen.email && <a href={`mailto:${h.chosen.email}`} aria-label="E-mail"><Mail size={16} /></a>}
-                    {h.chosen.phone && <a href={`tel:${h.chosen.phone}`} aria-label="Call"><Phone size={16} /></a>}
                   </div>
                 </div>
               )}

@@ -11,6 +11,7 @@ import { can } from '@/lib/auth/permissions'
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
 import { MAX_DOC_BYTES, sniffMime } from '@/modules/documents/service'
 import { monthIST } from '@/lib/ist'
+import { mailButton } from '@/lib/notify/layout'
 import { fillTemplate, resolveTemplate } from '@/modules/templates/service'
 
 const uuid = z.string().uuid()
@@ -404,11 +405,11 @@ export const HELP_KINDS = [
   { key: 'career', label: 'Career & interview' }, { key: 'other', label: 'Something else' },
 ] as const
 export type HelpKind = (typeof HELP_KINDS)[number]['key']
-export type HelpOffer = { trainerId: string; trainer: string; branch: string | null; message: string | null; at: string; email?: string | null; phone?: string | null }
+export type HelpOffer = { trainerId: string; trainer: string; branch: string | null; message: string | null; at: string; email?: string | null }
 export type HelpRequest = {
   id: string; no: string; kind: string; title: string; details: string; status: 'open' | 'assigned' | 'done' | 'cancelled'; at: string
   student: string; course: string | null; branch: string | null; offers: HelpOffer[]; chosen: HelpOffer | null; iOffered: boolean; mineChosen: boolean
-  studentContact?: { email: string | null; phone: string | null } | null
+  studentContact?: { email: string | null } | null
 }
 
 const helpInput = z.object({
@@ -455,7 +456,7 @@ export async function helpMails(requestId: string, event: 'new' | 'chosen', orig
     const details = h.details.length > 600 ? `${h.details.slice(0, 600)}…` : h.details
     const t = await resolveTemplate(sys, event === 'chosen' ? 'help_chosen_email' : 'help_request_email', h.branch_id)
     return to.filter((u) => u.email).map((u) => {
-      const vars = { trainer: u.name, student: about, kind, request_no: h.request_no, title: h.title, details, link: `${origin}/project-help` }
+      const vars = { trainer: u.name, student: about, kind, request_no: h.request_no, title: h.title, details, link: mailButton('Open Project Help', `${origin}/project-help`) }
       return { to: u.email, branchId: h.branch_id, subject: fillTemplate(t.subject, vars), body: fillTemplate(t.body, vars) }
     })
   })
@@ -476,11 +477,11 @@ export async function listHelp(tx: Tx, actor: Actor): Promise<HelpRequest[]> {
   const ids = sql.join(reqs.map((r) => sql`${r.id}::uuid`), sql`, `)
   // names and contacts across branches: read on the server's own connection, for exactly these requests
   const info = await withSystem(async (sys) => ({
-    offers: (await sys.execute<{ request_id: string; trainer_id: string; trainer: string; email: string; phone: string | null; branch: string | null; message: string | null; created_at: string }>(sql`
-      select o.request_id, o.trainer_id, u.name as trainer, u.email, u.phone, b.name as branch, o.message, o.created_at
+    offers: (await sys.execute<{ request_id: string; trainer_id: string; trainer: string; email: string; branch: string | null; message: string | null; created_at: string }>(sql`
+      select o.request_id, o.trainer_id, u.name as trainer, u.email, b.name as branch, o.message, o.created_at
       from help_offers o join users u on u.id = o.trainer_id left join branches b on b.id = u.branch_id where o.request_id in (${ids}) order by o.created_at`)).rows,
-    people: (await sys.execute<{ request_id: string; student: string; email: string | null; phone: string | null; course: string | null; branch: string | null }>(sql`
-      select h.id as request_id, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as student, p.email, p.phone, coalesce(c.title, r.custom_course_title) as course, b.name as branch
+    people: (await sys.execute<{ request_id: string; student: string; email: string | null; course: string | null; branch: string | null }>(sql`
+      select h.id as request_id, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as student, p.email, coalesce(c.title, r.custom_course_title) as course, b.name as branch
       from help_requests h join persons p on p.id = h.person_id left join registrations r on r.id = h.registration_id left join courses c on c.id = r.course_id left join branches b on b.id = h.branch_id
       where h.id in (${ids})`)).rows,
   }))
@@ -488,7 +489,7 @@ export async function listHelp(tx: Tx, actor: Actor): Promise<HelpRequest[]> {
     const who = info.people.find((p) => p.request_id === h.id)
     const offers = info.offers.filter((o) => o.request_id === h.id)
     const chosenRow = h.chosen_trainer_id ? offers.find((o) => o.trainer_id === h.chosen_trainer_id) : null
-    const toOffer = (o: (typeof offers)[number], contact: boolean): HelpOffer => ({ trainerId: o.trainer_id, trainer: o.trainer, branch: o.branch, message: o.message, at: new Date(o.created_at).toISOString(), ...(contact ? { email: o.email, phone: o.phone } : {}) })
+    const toOffer = (o: (typeof offers)[number], contact: boolean): HelpOffer => ({ trainerId: o.trainer_id, trainer: o.trainer, branch: o.branch, message: o.message, at: new Date(o.created_at).toISOString(), ...(contact ? { email: o.email } : {}) })
     const mineChosen = !student && h.chosen_trainer_id === actor.userId
     return {
       id: h.id, no: h.request_no, kind: h.kind, title: h.title, details: h.details, status: h.status, at: new Date(h.created_at).toISOString(),
@@ -498,7 +499,7 @@ export async function listHelp(tx: Tx, actor: Actor): Promise<HelpRequest[]> {
       chosen: chosenRow ? toOffer(chosenRow, student || mineChosen) : null,
       iOffered: !student && offers.some((o) => o.trainer_id === actor.userId),
       mineChosen,
-      studentContact: mineChosen ? { email: who?.email ?? null, phone: who?.phone ?? null } : null,
+      studentContact: mineChosen ? { email: who?.email ?? null } : null,
     }
   })
 }

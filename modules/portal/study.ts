@@ -7,7 +7,7 @@ import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
 import { feeSchedule } from '../fees/service'
 import { UUID } from '@/lib/auth/acting'
 
-export type StudyBatch = { name: string; days: number[] | null; start: string | null; end: string | null; timing: string | null; room: string | null; trainer: string | null; trainerEmail: string | null; trainerPhone: string | null }
+export type StudyBatch = { name: string; days: number[] | null; start: string | null; end: string | null; timing: string | null; room: string | null; trainer: string | null; trainerEmail: string | null }
 export type StudyClass = { date: string; present: boolean; topic: string | null; batch: string }
 export type StudyGrade = { kind: 'assignment' | 'test' | 'capstone'; title: string; score: number | null; maxScore: number | null; approved: boolean; at: string; sheetDocId: string | null }
 export type StudyTopic = { module: string | null; title: string; coveredOn: string | null }
@@ -44,9 +44,9 @@ export async function myStudy(tx: Tx, actor: Actor): Promise<Study[]> {
   const hidden = await withSystem(async (sys) => ({
     branches: (await sys.execute<{ id: string; name: string; address: string | null; city: string | null; phone: string | null; email: string | null }>(sql`
       select id, name, address, city, phone, email from branches where id in (select branch_id from registrations where id in (${idList}))`)).rows,
-    batches: (await sys.execute<{ registration_id: string; name: string; days: number[] | null; start: string | null; end: string | null; timing: string | null; room: string | null; trainer: string | null; trainer_email: string | null; trainer_phone: string | null }>(sql`
+    batches: (await sys.execute<{ registration_id: string; name: string; days: number[] | null; start: string | null; end: string | null; timing: string | null; room: string | null; trainer: string | null; trainer_email: string | null }>(sql`
       select m.registration_id, b.name, b.days, to_char(b.start_time, 'HH24:MI') as start, to_char(b.end_time, 'HH24:MI') as end, b.timing, b.room,
-        u.name as trainer, u.email as trainer_email, u.phone as trainer_phone
+        u.name as trainer, u.email as trainer_email
       from batch_members m join batches b on b.id = m.batch_id left join users u on u.id = b.trainer_id
       where m.registration_id in (${idList}) and b.is_active order by b.start_time nulls last, b.name`)).rows,
     classes: (await sys.execute<{ registration_id: string; date: string; present: boolean; topic: string | null; batch: string }>(sql`
@@ -77,7 +77,7 @@ export async function myStudy(tx: Tx, actor: Actor): Promise<Study[]> {
       registrationId: r.id, course: r.course ?? r.department ?? 'Course', department: r.department, regNo: r.reg_no, status: r.status,
       enrolledOn: r.enrollment_date, joinedOn: r.joining_date, endsOn: r.expected_end_date, courseHours: r.course_hours, classMode: r.class_mode,
       branch: { name: b?.name ?? '', address: b?.address ?? null, city: b?.city ?? null, phone: b?.phone ?? null, email: b?.email ?? null },
-      batches: hidden.batches.filter((x) => x.registration_id === r.id).map((x) => ({ name: x.name, days: x.days, start: x.start, end: x.end, timing: x.timing, room: x.room, trainer: x.trainer, trainerEmail: x.trainer_email, trainerPhone: x.trainer_phone })),
+      batches: hidden.batches.filter((x) => x.registration_id === r.id).map((x) => ({ name: x.name, days: x.days, start: x.start, end: x.end, timing: x.timing, room: x.room, trainer: x.trainer, trainerEmail: x.trainer_email })),
       classes,
       attendance: { sessions: classes.length, present, pct: classes.length ? Math.round((present / classes.length) * 100) : 0 },
       grades: grades.filter((g) => g.registration_id === r.id).map((g) => ({ kind: g.kind, title: g.title, score: g.score, maxScore: g.max_score, approved: !!g.approved_at, at: new Date(g.created_at).toISOString(), sheetDocId: g.sheet_doc_id })),

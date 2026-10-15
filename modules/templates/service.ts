@@ -33,7 +33,7 @@ Team techcadd`,
   certificate_email: {
     label: 'Certificate issued e-mail', about: 'Sent to the student as soon as their course certificate is issued, with the links to view, download and verify it.',
     subjectLabel: 'Subject', bodyLabel: 'Message',
-    vars: { first_name: 'First name', course: 'Course', cert_no: 'Certificate number', branch: 'Branch name', certificate_link: 'Link to view / download the certificate', project_link: 'Link to the project certificate (empty when there is none)', verify_link: 'Public verification link' },
+    vars: { first_name: 'First name', course: 'Course', cert_no: 'Certificate number', branch: 'Branch name', certificate_link: 'Button to view / download the certificate', project_link: 'Button for the project certificate (empty when there is none)', verify_link: 'Button to the public verification page' },
     subject: 'Congratulations {{first_name}}! Your techcadd certificate is ready 🎓',
     body: `Dear {{first_name}},
 
@@ -41,10 +41,10 @@ Congratulations on completing {{course}}! 🎉
 
 Your certificate {{cert_no}} has been issued by {{branch}}.
 
-View and download it: {{certificate_link}}
-{{project_link}}
+{{certificate_link}} {{project_link}}
 
-Anyone (an employer, a college) can check it is genuine here: {{verify_link}}
+Anyone (an employer, a college) can check it is genuine:
+{{verify_link}}
 
 You can also find it any time in your student portal (Documents).
 
@@ -69,7 +69,7 @@ Sign in to your student portal (Help) to read it or answer.
   help_request_email: {
     label: 'Trainer e-mail: a student asks for help', about: 'Sent to the trainers when a student asks for project or study help.',
     subjectLabel: 'Subject', bodyLabel: 'Message',
-    vars: { trainer: 'Trainer name', student: 'Student, course and branch', kind: 'Kind of help', request_no: 'Request number', title: 'Request title', details: 'What the student wrote', link: 'Link to Project Help' },
+    vars: { trainer: 'Trainer name', student: 'Student, course and branch', kind: 'Kind of help', request_no: 'Request number', title: 'Request title', details: 'What the student wrote', link: 'Button to Project Help' },
     subject: 'techcadd — a student asks for help: {{title}}',
     body: `Dear {{trainer}},
 
@@ -79,20 +79,22 @@ Sign in to your student portal (Help) to read it or answer.
 
 {{details}}
 
-If you can help, offer it in Project Help: {{link}}
+If you can help, offer it in Project Help:
+{{link}}
 The student chooses one of the trainers who offered.
 
 - techcadd`,
   },
   help_chosen_email: {
     label: 'Trainer e-mail: chosen by the student', about: 'Sent to the trainer a student picks for their help request.',
-    subjectLabel: 'Subject', bodyLabel: 'Message', vars: { trainer: 'Trainer name', student: 'Student, course and branch', request_no: 'Request number', title: 'Request title', link: 'Link to Project Help' },
+    subjectLabel: 'Subject', bodyLabel: 'Message', vars: { trainer: 'Trainer name', student: 'Student, course and branch', request_no: 'Request number', title: 'Request title', link: 'Button to Project Help' },
     subject: 'techcadd — you were chosen for {{request_no}}',
     body: `Dear {{trainer}},
 
 {{student}} chose you to help with {{request_no}}: {{title}}
 
-Their phone and e-mail are in Project Help: {{link}}
+Their e-mail is in Project Help:
+{{link}}
 
 Mark it done there once you have helped.
 
