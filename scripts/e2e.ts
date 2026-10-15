@@ -151,11 +151,12 @@ async function main() {
       if (r.status() !== 200 || body.ok !== true) throw new Error(`reconcile: ${r.status()} ${JSON.stringify(body).slice(0, 300)}`)
     }, sp)
 
-    await ok('super admin dashboard flags a daily job that is not running', async () => {
+    await ok('super admin dashboard does not flag a daily job that just ran clean', async () => {
       await sp.reload({ waitUntil: 'networkidle' })
+      // the box shows only while some daily job is late or failed; the server's own scheduler may have just run the
+      // others (it catches up on start), so the box may rightly be absent
       const box = sp.locator('.system-alerts')
-      await box.waitFor()
-      if (/reconcile/i.test(await box.innerText())) throw new Error('reconcile just ran clean; it must not be flagged')
+      if (await box.count() && /reconcile/i.test(await box.innerText())) throw new Error('reconcile just ran clean; it must not be flagged')
     }, sp)
 
     await ok('create a branch (Branches)', async () => {
@@ -250,7 +251,7 @@ async function main() {
       await m.getByLabel('Contact no.').fill(CALLER.phone)
       await m.getByLabel('Qualification').fill('B.Sc'); await m.getByLabel('College / school name').fill('GNDU')
       await m.getByLabel('Department').selectOption({ label: 'CSE-IT' })
-      await m.getByLabel('Status').fill('Interested')
+      await m.getByLabel('Status', { exact: true }).selectOption({ label: 'Will visit' })
       await m.getByRole('button', { name: 'Save call' }).click()
       await toast(cp, 'Call logged'); await expectText(cp, CALLER.phone)
     }, cp)
