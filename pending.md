@@ -26,6 +26,11 @@ Legend: 🔒 security · 🐞 bug · ⚠️ must have before going live
    (status, fees due / overdue, course, dates) or leads (calls / leads / visited, lead category, interested, dates).
    Ideas later: schedule a send for a time; an opt-out list (people who replied STOP in AiSensy).
 
+4. **Internship letters for other companies: the letterheads.** Interns can be taken on by techcadd, Syntax Developer,
+   Zabi Technologies or Xair Robotics (Letter Templates → Companies; add more there). The three others print on a plain
+   letterhead with their name and no stamp until theirs are uploaded there (letterhead: a full A4 page image; stamp:
+   PNG). Waiting for the correct letterheads (and stamps) from the user.
+
 ## Old system import (to do, per branch)
 
 **Trial done (13 Oct 2026, nothing saved)** on the real Jalandhar and Hoshiarpur data:

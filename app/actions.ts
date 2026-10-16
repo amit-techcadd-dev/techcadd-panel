@@ -2,7 +2,7 @@
 // Thin server actions: authenticate -> validate -> call the module service inside withTenant.
 import { cookies, headers } from 'next/headers'
 import { createCategory, decideCategory, setSignatureChoice, updateCategory, type CategoryInput } from '@/modules/catalog/categories'
-import { cancelInternship, createInternship, createTemplate, deleteTemplate, issueCompletion, issueOffer, listTemplates, registrationLetters, requestCompletion, resetTemplate, saveTemplate, setRegistrationLetters, updateInternship, type InternInput } from '@/modules/letters/service'
+import { cancelInternship, createInternship, createTemplate, deleteTemplate, issueCompletion, issueOffer, listTemplates, registrationLetters, requestCompletion, resetTemplate, saveCompany, saveTemplate, setRegistrationLetters, updateInternship, type CompanyInput, type InternInput } from '@/modules/letters/service'
 import { revalidatePath } from 'next/cache'
 import { after } from 'next/server'
 import { clientIpFrom } from '@/lib/client-ip'
@@ -1142,16 +1142,23 @@ export async function cancelInternshipAction(id: string, reason: string) {
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }
-export async function saveLetterTemplateAction(kind: string, id: string | null, body: string, name?: string) {
+export async function saveLetterTemplateAction(kind: string, id: string | null, body: string, name?: string, companyId?: string | null) {
   const { actor } = await getActor()
-  const res = await run(() => withTenant(actor, (tx) => saveTemplate(tx, actor, kind, id, body, name)))
+  const res = await run(() => withTenant(actor, (tx) => saveTemplate(tx, actor, kind, id, body, name, companyId)))
   if (res.ok) revalidatePath('/letter-templates')
   return res
 }
-export async function resetLetterTemplateAction(kind: string) {
+export async function resetLetterTemplateAction(kind: string, companyId?: string | null) {
   const { actor } = await getActor()
-  const res = await run(() => withTenant(actor, (tx) => resetTemplate(tx, actor, kind)))
+  const res = await run(() => withTenant(actor, (tx) => resetTemplate(tx, actor, kind, companyId)))
   if (res.ok) revalidatePath('/letter-templates')
+  return res
+}
+/** A letter company (Letter Templates → Companies): add (id null) or change its name, legal name, contact and on / off. */
+export async function saveLetterCompanyAction(id: string | null, input: CompanyInput) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => saveCompany(tx, actor, id, input)))
+  if (res.ok) { revalidatePath('/letter-templates'); revalidatePath('/internships') }
   return res
 }
 
@@ -1180,9 +1187,9 @@ export async function setSignatureChoiceAction(choice: string) {
   if (res.ok) revalidatePath('/settings')
   return res
 }
-export async function createLetterTemplateAction(kind: string, name: string) {
+export async function createLetterTemplateAction(kind: string, name: string, companyId?: string | null) {
   const { actor } = await getActor()
-  const res = await run(() => withTenant(actor, (tx) => createTemplate(tx, actor, kind, name)))
+  const res = await run(() => withTenant(actor, (tx) => createTemplate(tx, actor, kind, name, companyId)))
   if (res.ok) revalidatePath('/letter-templates')
   return res
 }

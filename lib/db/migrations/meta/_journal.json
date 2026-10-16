@@ -624,6 +624,13 @@
       "when": 1791785600000,
       "tag": "0088_whatsapp_campaigns",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1791872000000,
+      "tag": "0089_letter_companies",
+      "breakpoints": true
     }
   ]
 }

@@ -7,54 +7,149 @@ import { and, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan } from '@/lib/auth/permissions'
-import { branches, courses, internships, letterTemplates, registrations } from '@/lib/db/schema'
+import { branches, courses, internships, letterCompanies, letterTemplates, registrations } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { durationWords, fill, longDate, monthYear } from '@/lib/letters/render'
+import { plainLetterhead } from '@/lib/letters/letterhead'
 import { STANDARD, type LetterKind } from '@/lib/letters/standard'
 import { todayIST, yearIST } from '@/lib/ist'
 
-export const COMPANY = 'techcadd Computer Education (OPC) Private Ltd.'
+/** What letters say when a company has no contact of its own (techcadd's HR). */
 export const HR_PHONE = '98881-22291'
 export const HR_EMAIL = 'hrmtechcadd@gmail.com'
 
 const KINDS = ['internship_offer', 'internship_completion'] as const
 const kindOf = (k: string): LetterKind => { if (!KINDS.includes(k as LetterKind)) throw new Error('Unknown letter'); return k as LetterKind }
 
-// ---- templates
-// Several per letter by name ("Web Development Intern", "App Development Intern"…). "Standard" is the built-in wording
-// (lib/letters/standard.ts); a row named Standard is head office's edited Standard. id null = Standard.
+// ---- companies
+// The companies interns are taken on by (techcadd, Syntax Developer, Zabi Technologies…). Each has its own letter
+// templates, letterhead and stamp; head office keeps them (Letter Templates → Companies).
 
-export type TemplateRef = { id: string | null; kind: LetterKind; name: string; edited: boolean; updatedAt: string | null }
+export type LetterCompany = {
+  id: string; name: string; legalName: string; contactPhone: string | null; contactEmail: string | null
+  isDefault: boolean; isActive: boolean; hasLetterhead: boolean; hasStamp: boolean
+}
+const companyCols = {
+  id: letterCompanies.id, name: letterCompanies.name, legalName: letterCompanies.legalName, contactPhone: letterCompanies.contactPhone, contactEmail: letterCompanies.contactEmail,
+  isDefault: letterCompanies.isDefault, isActive: letterCompanies.isActive,
+  hasLetterhead: sql<boolean>`${letterCompanies.letterhead} is not null`, hasStamp: sql<boolean>`${letterCompanies.stamp} is not null`,
+}
+
+/** Every company (techcadd first), or only the active ones (for the intern form). */
+export async function listCompanies(tx: Tx, opts: { active?: boolean } = {}): Promise<LetterCompany[]> {
+  const rows = await tx.select(companyCols).from(letterCompanies).where(opts.active ? eq(letterCompanies.isActive, true) : undefined)
+    .orderBy(sql`${letterCompanies.isDefault} desc`, letterCompanies.sortOrder, letterCompanies.name)
+  return rows.map((r) => ({ ...r, hasLetterhead: !!r.hasLetterhead, hasStamp: !!r.hasStamp }))
+}
+
+/** techcadd: what an intern or template without a company belongs to. */
+export async function defaultCompanyId(tx: Tx): Promise<string> {
+  const [c] = await tx.select({ id: letterCompanies.id }).from(letterCompanies).where(eq(letterCompanies.isDefault, true))
+  if (!c) throw new Error('No default letter company')
+  return c.id
+}
+const companyOr = async (tx: Tx, id: string | null | undefined) => id || defaultCompanyId(tx)
+
+export const companyInput = z.object({
+  name: z.preprocess((v) => String(v ?? '').trim().replace(/\s+/g, ' '), z.string().min(2, 'Give the company name').max(80)),
+  legalName: z.preprocess((v) => String(v ?? '').trim().replace(/\s+/g, ' '), z.string().max(160)),
+  contactPhone: z.preprocess((v) => String(v ?? '').trim() || null, z.string().max(40).nullable()),
+  contactEmail: z.preprocess((v) => String(v ?? '').trim() || null, z.string().email('The contact e-mail is not valid').max(200).nullable()),
+  isActive: z.boolean(),
+})
+export type CompanyInput = z.input<typeof companyInput>
+
+/** Adds (id null) or changes a company. Head office. The default company (techcadd) cannot be switched off. */
+export async function saveCompany(tx: Tx, actor: Actor, id: string | null, raw: CompanyInput) {
+  assertCan(actor, 'update', 'setting')
+  const v = companyInput.parse(raw)
+  const legalName = v.legalName || v.name
+  const [dup] = await tx.select({ id: letterCompanies.id }).from(letterCompanies).where(sql`lower(${letterCompanies.name}) = lower(${v.name})`)
+  if (dup && dup.id !== id) throw new Error('A company with this name already exists')
+  if (id) {
+    const [cur] = await tx.select({ isDefault: letterCompanies.isDefault }).from(letterCompanies).where(eq(letterCompanies.id, id))
+    if (!cur) throw new Error('Company not found')
+    if (cur.isDefault && !v.isActive) throw new Error('techcadd is the main company and stays on')
+    await tx.update(letterCompanies).set({ ...v, legalName, updatedBy: actor.userId, updatedAt: new Date() }).where(eq(letterCompanies.id, id))
+    await audit(tx, actor, { action: 'update', entity: 'letter_company', entityId: id, after: { name: v.name } })
+    return id
+  }
+  const [{ n }] = (await tx.execute<{ n: number }>(sql`select coalesce(max(sort_order), 0)::int + 1 as n from letter_companies`)).rows
+  const [row] = await tx.insert(letterCompanies).values({ ...v, legalName, sortOrder: n, updatedBy: actor.userId }).returning({ id: letterCompanies.id })
+  await audit(tx, actor, { action: 'create', entity: 'letter_company', entityId: row.id, after: { name: v.name } })
+  return row.id
+}
+
+export const MAX_LETTER_IMAGE_BYTES = 5 * 1024 * 1024
+/** A company's letterhead (a full A4 page image) or stamp / signature; null removes it. PNG or JPEG. */
+export async function setCompanyImage(tx: Tx, actor: Actor, id: string, which: 'letterhead' | 'stamp', bytes: Buffer | null) {
+  assertCan(actor, 'update', 'setting')
+  let mime: string | null = null
+  if (bytes) {
+    if (bytes.length > MAX_LETTER_IMAGE_BYTES) throw new Error('The image must be 5 MB or smaller')
+    mime = bytes[0] === 0x89 && bytes[1] === 0x50 ? 'image/png' : bytes[0] === 0xff && bytes[1] === 0xd8 ? 'image/jpeg' : null
+    if (!mime) throw new Error('Upload a PNG or JPG image')
+  }
+  const set = which === 'letterhead' ? { letterhead: bytes, letterheadMime: mime } : { stamp: bytes, stampMime: mime }
+  const [r] = await tx.update(letterCompanies).set({ ...set, updatedBy: actor.userId, updatedAt: new Date() }).where(eq(letterCompanies.id, id)).returning({ id: letterCompanies.id })
+  if (!r) throw new Error('Company not found')
+  await audit(tx, actor, { action: bytes ? 'upload' : 'remove', entity: `letter_company_${which}`, entityId: id })
+}
+
+/** What a company's letters print on and are signed with: its uploaded images, else techcadd's own (for techcadd),
+ *  else a plain letterhead with the name and no stamp. */
+export async function companyArt(tx: Tx, id: string): Promise<{ letterhead: string; stamp: string | null; name: string }> {
+  const [c] = await tx.select().from(letterCompanies).where(eq(letterCompanies.id, id))
+  if (!c) throw new Error('Company not found')
+  const data = (mime: string | null, b: Buffer | null) => (mime && b ? `data:${mime};base64,${Buffer.from(b).toString('base64')}` : null)
+  return {
+    name: c.name,
+    letterhead: data(c.letterheadMime, c.letterhead) ?? (c.isDefault ? '/letterhead.jpg' : plainLetterhead(c)),
+    stamp: data(c.stampMime, c.stamp) ?? (c.isDefault ? '/letters/stamp-signature.png' : null),
+  }
+}
+
+// ---- templates
+// Several per letter and company, by name ("Web Development Intern", "App Development Intern"…). "Standard" is the
+// built-in wording (lib/letters/standard.ts); a row named Standard is head office's edited Standard of that company.
+// id null = the company's Standard.
+
+export type TemplateRef = { id: string | null; kind: LetterKind; name: string; edited: boolean; updatedAt: string | null; companyId: string; companyName: string }
 const isStandardName = (n: string) => n.trim().toLowerCase() === 'standard'
 
-/** Every template, Standard first, for the editor and the dropdowns. */
-export async function listTemplates(tx: Tx, kind?: LetterKind): Promise<TemplateRef[]> {
-  const rows = await tx.select({ id: letterTemplates.id, kind: letterTemplates.kind, name: letterTemplates.name, updatedAt: letterTemplates.updatedAt }).from(letterTemplates)
+/** Every template, Standard first, per company (one company, or every active one) for the editor and the dropdowns. */
+export async function listTemplates(tx: Tx, kind?: LetterKind, companyId?: string): Promise<TemplateRef[]> {
+  const companies = (await listCompanies(tx)).filter((c) => (companyId ? c.id === companyId : c.isActive))
+  const rows = await tx.select({ id: letterTemplates.id, kind: letterTemplates.kind, name: letterTemplates.name, updatedAt: letterTemplates.updatedAt, companyId: letterTemplates.companyId }).from(letterTemplates)
   const out: TemplateRef[] = []
-  for (const k of kind ? [kind] : KINDS) {
-    const std = rows.find((r) => r.kind === k && isStandardName(r.name))
-    out.push({ id: null, kind: k, name: 'Standard', edited: !!std, updatedAt: std?.updatedAt.toISOString() ?? null })
-    for (const r of rows.filter((x) => x.kind === k && !isStandardName(x.name)).sort((a, b) => a.name.localeCompare(b.name))) {
-      out.push({ id: r.id, kind: k, name: r.name, edited: true, updatedAt: r.updatedAt.toISOString() })
+  for (const c of companies) {
+    for (const k of kind ? [kind] : KINDS) {
+      const mine = rows.filter((r) => r.kind === k && r.companyId === c.id)
+      const std = mine.find((r) => isStandardName(r.name))
+      out.push({ id: null, kind: k, name: 'Standard', edited: !!std, updatedAt: std?.updatedAt.toISOString() ?? null, companyId: c.id, companyName: c.name })
+      for (const r of mine.filter((x) => !isStandardName(x.name)).sort((a, b) => a.name.localeCompare(b.name))) {
+        out.push({ id: r.id, kind: k, name: r.name, edited: true, updatedAt: r.updatedAt.toISOString(), companyId: c.id, companyName: c.name })
+      }
     }
   }
   return out
 }
 
-/** One template's text: the named one, else the (edited) Standard, else the built-in Standard. */
-export async function templateBody(tx: Tx, kind: LetterKind, id: string | null | undefined): Promise<string> {
+/** One template's text: the named one, else the company's (edited) Standard, else the built-in Standard. */
+export async function templateBody(tx: Tx, kind: LetterKind, id: string | null | undefined, companyId?: string | null): Promise<string> {
   if (id) {
     const [r] = await tx.select({ body: letterTemplates.body }).from(letterTemplates).where(and(eq(letterTemplates.id, id), eq(letterTemplates.kind, kind)))
     if (r) return r.body
   }
-  const [std] = await tx.select({ body: letterTemplates.body }).from(letterTemplates).where(and(eq(letterTemplates.kind, kind), sql`lower(${letterTemplates.name}) = 'standard'`))
+  const company = await companyOr(tx, companyId)
+  const [std] = await tx.select({ body: letterTemplates.body }).from(letterTemplates).where(and(eq(letterTemplates.companyId, company), eq(letterTemplates.kind, kind), sql`lower(${letterTemplates.name}) = 'standard'`))
   return std?.body ?? STANDARD[kind]
 }
 
-export async function getTemplate(tx: Tx, kind: LetterKind, id: string | null) {
-  const list = await listTemplates(tx, kind)
+export async function getTemplate(tx: Tx, kind: LetterKind, id: string | null, companyId: string) {
+  const list = await listTemplates(tx, kind, companyId)
   const ref = list.find((t) => t.id === id) ?? list[0]
-  return { ...ref, body: await templateBody(tx, kind, ref.id) }
+  return { ...ref, body: await templateBody(tx, kind, ref.id, companyId) }
 }
 
 function checkBody(body: string) {
@@ -67,15 +162,16 @@ function checkBody(body: string) {
 }
 const cleanName = (n: string) => { const v = n.trim().replace(/\s+/g, ' '); if (v.length < 2 || v.length > 80) throw new Error('Give the template a name (2 to 80 characters)'); return v }
 
-/** Saves a template's wording (and name). id null saves the Standard. */
-export async function saveTemplate(tx: Tx, actor: Actor, rawKind: string, id: string | null, body: string, name?: string) {
+/** Saves a template's wording (and name). id null saves the company's Standard. */
+export async function saveTemplate(tx: Tx, actor: Actor, rawKind: string, id: string | null, body: string, name?: string, companyId?: string | null) {
   assertCan(actor, 'update', 'setting')
   const kind = kindOf(rawKind)
   const text = checkBody(body)
   if (!id) {
-    const [std] = await tx.select({ id: letterTemplates.id }).from(letterTemplates).where(and(eq(letterTemplates.kind, kind), sql`lower(${letterTemplates.name}) = 'standard'`))
+    const company = await companyOr(tx, companyId)
+    const [std] = await tx.select({ id: letterTemplates.id }).from(letterTemplates).where(and(eq(letterTemplates.companyId, company), eq(letterTemplates.kind, kind), sql`lower(${letterTemplates.name}) = 'standard'`))
     if (std) await tx.update(letterTemplates).set({ body: text, updatedBy: actor.userId, updatedAt: new Date() }).where(eq(letterTemplates.id, std.id))
-    else await tx.insert(letterTemplates).values({ kind, name: 'Standard', body: text, updatedBy: actor.userId })
+    else await tx.insert(letterTemplates).values({ companyId: company, kind, name: 'Standard', body: text, updatedBy: actor.userId })
   } else {
     const n = name != null ? cleanName(name) : undefined
     if (n && isStandardName(n)) throw new Error('“Standard” is the built-in template; choose another name')
@@ -85,16 +181,17 @@ export async function saveTemplate(tx: Tx, actor: Actor, rawKind: string, id: st
   await audit(tx, actor, { action: 'update', entity: 'letter_template', entityId: id ?? `${kind}:standard` })
 }
 
-/** A new named template, starting from the current Standard wording. */
-export async function createTemplate(tx: Tx, actor: Actor, rawKind: string, name: string) {
+/** A new named template of a company, starting from that company's Standard wording. */
+export async function createTemplate(tx: Tx, actor: Actor, rawKind: string, name: string, companyId?: string | null) {
   assertCan(actor, 'update', 'setting')
   const kind = kindOf(rawKind)
   const n = cleanName(name)
+  const company = await companyOr(tx, companyId)
   if (isStandardName(n)) throw new Error('“Standard” is the built-in template; choose another name')
-  const [dup] = await tx.select({ id: letterTemplates.id }).from(letterTemplates).where(and(eq(letterTemplates.kind, kind), sql`lower(${letterTemplates.name}) = lower(${n})`))
-  if (dup) throw new Error('A template with this name already exists')
-  const [row] = await tx.insert(letterTemplates).values({ kind, name: n, body: await templateBody(tx, kind, null), updatedBy: actor.userId }).returning({ id: letterTemplates.id })
-  await audit(tx, actor, { action: 'create', entity: 'letter_template', entityId: row.id, after: { kind, name: n } })
+  const [dup] = await tx.select({ id: letterTemplates.id }).from(letterTemplates).where(and(eq(letterTemplates.companyId, company), eq(letterTemplates.kind, kind), sql`lower(${letterTemplates.name}) = lower(${n})`))
+  if (dup) throw new Error('This company already has a template with this name')
+  const [row] = await tx.insert(letterTemplates).values({ companyId: company, kind, name: n, body: await templateBody(tx, kind, null, company), updatedBy: actor.userId }).returning({ id: letterTemplates.id })
+  await audit(tx, actor, { action: 'create', entity: 'letter_template', entityId: row.id, after: { kind, name: n, companyId: company } })
   return row.id
 }
 
@@ -106,12 +203,22 @@ export async function deleteTemplate(tx: Tx, actor: Actor, id: string) {
   await audit(tx, actor, { action: 'delete', entity: 'letter_template', entityId: id })
 }
 
-/** Puts the Standard back to the built-in wording. */
-export async function resetTemplate(tx: Tx, actor: Actor, rawKind: string) {
+/** Puts a company's Standard back to the built-in wording. */
+export async function resetTemplate(tx: Tx, actor: Actor, rawKind: string, companyId?: string | null) {
   assertCan(actor, 'update', 'setting')
   const kind = kindOf(rawKind)
-  await tx.delete(letterTemplates).where(and(eq(letterTemplates.kind, kind), sql`lower(${letterTemplates.name}) = 'standard'`))
-  await audit(tx, actor, { action: 'reset', entity: 'letter_template', entityId: kind })
+  const company = await companyOr(tx, companyId)
+  await tx.delete(letterTemplates).where(and(eq(letterTemplates.companyId, company), eq(letterTemplates.kind, kind), sql`lower(${letterTemplates.name}) = 'standard'`))
+  await audit(tx, actor, { action: 'reset', entity: 'letter_template', entityId: `${company}:${kind}` })
+}
+
+/** A template chosen for an intern must be one of the intern's company. */
+async function checkTemplates(tx: Tx, companyId: string, ids: (string | null | undefined)[]) {
+  for (const id of ids.filter(Boolean) as string[]) {
+    const [t] = await tx.select({ companyId: letterTemplates.companyId }).from(letterTemplates).where(eq(letterTemplates.id, id))
+    if (!t) throw new Error('Letter template not found')
+    if (t.companyId !== companyId) throw new Error('Pick the letter templates of the chosen company')
+  }
 }
 
 // ---- interns
@@ -133,6 +240,7 @@ export const internInput = z.object({
   registrationId: z.preprocess((v) => (v === '' ? null : v), z.string().uuid().nullable().optional()),
   offerTemplateId: z.preprocess((v) => (v === '' ? null : v), z.string().uuid().nullable().optional()),
   completionTemplateId: z.preprocess((v) => (v === '' ? null : v), z.string().uuid().nullable().optional()),
+  companyId: z.preprocess((v) => (v === '' ? null : v), z.string().uuid().nullable().optional()), // null: techcadd
   wantsOffer: z.boolean().optional(), // false: only the completion certificate
 }).refine((v) => v.toDate >= v.fromDate, { message: 'The internship cannot end before it starts' })
   .refine((v) => !v.trainingFrom || !v.trainingTo || v.trainingTo >= v.trainingFrom, { message: 'The training cannot end before it starts' })
@@ -142,7 +250,7 @@ export type InternInput = {
   designation: string; domain?: string | null; trainingFrom?: string | null; trainingTo?: string | null; trainingLocation?: string | null
   fromDate: string; toDate: string; stipend?: number | null; workLocation?: string | null; workingHours?: string | null; workMode?: string | null
   responsibilities?: string | null; skills?: string | null; project?: string | null; registrationId?: string | null
-  offerTemplateId?: string | null; completionTemplateId?: string | null; wantsOffer?: boolean
+  offerTemplateId?: string | null; completionTemplateId?: string | null; companyId?: string | null; wantsOffer?: boolean
 }
 
 const pronouns = (g: string | null) => (g === 'male' ? ['he', 'his', 'him'] : g === 'female' ? ['she', 'her', 'her'] : ['they', 'their', 'them'])
@@ -157,7 +265,8 @@ const listText = (s: string) => {
   return p.length < 2 || / and /.test(p[p.length - 1]) ? s : `${p.slice(0, -1).join(', ')} and ${p[p.length - 1]}`
 }
 
-export function variablesFor(i: InternRow, branchName: string, letterDate: string, course?: { title: string | null; skills: string | null }): Record<string, string> {
+type CompanyVars = { name: string; legalName: string; contactPhone: string | null; contactEmail: string | null }
+export function variablesFor(i: InternRow, branchName: string, letterDate: string, course?: { title: string | null; skills: string | null }, company?: CompanyVars): Record<string, string> {
   const [he, his, him] = pronouns(i.gender)
   return {
     name: i.name, first_name: i.name.split(/\s+/)[0], salutation: i.gender === 'male' ? 'Mr.' : i.gender === 'female' ? 'Ms.' : '',
@@ -166,14 +275,18 @@ export function variablesFor(i: InternRow, branchName: string, letterDate: strin
     from_date: longDate(i.fromDate), to_date: longDate(i.toDate), from_month: monthYear(i.fromDate), to_month: monthYear(i.toDate),
     duration: durationWords(i.fromDate, i.toDate), Duration: cap(durationWords(i.fromDate, i.toDate)), stipend: rupees(i.stipend), work_location: i.workLocation ?? '', working_hours: i.workingHours ?? '',
     work_mode: i.workMode ?? '', responsibilities: i.responsibilities ?? '', skills: listText(i.skills || course?.skills || ''), project: i.project ?? '', course: course?.title ?? '',
-    company: COMPANY, branch: branchName, contact_phone: HR_PHONE, contact_email: HR_EMAIL, ref_no: i.refNo, date: longDate(letterDate),
+    company: company?.legalName ?? 'techcadd Computer Education (OPC) Private Ltd.', company_name: company?.name ?? 'techcadd', branch: branchName,
+    contact_phone: company?.contactPhone || HR_PHONE, contact_email: company?.contactEmail || HR_EMAIL, ref_no: i.refNo, date: longDate(letterDate),
     he, He: cap(he), his, His: cap(his), him,
   }
 }
-export const VAR_KEYS = new Set(['name', 'first_name', 'salutation', 'address', 'phone', 'email', 'designation', 'domain', 'training_from', 'training_to', 'training_location', 'from_date', 'to_date', 'from_month', 'to_month', 'duration', 'Duration', 'stipend', 'work_location', 'working_hours', 'work_mode', 'responsibilities', 'skills', 'project', 'course', 'company', 'branch', 'contact_phone', 'contact_email', 'ref_no', 'date', 'he', 'He', 'his', 'His', 'him'])
+export const VAR_KEYS = new Set(['name', 'first_name', 'salutation', 'address', 'phone', 'email', 'designation', 'domain', 'training_from', 'training_to', 'training_location', 'from_date', 'to_date', 'from_month', 'to_month', 'duration', 'Duration', 'stipend', 'work_location', 'working_hours', 'work_mode', 'responsibilities', 'skills', 'project', 'course', 'company', 'branch', 'contact_phone', 'contact_email', 'ref_no', 'date', 'he', 'He', 'his', 'His', 'him', 'company_name'])
 
 async function nextRef(tx: Tx, branchId: string) {
-  const [b] = await tx.select({ code: branches.code }).from(branches).where(eq(branches.id, branchId)).for('update')
+  // one numbering at a time per branch. A lock on the branch row (select … for update) needs the right to change the
+  // branch, which only head office has: a branch manager adding an intern got "Branch not found"
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'internship-ref:' + branchId}))`)
+  const [b] = await tx.select({ code: branches.code }).from(branches).where(eq(branches.id, branchId))
   if (!b) throw new Error('Branch not found')
   const yy = String(yearIST()).slice(2)
   const prefix = `INT-${b.code}-${yy}-`
@@ -195,9 +308,11 @@ export async function createInternship(tx: Tx, actor: Actor, raw: InternInput) {
     branchId = r.branchId
   }
   if (!branchId) throw new Error('Pick the branch (top left) the intern belongs to')
+  const companyId = await companyOr(tx, v.companyId)
+  await checkTemplates(tx, companyId, [v.offerTemplateId, v.completionTemplateId])
   const wantsOffer = v.wantsOffer ?? true
   const [row] = await tx.insert(internships).values({
-    ...v, gender: v.gender ?? null, wantsOffer, status: wantsOffer ? 'offer_requested' : 'offer_issued',
+    ...v, companyId, gender: v.gender ?? null, wantsOffer, status: wantsOffer ? 'offer_requested' : 'offer_issued',
     branchId, refNo: await nextRef(tx, branchId), createdBy: actor.userId,
   }).returning()
   await audit(tx, actor, { action: 'create', entity: 'internship', entityId: row.id, after: { name: row.name, refNo: row.refNo } })
@@ -212,20 +327,23 @@ export async function updateInternship(tx: Tx, actor: Actor, id: string, raw: In
   if (!cur) throw new Error('Intern not found')
   if (cur.status === 'completed' || cur.status === 'cancelled') throw new Error(`This internship is ${cur.status}`)
   const { wantsOffer: _w, registrationId: _r, ...rest } = v
-  await tx.update(internships).set({ ...rest, gender: v.gender ?? null }).where(eq(internships.id, id))
+  const companyId = await companyOr(tx, v.companyId)
+  await checkTemplates(tx, companyId, [v.offerTemplateId, v.completionTemplateId])
+  await tx.update(internships).set({ ...rest, companyId, gender: v.gender ?? null }).where(eq(internships.id, id))
   await audit(tx, actor, { action: 'update', entity: 'internship', entityId: id })
 }
 
 async function render(tx: Tx, i: InternRow, kind: LetterKind) {
   const [b] = await tx.select({ name: branches.name, address: branches.address, city: branches.city }).from(branches).where(eq(branches.id, i.branchId))
-  const body = await templateBody(tx, kind, kind === 'internship_offer' ? i.offerTemplateId : i.completionTemplateId)
+  const body = await templateBody(tx, kind, kind === 'internship_offer' ? i.offerTemplateId : i.completionTemplateId, i.companyId)
+  const [co] = await tx.select({ name: letterCompanies.name, legalName: letterCompanies.legalName, contactPhone: letterCompanies.contactPhone, contactEmail: letterCompanies.contactEmail }).from(letterCompanies).where(eq(letterCompanies.id, i.companyId))
   const [c] = i.registrationId ? await tx.select({ title: courses.title, skills: courses.skills, joining: registrations.joiningDate, enrolled: registrations.enrollmentDate, end: registrations.expectedEndDate }).from(registrations).leftJoin(courses, eq(courses.id, registrations.courseId)).where(eq(registrations.id, i.registrationId)) : []
   // training dates not set on the intern follow the registration (joining or enrollment date to expected end)
   const dated = c ? { ...i, trainingFrom: i.trainingFrom ?? (c.joining ?? c.enrolled ?? null), trainingTo: i.trainingTo ?? c.end ?? null } : i
   // training and working location not set on the intern follow the branch
   const place = b ? branchPlace(b) : null
   const withDates = place ? { ...dated, trainingLocation: dated.trainingLocation || place.training || null, workLocation: dated.workLocation || place.work || null } : dated
-  return fill(body, variablesFor(withDates as InternRow, `techcadd ${(b?.name ?? '').replace(/^techcadd\s*/i, '')}`.trim(), todayIST(), c))
+  return fill(body, variablesFor(withDates as InternRow, `techcadd ${(b?.name ?? '').replace(/^techcadd\s*/i, '')}`.trim(), todayIST(), c, co))
 }
 
 const lock = async (tx: Tx, id: string) => {
@@ -280,7 +398,7 @@ export async function cancelInternship(tx: Tx, actor: Actor, id: string, reason:
 // ---- lists and letters
 
 export type InternListRow = {
-  id: string; refNo: string; name: string; phone: string | null; designation: string; branch: string
+  id: string; refNo: string; name: string; phone: string | null; designation: string; branch: string; company: string
   fromDate: string; toDate: string; daysLeft: number; status: string; stipend: number | null
   offerIssuedAt: string | null; completionRequestedAt: string | null; completedAt: string | null; cancelReason: string | null
   input: InternInput // to edit the details
@@ -303,9 +421,9 @@ export async function listInternships(tx: Tx, actor: Actor, q: { tab: string; q?
   }
   const tab = tabSql[q.tab] ? q.tab : 'all'
   const rows = (await tx.execute<Record<string, unknown>>(sql`
-    select i.*, b.name as branch_name, b.address as branch_address, b.city as branch_city, (i.to_date - ${q.today}::date) as days_left,
+    select i.*, lc.name as company_name, b.name as branch_name, b.address as branch_address, b.city as branch_city, (i.to_date - ${q.today}::date) as days_left,
       coalesce(i.training_from, coalesce(rg.joining_date, rg.enrollment_date)) as training_from, coalesce(i.training_to, rg.expected_end_date) as training_to
-    from internships i join branches b on b.id = i.branch_id left join registrations rg on rg.id = i.registration_id where ${where} and ${tabSql[tab]}
+    from internships i join branches b on b.id = i.branch_id join letter_companies lc on lc.id = i.company_id left join registrations rg on rg.id = i.registration_id where ${where} and ${tabSql[tab]}
     order by i.created_at desc
     limit 300`)).rows
   const [c] = (await tx.execute<Record<string, number>>(sql`
@@ -317,7 +435,7 @@ export async function listInternships(tx: Tx, actor: Actor, q: { tab: string; q?
     tab,
     counts: Object.fromEntries(Object.keys(tabSql).map((k) => [k, Number(c?.[k] ?? 0)])) as Record<string, number>,
     rows: rows.map((r): InternListRow => ({
-      id: String(r.id), refNo: String(r.ref_no), name: String(r.name), phone: (r.phone as string) ?? null, designation: String(r.designation), branch: String(r.branch_name),
+      id: String(r.id), refNo: String(r.ref_no), name: String(r.name), phone: (r.phone as string) ?? null, designation: String(r.designation), branch: String(r.branch_name), company: String(r.company_name),
       fromDate: d(r.from_date)!, toDate: d(r.to_date)!, daysLeft: Number(r.days_left), status: String(r.status), stipend: r.stipend == null ? null : Number(r.stipend),
       offerIssuedAt: ts(r.offer_issued_at), completionRequestedAt: ts(r.completion_requested_at), completedAt: ts(r.completed_at), cancelReason: (r.cancel_reason as string) ?? null,
       input: {
@@ -325,7 +443,7 @@ export async function listInternships(tx: Tx, actor: Actor, q: { tab: string; q?
         designation: String(r.designation), domain: r.domain as string, trainingFrom: d(r.training_from), trainingTo: d(r.training_to), trainingLocation: (r.training_location as string) || branchPlace({ name: r.branch_name as string, address: r.branch_address as string, city: r.branch_city as string }).training,
         fromDate: d(r.from_date)!, toDate: d(r.to_date)!, stipend: r.stipend == null ? null : Number(r.stipend), workLocation: (r.work_location as string) || branchPlace({ name: r.branch_name as string, address: r.branch_address as string, city: r.branch_city as string }).work, workingHours: r.working_hours as string,
         workMode: r.work_mode as string, responsibilities: r.responsibilities as string, skills: r.skills as string, project: r.project as string,
-        offerTemplateId: (r.offer_template_id as string) ?? null, completionTemplateId: (r.completion_template_id as string) ?? null, wantsOffer: !!r.wants_offer, registrationId: (r.registration_id as string) ?? null,
+        offerTemplateId: (r.offer_template_id as string) ?? null, completionTemplateId: (r.completion_template_id as string) ?? null, companyId: String(r.company_id), wantsOffer: !!r.wants_offer, registrationId: (r.registration_id as string) ?? null,
       },
     })),
   }
@@ -340,7 +458,7 @@ export async function letterFor(tx: Tx, actor: Actor, id: string, rawKind: strin
   if (!i) return null
   const issued = kind === 'internship_offer' ? i.offerText : i.completionText
   const issuedAt = kind === 'internship_offer' ? i.offerIssuedAt : i.completedAt
-  return { kind, refNo: i.refNo, name: i.name, text: issued ?? (await render(tx, i, kind)), draft: !issued, issuedAt: issuedAt?.toISOString() ?? null, cancelled: i.status === 'cancelled' }
+  return { kind, refNo: i.refNo, name: i.name, text: issued ?? (await render(tx, i, kind)), draft: !issued, issuedAt: issuedAt?.toISOString() ?? null, cancelled: i.status === 'cancelled', art: await companyArt(tx, i.companyId) }
 }
 
 // ---- from registrations: students registered with internship letters, not set up yet
@@ -363,6 +481,7 @@ export async function lettersFromRegistrations(tx: Tx, actor: Actor, q: { q?: st
   const like = term ? `%${term.replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null
   const rows = (await tx.execute<Record<string, unknown>>(sql`
     select r.id, r.reg_no, r.internship_offer, r.internship_completion, r.offer_template_id, r.completion_template_id,
+      (select t.company_id from letter_templates t where t.id = coalesce(r.offer_template_id, r.completion_template_id)) as company_id,
       coalesce(r.joining_date, r.enrollment_date)::text as from_date, coalesce(r.expected_end_date, coalesce(r.joining_date, r.enrollment_date))::text as to_date, r.expected_end_date::text as end_date,
       trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.gender, p.phone, p.email, p.address, co.title as course, co.skills, br.name as branch, br.address as branch_address, br.city as branch_city
     from registrations r join persons p on p.id = r.person_id join branches br on br.id = r.branch_id left join courses co on co.id = r.course_id
@@ -380,7 +499,7 @@ export async function lettersFromRegistrations(tx: Tx, actor: Actor, q: { q?: st
       trainingFrom: String(r.from_date), trainingTo: r.end_date ? String(r.end_date) : null,
       trainingLocation: branchPlace({ name: r.branch as string, address: r.branch_address as string, city: r.branch_city as string }).training,
       workLocation: branchPlace({ name: r.branch as string, address: r.branch_address as string, city: r.branch_city as string }).work,
-      registrationId: String(r.id), offerTemplateId: (r.offer_template_id as string) ?? null, completionTemplateId: (r.completion_template_id as string) ?? null, wantsOffer: !!r.internship_offer,
+      registrationId: String(r.id), offerTemplateId: (r.offer_template_id as string) ?? null, completionTemplateId: (r.completion_template_id as string) ?? null, companyId: (r.company_id as string) ?? null, wantsOffer: !!r.internship_offer,
     },
   }))
 }

@@ -6,6 +6,7 @@ import { useEffect, useState, useTransition } from 'react'
 import { registrationLettersAction, saveRegistrationEditAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import type { TemplateRef } from '@/modules/letters/service'
+import { registrationTemplateOptions } from '@/lib/letters/options'
 
 type Edit = { projectCertificate: boolean; classModeId: string | null; offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null }
 
@@ -42,7 +43,7 @@ export function RegistrationEditModal({ registrationId, title, classModes, onClo
   }, [registrationId])
   const tplSelect = (kind: TemplateRef['kind'], key: 'offerTemplateId' | 'completionTemplateId', label: string) => (
     <select className="reg-tpl" value={v![key] ?? ''} onChange={(e) => setV({ ...v!, [key]: e.target.value || null })} aria-label={`${label} template`}>
-      {templates.filter((t) => t.kind === kind).map((t) => <option key={t.id ?? 'std'} value={t.id ?? ''}>{t.name}</option>)}
+      {registrationTemplateOptions(templates, kind).map((o) => <option key={o.value || 'std'} value={o.value}>{o.label}</option>)}
     </select>
   )
   return (

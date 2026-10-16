@@ -18,6 +18,7 @@ import { planLabel, planLimits } from '@/modules/fees/plan'
 import { Err } from '@/components/modal'
 import { PhotoCapture } from '@/components/photo-capture'
 import type { TemplateRef } from '@/modules/letters/service'
+import { registrationTemplateOptions } from '@/lib/letters/options'
 import type { Catalogs } from '@/modules/catalog/service'
 import { formatAadhaar, isValidAadhaar } from '@/modules/people/aadhaar'
 import type { CallForRegistration, EnquiryForRegistration, RegistrationForUpgrade, SourceFilter, StudentPrefill } from '@/modules/registrations/service'
@@ -438,7 +439,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
                     <button type="button" role="radio" aria-checked={letters[on]} className={letters[on] ? 'on' : ''} onClick={() => setLetters((l) => ({ ...l, [on]: true }))}>Yes</button>
                   </div>
                   {letters[on] && <select className="reg-tpl" value={letters[tpl]} onChange={(e) => setLetters((l) => ({ ...l, [tpl]: e.target.value }))} aria-label={`${label} template`}>
-                    {templates.filter((t) => t.kind === kind).map((t) => <option key={t.id ?? 'std'} value={t.id ?? ''}>{t.name}</option>)}
+                    {registrationTemplateOptions(templates, kind).map((o) => <option key={o.value || 'std'} value={o.value}>{o.label}</option>)}
                   </select>}
                   <small className="reg-note">{letters[on] ? 'The letter is set up in Internship Requests, where the role, stipend and hours are added. Can be changed later.' : 'Yes if this student needs it.'}</small>
                 </div>

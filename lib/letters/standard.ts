@@ -25,9 +25,9 @@ export const STANDARD: Record<LetterKind, string> = {
 
 Dear {{name}},
 
-We are pleased to offer you an internship opportunity with techcadd for the position of {{designation}}, commencing from {{from_date}}, subject to the successful completion of the mandatory pre-internship training period.
+We are pleased to offer you an internship opportunity with {{company_name}} for the position of {{designation}}, commencing from {{from_date}}, subject to the successful completion of the mandatory pre-internship training period.
 
-At techcadd, we believe in developing industry-ready professionals through practical exposure, continuous learning, and hands-on experience. As part of our assessment, we have identified certain areas where your existing skills require further development and refinement. Therefore, before the commencement of your paid internship, you will undergo structured training under the guidance of our domain experts.
+At {{company_name}}, we believe in developing industry-ready professionals through practical exposure, continuous learning, and hands-on experience. As part of our assessment, we have identified certain areas where your existing skills require further development and refinement. Therefore, before the commencement of your paid internship, you will undergo structured training under the guidance of our domain experts.
 
 ## 1. Pre-Internship Training Period
 
@@ -81,7 +81,7 @@ Regular attendance during both the training and internship periods is essential.
 
 ## 6. Code of Conduct and Confidentiality
 
-You must maintain the confidentiality of all company information, business strategies, marketing plans, student information, training materials, client details, and internal documents accessed during your association with techcadd.
+You must maintain the confidentiality of all company information, business strategies, marketing plans, student information, training materials, client details, and internal documents accessed during your association with {{company_name}}.
 
 You are expected to comply with company policies, professional standards, and all reasonable instructions issued by your reporting manager or authorized personnel.
 
@@ -94,13 +94,13 @@ You are expected to comply with company policies, professional standards, and al
 5. The company reserves the right to review your performance and continuation in accordance with its policies and the terms of your internship.
 6. Any extension, change in designation, or opportunity for employment beyond the internship period will be considered separately based on performance and business requirements and will be communicated by the company, where applicable.
 
-We welcome you to techcadd and look forward to supporting your professional development. We expect you to make the best use of this opportunity by demonstrating commitment, consistency, creativity, and a positive approach towards learning and work.
+We welcome you to {{company_name}} and look forward to supporting your professional development. We expect you to make the best use of this opportunity by demonstrating commitment, consistency, creativity, and a positive approach towards learning and work.
 
 For any further clarification, please contact us at {{contact_phone}} or email {{contact_email}}.
 
 Regards,
 
-**techcadd**
+**{{company_name}}**
 {{branch}}`,
 
   internship_completion: `# Internship Completion Certificate
@@ -150,7 +150,8 @@ export const VARIABLES: { key: string; label: string; example: string }[] = [
   { key: 'skills', label: 'Tools and skills (the intern’s, else the course’s)', example: 'Google Ads, Meta Business Suite, Canva and SEO tools' },
   { key: 'course', label: 'Course registered for', example: 'Digital Marketing' },
   { key: 'project', label: 'What the intern built or achieved', example: 'Chakshu planned and ran the institute\'s social media campaign for the summer batch, which doubled the enquiries from Instagram.' },
-  { key: 'company', label: 'Company name', example: 'techcadd Computer Education (OPC) Private Ltd.' },
+  { key: 'company', label: 'Company, full legal name', example: 'techcadd Computer Education (OPC) Private Ltd.' },
+  { key: 'company_name', label: 'Company name in a sentence (e.g. techcadd, Syntax Developer)', example: 'techcadd' },
   { key: 'branch', label: 'Branch', example: 'techcadd Amritsar' },
   { key: 'contact_phone', label: 'Contact phone (HR)', example: '98881-22291' },
   { key: 'contact_email', label: 'Contact e-mail (HR)', example: 'hrmtechcadd@gmail.com' },

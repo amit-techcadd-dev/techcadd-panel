@@ -10,7 +10,7 @@ import { Ban, FileBadge, FileText, Pencil, Plus, Search, Send } from 'lucide-rea
 import { cancelInternshipAction, createInternshipAction, issueCompletionAction, issueOfferAction, requestCompletionAction, updateInternshipAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
-import type { InternInput, InternListRow, RegistrationLetterRow, TemplateRef } from '@/modules/letters/service'
+import type { InternInput, InternListRow, LetterCompany, RegistrationLetterRow, TemplateRef } from '@/modules/letters/service'
 
 const day = (k: string | null) => (k ? new Date(k.length > 10 ? k : `${k}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const inr = (paise: number | null) => (paise == null ? '—' : '₹' + (paise / 100).toLocaleString('en-IN'))
@@ -23,10 +23,11 @@ const STATUS: Record<string, { label: string; tone: string; what: string }> = {
   cancelled: { label: 'Cancelled', tone: 'red', what: 'The internship was cancelled.' },
 }
 
-export function InternshipsPanel({ page, data, fromReg, templates, filters, can, showBranch, needsBranch }: {
+export function InternshipsPanel({ page, data, fromReg, templates, companies, filters, can, showBranch, needsBranch }: {
   page: 'requests' | 'complete'
   fromReg: RegistrationLetterRow[]
   templates: TemplateRef[]
+  companies: LetterCompany[] // the active ones, the main company (techcadd) first
   data: { tab: string; counts: Record<string, number>; rows: InternListRow[] }
   filters: { tab: string; q: string }
   can: { request: boolean; issue: boolean }
@@ -87,7 +88,7 @@ export function InternshipsPanel({ page, data, fromReg, templates, filters, can,
                   <td><strong>{r.name}</strong><small>{r.regNo} · {r.phone}</small></td>
                   <td>{r.course ?? '—'}</td>
                   {showBranch && <td>{r.branch}</td>}
-                  <td>{r.offer && <small>Selection — {templates.find((t) => t.kind === 'internship_offer' && t.id === r.offerTemplateId)?.name ?? 'Standard'}</small>}{r.completion && <small>Completion — {templates.find((t) => t.kind === 'internship_completion' && t.id === r.completionTemplateId)?.name ?? 'Standard'}</small>}</td>
+                  <td>{r.offer && <small>Selection — {templates.find((t) => t.kind === 'internship_offer' && t.id === r.offerTemplateId)?.name ?? 'Standard'}</small>}{r.completion && <small>Completion — {templates.find((t) => t.kind === 'internship_completion' && t.id === r.completionTemplateId)?.name ?? 'Standard'}</small>}<small>{companies.find((c) => c.id === r.prefill.companyId)?.name ?? companies[0]?.name}</small></td>
                   <td><div className="row-actions" style={{ justifyContent: 'flex-end' }}>{can.request ? <button type="button" className="button primary small" onClick={() => setForm({ row: null, prefill: r.prefill })}><Plus size={13} /> Set up letters</button> : <small>Branch staff set it up</small>}</div></td>
                 </tr>
               ))}
@@ -102,7 +103,7 @@ export function InternshipsPanel({ page, data, fromReg, templates, filters, can,
           <form onSubmit={(e) => { e.preventDefault(); go({ q }) }}><span className="cd-search" style={{ marginTop: 0, minWidth: 260 }}><Search size={15} /><input value={q} placeholder="Name, phone, ref. no. or role" onChange={(e) => setQ(e.target.value)} /></span></form>
         </div>
         <div className="table-scroll"><table>
-          <thead><tr><th>Intern</th><th>Role</th>{showBranch && <th>Branch</th>}<th>Internship</th><th>Days left</th><th>Stipend</th><th>Status</th><th style={{ textAlign: 'right' }}>Letters &amp; actions</th></tr></thead>
+          <thead><tr><th>Intern</th><th>Role</th><th>Company</th>{showBranch && <th>Branch</th>}<th>Internship</th><th>Days left</th><th>Stipend</th><th>Status</th><th style={{ textAlign: 'right' }}>Letters &amp; actions</th></tr></thead>
           <tbody>
             {data.rows.map((r) => {
               const s = STATUS[r.status] ?? STATUS.offer_requested
@@ -111,6 +112,7 @@ export function InternshipsPanel({ page, data, fromReg, templates, filters, can,
                 <tr key={r.id}>
                   <td><strong>{r.name}</strong><small>{r.refNo}{r.phone ? ` · ${r.phone}` : ''}</small></td>
                   <td>{r.designation}</td>
+                  <td>{r.company}</td>
                   {showBranch && <td>{r.branch}</td>}
                   <td>{day(r.fromDate)} – {day(r.toDate)}</td>
                   <td>{r.status === 'completed' || r.status === 'cancelled' ? '—'
@@ -132,14 +134,14 @@ export function InternshipsPanel({ page, data, fromReg, templates, filters, can,
                 </tr>
               )
             })}
-            {!data.rows.length && <tr><td colSpan={showBranch ? 8 : 7} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>Nobody here yet.{page === 'requests' && can.request ? ' Add an intern to make their selection letter.' : ''}</td></tr>}
+            {!data.rows.length && <tr><td colSpan={showBranch ? 9 : 8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>Nobody here yet.{page === 'requests' && can.request ? ' Add an intern to make their selection letter.' : ''}</td></tr>}
           </tbody>
         </table></div>
       </div>
 
       )}
 
-      {form && <InternForm row={form.row} prefill={form.prefill} templates={templates} onClose={() => setForm(null)} onDone={(m) => { setForm(null); notify(m); router.refresh() }} />}
+      {form && <InternForm row={form.row} prefill={form.prefill} templates={templates} companies={companies} onClose={() => setForm(null)} onDone={(m) => { setForm(null); notify(m); router.refresh() }} />}
       {completing && <CompleteForm row={completing} onClose={() => setCompleting(null)} onDone={(m) => { setCompleting(null); notify(m); router.refresh() }} />}
       {cancelling && <CancelForm row={cancelling} onClose={() => setCancelling(null)} onDone={(m) => { setCancelling(null); notify(m); router.refresh() }} />}
     </section>
@@ -148,28 +150,32 @@ export function InternshipsPanel({ page, data, fromReg, templates, filters, can,
 
 const EMPTY: InternInput = { name: '', gender: null, phone: '', email: '', address: '', designation: '', domain: '', trainingFrom: '', trainingTo: '', trainingLocation: '', fromDate: '', toDate: '', stipend: null, workLocation: '', workingHours: '9:00 AM to 6:00 PM', workMode: 'As assigned by the company, depending on business requirements and work responsibilities.', responsibilities: '', skills: '', project: '' }
 
-function InternForm({ row, prefill, templates, onClose, onDone }: { row: InternListRow | null; prefill?: InternInput; templates: TemplateRef[]; onClose: () => void; onDone: (m: string) => void }) {
+function InternForm({ row, prefill, templates, companies, onClose, onDone }: { row: InternListRow | null; prefill?: InternInput; templates: TemplateRef[]; companies: LetterCompany[]; onClose: () => void; onDone: (m: string) => void }) {
   const [f, setF] = useState<InternInput>(row?.input ?? (prefill ? ({ ...EMPTY, ...Object.fromEntries(Object.entries(prefill).filter(([, v]) => v != null)) } as InternInput) : EMPTY))
   const [stipend, setStipend] = useState(row?.input.stipend != null ? String(row.input.stipend / 100) : '')
   const [paid, setPaid] = useState(!!row?.input.stipend)
   const [err, setErr] = useState('')
   const [pending, start] = useTransition()
   const set = (p: Partial<InternInput>) => setF({ ...f, ...p })
+  // the company the intern is taken on by: its templates, letterhead and stamp make the letters
+  const companyId = f.companyId || companies[0]?.id
+  const mine = (kind: TemplateRef['kind']) => templates.filter((t) => t.kind === kind && t.companyId === companyId)
   const txt = (k: keyof InternInput, label: string, opts: { req?: boolean; ph?: string; type?: string } = {}) => (
     <label>{label}{opts.req && <span className="required-mark">*</span>}<input type={opts.type ?? 'text'} required={opts.req} placeholder={opts.ph} value={(f[k] as string) ?? ''} onChange={(e) => set({ [k]: e.target.value } as Partial<InternInput>)} /></label>
   )
   return (
     <Modal title={row ? `Edit intern — ${row.name}` : 'Add intern'} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); start(async () => {
-        const input = { ...f, stipend: paid && stipend.trim() ? Math.round(Number(stipend) * 100) : null }
+        const input = { ...f, companyId, stipend: paid && stipend.trim() ? Math.round(Number(stipend) * 100) : null }
         const res = row ? await updateInternshipAction(row.id, input) : await createInternshipAction(input)
         if (!res.ok) return setErr(res.error)
         onDone(row ? 'Intern saved' : `Intern added (${(res as { data?: string }).data}). The selection letter is ready to issue.`)
       }) }}>
         <p className="section-hint">{prefill ? 'Filled in from the registration; add the role, stipend, hours and place the letter needs.' : 'Everything here fills the letters by itself.'} Fields left empty show as a gap in the letter, so fill what the letter needs.</p>
         <div className="wl-form" style={{ marginBottom: 12 }}>
-          <label>Selection letter template<select value={f.offerTemplateId ?? ''} disabled={f.wantsOffer === false} onChange={(e) => set({ offerTemplateId: e.target.value || null })}>{templates.filter((t) => t.kind === 'internship_offer').map((t) => <option key={t.id ?? 'std'} value={t.id ?? ''}>{t.name}</option>)}</select>{f.wantsOffer === false && <small className="reg-note">No selection letter: only the completion certificate.</small>}</label>
-          <label>Completion letter template<select value={f.completionTemplateId ?? ''} onChange={(e) => set({ completionTemplateId: e.target.value || null })}>{templates.filter((t) => t.kind === 'internship_completion').map((t) => <option key={t.id ?? 'std'} value={t.id ?? ''}>{t.name}</option>)}</select></label>
+          <label className="wide">Company<span className="required-mark">*</span><select value={companyId ?? ''} onChange={(e) => set({ companyId: e.target.value, offerTemplateId: null, completionTemplateId: null })}>{companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select><small className="reg-note">The letters are made from this company&apos;s templates, on its letterhead with its stamp.</small></label>
+          <label>Selection letter template<select value={f.offerTemplateId ?? ''} disabled={f.wantsOffer === false} onChange={(e) => set({ offerTemplateId: e.target.value || null })}>{mine('internship_offer').map((t) => <option key={t.id ?? 'std'} value={t.id ?? ''}>{t.name}</option>)}</select>{f.wantsOffer === false && <small className="reg-note">No selection letter: only the completion certificate.</small>}</label>
+          <label>Completion letter template<select value={f.completionTemplateId ?? ''} onChange={(e) => set({ completionTemplateId: e.target.value || null })}>{mine('internship_completion').map((t) => <option key={t.id ?? 'std'} value={t.id ?? ''}>{t.name}</option>)}</select></label>
         </div>
         <div className="wl-form">
           {txt('name', 'Full name', { req: true })}
