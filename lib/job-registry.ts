@@ -55,4 +55,14 @@ export const deliverWebhooks = () => deliverPendingWebhooks()
  * Sends queued messages (every minute by the scheduler), so a WhatsApp "thank you for visiting" goes out while the
  * person is still at the desk, not with the next day's reminders. Rows being sent elsewhere are skipped (SKIP LOCKED).
  */
-export const deliverMessages = () => withSystem((tx) => dispatchQueued(tx, providerFor, 50))
+export async function deliverMessages() {
+  // batches of 50, each saved as it goes, for up to ~40 s a minute: a Bulk WhatsApp send of thousands goes out in
+  // minutes; stops when a batch is not full of messages that went out (nothing more, or the channel is not set up)
+  const until = Date.now() + 40_000
+  const total = { sent: 0, failed: 0, waiting: 0 }
+  for (;;) {
+    const r = await withSystem((tx) => dispatchQueued(tx, providerFor, 50))
+    total.sent += r.sent; total.failed += r.failed; total.waiting = r.waiting
+    if (r.sent + r.failed < 50 || Date.now() > until) return total
+  }
+}

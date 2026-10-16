@@ -1,15 +1,17 @@
 'use client'
-// Settings, one topic per tab: Business rules · Certificates · Branch e-mail (the branch's own mail server) · E-mail · WhatsApp & SMS · Reminders · Scheduled jobs ·
+// Settings, one topic per tab: Business rules · Certificates · Branch e-mail (the branch's own mail server) · E-mail · WhatsApp & SMS · WhatsApp campaigns (Bulk WhatsApp) · Reminders · Scheduled jobs ·
 // Integrations (webhooks for n8n / Zapier / Make) · API access (keys for Power BI, Excel, n8n). The tab sits in the
 // address (?tab=). Head office only, except Business rules and Certificates. Your own password is under My account.
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { BadgeCheck, BellRing, Check, Clock3, Copy, KeyRound, Mail, MessageCircle, Plug, Plus, Send, SlidersHorizontal, Smartphone, Trash2, Webhook, X } from 'lucide-react'
+import { BadgeCheck, BellRing, Check, Clock3, Copy, KeyRound, Mail, Megaphone, MessageCircle, Plug, Plus, Send, SlidersHorizontal, Smartphone, Trash2, Webhook, X } from 'lucide-react'
 import {
   createApiKeyAction, createWebhookAction, deleteWebhookAction, revokeApiKeyAction, runJobNowAction, saveBranchEmailAction, saveEmailSettingsAction, saveJobsAction, saveRemindersAction,
   saveSmsSettingsAction, saveWhatsappSettingsAction, testBranchEmailAction, testEmailAction, testMessageAction, testWebhookAction, updateRuleAction, updateWebhookAction, webhookDeliveriesAction, webhookSecretAction,
 } from '@/app/actions'
 import { IntegrationsPanel } from '@/components/integrations-panel'
+import { WaCampaignsTab } from '@/components/wa-campaigns'
+import type { CampaignRow } from '@/modules/notifications/broadcasts'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { EmailConfig, JobsConfig, RemindersConfig, SmsConfig, WhatsAppConfig } from '@/lib/config/store'
@@ -28,6 +30,7 @@ export type SettingsData = {
     email: { config: EmailConfig; hasPassword: boolean; saved: boolean; updatedAt: string | null }
     whatsapp: { config: WhatsAppConfig; hasToken: boolean; hasApiKey: boolean; saved: boolean; updatedAt: string | null }
     sms: { config: SmsConfig; hasAuthKey: boolean; saved: boolean; updatedAt: string | null }
+    campaigns: CampaignRow[]
     reminders: RemindersConfig
     jobs: JobsConfig
     jobInfo: Record<string, { label: string; what: string }>
@@ -48,6 +51,7 @@ const TABS = [
   { key: 'branch-email', label: 'Branch e-mail', icon: Mail, admin: false },
   { key: 'email', label: 'E-mail', icon: Mail, admin: true },
   { key: 'messaging', label: 'WhatsApp & SMS', icon: MessageCircle, admin: true },
+  { key: 'campaigns', label: 'WhatsApp campaigns', icon: Megaphone, admin: true },
   { key: 'reminders', label: 'Reminders', icon: BellRing, admin: true },
   { key: 'jobs', label: 'Scheduled jobs', icon: Clock3, admin: true },
   { key: 'integrations', label: 'Integrations', icon: Plug, admin: true },
@@ -106,6 +110,7 @@ export function SettingsTabs({ tab, data, signatures }: { tab: string; data: Set
         {current === 'branch-email' && data.branchEmail && <EmailTab key={`branch-${data.branchEmail.branchName}`} d={data.branchEmail} branch={data.branchEmail.branchName} />}
         {current === 'email' && data.admin && <EmailTab key="central" d={data.admin.email} />}
         {current === 'messaging' && data.admin && <MessagingTab wa={data.admin.whatsapp} sms={data.admin.sms} />}
+        {current === 'campaigns' && data.admin && <WaCampaignsTab list={data.admin.campaigns} whatsappOn={data.admin.whatsapp.config.enabled} />}
         {current === 'reminders' && data.admin && <RemindersTab cfg={data.admin.reminders} ready={{ email: data.admin.email.config.enabled, whatsapp: data.admin.whatsapp.config.enabled, sms: data.admin.sms.config.enabled }} goJobs={() => go('jobs')} goChannels={() => go('messaging')} />}
         {current === 'jobs' && data.admin && <JobsTab cfg={data.admin.jobs} info={data.admin.jobInfo} runs={data.admin.runs} cronSecretSet={data.admin.cronSecretSet} origin={data.admin.origin} />}
         {current === 'integrations' && data.admin && <IntegrationsTab status={data.integrations} hooks={data.admin.webhooks} events={data.admin.events} />}

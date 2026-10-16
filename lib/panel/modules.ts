@@ -4,7 +4,7 @@ import type { Action, Resource } from '@/lib/auth/permissions'
 type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
   | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students'
-  | 'Fees' | 'Collection' | 'Students' | 'Courses' | 'Reports' | 'Graphs' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Settings'
+  | 'Fees' | 'Collection' | 'Students' | 'Courses' | 'Reports' | 'Graphs' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Bulk WhatsApp' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Settings'
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
   { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
@@ -51,6 +51,8 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Announcements', path: '/announcements', group: 'Management', allowed: (ok) => ok('read', 'registration') },
   // the words of the birthday e-mail and card, help desk and trainer e-mails, ready-made announcements
   { key: 'Message Templates', path: '/message-templates', group: 'Management', allowed: (ok) => ok('read', 'template') },
+  // a WhatsApp campaign (made in AiSensy, listed in Settings) sent to students or leads picked by a filter
+  { key: 'Bulk WhatsApp', path: '/whatsapp', group: 'Management', allowed: (ok) => ok('read', 'broadcast') },
   { key: 'Users & Staff', path: '/users', group: 'Administration', allowed: (ok) => ok('read', 'user') },
   { key: 'Roles & Permissions', path: '/roles', group: 'Administration', allowed: (ok) => ok('read', 'role') },
   { key: 'Branches', path: '/branches', group: 'Administration', allowed: (ok) => ok('read', 'branch') },
@@ -97,6 +99,7 @@ export const ABOUT: Record<ModuleKey, string> = {
   'Course Categories': 'Course categories and the head whose signature goes on their certificates.',
   Announcements: 'Notices shown on the students’ notice board.',
   'Message Templates': 'The words of the e-mails the panel sends (birthday, certificate, help…).',
+  'Bulk WhatsApp': 'Send a WhatsApp campaign to students or leads: by branch, course, status or lead category.',
   'Users & Staff': 'Staff accounts: add people, set their role and branch.',
   'Roles & Permissions': 'What each role is allowed to see and do.',
   Branches: 'Create a branch and complete its setup.',

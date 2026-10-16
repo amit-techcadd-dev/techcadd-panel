@@ -11,5 +11,5 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const { id } = await params
   const d = await withTenant(b.actor, (tx) => leadCategoryMembers(tx, id))
   if (!d) notFound()
-  return <Screen name="leadCategory" props={{ category: d.category, members: d.members }} />
+  return <Screen name="leadCategory" props={{ category: d.category, members: d.members, canBroadcast: b.ok('create', 'broadcast') }} />
 }

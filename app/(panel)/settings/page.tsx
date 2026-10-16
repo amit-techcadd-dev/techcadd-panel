@@ -12,6 +12,7 @@ import { DATASETS, listApiKeys } from '@/modules/integrations/api'
 import { EVENTS, listWebhooks } from '@/modules/integrations/webhooks'
 import { integrations } from '@/modules/reports/integrations'
 import { listRules } from '@/modules/settings/service'
+import { listCampaigns } from '@/modules/notifications/broadcasts'
 
 // Settings, in tabs: business rules and certificate signatures for everyone who may see them; e-mail, WhatsApp &
 // SMS, reminders, scheduled jobs, integrations and API access for head office; the branch's own mail server for its
@@ -40,6 +41,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
     const data = await withSystem(async (tx) => ({
       webhooks: await listWebhooks(tx),
       keys: await listApiKeys(tx),
+      campaigns: await listCampaigns(tx),
       branches: (await tx.execute<{ id: string; name: string; code: string }>(sql`select id, name, code from branches where is_active order by name`)).rows,
       runs: (await tx.execute<{ id: string; job: string; started_at: string; finished_at: string | null; ok: boolean | null; error: string | null; summary: Record<string, unknown> | null }>(sql`
         select id, job, started_at::text, finished_at::text, ok, error, summary from job_runs order by started_at desc limit 30`)).rows,
@@ -48,6 +50,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
       email: { config: email.config, hasPassword: !!email.secrets.password, saved: email.saved, updatedAt: email.updatedAt },
       whatsapp: { config: whatsapp.config, hasToken: !!whatsapp.secrets.token, hasApiKey: !!whatsapp.secrets.apiKey, saved: whatsapp.saved, updatedAt: whatsapp.updatedAt },
       sms: { config: sms.config, hasAuthKey: !!sms.secrets.authKey, saved: sms.saved, updatedAt: sms.updatedAt },
+      campaigns: data.campaigns,
       reminders: reminders.config,
       jobs: jobs.config,
       jobInfo: Object.fromEntries(Object.entries(JOBS).map(([k, j]) => [k, { label: j.label, what: j.what }])),

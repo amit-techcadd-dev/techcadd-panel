@@ -6,7 +6,7 @@ export const RESOURCES = [
   'branch', 'user', 'role', 'catalog', 'setting',
   'call', 'enquiry', 'lead', 'weblead', 'registration', 'fee', 'receipt',
   'batch', 'attendance', 'assessment', 'teaching', 'certificate', 'internship', 'report', 'audit',
-  'helpdesk', 'template', 'overdue', 'branchmail', 'recycle',
+  'helpdesk', 'template', 'overdue', 'branchmail', 'recycle', 'broadcast',
 ] as const
 export type Resource = (typeof RESOURCES)[number]
 export const ACTIONS = ['read', 'create', 'update', 'approve', 'delete', 'clear', 'assign'] as const
@@ -40,6 +40,7 @@ export const CATALOG: Record<Resource, { label: string; actions: Partial<Record<
   overdue: { label: 'Overdue escalations', actions: { read: 'Receive escalations (branch manager level)' } },
   branchmail: { label: 'Branch e-mail', actions: { update: 'Set up the branch’s own e-mail' } },
   recycle: { label: 'Recycle Bin', actions: { read: 'See deleted items', update: 'Restore', delete: 'Delete for good' } },
+  broadcast: { label: 'Bulk WhatsApp', actions: { read: 'See bulk messages sent', create: 'Send bulk WhatsApp' } },
 }
 export const ALL_PERMS: Perm[] = RESOURCES.flatMap((r) => (Object.keys(CATALOG[r].actions) as Action[]).map((a) => `${r}:${a}` as Perm))
 
@@ -70,6 +71,7 @@ export const PERM_HELP: Record<Resource, { about: string; actions: Partial<Recor
   overdue: { about: 'Leads and fees past their date go up to the branch manager, then to head office.', actions: { read: 'Receive what is escalated to the branch manager: counts on the dashboard and bell, and the morning e-mail.' } },
   branchmail: { about: 'The branch’s own mail server, so its e-mails go out from the branch’s address.', actions: { update: 'Set up and change the branch e-mail.' } },
   recycle: { about: 'Deleted records wait here for 30 days. Head office sees every branch; others see their own branch’s.', actions: { read: 'Open the Recycle Bin.', update: 'Restore a deleted record.', delete: 'Delete a record for good before the 30 days.' } },
+  broadcast: { about: 'WhatsApp campaigns (made in AiSensy, listed by head office in Settings) sent to many students or leads at once.', actions: { read: 'Open Bulk WhatsApp and see what was sent from this branch.', create: 'Send a campaign to students or leads of this branch (head office: of every branch).' } },
 }
 
 /** Rule: nobody can act on an area they cannot see. Any tick in an area brings that area's "See" with it. */

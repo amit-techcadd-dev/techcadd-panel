@@ -14,7 +14,7 @@ import { z } from 'zod'
 import { branchEmailBlock, canManageBranchEmail, dropConfigCache, getConfig, saveBranchEmail, saveConfig } from '@/lib/config/store'
 import { assertPublicHost } from '@/lib/net-guard'
 import { providerFor } from '@/lib/notify/providers'
-import { WA_EVENT_KEYS, WA_KEYS, type WaEventKey, type WaMessageKey } from '@/lib/notify/whatsapp'
+import { WA_EVENT_KEYS, WA_FIELDS, WA_KEYS, type WaEventKey, type WaMessageKey } from '@/lib/notify/whatsapp'
 import { plainText } from '@/lib/notify/layout'
 import { runNamedJob } from '@/lib/job-registry'
 import { createWebhook, deleteWebhook, listDeliveries, testWebhook, updateWebhook, webhookSecret } from '@/modules/integrations/webhooks'
@@ -26,6 +26,7 @@ import { eq, sql, type SQL } from 'drizzle-orm'
 import { completeIfDone, completionStatus, markCompleted } from '@/modules/registrations/completion'
 import { certificateIssuedMail } from '@/modules/certificates/mail'
 import { announceCertificate } from '@/modules/notifications/whatsapp-events'
+import { broadcastFailures, listCampaigns, paramsFor, previewBroadcast, saveCampaign, sendBroadcast, type AudienceInput, type CampaignInput } from '@/modules/notifications/broadcasts'
 import { acceptTransfer, assertTransferBranch, cancelTransfer, rejectTransfer, requestTransfer, transferPersonCheck } from '@/modules/registrations/transfer'
 import { acceptShare, askShare, declineShare, endShare, type ShareAsk } from '@/modules/registrations/shares'
 import { branchMatchDetails, branchMatches, type MatchQuery } from '@/modules/people/matches'
@@ -1715,4 +1716,46 @@ export async function closeHelpAction(requestId: string, outcome: 'done' | 'canc
   const res = await run(() => withTenant(actor, (tx) => closeHelp(tx, actor, requestId, outcome)))
   if (res.ok) revalidatePath('/', 'layout')
   return res
+}
+
+// ---- Bulk WhatsApp (modules/notifications/broadcasts.ts) ----------------------------------------------------------
+/** Settings → WhatsApp campaigns: adds (id null) or changes a campaign. Head office only. */
+export async function saveWaCampaignAction(id: string | null, input: CampaignInput) {
+  const res = await run(async () => { const a = await headOffice(); return withTenant(a, async (tx) => (await saveCampaign(tx, a, id, input)).id) })
+  if (res.ok) { revalidatePath('/settings'); revalidatePath('/whatsapp') }
+  return res
+}
+/** Sends one campaign to one number with sample details (and the typed values given), to check it in AiSensy. */
+export async function testWaCampaignAction(id: string, to: string, texts: string[]) {
+  return run(async () => {
+    const { actor } = await getActor()
+    if (!can(actor, 'create', 'broadcast')) throw new Error('Forbidden: create broadcast')
+    const phone = z.string().trim().regex(/^\+?[\d\s-]{10,16}$/, 'Enter a mobile number').parse(to)
+    const c = (await withTenant(actor, (tx) => listCampaigns(tx))).find((x) => x.id === id)
+    if (!c) throw new Error('That campaign no longer exists')
+    const p = await providerFor('whatsapp')
+    if (!p) throw new Error('WhatsApp is not set up or is switched off: Settings → WhatsApp & SMS')
+    const sample = { person_id: '', branch_id: '', registration_id: null, phone, first_name: WA_FIELDS.first_name.sample, last_name: 'Gill', branch: `techcadd ${WA_FIELDS.branch.sample}`, course: WA_FIELDS.course.sample, reg_no: WA_FIELDS.reg_no.sample, balance: 1200000 }
+    const params = paramsFor(c, sample, c.params.filter((x) => x.field === 'text').map((x, i) => texts[i]?.trim() || x.label || 'test'))
+    const r = await p.send({ channel: 'whatsapp', to: phone, template: 'broadcast', body: '', name: 'Aman Gill', params, campaign: c.campaign, media: c.mediaUrl ? { url: c.mediaUrl, filename: c.mediaName || 'file' } : null })
+    if (!r.ok) throw new Error(r.error)
+    return `Sent through ${p.name}`
+  })
+}
+export async function previewBroadcastAction(campaignId: string, audience: AudienceInput, texts: string[]) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => previewBroadcast(tx, actor, campaignId, audience, texts)))
+}
+export async function sendBroadcastAction(campaignId: string, audience: AudienceInput, texts: string[]) {
+  const { actor } = await getActor()
+  const res = await run(async () => {
+    if (!(await providerFor('whatsapp'))) throw new Error('WhatsApp is not switched on yet (Settings → WhatsApp & SMS): nothing was sent')
+    return withTenant(actor, (tx) => sendBroadcast(tx, actor, campaignId, audience, texts))
+  })
+  if (res.ok) revalidatePath('/whatsapp')
+  return res
+}
+export async function broadcastFailuresAction(id: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => broadcastFailures(tx, actor, id)))
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Eye, Plus } from 'lucide-react'
+import { ArrowLeft, Eye, Plus, Send } from 'lucide-react'
 import { addLeadCategoryAction, leadRecordAction, updateLeadCategoryAction } from '@/app/actions'
 import { Interest } from '@/components/enquiries-panel'
 import { Err, Modal } from '@/components/modal'
@@ -87,7 +87,7 @@ function AddCategory({ onClose, onDone }: { onClose: () => void; onDone: (m: str
 }
 
 /** Everyone in one category: random calls, leads and visited enquiries together. */
-export function LeadCategoryView({ category, members }: { category: { id: string; name: string; isActive: boolean }; members: LeadCategoryMember[] }) {
+export function LeadCategoryView({ category, members, canBroadcast }: { category: { id: string; name: string; isActive: boolean }; members: LeadCategoryMember[]; canBroadcast?: boolean }) {
   const [kind, setKind] = useState<'all' | LeadCategoryMember['kind']>('all')
   const [viewing, setViewing] = useState<LeadCategoryMember | null>(null)
   const count = (k: LeadCategoryMember['kind']) => members.filter((m) => m.kind === k).length
@@ -97,7 +97,7 @@ export function LeadCategoryView({ category, members }: { category: { id: string
     <section className="page-container table-page">
       <div className="page-heading">
         <div><p className="eyebrow">Overview / Lead categories</p><h1>{category.name}</h1><p className="subheading">Every random call, lead and visited enquiry in this category{category.isActive ? '' : ' (the category is switched off)'}.</p></div>
-        <div className="heading-actions"><Link className="button secondary" href="/lead-categories" prefetch={false}><ArrowLeft size={16} /> All categories</Link></div>
+        <div className="heading-actions">{canBroadcast && <Link className="button primary" href={`/whatsapp?category=${category.id}`} prefetch={false}><Send size={16} /> Send WhatsApp</Link>}<Link className="button secondary" href="/lead-categories" prefetch={false}><ArrowLeft size={16} /> All categories</Link></div>
       </div>
       <div className="panel table-panel">
         <div style={{ padding: '16px 18px 4px' }}><div className="seg">{tab('all', 'All', members.length)}{tab('call', 'Random calls', count('call'))}{tab('lead', 'Leads', count('lead'))}{tab('visited', 'Visited enquiries', count('visited'))}</div></div>

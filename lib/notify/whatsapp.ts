@@ -109,3 +109,30 @@ export function waText(key: WaMessageKey, params: string[]): string {
 
 /** The branch as the messages name it: "techcadd Mohali" → "Mohali". */
 export const branchWord = (name: string) => name.replace(/^techcadd\s*/i, '').trim()
+
+// ---- Bulk WhatsApp: campaigns made in AiSensy (Campaigns → API) and listed in Settings → WhatsApp campaigns, sent
+// from the Bulk WhatsApp page to students or leads. What can fill a campaign's {{1}}, {{2}}… is listed here.
+
+/** A campaign's parameter: a detail of each person, or `text`, typed once when sending (the same for everyone). */
+export const WA_FIELDS = {
+  first_name: { label: 'First name', sample: 'Aman' },
+  full_name: { label: 'Full name', sample: 'Aman Gill' },
+  branch: { label: 'Branch (e.g. Mohali)', sample: 'Mohali' },
+  course: { label: 'Course', sample: 'AutoCAD' },
+  reg_no: { label: 'Registration no (students)', sample: 'TCD/4002/118' },
+  balance: { label: 'Fee still due, ₹ (students)', sample: '₹12,000' },
+  text: { label: 'Typed when sending', sample: '…' },
+} as const
+export type WaField = keyof typeof WA_FIELDS
+export const WA_FIELD_KEYS = Object.keys(WA_FIELDS) as WaField[]
+/** {{n}} of a campaign: what fills it, and for `text` what to ask when sending. */
+export type WaCampaignParam = { field: WaField; label?: string }
+
+/** Who a campaign is meant for (the Bulk WhatsApp page offers it for those). */
+export const WA_AUDIENCES = { any: 'Students and leads', students: 'Students', leads: 'Leads' } as const
+export type WaAudience = keyof typeof WA_AUDIENCES
+
+/** The message as the person reads it, from the template text kept with the campaign (when one was pasted). */
+export function campaignText(body: string | null | undefined, params: string[], campaign: string) {
+  return body?.trim() ? body.replace(/\{\{(\d+)\}\}/g, (m, i: string) => params[Number(i) - 1] ?? m) : `[${campaign}] ${params.join(' · ')}`
+}

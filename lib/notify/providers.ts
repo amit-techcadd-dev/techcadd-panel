@@ -10,7 +10,11 @@ import { WA_MESSAGES, waMessageFor, waParams } from './whatsapp'
 
 export type { Channel }
 /** `name`: the person's full name, when known (WhatsApp greets by it and AiSensy files the contact under it). */
-export type Outgoing = { channel: Channel; to: string; body: string; template: string; subject?: string; html?: string; name?: string | null; params?: string[] | null }
+/** `campaign` / `media`: a Bulk WhatsApp message goes out through its own AiSensy campaign (Settings → WhatsApp campaigns). */
+export type Outgoing = {
+  channel: Channel; to: string; body: string; template: string; subject?: string; html?: string; name?: string | null; params?: string[] | null
+  campaign?: string | null; media?: { url: string; filename: string } | null
+}
 export type SendResult = { ok: true; ref?: string } | { ok: false; error: string; retryable: boolean }
 
 export interface Provider {
@@ -36,7 +40,9 @@ function whatsapp(c: WhatsAppConfig, token: string): Provider {
         body: JSON.stringify({
           messaging_product: 'whatsapp', to: digits(m.to, c.countryCode), type: 'template',
           // fee reminders: the template named in Settings; event messages: their own (lib/notify/whatsapp.ts)
-          template: m.params?.length
+          template: m.campaign
+            ? { name: m.campaign, language: { code: c.language || 'en' }, components: m.params?.length ? [{ type: 'body', parameters: m.params.map((text) => ({ type: 'text', text })) }] : [] }
+            : m.params?.length
             ? { name: WA_MESSAGES[waMessageFor(m.template) ?? 'fee_reminder'].template.name, language: { code: 'en' }, components: [{ type: 'body', parameters: m.params.map((text) => ({ type: 'text', text })) }] }
             : { name: c.reminderTemplate || m.template, language: { code: c.language || 'en' }, components: [{ type: 'body', parameters: [{ type: 'text', text: m.body }] }] },
         }),
@@ -56,15 +62,16 @@ export function aisensy(c: WhatsAppConfig, apiKey: string): Provider {
   return {
     name: 'aisensy',
     async send(m) {
-      const key = waMessageFor(m.template)
-      if (!key) return { ok: false, error: `No WhatsApp message is set up for "${m.template}" (lib/notify/whatsapp.ts)`, retryable: false }
+      const key = m.campaign ? null : waMessageFor(m.template)
+      if (!m.campaign && !key) return { ok: false, error: `No WhatsApp message is set up for "${m.template}" (lib/notify/whatsapp.ts)`, retryable: false }
       const name = m.name?.replace(/\s+/g, ' ').trim() || 'Student'
       const { status, json } = await post('https://backend.aisensy.com/campaign/t1/api/v2', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          apiKey, campaignName: c.campaigns?.[key] || WA_MESSAGES[key].campaign, destination: digits(m.to, c.countryCode), userName: name,
-          templateParams: m.params?.length ? m.params : waParams(key, { text: m.body }), source: 'techcadd-panel',
+          apiKey, campaignName: key ? c.campaigns?.[key] || WA_MESSAGES[key].campaign : m.campaign, destination: digits(m.to, c.countryCode), userName: name,
+          templateParams: m.params?.length || !key ? m.params ?? [] : waParams(key, { text: m.body }), source: 'techcadd-panel',
+          ...(m.media ? { media: m.media } : {}),
         }),
       })
       const j = json as { submitted_message_id?: string; messageId?: string; message?: string; errorMessage?: string } | null

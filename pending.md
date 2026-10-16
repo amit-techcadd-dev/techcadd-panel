@@ -21,6 +21,10 @@ Legend: 🔒 security · 🐞 bug · ⚠️ must have before going live
    The key is shared with the CRM that sends the `crm_*` campaigns: use its existing key; regenerating it stops that CRM.
    Unused templates to delete in AiSensy: `techcadd_fee_reminder`, `techcadd_student_login`,
    `techcadd_registration_confirmed` (Meta refuses a login, or a pointer to login details, as "authentication").
+   Bulk WhatsApp (done): head office lists AiSensy API campaigns in Settings → WhatsApp campaigns (what fills each
+   {{n}}); Bulk WhatsApp (/whatsapp, permission broadcast:create, given to branch managers) sends one to students
+   (status, fees due / overdue, course, dates) or leads (calls / leads / visited, lead category, interested, dates).
+   Ideas later: schedule a send for a time; an opt-out list (people who replied STOP in AiSensy).
 
 ## Old system import (to do, per branch)
 
