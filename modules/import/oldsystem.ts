@@ -117,7 +117,7 @@ export async function importOldRegistrations(tx: Tx, actor: Actor, rows: Row[], 
       profile: { fatherName: title(clean(r.f_name)) || null, dob, email, altPhone: alt && alt !== phone ? alt : null, guardianPhone: guardian, address: clean(r.address) || null },
       departmentId, courseId: course?.id ?? null, enrollmentDate: enrolled, joiningDate: joining,
       totalFee: total,
-    })
+    }, { quiet: true })
     // the old number: as it was; an old number used twice (the old system allowed it) gets -2, -3 ... and a note
     let no = regno
     for (let k = 2; (await tx.execute(sql`select 1 from registrations where reg_no = ${no} and id <> ${reg.id}`)).rows.length; k++) no = `${regno}-${k}`

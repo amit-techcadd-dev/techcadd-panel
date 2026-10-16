@@ -10,7 +10,7 @@ import { WA_MESSAGES, waMessageFor, waParams } from './whatsapp'
 
 export type { Channel }
 /** `name`: the person's full name, when known (WhatsApp greets by it and AiSensy files the contact under it). */
-export type Outgoing = { channel: Channel; to: string; body: string; template: string; subject?: string; html?: string; name?: string | null }
+export type Outgoing = { channel: Channel; to: string; body: string; template: string; subject?: string; html?: string; name?: string | null; params?: string[] | null }
 export type SendResult = { ok: true; ref?: string } | { ok: false; error: string; retryable: boolean }
 
 export interface Provider {
@@ -35,7 +35,10 @@ function whatsapp(c: WhatsAppConfig, token: string): Provider {
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           messaging_product: 'whatsapp', to: digits(m.to, c.countryCode), type: 'template',
-          template: { name: c.reminderTemplate || m.template, language: { code: c.language || 'en' }, components: [{ type: 'body', parameters: [{ type: 'text', text: m.body }] }] },
+          // fee reminders: the template named in Settings; event messages: their own (lib/notify/whatsapp.ts)
+          template: m.params?.length
+            ? { name: WA_MESSAGES[waMessageFor(m.template) ?? 'fee_reminder'].template.name, language: { code: 'en' }, components: [{ type: 'body', parameters: m.params.map((text) => ({ type: 'text', text })) }] }
+            : { name: c.reminderTemplate || m.template, language: { code: c.language || 'en' }, components: [{ type: 'body', parameters: [{ type: 'text', text: m.body }] }] },
         }),
       })
       const ref = (json as { messages?: { id: string }[] } | null)?.messages?.[0]?.id
@@ -61,7 +64,7 @@ export function aisensy(c: WhatsAppConfig, apiKey: string): Provider {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           apiKey, campaignName: c.campaigns?.[key] || WA_MESSAGES[key].campaign, destination: digits(m.to, c.countryCode), userName: name,
-          templateParams: waParams(key, { text: m.body }), source: 'techcadd-panel',
+          templateParams: m.params?.length ? m.params : waParams(key, { text: m.body }), source: 'techcadd-panel',
         }),
       })
       const j = json as { submitted_message_id?: string; messageId?: string; message?: string; errorMessage?: string } | null

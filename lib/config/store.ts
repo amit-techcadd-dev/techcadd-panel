@@ -8,7 +8,7 @@ import { log } from '@/lib/log'
 import { seal, unseal } from '@/lib/secret-box'
 import { withSystem, type Actor } from '@/lib/db/withTenant'
 import { can } from '@/lib/auth/permissions'
-import type { WaMessageKey } from '@/lib/notify/whatsapp'
+import type { WaEventKey, WaMessageKey } from '@/lib/notify/whatsapp'
 
 export type Channel = 'whatsapp' | 'sms' | 'email'
 
@@ -19,6 +19,8 @@ export type WhatsAppConfig = {
   enabled: boolean; provider: 'aisensy' | 'meta'; countryCode: string
   /** AiSensy campaign names that differ from the ones in lib/notify/whatsapp.ts, by message. */
   campaigns: Partial<Record<WaMessageKey, string>>
+  /** Event messages switched off in Settings (fee reminders follow Settings → Reminders). */
+  off: WaEventKey[]
   phoneNumberId: string; businessAccountId: string; apiVersion: string; reminderTemplate: string; language: string
 }
 export type WhatsAppSecrets = { token?: string; apiKey?: string }
@@ -54,7 +56,7 @@ export const DEFAULTS: { [K in ConfigKey]: ConfigMap[K]['config'] } = {
   },
   whatsapp: {
     enabled: !!env.AISENSY_API_KEY || !!(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID),
-    provider: !env.AISENSY_API_KEY && env.WHATSAPP_TOKEN ? 'meta' : 'aisensy', countryCode: '91', campaigns: {},
+    provider: !env.AISENSY_API_KEY && env.WHATSAPP_TOKEN ? 'meta' : 'aisensy', countryCode: '91', campaigns: {}, off: [],
     phoneNumberId: env.WHATSAPP_PHONE_ID ?? '', businessAccountId: '', apiVersion: 'v20.0',
     reminderTemplate: env.WHATSAPP_TEMPLATE ?? 'fee_reminder', language: 'en',
   },

@@ -128,7 +128,7 @@ export async function importEnquiries(tx: Tx, actor: Actor, rows: Row[]): Promis
       proposedFee: r.proposed_fee ? parseRupees(r.proposed_fee, 'proposed_fee') : null,
       followUpDate: status === 'new' ? followUp : null,
       remarks: opt(r, 'remarks'),
-    })
+    }, { quiet: true })
     if (status !== 'new') {
       if (!['contacted', 'follow_up', 'demo', 'not_joined', 'dead'].includes(status)) throw new Error(`status: "${r.status}" is not one of new, contacted, follow_up, demo, not_joined, dead (registered students go in the registrations file)`)
       await transitionEnquiry(tx, actor, {
@@ -172,7 +172,7 @@ export async function importRegistrations(tx: Tx, actor: Actor, rows: Row[]): Pr
       profile: { fatherName: opt(r, 'father_name'), dob: r.dob ? parseDate(r.dob, 'dob') : null, altPhone: phone(opt(r, 'alt_phone')), guardianPhone: phone(opt(r, 'guardian_phone')), email: opt(r, 'email'), address: opt(r, 'address') },
       departmentId, courseId: course?.id ?? null, classModeId: pick(cat.mode, opt(r, 'class_mode'), 'class_mode'),
       enrollmentDate: enrolled, totalFee,
-    })
+    }, { quiet: true })
     await tx.update(registrations).set({ legacyRegNo: legacy, createdAt: new Date(enrolled + 'T09:00:00+05:30') }).where(eq(registrations.id, reg.id))
     await postOpeningBalance(tx, actor, reg, paid, next)
 

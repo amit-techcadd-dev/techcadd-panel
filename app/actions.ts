@@ -14,7 +14,7 @@ import { z } from 'zod'
 import { branchEmailBlock, canManageBranchEmail, dropConfigCache, saveBranchEmail, saveConfig } from '@/lib/config/store'
 import { assertPublicHost } from '@/lib/net-guard'
 import { providerFor } from '@/lib/notify/providers'
-import { WA_KEYS, type WaMessageKey } from '@/lib/notify/whatsapp'
+import { WA_EVENT_KEYS, WA_KEYS, type WaEventKey, type WaMessageKey } from '@/lib/notify/whatsapp'
 import { plainText } from '@/lib/notify/layout'
 import { runNamedJob } from '@/lib/job-registry'
 import { createWebhook, deleteWebhook, listDeliveries, testWebhook, updateWebhook, webhookSecret } from '@/modules/integrations/webhooks'
@@ -25,6 +25,7 @@ import { mailLogins, type Mailed } from '@/modules/branches/welcome'
 import { eq, sql, type SQL } from 'drizzle-orm'
 import { completeIfDone, completionStatus, markCompleted } from '@/modules/registrations/completion'
 import { certificateIssuedMail } from '@/modules/certificates/mail'
+import { announceCertificate } from '@/modules/notifications/whatsapp-events'
 import { acceptTransfer, assertTransferBranch, cancelTransfer, rejectTransfer, requestTransfer, transferPersonCheck } from '@/modules/registrations/transfer'
 import { acceptShare, askShare, declineShare, endShare, type ShareAsk } from '@/modules/registrations/shares'
 import { branchMatchDetails, branchMatches, type MatchQuery } from '@/modules/people/matches'
@@ -632,6 +633,7 @@ export async function approveCertificateAction(requestId: string) {
         const mail = m ? await providerFor('email', m.branchId) : null
         if (m && mail) { const r = await mail.send({ channel: 'email', to: m.to, template: 'certificate_issued', subject: m.subject, body: m.body }); if (!r.ok) log.warn('certificate.mail_failed', { requestId, error: r.error }) }
       } catch (e) { log.warn('certificate.mail_failed', { requestId, error: e instanceof Error ? e.message : String(e) }) }
+      await withSystem((tx) => announceCertificate(tx, requestId, origin)).catch((e) => log.warn('certificate.whatsapp_failed', { requestId, error: String(e) }))
     })
   }
   return res
@@ -1323,6 +1325,7 @@ export async function testBranchEmailAction(to: string) {
 const waSettings = z.object({
   enabled: z.boolean(), provider: z.enum(['aisensy', 'meta']), countryCode: z.string().trim().regex(/^\d{1,4}$/, 'Country code: digits, e.g. 91'),
   campaigns: z.partialRecord(z.enum(WA_KEYS as [WaMessageKey, ...WaMessageKey[]]), z.string().trim().max(120)).default({}),
+  off: z.array(z.enum(WA_EVENT_KEYS as [WaEventKey, ...WaEventKey[]])).max(20).default([]),
   phoneNumberId: z.string().trim().max(40).regex(/^\d*$/, 'The phone number ID is digits only'), businessAccountId: z.string().trim().max(40),
   apiVersion: z.string().trim().regex(/^v\d+\.\d+$/, 'The API version looks like v20.0'), reminderTemplate: z.string().trim().max(120),
   language: z.string().trim().min(2).max(10),

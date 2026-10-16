@@ -6,6 +6,7 @@ import type { Actor, Tx } from '@/lib/db/withTenant'
 import type { Channel, Provider } from '@/lib/notify/providers'
 import type { RemindersConfig } from '@/lib/config/store'
 import { todayIST } from '@/lib/ist'
+import { WA_MESSAGES, waMessageFor } from '@/lib/notify/whatsapp'
 
 /** The reminder stages from Settings → Reminders: days before the due date, the due date, days overdue. */
 export function reminderStages(c: RemindersConfig) {
@@ -73,9 +74,16 @@ export async function dispatchQueued(tx: Tx, providerFor: (c: Channel, branchId?
   const names = new Map(ids.length ? (await tx.select({ id: persons.id, first: persons.firstName, last: persons.lastName }).from(persons).where(inArray(persons.id, ids)))
     .map((p) => [p.id, [p.first, p.last].filter(Boolean).join(' ')]) : [])
   for (const n of rows) {
+    // an event message that waited too long (WhatsApp was off, AiSensy down) is dropped, not sent days late
+    const wa = n.channel === 'whatsapp' ? waMessageFor(n.template) : null
+    const maxAge = wa ? (WA_MESSAGES[wa] as { maxAgeHours?: number }).maxAgeHours : undefined
+    if (maxAge && Date.now() - n.createdAt.getTime() > maxAge * 3600_000) {
+      await tx.update(notifications).set({ status: 'skipped', error: `Not sent: waited more than ${maxAge} hours` }).where(eq(notifications.id, n.id))
+      continue
+    }
     const provider = await providerFor(n.channel, n.branchId) // e-mail goes out from the branch's own server when it has one
     if (!provider) { out.waiting++; continue }
-    const r = await provider.send({ channel: n.channel, to: n.toAddress, body: n.body, template: n.template, name: n.personId ? names.get(n.personId) : null, ...(n.html ? { html: n.html } : {}), ...(n.subject ? { subject: n.subject } : {}) }).catch((e) => ({ ok: false as const, error: String(e), retryable: true }))
+    const r = await provider.send({ channel: n.channel, to: n.toAddress, body: n.body, template: n.template, name: n.personId ? names.get(n.personId) : null, params: n.params, ...(n.html ? { html: n.html } : {}), ...(n.subject ? { subject: n.subject } : {}) }).catch((e) => ({ ok: false as const, error: String(e), retryable: true }))
     if (r.ok) {
       await tx.update(notifications).set({ status: 'sent', sentAt: new Date(), providerRef: r.ref ?? null, error: null }).where(eq(notifications.id, n.id))
       out.sent++

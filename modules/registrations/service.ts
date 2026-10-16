@@ -1,5 +1,6 @@
 // The ONLY place registrations are written. Callers pass an open tenant transaction (withTenant).
 import { emitRegistration } from '@/modules/integrations/webhooks'
+import { confirmRegistration } from '@/modules/notifications/whatsapp-events'
 import { and, eq, ilike, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { audit } from '@/lib/audit'
@@ -27,7 +28,8 @@ const needBranch = (actor: Actor) => {
   return actor.branchId
 }
 
-export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegistrationInput) {
+/** `quiet`: imports of old data, which must not message anyone. */
+export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegistrationInput, opts: { quiet?: boolean } = {}) {
   assertCan(actor, 'create', 'registration')
   const input = createRegistrationInput.parse(raw)
   const branchId = needBranch(actor)
@@ -108,6 +110,7 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
   }
   await audit(tx, actor, { action: 'create', entity: 'registration', entityId: reg.id, after: { regNo, personId, totalFee, projectCertificate: input.projectCertificate ?? false } })
   await emitRegistration(tx, reg.id)
+  if (!opts.quiet) await confirmRegistration(tx, reg.id)
   return reg
 }
 

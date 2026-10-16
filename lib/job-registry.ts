@@ -50,3 +50,9 @@ export const runNamedJob = (key: JobKey) => runJob(key, JOBS[key].run)
 
 /** Sends webhook deliveries that are due (every minute by the scheduler). Not recorded per run: deliveries keep their own log. */
 export const deliverWebhooks = () => deliverPendingWebhooks()
+
+/**
+ * Sends queued messages (every minute by the scheduler), so a WhatsApp "thank you for visiting" goes out while the
+ * person is still at the desk, not with the next day's reminders. Rows being sent elsewhere are skipped (SKIP LOCKED).
+ */
+export const deliverMessages = () => withSystem((tx) => dispatchQueued(tx, providerFor, 50))

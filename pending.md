@@ -14,10 +14,12 @@ Legend: 🔒 security · 🐞 bug · ⚠️ must have before going live
    Backups → daily `0 2 * * *`, tick "Save to S3", keep 14 days. Then run `ops/backup-restore-check.sh` once on the server
    to prove a restore works (and monthly from cron).
 2. **Bring over the old system's data (per branch)** — see the next section.
-3. **WhatsApp fee reminders through AiSensy (code done; AiSensy side left).** Template `techcadd_installment_reminder` (Utility,
-   English, wording in `lib/notify/whatsapp.ts`) approved → API campaign `techcadd_installment_reminder` Live → the project's
-   API Campaign Key pasted in Settings → WhatsApp & SMS → test → tick WhatsApp in Settings → Reminders. The key is shared
-   with the CRM that sends the `crm_*` campaigns: use its existing key; regenerating it stops that CRM.
+3. **WhatsApp through AiSensy (code done; AiSensy side left).** Five messages, all listed in `lib/notify/whatsapp.ts`:
+   fee reminder, thank you for your enquiry (lead / random call), thank you for visiting, registration confirmed (login
+   goes by e-mail), certificate issued. For each: template approved → API campaign of the same name created and Live.
+   Then the project's API Campaign Key in Settings → WhatsApp & SMS → test → switch on. The key is shared with the CRM
+   that sends the `crm_*` campaigns: use its existing key; regenerating it stops that CRM. Unused templates to delete
+   in AiSensy: `techcadd_fee_reminder`, `techcadd_student_login`, `techcadd_registration_done`.
 
 ## Old system import (to do, per branch)
 

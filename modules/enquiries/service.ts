@@ -1,5 +1,6 @@
 // The ONLY place enquiries are written. Callers pass an open tenant transaction (withTenant).
 import { emitLead } from '@/modules/integrations/webhooks'
+import { thankForEnquiry, thankForVisit } from '@/modules/notifications/whatsapp-events'
 import { and, desc, eq, ilike, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { audit } from '@/lib/audit'
@@ -73,10 +74,13 @@ export async function placeWebEnquiry(tx: Tx, branchId: string, w: WebEnquiry, b
   await tx.insert(enquiryEvents).values({ enquiryId: enq.id, branchId, byUser, fromStatus: null, toStatus: 'new', note })
   await tx.insert(auditLogs).values({ userId: byUser, branchId, action: 'create', entity: 'enquiry', entityId: enq.id, after: { enquiryNo, personId: person.id, source: 'website', site: w.siteHost } as never })
   await emitLead(tx, enq.id, 'website')
+  // a form that arrives now is thanked; one brought in from the past (submitted days ago) is not
+  if (!w.submittedAt || Date.now() - new Date(w.submittedAt).getTime() < 48 * 3600_000) await thankForEnquiry(tx, branchId, person.id)
   return { enquiryId: enq.id, existing: false }
 }
 
-export async function createEnquiry(tx: Tx, actor: Actor, raw: CreateEnquiryInput) {
+/** `quiet`: imports of old data, which must not message anyone. */
+export async function createEnquiry(tx: Tx, actor: Actor, raw: CreateEnquiryInput, opts: { quiet?: boolean } = {}) {
   assertCan(actor, 'create', 'enquiry')
   const input = createEnquiryInput.parse(raw)
   if (input.courseFee != null && input.proposedFee != null && input.proposedFee > input.courseFee) throw new Error('The discounted fee cannot be more than the actual fee')
@@ -117,6 +121,7 @@ export async function createEnquiry(tx: Tx, actor: Actor, raw: CreateEnquiryInpu
   })
   await audit(tx, actor, { action: 'create', entity: 'enquiry', entityId: enq.id, after: { enquiryNo, personId: person.id } })
   await emitLead(tx, enq.id, 'panel')
+  if (!opts.quiet) await (enq.visited ? thankForVisit : thankForEnquiry)(tx, branchId, person.id)
   return { enquiry: enq, person, personWasExisting: !created }
 }
 
@@ -174,6 +179,7 @@ export async function updateLead(tx: Tx, actor: Actor, raw: UpdateLeadInput) {
     before: { visited: enq.visited, interested: enq.interested, interestPct: enq.interestPct, callDone: enq.callDone, callAt: enq.callAt, callRemark: enq.callRemark, location: enq.location, interestedBranchId: enq.interestedBranchId, categoryId: enq.categoryId, ...(b && { sourceId: enq.sourceId, departmentId: enq.departmentId, courseId: enq.courseId, classModeId: enq.classModeId, courseFee: enq.courseFee, proposedFee: enq.proposedFee }) },
     after: { ...after, ...(b && { basics: b }) },
   })
+  if (!enq.visited && after.visited) await thankForVisit(tx, enq.branchId, enq.personId)
 }
 
 /** A follow-up call on a lead: kept in the enquiry history; the lead takes the new call details and the next follow-up date. */
@@ -348,6 +354,7 @@ export async function logCall(tx: Tx, actor: Actor, raw: LogCallInput) {
     })
     .returning()
   await audit(tx, actor, { action: 'create', entity: 'call', entityId: call.id })
+  await thankForEnquiry(tx, branchId, person.id)
   return { call, person }
 }
 

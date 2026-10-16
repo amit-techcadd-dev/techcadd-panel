@@ -50,7 +50,7 @@ async function ensureRegistration(tx: Tx, actor: Actor, phone: string, input: Pa
   const existing = existingPerson[0]
     ? await tx.select().from(registrations).where(eq(registrations.personId, existingPerson[0].id))
     : []
-  return existing[0] ?? await createRegistration(tx, actor, input)
+  return existing[0] ?? await createRegistration(tx, actor, input, { quiet: true })
 }
 
 async function addAttendance(tx: Tx, branchId: string, batchId: string, registrationId: string, trainerId: string, presentCount: number, total: number) {
@@ -108,7 +108,7 @@ async function main() {
         proposedFee: 2800000, actualFee: 2800000,
         lead: { visited: true, interested: true, interestPct: 90, callDone: true, callRemark: 'Demo enquiry for admission and follow-up testing' },
         occupation: { typeId: occupation.id },
-      })
+      }, { quiet: true })
     const eligible = await ensureRegistration(tx, actor, '9800000001', {
       enquiryId: enquiry.enquiry.id, enrollmentDate: '2026-08-20', joiningDate: '2026-09-01',
       courseHours: 160, classDaysPerWeek: 5, classMinutesPerDay: 120, projectCertificate: true,

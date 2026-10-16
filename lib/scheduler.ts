@@ -1,6 +1,6 @@
 // The panel's own scheduler (started from instrumentation.ts in the server process). Every minute it delivers due
-// webhooks and runs each daily job once a day at the time set in Settings → Scheduled jobs (India time). A job
-// that already ran that day (by the scheduler, Run now, or an outside cron) is not run again by the scheduler.
+// webhooks and queued messages (WhatsApp on events), and runs each daily job once a day at the time set in
+// Settings → Scheduled jobs (India time). A job that already ran that day (by the scheduler, Run now, or an outside cron) is not run again by the scheduler.
 // Several app instances: a Postgres advisory lock lets only one of them run a job at a time.
 import { sql } from 'drizzle-orm'
 import { getConfig, type JobKey } from '@/lib/config/store'
@@ -20,8 +20,9 @@ async function tick() {
   if (busy) return
   busy = true
   try {
-    const { deliverWebhooks, runNamedJob } = await import('@/lib/job-registry')
+    const { deliverMessages, deliverWebhooks, runNamedJob } = await import('@/lib/job-registry')
     await deliverWebhooks().catch((e) => log.warn('scheduler.webhooks', { error: String(e) }))
+    await deliverMessages().catch((e) => log.warn('scheduler.messages', { error: String(e) }))
     const cfg = (await getConfig('jobs')).config
     if (cfg.scheduler !== 'panel') return
     const now = ist()

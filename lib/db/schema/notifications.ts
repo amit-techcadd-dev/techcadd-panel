@@ -1,4 +1,4 @@
-import { index, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
+import { index, jsonb, pgEnum, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core'
 import { branches } from './core'
 import { persons } from './admissions'
 import { registrations } from './registrations'
@@ -20,6 +20,7 @@ export const notifications = pgTable(
     body: text('body').notNull(),
     subject: text('subject'), // its own subject (e-mail), when it has one; otherwise the template's usual one
     html: text('html'), // its own HTML body, when it has one (e.g. a birthday wish); otherwise made from the text
+    params: jsonb('params').$type<string[]>(), // WhatsApp: the template's parameters, in order (lib/notify/whatsapp.ts)
     dedupeKey: text('dedupe_key').notNull().unique(), // "fee:<installmentId>:<stage>:<channel>" - same event never queues twice
     status: notificationStatusEnum('status').notNull().default('queued'),
     providerRef: text('provider_ref'),
