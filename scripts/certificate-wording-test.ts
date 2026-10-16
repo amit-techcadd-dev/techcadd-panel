@@ -2,7 +2,8 @@
 // default, a customized course's title and modules, a name / tools asked for with the request — frozen at issue.
 import { eq, sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
-import { branches, courses, departments, lookups, users } from '../lib/db/schema'
+import { certHash } from '../lib/certificate-hash'
+import { branches, certificates, courses, departments, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { approveCertificate, certificateWording, requestCertificate, verifyCertificateIn } from '../modules/certificates/service'
 import { recordPayment } from '../modules/fees/service'
@@ -56,6 +57,13 @@ async function main() {
       const v2 = await verifyCertificateIn(tx, cert.verificationHash)
       check('renaming the course later does not change an issued certificate', v2.found && v2.course === 'BIM with Revit')
       await throws(tx, 'the printed words cannot be edited', () => tx.execute(sql`update certificates set course_title = 'Forged' where id = ${cert.id}`), /immutable|permission denied/)
+
+      // a certificate issued while its course had no skills yet (stored with none): it lists the course's skills
+      const reg3 = await createRegistration(tx, mgr, { person: { firstName: 'Early', phone: '9866700003' }, departmentId: dept.id, courseId: course.id, totalFee: 50000, enrollmentDate: '2026-07-01' })
+      const at = new Date()
+      const [early] = await tx.insert(certificates).values({ certNo: 'CERT-CWD-EARLY', branchId: a.id, registrationId: reg3.id, issuedAt: at, verificationHash: certHash('CERT-CWD-EARLY', reg3.id, at), tools: [], toolsLabel: 'Tools' } as typeof certificates.$inferInsert).returning()
+      const v3 = await verifyCertificateIn(tx, early.verificationHash)
+      check('a certificate issued with no tools lists the course’s current skills', v3.found && v3.modules.join('|') === 'AutoCAD|Revit|3ds Max' && v3.toolsLabel === 'Tools', JSON.stringify(v3.found ? [v3.modules, v3.toolsLabel] : v3))
 
       // asked for "as the course": nothing extra stored
       const r2 = await requestCertificate(tx, mgr, reg2.id, { courseTitle: 'Interior Design Pro', tools: ['SketchUp', 'V-Ray'] })

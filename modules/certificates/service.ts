@@ -274,6 +274,8 @@ export type CertSignatures = {
 }
 /** The brand as the certificate writes it in a sentence: "Techcadd", never "TechCADD" / "TECHCADD". */
 const brandCase = (s: string | null) => (s ?? '').replace(/techcadd/gi, 'Techcadd').trim()
+/** The authorised signatory is the MD: a plain "Authorised Signatory" (or none) prints as "Authorised Signatory (MD)". */
+const mdTitle = (t: string) => (!t || /^authori[sz]ed signatory$/i.test(t) ? 'Authorised Signatory (MD)' : t)
 export type CertSigner = { image: string | null; name: string | null; title: string }
 
 export type Verification =
@@ -321,16 +323,19 @@ export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verific
       where date_trunc('year', x.issued_at at time zone 'Asia/Kolkata') = date_trunc('year', ${c.issuedAt}::timestamptz at time zone 'Asia/Kolkata')
         and (x.issued_at, x.id) <= (${c.issuedAt}::timestamptz, ${c.id}::uuid)`)).rows
     const signatures = await certSignatures(tx, row.deptId, row.dept, row.headName)
+    // the tools / modules it lists: the ones kept with the certificate; when it was issued with none (the course had no
+    // skills yet), the course's current skills, or the modules of a customized course
+    const wording = c.tools?.length ? null : await certificateWording(tx, c.registrationId)
     return {
       found: true, revoked: c.isRevoked, revokedReason: c.revokedReason, certNo: c.certNo,
       name: `${row.first} ${row.last ?? ''}`.trim(), course: c.courseTitle ?? row.course ?? row.dept, branch: row.branch, issuedAt: c.issuedAt.toISOString(),
       projectCertificate: row.project, department: row.dept, joined: row.joined, ended: row.ended, durationWeeks: row.weeks, hours: row.hours,
-      modules: c.tools ?? (row.custom?.modules ?? []).map((m) => m.name).filter(Boolean),
-      toolsLabel: c.toolsLabel ?? 'Modules',
+      modules: c.tools?.length ? c.tools : wording?.tools ?? [],
+      toolsLabel: c.tools?.length ? c.toolsLabel ?? 'Tools' : wording?.toolsLabel ?? 'Tools',
       signatures,
       sheet: {
         father: row.father, gender: row.gender, regNo: row.regNo, mode: row.mode, serial: `TCD/${n}/${yy}`,
-        authorised: { image: signatures.authorisedImage, title: brandCase(signatures.authorisedTitle) || 'Authorised Signatory (MD)' },
+        authorised: { image: signatures.authorisedImage, title: mdTitle(brandCase(signatures.authorisedTitle)) },
         head: { image: signatures.headImage, title: 'Head Department' },
       },
     } as const

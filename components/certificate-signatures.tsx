@@ -23,7 +23,7 @@ export function CertificateSignatures({ choice, signer, image, canEdit }: {
   const notify = useNotify()
   const [pending, start] = useTransition()
   const [name, setName] = useState(signer?.name ?? '')
-  const [title, setTitle] = useState(signer?.title ?? 'Authorised Signatory')
+  const [title, setTitle] = useState(signer?.title ?? 'Authorised Signatory (MD)')
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(image)
   const [err, setErr] = useState('')
