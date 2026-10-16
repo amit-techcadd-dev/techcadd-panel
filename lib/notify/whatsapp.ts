@@ -22,12 +22,12 @@ export const WA_MESSAGES = {
   fee_reminder: {
     label: 'Fee reminders',
     covers: ['fee_due_soon', 'fee_due_today', 'fee_overdue', 'settings_test'],
-    campaign: 'techcadd_fee_reminder',
+    campaign: 'techcadd_installment_reminder',
     template: {
-      name: 'techcadd_fee_reminder',
+      name: 'techcadd_installment_reminder',
       category: 'UTILITY',
       language: 'en',
-      body: 'Fee reminder from TechCADD\n\n{{1}}\n\nIf you have already paid, please ignore this message. For any help, reply here or visit your branch office.',
+      body: 'Fee reminder from techcadd\n\n{{1}}\n\nIf you have already paid, please ignore this message. For any help, reply here or visit your branch office.',
       sample: ['Dear Aman, your ₹5,000 installment for REG-2026-MOH-0042 is due on 15 Nov 2026. - techcadd Mohali'],
     },
     params: ['text'],
