@@ -30,7 +30,7 @@ async function main() {
 
       const due = '2026-11-10'
       const mkStudent = async (fn: string, phone: string) => {
-        const reg = await createRegistration(tx, counselor, { person: { firstName: fn, phone }, departmentId: dept.id, totalFee: 1000000, enrollmentDate: '2026-10-01' })
+        const reg = await createRegistration(tx, counselor, { person: { firstName: fn, phone }, departmentId: dept.id, totalFee: 1000000, enrollmentDate: '2026-10-01' }, { quiet: true }) // no registration WhatsApp: only the reminders are counted
         await recordPayment(tx, counselor, { registrationId: reg.id, amount: 400000, modeId: cash.id, nextInstallmentDate: due, nextInstallmentAmount: 600000 })
         return reg
       }
@@ -57,7 +57,8 @@ async function main() {
       const sentLog: string[] = [], nameLog: (string | null | undefined)[] = []
       const ok: Provider = { name: 'fake-ok', async send(m) { sentLog.push(m.to); nameLog.push(m.name); return { ok: true, ref: 'ref-1' } } }
       const none = await dispatchQueued(tx, async () => null)
-      check('no provider configured -> messages stay queued', none.sent === 0 && none.waiting === 2)
+      const stillQueued = (await tx.select().from(notifications).where(eq(notifications.branchId, a.id))).filter((n) => n.status === 'queued').length
+      check('no provider configured -> messages stay queued', none.sent === 0 && stillQueued === 2 && none.waiting >= 2, JSON.stringify({ none, stillQueued })) // waiting also counts other queued mail in a dev database
       const flaky: Provider = { name: 'flaky', async send() { return { ok: false, error: 'HTTP 503', retryable: true } } }
       for (let i = 0; i < 3; i++) await dispatchQueued(tx, async () => flaky)
       const afterFlaky = await tx.select().from(notifications).where(eq(notifications.branchId, a.id))

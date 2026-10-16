@@ -58,6 +58,15 @@ function whatsapp(c: WhatsAppConfig, token: string): Provider {
  * AiSensy API campaigns. Each message in lib/notify/whatsapp.ts goes out through its own live API campaign, which
  * holds the approved template; the panel sends only the number, the name and the template's parameters.
  */
+// AiSensy's own error, and what to do about it (shown in the test result and the message log)
+const AISENSY_HINTS: [RegExp, string][] = [
+  [/no plan active/i, 'the AiSensy account this API key belongs to has no active plan: AiSensy → Manage → Billing, start or renew the plan, or paste the key of the project that has one'],
+  [/api ?key|unauthori[sz]ed|invalid key/i, 'the API key is wrong: copy it again from AiSensy → Manage → API Key'],
+  [/campaign.*(not|doesn.?t) (exist|found|live)|no campaign|campaign.*(inactive|paused|stopped)/i, 'the API campaign name does not match AiSensy, or the campaign is not Live there'],
+  [/template.*param|param.*(count|mismatch)/i, 'the number of {{n}} details does not match the template'],
+  [/wallet|credit|balance|insufficient/i, 'the AiSensy wallet is empty: add credit in AiSensy → Manage → Wallet'],
+]
+
 export function aisensy(c: WhatsAppConfig, apiKey: string): Provider {
   return {
     name: 'aisensy',
@@ -77,7 +86,8 @@ export function aisensy(c: WhatsAppConfig, apiKey: string): Provider {
       const j = json as { submitted_message_id?: string; messageId?: string; message?: string; errorMessage?: string } | null
       if (status < 300) return { ok: true, ref: j?.submitted_message_id ?? j?.messageId }
       const why = j?.errorMessage ?? j?.message
-      return { ok: false, error: `AiSensy HTTP ${status}${why ? `: ${String(why).slice(0, 200)}` : ''}`, retryable: status >= 500 || status === 429 }
+      const hint = why ? AISENSY_HINTS.find(([re]) => re.test(String(why)))?.[1] : undefined
+      return { ok: false, error: `AiSensy HTTP ${status}${why ? `: ${String(why).slice(0, 200)}` : ''}${hint ? ` (${hint})` : ''}`, retryable: status >= 500 || status === 429 }
     },
   }
 }
