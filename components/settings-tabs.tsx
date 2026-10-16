@@ -13,6 +13,7 @@ import { IntegrationsPanel } from '@/components/integrations-panel'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { EmailConfig, JobsConfig, RemindersConfig, SmsConfig, WhatsAppConfig } from '@/lib/config/store'
+import { WA_KEYS, WA_MESSAGES } from '@/lib/notify/whatsapp'
 import type { ApiKeyRow } from '@/modules/integrations/api'
 import type { DeliveryRow, WebhookRow } from '@/modules/integrations/webhooks'
 import type { IntegrationsData } from '@/modules/reports/integrations'
@@ -25,7 +26,7 @@ export type SettingsData = {
   branchEmail: null | { branchName: string; config: EmailConfig; hasPassword: boolean; saved: boolean; updatedAt: string | null }
   admin: null | {
     email: { config: EmailConfig; hasPassword: boolean; saved: boolean; updatedAt: string | null }
-    whatsapp: { config: WhatsAppConfig; hasToken: boolean; saved: boolean; updatedAt: string | null }
+    whatsapp: { config: WhatsAppConfig; hasToken: boolean; hasApiKey: boolean; saved: boolean; updatedAt: string | null }
     sms: { config: SmsConfig; hasAuthKey: boolean; saved: boolean; updatedAt: string | null }
     reminders: RemindersConfig
     jobs: JobsConfig
@@ -198,41 +199,57 @@ function MessagingTab({ wa, sms }: { wa: NonNullable<SettingsData['admin']>['wha
   const router = useRouter()
   const [w, setW] = useState<WhatsAppConfig>(wa.config)
   const [token, setToken] = useState('')
+  const [apiKey, setApiKey] = useState('')
   const [s, setS] = useState<SmsConfig>(sms.config)
   const [authKey, setAuthKey] = useState('')
   const [waTo, setWaTo] = useState('')
   const [smsTo, setSmsTo] = useState('')
   const [error, setError] = useState<{ wa?: string; sms?: string }>({})
   const [pending, start] = useTransition()
-  const saveWa = () => start(async () => { const r = await saveWhatsappSettingsAction(w, token || null); setError({ ...error, wa: r.ok ? '' : r.error }); if (r.ok) { setToken(''); notify('WhatsApp settings saved'); router.refresh() } })
+  const saveWa = () => start(async () => { const r = await saveWhatsappSettingsAction(w, { token: token || null, apiKey: apiKey || null }); setError({ ...error, wa: r.ok ? '' : r.error }); if (r.ok) { setToken(''); setApiKey(''); notify('WhatsApp settings saved'); router.refresh() } })
   const saveSms = () => start(async () => { const r = await saveSmsSettingsAction(s, authKey || null); setError({ ...error, sms: r.ok ? '' : r.error }); if (r.ok) { setAuthKey(''); notify('SMS settings saved'); router.refresh() } })
   const test = (ch: 'whatsapp' | 'sms', to: string) => start(async () => { const r = await testMessageAction(ch, to); if (!r.ok) return setError({ ...error, [ch === 'whatsapp' ? 'wa' : 'sms']: r.error }); notify(`Test sent to ${to} (${r.data})`) })
-  const waOn = w.enabled && !!w.phoneNumberId && (wa.hasToken || !!token)
+  const aisensy = w.provider !== 'meta'
+  const waOn = w.enabled && (aisensy ? wa.hasApiKey || !!apiKey : !!w.phoneNumberId && (wa.hasToken || !!token))
   const smsOn = s.enabled && !!s.templateId && (sms.hasAuthKey || !!authKey)
   return (
     <>
-      <Section title="WhatsApp (Meta WhatsApp Business Cloud API)" about="Sends fee reminders on WhatsApp. You can fill this in later: until it is switched on, WhatsApp reminders simply wait in the queue."
+      <Section title="WhatsApp" about="Sends fee reminders on WhatsApp. You can fill this in later: until it is switched on, WhatsApp reminders simply wait in the queue."
         actions={waOn ? <Badge tone="green">On</Badge> : <Badge tone="slate">Off</Badge>}>
         <Toggle label="Send on WhatsApp" value={w.enabled} set={(v) => setW({ ...w, enabled: v })} />
         <div className="wl-form">
-          <label>Phone number ID<input value={w.phoneNumberId} onChange={(e) => setW({ ...w, phoneNumberId: e.target.value.trim() })} placeholder="e.g. 123456789012345" /></label>
-          <label>WhatsApp Business account ID<input value={w.businessAccountId} onChange={(e) => setW({ ...w, businessAccountId: e.target.value.trim() })} placeholder="e.g. 102938475610293" /></label>
-          <label className="wide">Access token{wa.hasToken && <span className="set-saved"> · saved — leave empty to keep it</span>}<PasswordInput value={token} onChange={(e) => setToken(e.target.value)} placeholder={wa.hasToken ? '••••••••••' : 'A permanent token of a System User'} autoComplete="new-password" /></label>
-          <label>Fee reminder template name<input value={w.reminderTemplate} onChange={(e) => setW({ ...w, reminderTemplate: e.target.value.trim() })} placeholder="fee_reminder" /></label>
-          <label>Template language<input value={w.language} onChange={(e) => setW({ ...w, language: e.target.value.trim() })} placeholder="en" /></label>
-          <label>Graph API version<input value={w.apiVersion} onChange={(e) => setW({ ...w, apiVersion: e.target.value.trim() })} placeholder="v20.0" /></label>
+          <label>Sent through<select value={w.provider} onChange={(e) => setW({ ...w, provider: e.target.value as WhatsAppConfig['provider'] })}>
+            <option value="aisensy">AiSensy (API campaigns)</option><option value="meta">Meta WhatsApp Cloud API (direct)</option>
+          </select></label>
           <label>Country code for numbers<input value={w.countryCode} onChange={(e) => setW({ ...w, countryCode: e.target.value.trim() })} placeholder="91" /></label>
+          {aisensy ? <>
+            <label className="wide">AiSensy API key{wa.hasApiKey && <span className="set-saved"> · saved — leave empty to keep it</span>}<PasswordInput value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={wa.hasApiKey ? '••••••••••' : 'AiSensy → Developer → API Campaign Key'} autoComplete="new-password" /></label>
+            {WA_KEYS.map((k) => <label key={k}>{WA_MESSAGES[k].label}: API campaign<input value={w.campaigns?.[k] ?? ''} onChange={(e) => setW({ ...w, campaigns: { ...w.campaigns, [k]: e.target.value.trim() } })} placeholder={WA_MESSAGES[k].campaign} /></label>)}
+          </> : <>
+            <label>Phone number ID<input value={w.phoneNumberId} onChange={(e) => setW({ ...w, phoneNumberId: e.target.value.trim() })} placeholder="e.g. 123456789012345" /></label>
+            <label>WhatsApp Business account ID<input value={w.businessAccountId} onChange={(e) => setW({ ...w, businessAccountId: e.target.value.trim() })} placeholder="e.g. 102938475610293" /></label>
+            <label className="wide">Access token{wa.hasToken && <span className="set-saved"> · saved — leave empty to keep it</span>}<PasswordInput value={token} onChange={(e) => setToken(e.target.value)} placeholder={wa.hasToken ? '••••••••••' : 'A permanent token of a System User'} autoComplete="new-password" /></label>
+            <label>Fee reminder template name<input value={w.reminderTemplate} onChange={(e) => setW({ ...w, reminderTemplate: e.target.value.trim() })} placeholder="fee_reminder" /></label>
+            <label>Template language<input value={w.language} onChange={(e) => setW({ ...w, language: e.target.value.trim() })} placeholder="en" /></label>
+            <label>Graph API version<input value={w.apiVersion} onChange={(e) => setW({ ...w, apiVersion: e.target.value.trim() })} placeholder="v20.0" /></label>
+          </>}
         </div>
         <Err msg={error.wa ?? ''} />
         <div className="modal-actions"><button type="button" className="button primary" disabled={pending} onClick={saveWa}>Save WhatsApp settings</button></div>
         <div className="set-inline" style={{ marginTop: 10 }}><input value={waTo} onChange={(e) => setWaTo(e.target.value)} placeholder="Mobile number for a test, e.g. 98xxxxxxxx" aria-label="WhatsApp test number" /><button type="button" className="button secondary" disabled={pending || !waTo} onClick={() => test('whatsapp', waTo)}><Send size={14} /> Send test</button></div>
-        <details className="set-help"><summary>How to get these from Meta</summary><ol>
+        {aisensy ? <details className="set-help"><summary>How to set it up in AiSensy</summary><ol>
+          <li>In <b>AiSensy → Manage → Template Message</b>, create each template below exactly as shown (category, name, language <i>English</i>, body) and wait for it to be <b>Approved</b>.</li>
+          <li>In <b>Campaigns → Launch → API campaign</b>, create a campaign with the name shown, choose its template and set it <b>Live</b>. The name must match the box above (empty = the name shown).</li>
+          <li>In <b>Developer → API Campaign Key</b>, copy the key and paste it above. One key serves the whole AiSensy project: regenerating it stops every other system that uses the old one.</li>
+          <li>Save, switch on, and send a test to your own number. The reminder wording is set in Settings → Reminders and fills {'{{1}}'}.</li>
+          {WA_KEYS.map((k) => { const m = WA_MESSAGES[k]; return <li key={k}><b>{m.label}</b> — campaign <code>{m.campaign}</code>, template <code>{m.template.name}</code> ({m.template.category}, English):<pre style={{ whiteSpace: 'pre-wrap', margin: '6px 0 0' }}>{m.template.body}</pre></li> })}
+        </ol></details> : <details className="set-help"><summary>How to get these from Meta</summary><ol>
           <li>In <b>Meta Business Suite → WhatsApp Manager</b>, add and verify the institute’s phone number.</li>
           <li>In <b>developers.facebook.com → your app → WhatsApp → API Setup</b>, copy the <b>Phone number ID</b> and the <b>WhatsApp Business account ID</b>.</li>
           <li>In <b>Business Settings → Users → System users</b>, add a system user with the <i>whatsapp_business_messaging</i> permission and generate a <b>permanent token</b>. Paste it as the access token.</li>
           <li>In <b>WhatsApp Manager → Message templates</b>, create a <i>Utility</i> template whose body is one variable, e.g. <code>{'{{1}}'}</code>. The reminder text (Settings → Reminders) fills it. When it is approved, put its name above.</li>
           <li>Save, switch on, and send a test to your own number.</li>
-        </ol></details>
+        </ol></details>}
       </Section>
       <Section title="SMS (MSG91)" about="Sends fee reminders by SMS. Indian SMS needs a DLT-approved template." actions={smsOn ? <Badge tone="green">On</Badge> : <Badge tone="slate">Off</Badge>}>
         <Toggle label="Send by SMS" value={s.enabled} set={(v) => setS({ ...s, enabled: v })} />
@@ -257,7 +274,7 @@ const fillSample = (t: string) => t.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k: strin
 const FILLINS = ['first_name', 'name', 'amount', 'due_date', 'reg_no', 'branch']
 const CHANNELS = [
   { key: 'sms', label: 'SMS', icon: Smartphone, note: 'MSG91, DLT template' },
-  { key: 'whatsapp', label: 'WhatsApp', icon: MessageCircle, note: 'Meta Business, approved template' },
+  { key: 'whatsapp', label: 'WhatsApp', icon: MessageCircle, note: 'AiSensy, approved template' },
   { key: 'email', label: 'E-mail', icon: Mail, note: 'Your mail server' },
 ] as const
 

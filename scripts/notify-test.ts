@@ -2,7 +2,8 @@
 import { eq } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
 import { branches, departments, lookups, notifications, users } from '../lib/db/schema'
-import type { Provider } from '../lib/notify/providers'
+import { aisensy, type Provider } from '../lib/notify/providers'
+import { WA_MESSAGES, waMessageFor, waParams } from '../lib/notify/whatsapp'
 import { applyTenant, type Actor } from '../lib/db/withTenant'
 import { recordPayment } from '../modules/fees/service'
 import { dispatchQueued, generateFeeReminders, listNotifications, reminderText } from '../modules/notifications/service'
@@ -53,8 +54,8 @@ async function main() {
       check('overdue text says overdue', q.some((n) => /overdue/.test(n.body)))
       check('reminderText: due-today wording', /due today/.test(reminderText(DEFAULTS.reminders.texts.today, { name: 'A B', amount: 100, dueDate: due, regNo: 'R', branch: 'X' })))
 
-      const sentLog: string[] = []
-      const ok: Provider = { name: 'fake-ok', async send(m) { sentLog.push(m.to); return { ok: true, ref: 'ref-1' } } }
+      const sentLog: string[] = [], nameLog: (string | null | undefined)[] = []
+      const ok: Provider = { name: 'fake-ok', async send(m) { sentLog.push(m.to); nameLog.push(m.name); return { ok: true, ref: 'ref-1' } } }
       const none = await dispatchQueued(tx, async () => null)
       check('no provider configured -> messages stay queued', none.sent === 0 && none.waiting === 2)
       const flaky: Provider = { name: 'flaky', async send() { return { ok: false, error: 'HTTP 503', retryable: true } } }
@@ -66,6 +67,7 @@ async function main() {
       check('15 days overdue is a new stage -> new message', later.queued === 1)
       const done = await dispatchQueued(tx, async () => ok)
       check('successful delivery marks sent', done.sent === 1 && sentLog.length === 1 && sentLog[0] === '9200000001')
+      check('the person’s name goes with the message', !!nameLog[0] && nameLog[0].length > 1, String(nameLog[0]))
       const sentRow = (await tx.select().from(notifications).where(eq(notifications.status, 'sent')))[0]
       check('sent row has provider ref and timestamp', sentRow.providerRef === 'ref-1' && !!sentRow.sentAt)
 
@@ -76,8 +78,36 @@ async function main() {
   } catch (e) {
     if (!(e instanceof Rollback)) { console.error(e); failed++ }
   }
+  await aisensyChecks()
   await pool.end()
   console.log(failed ? `\n${failed} FAILED` : '\nall checks passed (rolled back, DB untouched)')
   process.exitCode = failed ? 1 : 0
+}
+/** The AiSensy request, with fetch stubbed: nothing leaves the machine. */
+async function aisensyChecks() {
+  check('every reminder stage and the test go out as a WhatsApp message', ['fee_due_soon', 'fee_due_today', 'fee_overdue', 'settings_test'].every((t) => waMessageFor(t) === 'fee_reminder') && waMessageFor('birthday') === null)
+  check('template parameters are one line and never empty', JSON.stringify(waParams('fee_reminder', { text: 'Due\n\n  soon\t!' })) === JSON.stringify(['Due soon !']))
+  const real = globalThis.fetch
+  const sent = { url: '', body: {} as Record<string, unknown> }
+  let reply = new Response(JSON.stringify({ success: 'true', submitted_message_id: 'as-1' }), { status: 200 })
+  globalThis.fetch = (async (url: string, init: RequestInit) => { sent.url = url; sent.body = JSON.parse(String(init.body)); return reply }) as typeof fetch
+  try {
+    const cfg = { ...DEFAULTS.whatsapp, provider: 'aisensy' as const, campaigns: {} }
+    const r = await aisensy(cfg, 'key-1').send({ channel: 'whatsapp', to: '098765 43210', template: 'fee_overdue', body: 'Dear Aman, your ₹5,000 is overdue.', name: 'Aman  Gill' })
+    const b = sent.body
+    check('AiSensy: campaign from the catalogue, number with country code, name and params', r.ok && (r as { ref?: string }).ref === 'as-1' && sent.url.includes('backend.aisensy.com')
+      && b.campaignName === WA_MESSAGES.fee_reminder.campaign && b.destination === '919876543210' && b.userName === 'Aman Gill' && b.apiKey === 'key-1'
+      && JSON.stringify(b.templateParams) === JSON.stringify(['Dear Aman, your ₹5,000 is overdue.']), JSON.stringify(b))
+    await aisensy({ ...cfg, campaigns: { fee_reminder: 'my_campaign' } }, 'k').send({ channel: 'whatsapp', to: '9876543210', template: 'fee_due_soon', body: 'x' })
+    check('AiSensy: a campaign name saved in Settings wins', sent.body.campaignName === 'my_campaign')
+    reply = new Response(JSON.stringify({ name: '_PlatformError', message: 'Unauthorized' }), { status: 401 })
+    const bad = await aisensy(cfg, 'k').send({ channel: 'whatsapp', to: '9876543210', template: 'fee_due_soon', body: 'x' })
+    check('AiSensy: a refused key fails for good with the reason', !bad.ok && !bad.retryable && bad.error.includes('Unauthorized'), bad.ok ? '' : bad.error)
+    reply = new Response('oops', { status: 502 })
+    const down = await aisensy(cfg, 'k').send({ channel: 'whatsapp', to: '9876543210', template: 'fee_due_soon', body: 'x' })
+    check('AiSensy: a server error is retried', !down.ok && down.retryable)
+    const none = await aisensy(cfg, 'k').send({ channel: 'whatsapp', to: '9876543210', template: 'birthday', body: 'x' })
+    check('AiSensy: a message with no campaign is refused, not sent', !none.ok && !none.retryable)
+  } finally { globalThis.fetch = real }
 }
 main()

@@ -14,6 +14,7 @@ import { z } from 'zod'
 import { branchEmailBlock, canManageBranchEmail, dropConfigCache, saveBranchEmail, saveConfig } from '@/lib/config/store'
 import { assertPublicHost } from '@/lib/net-guard'
 import { providerFor } from '@/lib/notify/providers'
+import { WA_KEYS, type WaMessageKey } from '@/lib/notify/whatsapp'
 import { plainText } from '@/lib/notify/layout'
 import { runNamedJob } from '@/lib/job-registry'
 import { createWebhook, deleteWebhook, listDeliveries, testWebhook, updateWebhook, webhookSecret } from '@/modules/integrations/webhooks'
@@ -1320,12 +1321,15 @@ export async function testBranchEmailAction(to: string) {
 }
 
 const waSettings = z.object({
-  enabled: z.boolean(), phoneNumberId: z.string().trim().max(40).regex(/^\d*$/, 'The phone number ID is digits only'), businessAccountId: z.string().trim().max(40),
+  enabled: z.boolean(), provider: z.enum(['aisensy', 'meta']), countryCode: z.string().trim().regex(/^\d{1,4}$/, 'Country code: digits, e.g. 91'),
+  campaigns: z.partialRecord(z.enum(WA_KEYS as [WaMessageKey, ...WaMessageKey[]]), z.string().trim().max(120)).default({}),
+  phoneNumberId: z.string().trim().max(40).regex(/^\d*$/, 'The phone number ID is digits only'), businessAccountId: z.string().trim().max(40),
   apiVersion: z.string().trim().regex(/^v\d+\.\d+$/, 'The API version looks like v20.0'), reminderTemplate: z.string().trim().max(120),
-  language: z.string().trim().min(2).max(10), countryCode: z.string().trim().regex(/^\d{1,4}$/, 'Country code: digits, e.g. 91'),
+  language: z.string().trim().min(2).max(10),
 })
-export async function saveWhatsappSettingsAction(config: z.input<typeof waSettings>, token: string | null) {
-  return run(async () => { const a = await headOffice(); await saveConfig('whatsapp', waSettings.parse(config), { token: token ?? '' }, a.userId); await auditSettings(a, 'whatsapp'); settingsSaved() })
+/** Empty secrets keep the ones saved before. */
+export async function saveWhatsappSettingsAction(config: z.input<typeof waSettings>, secrets: { token?: string | null; apiKey?: string | null }) {
+  return run(async () => { const a = await headOffice(); await saveConfig('whatsapp', waSettings.parse(config), { token: secrets.token ?? '', apiKey: secrets.apiKey ?? '' }, a.userId); await auditSettings(a, 'whatsapp'); settingsSaved() })
 }
 const smsSettings = z.object({ enabled: z.boolean(), provider: z.literal('msg91'), templateId: z.string().trim().max(80), senderId: z.string().trim().max(12), countryCode: z.string().trim().regex(/^\d{1,4}$/, 'Country code: digits, e.g. 91') })
 export async function saveSmsSettingsAction(config: z.input<typeof smsSettings>, authKey: string | null) {
@@ -1337,7 +1341,7 @@ export async function testMessageAction(channel: 'whatsapp' | 'sms', to: string)
     const phone = z.string().trim().regex(/^\+?[\d\s-]{10,16}$/, 'Enter a mobile number').parse(to)
     const p = await providerFor(channel)
     if (!p) throw new Error(`${channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} is not set up or is switched off: save the settings first`)
-    const r = await p.send({ channel, to: phone, template: 'settings_test', body: 'Test from techcadd panel' })
+    const r = await p.send({ channel, to: phone, template: 'settings_test', body: channel === 'whatsapp' ? 'This is a test message from the techcadd panel: WhatsApp is working.' : 'Test from techcadd panel' })
     if (!r.ok) throw new Error(r.error)
     return `Sent through ${p.name}`
   })

@@ -46,7 +46,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
     }))
     admin = {
       email: { config: email.config, hasPassword: !!email.secrets.password, saved: email.saved, updatedAt: email.updatedAt },
-      whatsapp: { config: whatsapp.config, hasToken: !!whatsapp.secrets.token, saved: whatsapp.saved, updatedAt: whatsapp.updatedAt },
+      whatsapp: { config: whatsapp.config, hasToken: !!whatsapp.secrets.token, hasApiKey: !!whatsapp.secrets.apiKey, saved: whatsapp.saved, updatedAt: whatsapp.updatedAt },
       sms: { config: sms.config, hasAuthKey: !!sms.secrets.authKey, saved: sms.saved, updatedAt: sms.updatedAt },
       reminders: reminders.config,
       jobs: jobs.config,

@@ -1,7 +1,7 @@
 // Fee reminders: generate (idempotent) -> queue in the outbox -> deliver through a provider.
-import { asc, eq, sql } from 'drizzle-orm'
+import { asc, eq, inArray, sql } from 'drizzle-orm'
 import { assertCan } from '@/lib/auth/permissions'
-import { notifications } from '@/lib/db/schema'
+import { notifications, persons } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import type { Channel, Provider } from '@/lib/notify/providers'
 import type { RemindersConfig } from '@/lib/config/store'
@@ -68,10 +68,14 @@ export async function generateFeeReminders(tx: Tx, cfg: RemindersConfig, today =
 export async function dispatchQueued(tx: Tx, providerFor: (c: Channel, branchId?: string | null) => Promise<Provider | null>, limit = 100) {
   const rows = await tx.select().from(notifications).where(eq(notifications.status, 'queued')).orderBy(asc(notifications.createdAt)).limit(limit).for('update', { skipLocked: true })
   const out = { sent: 0, failed: 0, waiting: 0 }
+  // names for the channels that greet by name (WhatsApp)
+  const ids = [...new Set(rows.map((n) => n.personId).filter((id): id is string => !!id))]
+  const names = new Map(ids.length ? (await tx.select({ id: persons.id, first: persons.firstName, last: persons.lastName }).from(persons).where(inArray(persons.id, ids)))
+    .map((p) => [p.id, [p.first, p.last].filter(Boolean).join(' ')]) : [])
   for (const n of rows) {
     const provider = await providerFor(n.channel, n.branchId) // e-mail goes out from the branch's own server when it has one
     if (!provider) { out.waiting++; continue }
-    const r = await provider.send({ channel: n.channel, to: n.toAddress, body: n.body, template: n.template, ...(n.html ? { html: n.html } : {}), ...(n.subject ? { subject: n.subject } : {}) }).catch((e) => ({ ok: false as const, error: String(e), retryable: true }))
+    const r = await provider.send({ channel: n.channel, to: n.toAddress, body: n.body, template: n.template, name: n.personId ? names.get(n.personId) : null, ...(n.html ? { html: n.html } : {}), ...(n.subject ? { subject: n.subject } : {}) }).catch((e) => ({ ok: false as const, error: String(e), retryable: true }))
     if (r.ok) {
       await tx.update(notifications).set({ status: 'sent', sentAt: new Date(), providerRef: r.ref ?? null, error: null }).where(eq(notifications.id, n.id))
       out.sent++

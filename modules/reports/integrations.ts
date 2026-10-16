@@ -74,10 +74,10 @@ export async function integrations(tx: Tx, actor: Actor): Promise<IntegrationsDa
     },
     {
       key: 'whatsapp', name: 'WhatsApp', state: wa ? 'on' : 'off',
-      what: 'Sends fee reminders on WhatsApp (WhatsApp Business Cloud API).',
-      status: wa ? 'On' : 'Off',
-      setup: 'Settings → WhatsApp & SMS: the WhatsApp Business phone number ID, access token and approved template.',
-      facts: [],
+      what: 'Sends fee reminders on WhatsApp (AiSensy API campaigns, or the WhatsApp Cloud API directly).',
+      status: wa ? `On: ${wa.name === 'aisensy' ? 'AiSensy' : 'WhatsApp Cloud API'}` : 'Off',
+      setup: 'Settings → WhatsApp & SMS: the AiSensy API key and a live API campaign for each message (the steps are listed there).',
+      facts: [{ label: 'Service', value: wa ? (wa.name === 'aisensy' ? 'AiSensy' : 'Meta Cloud API') : '—' }],
     },
     {
       key: 'sms', name: 'SMS', state: sms ? 'on' : 'off',

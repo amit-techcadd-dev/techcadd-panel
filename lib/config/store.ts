@@ -8,13 +8,20 @@ import { log } from '@/lib/log'
 import { seal, unseal } from '@/lib/secret-box'
 import { withSystem, type Actor } from '@/lib/db/withTenant'
 import { can } from '@/lib/auth/permissions'
+import type { WaMessageKey } from '@/lib/notify/whatsapp'
 
 export type Channel = 'whatsapp' | 'sms' | 'email'
 
 export type EmailConfig = { enabled: boolean; host: string; port: number; security: 'ssl' | 'starttls' | 'none'; user: string; fromName: string; fromAddress: string; replyTo: string; alertEmail: string }
 export type EmailSecrets = { password?: string }
-export type WhatsAppConfig = { enabled: boolean; phoneNumberId: string; businessAccountId: string; apiVersion: string; reminderTemplate: string; language: string; countryCode: string }
-export type WhatsAppSecrets = { token?: string }
+/** `aisensy`: AiSensy API campaigns (lib/notify/whatsapp.ts names them). `meta`: the WhatsApp Cloud API directly. */
+export type WhatsAppConfig = {
+  enabled: boolean; provider: 'aisensy' | 'meta'; countryCode: string
+  /** AiSensy campaign names that differ from the ones in lib/notify/whatsapp.ts, by message. */
+  campaigns: Partial<Record<WaMessageKey, string>>
+  phoneNumberId: string; businessAccountId: string; apiVersion: string; reminderTemplate: string; language: string
+}
+export type WhatsAppSecrets = { token?: string; apiKey?: string }
 export type SmsConfig = { enabled: boolean; provider: 'msg91'; templateId: string; senderId: string; countryCode: string }
 export type SmsSecrets = { authKey?: string }
 export type RemindersConfig = {
@@ -46,8 +53,10 @@ export const DEFAULTS: { [K in ConfigKey]: ConfigMap[K]['config'] } = {
     fromAddress: env.MAIL_FROM ?? env.EMAIL_USER ?? '', replyTo: '', alertEmail: env.ALERT_EMAIL ?? '',
   },
   whatsapp: {
-    enabled: !!(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID), phoneNumberId: env.WHATSAPP_PHONE_ID ?? '', businessAccountId: '', apiVersion: 'v20.0',
-    reminderTemplate: env.WHATSAPP_TEMPLATE ?? 'fee_reminder', language: 'en', countryCode: '91',
+    enabled: !!env.AISENSY_API_KEY || !!(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_ID),
+    provider: !env.AISENSY_API_KEY && env.WHATSAPP_TOKEN ? 'meta' : 'aisensy', countryCode: '91', campaigns: {},
+    phoneNumberId: env.WHATSAPP_PHONE_ID ?? '', businessAccountId: '', apiVersion: 'v20.0',
+    reminderTemplate: env.WHATSAPP_TEMPLATE ?? 'fee_reminder', language: 'en',
   },
   sms: { enabled: !!(env.MSG91_AUTH_KEY && env.MSG91_TEMPLATE_ID), provider: 'msg91', templateId: env.MSG91_TEMPLATE_ID ?? '', senderId: '', countryCode: '91' },
   reminders: {
@@ -63,7 +72,7 @@ export const DEFAULTS: { [K in ConfigKey]: ConfigMap[K]['config'] } = {
 }
 const ENV_SECRETS: { [K in ConfigKey]: ConfigMap[K]['secrets'] } = {
   email: env.EMAIL_PASS ? { password: env.EMAIL_PASS } : {},
-  whatsapp: env.WHATSAPP_TOKEN ? { token: env.WHATSAPP_TOKEN } : {},
+  whatsapp: { ...(env.WHATSAPP_TOKEN ? { token: env.WHATSAPP_TOKEN } : {}), ...(env.AISENSY_API_KEY ? { apiKey: env.AISENSY_API_KEY } : {}) },
   sms: env.MSG91_AUTH_KEY ? { authKey: env.MSG91_AUTH_KEY } : {},
   reminders: {}, jobs: {},
 }

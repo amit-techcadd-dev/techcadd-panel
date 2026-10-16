@@ -6,9 +6,11 @@
 import { branchEmailReady, getBranchEmail, getConfig, type Channel, type EmailConfig, type SmsConfig, type WhatsAppConfig } from '@/lib/config/store'
 import { emailHtml, emailText, LOGO_CID, logoPng } from './layout'
 import { assertPublicHost } from '@/lib/net-guard'
+import { WA_MESSAGES, waMessageFor, waParams } from './whatsapp'
 
 export type { Channel }
-export type Outgoing = { channel: Channel; to: string; body: string; template: string; subject?: string; html?: string }
+/** `name`: the person's full name, when known (WhatsApp greets by it and AiSensy files the contact under it). */
+export type Outgoing = { channel: Channel; to: string; body: string; template: string; subject?: string; html?: string; name?: string | null }
 export type SendResult = { ok: true; ref?: string } | { ok: false; error: string; retryable: boolean }
 
 export interface Provider {
@@ -39,6 +41,33 @@ function whatsapp(c: WhatsAppConfig, token: string): Provider {
       const ref = (json as { messages?: { id: string }[] } | null)?.messages?.[0]?.id
       const why = (json as { error?: { message?: string } } | null)?.error?.message
       return status < 300 && ref ? { ok: true, ref } : { ok: false, error: `WhatsApp HTTP ${status}${why ? `: ${why}` : ''}`, retryable: status >= 500 || status === 429 }
+    },
+  }
+}
+
+/**
+ * AiSensy API campaigns. Each message in lib/notify/whatsapp.ts goes out through its own live API campaign, which
+ * holds the approved template; the panel sends only the number, the name and the template's parameters.
+ */
+export function aisensy(c: WhatsAppConfig, apiKey: string): Provider {
+  return {
+    name: 'aisensy',
+    async send(m) {
+      const key = waMessageFor(m.template)
+      if (!key) return { ok: false, error: `No WhatsApp message is set up for "${m.template}" (lib/notify/whatsapp.ts)`, retryable: false }
+      const name = m.name?.replace(/\s+/g, ' ').trim() || 'Student'
+      const { status, json } = await post('https://backend.aisensy.com/campaign/t1/api/v2', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          apiKey, campaignName: c.campaigns?.[key] || WA_MESSAGES[key].campaign, destination: digits(m.to, c.countryCode), userName: name,
+          templateParams: waParams(key, { text: m.body }), source: 'techcadd-panel',
+        }),
+      })
+      const j = json as { submitted_message_id?: string; messageId?: string; message?: string; errorMessage?: string } | null
+      if (status < 300) return { ok: true, ref: j?.submitted_message_id ?? j?.messageId }
+      const why = j?.errorMessage ?? j?.message
+      return { ok: false, error: `AiSensy HTTP ${status}${why ? `: ${String(why).slice(0, 200)}` : ''}`, retryable: status >= 500 || status === 429 }
     },
   }
 }
@@ -145,7 +174,11 @@ export async function providerFor(channel: Channel, branchId?: string | null): P
   }
   if (channel === 'whatsapp') {
     const { config: c, secrets: s } = await getConfig('whatsapp')
-    return c.enabled && c.phoneNumberId && s.token ? whatsapp(c, s.token) : null
+    if (!c.enabled) return null
+    // a Meta setup saved before AiSensy was offered has no provider of its own and keeps working as it was
+    const meta = c.provider === 'meta' || (!s.apiKey && !!s.token && !!c.phoneNumberId)
+    if (meta) return c.phoneNumberId && s.token ? whatsapp(c, s.token) : null
+    return s.apiKey ? aisensy(c, s.apiKey) : null
   }
   const { config: c, secrets: s } = await getConfig('sms')
   return c.enabled && c.templateId && s.authKey ? sms(c, s.authKey) : null
