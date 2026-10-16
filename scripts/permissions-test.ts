@@ -1,6 +1,7 @@
 import { can, CATALOG, DEFAULT_ROLES, PERM_GROUPS, PERM_HELP, RESOURCES } from '../lib/auth/permissions'
 import { MODULES } from '../lib/panel/modules'
 import { actingBranch } from '../lib/auth/acting'
+import { COUNTRIES, DIAL_CODES, isDialCode } from '../lib/countries'
 let failed = 0
 const t = (name: string, ok: boolean) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); if (!ok) failed++ }
 t('super admin can delete branch', can('super_admin', 'delete', 'branch'))
@@ -14,6 +15,8 @@ t('student cannot read enquiries', !can('student', 'read', 'enquiry'))
 t('student can request a certificate', can('student', 'create', 'certificate'))
 t('nobody but super_admin deletes anything', !(['branch_manager','counselor','front_desk','accountant','trainer','student'] as const).some((r) => can(r, 'delete', 'fee')))
 t('every permission area sits in exactly one Roles & Permissions group', RESOURCES.every((r) => PERM_GROUPS.filter((g) => g.areas.includes(r)).length === 1))
+t('country list: every country once, codes are 1 to 3 digits', new Set(COUNTRIES.map((c) => c.name)).size === COUNTRIES.length && COUNTRIES.length > 200 && COUNTRIES.every((c) => /^\d{1,3}$/.test(c.code)))
+t('country drop-down: India (+91) first, one entry per code', DIAL_CODES[0].code === '91' && new Set(DIAL_CODES.map((c) => c.code)).size === DIAL_CODES.length && isDialCode('971') && !isDialCode('9999'))
 t('counselor takes payments but only requests fee changes', can('counselor', 'create', 'fee') && !can('counselor', 'update', 'fee'))
 t('accountant approves fee changes', can('accountant', 'update', 'fee'))
 t('counselor cannot raise fee remarks', !can('counselor', 'clear', 'fee'))

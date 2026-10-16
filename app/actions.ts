@@ -11,6 +11,7 @@ import { withSystem, withTenant, type Actor } from '@/lib/db/withTenant'
 import { audit } from '@/lib/audit'
 import { deleteBatch, deleteCourse, deleteRegistration, deleteUser, deleteWebLeadSoft, purgeItem, restoreItem, type Kind as RecycleKind } from '@/modules/ops/recycle'
 import { z } from 'zod'
+import { isDialCode } from '@/lib/countries'
 import { branchEmailBlock, canManageBranchEmail, dropConfigCache, getConfig, saveBranchEmail, saveConfig } from '@/lib/config/store'
 import { assertPublicHost } from '@/lib/net-guard'
 import { providerFor } from '@/lib/notify/providers'
@@ -1323,8 +1324,8 @@ export async function testBranchEmailAction(to: string) {
   })
 }
 
-// "+91", "91 " or an empty box all mean India's 91: only the digits are kept
-const countryCode = z.string().nullish().transform((v) => (v ?? '').replace(/\D/g, '') || '91').pipe(z.string().regex(/^\d{1,4}$/, 'Country code: 1 to 4 digits, e.g. 91'))
+// the country drop-down's dialling code (lib/countries.ts); "+91" or nothing also mean 91
+const countryCode = z.string().nullish().transform((v) => (v ?? '').replace(/\D/g, '') || '91').refine(isDialCode, 'Pick the country of the mobile numbers')
 const waSettings = z.object({
   enabled: z.boolean(), provider: z.enum(['aisensy', 'meta']), countryCode,
   campaigns: z.partialRecord(z.enum(WA_KEYS as [WaMessageKey, ...WaMessageKey[]]), z.string().trim().max(120)).default({}),

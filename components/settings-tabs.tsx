@@ -16,6 +16,7 @@ import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { EmailConfig, JobsConfig, RemindersConfig, SmsConfig, WhatsAppConfig } from '@/lib/config/store'
 import { WA_EVENT_KEYS, WA_KEYS, WA_MESSAGES } from '@/lib/notify/whatsapp'
+import { DIAL_CODES } from '@/lib/countries'
 import type { ApiKeyRow } from '@/modules/integrations/api'
 import type { DeliveryRow, WebhookRow } from '@/modules/integrations/webhooks'
 import type { IntegrationsData } from '@/modules/reports/integrations'
@@ -61,6 +62,17 @@ type TabKey = (typeof TABS)[number]['key']
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }) : '—')
 const Badge = ({ tone, children }: { tone: 'green' | 'slate' | 'amber' | 'red' | 'blue'; children: React.ReactNode }) => <span className={`status-badge status-${tone}`}><span className="status-dot" />{children}</span>
+
+// the country a 10-digit mobile number belongs to: its dialling code goes in front (lib/countries.ts)
+function CountrySelect({ value, set }: { value: string; set: (v: string) => void }) {
+  const v = value?.replace(/\D/g, '') || '91'
+  return (
+    <select value={v} onChange={(e) => set(e.target.value)}>
+      {!DIAL_CODES.some((c) => c.code === v) && <option value={v}>+{v}</option>}
+      {DIAL_CODES.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
+    </select>
+  )
+}
 
 function Toggle({ label, value, set, hint }: { label: string; value: boolean; set: (v: boolean) => void; hint?: string }) {
   return (
@@ -226,7 +238,7 @@ function MessagingTab({ wa, sms }: { wa: NonNullable<SettingsData['admin']>['wha
           <label>Sent through<select value={w.provider} onChange={(e) => setW({ ...w, provider: e.target.value as WhatsAppConfig['provider'] })}>
             <option value="aisensy">AiSensy (API campaigns)</option><option value="meta">Meta WhatsApp Cloud API (direct)</option>
           </select></label>
-          <label>Country code for numbers<input value={w.countryCode} onChange={(e) => setW({ ...w, countryCode: e.target.value.trim() })} placeholder="91" /></label>
+          <label>Country of the mobile numbers<CountrySelect value={w.countryCode} set={(v) => setW({ ...w, countryCode: v })} /></label>
           {aisensy ? <>
             <label className="wide">AiSensy API key{wa.hasApiKey && <span className="set-saved"> · saved — leave empty to keep it</span>}<PasswordInput value={apiKey} onChange={(e) => { setApiKey(e.target.value); if (!wa.hasApiKey && e.target.value.trim()) setW({ ...w, enabled: true }) }} placeholder={wa.hasApiKey ? '••••••••••' : 'AiSensy → Developer → API Campaign Key'} autoComplete="new-password" /></label>
             {WA_KEYS.map((k) => <label key={k}>{WA_MESSAGES[k].label}: API campaign<input value={w.campaigns?.[k] ?? ''} onChange={(e) => setW({ ...w, campaigns: { ...w.campaigns, [k]: e.target.value.trim() } })} placeholder={WA_MESSAGES[k].campaign} /></label>)}
@@ -267,7 +279,7 @@ function MessagingTab({ wa, sms }: { wa: NonNullable<SettingsData['admin']>['wha
           <label className="wide">MSG91 auth key{sms.hasAuthKey && <span className="set-saved"> · saved — leave empty to keep it</span>}<PasswordInput value={authKey} onChange={(e) => setAuthKey(e.target.value)} placeholder={sms.hasAuthKey ? '••••••••••' : 'MSG91 → API → Auth key'} autoComplete="new-password" /></label>
           <label>Flow template ID<input value={s.templateId} onChange={(e) => setS({ ...s, templateId: e.target.value.trim() })} placeholder="DLT-approved flow ID" /></label>
           <label>Sender ID (optional)<input value={s.senderId} onChange={(e) => setS({ ...s, senderId: e.target.value.trim().toUpperCase() })} placeholder="TCADD" /></label>
-          <label>Country code<input value={s.countryCode} onChange={(e) => setS({ ...s, countryCode: e.target.value.trim() })} placeholder="91" /></label>
+          <label>Country of the mobile numbers<CountrySelect value={s.countryCode} set={(v) => setS({ ...s, countryCode: v })} /></label>
         </div>
         <Err msg={error.sms ?? ''} />
         <div className="modal-actions"><button type="button" className="button primary" disabled={pending} onClick={saveSms}>Save SMS settings</button></div>
