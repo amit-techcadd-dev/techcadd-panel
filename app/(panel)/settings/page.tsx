@@ -69,7 +69,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
     <SettingsTabs
       tab={tab ?? 'rules'}
       data={{ rules: base.rules, canEdit, integrations: base.integrations, branchEmail, admin }}
-      signatures={(canEdit || headOffice) ? <CertificateSignatures choice={base.choice} signer={base.signer} image={base.image} canEdit={canEdit} /> : null}
+      signatures={(canEdit || headOffice) ? <CertificateSignatures key="signatures" choice={base.choice} signer={base.signer} image={base.image} canEdit={canEdit} /> : null}
     />
   )
 }
