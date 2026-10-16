@@ -102,7 +102,8 @@ export function courseCertOps(v: CourseCertInput): CertOp[] {
 
   // top left: serial number, the logo
   runs(13.2, 11.9, 3.3, [['S. No.: ', 'semibold', NAVY], [v.serial, 'regular', INK]])
-  ops.push({ k: 'img', x: 19.7, y: 13.1, w: 100, h: 100 / (952 / 262), src: '/tce-logo.png' }) // the word itself spans x 26.5 to 111, as on the design
+  // the word "techcadd" starts 67 of the image's 952 px in: it lines up with "COURSE COMPLETION" below (x 20.1)
+  ops.push({ k: 'img', x: 20.1 - (67 / 952) * 92, y: 14.2, w: 92, h: 92 / (952 / 262), src: '/tce-logo.png' })
 
   // top: what techcadd does, and the line between the certificate and the side panel
   {
@@ -117,33 +118,33 @@ export function courseCertOps(v: CourseCertInput): CertOp[] {
   ops.push(line(232.5, 10.3, 232.5, 179.5, SOFT, 0.3))
 
   // the heading
-  T(20.1, 47.2, 'COURSE COMPLETION', 'regular', 5.16, INK, 0.112)
-  T(19.6, 63.8, 'CERTIFICATE', 'light', 17.05, NAVY, 0.087)
+  T(20.1, 47.2, 'COURSE COMPLETION', 'regular', 4.7, INK, 0.112)
+  T(19.7, 63.8, 'CERTIFICATE', 'light', 15.5, NAVY, 0.087)
   ops.push({ k: 'path', d: rrect(20.1, 66.5, 14.3, 0.9, 0.45), fill: '#2563eb' })
 
   // who, and what they completed
-  T(21.3, 77.5, 'This is to certify that', 'light', 4.9, INK)
-  const nm = fit(v.name, 'bold', 12, 205, 7)
-  T(20.9, 91.7, nm.s, 'bold', nm.size, NAVY)
-  const BODY = 4.85
+  T(20.4, 77.5, 'This is to certify that', 'light', 4.4, INK)
+  const nm = fit(v.name, 'bold', 10.6, 205, 7)
+  T(20, 91.7, nm.s, 'bold', nm.size, NAVY)
+  const BODY = 4.4
   let y = 101.1
   if (v.father?.trim()) {
     const rel = v.gender === 'male' ? 'Son of ' : v.gender === 'female' ? 'Daughter of ' : 'Son / Daughter of '
     const f = fit(withTitle(v.father), 'semibold', BODY, 205 - certWidth(rel, 'light', BODY), 3.4)
-    runs(21.3, y, BODY, [[rel, 'light', INK], [f.s, 'semibold', NAVY]])
+    runs(20.4, y, BODY, [[rel, 'light', INK], [f.s, 'semibold', NAVY]])
     y += 7.6
   }
-  runs(21.3, y, BODY, v.duration ? [['has successfully completed the ', 'light', INK], [titleCase(v.duration), 'bold', NAVY], [' course', 'light', INK]] : [['has successfully completed the course', 'light', INK]])
-  T(21.3, y + 7, 'and fulfilled all the requirements for the program.', 'light', BODY, INK)
-  const ct = fit(v.course, 'bold', 8.6, 205, 5.2)
-  T(20.9, 127.6, ct.s, 'bold', ct.size, BLUE)
+  runs(20.4, y, BODY, v.duration ? [['has successfully completed the ', 'light', INK], [titleCase(v.duration), 'bold', NAVY], [' course', 'light', INK]] : [['has successfully completed the course', 'light', INK]])
+  T(20.4, y + 7, 'and fulfilled all the requirements for the program.', 'light', BODY, INK)
+  const ct = fit(v.course, 'bold', 7.6, 205, 5)
+  T(20.2, 127.6, ct.s, 'bold', ct.size, BLUE)
   if (v.tools.length) {
     const label = `${/^tools$/i.test(v.toolsLabel) ? 'Technologies Used' : `${v.toolsLabel} Covered`}: `
-    let size = 4.8
+    let size = 4.3
     const list = v.tools.join(', ')
-    while (size > 3.4 && certWidth(label, 'semibold', size) + certWidth(list, 'light', size) > 205) size -= 0.1
+    while (size > 3.2 && certWidth(label, 'semibold', size) + certWidth(list, 'light', size) > 205) size -= 0.1
     const t = fit(list, 'light', size, 205 - certWidth(label, 'semibold', size), size)
-    runs(21, 135.4, size, [[label, 'semibold', NAVY], [t.s, 'light', INK]])
+    runs(20.2, 135.4, size, [[label, 'semibold', NAVY], [t.s, 'light', INK]])
   }
 
   // the facts row: duration, mode, registration number, each with its icon
@@ -156,8 +157,8 @@ export function courseCertOps(v: CourseCertInput): CertOp[] {
   ops.push(line(90.3, 141.4, 90.3, 152.2, NAVY, 0.3), line(157.8, 141.4, 157.8, 152.2, NAVY, 0.3))
   const facts: [number, string, string, number][] = [[35.6, 'Course Duration', span || '—', 52], [113.1, 'Course Mode', modeText(v.mode), 42], [180.8, 'Roll No / Reg No.', v.regNo, 49]]
   for (const [x, label, value, max] of facts) {
-    T(x, 145.4, label, 'light', 3.1, INK)
-    const f = fit(value, 'medium', 3.55, max, 2.6)
+    T(x, 145.4, label, 'light', 2.85, INK)
+    const f = fit(value, 'medium', 3.25, max, 2.6)
     T(x, 151.6, f.s, 'medium', f.size, NAVY)
   }
 
@@ -167,9 +168,9 @@ export function courseCertOps(v: CourseCertInput): CertOp[] {
   for (const [cx, x1, x2, s] of [[61.2, 31.5, 91, v.signers.authorised], [185.7, 155.7, 215.6, v.signers.head]] as const) {
     if (s.image) ops.push({ k: 'img', x: cx - 26, y: 156.8, w: 52, h: 16.6, src: s.image })
     ops.push(line(x1, 174.1, x2, 174.1, NAVY, 0.3))
-    const t = fit(s.title, 'semibold', 3.4, 62, 2.6)
+    const t = fit(s.title, 'semibold', 3.1, 62, 2.6)
     centred(cx, 179.1, t.s, 'semibold', t.size, NAVY)
-    centred(cx, 183.6, 'Techcadd Computer Education', 'light', 3.27, INK)
+    centred(cx, 183.6, 'Techcadd Computer Education', 'light', 3.0, INK)
   }
 
   // the branch stamp, turned a little like a real one
@@ -213,17 +214,17 @@ export function courseCertOps(v: CourseCertInput): CertOp[] {
   T(fx + 5.2, 196.5, 'An ISO 9001:2015 Certified company', 'light', 2.94, INK)
 
   // the side panel: the motto, the QR code, the certificate ID and the date of issue
-  for (const [i, s] of ['EMPOWERING', 'SKILLS FOR A', 'BETTER', 'TOMORROW'].entries()) centred(262, 33.8 + i * 6.6, s, 'regular', 4.99, INK, 0.147)
+  for (const [i, s] of ['EMPOWERING', 'SKILLS FOR A', 'BETTER', 'TOMORROW'].entries()) centred(262, 33.8 + i * 6.2, s, 'regular', 4.5, INK, 0.147)
   ops.push({ k: 'path', d: rrect(255, 59, 14.3, 0.9, 0.45), fill: '#2563eb' })
   ops.push({ k: 'qr', x: 248.4, y: 74.4, size: 27.4, text: v.verifyUrl, fill: '#0d1333' })
-  centred(262, 111, 'Scan to Verify', 'medium', 3.85, NAVY)
+  centred(262, 111, 'Scan to Verify', 'medium', 3.5, NAVY)
   ops.push(line(255.5, 118.5, 268.5, 118.5, '#9fb1df', 0.25))
-  centred(262, 127.4, 'Certificate ID', 'light', 3.77, INK)
-  const id = fit(v.certNo, 'semibold', 4.0, 52, 2.8)
+  centred(262, 127.4, 'Certificate ID', 'light', 3.4, INK)
+  const id = fit(v.certNo, 'semibold', 3.6, 52, 2.8)
   centred(262, 134, id.s, 'semibold', id.size, NAVY)
   ops.push(line(255.5, 140, 268.5, 140, '#9fb1df', 0.25))
-  centred(262, 149.1, 'Date of Issue', 'light', 3.77, INK)
-  centred(262, 155.7, fmtCertDate(v.issuedAt), 'semibold', 4.17, NAVY)
+  centred(262, 149.1, 'Date of Issue', 'light', 3.4, INK)
+  centred(262, 155.7, fmtCertDate(v.issuedAt), 'semibold', 3.8, NAVY)
   return ops
 }
 
