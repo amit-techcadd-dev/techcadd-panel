@@ -14,13 +14,12 @@ Legend: 🔒 security · 🐞 bug · ⚠️ must have before going live
    Backups → daily `0 2 * * *`, tick "Save to S3", keep 14 days. Then run `ops/backup-restore-check.sh` once on the server
    to prove a restore works (and monthly from cron).
 2. **Bring over the old system's data (per branch)** — see the next section.
-3. **WhatsApp through AiSensy (code done; AiSensy side left).** Five messages, all listed in `lib/notify/whatsapp.ts`:
-   fee reminder, thank you for your enquiry (lead / random call), thank you for visiting, registration confirmed (login
-   goes by e-mail), certificate issued. For each: template approved → API campaign of the same name created and Live.
-   Then the project's API Campaign Key in Settings → WhatsApp & SMS → test → switch on. The key is shared with the CRM
-   that sends the `crm_*` campaigns: use its existing key; regenerating it stops that CRM. Unused templates to delete
-   in AiSensy: `techcadd_fee_reminder`, `techcadd_student_login`, `techcadd_registration_confirmed` (Meta refused the
-   last two: a login, or a pointer to login details, counts as "authentication", which WhatsApp allows only as a code).
+3. **WhatsApp through AiSensy: only the key and the switch are left.** Code done; all five templates approved and their
+   API campaigns Live in AiSensy (names in `lib/notify/whatsapp.ts`). Left: paste the project's API Campaign Key in
+   Settings → WhatsApp & SMS → send a test → switch on (and tick WhatsApp in Settings → Reminders for fee reminders).
+   The key is shared with the CRM that sends the `crm_*` campaigns: use its existing key; regenerating it stops that CRM.
+   Unused templates to delete in AiSensy: `techcadd_fee_reminder`, `techcadd_student_login`,
+   `techcadd_registration_confirmed` (Meta refuses a login, or a pointer to login details, as "authentication").
 
 ## Old system import (to do, per branch)
 
