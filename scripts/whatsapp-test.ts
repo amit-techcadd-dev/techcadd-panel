@@ -67,7 +67,7 @@ async function main() {
       const reg = await createRegistration(tx, actor, { person: { firstName: 'Deep', phone: '9811122204' }, departmentId: dept.id, totalFee: 100000, enrollmentDate: '2026-10-01' })
       const r = (await rows('registration_confirmed')).find((n) => n.registrationId === reg.id)
       check('registration: confirmed with reg no and course', !!r && r.params?.[0] === 'Deep' && r.params?.[2] === reg.regNo && r.params?.[3] === dept.name, JSON.stringify(r?.params))
-      check('registration: tells them the login comes by e-mail', !!r?.body.includes('registered e-mail'))
+      check('registration: tells them the login follows the first payment', !!r?.body.includes('after your first fee payment'))
 
       // imports never message anyone
       const before = (await tx.select().from(notifications).where(eq(notifications.branchId, b.id))).length

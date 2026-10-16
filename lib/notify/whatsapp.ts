@@ -58,12 +58,13 @@ export const WA_MESSAGES = {
   },
   registration: {
     label: 'Registration confirmed',
-    when: 'A student is registered (the login itself goes by e-mail)',
+    when: 'A student is registered (the login itself goes by e-mail after the first payment)',
     covers: ['registration_confirmed'],
-    campaign: 'techcadd_registration_confirmed',
+    // Meta refused a wording pointing to login details in the e-mail (INCORRECT_CATEGORY): keep to this one
+    campaign: 'techcadd_registration_done',
     template: {
-      name: 'techcadd_registration_confirmed', category: 'UTILITY', language: 'en',
-      body: 'Hello {{1}},\n\nCongratulations! You have successfully registered at techcadd {{2}}.\n\nRegistration no: {{3}}\nCourse: {{4}}\n\nYour student panel login details will be sent to your registered e-mail ID. Please check your inbox (and spam folder). Welcome to techcadd!',
+      name: 'techcadd_registration_done', category: 'UTILITY', language: 'en',
+      body: 'Hello {{1}},\n\nCongratulations! Your registration at techcadd {{2}} is confirmed.\n\nRegistration no: {{3}}\nCourse: {{4}}\n\nYour student panel login will be sent to you after your first fee payment. Welcome to techcadd!',
     },
     params: ['first_name', 'branch', 'reg_no', 'course'],
     maxAgeHours: 72,

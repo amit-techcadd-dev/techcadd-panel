@@ -19,7 +19,8 @@ Legend: 🔒 security · 🐞 bug · ⚠️ must have before going live
    goes by e-mail), certificate issued. For each: template approved → API campaign of the same name created and Live.
    Then the project's API Campaign Key in Settings → WhatsApp & SMS → test → switch on. The key is shared with the CRM
    that sends the `crm_*` campaigns: use its existing key; regenerating it stops that CRM. Unused templates to delete
-   in AiSensy: `techcadd_fee_reminder`, `techcadd_student_login`, `techcadd_registration_done`.
+   in AiSensy: `techcadd_fee_reminder`, `techcadd_student_login`, `techcadd_registration_confirmed` (Meta refused the
+   last two: a login, or a pointer to login details, counts as "authentication", which WhatsApp allows only as a code).
 
 ## Old system import (to do, per branch)
 
