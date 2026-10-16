@@ -4,7 +4,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { certHash, hashMatches } from '@/lib/certificate-hash'
-import { branches, certificateRequests, certificates, courses, departments, persons, registrations } from '@/lib/db/schema'
+import { branches, certificateRequests, certificates, courses, departments, lookups, persons, registrations } from '@/lib/db/schema'
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
 import { nextCertNo } from '@/lib/numbering'
 import { authorisedSignatureInfo, getSignatureChoice, signatureImage } from '@/modules/catalog/categories'
@@ -269,7 +269,11 @@ export async function certificateOverview(tx: Tx, actor: Actor): Promise<CertOve
 export type CertSignatures = {
   course: CertSigner[]
   project: CertSigner[]
+  /** each signature on its own, for the course completion design (the authorised signatory and the department head) */
+  authorisedImage: string | null; authorisedTitle: string | null; headImage: string | null
 }
+/** The brand as the certificate writes it in a sentence: "Techcadd", never "TechCADD" / "TECHCADD". */
+const brandCase = (s: string | null) => (s ?? '').replace(/techcadd/gi, 'Techcadd').trim()
 export type CertSigner = { image: string | null; name: string | null; title: string }
 
 export type Verification =
@@ -281,6 +285,11 @@ export type Verification =
       /** the heading of that list: 'Tools' or 'Modules' (a customized course) */
       toolsLabel: string
       signatures: CertSignatures
+      /** for the course completion design: who the student is, how they studied, and the two signatures */
+      sheet: {
+        father: string | null; gender: string | null; regNo: string; mode: string | null; serial: string
+        authorised: { image: string | null; title: string }; head: { image: string | null; title: string }
+      }
     }
 
 /** Public check (no login). Looks up by hash, then re-derives the HMAC so a tampered row cannot pass. */
@@ -297,20 +306,33 @@ export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verific
         project: registrations.projectCertificate, joined: sql<string>`coalesce(${registrations.joiningDate}, ${registrations.enrollmentDate})::text`, ended: sql<string | null>`${registrations.expectedEndDate}::text`,
         weeks: sql<number | null>`coalesce(${courses.durationWeeks}, (${registrations.customCourse}->>'durationWeeks')::int)`, hours: registrations.courseHours, custom: registrations.customCourse,
         deptId: departments.id, headName: departments.headName,
+        father: persons.fatherName, gender: persons.gender, regNo: registrations.regNo, mode: lookups.value,
       })
       .from(registrations)
       .innerJoin(persons, eq(persons.id, registrations.personId))
       .innerJoin(departments, eq(departments.id, registrations.departmentId))
       .innerJoin(branches, eq(branches.id, registrations.branchId))
       .leftJoin(courses, eq(courses.id, registrations.courseId))
+      .leftJoin(lookups, eq(lookups.id, registrations.classModeId))
       .where(eq(registrations.id, c.registrationId))
+    // the serial printed top left: TCD/<this certificate's place among the year's certificates, every branch>/<yy>
+    const [{ n, yy }] = (await tx.execute<{ n: number; yy: string }>(sql`
+      select count(*)::int as n, to_char(${c.issuedAt}::timestamptz at time zone 'Asia/Kolkata', 'YY') as yy from certificates x
+      where date_trunc('year', x.issued_at at time zone 'Asia/Kolkata') = date_trunc('year', ${c.issuedAt}::timestamptz at time zone 'Asia/Kolkata')
+        and (x.issued_at, x.id) <= (${c.issuedAt}::timestamptz, ${c.id}::uuid)`)).rows
+    const signatures = await certSignatures(tx, row.deptId, row.dept, row.headName)
     return {
       found: true, revoked: c.isRevoked, revokedReason: c.revokedReason, certNo: c.certNo,
       name: `${row.first} ${row.last ?? ''}`.trim(), course: c.courseTitle ?? row.course ?? row.dept, branch: row.branch, issuedAt: c.issuedAt.toISOString(),
       projectCertificate: row.project, department: row.dept, joined: row.joined, ended: row.ended, durationWeeks: row.weeks, hours: row.hours,
       modules: c.tools ?? (row.custom?.modules ?? []).map((m) => m.name).filter(Boolean),
       toolsLabel: c.toolsLabel ?? 'Modules',
-      signatures: await certSignatures(tx, row.deptId, row.dept, row.headName),
+      signatures,
+      sheet: {
+        father: row.father, gender: row.gender, regNo: row.regNo, mode: row.mode, serial: `TCD/${n}/${yy}`,
+        authorised: { image: signatures.authorisedImage, title: brandCase(signatures.authorisedTitle) || 'Authorised Signatory (MD)' },
+        head: { image: signatures.headImage, title: 'Head Department' },
+      },
     } as const
   }
 }
@@ -321,5 +343,8 @@ async function certSignatures(tx: Tx, deptId: string, dept: string, headName: st
   const info = await authorisedSignatureInfo(tx)
   const authorised: CertSigner = { image: await signatureImage(tx, { authorised: true }), name: info?.name ?? null, title: info?.title || 'Authorised Signatory' }
   const instructor: CertSigner = { image: await signatureImage(tx, { departmentId: deptId }), name: headName, title: `Instructor · ${dept}` }
-  return { course: choice === 'authorised' ? [authorised] : choice === 'instructor' ? [instructor] : [authorised, instructor], project: [{ ...instructor, title: `Category Head · ${dept}` }] }
+  return {
+    course: choice === 'authorised' ? [authorised] : choice === 'instructor' ? [instructor] : [authorised, instructor], project: [{ ...instructor, title: `Category Head · ${dept}` }],
+    authorisedImage: authorised.image, authorisedTitle: info?.title ?? null, headImage: instructor.image,
+  }
 }

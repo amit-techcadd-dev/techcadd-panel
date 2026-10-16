@@ -423,7 +423,9 @@ async function main() {
       await sp.getByRole('button', { name: 'Check who gets it' }).click()
       await expectText(sp, '3. 1 person')
       await expectText(sp, `Hello ${STUDENT.first}, get 20% off at techcadd`)
-      if (await sp.getByRole('button', { name: /^Send to 1/ }).isEnabled()) throw new Error('sending must wait until WhatsApp is switched on')
+      // sending waits until WhatsApp is switched on (a dev database may have it on: then the button is ready)
+      const off = await sp.getByText('WhatsApp is not switched on yet').count() > 0
+      if ((await sp.getByRole('button', { name: /^Send to 1/ }).isEnabled()) === off) throw new Error(off ? 'sending must wait until WhatsApp is switched on' : 'with WhatsApp on, the send button should be ready')
     }, sp)
 
     await ok('upload a document to the registration; a disguised HTML file is refused', async () => {

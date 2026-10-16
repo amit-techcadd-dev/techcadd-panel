@@ -1,4 +1,6 @@
 import { appOrigin } from '@/lib/app-url'
+import { courseCertOps } from '@/lib/cert-course'
+import { courseCertInput } from '@/lib/cert-course-input'
 import { certificatePdf } from '@/lib/pdf'
 import { verifyCertificate } from '@/modules/certificates/service'
 
@@ -11,7 +13,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ hash: st
   if (!v.found) return new Response('Not found', { status: 404 })
   // ?kind=project: the project certificate, for a registration that includes one
   const kind = new URL(req.url).searchParams.get('kind') === 'project' && v.projectCertificate ? 'project' : 'course'
-  const pdf = await certificatePdf(v, hash, `${await appOrigin()}/verify/${hash}`, kind)
+  const verifyUrl = `${await appOrigin()}/verify/${hash}`
+  const pdf = await certificatePdf(v, hash, verifyUrl, kind, kind === 'course' ? courseCertOps(courseCertInput(v, verifyUrl)) : [])
   return new Response(new Uint8Array(pdf), {
     headers: {
       'Content-Type': 'application/pdf',

@@ -1,5 +1,6 @@
 import 'server-only'
-// Unicode fonts for the server-made PDFs (receipts, certificates, list exports): Noto Sans / Serif for Latin and "₹",
+// Unicode fonts for the server-made PDFs (receipts, certificates, list exports): Noto Sans / Serif (and Poppins for the
+// course completion certificate) for Latin and "₹",
 // with Noto Sans Gurmukhi and Devanagari for Punjabi and Hindi names. A line is cut into runs by script and each run
 // drawn in the font that has it. Fonts: public/fonts/pdf (SIL OFL; the Latin ones trimmed with fontTools pyftsubset).
 // fontkit's Indic shaping (syllables for Gurmukhi / Devanagari) is compiled with generators that need this global
@@ -13,6 +14,13 @@ const FILES = {
   sansBold: { latin: 'NotoSans-Bold', gurmukhi: 'NotoSansGurmukhi-Bold', devanagari: 'NotoSansDevanagari-Bold' },
   sansItalic: { latin: 'NotoSans-Italic', gurmukhi: 'NotoSansGurmukhi-Regular', devanagari: 'NotoSansDevanagari-Regular' },
   serif: { latin: 'NotoSerif-Regular', gurmukhi: 'NotoSansGurmukhi-Regular', devanagari: 'NotoSansDevanagari-Regular' },
+  // Poppins, for the course completion certificate (lib/cert-course.ts)
+  light: { latin: 'Poppins-Light', gurmukhi: 'NotoSansGurmukhi-Regular', devanagari: 'NotoSansDevanagari-Regular' },
+  regular: { latin: 'Poppins-Regular', gurmukhi: 'NotoSansGurmukhi-Regular', devanagari: 'NotoSansDevanagari-Regular' },
+  medium: { latin: 'Poppins-Medium', gurmukhi: 'NotoSansGurmukhi-Regular', devanagari: 'NotoSansDevanagari-Regular' },
+  semibold: { latin: 'Poppins-SemiBold', gurmukhi: 'NotoSansGurmukhi-Bold', devanagari: 'NotoSansDevanagari-Bold' },
+  bold: { latin: 'Poppins-Bold', gurmukhi: 'NotoSansGurmukhi-Bold', devanagari: 'NotoSansDevanagari-Bold' },
+  extrabold: { latin: 'Poppins-ExtraBold', gurmukhi: 'NotoSansGurmukhi-Bold', devanagari: 'NotoSansDevanagari-Bold' },
 } as const
 export type FaceName = keyof typeof FILES
 

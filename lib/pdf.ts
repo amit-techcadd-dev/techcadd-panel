@@ -1,10 +1,11 @@
 import 'server-only'
 // Server-generated PDFs for receipts and certificates (the HTML pages remain for on-screen printing).
 // Unicode fonts (lib/pdf-fonts.ts): amounts carry "₹" and Punjabi / Hindi names print as written.
-import { PDFDocument, rgb, type PDFPage, type RGB } from 'pdf-lib'
+import { LineCapStyle, PDFDocument, rgb, type PDFImage, type PDFPage, type RGB } from 'pdf-lib'
 import { embedFaces, inrPdf, type Face } from '@/lib/pdf-fonts'
 import QRCode from 'qrcode'
 import { arcLetters, durationText, fmtCertDate, ring, rosette, SEAL_TOP } from '@/lib/cert-art'
+import { qrPath, type CertFont, type CertOp } from '@/lib/cert-course'
 import { rupeesInWords } from '@/lib/money'
 import { paymentChannel } from '@/modules/fees/plan'
 import type { ReceiptView } from '@/modules/fees/service'
@@ -179,7 +180,51 @@ const certLogo = async (doc: PDFDocument) => {
  * The certificate as a PDF, in the same two designs as the printable page: the course completion certificate
  * (kind 'course') or the project certificate (kind 'project'). A revoked one carries a REVOKED watermark.
  */
-export async function certificatePdf(v: CertPdfData, _hash: string, verifyUrl: string, kind: 'course' | 'project' = 'course'): Promise<Uint8Array> {
+/** Draws the course completion layout (lib/cert-course.ts) on an A4 landscape page: the same shapes as the page's SVG. */
+async function drawCertOps(doc: PDFDocument, page: PDFPage, ops: CertOp[]) {
+  const H = page.getHeight()
+  const faces = await embedFaces(doc, ['light', 'regular', 'medium', 'semibold', 'bold', 'extrabold'] as CertFont[])
+  const images = new Map<string, PDFImage>()
+  const image = async (src: string) => {
+    if (!images.has(src)) {
+      const m = /^data:(image\/(?:png|jpeg));base64,(.+)$/.exec(src)
+      if (m) images.set(src, m[1] === 'image/png' ? await doc.embedPng(Buffer.from(m[2], 'base64')) : await doc.embedJpg(Buffer.from(m[2], 'base64')))
+      else if (/^\/[\w/.-]+\.(png|jpe?g)$/.test(src)) {
+        const { readFile } = await import('fs/promises')
+        const { join } = await import('path')
+        const bytes = await readFile(join(process.cwd(), 'public', ...src.slice(1).split('/')))
+        images.set(src, /\.png$/.test(src) ? await doc.embedPng(bytes) : await doc.embedJpg(bytes))
+      } else return null // a format the PDF cannot hold: left out, as a blank space to sign by hand
+    }
+    return images.get(src)!
+  }
+  const svg = (d: string, o: { color?: RGB; borderColor?: RGB; borderWidth?: number; opacity?: number; borderOpacity?: number; borderLineCap?: LineCapStyle }) => page.drawSvgPath(d, { x: 0, y: H, scale: MM, ...o })
+  for (const o of ops) {
+    if (o.k === 'path') {
+      svg(o.d, {
+        ...(o.fill ? { color: hex(o.fill), opacity: o.opacity } : {}),
+        ...(o.stroke ? { borderColor: hex(o.stroke), borderWidth: o.sw, borderOpacity: o.opacity, ...(o.round ? { borderLineCap: LineCapStyle.Round } : {}) } : {}),
+      })
+    } else if (o.k === 'text') {
+      const f = faces[o.font], size = o.size * MM, color = hex(o.fill)
+      if (!o.track) f.draw(page, o.s, { x: o.x * MM, y: H - o.y * MM, size, color })
+      else { let x = o.x * MM; for (const ch of o.s) { f.draw(page, ch, { x, y: H - o.y * MM, size, color }); x += f.widthOfTextAtSize(ch, size) + o.track * size } }
+    } else if (o.k === 'glyph') {
+      // centred on (x, y) and turned: the same offset (-w/2, +0.35 size) the page uses, rotated
+      const f = faces[o.font], size = o.size * MM, rad = (o.rot * Math.PI) / 180
+      const dx = -o.w / 2, dy = o.size * 0.35
+      const x = o.x + dx * Math.cos(rad) - dy * Math.sin(rad), y = o.y + dx * Math.sin(rad) + dy * Math.cos(rad)
+      f.draw(page, o.ch, { x: x * MM, y: H - y * MM, size, color: hex(o.fill), rotate: -o.rot })
+    } else if (o.k === 'img') {
+      const img = await image(o.src)
+      if (!img) continue
+      const s = Math.min(o.w / img.width, o.h / img.height), w = img.width * s, h = img.height * s
+      page.drawImage(img, { x: (o.x + (o.w - w) / 2) * MM, y: H - (o.y + o.h) * MM, width: w * MM, height: h * MM })
+    } else if (o.k === 'qr') svg(qrPath(o.text, o.x, o.y, o.size), { color: hex(o.fill) })
+  }
+}
+
+export async function certificatePdf(v: CertPdfData, _hash: string, verifyUrl: string, kind: 'course' | 'project' = 'course', ops: CertOp[] = []): Promise<Uint8Array> {
   const doc = await PDFDocument.create()
   doc.setTitle(`${kind === 'project' ? 'Project certificate' : 'Certificate'} ${v.certNo}`); doc.setAuthor('techcadd'); doc.setCreator('techcadd ERP')
   const page = doc.addPage([297 * MM, 210 * MM])
@@ -193,30 +238,7 @@ export async function certificatePdf(v: CertPdfData, _hash: string, verifyUrl: s
   const dur = durationText(v.durationWeeks, v.hours)
 
   if (kind === 'course') {
-    const pattern = hex('#f3c98b')
-    page.drawRectangle({ x: 4 * MM, y: 4 * MM, width: W - 8 * MM, height: H - 8 * MM, borderColor: hex('#b9bcc4'), borderWidth: 0.6 * MM })
-    page.drawRectangle({ x: 6 * MM, y: 6 * MM, width: W - 12 * MM, height: H - 12 * MM, borderColor: hex('#d6d8de'), borderWidth: 0.3 * MM })
-    for (const d of rosette(120, 118, 95, 46, 60)) svg(d, { borderColor: pattern, borderWidth: 0.12, borderOpacity: 0.32 })
-    for (const d of rosette(232, 70, 70, 34, 48)) svg(d, { borderColor: pattern, borderWidth: 0.12, borderOpacity: 0.26 })
-    svg('M200,4 H262 V150 L231,168 L200,150 Z', { color: hex('#dfe3ea'), borderColor: hex('#c4cad6'), borderWidth: 0.4 })
-    sealPdf(page, H, 231, 104, 24, hex('#5b6170'), navy, sansB)
-    for (const [i, t] of ['COURSE', 'COMPLETION', 'CERTIFICATE'].entries()) text(page, t.split('').join(' '), 231 * MM, y(31 + i * 8), serif, 14, { align: 'center', color: hex('#3a3f4b') })
-
-    page.drawImage(logo, { x: 22 * MM, y: y(22) - 92 * MM * (logo.height / logo.width), width: 92 * MM, height: 92 * MM * (logo.height / logo.width) })
-    text(page, fmtCertDate(v.issuedAt), 22 * MM, y(66), serif, 10, { color: grey })
-    text(page, v.name.toUpperCase(), 22 * MM, y(84), serif, 28, { color: ink, maxWidth: 170 * MM })
-    text(page, 'has successfully completed', 22 * MM, y(96), serif, 11, { color: grey })
-    text(page, v.course, 22 * MM, y(108), serif, 19, { color: navy, maxWidth: 170 * MM })
-    para(page, `a ${dur ? `${dur} ` : ''}course in ${v.department} at techcadd, ${v.branch}${span ? `, ${span}` : ''}.`, 22 * MM, y(118), serif, 10, 165 * MM, 15, grey)
-
-    await signersPdf(doc, page, v.signatures?.course ?? [], 22 * MM, 36 * MM, sans, sansB, grey, ink)
-
-    drawQr(page, verifyUrl, W - 44 * MM, 18 * MM, 20 * MM)
-    const R = W - 48 * MM
-    text(page, `Certificate no. ${v.certNo}`, R, 36 * MM, sans, 8, { align: 'right', color: ink })
-    text(page, 'Verify at:', R, 31.5 * MM, sans, 7.5, { align: 'right', color: grey })
-    text(page, verifyUrl, R, 27.5 * MM, sans, 7.5, { align: 'right', color: link, maxWidth: 95 * MM })
-    text(page, 'techcadd has confirmed the identity of this student and their completion of the course.', R, 21 * MM, sans, 6.5, { align: 'right', color: grey })
+    await drawCertOps(doc, page, ops)
   } else {
     const pattern = hex('#9db7e0')
     page.drawRectangle({ x: 0, y: 0, width: 72 * MM, height: H, color: hex('#eef3f9') })

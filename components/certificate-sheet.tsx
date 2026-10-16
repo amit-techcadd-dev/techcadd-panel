@@ -1,8 +1,9 @@
 import { PrintButton } from '@/components/print-button'
 import { arcLetters, durationText, fmtCertDate, ring, rosette, SEAL_TOP } from '@/lib/cert-art'
+import { CERT_FONT_FILES, CERT_FONT_WEIGHT, qrPath, type CertFont, type CertOp } from '@/lib/cert-course'
 
 // The two techcadd certificates, A4 landscape:
-//   course  — Course Completion Certificate: the student on the left, a grey ribbon with the techcadd seal on the right.
+//   course  — Course Completion Certificate: drawn from lib/cert-course.ts (the same layout the PDF draws).
 //   project — Project Certificate: a side column with the seal and the course details, the project on the right.
 // Both carry the logo, the certificate number, the issue date and a QR code that opens the public verification.
 
@@ -34,7 +35,7 @@ function Signers({ list, style }: { list: Signer[]; style: React.CSSProperties }
 const NAVY = '#1f2a6b'
 const SERIF = '"Cambria", "Georgia", "Times New Roman", serif'
 
-export function CertificateSheet({ v, hash, qr, verifyUrl, kind }: { v: CertData; hash: string; qr: string; verifyUrl: string; kind: CertKind }) {
+export function CertificateSheet({ v, hash, qr, verifyUrl, kind, ops }: { v: CertData; hash: string; qr: string; verifyUrl: string; kind: CertKind; ops: CertOp[] }) {
   const pdf = `/verify/${hash}/certificate/pdf${kind === 'project' ? '?kind=project' : ''}`
   return (
     <main style={{ background: '#e5e7eb', minHeight: '100vh', padding: '20px 12px', display: 'grid', justifyItems: 'center', gap: 16 }}>
@@ -43,6 +44,8 @@ export function CertificateSheet({ v, hash, qr, verifyUrl, kind }: { v: CertData
         @media print { html, body { background: #fff !important } main { padding: 0 !important; background: #fff !important } .no-print { display: none !important } .sheet { box-shadow: none !important } }
         .sheet { position: relative; width: 297mm; height: 210mm; max-width: 100%; background: #fff; box-shadow: 0 10px 40px #0003; overflow: hidden; box-sizing: border-box; color: #2f3440; font-family: ${SERIF} }
         .sheet svg.art { position: absolute; inset: 0; width: 100%; height: 100% }
+        ${(Object.keys(CERT_FONT_FILES) as CertFont[]).map((f) => `@font-face { font-family: CertPoppins; font-weight: ${CERT_FONT_WEIGHT[f]}; src: url(/fonts/pdf/${CERT_FONT_FILES[f]}.ttf) format('truetype'); font-display: block }`).join(' ')}
+        .sheet svg.course text { font-family: CertPoppins, system-ui, sans-serif; font-kerning: none; text-rendering: geometricPrecision }
         .cert-tabs { display: flex; gap: 6px } .cert-tabs a { padding: 8px 14px; border-radius: 999px; background: #fff; color: #1f2a6b; font: 600 13px system-ui; text-decoration: none; border: 1px solid #c7cbe3 } .cert-tabs a.on { background: #1f2a6b; color: #fff }
       `}</style>
       <div className="no-print" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
@@ -54,7 +57,7 @@ export function CertificateSheet({ v, hash, qr, verifyUrl, kind }: { v: CertData
         )}
         <PrintButton pdfHref={pdf} />
       </div>
-      {kind === 'project' ? <ProjectSheet v={v} qr={qr} verifyUrl={verifyUrl} /> : <CourseSheet v={v} qr={qr} verifyUrl={verifyUrl} />}
+      {kind === 'project' ? <ProjectSheet v={v} qr={qr} verifyUrl={verifyUrl} /> : <CourseSheet ops={ops} revoked={v.revoked} />}
       <div className="no-print" style={{ fontSize: 12, color: '#6b7280' }}>Verify: {verifyUrl}</div>
     </main>
   )
@@ -89,51 +92,22 @@ function Qr({ qr, size }: { qr: string; size: number }) {
   return <div style={{ width: `${size}mm`, height: `${size}mm` }} dangerouslySetInnerHTML={{ __html: qr }} />
 }
 
-/** Course Completion Certificate. */
-function CourseSheet({ v, qr, verifyUrl }: { v: CertData; qr: string; verifyUrl: string }) {
-  const span = [fmtCertDate(v.joined), fmtCertDate(v.ended ?? v.issuedAt)].filter(Boolean).join(' – ')
-  const dur = durationText(v.durationWeeks, v.hours)
+/** Course Completion Certificate: the layout's shapes, text and images as one SVG in mm. */
+function CourseSheet({ ops, revoked }: { ops: CertOp[]; revoked: boolean }) {
   return (
     <div className="sheet">
-      <svg className="art" viewBox="0 0 297 210" aria-hidden>
-        {/* frame with square corners, as on the design */}
-        <rect x={4} y={4} width={289} height={202} fill="none" stroke="#b9bcc4" strokeWidth={0.6} />
-        <rect x={6} y={6} width={285} height={198} fill="none" stroke="#d6d8de" strokeWidth={0.3} />
-        {[[4, 4], [289, 4], [4, 202], [289, 202]].map(([x, y]) => <rect key={`${x}${y}`} x={x - 1.6} y={y - 1.6} width={3.2} height={3.2} fill="#fff" stroke="#9aa0ab" strokeWidth={0.4} />)}
-        {/* the soft security pattern behind the text */}
-        <g fill="none" stroke="#f3c98b" strokeWidth={0.12} opacity={0.32}>{rosette(120, 118, 95, 46, 60).map((d, i) => <path key={i} d={d} />)}</g>
-        <g fill="none" stroke="#f3c98b" strokeWidth={0.12} opacity={0.26}>{rosette(232, 70, 70, 34, 48).map((d, i) => <path key={i} d={d} />)}</g>
-        {/* the ribbon on the right, cut to a point at the bottom */}
-        <path d="M200,4 H262 V150 L231,168 L200,150 Z" fill="#dfe3ea" stroke="#c4cad6" strokeWidth={0.4} />
-        <path d="M203,4 V148.5 L231,164.5 L259,148.5 V4" fill="none" stroke="#fff" strokeWidth={0.5} />
-        <Seal cx={231} cy={104} r={24} color="#5b6170" />
+      <svg className="art course" viewBox="0 0 297 210" aria-label="Course completion certificate">
+        {ops.map((o, i) => {
+          switch (o.k) {
+            case 'path': return <path key={i} d={o.d} fill={o.fill ?? 'none'} stroke={o.stroke} strokeWidth={o.sw} opacity={o.opacity} strokeLinecap={o.round ? 'round' : undefined} strokeLinejoin={o.round ? 'round' : undefined} />
+            case 'text': return <text key={i} x={o.x} y={o.y} fontSize={o.size} fontWeight={CERT_FONT_WEIGHT[o.font]} fill={o.fill} letterSpacing={o.track ? o.track * o.size : undefined} xmlSpace="preserve">{o.s}</text>
+            case 'glyph': return <text key={i} x={-o.w / 2} y={o.size * 0.35} transform={`translate(${o.x} ${o.y}) rotate(${o.rot})`} fontSize={o.size} fontWeight={CERT_FONT_WEIGHT[o.font]} fill={o.fill} xmlSpace="preserve">{o.ch}</text>
+            case 'img': return <image key={i} href={o.src} x={o.x} y={o.y} width={o.w} height={o.h} preserveAspectRatio="xMidYMax meet" />
+            case 'qr': return <path key={i} d={qrPath(o.text, o.x, o.y, o.size)} fill={o.fill} />
+          }
+        })}
       </svg>
-
-      <img src="/tce-logo.png" alt="techcadd" style={{ position: 'absolute', left: '22mm', top: '22mm', width: '92mm' }} />
-      <div style={{ position: 'absolute', left: '205mm', width: '52mm', top: '24mm', textAlign: 'center', fontSize: '5.2mm', letterSpacing: '0.18em', color: '#3a3f4b', lineHeight: 1.5 }}>COURSE<br />COMPLETION<br />CERTIFICATE</div>
-
-      <div style={{ position: 'absolute', left: '22mm', top: '62mm', width: '170mm' }}>
-        <div style={{ fontSize: '3.6mm', color: '#555b66', letterSpacing: '0.04em' }}>{fmtCertDate(v.issuedAt)}</div>
-        <div style={{ marginTop: '9mm', fontSize: '10mm', letterSpacing: '0.08em', color: '#2b2f38', lineHeight: 1.1, textTransform: 'uppercase' }}>{v.name}</div>
-        <div style={{ marginTop: '6mm', fontSize: '3.8mm', color: '#555b66' }}>has successfully completed</div>
-        <div style={{ marginTop: '4mm', fontSize: '6.6mm', color: NAVY, lineHeight: 1.2 }}>{v.course}</div>
-        <div style={{ marginTop: '4mm', fontSize: '3.6mm', color: '#555b66', lineHeight: 1.6 }}>
-          a {dur ? `${dur} ` : ''}course in {v.department} at techcadd, {v.branch}{span ? `, ${span}` : ''}.
-        </div>
-      </div>
-
-      <Signers list={v.signatures.course} style={{ left: '22mm', bottom: '22mm' }} />
-
-      <div style={{ position: 'absolute', right: '24mm', bottom: '18mm', display: 'flex', gap: '4mm', alignItems: 'flex-end', textAlign: 'right', fontFamily: 'system-ui, sans-serif' }}>
-        <div style={{ fontSize: '2.8mm', color: '#555b66', lineHeight: 1.6 }}>
-          <div>Certificate no. <strong style={{ color: '#2b2f38' }}>{v.certNo}</strong></div>
-          <div>Verify at:</div>
-          <div style={{ color: '#1d4ed8', textDecoration: 'underline', maxWidth: '80mm', wordBreak: 'break-all' }}>{verifyUrl}</div>
-          <div style={{ maxWidth: '80mm' }}>techcadd has confirmed the identity of this student and their completion of the course.</div>
-        </div>
-        <Qr qr={qr} size={20} />
-      </div>
-      {v.revoked && <Revoked />}
+      {revoked && <Revoked />}
     </div>
   )
 }

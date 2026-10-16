@@ -1,6 +1,8 @@
 import { notFound } from 'next/navigation'
 import { CertificateSheet } from '@/components/certificate-sheet'
 import { appOrigin, qrSvg } from '@/lib/app-url'
+import { courseCertInput } from '@/lib/cert-course-input'
+import { courseCertOps } from '@/lib/cert-course'
 import { verifyCertificate } from '@/modules/certificates/service'
 
 export const dynamic = 'force-dynamic'
@@ -13,5 +15,6 @@ export default async function CertificatePage({ params, searchParams }: { params
   if (!v.found) notFound()
   const kind = (await searchParams).kind === 'project' && v.projectCertificate ? 'project' : 'course'
   const verifyUrl = `${await appOrigin()}/verify/${hash}`
-  return <CertificateSheet v={v} hash={hash} kind={kind} qr={await qrSvg(verifyUrl)} verifyUrl={verifyUrl} />
+  const ops = kind === 'course' ? courseCertOps(courseCertInput(v, verifyUrl)) : []
+  return <CertificateSheet v={v} hash={hash} kind={kind} ops={ops} qr={await qrSvg(verifyUrl)} verifyUrl={verifyUrl} />
 }
