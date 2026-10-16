@@ -54,8 +54,9 @@ function fit(s: string, font: CertFont, size: number, max: number, min: number) 
   return { s: t, size: z }
 }
 
-// LOGO is the navy of the techcadd logo (public/tce-logo.png): the course title, the bars, the wave, the frame and the stamp
-const LOGO = '#0a1d6b', NAVY = LOGO, INK = '#1f2a5a', BLUE = LOGO, SOFT = '#c9d6f3', STAMP = LOGO
+// LOGO is the navy of the techcadd logo (public/tce-logo.png), in place of a bright blue: the course title, the bars,
+// the wave and the frame. The dark text, the QR code and the stamp keep their own colours.
+const LOGO = '#0a1d6b', NAVY = '#16205c', INK = '#1f2a5a', BLUE = LOGO, SOFT = '#c9d6f3', STAMP = '#26359a'
 
 /** A rounded rectangle as a path. */
 const rrect = (x: number, y: number, w: number, h: number, r: number) =>
@@ -217,7 +218,7 @@ export function courseCertOps(v: CourseCertInput): CertOp[] {
   // the side panel: the motto, the QR code, the certificate ID and the date of issue
   for (const [i, s] of ['EMPOWERING', 'SKILLS FOR A', 'BETTER', 'TOMORROW'].entries()) centred(262, 33.8 + i * 6.2, s, 'regular', 4.5, INK, 0.147)
   ops.push({ k: 'path', d: rrect(255, 59, 14.3, 0.9, 0.45), fill: LOGO })
-  ops.push({ k: 'qr', x: 248.4, y: 74.4, size: 27.4, text: v.verifyUrl, fill: LOGO })
+  ops.push({ k: 'qr', x: 248.4, y: 74.4, size: 27.4, text: v.verifyUrl, fill: '#0d1333' })
   centred(262, 111, 'Scan to Verify', 'medium', 3.5, NAVY)
   ops.push(line(255.5, 118.5, 268.5, 118.5, '#9fb1df', 0.25))
   centred(262, 127.4, 'Certificate ID', 'light', 3.4, INK)
