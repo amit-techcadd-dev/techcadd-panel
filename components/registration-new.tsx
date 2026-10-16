@@ -18,7 +18,7 @@ import { planLabel, planLimits } from '@/modules/fees/plan'
 import { Err } from '@/components/modal'
 import { PhotoCapture } from '@/components/photo-capture'
 import type { TemplateRef } from '@/modules/letters/service'
-import { registrationTemplateOptions } from '@/lib/letters/options'
+import { companyTemplateOptions, letterCompaniesOf } from '@/lib/letters/options'
 import type { Catalogs } from '@/modules/catalog/service'
 import { formatAadhaar, isValidAadhaar } from '@/modules/people/aadhaar'
 import type { CallForRegistration, EnquiryForRegistration, RegistrationForUpgrade, SourceFilter, StudentPrefill } from '@/modules/registrations/service'
@@ -113,8 +113,8 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
   const [ownSlot, setOwnSlot] = useState(false) // class time typed by hand instead of one of the slots
   const [custom, setCustom] = useState<Custom>(NO_CUSTOM)
   const [projectCert, setProjectCert] = useState(false) // a project certificate comes with the course certificate
-  // internship letters the student needs, and the template for each ('' = Standard)
-  const [letters, setLetters] = useState({ offer: false, completion: false, offerTpl: '', completionTpl: '' })
+  // internship letters the student needs, the company they come from ('' = the main one) and the template for each ('' = Standard)
+  const [letters, setLetters] = useState({ offer: false, completion: false, offerTpl: '', completionTpl: '', company: '' })
   const [photo, setPhoto] = useState<Blob | null>(null)
   const [photoUrl, setPhotoUrl] = useState('')
   const [idCard, setIdCard] = useState<File | null>(null) // a picture or PDF of the Aadhaar card (optional)
@@ -237,6 +237,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
         projectCertificate: projectCert,
         internshipOffer: letters.offer, internshipCompletion: letters.completion,
         offerTemplateId: letters.offer && letters.offerTpl ? letters.offerTpl : null, completionTemplateId: letters.completion && letters.completionTpl ? letters.completionTpl : null,
+        letterCompanyId: (letters.offer || letters.completion) && letters.company ? letters.company : null,
       })
       if (!res.ok || !res.data) return setError(res.ok ? 'Could not register' : res.error)
       let note = ''
@@ -431,6 +432,9 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
                 </div>
                 <small className="reg-note">Yes: the student also gets a project certificate with the course certificate.</small>
               </div>
+              {(letters.offer || letters.completion) && (
+                <label>Company the letters come from<select value={letters.company || letterCompaniesOf(templates)[0]?.id || ''} onChange={(e) => setLetters((l) => ({ ...l, company: e.target.value, offerTpl: '', completionTpl: '' }))}>{letterCompaniesOf(templates).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select><small className="reg-note">Its templates, letterhead and stamp make the letters.</small></label>
+              )}
               {([['offer', 'offerTpl', 'Internship selection letter', 'internship_offer'], ['completion', 'completionTpl', 'Internship completion letter', 'internship_completion']] as const).map(([on, tpl, label, kind]) => (
                 <div key={on} className="reg-field">
                   <span className="reg-field-label">{label}</span>
@@ -439,7 +443,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
                     <button type="button" role="radio" aria-checked={letters[on]} className={letters[on] ? 'on' : ''} onClick={() => setLetters((l) => ({ ...l, [on]: true }))}>Yes</button>
                   </div>
                   {letters[on] && <select className="reg-tpl" value={letters[tpl]} onChange={(e) => setLetters((l) => ({ ...l, [tpl]: e.target.value }))} aria-label={`${label} template`}>
-                    {registrationTemplateOptions(templates, kind).map((o) => <option key={o.value || 'std'} value={o.value}>{o.label}</option>)}
+                    {companyTemplateOptions(templates, kind, letters.company).map((o) => <option key={o.value || 'std'} value={o.value}>{o.label}</option>)}
                   </select>}
                   <small className="reg-note">{letters[on] ? 'The letter is set up in Internship Requests, where the role, stipend and hours are added. Can be changed later.' : 'Yes if this student needs it.'}</small>
                 </div>
@@ -574,7 +578,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
                   ['Type', kind === 'upgrade' ? `Upgrade${prev ? ` from ${prev.regNo}` : ''}` : 'New registration'],
                   ['Department', catalogs.departments.find((d) => d.id === f.deptId)?.name ?? '—'], ['Course', courseName],
                   ...(custom.on ? [['Modules', custom.modules.filter((m) => m.name.trim()).map((m) => (byModule ? `${m.name} (${inr(rupees(m.fee))})` : m.name)).join(', ') || '—'] as [string, string]] : []),
-                  ['Course duration', courseTime], ['Mode of classes', lookup(catalogs.classModes, f.classModeId)], ['Project certificate', projectCert ? 'Included' : 'Not included'], ['Internship letters', [letters.offer && `Selection (${templates.find((t) => t.kind === 'internship_offer' && (t.id ?? '') === letters.offerTpl)?.name ?? 'Standard'})`, letters.completion && `Completion (${templates.find((t) => t.kind === 'internship_completion' && (t.id ?? '') === letters.completionTpl)?.name ?? 'Standard'})`].filter(Boolean).join(', ') || 'None'],
+                  ['Course duration', courseTime], ['Mode of classes', lookup(catalogs.classModes, f.classModeId)], ['Project certificate', projectCert ? 'Included' : 'Not included'], ['Internship letters', [letters.offer && `Selection (${templates.find((t) => t.kind === 'internship_offer' && (t.id ?? '') === letters.offerTpl)?.name ?? 'Standard'})`, letters.completion && `Completion (${templates.find((t) => t.kind === 'internship_completion' && (t.id ?? '') === letters.completionTpl)?.name ?? 'Standard'})`].filter(Boolean).join(', ').replace(/^(?=.)/, `${letterCompaniesOf(templates).find((c) => c.id === letters.company)?.name ?? letterCompaniesOf(templates)[0]?.name ?? ''}: `) || 'None'],
                   ['Class time', `${DAILY.find(([v]) => v === f.dailyMin)?.[1] ?? '—'} a day, ${f.daysPerWeek} days a week${classTime ? ` (${classTime})` : ''}`],
                   ['Course hours', totalHours ? `${totalHours} hours` : '—'], ['Expected to finish', endDate ? `${fmtDay(endDate)} (${span(runDays)})` : '—'],
                   ['Course fee', inr(feePaise)], [`GST (${f.gstPct}%)`, money(totalPaise - feePaise)], ['Total fees', inr(totalPaise)],

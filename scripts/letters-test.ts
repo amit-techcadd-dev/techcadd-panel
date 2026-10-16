@@ -6,7 +6,9 @@ import { eq } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
 import { branches, internships, users } from '../lib/db/schema'
 import { applyTenant, type Actor } from '../lib/db/withTenant'
-import { companyArt, createInternship, createTemplate, issueOffer, letterFor, listCompanies, listTemplates, saveCompany, saveTemplate } from '../modules/letters/service'
+import { companyArt, createInternship, createTemplate, issueOffer, letterFor, lettersFromRegistrations, listCompanies, listTemplates, saveCompany, saveTemplate, setRegistrationLetters } from '../modules/letters/service'
+import { createRegistration } from '../modules/registrations/service'
+import { departments } from '../lib/db/schema'
 
 class Rollback extends Error {}
 let failed = 0
@@ -60,6 +62,15 @@ async function main() {
       await issueOffer(tx, manager, intern.id)
       const [issued] = await tx.select({ text: internships.offerText }).from(internships).where(eq(internships.id, intern.id))
       check('issuing freezes the company\'s wording', !!issued.text?.includes('welcome to Syntax Developer'))
+
+      // a registration says which company its letters come from; setting up the intern takes it over
+      const [dept] = await tx.select().from(departments).limit(1)
+      const reg = await createRegistration(tx, manager, { person: { firstName: 'Reg', lastName: 'Intern', phone: '9811100001' }, departmentId: dept.id, totalFee: 100000, enrollmentDate: '2026-10-01', internshipOffer: true, offerTemplateId: synTpl, letterCompanyId: syntax.id }, { quiet: true })
+      const waiting = (await lettersFromRegistrations(tx, manager, { branchId: b.id })).find((r) => r.registrationId === reg.id)
+      check('a registration’s letters come from its company', waiting?.prefill.companyId === syntax.id, JSON.stringify(waiting?.prefill.companyId))
+      await throws('a registration cannot take another company’s template', () => setRegistrationLetters(tx, manager, reg.id, { offer: true, completion: false, offerTemplateId: synTpl, completionTemplateId: null, companyId: techcadd.id }), /chosen company/)
+      await setRegistrationLetters(tx, manager, reg.id, { offer: true, completion: false, offerTemplateId: null, completionTemplateId: null, companyId: techcadd.id })
+      check('changing it moves the letters to the other company', (await lettersFromRegistrations(tx, manager, { branchId: b.id })).find((r) => r.registrationId === reg.id)?.prefill.companyId === techcadd.id)
 
       await applyTenant(tx, head)
       check('an uploaded-less company has no stamp; techcadd has its own', (await companyArt(tx, syntax.id)).stamp === null && (await companyArt(tx, techcadd.id)).stamp !== null)

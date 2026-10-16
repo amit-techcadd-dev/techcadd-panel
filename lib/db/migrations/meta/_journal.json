@@ -631,6 +631,13 @@
       "when": 1791872000000,
       "tag": "0089_letter_companies",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1791958400000,
+      "tag": "0090_registration_letter_company",
+      "breakpoints": true
     }
   ]
 }

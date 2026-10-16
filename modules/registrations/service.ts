@@ -96,6 +96,7 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
       courseHours: input.courseHours ?? null, expectedEndDate: input.expectedEndDate ?? null, totalFee, listFee: input.listFee ?? null, courseFee: input.courseFee ?? null, gstAmount: input.gstAmount ?? null, projectCertificate: input.projectCertificate ?? false,
       internshipOffer: input.internshipOffer ?? false, internshipCompletion: input.internshipCompletion ?? false,
       offerTemplateId: input.internshipOffer ? input.offerTemplateId ?? null : null, completionTemplateId: input.internshipCompletion ? input.completionTemplateId ?? null : null,
+      letterCompanyId: input.internshipOffer || input.internshipCompletion ? input.letterCompanyId ?? null : null,
       createdBy: actor.userId,
     })
     .returning()

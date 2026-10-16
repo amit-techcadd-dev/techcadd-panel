@@ -481,7 +481,7 @@ export async function lettersFromRegistrations(tx: Tx, actor: Actor, q: { q?: st
   const like = term ? `%${term.replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null
   const rows = (await tx.execute<Record<string, unknown>>(sql`
     select r.id, r.reg_no, r.internship_offer, r.internship_completion, r.offer_template_id, r.completion_template_id,
-      (select t.company_id from letter_templates t where t.id = coalesce(r.offer_template_id, r.completion_template_id)) as company_id,
+      coalesce(r.letter_company_id, (select t.company_id from letter_templates t where t.id = coalesce(r.offer_template_id, r.completion_template_id))) as company_id,
       coalesce(r.joining_date, r.enrollment_date)::text as from_date, coalesce(r.expected_end_date, coalesce(r.joining_date, r.enrollment_date))::text as to_date, r.expected_end_date::text as end_date,
       trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.gender, p.phone, p.email, p.address, co.title as course, co.skills, br.name as branch, br.address as branch_address, br.city as branch_city
     from registrations r join persons p on p.id = r.person_id join branches br on br.id = r.branch_id left join courses co on co.id = r.course_id
@@ -505,14 +505,18 @@ export async function lettersFromRegistrations(tx: Tx, actor: Actor, q: { q?: st
 }
 
 /** A registration's internship letters (which, and from which template); changeable later. Unissued letters follow. */
-export async function setRegistrationLetters(tx: Tx, actor: Actor, registrationId: string, v: { offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null }) {
+export async function setRegistrationLetters(tx: Tx, actor: Actor, registrationId: string, v: { offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null; companyId?: string | null }) {
   assertCan(actor, 'update', 'registration')
+  const companyId = await companyOr(tx, v.companyId)
+  await checkTemplates(tx, companyId, [v.offer ? v.offerTemplateId : null, v.completion ? v.completionTemplateId : null])
   const [r] = await tx.update(registrations).set({
-    internshipOffer: v.offer, internshipCompletion: v.completion,
+    internshipOffer: v.offer, internshipCompletion: v.completion, letterCompanyId: v.offer || v.completion ? companyId : null,
     offerTemplateId: v.offer ? v.offerTemplateId || null : null, completionTemplateId: v.completion ? v.completionTemplateId || null : null,
   }).where(eq(registrations.id, registrationId)).returning({ id: registrations.id })
   if (!r) throw new Error('Registration not found')
-  // an intern already set up for this registration takes the new templates for the letters not issued yet
+  // an intern already set up for this registration takes the new company (while no letter is issued) and templates
+  // for the letters not issued yet
+  await tx.execute(sql`update internships set company_id = ${companyId}::uuid where registration_id = ${registrationId} and status <> 'cancelled' and offer_text is null and completion_text is null`)
   await tx.execute(sql`update internships set
       offer_template_id = case when offer_text is null then ${v.offerTemplateId || null}::uuid else offer_template_id end,
       completion_template_id = case when completion_text is null then ${v.completionTemplateId || null}::uuid else completion_template_id end
@@ -521,6 +525,6 @@ export async function setRegistrationLetters(tx: Tx, actor: Actor, registrationI
 }
 
 export async function registrationLetters(tx: Tx, registrationId: string) {
-  const [r] = await tx.select({ offer: registrations.internshipOffer, completion: registrations.internshipCompletion, offerTemplateId: registrations.offerTemplateId, completionTemplateId: registrations.completionTemplateId }).from(registrations).where(eq(registrations.id, registrationId))
+  const [r] = await tx.select({ offer: registrations.internshipOffer, completion: registrations.internshipCompletion, offerTemplateId: registrations.offerTemplateId, completionTemplateId: registrations.completionTemplateId, companyId: registrations.letterCompanyId }).from(registrations).where(eq(registrations.id, registrationId))
   return r ?? null
 }

@@ -1199,7 +1199,7 @@ export async function deleteLetterTemplateAction(id: string) {
   if (res.ok) revalidatePath('/letter-templates')
   return res
 }
-export async function setRegistrationLettersAction(registrationId: string, v: { offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null }) {
+export async function setRegistrationLettersAction(registrationId: string, v: { offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null; companyId?: string | null }) {
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => setRegistrationLetters(tx, actor, registrationId, v)))
@@ -1211,12 +1211,12 @@ export async function registrationLettersAction(registrationId: string) {
   return run(() => withTenant(actor, async (tx) => ({ letters: await registrationLetters(tx, registrationId), templates: await listTemplates(tx), options: await registrationOptions(tx, registrationId) })))
 }
 /** Edit registration: project certificate, mode of classes and internship letters, saved together. */
-export async function saveRegistrationEditAction(registrationId: string, v: { projectCertificate: boolean; classModeId: string | null; offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null }) {
+export async function saveRegistrationEditAction(registrationId: string, v: { projectCertificate: boolean; classModeId: string | null; offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null; companyId?: string | null }) {
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => {
     await updateRegistrationOptions(tx, actor, registrationId, { projectCertificate: v.projectCertificate, classModeId: v.classModeId })
-    await setRegistrationLetters(tx, actor, registrationId, { offer: v.offer, completion: v.completion, offerTemplateId: v.offerTemplateId, completionTemplateId: v.completionTemplateId })
+    await setRegistrationLetters(tx, actor, registrationId, { offer: v.offer, completion: v.completion, offerTemplateId: v.offerTemplateId, completionTemplateId: v.completionTemplateId, companyId: v.companyId })
   }))
   if (res.ok) revalidatePath('/', 'layout')
   return res
