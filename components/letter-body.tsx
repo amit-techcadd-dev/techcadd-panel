@@ -9,13 +9,23 @@ const Line = ({ parts }: { parts: Inline[] }) => (
   <>{parts.map((p, i) => (p.missing ? <mark key={i} className="lt-missing" title="Fill this in on the intern's details">{p.text}</mark> : p.bold ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>))}</>
 )
 
+const CLOSING = /^(regards|warm regards|best regards|yours (sincerely|faithfully|truly)|sincerely),?$/i
+
 /** The letter cut into pieces that may go to a new page: headings, paragraphs and single list items (numbering kept). */
 function pieces(text: string): { node: ReactNode; keepWithNext?: boolean }[] {
   const out: { node: ReactNode; keepWithNext?: boolean }[] = []
   toBlocks(text).forEach((b, i) => {
     if (b.type === 'h1') out.push({ node: <h1 key={i}><Line parts={b.lines[0]} /></h1>, keepWithNext: true })
     else if (b.type === 'h2') out.push({ node: <h2 key={i}><Line parts={b.lines[0]} /></h2>, keepWithNext: true })
-    else if (b.type === 'p') out.push({ node: <p key={i}>{b.lines.map((l, j) => <Fragment key={j}>{j > 0 && <br />}<Line parts={l} /></Fragment>)}</p> })
+    else if (b.type === 'p') {
+      out.push({ node: <p key={i}>{b.lines.map((l, j) => <Fragment key={j}>{j > 0 && <br />}<Line parts={l} /></Fragment>)}</p> })
+      // the sign-off: the authorised signatory's stamp and signature (public/letters/stamp-signature.png) under "Regards,",
+      // kept on the same page as the name that follows
+      if (CLOSING.test(b.lines.map((l) => l.map((x) => x.text).join('')).join(' ').trim())) {
+        out[out.length - 1].keepWithNext = true
+        out.push({ node: <img key={`${i}-sign`} className="lt-sign" src="/letters/stamp-signature.png" alt="Authorised signatory's stamp and signature" />, keepWithNext: true })
+      }
+    }
     else if (b.type === 'ol') b.items.forEach((it, j) => out.push({ node: <ol key={`${i}-${j}`} start={j + 1}><li><Line parts={it} /></li></ol> }))
     else b.items.forEach((it, j) => out.push({ node: <ul key={`${i}-${j}`}><li><Line parts={it} /></li></ul> }))
   })
@@ -42,8 +52,9 @@ export function LetterSheet({ text, refNo, date, draft, cancelled }: { text: str
       let used = 0
       hs.forEach((h, i) => {
         if (used > 0 && used + h > room) {
-          // a heading left alone at the foot of a page goes over with its text
-          const start = i > 1 && all[i - 1].keepWithNext && next[next.length - 1] !== i - 1 ? i - 1 : i
+          // a heading (or the sign-off: "Regards," and the stamp) left alone at the foot of a page goes over with its text
+          let start = i
+          while (start > 1 && all[start - 1].keepWithNext && next[next.length - 1] !== start - 1) start--
           next.push(start)
           used = hs.slice(start, i + 1).reduce((a, b) => a + b, 0)
         } else used += h

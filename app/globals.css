@@ -1155,6 +1155,7 @@ html:has(.sp) { scroll-behavior: smooth; }
 .lt-body h1 { margin: 0 0 6mm; text-align: center; font-size: 15pt; letter-spacing: .04em; color: #1f2a6b; }
 .lt-body h2 { margin: 4.5mm 0 1.6mm; font-size: 12pt; color: #1f2a6b; }
 .lt-body p { margin: 0 0 2.8mm; text-align: justify; }
+.lt-body .lt-sign { display: block; width: 38mm; height: auto; margin: -1.5mm 0 1mm -1mm; }
 .lt-body ol, .lt-body ul { margin: 0 0 1.4mm; padding-left: 7mm; } .lt-body li { margin: 0; }
 .lt-piece:has(> ol, > ul) + .lt-piece:not(:has(> ol, > ul)) { margin-top: 2.2mm; }
 .lt-missing { padding: 0 3px; border-radius: 3px; background: #fde68a; color: #92400e; font-family: system-ui, sans-serif; font-size: 9pt; }
