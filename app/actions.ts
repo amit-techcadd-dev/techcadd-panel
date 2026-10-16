@@ -1323,8 +1323,10 @@ export async function testBranchEmailAction(to: string) {
   })
 }
 
+// "+91", "91 " or an empty box all mean India's 91: only the digits are kept
+const countryCode = z.string().nullish().transform((v) => (v ?? '').replace(/\D/g, '') || '91').pipe(z.string().regex(/^\d{1,4}$/, 'Country code: 1 to 4 digits, e.g. 91'))
 const waSettings = z.object({
-  enabled: z.boolean(), provider: z.enum(['aisensy', 'meta']), countryCode: z.string().trim().regex(/^\d{1,4}$/, 'Country code: digits, e.g. 91'),
+  enabled: z.boolean(), provider: z.enum(['aisensy', 'meta']), countryCode,
   campaigns: z.partialRecord(z.enum(WA_KEYS as [WaMessageKey, ...WaMessageKey[]]), z.string().trim().max(120)).default({}),
   off: z.array(z.enum(WA_EVENT_KEYS as [WaEventKey, ...WaEventKey[]])).max(20).default([]),
   phoneNumberId: z.string().trim().max(40).regex(/^\d*$/, 'The phone number ID is digits only'), businessAccountId: z.string().trim().max(40),
@@ -1355,7 +1357,7 @@ export async function saveWhatsappSettingsAction(config: z.input<typeof waSettin
     return reminders
   })
 }
-const smsSettings = z.object({ enabled: z.boolean(), provider: z.literal('msg91'), templateId: z.string().trim().max(80), senderId: z.string().trim().max(12), countryCode: z.string().trim().regex(/^\d{1,4}$/, 'Country code: digits, e.g. 91') })
+const smsSettings = z.object({ enabled: z.boolean(), provider: z.literal('msg91'), templateId: z.string().trim().max(80), senderId: z.string().trim().max(12), countryCode })
 export async function saveSmsSettingsAction(config: z.input<typeof smsSettings>, authKey: string | null) {
   return run(async () => { const a = await headOffice(); await saveConfig('sms', smsSettings.parse(config), { authKey: authKey ?? '' }, a.userId); await auditSettings(a, 'sms'); settingsSaved() })
 }
