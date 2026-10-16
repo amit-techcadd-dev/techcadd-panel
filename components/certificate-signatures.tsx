@@ -8,6 +8,7 @@ import { setSignatureChoiceAction } from '@/app/actions'
 import { Err } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { SignatureChoice } from '@/modules/catalog/categories'
+import { MAX_SIGNATURE_MB, shrinkSignature } from '@/lib/signature-file'
 
 const CHOICES: [SignatureChoice, string, string][] = [
   ['both', 'Both signatures', 'The authorised signatory and the instructor (the category head of the course).'],
@@ -29,7 +30,7 @@ export function CertificateSignatures({ choice, signer, image, canEdit }: {
 
   const save = () => start(async () => {
     setErr('')
-    const fd = new FormData(); fd.set('target', 'authorised'); fd.set('name', name); fd.set('title', title); if (file) fd.set('file', file)
+    const fd = new FormData(); fd.set('target', 'authorised'); fd.set('name', name); fd.set('title', title); if (file) fd.set('file', await shrinkSignature(file))
     const r = await fetch('/api/signatures', { method: 'POST', body: fd }).then((x) => x.json()).catch(() => ({ ok: false, error: 'Could not save' }))
     if (!r.ok) return setErr(r.error)
     notify('Authorised signature saved'); setFile(null); router.refresh()
@@ -51,7 +52,7 @@ export function CertificateSignatures({ choice, signer, image, canEdit }: {
       <div className="wl-form" style={{ maxWidth: 640 }}>
         <label>Name under the signature<input disabled={!canEdit} value={name} placeholder="e.g. Amit Kumar" onChange={(e) => setName(e.target.value)} /></label>
         <label>Title<input disabled={!canEdit} value={title} placeholder="e.g. Director" onChange={(e) => setTitle(e.target.value)} /></label>
-        {canEdit && <label className="wide">Signature image<input type="file" accept="image/png,image/jpeg" onChange={(e) => { const x = e.target.files?.[0] ?? null; setFile(x); setPreview(x ? URL.createObjectURL(x) : image) }} /><small className="reg-note">PNG or JPG, up to 1 MB. Dark ink on white, cropped close; a transparent PNG looks best.</small></label>}
+        {canEdit && <label className="wide">Signature image<input type="file" accept="image/png,image/jpeg" onChange={(e) => { const x = e.target.files?.[0] ?? null; setFile(x); setPreview(x ? URL.createObjectURL(x) : image) }} /><small className="reg-note">PNG or JPG, up to {MAX_SIGNATURE_MB} MB. Dark ink on white, cropped close; a transparent PNG looks best.</small></label>}
         <div className="wide sig-preview">{preview ? <img src={preview} alt="Authorised signature" /> : <span>No signature uploaded yet — certificates show a blank line to sign by hand.</span>}</div>
       </div>
       <Err msg={err} />

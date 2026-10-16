@@ -9,6 +9,7 @@ import { createCategoryAction, decideCategoryAction, updateCategoryAction } from
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { CategoryRow } from '@/modules/catalog/categories'
+import { MAX_SIGNATURE_MB, shrinkSignature } from '@/lib/signature-file'
 
 const STATUS = {
   approved: { label: 'Approved', tone: 'green' },
@@ -89,7 +90,7 @@ function CategoryForm({ row, isSuper, onClose, onDone }: { row: CategoryRow | nu
   const [pending, start] = useTransition()
   const upload = async (id: string) => {
     if (!file) return null
-    const fd = new FormData(); fd.set('target', 'category'); fd.set('id', id); fd.set('file', file)
+    const fd = new FormData(); fd.set('target', 'category'); fd.set('id', id); fd.set('file', await shrinkSignature(file))
     const r = await fetch('/api/signatures', { method: 'POST', body: fd }).then((x) => x.json()).catch(() => ({ ok: false, error: 'Could not upload the signature' }))
     return r.ok ? null : r.error as string
   }
@@ -109,7 +110,7 @@ function CategoryForm({ row, isSuper, onClose, onDone }: { row: CategoryRow | nu
           <label className="wide">Remark<textarea rows={2} value={f.remark} onChange={(e) => setF({ ...f, remark: e.target.value })} /></label>
           <label className="wide">Category head (instructor)<input value={f.headName} placeholder="Full name, as printed under the signature" onChange={(e) => setF({ ...f, headName: e.target.value })} /></label>
           <label className="wide">Head&apos;s signature<input type="file" accept="image/png,image/jpeg" onChange={(e) => { const x = e.target.files?.[0] ?? null; setFile(x); setPreview(x ? URL.createObjectURL(x) : null) }} />
-            <small className="reg-note">PNG or JPG, up to 1 MB. Sign in dark ink on white paper and crop close; a PNG with a transparent background looks best.{row?.hasSignature ? ' Leave empty to keep the current one.' : ''}</small></label>
+            <small className="reg-note">PNG or JPG, up to {MAX_SIGNATURE_MB} MB. Sign in dark ink on white paper and crop close; a PNG with a transparent background looks best.{row?.hasSignature ? ' Leave empty to keep the current one.' : ''}</small></label>
           {preview && <div className="wide sig-preview"><Signature size={14} /><img src={preview} alt="Signature preview" /></div>}
           {isSuper && row && <label className="wide" style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={f.isActive} onChange={(e) => setF({ ...f, isActive: e.target.checked })} style={{ width: 'auto', margin: 0 }} /> In use (shown when adding courses)</label>}
         </div>

@@ -10,7 +10,7 @@ import { departments, settings, signatureImages } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { sniffMime } from '@/modules/documents/service'
 
-export const MAX_SIGNATURE_BYTES = 1024 * 1024
+export const MAX_SIGNATURE_BYTES = 5 * 1024 * 1024 // a phone photo of the signature; the browser shrinks big ones first (lib/signature-file.ts)
 const isSuper = (a: Actor) => a.role === 'super_admin'
 /** A branch admin may ask for a category; head office adds them directly. */
 export const canRequestCategory = (a: Actor) => isSuper(a) || (!a.ownOnly && can(a, 'create', 'catalog'))
@@ -76,10 +76,10 @@ export async function decideCategory(tx: Tx, actor: Actor, id: string, approve: 
   await audit(tx, actor, { action: approve ? 'approve' : 'reject', entity: 'course_category', entityId: id, after: { reason: reason ?? null } })
 }
 
-/** A signature image: PNG or JPEG, up to 1 MB. */
+/** A signature image: PNG or JPEG, up to 5 MB. */
 function checkSignature(bytes: Buffer) {
   if (!bytes.length) throw new Error('The file is empty')
-  if (bytes.length > MAX_SIGNATURE_BYTES) throw new Error('The signature image must be 1 MB or smaller')
+  if (bytes.length > MAX_SIGNATURE_BYTES) throw new Error('The signature image must be 5 MB or smaller')
   const mime = sniffMime(bytes)
   if (mime !== 'image/png' && mime !== 'image/jpeg') throw new Error('Upload the signature as a PNG or JPG image (a PNG with a transparent background looks best)')
   return mime
