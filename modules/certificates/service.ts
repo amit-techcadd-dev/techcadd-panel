@@ -7,6 +7,7 @@ import { certHash, hashMatches } from '@/lib/certificate-hash'
 import { branches, certificateRequests, certificates, courses, departments, lookups, persons, registrations } from '@/lib/db/schema'
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
 import { nextCertNo } from '@/lib/numbering'
+import { cleanSignature } from '@/lib/signature-clean'
 import { authorisedSignatureInfo, getSignatureChoice, signatureImage } from '@/modules/catalog/categories'
 import type { ListQuery } from '@/lib/list-query'
 import { cleanQuery, inRange } from '@/lib/list-query-sql'
@@ -346,8 +347,9 @@ export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verific
 async function certSignatures(tx: Tx, deptId: string, dept: string, headName: string | null): Promise<CertSignatures> {
   const choice = await getSignatureChoice(tx)
   const info = await authorisedSignatureInfo(tx)
-  const authorised: CertSigner = { image: await signatureImage(tx, { authorised: true }), name: info?.name ?? null, title: info?.title || 'Authorised Signatory' }
-  const instructor: CertSigner = { image: await signatureImage(tx, { departmentId: deptId }), name: headName, title: `Instructor · ${dept}` }
+  // the paper around a photographed signature is made transparent (lib/signature-clean.ts)
+  const authorised: CertSigner = { image: cleanSignature(await signatureImage(tx, { authorised: true })), name: info?.name ?? null, title: info?.title || 'Authorised Signatory' }
+  const instructor: CertSigner = { image: cleanSignature(await signatureImage(tx, { departmentId: deptId })), name: headName, title: `Instructor · ${dept}` }
   return {
     course: choice === 'authorised' ? [authorised] : choice === 'instructor' ? [instructor] : [authorised, instructor], project: [{ ...instructor, title: `Category Head · ${dept}` }],
     authorisedImage: authorised.image, authorisedTitle: info?.title ?? null, headImage: instructor.image,

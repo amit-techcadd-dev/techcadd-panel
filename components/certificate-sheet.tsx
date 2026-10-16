@@ -1,6 +1,6 @@
 import { PrintButton } from '@/components/print-button'
 import { arcLetters, durationText, fmtCertDate, ring, rosette, SEAL_TOP } from '@/lib/cert-art'
-import { CERT_FONT_FILES, CERT_FONT_WEIGHT, qrPath, type CertFont, type CertOp } from '@/lib/cert-course'
+import { CERT_FONT_FILES, CERT_FONT_WEIGHT, certTextPath, qrPath, type CertFont, type CertOp } from '@/lib/cert-course'
 
 // The two techcadd certificates, A4 landscape:
 //   course  — Course Completion Certificate: drawn from lib/cert-course.ts (the same layout the PDF draws).
@@ -100,8 +100,10 @@ function CourseSheet({ ops, revoked }: { ops: CertOp[]; revoked: boolean }) {
         {ops.map((o, i) => {
           switch (o.k) {
             case 'path': return <path key={i} d={o.d} fill={o.fill ?? 'none'} stroke={o.stroke} strokeWidth={o.sw} opacity={o.opacity} strokeLinecap={o.round ? 'round' : undefined} strokeLinejoin={o.round ? 'round' : undefined} />
-            case 'text': return <text key={i} x={o.x} y={o.y} fontSize={o.size} fontWeight={CERT_FONT_WEIGHT[o.font]} fill={o.fill} letterSpacing={o.track ? o.track * o.size : undefined} xmlSpace="preserve">{o.s}</text>
-            case 'glyph': return <text key={i} x={-o.w / 2} y={o.size * 0.35} transform={`translate(${o.x} ${o.y}) rotate(${o.rot})`} fontSize={o.size} fontWeight={CERT_FONT_WEIGHT[o.font]} fill={o.fill} xmlSpace="preserve">{o.ch}</text>
+            // text as letter outlines (the same in every browser); as text only when the font lacks a letter
+            case 'text': { const d = certTextPath(o); return d ? <path key={i} d={d} fill={o.fill} /> : <text key={i} x={o.x} y={o.y} fontSize={o.size} fontWeight={CERT_FONT_WEIGHT[o.font]} fill={o.fill} letterSpacing={o.track ? o.track * o.size : undefined} xmlSpace="preserve">{o.s}</text> }
+            case 'glyph': { const d = certTextPath(o); if (d) return <path key={i} d={d} fill={o.fill} /> }
+              return <text key={i} x={-o.w / 2} y={o.size * 0.35} transform={`translate(${o.x} ${o.y}) rotate(${o.rot})`} fontSize={o.size} fontWeight={CERT_FONT_WEIGHT[o.font]} fill={o.fill} xmlSpace="preserve">{o.ch}</text>
             case 'img': return <image key={i} href={o.src} x={o.x} y={o.y} width={o.w} height={o.h} preserveAspectRatio="xMidYMax meet" />
             case 'qr': return <path key={i} d={qrPath(o.text, o.x, o.y, o.size)} fill={o.fill} />
           }

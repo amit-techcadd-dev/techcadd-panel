@@ -32,7 +32,8 @@ export type CourseCertInput = {
 }
 
 // ---- measuring (Poppins advance widths, no kerning: pdf-lib draws without it and the page switches it off) ----
-type Kit = { unitsPerEm: number; hasGlyphForCodePoint(cp: number): boolean; glyphForCodePoint(cp: number): { advanceWidth: number } }
+type GlyphPath = { scale(x: number, y: number): GlyphPath; translate(x: number, y: number): GlyphPath; rotate(rad: number): GlyphPath; toSVG(): string }
+type Kit = { unitsPerEm: number; hasGlyphForCodePoint(cp: number): boolean; glyphForCodePoint(cp: number): { advanceWidth: number; path: GlyphPath } }
 const kits = new Map<CertFont, Kit>()
 const kit = (f: CertFont) => {
   if (!kits.has(f)) kits.set(f, fontkit.create(readFileSync(join(process.cwd(), 'public', 'fonts', 'pdf', `${CERT_FONT_FILES[f]}.ttf`)) as Buffer) as unknown as Kit)
@@ -190,6 +191,28 @@ export function courseCertOps(v: CourseCertInput): CertOp[] {
   centred(262, 149.1, 'Date of Issue', 'light', 3.4, INK)
   centred(262, 155.7, fmtCertDate(v.issuedAt), 'semibold', 3.8, NAVY)
   return ops
+}
+
+/**
+ * A text (or turned letter) of the layout as the outlines of its Poppins letters, in mm: the page draws these instead of
+ * text, so every browser shows the certificate the same (no web font to load, nothing to fall back to). null when the
+ * font lacks a letter (e.g. a name in Gurmukhi): the page then writes it as text.
+ */
+export function certTextPath(o: Extract<CertOp, { k: 'text' } | { k: 'glyph' }>): string | null {
+  const k = kit(o.font), s = o.size / k.unitsPerEm
+  const text = o.k === 'text' ? o.s : o.ch
+  if ([...text].some((ch) => !/\s/.test(ch) && !k.hasGlyphForCodePoint(ch.codePointAt(0)!))) return null
+  const track = o.k === 'text' ? (o.track ?? 0) * o.size : 0
+  const rad = o.k === 'glyph' ? (o.rot * Math.PI) / 180 : 0
+  let d = '', at = o.k === 'text' ? 0 : -o.w / 2
+  for (const ch of text) {
+    const g = k.glyphForCodePoint(ch.codePointAt(0)!)
+    let p = g.path.scale(s, -s).translate(at, o.k === 'text' ? 0 : o.size * 0.35)
+    if (rad) p = p.rotate(rad)
+    d += p.translate(o.x, o.y).toSVG()
+    at += g.advanceWidth * s + track
+  }
+  return d
 }
 
 /** The QR code's dark modules as one path (both renderers draw this). */
