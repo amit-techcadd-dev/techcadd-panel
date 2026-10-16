@@ -206,7 +206,7 @@ function MessagingTab({ wa, sms }: { wa: NonNullable<SettingsData['admin']>['wha
   const [smsTo, setSmsTo] = useState('')
   const [error, setError] = useState<{ wa?: string; sms?: string }>({})
   const [pending, start] = useTransition()
-  const saveWa = () => start(async () => { const r = await saveWhatsappSettingsAction(w, { token: token || null, apiKey: apiKey || null }); setError({ ...error, wa: r.ok ? '' : r.error }); if (r.ok) { setToken(''); setApiKey(''); notify('WhatsApp settings saved'); router.refresh() } })
+  const saveWa = () => start(async () => { const r = await saveWhatsappSettingsAction(w, { token: token || null, apiKey: apiKey || null }); setError({ ...error, wa: r.ok ? '' : r.error }); if (r.ok) { setToken(''); setApiKey(''); notify(r.data ? 'WhatsApp is on: fee reminders now go on WhatsApp too' : 'WhatsApp settings saved'); router.refresh() } })
   const saveSms = () => start(async () => { const r = await saveSmsSettingsAction(s, authKey || null); setError({ ...error, sms: r.ok ? '' : r.error }); if (r.ok) { setAuthKey(''); notify('SMS settings saved'); router.refresh() } })
   const test = (ch: 'whatsapp' | 'sms', to: string) => start(async () => { const r = await testMessageAction(ch, to); if (!r.ok) return setError({ ...error, [ch === 'whatsapp' ? 'wa' : 'sms']: r.error }); notify(`Test sent to ${to} (${r.data})`) })
   const aisensy = w.provider !== 'meta'
@@ -223,7 +223,7 @@ function MessagingTab({ wa, sms }: { wa: NonNullable<SettingsData['admin']>['wha
           </select></label>
           <label>Country code for numbers<input value={w.countryCode} onChange={(e) => setW({ ...w, countryCode: e.target.value.trim() })} placeholder="91" /></label>
           {aisensy ? <>
-            <label className="wide">AiSensy API key{wa.hasApiKey && <span className="set-saved"> · saved — leave empty to keep it</span>}<PasswordInput value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={wa.hasApiKey ? '••••••••••' : 'AiSensy → Developer → API Campaign Key'} autoComplete="new-password" /></label>
+            <label className="wide">AiSensy API key{wa.hasApiKey && <span className="set-saved"> · saved — leave empty to keep it</span>}<PasswordInput value={apiKey} onChange={(e) => { setApiKey(e.target.value); if (!wa.hasApiKey && e.target.value.trim()) setW({ ...w, enabled: true }) }} placeholder={wa.hasApiKey ? '••••••••••' : 'AiSensy → Developer → API Campaign Key'} autoComplete="new-password" /></label>
             {WA_KEYS.map((k) => <label key={k}>{WA_MESSAGES[k].label}: API campaign<input value={w.campaigns?.[k] ?? ''} onChange={(e) => setW({ ...w, campaigns: { ...w.campaigns, [k]: e.target.value.trim() } })} placeholder={WA_MESSAGES[k].campaign} /></label>)}
           </> : <>
             <label>Phone number ID<input value={w.phoneNumberId} onChange={(e) => setW({ ...w, phoneNumberId: e.target.value.trim() })} placeholder="e.g. 123456789012345" /></label>

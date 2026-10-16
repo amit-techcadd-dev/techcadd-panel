@@ -11,7 +11,7 @@ import { withSystem, withTenant, type Actor } from '@/lib/db/withTenant'
 import { audit } from '@/lib/audit'
 import { deleteBatch, deleteCourse, deleteRegistration, deleteUser, deleteWebLeadSoft, purgeItem, restoreItem, type Kind as RecycleKind } from '@/modules/ops/recycle'
 import { z } from 'zod'
-import { branchEmailBlock, canManageBranchEmail, dropConfigCache, saveBranchEmail, saveConfig } from '@/lib/config/store'
+import { branchEmailBlock, canManageBranchEmail, dropConfigCache, getConfig, saveBranchEmail, saveConfig } from '@/lib/config/store'
 import { assertPublicHost } from '@/lib/net-guard'
 import { providerFor } from '@/lib/notify/providers'
 import { WA_EVENT_KEYS, WA_KEYS, type WaEventKey, type WaMessageKey } from '@/lib/notify/whatsapp'
@@ -1330,9 +1330,29 @@ const waSettings = z.object({
   apiVersion: z.string().trim().regex(/^v\d+\.\d+$/, 'The API version looks like v20.0'), reminderTemplate: z.string().trim().max(120),
   language: z.string().trim().min(2).max(10),
 })
-/** Empty secrets keep the ones saved before. */
+/**
+ * Empty secrets keep the ones saved before. Switching WhatsApp on also adds it to the fee reminders' channels (once, on
+ * that switch: unticking it later in Settings → Reminders stays unticked). Returns whether that happened.
+ */
 export async function saveWhatsappSettingsAction(config: z.input<typeof waSettings>, secrets: { token?: string | null; apiKey?: string | null }) {
-  return run(async () => { const a = await headOffice(); await saveConfig('whatsapp', waSettings.parse(config), { token: secrets.token ?? '', apiKey: secrets.apiKey ?? '' }, a.userId); await auditSettings(a, 'whatsapp'); settingsSaved() })
+  return run(async () => {
+    const a = await headOffice()
+    const v = waSettings.parse(config)
+    const wasOn = (await getConfig('whatsapp')).config.enabled
+    await saveConfig('whatsapp', v, { token: secrets.token ?? '', apiKey: secrets.apiKey ?? '' }, a.userId)
+    await auditSettings(a, 'whatsapp')
+    let reminders = false
+    if (v.enabled && !wasOn) {
+      const rem = (await getConfig('reminders')).config
+      if (!rem.channels.includes('whatsapp')) {
+        await saveConfig('reminders', { ...rem, channels: [...rem.channels, 'whatsapp'] }, {}, a.userId)
+        await auditSettings(a, 'reminders')
+        reminders = true
+      }
+    }
+    settingsSaved()
+    return reminders
+  })
 }
 const smsSettings = z.object({ enabled: z.boolean(), provider: z.literal('msg91'), templateId: z.string().trim().max(80), senderId: z.string().trim().max(12), countryCode: z.string().trim().regex(/^\d{1,4}$/, 'Country code: digits, e.g. 91') })
 export async function saveSmsSettingsAction(config: z.input<typeof smsSettings>, authKey: string | null) {
