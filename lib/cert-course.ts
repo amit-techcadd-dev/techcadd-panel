@@ -167,7 +167,6 @@ export function courseCertOps(v: CourseCertInput): CertOp[] {
     ops.push(line(x1, 174.1, x2, 174.1, NAVY, 0.3))
     const t = fit(s.title, 'semibold', 3.1, 62, 2.6)
     centred(cx, 179.1, t.s, 'semibold', t.size, NAVY)
-    centred(cx, 183.6, 'Techcadd Computer Education', 'light', 3.0, INK)
   }
 
   // bottom: the branch, the company, the accreditations
