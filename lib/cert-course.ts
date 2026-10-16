@@ -54,7 +54,8 @@ function fit(s: string, font: CertFont, size: number, max: number, min: number) 
   return { s: t, size: z }
 }
 
-const NAVY = '#16205c', INK = '#1f2a5a', BLUE = '#1f4fd6', SOFT = '#c9d6f3', STAMP = '#26359a'
+// LOGO is the navy of the techcadd logo (public/tce-logo.png): the course title, the bars, the wave, the frame and the stamp
+const LOGO = '#0a1d6b', NAVY = LOGO, INK = '#1f2a5a', BLUE = LOGO, SOFT = '#c9d6f3', STAMP = LOGO
 
 /** A rounded rectangle as a path. */
 const rrect = (x: number, y: number, w: number, h: number, r: number) =>
@@ -83,9 +84,9 @@ export function courseCertOps(v: CourseCertInput): CertOp[] {
   const runs = (x: number, y: number, size: number, parts: [string, CertFont, string][]) => { let at = x; for (const [s, f, c] of parts) at = T(at, y, s, f, size, c); return at }
 
   // the frame and the blue wave along the bottom
-  ops.push({ k: 'path', d: rrect(6.2, 3.4, 284.6, 202.6, 2.6), fill: '#ffffff', stroke: '#5b84ea', sw: 0.35 })
-  ops.push({ k: 'path', d: 'M6.37,198.2 C70,196.6 150,201.6 215,200.4 C250,199.7 275,198.6 290.63,197.2 L290.63,203.4 Q290.63,205.83 288.2,205.83 L8.8,205.83 Q6.37,205.83 6.37,203.4 Z', fill: '#9db8f6' })
-  ops.push({ k: 'path', d: 'M6.37,199.6 C70,198.2 150,202.6 215,201.6 C250,201 275,200.2 290.63,199 L290.63,203.4 Q290.63,205.83 288.2,205.83 L8.8,205.83 Q6.37,205.83 6.37,203.4 Z', fill: '#1d4fd8' })
+  ops.push({ k: 'path', d: rrect(6.2, 3.4, 284.6, 202.6, 2.6), fill: '#ffffff', stroke: '#3c4a8c', sw: 0.35 })
+  ops.push({ k: 'path', d: 'M6.37,198.2 C70,196.6 150,201.6 215,200.4 C250,199.7 275,198.6 290.63,197.2 L290.63,203.4 Q290.63,205.83 288.2,205.83 L8.8,205.83 Q6.37,205.83 6.37,203.4 Z', fill: '#8c96c4' })
+  ops.push({ k: 'path', d: 'M6.37,199.6 C70,198.2 150,202.6 215,201.6 C250,201 275,200.2 290.63,199 L290.63,203.4 Q290.63,205.83 288.2,205.83 L8.8,205.83 Q6.37,205.83 6.37,203.4 Z', fill: LOGO })
 
   // the watermark: a thick ring (stopping at the divider), a scalloped badge with two ribbon tails and a tick
   const [bx, by] = [202, 89.2]
@@ -120,7 +121,7 @@ export function courseCertOps(v: CourseCertInput): CertOp[] {
   // the heading
   T(20.1, 47.2, 'COURSE COMPLETION', 'regular', 4.7, INK, 0.112)
   T(19.7, 63.8, 'CERTIFICATE', 'light', 15.5, NAVY, 0.087)
-  ops.push({ k: 'path', d: rrect(20.1, 66.5, 14.3, 0.9, 0.45), fill: '#2563eb' })
+  ops.push({ k: 'path', d: rrect(20.1, 66.5, 14.3, 0.9, 0.45), fill: LOGO })
 
   // who, and what they completed
   T(20.4, 77.5, 'This is to certify that', 'light', 4.4, INK)
@@ -215,8 +216,8 @@ export function courseCertOps(v: CourseCertInput): CertOp[] {
 
   // the side panel: the motto, the QR code, the certificate ID and the date of issue
   for (const [i, s] of ['EMPOWERING', 'SKILLS FOR A', 'BETTER', 'TOMORROW'].entries()) centred(262, 33.8 + i * 6.2, s, 'regular', 4.5, INK, 0.147)
-  ops.push({ k: 'path', d: rrect(255, 59, 14.3, 0.9, 0.45), fill: '#2563eb' })
-  ops.push({ k: 'qr', x: 248.4, y: 74.4, size: 27.4, text: v.verifyUrl, fill: '#0d1333' })
+  ops.push({ k: 'path', d: rrect(255, 59, 14.3, 0.9, 0.45), fill: LOGO })
+  ops.push({ k: 'qr', x: 248.4, y: 74.4, size: 27.4, text: v.verifyUrl, fill: LOGO })
   centred(262, 111, 'Scan to Verify', 'medium', 3.5, NAVY)
   ops.push(line(255.5, 118.5, 268.5, 118.5, '#9fb1df', 0.25))
   centred(262, 127.4, 'Certificate ID', 'light', 3.4, INK)
