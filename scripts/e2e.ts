@@ -400,6 +400,32 @@ async function main() {
       if (!(await row.innerText()).includes('₹20,000')) throw new Error('fee was not carried over from the enquiry')
     }, cp)
 
+    await ok('Settings → WhatsApp campaigns: list an AiSensy campaign and say what fills each {{n}}', async () => {
+      await go(sp, 'Settings')
+      await sp.getByRole('tab', { name: 'WhatsApp campaigns' }).click()
+      await sp.getByRole('button', { name: 'Add campaign' }).click()
+      const m = sp.locator('.modal-card')
+      await m.getByLabel('Name staff see').fill(`E2E offer ${RUN}`)
+      await m.getByLabel('AiSensy API campaign name').fill(`e2e_offer_${RUN}`)
+      await m.locator('textarea').fill('Hello {{1}}, get {{2}} off at techcadd {{3}}.') // brings a row for each {{n}}
+      await m.getByLabel('{{3}} is').selectOption({ label: 'Branch (e.g. Mohali)' })
+      await m.getByLabel('Ask staff for').fill('Offer')
+      await m.getByRole('button', { name: 'Save' }).click()
+      await toast(sp, /Campaign added/)
+      await expectText(sp, `e2e_offer_${RUN}`)
+    }, sp)
+
+    await ok('Bulk WhatsApp: the branch\'s active students, each message filled in; nothing sends while WhatsApp is off', async () => {
+      await go(sp, 'Bulk WhatsApp')
+      await sp.locator('label', { hasText: /^Campaign/ }).locator('select').selectOption({ label: `E2E offer ${RUN} (Students and leads)` })
+      await sp.locator('label', { hasText: /^Offer/ }).locator('input').fill('20%')
+      // the super admin works inside the new branch (chosen earlier), so the list is that branch's
+      await sp.getByRole('button', { name: 'Check who gets it' }).click()
+      await expectText(sp, '3. 1 person')
+      await expectText(sp, `Hello ${STUDENT.first}, get 20% off at techcadd`)
+      if (await sp.getByRole('button', { name: /^Send to 1/ }).isEnabled()) throw new Error('sending must wait until WhatsApp is switched on')
+    }, sp)
+
     await ok('upload a document to the registration; a disguised HTML file is refused', async () => {
       await go(cp, 'Registration')
       await cp.locator('tr', { hasText: regNo }).getByRole('button', { name: 'Documents' }).click()

@@ -1,4 +1,4 @@
-import { can, CATALOG, DEFAULT_ROLES, PERM_HELP, RESOURCES } from '../lib/auth/permissions'
+import { can, CATALOG, DEFAULT_ROLES, PERM_GROUPS, PERM_HELP, RESOURCES } from '../lib/auth/permissions'
 import { MODULES } from '../lib/panel/modules'
 import { actingBranch } from '../lib/auth/acting'
 let failed = 0
@@ -13,6 +13,7 @@ t('trainer cannot touch fees', !can('trainer', 'read', 'fee'))
 t('student cannot read enquiries', !can('student', 'read', 'enquiry'))
 t('student can request a certificate', can('student', 'create', 'certificate'))
 t('nobody but super_admin deletes anything', !(['branch_manager','counselor','front_desk','accountant','trainer','student'] as const).some((r) => can(r, 'delete', 'fee')))
+t('every permission area sits in exactly one Roles & Permissions group', RESOURCES.every((r) => PERM_GROUPS.filter((g) => g.areas.includes(r)).length === 1))
 t('counselor takes payments but only requests fee changes', can('counselor', 'create', 'fee') && !can('counselor', 'update', 'fee'))
 t('accountant approves fee changes', can('accountant', 'update', 'fee'))
 t('counselor cannot raise fee remarks', !can('counselor', 'clear', 'fee'))

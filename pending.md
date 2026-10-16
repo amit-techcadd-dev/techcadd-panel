@@ -73,9 +73,9 @@ None open from the review (all fixed, each with a test).
 
 ---
 
-## Tests that still fail
+## Tests
 
-- `pnpm test:e2e:full` (browser): its steps fell behind this week's screens. Fixed up to step 16 (a new course's syllabus
-  pop-up, counselors now see Fees); "log a random call" now fails because Status became a drop-down. Update the rest.
-
-- `test:auth` fails only on a machine whose dev database admin password no longer matches `SEED_ADMIN_PASSWORD` in `.env.local`.
+All pass (16 Oct 2026): `pnpm test:all` (36 suites) and `pnpm test:e2e:full` (56 browser steps, now including
+Settings → WhatsApp campaigns and Bulk WhatsApp).
+- If `test:auth` fails on "super admin can log in", the dev database's admin password no longer matches
+  `SEED_ADMIN_PASSWORD` in `.env.local` (a local-only mismatch, not a bug).

@@ -45,6 +45,17 @@ export const CATALOG: Record<Resource, { label: string; actions: Partial<Record<
 export const ALL_PERMS: Perm[] = RESOURCES.flatMap((r) => (Object.keys(CATALOG[r].actions) as Action[]).map((a) => `${r}:${a}` as Perm))
 
 /** Plain-words explanation of each area and each tick (the "i" buttons on the Roles & permissions screen). */
+// How Roles & Permissions groups the areas. Every resource must sit in exactly one group (pnpm test:unit checks it),
+// or it could not be ticked.
+export const PERM_GROUPS: { title: string; hint: string; areas: Resource[] }[] = [
+  { title: 'Leads & admissions', hint: 'From the first call to an admitted student', areas: ['call', 'enquiry', 'lead', 'weblead', 'registration'] },
+  { title: 'Fees', hint: 'Money coming in', areas: ['fee', 'receipt'] },
+  { title: 'Academics', hint: 'Classes, teaching, grades and certificates', areas: ['batch', 'attendance', 'assessment', 'teaching', 'certificate', 'internship'] },
+  { title: 'Students & messages', hint: 'Help desk, e-mail wording, the branch mailbox and bulk WhatsApp', areas: ['helpdesk', 'template', 'branchmail', 'broadcast'] },
+  { title: 'Administration', hint: 'People, branches and how the panel is set up', areas: ['branch', 'user', 'role', 'catalog', 'setting', 'recycle'] },
+  { title: 'Oversight', hint: 'Numbers, escalations and history', areas: ['report', 'overdue', 'audit'] },
+]
+
 export const PERM_HELP: Record<Resource, { about: string; actions: Partial<Record<Action, string>> }> = {
   branch: { about: 'The institute branches (centres) and their details.', actions: { read: 'Open the branch list and see branch details.', create: 'Set up a new branch.', update: 'Change a branch’s details.', delete: 'Remove a branch.' } },
   user: { about: 'The staff logins of the branch and the roles each person holds.', actions: { read: 'See the list of staff and their roles.', create: 'Add a new staff member and give them a login.', update: 'Edit a staff member, switch their login off, or reset their password.' } },
