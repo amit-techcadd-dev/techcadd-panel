@@ -55,19 +55,14 @@ function fit(s: string, font: CertFont, size: number, max: number, min: number) 
 }
 
 // LOGO is the navy of the techcadd logo (public/tce-logo.png), in place of a bright blue: the course title, the bars,
-// the wave and the frame. The dark text, the QR code and the stamp keep their own colours.
-const LOGO = '#0a1d6b', NAVY = '#16205c', INK = '#1f2a5a', BLUE = LOGO, SOFT = '#c9d6f3', STAMP = '#26359a'
+// the band and the frame. The dark text and the QR code keep their own colours.
+const LOGO = '#0a1d6b', NAVY = '#16205c', INK = '#1f2a5a', BLUE = LOGO, SOFT = '#c9d6f3'
 
 /** A rounded rectangle as a path. */
 const rrect = (x: number, y: number, w: number, h: number, r: number) =>
   `M${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${y + h - r} Q${x + w},${y + h} ${x + w - r},${y + h} H${x + r} Q${x},${y + h} ${x},${y + h - r} V${y + r} Q${x},${y} ${x + r},${y} Z`
 const circle = (cx: number, cy: number, r: number) => `M${cx - r},${cy} a${r},${r} 0 1,0 ${2 * r},0 a${r},${r} 0 1,0 ${-2 * r},0 Z`
 const line = (x1: number, y1: number, x2: number, y2: number, stroke: string, sw: number): CertOp => ({ k: 'path', d: `M${x1},${y1} L${x2},${y2}`, stroke, sw })
-const star = (cx: number, cy: number, r: number) => {
-  let d = ''
-  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? r * 0.45 : r; d += `${i ? 'L' : 'M'}${(cx + rr * Math.cos(a)).toFixed(3)},${(cy + rr * Math.sin(a)).toFixed(3)}` }
-  return d + 'Z'
-}
 
 const titleCase = (s: string) => s.replace(/\b([a-z])/g, (m) => m.toUpperCase())
 /** "Mr. Deepak Kumar": the father's name with "Mr." unless it already starts with a title. */
@@ -84,10 +79,10 @@ export function courseCertOps(v: CourseCertInput): CertOp[] {
   /** One line in several weights, from x. */
   const runs = (x: number, y: number, size: number, parts: [string, CertFont, string][]) => { let at = x; for (const [s, f, c] of parts) at = T(at, y, s, f, size, c); return at }
 
-  // the frame and the blue wave along the bottom
+  // the frame and a straight band along the bottom
   ops.push({ k: 'path', d: rrect(6.2, 3.4, 284.6, 202.6, 2.6), fill: '#ffffff', stroke: '#3c4a8c', sw: 0.35 })
-  ops.push({ k: 'path', d: 'M6.37,198.2 C70,196.6 150,201.6 215,200.4 C250,199.7 275,198.6 290.63,197.2 L290.63,203.4 Q290.63,205.83 288.2,205.83 L8.8,205.83 Q6.37,205.83 6.37,203.4 Z', fill: '#8c96c4' })
-  ops.push({ k: 'path', d: 'M6.37,199.6 C70,198.2 150,202.6 215,201.6 C250,201 275,200.2 290.63,199 L290.63,203.4 Q290.63,205.83 288.2,205.83 L8.8,205.83 Q6.37,205.83 6.37,203.4 Z', fill: LOGO })
+  ops.push({ k: 'path', d: 'M6.37,199.2 H290.63', stroke: '#8c96c4', sw: 0.35 })
+  ops.push({ k: 'path', d: 'M6.37,200.4 H290.63 V203.4 Q290.63,205.83 288.2,205.83 H8.8 Q6.37,205.83 6.37,203.4 Z', fill: LOGO })
 
   // the watermark: a thick ring (stopping at the divider), a scalloped badge with two ribbon tails and a tick
   const [bx, by] = [202, 89.2]
@@ -175,40 +170,8 @@ export function courseCertOps(v: CourseCertInput): CertOp[] {
     centred(cx, 183.6, 'Techcadd Computer Education', 'light', 3.0, INK)
   }
 
-  // the branch stamp, turned a little like a real one
-  {
-    const [cx, cy, tilt] = [125.3, 170.4, (-7 * Math.PI) / 180]
-    const rot = (x: number, y: number) => [cx + (x - cx) * Math.cos(tilt) - (y - cy) * Math.sin(tilt), cy + (x - cx) * Math.sin(tilt) + (y - cy) * Math.cos(tilt)]
-    ops.push({ k: 'path', d: circle(cx, cy, 16.4), fill: '#ffffff', stroke: STAMP, sw: 0.55, opacity: 0.92 })
-    ops.push({ k: 'path', d: circle(cx, cy, 15.3), stroke: STAMP, sw: 0.25, opacity: 0.92 })
-    ops.push({ k: 'path', d: circle(cx, cy, 9.9), stroke: STAMP, sw: 0.45, opacity: 0.92 })
-    /** Letters round the stamp, spaced by their widths and centred on the top (or, reading left to right, the bottom). */
-    const ring = (text: string, r: number, bottom: boolean, maxSpan: number) => {
-      let size = 2.5
-      const gap = () => 0.14 * size
-      const total = () => [...text].reduce((a, ch) => a + certWidth(ch, 'bold', size) + gap(), -gap())
-      while (total() / r > maxSpan && size > 1.6) size -= 0.05
-      const span = total() / r, dir = bottom ? -1 : 1, start = (bottom ? Math.PI / 2 : -Math.PI / 2) - (dir * span) / 2
-      let at = 0
-      for (const ch of text) {
-        const w = certWidth(ch, 'bold', size)
-        const a = start + (dir * (at + w / 2)) / r
-        at += w + gap()
-        const [x, y] = rot(cx + r * Math.cos(a), cy + r * Math.sin(a))
-        ops.push({ k: 'glyph', x, y, ch, font: 'bold', size, fill: STAMP, rot: (a * 180) / Math.PI + (bottom ? -90 : 90) + (tilt * 180) / Math.PI, w })
-      }
-      return span
-    }
-    ring('COMPUTER EDUCATION', 12.6, false, (150 * Math.PI) / 180)
-    const half = ring(`${branchPlace(v.branch).toUpperCase()} BRANCH`, 12.6, true, (120 * Math.PI) / 180) / 2
-    for (const a of [Math.PI / 2 + half + 0.2, Math.PI / 2 - half - 0.2]) { const [x, y] = rot(cx + 12.6 * Math.cos(a), cy + 12.6 * Math.sin(a)); ops.push({ k: 'path', d: star(x, y, 0.9), fill: STAMP }) }
-    const w = certWidth('techcadd.', 'bold', 3.6)
-    const [tx, ty] = rot(cx, cy)
-    ops.push({ k: 'glyph', x: tx, y: ty, ch: 'techcadd.', font: 'bold', size: 3.6, fill: NAVY, rot: (tilt * 180) / Math.PI, w })
-  }
-
   // bottom: the branch, the company, the accreditations
-  let fx = T(14.9, 191.8, 'techcadd', 'extrabold', 3.92, NAVY)
+  let fx = T(14.9, 191.8, 'techcadd', 'regular', 3.92, NAVY)
   ops.push(line(fx + 2.6, 188.8, fx + 2.6, 192.4, NAVY, 0.25))
   T(fx + 5.2, 191.8, `${branchPlace(v.branch)} Branch`, 'medium', 3.29, NAVY)
   fx = T(14.9, 196.5, 'A Unit of Techcadd Computer Education Pvt. Ltd.', 'light', 2.94, INK)

@@ -44,7 +44,7 @@ async function main() {
       })
       const words = (ops: ReturnType<typeof courseCertOps>) => ops.map((o) => (o.k === 'text' ? o.s : o.k === 'glyph' ? o.ch : '')).join('')
       const ops = courseCertOps(course())
-      check('course certificate: the student, father, course, tools, mode and branch are on it', ['Pdf Student', 'Son of ', 'Mr. Deepak Kumar', '6 Months', 'Internship Certificate in MERN Stack', 'Technologies Used: ', 'React, Node.js', 'Offline / Classroom', 'TCD/4009/125', 'Mohali Branch', 'MOHALI BRANCH', 'TCD/1/26', 'CERT-X-1', 'Scan to Verify'].every((w) => words(ops).includes(w)))
+      check('course certificate: the student, father, course, tools, mode and branch are on it', ['Pdf Student', 'Son of ', 'Mr. Deepak Kumar', '6 Months', 'Internship Certificate in MERN Stack', 'Technologies Used: ', 'React, Node.js', 'Offline / Classroom', 'TCD/4009/125', 'Mohali Branch', 'TCD/1/26', 'CERT-X-1', 'Scan to Verify'].every((w) => words(ops).includes(w)))
       check('the brand is written techcadd / Techcadd, never TechCADD', words(ops).includes('techcadd') && words(ops).includes('Techcadd Computer Education') && !/TechCADD|TECHCADD/.test(words(ops)))
       const long = courseCertOps(course({ name: 'Venkata Satya Narayana Murthy Raghavendra Prasad', course: 'Advanced Diploma in Computer Aided Design, Drafting and Building Information Modelling', tools: Array.from({ length: 20 }, (_, i) => `Tool number ${i}`) }))
       check('a long name, course and tool list are shrunk or cut to stay left of the side panel', long.filter((o) => o.k === 'text' && o.y > 85 && o.y < 140 && o.x < 232).every((o) => o.k === 'text' && o.x + certWidth(o.s, o.font, o.size, o.track) <= 232))
