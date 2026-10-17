@@ -7,6 +7,7 @@
 // receipts can be cleared). Either everything listed goes, or nothing does.
 import { sql } from 'drizzle-orm'
 import { ownerDb as db } from '@/lib/db/client' // owner: TRUNCATE / purge (see lib/db/client.ts)
+import { dropCache } from '@/lib/cache'
 import { log } from '@/lib/log'
 
 const KEEP = ['users', 'user_roles', 'roles', 'settings', 'app_config', 'letter_templates', 'signature_images', 'lookups', 'lead_categories', 'departments', 'api_keys', 'webhooks', 'web_leads']
@@ -83,6 +84,7 @@ export async function resetAllData(actorId: string): Promise<{ removed: number; 
     await tx.execute(sql`insert into audit_logs (user_id, action, entity, after) values (${actorId}, 'reset', 'all_data', ${JSON.stringify({ removed })}::jsonb)`)
     return { removed, webLeadsKept: await count(tx, 'web_leads') }
   })
+  dropCache() // the owner's connection skips withTenant, which empties it after other writes
   log.warn('data.reset', { by: actorId, ...r })
   return r
 }

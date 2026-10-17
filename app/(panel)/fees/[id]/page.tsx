@@ -3,7 +3,7 @@ import { notFound, redirect } from 'next/navigation'
 import { Screen } from '@/components/screen'
 import { withTenant } from '@/lib/db/withTenant'
 import { loadPanelBase } from '@/lib/panel/base'
-import { loadCatalogs } from '@/modules/catalog/service'
+import { cachedCatalogs } from '@/modules/catalog/service'
 import { mayFixFees, studentFees } from '@/modules/fees/service'
 
 // One student's fees on a page of its own (opened from the registrations table and the fees table).
@@ -14,7 +14,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const accounts = b.modules.includes('Fees')
   if (!accounts && !b.modules.includes('Registration')) redirect('/dashboard')
   const { id } = await params
-  const d = await withTenant(b.actor, async (tx) => ({ fees: await studentFees(tx, b.actor, id), catalogs: await loadCatalogs(tx) }))
+  const d = await withTenant(b.actor, async (tx) => ({ fees: await studentFees(tx, b.actor, id), catalogs: await cachedCatalogs(tx) }))
   if (!d.fees) notFound()
   return <Screen name="studentFees" props={{
     d: d.fees, paymentModes: d.catalogs.paymentModes, backHref: accounts ? '/fees' : '/registrations',

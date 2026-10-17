@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm'
+import { dropCache } from '../cache'
 import { db } from './client'
 import type { Role } from './schema'
 
@@ -33,11 +34,24 @@ export async function applyTenant(tx: Tx, actor: Actor) {
     set_config('app.own_only', ${actor.ownOnly ? 'true' : 'false'}, true)`)
 }
 
-export async function withTenant<T>(actor: Actor, fn: (tx: Tx) => Promise<T>): Promise<T> {
-  return db.transaction(async (tx) => {
-    await applyTenant(tx, actor)
-    return fn(tx)
+/** True when this transaction has written anything (it was given a transaction id). */
+const wrote = async (tx: Tx) => (await tx.execute<{ w: boolean }>(sql`select txid_current_if_assigned() is not null as w`)).rows[0]?.w === true
+
+/** Runs `fn` in a transaction; once one that wrote commits, the shared cache (lib/cache.ts) is emptied. */
+async function inTransaction<T>(setup: (tx: Tx) => Promise<void>, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  let changed = false
+  const out = await db.transaction(async (tx) => {
+    await setup(tx)
+    const r = await fn(tx)
+    changed = await wrote(tx)
+    return r
   })
+  if (changed) dropCache()
+  return out
+}
+
+export async function withTenant<T>(actor: Actor, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return inTransaction((tx) => applyTenant(tx, actor), fn)
 }
 
 /**
@@ -45,9 +59,8 @@ export async function withTenant<T>(actor: Actor, fn: (tx: Tx) => Promise<T>): P
  * from request handlers that act on behalf of a user.
  */
 export async function withSystem<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
-  return db.transaction(async (tx) => {
+  return inTransaction(async (tx) => {
     await tx.execute(sql`set local role techcadd_app`)
     await tx.execute(sql`select set_config('app.is_super', 'true', true), set_config('app.role', 'system', true)`)
-    return fn(tx)
-  })
+  }, fn)
 }

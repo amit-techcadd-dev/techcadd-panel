@@ -4,7 +4,7 @@ import { requirePage } from '@/lib/panel/base'
 import { withTenant } from '@/lib/db/withTenant'
 import { listBatches, listTrainers } from '@/modules/academics/service'
 import { incomingTrainerRequests, outgoingTrainerRequests } from '@/modules/academics/trainer-requests'
-import { loadCatalogs } from '@/modules/catalog/service'
+import { cachedCatalogs } from '@/modules/catalog/service'
 import { certificatePage } from '@/modules/certificates/service'
 import { summaries } from '@/modules/reports/service'
 
@@ -16,7 +16,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
   const seeStudents = ok('read', 'certificate')
   const seeBatches = ok('read', 'batch')
   const d = await withTenant(actor, async (tx) => {
-    const catalogs = await loadCatalogs(tx)
+    const catalogs = await cachedCatalogs(tx)
     return {
       catalogs,
       certs: seeStudents ? await certificatePage(tx, actor, { limit: 25 }) : null,

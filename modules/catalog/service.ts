@@ -3,6 +3,7 @@ import { and, asc, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
+import { cached } from '@/lib/cache'
 import { courses, departments, leadCategories, lookups } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { canRequestCategory } from '@/modules/catalog/categories'
@@ -36,6 +37,10 @@ export async function loadCatalogs(tx: Tx): Promise<Catalogs> {
     branches: (await tx.execute<{ id: string; code: string; name: string }>(sql`select id, code, name from branch_options()`)).rows.map((b) => ({ id: b.id, code: b.code, name: b.name })),
   }
 }
+
+/** loadCatalogs for pages. The same for every login (these lists are readable by all, branch_options() lists every
+ *  branch), so it is kept in the shared cache, which any write empties. Code that has just written uses loadCatalogs. */
+export const cachedCatalogs = (tx: Tx) => cached('catalogs', () => loadCatalogs(tx))
 
 export const createCourseInput = z.object({
   departmentId: z.string().uuid(),
