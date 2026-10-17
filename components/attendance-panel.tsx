@@ -11,6 +11,7 @@ import { addBatchMemberAction, removeBatchMemberAction, setBatchTrainerAction, a
 import { Err, Modal } from '@/components/modal'
 import { Picker } from '@/components/picker'
 import type { RosterRow } from '@/modules/academics/service'
+import { namedProject } from '@/lib/project-title'
 import type { Catalogs } from '@/modules/catalog/service'
 import type { IncomingTrainerRequest, OutgoingTrainerRequest, TrainerOption } from '@/modules/academics/trainer-requests'
 import { DateInput } from '@/components/date-input'
@@ -43,6 +44,7 @@ export function AttendancePanel({
   const [adding, setAdding] = useState(false)
   const [memberPick, setMemberPick] = useState('')
   const [grading, setGrading] = useState<RosterRow | null>(null)
+  const [project, setProject] = useState<RosterRow | null>(null)
   const [pending, start] = useTransition()
   const [asking, setAsking] = useState(false)
   const router = useRouter()
@@ -121,8 +123,9 @@ export function AttendancePanel({
                     <td><input type="checkbox" disabled={!canMark} checked={marks[r.registrationId] ?? true} onChange={(e) => setMarks((m) => ({ ...m, [r.registrationId]: e.target.checked }))} aria-label={`Present: ${r.name}`} /></td>
                     <td>
                       {r.capstoneApproved ? <span className="status-badge status-green"><span className="status-dot" />Approved</span>
-                        : r.capstoneId ? (canApproveCapstone ? <button className="filter-button" disabled={pending} onClick={() => act(() => approveCapstoneAction(r.capstoneId!), 'Capstone approved')}>Approve</button> : 'Submitted')
-                        : canMark ? <button className="filter-button" disabled={pending} onClick={() => act(() => addCapstoneAction(r.registrationId, 'Capstone project'), 'Capstone recorded')}>Record submission</button> : '—'}
+                        : r.capstoneId ? (canApproveCapstone ? <button className="filter-button" disabled={pending} onClick={() => setProject(r)}>Check &amp; approve</button> : 'Submitted')
+                        : canMark ? <button className="filter-button" disabled={pending} onClick={() => setProject(r)}>Record submission</button> : '—'}
+                      {r.capstoneId && namedProject(r.capstoneTitle) && <small style={{ display: 'block', maxWidth: 220 }} title={r.capstoneTools ?? undefined}>{r.capstoneTitle}</small>}
                     </td>
                   </tr>
                 ))}
@@ -137,6 +140,7 @@ export function AttendancePanel({
           )}
         </div>
       )}
+      {project && <ProjectForm row={project} onClose={() => setProject(null)} onDone={(m) => { setProject(null); notify(m); void refresh() }} />}
       {grading && <GradeForm row={grading} onClose={() => setGrading(null)} onDone={(m) => { setGrading(null); notify(m); void refresh() }} />}
       {asking && batch && <AskTrainer batch={batch} onClose={() => setAsking(false)} onDone={(m) => { setAsking(false); notify(m); router.refresh() }} />}
       {adding && <BatchForm catalogs={catalogs} trainers={trainers} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
@@ -208,6 +212,43 @@ function GradeForm({ row, onClose, onDone }: { row: RosterRow; onClose: () => vo
         </div>
         <Err msg={error} />
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save grade'}</button></div>
+      </form>
+    </Modal>
+  )
+}
+
+/**
+ * The capstone project: the title and tools the student gave in the portal, for the trainer to check, correct and approve
+ * (they print on the project certificate); or, when the student handed it in without naming it, the trainer records it.
+ */
+function ProjectForm({ row, onClose, onDone }: { row: RosterRow; onClose: () => void; onDone: (m: string) => void }) {
+  const named = namedProject(row.capstoneTitle)
+  const [title, setTitle] = useState(named ?? '')
+  const [tools, setTools] = useState(row.capstoneTools ?? '')
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  const approve = !!row.capstoneId
+  function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    start(async () => {
+      const res = approve ? await approveCapstoneAction(row.capstoneId!, { title, tools }) : await addCapstoneAction(row.registrationId, { title, tools })
+      if (!res.ok) return setError(res.error)
+      onDone(approve ? 'Project approved: it prints on the project certificate' : 'Project recorded')
+    })
+  }
+  return (
+    <Modal title={`${approve ? 'Check project' : 'Record project'} — ${row.name}`} onClose={onClose}>
+      <form onSubmit={submit}>
+        <p className="subheading" style={{ margin: '0 0 12px' }}>
+          {approve ? (named ? 'As the student named it. Correct the spelling if needed: once approved, the project certificate prints exactly this.' : 'The student has not named the project yet. Enter its real title: the project certificate prints it.')
+            : 'For a project handed in without being named in the student portal.'}
+        </p>
+        <div className="form-grid">
+          <label style={{ gridColumn: '1 / -1' }}>Project title<span className="required-mark">*</span><input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={120} placeholder="e.g. Student Management System" /></label>
+          <label style={{ gridColumn: '1 / -1' }}>Tools used<input value={tools} onChange={(e) => setTools(e.target.value)} maxLength={300} placeholder="e.g. React, Node.js, MySQL (empty: the course's tools)" /></label>
+        </div>
+        <Err msg={error} />
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : approve ? 'Approve project' : 'Record project'}</button></div>
       </form>
     </Modal>
   )

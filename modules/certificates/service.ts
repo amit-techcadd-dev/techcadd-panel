@@ -11,6 +11,7 @@ import { cleanSignature } from '@/lib/signature-clean'
 import { authorisedSignatureInfo, getSignatureChoice, signatureImage } from '@/modules/catalog/categories'
 import type { ListQuery } from '@/lib/list-query'
 import { cleanQuery, inRange } from '@/lib/list-query-sql'
+import { namedProject } from '@/lib/project-title'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 
@@ -287,6 +288,8 @@ export type Verification =
       projectCertificate: boolean; department: string; joined: string; ended: string | null; durationWeeks: number | null; hours: number | null; modules: string[]
       /** the heading of that list: 'Tools' or 'Modules' (a customized course) */
       toolsLabel: string
+      /** the capstone project as the trainer approved it (for the project certificate); title null while unnamed */
+      project: { title: string | null; tools: string[] } | null
       signatures: CertSignatures
       /** for the course completion design: who the student is, how they studied, and the two signatures */
       sheet: {
@@ -327,12 +330,16 @@ export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verific
     // the tools / modules it lists: the ones kept with the certificate; when it was issued with none (the course had no
     // skills yet), the course's current skills, or the modules of a customized course
     const wording = c.tools?.length ? null : await certificateWording(tx, c.registrationId)
+    const [cap] = (await tx.execute<{ title: string; tools: string | null }>(sql`
+      select title, tools from assessments where registration_id = ${c.registrationId} and kind = 'capstone' and approved_at is not null
+      order by approved_at desc limit 1`)).rows
     return {
       found: true, revoked: c.isRevoked, revokedReason: c.revokedReason, certNo: c.certNo,
       name: `${row.first} ${row.last ?? ''}`.trim(), course: c.courseTitle ?? row.course ?? row.dept, branch: row.branch, issuedAt: c.issuedAt.toISOString(),
       projectCertificate: row.project, department: row.dept, joined: row.joined, ended: row.ended, durationWeeks: row.weeks, hours: row.hours,
       modules: c.tools?.length ? c.tools : wording?.tools ?? [],
       toolsLabel: c.tools?.length ? c.toolsLabel ?? 'Tools' : wording?.toolsLabel ?? 'Tools',
+      project: cap ? { title: namedProject(cap.title), tools: cap.tools ? cap.tools.split(',').map((t) => t.trim()).filter(Boolean) : [] } : null,
       signatures,
       sheet: {
         father: row.father, gender: row.gender, regNo: row.regNo, mode: row.mode, serial: `TCD/${n}/${yy}`,

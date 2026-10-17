@@ -5,6 +5,7 @@ import { db, pool } from '../lib/db/client'
 import { branches, departments, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor } from '../lib/db/withTenant'
 import { certWidth, courseCertOps, type CourseCertInput } from '../lib/cert-course'
+import { projectCertOps } from '../lib/cert-project'
 import { certificatePdf, receiptPdf } from '../lib/pdf'
 import { getReceipt, recordPayment } from '../modules/fees/service'
 import { createRegistration } from '../modules/registrations/service'
@@ -66,7 +67,9 @@ async function main() {
       check('the course certificate PDF is drawn in Poppins and stays small (under 400 KB)', /Poppins-Bold/.test(cf) && /Poppins-Light/.test(cf) && cert.length < 400_000, `${cert.length} bytes`)
       check('a Punjabi name on the course certificate is drawn in the Gurmukhi font', /NotoSansGurmukhi/.test(await fontsOf(await certificatePdf({ name: 'ਹਰਪ੍ਰੀਤ ਕੌਰ', course: 'x', branch: 'x', certNo: 'c3', issuedAt: new Date().toISOString(), revoked: false, department: 'Computer', joined: '2026-01-05', ended: null, durationWeeks: null, hours: null, modules: [] }, '00'.repeat(32), 'u', 'course', courseCertOps(course({ name: 'ਹਰਪ੍ਰੀਤ ਕੌਰ' }))))))
       check('the fonts keep a receipt small (under 120 KB)', bytes.length < 120_000 && indian.length < 120_000, `${bytes.length} / ${indian.length} bytes`)
-      check('a name in Punjabi on a certificate is generated', (await PDFDocument.load(await certificatePdf({ name: 'ਹਰਪ੍ਰੀਤ ਕੌਰ', course: 'Web Design', branch: 'x', certNo: 'c2', issuedAt: new Date().toISOString(), revoked: false, department: 'Computer', joined: '2026-01-05', ended: null, durationWeeks: null, hours: null, modules: [] }, '00'.repeat(32), 'u', 'project'))).getPageCount() === 1)
+      const projectPdf = await certificatePdf({ name: 'ਹਰਪ੍ਰੀਤ ਕੌਰ', course: 'Web Design', branch: 'x', certNo: 'c2', issuedAt: new Date().toISOString(), revoked: false, department: 'Computer', joined: '2026-01-05', ended: null, durationWeeks: null, hours: null, modules: [] }, '00'.repeat(32), 'u', 'project',
+        projectCertOps({ name: 'ਹਰਪ੍ਰੀਤ ਕੌਰ', father: null, gender: 'female', project: 'Student Management System', tools: ['React', 'MySQL'], joined: '2026-01-05', ended: null, issuedAt: new Date().toISOString(), regNo: 'R-1', branch: 'Techcadd Mohali', head: { image: null, title: 'Head Department' } }))
+      check('a project certificate with a name in Punjabi is generated, in the Gurmukhi font', (await PDFDocument.load(projectPdf)).getPageCount() === 1 && /NotoSansGurmukhi/.test(await fontsOf(projectPdf)))
       throw new Rollback()
     })
   } catch (e) {

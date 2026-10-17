@@ -524,7 +524,7 @@ export async function applyDiscountAction(input: DiscountInput) {
 
 // ---- Academics & certificates ---------------------------------------------
 import { cancelTrainerRequest, decideTrainerRequest, otherBranchTrainers, requestTrainer } from '@/modules/academics/trainer-requests'
-import { addAssessment, addBatchMember, approveCapstone, batchRoster, createBatch, createSession, markAttendance, removeBatchMember, setBatchTrainer, studentAttendance, type CreateBatchInput } from '@/modules/academics/service'
+import { addAssessment, addBatchMember, approveCapstone, batchRoster, projectInput, submitMyProject, type ProjectInput, createBatch, createSession, markAttendance, removeBatchMember, setBatchTrainer, studentAttendance, type CreateBatchInput } from '@/modules/academics/service'
 import { approveCertificate, certificateWording, clearCertificateFees, rejectCertificate, requestCertificate, revokeCertificate, type CertWordingInput } from '@/modules/certificates/service'
 import { addLeadCategory, createCourse, decideCourse, updateLeadCategory, type CreateCourseInput, updateCourseSkills } from '@/modules/catalog/service'
 
@@ -593,16 +593,18 @@ export async function saveAttendanceAction(batchId: string, date: string, marks:
   )
 }
 
-export async function addCapstoneAction(registrationId: string, title: string) {
+/** The trainer records a project the student handed in without naming it in the portal. */
+export async function addCapstoneAction(registrationId: string, project: ProjectInput) {
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
-  return run(() => withTenant(actor, async (tx) => (await addAssessment(tx, actor, { registrationId, kind: 'capstone', title })).id))
+  return run(() => withTenant(actor, async (tx) => (await addAssessment(tx, actor, { registrationId, kind: 'capstone', ...projectInput.parse(project) })).id))
 }
 
-export async function approveCapstoneAction(assessmentId: string) {
+/** Approves the project with its title and tools as the trainer checked (and perhaps corrected) them. */
+export async function approveCapstoneAction(assessmentId: string, checked?: ProjectInput) {
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
-  const res = await run(() => withTenant(actor, async (tx) => { await approveCapstone(tx, actor, assessmentId) }))
+  const res = await run(() => withTenant(actor, async (tx) => { await approveCapstone(tx, actor, assessmentId, checked) }))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }
@@ -1059,6 +1061,14 @@ export async function queryMyLeadsAction(query: ListQuery, page: number) {
     const r = await listEnquiries(tx, actor, { query, mine: true, limit: PAGE, offset: page * PAGE })
     return { total: r.total, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null, callAt: x.callAt?.toISOString() ?? null })) }
   }))
+}
+
+/** Student portal: names their capstone project (title and tools) for the trainer to check. */
+export async function submitMyProjectAction(registrationId: string, project: ProjectInput) {
+  const { actor } = await getActor()
+  const res = await run(async () => { await withTenant(actor, (tx) => submitMyProject(tx, actor, registrationId, project)) })
+  if (res.ok) revalidatePath('/')
+  return res
 }
 
 /** Student portal: the student adds their own Aadhaar number. */

@@ -14,7 +14,7 @@ import {
   FileText, GraduationCap, Home, IdCard, LifeBuoy, LogOut, Mail, MapPin, Megaphone, MoreHorizontal, Phone, Pin, Printer, Receipt,
   Send, ShieldCheck, Sparkles, User, Wallet, X,
 } from 'lucide-react'
-import { askHelpAction, chooseHelperAction, closeHelpAction, closeTicketAction, raiseTicketAction, replyTicketAction, requestCertificateAction, ticketMessagesAction } from '@/app/actions'
+import { askHelpAction, chooseHelperAction, closeHelpAction, closeTicketAction, raiseTicketAction, replyTicketAction, requestCertificateAction, submitMyProjectAction, ticketMessagesAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
 import { ChangePasswordForm } from '@/components/change-password'
 import { Err } from '@/components/modal'
@@ -23,6 +23,7 @@ import { WEEKDAYS } from '@/components/timetable'
 import { paymentChannel } from '@/modules/fees/plan'
 import type { MyProfile, PortalItem } from '@/modules/portal/service'
 import type { Study } from '@/modules/portal/study'
+import { namedProject } from '@/lib/project-title'
 import type { Announcement, TicketMessage, TicketRow } from '@/modules/support/service'
 import type { HelpRequest, NoteRow } from '@/modules/teaching/service'
 
@@ -134,7 +135,7 @@ export function StudentPortal(p: Props) {
               {tab === 'learn' && <LearnTab s={s} notes={p.notes} />}
               {tab === 'fees' && <FeesTab s={s} item={item} />}
               {tab === 'attendance' && <AttendanceTab s={s} min={item.cert?.eligibility.minAttendancePct ?? 80} />}
-              {tab === 'grades' && <GradesTab s={s} />}
+              {tab === 'grades' && <GradesTab s={s} say={say} />}
               {tab === 'documents' && <DocumentsTab p={p} s={s} item={item} say={say} />}
               {tab === 'interview' && <InterviewPrep course={s.course} regId={s.registrationId} onAskTrainer={() => go('trainer')} />}
               {tab === 'help' && <HelpTab p={p} s={s} say={say} />}
@@ -551,7 +552,7 @@ function AttendanceTab({ s, min }: { s: Study; min: number }) {
 
 // ---- Grades
 
-function GradesTab({ s }: { s: Study }) {
+function GradesTab({ s, say }: { s: Study; say: (m: string) => void }) {
   const avg = avgScore(s)
   const cap = s.grades.filter((g) => g.kind === 'capstone')
   const label = { assignment: 'Assignment', test: 'Test', capstone: 'Capstone project' } as const
@@ -563,6 +564,7 @@ function GradesTab({ s }: { s: Study }) {
         <Kpi icon={FileText} tone="sky" label="Tests & assignments" value={String(marked.length)} sub="graded" />
         <Kpi icon={BadgeCheck} tone={cap.some((c) => c.approved) ? 'green' : 'violet'} label="Capstone project" value={cap.some((c) => c.approved) ? 'Approved' : cap.length ? 'Submitted' : 'Not yet'} sub="needed for the certificate" />
       </div>
+      <ProjectCard s={s} say={say} />
       <Card title="All grades" icon={Award}>
         {!s.grades.length ? <Empty icon={Award} title="No grades yet" text="Your trainer adds marks after tests and assignments." /> : (
           <div className="pt-grades">
@@ -583,6 +585,55 @@ function GradesTab({ s }: { s: Study }) {
         )}
       </Card>
     </>
+  )
+}
+
+/**
+ * The capstone project: the student names it (and what it was built with); the trainer checks and approves it, and the
+ * project certificate prints it. Fixed once approved.
+ */
+function ProjectCard({ s, say }: { s: Study; say: (m: string) => void }) {
+  const cap = s.grades.find((g) => g.kind === 'capstone') // the latest (grades come newest first)
+  const named = namedProject(cap?.title)
+  const [editing, setEditing] = useState(!named)
+  const [form, setForm] = useState({ title: named ?? '', tools: cap?.tools ?? '' })
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  const save = () => start(async () => {
+    setError('')
+    const r = await submitMyProjectAction(s.registrationId, form)
+    if (!r.ok) return setError(r.error)
+    setEditing(false); say('Project sent to your trainer to check')
+  })
+  if (cap?.approved) return (
+    <Card title="Your project" icon={BadgeCheck} aside={<Pill tone="green">Approved</Pill>}>
+      <p className="pt-note"><strong>{named ?? cap.title}</strong>{cap.tools ? ` · ${cap.tools}` : ''}</p>
+      <p className="pt-note">Approved by your trainer. Your project certificate prints this title.</p>
+    </Card>
+  )
+  return (
+    <Card title="Your project" icon={BadgeCheck} aside={named ? <Pill tone="amber">Waiting for your trainer</Pill> : undefined}>
+      {!editing ? (
+        <>
+          <p className="pt-note"><strong>{named}</strong>{cap?.tools ? ` · ${cap.tools}` : ''}</p>
+          <p className="pt-note">Your trainer checks it and approves it. Until then you can still change it.</p>
+          <div className="pt-form-act"><button type="button" className="pt-btn ghost" onClick={() => setEditing(true)}>Change</button></div>
+        </>
+      ) : (
+        <>
+          <p className="pt-note">Name the project you built. After your trainer approves it, this title is printed on your project certificate, so check the spelling.</p>
+          <div className="pt-form">
+            <label>Project title<input value={form.title} maxLength={120} placeholder="e.g. Student Management System" onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
+            <label>Tools used<input value={form.tools} maxLength={300} placeholder="e.g. React, Node.js, Express.js, MySQL" onChange={(e) => setForm({ ...form, tools: e.target.value })} /></label>
+          </div>
+          <Err msg={error} />
+          <div className="pt-form-act">
+            {named && <button type="button" className="pt-btn ghost" onClick={() => { setForm({ title: named, tools: cap?.tools ?? '' }); setEditing(false) }}>Cancel</button>}
+            <button type="button" className="pt-btn" disabled={pending || form.title.trim().length < 3} onClick={save}><Send size={15} /> {pending ? 'Sending…' : 'Send to my trainer'}</button>
+          </div>
+        </>
+      )}
+    </Card>
   )
 }
 

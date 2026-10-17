@@ -6,6 +6,7 @@ import { assertCan, can } from '@/lib/auth/permissions'
 import { assessments, attendance, batchMembers, batches, classSessions, registrations } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { monthIST, todayIST } from '@/lib/ist'
+import { PROJECT_PLACEHOLDER } from '@/lib/project-title'
 
 const uuid = z.string().uuid()
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -140,7 +141,7 @@ export async function markAttendance(tx: Tx, actor: Actor, sessionId: string, ma
 export async function addAssessment(
   tx: Tx,
   actor: Actor,
-  input: { registrationId: string; kind: 'assignment' | 'test' | 'capstone'; title: string; score?: number | null; maxScore?: number | null },
+  input: { registrationId: string; kind: 'assignment' | 'test' | 'capstone'; title: string; tools?: string | null; score?: number | null; maxScore?: number | null },
 ) {
   assertCan(actor, 'create', 'assessment')
   if (!input.title?.trim()) throw new Error('A title is required')
@@ -159,15 +160,45 @@ export async function addAssessment(
   return a
 }
 
-/** Trainer sign-off on the capstone project (third certificate gate). */
-export async function approveCapstone(tx: Tx, actor: Actor, assessmentId: string) {
+// ---- The capstone project: the student names it in the portal, the trainer checks it and approves (third certificate
+// gate). The approved title and tools are what the project certificate prints.
+const projectTitle = z.string().transform((t) => t.trim().replace(/\s+/g, ' '))
+  .pipe(z.string().min(3, 'Enter the project title').max(120, 'Keep the project title under 120 characters'))
+  .refine((t) => t.toLowerCase() !== PROJECT_PLACEHOLDER.toLowerCase(), 'Enter the real name of the project')
+const projectTools = z.string().trim().max(300, 'Keep the tools under 300 characters').optional().nullable()
+  .transform((t) => (t ? t.split(/[,\n]/).map((x) => x.trim()).filter(Boolean).join(', ') || null : null))
+export const projectInput = z.object({ title: projectTitle, tools: projectTools })
+export type ProjectInput = z.input<typeof projectInput>
+
+/**
+ * A student names their own capstone project (portal). Until the trainer approves it they may change it; after that it
+ * is fixed. The database shows a student only their own registrations, so another student's cannot be reached.
+ */
+export async function submitMyProject(tx: Tx, actor: Actor, registrationId: string, raw: ProjectInput) {
+  if (actor.role !== 'student' || !actor.personId) throw new Error('Forbidden: student portal')
+  const input = projectInput.parse(raw)
+  const [reg] = await tx.select({ id: registrations.id, branchId: registrations.branchId, personId: registrations.personId }).from(registrations).where(eq(registrations.id, uuid.parse(registrationId)))
+  if (!reg || reg.personId !== actor.personId) throw new Error('Registration not found')
+  const [cur] = await tx.select().from(assessments).where(and(eq(assessments.registrationId, reg.id), eq(assessments.kind, 'capstone'))).orderBy(sql`${assessments.createdAt} desc`).limit(1)
+  if (cur?.approvedAt) throw new Error('Your project is already approved by your trainer. Ask your trainer to change it.')
+  const [a] = cur
+    ? await tx.update(assessments).set({ title: input.title, tools: input.tools }).where(eq(assessments.id, cur.id)).returning()
+    : await tx.insert(assessments).values({ branchId: reg.branchId, registrationId: reg.id, kind: 'capstone', title: input.title, tools: input.tools, createdBy: actor.userId }).returning()
+  await audit(tx, actor, { action: cur ? 'update' : 'create', entity: 'assessment', entityId: a.id, after: input })
+  return a
+}
+
+/** Trainer sign-off on the capstone project (third certificate gate), with the title and tools as checked (and corrected). */
+export async function approveCapstone(tx: Tx, actor: Actor, assessmentId: string, checked?: ProjectInput) {
   assertCan(actor, 'update', 'assessment')
   const [a] = await tx.select().from(assessments).where(eq(assessments.id, assessmentId)).for('update')
   if (!a) throw new Error('Assessment not found')
   if (a.kind !== 'capstone') throw new Error('Only a capstone project can be approved')
   if (a.approvedAt) return a
-  const [u] = await tx.update(assessments).set({ approvedBy: actor.userId, approvedAt: new Date() }).where(eq(assessments.id, a.id)).returning()
-  await audit(tx, actor, { action: 'approve_capstone', entity: 'assessment', entityId: a.id })
+  // the certificate prints the title: one is needed, and not the placeholder
+  const input = projectInput.parse(checked ?? { title: a.title, tools: a.tools })
+  const [u] = await tx.update(assessments).set({ title: input.title, tools: input.tools, approvedBy: actor.userId, approvedAt: new Date() }).where(eq(assessments.id, a.id)).returning()
+  await audit(tx, actor, { action: 'approve_capstone', entity: 'assessment', entityId: a.id, before: { title: a.title, tools: a.tools }, after: input })
   return u
 }
 
@@ -186,25 +217,27 @@ export async function listBatches(tx: Tx, actor: Actor) {
   return !can(actor, 'update', 'batch') ? all.filter((b) => b.trainerId === actor.userId) : all
 }
 
-export type RosterRow = { registrationId: string; regNo: string; name: string; pct: number; avgScore: number | null; graded: number; present: boolean | null; capstoneId: string | null; capstoneApproved: boolean }
+export type RosterRow = { registrationId: string; regNo: string; name: string; pct: number; avgScore: number | null; graded: number; present: boolean | null; capstoneId: string | null; capstoneApproved: boolean
+  /** the project's title and tools as the student (or trainer) gave them */
+  capstoneTitle: string | null; capstoneTools: string | null }
 
 /** Roster of a batch, with the given day's attendance (if a session exists) and capstone state. */
 export async function batchRoster(tx: Tx, actor: Actor, batchId: string, date?: string): Promise<{ sessionId: string | null; rows: RosterRow[] }> {
   assertCan(actor, 'read', 'batch')
   const d = date ? isoDate.parse(date) : null
   const [session] = d ? await tx.select().from(classSessions).where(and(eq(classSessions.batchId, batchId), eq(classSessions.sessionDate, d))) : []
-  const res = await tx.execute<{ registration_id: string; reg_no: string; name: string; pct: number; avg_score: number | null; graded: number; present: boolean | null; capstone_id: string | null; capstone_approved: boolean | null }>(sql`
+  const res = await tx.execute<{ registration_id: string; reg_no: string; name: string; pct: number; avg_score: number | null; graded: number; present: boolean | null; capstone_id: string | null; capstone_approved: boolean | null; capstone_title: string | null; capstone_tools: string | null }>(sql`
     select m.registration_id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, a.pct, sc.avg_score, coalesce(sc.graded, 0) as graded,
       (select t.present from attendance t where t.session_id = ${session?.id ?? null}::uuid and t.registration_id = r.id) as present,
-      cap.id as capstone_id, (cap.approved_at is not null) as capstone_approved
+      cap.id as capstone_id, (cap.approved_at is not null) as capstone_approved, cap.title as capstone_title, cap.tools as capstone_tools
     from batch_members m join registrations r on r.id = m.registration_id join persons p on p.id = r.person_id
     join v_attendance_pct a on a.registration_id = r.id
     left join lateral (select round(100.0 * avg(g.score::numeric / g.max_score))::int as avg_score, count(*)::int as graded from assessments g where g.registration_id = r.id and g.kind <> 'capstone' and g.max_score > 0) sc on true
-    left join lateral (select x.id, x.approved_at from assessments x where x.registration_id = r.id and x.kind = 'capstone' order by x.created_at desc limit 1) cap on true
+    left join lateral (select x.id, x.approved_at, x.title, x.tools from assessments x where x.registration_id = r.id and x.kind = 'capstone' order by x.created_at desc limit 1) cap on true
     where m.batch_id = ${batchId} order by name`)
   return {
     sessionId: session?.id ?? null,
-    rows: res.rows.map((r) => ({ registrationId: r.registration_id, regNo: r.reg_no, name: r.name, pct: r.pct, avgScore: r.avg_score, graded: r.graded, present: r.present, capstoneId: r.capstone_id, capstoneApproved: !!r.capstone_approved })),
+    rows: res.rows.map((r) => ({ registrationId: r.registration_id, regNo: r.reg_no, name: r.name, pct: r.pct, avgScore: r.avg_score, graded: r.graded, present: r.present, capstoneId: r.capstone_id, capstoneApproved: !!r.capstone_approved, capstoneTitle: r.capstone_title, capstoneTools: r.capstone_tools })),
   }
 }
 
