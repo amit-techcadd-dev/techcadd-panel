@@ -152,7 +152,7 @@ const seal = (cx: number, cy: number, r: number, gold = '#c9a227', dark = '#8a6d
 export type Preset = { key: string; name: string; about: string; make: () => Design }
 export const PRESETS: Preset[] = [
   {
-    key: 'hexagon', name: 'Hexagon — teal & navy', about: 'White page with navy, teal and grey hexagons; the name in handwriting.',
+    key: 'hexagon', name: 'Hexagon — teal & navy', about: 'White page with navy, teal and grey hexagons, the techcadd logo; the name in handwriting.',
     make: () => {
       const NAVY = '#0b4a73', TEAL = '#21c1bd', GREY = '#e6e9ed', INK = '#123d5c'
       return {
@@ -168,6 +168,7 @@ export const PRESETS: Preset[] = [
           P(226, 176, 66, 56, 6, { fill: TEAL, r: 6 }),
           P(129, 172, 40, 46, 3, { stroke: NAVY, sw: 1.6, r: 3 }),
           ...seal(262, 23, 11),
+          LOGO(124.5, 7, 48),
           T(48.5, 42, 200, 'CERTIFICATE', 'extrabold', 17, INK, 'center', { track: 0.04 }),
           T(48.5, 56, 200, 'Of {{kind}}', 'regular', 8.5, INK),
           T(48.5, 73, 200, 'This Certificate is Proudly Presented to', 'regular', 3.8, '#556372'),
@@ -259,7 +260,7 @@ export const PRESETS: Preset[] = [
     },
   },
   {
-    key: 'dark', name: 'Elegant — dark & gold', about: 'Midnight page, gold frame and lettering; for awards and toppers.',
+    key: 'dark', name: 'Elegant — dark & gold', about: 'Midnight page, gold frame and lettering, the techcadd logo on a white plate; for awards and toppers.',
     make: () => {
       const GOLD = '#d9b45a', SOFT = '#efe3c2'
       return {
@@ -267,6 +268,9 @@ export const PRESETS: Preset[] = [
           R(9, 9, 279, 192, { stroke: GOLD, sw: 0.8 }),
           P(-30, -30, 80, 80, 4, { fill: GOLD, opacity: 0.12 }),
           P(247, 160, 80, 80, 4, { fill: GOLD, opacity: 0.12 }),
+          // the navy logo on a white plate, so it shows on the dark page
+          R(120.5, 12, 56, 18, { fill: '#ffffff', r: 3 }),
+          LOGO(123.5, 14, 50),
           T(48.5, 46, 200, 'CERTIFICATE', 'serif', 15, GOLD, 'center', { track: 0.2 }),
           T(48.5, 58, 200, 'OF {{kind}}', 'medium', 4.4, SOFT, 'center', { upper: true, track: 0.4 }),
           T(48.5, 80, 200, 'Proudly presented to', 'regular', 4, SOFT),
