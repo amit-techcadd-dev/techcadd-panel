@@ -1,58 +1,72 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import {
-  ArrowRight, BadgeCheck, CalendarCheck, ChartColumn, Check, GraduationCap, KeyRound, Lock, LogIn, PhoneCall, QrCode, Receipt,
-  ShieldCheck, UserPlus, Wallet,
+  ArrowRight, BadgeCheck, Briefcase, CalendarCheck, ChartColumn, Check, GraduationCap, KeyRound, LifeBuoy, Lock, LogIn, Megaphone, Mic, Palette,
+  PhoneCall, QrCode, Receipt, ShieldCheck, UserPlus, Users, Wallet,
 } from 'lucide-react'
 
-export const metadata = { title: 'techcadd | Help & Support' }
+// The public home page (what a visitor who is not signed in sees at the panel's address, and /support): who it is
+// for (staff, students, anyone checking a certificate), how to start, what it does, step-by-step help and answers.
+export const metadata = { title: 'techcadd | Institute ERP — sign in, help & certificate check' }
+
+const DOORS = [
+  { icon: Users, title: 'Staff', text: 'Counselors, trainers, accounts, managers and head office: sign in to your workspace.', href: '/login', cta: 'Staff sign in' },
+  { icon: GraduationCap, title: 'Students', text: 'Your fees and receipts, classes and attendance, notes, tests and certificates.', href: '/login', cta: 'Student sign in' },
+  { icon: BadgeCheck, title: 'Verify a certificate', text: 'Employers and colleges: check a techcadd certificate by its number or the QR code on it.', href: '/verify', cta: 'Verify now' },
+]
 
 const POINTS = [
-  { icon: LogIn, title: 'One sign-in', text: 'One email and password for everything you use.' },
-  { icon: Lock, title: 'Your records only', text: 'Each account sees just what it is allowed to.' },
-  { icon: QrCode, title: 'Verified documents', text: 'Receipts and certificates carry a QR check.' },
-  { icon: ShieldCheck, title: 'Safe by default', text: 'Temporary passwords, automatic sign-out.' },
+  { icon: LogIn, title: 'One sign-in', text: 'One e-mail and password for everything you use.' },
+  { icon: Lock, title: 'Your records only', text: 'Each account sees just what it is allowed to, in its own branch.' },
+  { icon: QrCode, title: 'Verified documents', text: 'Receipts and certificates carry a QR code anyone can check.' },
+  { icon: ShieldCheck, title: 'Safe by default', text: 'Temporary passwords, lockout on guessing, optional two-step sign-in.' },
 ]
 
 const STEPS = [
-  { icon: LogIn, title: 'Sign in', text: 'Open the sign-in page and enter the email and password given to you by your branch office.' },
+  { icon: LogIn, title: 'Sign in', text: 'Open the sign-in page and enter the e-mail and password your branch office gave you.' },
   { icon: KeyRound, title: 'Set your own password', text: 'The first password is temporary. Choose your own before anything else: at least 10 characters, with a letter and a number.' },
-  { icon: ArrowRight, title: 'Start working', text: 'You land on your own home screen, with the menu on the left showing the sections your account can use.' },
+  { icon: ArrowRight, title: 'Start working', text: 'You land on your own home screen. The menu on the left shows the sections your account can use.' },
 ]
 
 const FEATURES = [
-  { icon: PhoneCall, title: 'Calls & enquiries', text: 'Log calls and walk-ins, set a follow-up date, and move an interested person on to an enquiry.' },
-  { icon: UserPlus, title: 'Registration', text: 'Turn an enquiry into an admission with course, fee and enrolment date, and update it later if details change.' },
-  { icon: Wallet, title: 'Fees', text: 'Collect instalments, apply approved discounts and see what is paid, due and overdue.' },
-  { icon: Receipt, title: 'Receipts', text: 'Every payment gets a numbered receipt with a QR code that anyone can scan to confirm it is genuine.' },
-  { icon: CalendarCheck, title: 'Batches & attendance', text: 'Create batches, assign trainers and mark attendance for each class.' },
-  { icon: BadgeCheck, title: 'Certificates', text: 'Request and approve certificates. Each one carries a code that can be checked online.' },
-  { icon: ChartColumn, title: 'Dashboard & reports', text: 'See enquiries, admissions and collections at a glance, with follow-ups due today.' },
-  { icon: GraduationCap, title: 'Student page', text: 'Students see their own fees, receipts, attendance and certificate, and nothing else.' },
+  { icon: PhoneCall, title: 'Calls, leads & enquiries', text: 'Log calls, walk-ins and website leads, share them out to telecallers and follow each one up on time.' },
+  { icon: UserPlus, title: 'Admissions', text: 'Turn an enquiry into a registration with course, fee plan and dates; transfer or share students between branches.' },
+  { icon: Wallet, title: 'Fees', text: 'Collect instalments, approve discounts and fee changes, and see what is paid, due and overdue.' },
+  { icon: Receipt, title: 'Receipts', text: 'Every payment gets a numbered receipt with a QR code that anyone can scan to confirm it.' },
+  { icon: CalendarCheck, title: 'Classes & attendance', text: 'Batches, trainers, daily attendance, syllabus progress, tests and study notes.' },
+  { icon: BadgeCheck, title: 'Certificates', text: 'Course and project certificates, from the request to the e-mailed PDF, each verifiable online.' },
+  { icon: Briefcase, title: 'Internship letters', text: 'Selection and completion letters on the right company’s letterhead.' },
+  { icon: Mic, title: 'Seminars & workshops', text: 'A sign-up link and QR code, an optional quiz, and certificates e-mailed to everyone who earns one.' },
+  { icon: Palette, title: 'Certificate designs', text: 'Design certificates on a canvas from ready-made templates, your own pictures and the techcadd logo.' },
+  { icon: Megaphone, title: 'Messages', text: 'Fee reminders, birthday wishes, announcements and bulk WhatsApp to students or leads.' },
+  { icon: LifeBuoy, title: 'Help desk', text: 'Students raise questions from their portal; staff answer, assign and close them.' },
+  { icon: ChartColumn, title: 'Dashboard & reports', text: 'Pick any dates and see enquiries, admissions, collections and sources; export any list.' },
 ]
 
 const GUIDES = [
-  { title: 'Take a new enquiry', menu: 'Visited Enquiry', steps: ['Open Visited Enquiry from the menu', 'Add the person, the course they want and a follow-up date', 'Use Enquiry Update to record each follow-up'] },
-  { title: 'Register a student', menu: 'Registration', steps: ['Open Registration from the menu', 'Pick the enquiry or enter the student details', 'Set the course, total fee and enrolment date'] },
-  { title: 'Collect a fee', menu: 'Fees', steps: ['Open Fees and find the student', 'Enter the amount received and how it was paid', 'Print or share the receipt that is created'] },
-  { title: 'Mark attendance', menu: 'Attendance', steps: ['Open Attendance and choose the batch', 'Pick the class date', 'Mark each student and save'] },
-  { title: 'Issue a certificate', menu: 'Students', steps: ['Open Students and find the student', 'Request the certificate once the course is complete', 'After approval, print it with its verification code'] },
-  { title: 'Check your own details', menu: 'Student page', steps: ['Sign in with your student account', 'See fees paid and due, with receipts', 'See your attendance and certificate'] },
+  { title: 'Take a new enquiry', menu: 'Visited Enquiry', steps: ['Open Visited Enquiry from the menu', 'Add the person, the course they want and a follow-up date', 'Record each follow-up in Enquiry Update'] },
+  { title: 'Register a student', menu: 'Registration', steps: ['Open Registration and pick the enquiry (or enter the details)', 'Set the course, total fee and payment plan', 'Save: the registration number and ID card are ready'] },
+  { title: 'Collect a fee', menu: 'Fees', steps: ['Open Fees and find the student', 'Record payment: amount, mode and proof', 'Print or share the receipt that is created'] },
+  { title: 'Mark today’s class', menu: 'My Classes', steps: ['Open My Classes and choose the batch', 'Tick the topics taught and who was present', 'Save the class'] },
+  { title: 'Issue a certificate', menu: 'Certificate Requests', steps: ['Request it once the course is complete', 'Accounts confirms the fees are cleared', 'Issue it in Issue Certificate: it is e-mailed with its verification link'] },
+  { title: 'Run a seminar or workshop', menu: 'Seminars & Workshops', steps: ['Create the event, add a quiz if you want one', 'Pick the certificate design', 'Share the link or print the QR poster'] },
 ]
 
 const FAQ = [
-  { q: 'I forgot my password. What do I do?', a: 'On the sign-in page press "Forgot Password?", enter your email and open the link that is sent to you. The link works for 30 minutes and only once. If no email arrives, ask your branch office to reset the password for you.' },
-  { q: 'It says "Too many attempts".', a: 'After 5 wrong tries the sign-in is paused for 15 minutes for that email. Wait, then try again or use "Forgot Password?".' },
+  { q: 'I forgot my password. What do I do?', a: 'On the sign-in page press "Forgot Password?", enter your e-mail and open the link that is sent to you. The link works for 30 minutes and only once. If no e-mail arrives, ask your branch office to reset the password for you.' },
+  { q: 'It says "Too many attempts".', a: 'After a few wrong passwords, sign-in pauses for a short while (from 30 seconds, growing longer if the wrong tries go on). Wait and try again, or use "Forgot Password?". Your branch manager can also clear the lock.' },
   { q: 'Why was I asked to change my password?', a: 'A password given to you by someone else is temporary. This happens the first time you sign in and after the office resets your password.' },
   { q: 'I was signed out on my own.', a: 'A sign-in lasts 12 hours. You are also signed out everywhere when your password is changed or reset, or if your account is switched off.' },
   { q: 'I cannot see a section or a record.', a: 'Each account only shows what it is allowed to use, and staff see their own branch. If something you need is missing, ask your branch manager.' },
-  { q: 'How do I check that a receipt or certificate is real?', a: 'Scan the QR code printed on it with a phone camera. It opens a page that confirms the document, with no sign-in needed.' },
-  { q: 'How do I change my password later?', a: 'Sign in, open Settings and use "Change password". You need your current password.' },
+  { q: 'How do I check that a receipt or certificate is real?', a: 'Scan the QR code printed on it with a phone camera, or open Verify a certificate and type the certificate or registration number. No sign-in is needed.' },
+  { q: 'How do I change my password later?', a: 'Sign in, open your profile (top right) → My account → Change password. Staff get a code by e-mail to confirm it.' },
+  { q: 'I am a student. Where are my receipts and certificate?', a: 'Sign in with the e-mail on your registration. Your portal shows your fees and receipts, classes, notes and tests, and your certificate once it is issued.' },
 ]
 
 export default function SupportPage() {
   return (
     <div className="sp">
+      <style>{CSS}</style>
       <header className="sp-nav">
         <Link href="/"><Image src="/tce.webp" alt="techcadd — Your Skill & Technology Partner" width={940} height={270} priority /></Link>
         <nav>
@@ -60,6 +74,7 @@ export default function SupportPage() {
           <a href="#features">Features</a>
           <a href="#guides">How-to</a>
           <a href="#faq">Help</a>
+          <Link href="/verify">Verify certificate</Link>
           <Link href="/login" className="sp-btn">Sign In</Link>
         </nav>
       </header>
@@ -67,12 +82,12 @@ export default function SupportPage() {
       <section className="sp-hero">
         <div className="sp-hero-glow" aria-hidden="true" />
         <div className="sp-hero-text">
-          <p className="sp-eyebrow">Help &amp; Support</p>
-          <h1>Everything you need to use techcadd</h1>
-          <p className="sp-lead">A short guide to signing in, finding your way around and fixing the common problems.</p>
+          <p className="sp-eyebrow">techcadd Institute ERP</p>
+          <h1>Admissions, fees, classes and certificates — in one place</h1>
+          <p className="sp-lead">The workspace of every techcadd branch: from the first call to the certificate in the student’s hand. Sign in to start, or check a certificate below.</p>
           <div className="sp-hero-actions">
             <Link href="/login" className="sp-btn sp-btn-light">Sign In <ArrowRight size={15} /></Link>
-            <a href="#start" className="sp-btn sp-btn-ghost">How it works</a>
+            <Link href="/verify" className="sp-btn sp-btn-ghost"><BadgeCheck size={15} /> Verify a certificate</Link>
           </div>
         </div>
         {/* Decorative sketch of the app screen, not live data. */}
@@ -87,6 +102,17 @@ export default function SupportPage() {
             </div>
           </div>
         </div>
+      </section>
+
+      <section className="lp-doors" aria-label="Who are you?">
+        {DOORS.map((d) => (
+          <Link key={d.title} href={d.href} className="lp-door">
+            <span className="lp-door-icon"><d.icon size={22} /></span>
+            <h3>{d.title}</h3>
+            <p>{d.text}</p>
+            <span className="lp-door-cta">{d.cta} <ArrowRight size={15} /></span>
+          </Link>
+        ))}
       </section>
 
       <section className="sp-points">
@@ -143,6 +169,17 @@ export default function SupportPage() {
         </div>
       </section>
 
+      <section className="lp-verify">
+        <div>
+          <span className="lp-door-icon"><QrCode size={22} /></span>
+          <div>
+            <h2>Checking a techcadd certificate?</h2>
+            <p>Scan the QR code on it, or type its certificate number or the student’s registration number. It takes a few seconds and needs no account.</p>
+          </div>
+        </div>
+        <Link href="/verify" className="sp-btn">Verify a certificate <ArrowRight size={15} /></Link>
+      </section>
+
       <section className="sp-section sp-tint" id="faq">
         <div className="sp-faq-wrap">
           <div>
@@ -174,11 +211,27 @@ export default function SupportPage() {
           <a href="#features">Features</a>
           <a href="#guides">How-to</a>
           <a href="#faq">Help</a>
+          <Link href="/verify">Verify a certificate</Link>
           <Link href="/login">Sign In</Link>
           <Link href="/login/forgot">Forgot Password</Link>
         </nav>
-        <p>© techcadd · Your Skill &amp; Technology Partner</p>
+        <p>© {new Date().getFullYear()} techcadd Computer Education · Your Skill &amp; Technology Partner</p>
       </footer>
     </div>
   )
 }
+
+const CSS = `
+.lp-doors { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; max-width: 1180px; margin: -46px auto 0; padding: 0 clamp(16px, 5vw, 64px); }
+.lp-door { display: grid; gap: 8px; align-content: start; padding: 24px 22px; border: 1px solid #e6e8f7; border-radius: 20px; background: #fff; color: inherit; text-decoration: none; box-shadow: 0 24px 50px -28px #1a1f7166; transition: transform .15s, box-shadow .15s, border-color .15s; }
+.lp-door:hover { transform: translateY(-4px); border-color: #c7cbf5; box-shadow: 0 30px 60px -28px #1a1f7188; }
+.lp-door h3 { margin: 6px 0 0; font-size: 18px; color: #1a1f71; }
+.lp-door p { margin: 0; color: #5a607d; font-size: 13.5px; }
+.lp-door-icon { width: 46px; height: 46px; display: grid; place-items: center; border-radius: 14px; background: linear-gradient(135deg, #1a1f71, #4a4af4); color: #fff; flex: none; }
+.lp-door-cta { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; color: #4a4af4; font-weight: 700; font-size: 13.5px; }
+.lp-verify { display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap; max-width: 1052px; margin: 0 auto clamp(40px, 6vw, 72px); padding: 24px 28px; border-radius: 22px; background: linear-gradient(120deg, #eef0ff, #e6fbf5); border: 1px solid #dfe3fb; }
+.lp-verify > div { display: flex; gap: 16px; align-items: center; max-width: 720px; }
+.lp-verify h2 { margin: 0 0 4px; font-size: 22px; color: #1a1f71; }
+.lp-verify p { margin: 0; color: #4b5270; }
+@media (max-width: 860px) { .lp-doors { grid-template-columns: 1fr; margin-top: 16px; } .lp-verify { margin-left: 16px; margin-right: 16px; } }
+`
