@@ -646,7 +646,7 @@ async function main() {
       if ((await art.locator('path').count()) < 50) throw new Error('the certificate drawing is empty')
       const pdf = await page.request.get(`${BASE}/verify/${certHash}/certificate/pdf`)
       if (pdf.status() !== 200 || pdf.headers()['content-type'] !== 'application/pdf' || (await pdf.body()).subarray(0, 5).toString() !== '%PDF-') throw new Error('certificate PDF download failed')
-      await page.goto(`${BASE}/verify/${certHash}`, { waitUntil: 'networkidle' }); await expectText(page, 'Valid certificate')
+      await page.goto(`${BASE}/verify/${certHash}`, { waitUntil: 'networkidle' }); await expectText(page, 'Genuine certificate')
       await expectText(page, new RegExp(`${STUDENT.first}\\s+${STUDENT.last}`, 'i')); await expectText(page, new RegExp(COURSE, 'i'))
       await page.goto(`${BASE}/verify/${certHash.slice(0, 63)}${certHash.endsWith('0') ? '1' : '0'}`, { waitUntil: 'networkidle' }); await expectText(page, 'Not found')
       await anon.close()

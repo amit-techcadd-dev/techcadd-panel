@@ -1,6 +1,6 @@
 // Certificate workflow. Eligibility is NOT stored: it is read from v_certificate_eligibility every time (P6).
 import { emitCertificate } from '@/modules/integrations/webhooks'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, sql, type SQL } from 'drizzle-orm'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { certHash, hashMatches } from '@/lib/certificate-hash'
@@ -297,6 +297,35 @@ export type Verification =
         authorised: { image: string | null; title: string }; head: { image: string | null; title: string }
       }
     }
+
+/**
+ * The public "Verify a certificate" page (/verify): the certificate a number belongs to — a certificate number, the
+ * student's registration number (new or old system), or a seminar / workshop certificate number (EV-…). Returns where its
+ * verification page is, or null. Only issued certificates are found: a registration with none gives the same null as a
+ * number that does not exist, so the page tells nobody which students exist.
+ * Typed without its dashes / slashes (REG2026TST400001 for REG-2026-TST40-0001) it is still found, but only when exactly
+ * one student's number matches that way: a loosely typed number never opens someone else's certificate.
+ */
+export async function findCertificateByNumber(raw: string): Promise<{ href: string } | null> {
+  const q = raw.trim().replace(/\s+/g, '').toUpperCase().slice(0, 60)
+  const bare = q.replace(/[^A-Z0-9]/g, '') // the number's letters and digits only
+  if (bare.length < 3) return null
+  const loose = (col: SQL) => sql`regexp_replace(upper(${col}), '[^A-Z0-9]', '', 'g')`
+  return withSystem(async (tx) => {
+    if (/^EV\d{8}$/.test(bare)) {
+      const ev = (await tx.execute<{ hash: string }>(sql`select hash from event_participants where upper(cert_no) = ${q} or ${loose(sql`cert_no`)} = ${bare} limit 2`)).rows
+      return ev.length === 1 ? { href: `/e/c/${ev[0].hash}` } : null
+    }
+    // the newest certificate that stands, else the newest (a revoked one is shown as revoked)
+    const pick = (where: SQL) => tx.execute<{ hash: string; reg: string }>(sql`
+      select ce.verification_hash as hash, r.id as reg from certificates ce join registrations r on r.id = ce.registration_id
+      where ${where} order by ce.is_revoked, ce.issued_at desc limit 20`)
+    const exact = (await pick(sql`upper(ce.cert_no) = ${q} or upper(replace(r.reg_no, ' ', '')) = ${q} or upper(replace(coalesce(r.legacy_reg_no, ''), ' ', '')) = ${q}`)).rows
+    if (exact.length) return { href: `/verify/${exact[0].hash}` }
+    const near = (await pick(sql`${loose(sql`ce.cert_no`)} = ${bare} or ${loose(sql`r.reg_no`)} = ${bare} or ${loose(sql`coalesce(r.legacy_reg_no, '')`)} = ${bare}`)).rows
+    return near.length && new Set(near.map((x) => x.reg)).size === 1 ? { href: `/verify/${near[0].hash}` } : null
+  })
+}
 
 /** Public check (no login). Looks up by hash, then re-derives the HMAC so a tampered row cannot pass. */
 export const verifyCertificate = (hash: string): Promise<Verification> => withSystem((tx) => verifyCertificateIn(tx, hash))
