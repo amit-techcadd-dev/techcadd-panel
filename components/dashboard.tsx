@@ -209,7 +209,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
               <div className="chart-legend"><span><i className="legend-blue" /> Enquiries</span><span><i className="legend-light" /> Registrations</span></div>
             </div>
             <div className="db-trend">
-              <div className="db-big"><strong>{data.series.reduce((n, s) => n + s.enquiries, 0).toLocaleString('en-IN')}</strong><span>Enquiries in the chart · {data.enquiries.total.toLocaleString('en-IN')} all time</span></div>
+              <div className="db-big"><strong>{data.series.reduce((n, s) => n + s.enquiries, 0).toLocaleString('en-IN')}</strong><span>Enquiries in the chart · Total enquiries {data.enquiries.total.toLocaleString('en-IN')}</span></div>
               <Trend series={data.series} />
             </div>
             <div className="db-strip">
