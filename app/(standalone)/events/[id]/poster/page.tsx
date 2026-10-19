@@ -13,7 +13,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const b = await requirePage('Seminars & Workshops')
   const { id } = await params
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
-  const d = await withTenant(b.actor, (tx) => getEvent(tx, id))
+  const d = await withTenant(b.actor, (tx) => getEvent(tx, b.actor, id))
   if (!d) notFound()
   const e = d.event
   const link = `${await appOrigin()}/e/${e.token}`

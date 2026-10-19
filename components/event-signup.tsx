@@ -3,7 +3,7 @@
 // (name, e-mail, and mobile / college when the event asks), the quiz when there is one (with its timer), then the
 // result and the certificate, which is also e-mailed.
 import { useEffect, useRef, useState, useTransition } from 'react'
-import { joinEventAction } from '@/app/event-actions'
+import { joinEventAction, startQuizAction } from '@/app/event-actions'
 import type { JoinResult, PublicEvent } from '@/modules/events/service'
 
 const fmt = (iso: string) => new Date(iso).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
@@ -17,12 +17,13 @@ export function EventSignup({ e }: { e: PublicEvent }) {
   const [pending, start] = useTransition()
   const [left, setLeft] = useState<number | null>(null)
   const submitted = useRef(false)
+  const ticket = useRef<string | undefined>(undefined)
 
   const submit = (final: boolean) => start(async () => {
     if (submitted.current) return
-    if (!final && e.quiz.length) { setStep('quiz'); if (e.quizMinutes) setLeft(e.quizMinutes * 60); window.scrollTo({ top: 0 }); return }
+    if (!final && e.quiz.length) { if (e.quizMinutes) { ticket.current = await startQuizAction(e.token); setLeft(e.quizMinutes * 60) } setStep('quiz'); window.scrollTo({ top: 0 }); return }
     submitted.current = true
-    const r = await joinEventAction(e.token, { ...f, answers })
+    const r = await joinEventAction(e.token, { ...f, answers, ticket: ticket.current })
     if (!r.ok) { submitted.current = false; setError(r.error); if (step === 'quiz' && /name|e-mail|mobile/i.test(r.error)) setStep('form'); return }
     setError(''); setRes(r.data!); setStep('done'); window.scrollTo({ top: 0 })
   })
@@ -92,9 +93,9 @@ export function EventSignup({ e }: { e: PublicEvent }) {
         {step === 'done' && res && (
           <div className="es-done">
             {res.total !== null && <div className={`es-score${res.passed ? ' pass' : ''}`}><b>{res.score} / {res.total}</b><span>{res.passed ? 'Passed — well done!' : `Not passed (${e.passPercent}% needed)`}</span></div>}
-            <h2>{res.already ? `You have already taken part, ${res.name.split(' ')[0]}.` : `Thank you, ${res.name.split(' ')[0]}!`}</h2>
-            {res.certNo ? <>
-              <p>Your certificate <b>{res.certNo}</b> is ready{res.already ? '' : ' and on its way to your e-mail'}.</p>
+            <h2>{res.already ? 'This e-mail has already taken part.' : `Thank you, ${res.name.split(' ')[0]}!`}</h2>
+            {res.already ? <p>There is one try per e-mail.{e.certificate ? ' If a certificate was earned, it was sent to that inbox (check spam too); the organisers can send it again.' : ''}</p> : res.certNo ? <>
+              <p>Your certificate <b>{res.certNo}</b> is ready and on its way to your e-mail.</p>
               <a className="es-cert" href={`/e/c/${res.hash}`}>View / download certificate</a>
             </> : e.certificate ? <p>{res.passed === false ? 'You need to pass the quiz for a certificate.' : 'Your certificate will be e-mailed to you.'}</p> : <p>You are signed up. See you at the {e.kindLabel.toLowerCase()}!</p>}
           </div>

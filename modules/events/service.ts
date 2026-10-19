@@ -5,7 +5,8 @@
 //   the event's design by e-mail — everyone, or only those who pass, as the event says.
 // The public side (no sign-in) reads and writes on the server's own connection, and gives out only what the page
 // needs: never the quiz answers, never other participants.
-import { randomBytes } from 'crypto'
+import { createHmac, randomBytes, timingSafeEqual } from 'crypto'
+import { serverSecret } from '@/lib/auth/secret'
 import { and, desc, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { assertCan, can } from '@/lib/auth/permissions'
@@ -14,7 +15,7 @@ import { fmtCertDate } from '@/lib/cert-art'
 import { FONT_KEYS, type Design, type DesignField } from '@/lib/cert-design'
 import { certificateDesigns, eventParticipants, events, type EventKind, type QuizQuestion } from '@/lib/db/schema'
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
-import { assertPublicHost } from '@/lib/net-guard'
+import { publicGet } from '@/lib/net-guard'
 import { mailButton } from '@/lib/notify/layout'
 import { fillTemplate, resolveTemplate } from '@/modules/templates/service'
 
@@ -28,7 +29,8 @@ export const MAX_IMPORT_BYTES = 6 * 1024 * 1024
 
 const num = z.number().finite().min(-1000).max(1000)
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Colours are #rrggbb')
-const src = z.string().max(MAX_DESIGN_BYTES).refine((s) => /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(s) || /^\/[\w-]+(\/[\w.-]+)*\.(png|jpe?g)$/.test(s), 'A picture must be PNG or JPEG')
+// a picture inside the design, or one of the panel's own files (never a path that climbs out of public/)
+const src = z.string().max(MAX_DESIGN_BYTES).refine((s) => /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(s) || (/^\/[\w-]+(\/[\w-]+(\.[\w-]+)*)*\.(png|jpe?g)$/.test(s) && !s.includes('..')), 'A picture must be PNG or JPEG')
 const box = { id: z.string().min(1).max(40), x: num, y: num, w: num, h: num, opacity: z.number().min(0).max(1).optional(), locked: z.boolean().optional() }
 const paint = { fill: color.nullish(), stroke: color.nullish(), sw: z.number().min(0).max(30).optional() }
 const elInput = z.discriminatedUnion('t', [
@@ -51,6 +53,8 @@ export type DesignRow = { id: string; name: string; branchId: string | null; bra
 const mayEditDesign = (actor: Actor, branchId: string | null) => can(actor, 'update', 'certdesign') && (actor.role === 'super_admin' || (!!branchId && branchId === actor.branchId))
 
 export async function listDesigns(tx: Tx, actor: Actor): Promise<DesignRow[]> {
+  // the designers, and whoever makes events (they pick a design)
+  if (!can(actor, 'read', 'certdesign') && !can(actor, 'create', 'event') && !can(actor, 'update', 'event')) throw new Error('Forbidden: read certdesign')
   const rows = (await tx.execute<{ id: string; name: string; branch_id: string | null; branch: string | null; design: Design; updated_at: Date; used_by: number }>(sql`
     select d.id, d.name, d.branch_id, b.name as branch, d.design, d.updated_at, (select count(*)::int from events e where e.design_id = d.id) as used_by
     from certificate_designs d left join branches b on b.id = d.branch_id
@@ -96,20 +100,17 @@ export async function archiveDesign(tx: Tx, actor: Actor, id: string) {
 export async function fetchDesignImage(actor: Actor, link: string): Promise<string> {
   assertCan(actor, 'update', 'certdesign')
   let url = new URL(z.string().trim().url('Paste the full link of the picture (https://…)').parse(link))
+  // one plain answer for every failure: what an address answered is never passed back
+  const failed = () => new Error('The picture could not be fetched from that link: open the picture itself, copy its address and try again')
   for (let hop = 0; hop < 4; hop++) {
-    if (!/^https?:$/.test(url.protocol)) throw new Error('Only http:// and https:// links')
-    await assertPublicHost(url.hostname)
-    const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'techcadd-panel', Accept: 'image/*' } })
-    if (res.status >= 300 && res.status < 400 && res.headers.get('location')) { url = new URL(res.headers.get('location')!, url); continue }
-    if (!res.ok) throw new Error(`The picture could not be fetched (the site answered ${res.status})`)
-    const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
-    if (!/^image\/(png|jpeg|jpg|webp|gif|svg\+xml|avif|bmp)$/.test(type)) throw new Error('That link is not a picture (open the picture itself and copy its address)')
-    if (Number(res.headers.get('content-length') ?? 0) > MAX_IMPORT_BYTES) throw new Error('The picture is over 6 MB')
-    const buf = Buffer.from(await res.arrayBuffer())
-    if (buf.length > MAX_IMPORT_BYTES) throw new Error('The picture is over 6 MB')
-    return `data:${type === 'image/jpg' ? 'image/jpeg' : type};base64,${buf.toString('base64')}`
+    // the address is checked when the connection is made (lib/net-guard.ts), so no link can reach the server's own network
+    const res = await publicGet(url, MAX_IMPORT_BYTES).catch(() => { throw failed() })
+    if (res.location) { url = new URL(res.location, url); continue }
+    if (res.status !== 200 || !res.body) throw failed()
+    if (!/^image\/(png|jpeg|jpg|webp|gif|svg\+xml|avif|bmp)$/.test(res.type)) throw new Error('That link is not a picture (open the picture itself and copy its address)')
+    return `data:${res.type === 'image/jpg' ? 'image/jpeg' : res.type};base64,${res.body.toString('base64')}`
   }
-  throw new Error('The link redirects too many times')
+  throw failed()
 }
 
 // ---- Events ------------------------------------------------------------------------------------------------------
@@ -173,13 +174,15 @@ const toFull = (r: EvSql): EventFull => ({
   joined: r.joined, certified: r.certified, passed: r.passed,
 })
 
-export async function listEvents(tx: Tx): Promise<EventRow[]> {
+export async function listEvents(tx: Tx, actor: Actor): Promise<EventRow[]> {
+  assertCan(actor, 'read', 'event')
   const rows = (await tx.execute<EvSql>(sql`${eventSql(sql`true`)} order by e.starts_at desc limit 500`)).rows
   // the list leaves out the questions
   return rows.map((r) => { const { quiz: _q, description: _d, askMobile: _m, askOrg: _o, passPercent: _p, quizMinutes: _t, ...row } = toFull(r); return row })
 }
 
-export async function getEvent(tx: Tx, id: string): Promise<{ event: EventFull; participants: ParticipantRow[] } | null> {
+export async function getEvent(tx: Tx, actor: Actor, id: string): Promise<{ event: EventFull; participants: ParticipantRow[] } | null> {
+  assertCan(actor, 'read', 'event')
   const [r] = (await tx.execute<EvSql>(eventSql(sql`e.id = ${id}::uuid`))).rows
   if (!r) return null
   const ps = await tx.select().from(eventParticipants).where(eq(eventParticipants.eventId, id)).orderBy(desc(eventParticipants.createdAt))
@@ -283,17 +286,30 @@ export async function publicEventIn(tx: Tx, token: string): Promise<PublicEvent 
   }
 }
 
+// The quiz's time limit, kept by the server: opening the quiz gives a ticket (when it started, signed), and answers
+// sent after the limit (plus a minute for a slow connection) are refused.
+const ticketSig = (token: string, at: number) => createHmac('sha256', serverSecret('AUTH_SECRET')).update(`quiz|${token}|${at}`).digest('base64url')
+export const quizTicket = (token: string, at = Date.now()) => `${at}.${ticketSig(token, at)}`
+function ticketStart(token: string, ticket: string | undefined): number | null {
+  const m = /^(\d{10,15})\.([\w-]{43})$/.exec(ticket ?? '')
+  if (!m) return null
+  const at = Number(m[1]), want = Buffer.from(ticketSig(token, at)), got = Buffer.from(m[2])
+  return want.length === got.length && timingSafeEqual(want, got) && at <= Date.now() + 5000 ? at : null
+}
+
 export const joinInput = z.object({
-  name: z.string().trim().min(2, 'Enter your full name').max(120).regex(/^[^<>{}]+$/, 'Enter your name as it should be printed'),
+  // a name only (letters of any language, spaces, . ' -): no links, e-mail addresses or markup reach the mail or the certificate
+  name: z.string().trim().min(2, 'Enter your full name').max(80).regex(/^[\p{L}\p{M}][\p{L}\p{M} .'-]*$/u, 'Enter your name as it should be printed (letters only)').transform((v) => v.replace(/\s+/g, ' ')),
   email: z.string().trim().toLowerCase().email('Enter a valid e-mail address').max(160),
   mobile: z.string().trim().max(20).optional().transform((v) => v || null).refine((v) => !v || /^\+?[\d\s-]{10,16}$/.test(v), 'Enter a valid mobile number'),
-  organisation: z.string().trim().max(160).optional().transform((v) => v || null),
+  organisation: z.string().trim().max(160).optional().transform((v) => v || null).refine((v) => !v || !/:\/\/|www\.|@|[<>{}]/i.test(v), 'Enter the college or company name only'),
   answers: z.array(z.number().int().min(-1).max(10)).max(100).default([]),
+  ticket: z.string().max(100).optional(), // from quizTicket, when the event's quiz has a time limit
 })
 export type JoinInput = z.input<typeof joinInput>
 export type JoinResult = { participantId: string; hash: string; name: string; score: number | null; total: number | null; passed: boolean | null; certNo: string | null; already: boolean; mail: boolean }
 
-/** Signs someone up (and marks their quiz). The same e-mail twice gets back what it got the first time. */
+/** Signs someone up (and marks their quiz). One try per e-mail: a second one is told so, and learns nothing else. */
 export async function joinEvent(token: string, input: JoinInput, ip: string | null): Promise<JoinResult> {
   return withSystem((tx) => joinEventIn(tx, token, input, ip))
 }
@@ -302,10 +318,18 @@ export async function joinEventIn(tx: Tx, token: string, input: JoinInput, ip: s
   const [e] = await tx.select().from(events).where(eq(events.token, token)).for('update')
   if (!e) throw new Error('This event link is not valid')
   const [had] = await tx.select().from(eventParticipants).where(and(eq(eventParticipants.eventId, e.id), sql`lower(${eventParticipants.email}) = ${v.email}`))
-  if (had) return { participantId: had.id, hash: had.hash, name: had.name, score: had.score, total: had.total, passed: had.passed, certNo: had.certNo, already: true, mail: false }
+  // closed first: a closed event says nothing about who took part
   if (!e.isOpen || (e.closesAt && e.closesAt < new Date())) throw new Error('Sign-ups for this event are closed')
+  // the same e-mail again: nothing about the first try comes back (whoever types someone else's e-mail must not see their
+  // name, score or certificate); the certificate went to that inbox
+  if (had) return { participantId: '', hash: '', name: v.name, score: null, total: null, passed: null, certNo: null, already: true, mail: false }
   if (e.askMobile && !v.mobile) throw new Error('Enter your mobile number')
   let score: number | null = null, total: number | null = null, passed: boolean | null = null
+  if (e.hasQuiz && e.quizMinutes) {
+    const at = ticketStart(token, v.ticket)
+    if (at === null) throw new Error('Start the quiz from the event page')
+    if (Date.now() - at > e.quizMinutes * 60_000 + 60_000) throw new Error('Time is up for this quiz: the answers came in after the time limit')
+  }
   if (e.hasQuiz) {
     total = e.quiz.length
     score = e.quiz.reduce((n, q, i) => n + (v.answers[i] === q.answer ? 1 : 0), 0)

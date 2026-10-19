@@ -134,6 +134,15 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, c
           </header>
           {goingTo && <PageSkeleton />}
           <div className="page-slot" hidden={!!goingTo}>{children}</div>
+          <footer className="panel-footer">
+            <div className="pf-brand"><strong>techcadd</strong><span>Institute ERP · {user.branchName}</span></div>
+            <nav aria-label="Footer">
+              <Link href="/support" target="_blank">Help &amp; support</Link>
+              <Link href="/account">My account</Link>
+              {modules.includes('My Tickets') && <Link href="/my-tickets">Raise a ticket</Link>}
+            </nav>
+            <span className="pf-copy">© {new Date().getFullYear()} techcadd Computer Education. All rights reserved.</span>
+          </footer>
         </main>
         {toast && <div className="toast"><div className="toast-check"><Check size={15} /></div>{toast}</div>}
       </div>

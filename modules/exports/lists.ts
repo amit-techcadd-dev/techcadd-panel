@@ -101,8 +101,8 @@ export const EXPORTS: Record<string, Def> = {
   'event-participants': {
     title: 'Event participants', module: 'Seminars & Workshops',
     columns: [T('Name'), T('E-mail'), T('Mobile'), T('College / company'), N('Score'), N('Out of'), T('Passed'), T('Certificate no.'), DT('Certificate e-mailed'), T('E-mail problem'), DT('Signed up')],
-    rows: async (tx, _actor, q) => {
-      const ev = /^[0-9a-f-]{36}$/i.test(q.f?.event ?? '') ? await getEvent(tx, q.f!.event!) : null
+    rows: async (tx, actor, q) => {
+      const ev = /^[0-9a-f-]{36}$/i.test(q.f?.event ?? '') ? await getEvent(tx, actor, q.f!.event!) : null
       if (!ev) return []
       return ev.participants.map((p) => [p.name, p.email, p.mobile, p.organisation, p.score, p.total, p.passed == null ? '' : yes(p.passed), p.certNo, p.mailedAt, p.mailError, p.createdAt])
     },

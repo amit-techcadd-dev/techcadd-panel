@@ -13,7 +13,7 @@ import { log } from '@/lib/log'
 import { providerFor } from '@/lib/notify/providers'
 import { underLimit } from '@/lib/redis'
 import {
-  archiveDesign, createEvent, eventCertificateMail, fetchDesignImage, issueParticipantCertificate, joinEvent, markMailed, setEventOpen, updateEvent,
+  archiveDesign, createEvent, quizTicket, eventCertificateMail, fetchDesignImage, issueParticipantCertificate, joinEvent, markMailed, setEventOpen, updateEvent,
   type EventInput, type JoinInput, type JoinResult,
 } from '@/modules/events/service'
 
@@ -87,9 +87,20 @@ export async function resendEventCertificateAction(participantId: string) {
 
 // ---- The public page /e/<token> ----------------------------------------------------------------------------------
 
+/** Opening the quiz: its signed start time, so the server keeps the time limit. */
+export async function startQuizAction(token: string): Promise<string> {
+  return quizTicket(String(token).slice(0, 40))
+}
+
 export async function joinEventAction(token: string, input: JoinInput): Promise<ActionResult<JoinResult>> {
   const ip = clientIpFrom(await headers())
-  if (!(await underLimit(`event-join:${ip ?? 'unknown'}`, 30, 3600))) return { ok: false, error: 'Too many sign-ups from this connection: please try again later' }
+  // per connection (an IPv6 address counts by its /64, which one home or phone holds), per event, and for the whole site:
+  // the page cannot be used to mail many addresses
+  const who = ip && ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip ?? 'unknown'
+  const busy = 'Too many sign-ups right now: please try again later'
+  if (!(await underLimit(`event-join:${who}`, 20, 3600))) return { ok: false, error: 'Too many sign-ups from this connection: please try again later' }
+  if (!(await underLimit(`event-join-event:${String(token).slice(0, 40)}`, 600, 3600))) return { ok: false, error: busy }
+  if (!(await underLimit('event-join-all', 2000, 3600))) return { ok: false, error: busy }
   const res = await run(() => joinEvent(String(token), input, ip))
   if (res.ok && res.data!.mail) await mailLater(res.data!.participantId)
   return res

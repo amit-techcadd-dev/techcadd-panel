@@ -2109,3 +2109,13 @@ button.db-stat { width: 100%; text-align: left; cursor: pointer; font: inherit; 
 .db-src-bar i { background: #c7caf9; }
 .db-src-bar em { background: var(--grad); }
 .db-sources small { color: var(--faint); font-size: 11px; }
+
+/* ---- the panel footer ---- */
+.panel-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 20px; margin: 28px clamp(16px, 4vw, 40px) 18px; padding: 16px 20px; border: 1px solid var(--line); border-radius: 18px; background: #fff; color: var(--muted); font-size: 12px; }
+.pf-brand { display: flex; align-items: baseline; gap: 10px; }
+.pf-brand strong { color: var(--navy); font-size: 15px; font-weight: 800; letter-spacing: -.3px; }
+.panel-footer nav { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.panel-footer a { color: var(--text); font-weight: 600; text-decoration: none; }
+.panel-footer a:hover { color: var(--indigo-600); text-decoration: underline; }
+.pf-copy { color: var(--faint); }
+@media print { .panel-footer { display: none; } }

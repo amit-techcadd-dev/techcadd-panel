@@ -7,6 +7,6 @@ import { listEvents } from '@/modules/events/service'
 // Events / Seminars & Workshops: the branch's events (head office: every branch's) with sign-ups and certificates.
 export default async function Page() {
   const b = await requirePage('Seminars & Workshops')
-  const events = await withTenant(b.actor, listEvents)
+  const events = await withTenant(b.actor, (tx) => listEvents(tx, b.actor))
   return <EventsPanel events={events} canCreate={b.ok('create', 'event')} showBranch={b.isSuper && !b.actor.branchId} />
 }

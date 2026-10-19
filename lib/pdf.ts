@@ -130,10 +130,13 @@ async function drawCertOps(doc: PDFDocument, page: PDFPage, ops: CertOp[]) {
     if (!images.has(src)) {
       const m = /^data:(image\/(?:png|jpeg));base64,(.+)$/.exec(src)
       if (m) images.set(src, m[1] === 'image/png' ? await doc.embedPng(Buffer.from(m[2], 'base64')) : await doc.embedJpg(Buffer.from(m[2], 'base64')))
-      else if (/^\/[\w/.-]+\.(png|jpe?g)$/.test(src)) {
+      else if (/^\/[\w/.-]+\.(png|jpe?g)$/.test(src) && !src.includes('..')) {
         const { readFile } = await import('fs/promises')
-        const { join } = await import('path')
-        const bytes = await readFile(join(process.cwd(), 'public', ...src.slice(1).split('/')))
+        const { join, resolve, sep } = await import('path')
+        // only files under public/ (a path that climbs out is refused, whoever wrote it)
+        const root = resolve(process.cwd(), 'public'), file = resolve(join(root, ...src.slice(1).split('/')))
+        if (!file.startsWith(root + sep)) return null
+        const bytes = await readFile(file)
         images.set(src, /\.png$/.test(src) ? await doc.embedPng(bytes) : await doc.embedJpg(bytes))
       } else return null // a format the PDF cannot hold: left out, as a blank space to sign by hand
     }

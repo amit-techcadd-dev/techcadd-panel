@@ -10,7 +10,7 @@ import { branches, eventParticipants, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { layoutPdf } from '../lib/pdf'
 import {
-  createEvent, eventCertificateIn, getEvent, issueParticipantCertificate, joinEventIn, listDesigns, listEvents, publicEventIn, saveDesign, setEventOpen, updateEvent, type EventInput,
+  createEvent, eventCertificateIn, quizTicket, getEvent, issueParticipantCertificate, joinEventIn, listDesigns, listEvents, publicEventIn, saveDesign, setEventOpen, updateEvent, type EventInput,
 } from '../modules/events/service'
 
 class Rollback extends Error {}
@@ -76,23 +76,28 @@ async function main() {
       await throws(tx, 'a certificate needs a design', () => createEvent(tx, mgr1, { ...base, designId: null }), /design/)
       await throws(tx, 'a trainer cannot create events', () => createEvent(tx, trainer, base), /Forbidden/)
       const eventId = await createEvent(tx, mgr1, base)
-      const ev = (await getEvent(tx, eventId))!.event
+      const ev = (await getEvent(tx, mgr1, eventId))!.event
       check('the event is made with its link code and quiz', /^[\w-]{11}$/.test(ev.token) && ev.questions === 2 && ev.isOpen)
       await as(tx, mgr2)
-      check('another branch does not see the event', !(await listEvents(tx)).some((e) => e.id === eventId) && !(await getEvent(tx, eventId)))
+      check('another branch does not see the event', !(await listEvents(tx, mgr2)).some((e) => e.id === eventId) && !(await getEvent(tx, mgr2, eventId)))
 
       // ---- the public page ----
       await asSystem(tx)
       const pub = (await publicEventIn(tx, ev.token))!
       check('the public page has the questions but never the answers', pub.quiz.length === 2 && !JSON.stringify(pub).includes('"answer"') && pub.open && pub.certificate)
       check('an unknown link is nothing', (await publicEventIn(tx, 'nope-nope-nope')) === null)
-      const pass = await joinEventIn(tx, ev.token, { name: 'Aman Gill', email: 'Aman@Example.com', mobile: '9876543210', organisation: 'DAV College', answers: [1, 0] }, '1.2.3.4')
+      const t = quizTicket(ev.token)
+      await throws(tx, 'a timed quiz needs the start ticket', () => joinEventIn(tx, ev.token, { name: 'No Ticket', email: 'nt@example.com', mobile: '9876543215', answers: [1, 0] }, null), /Start the quiz/)
+      await throws(tx, 'answers after the time limit are refused', () => joinEventIn(tx, ev.token, { name: 'Too Late', email: 'late2@example.com', mobile: '9876543216', answers: [1, 0], ticket: quizTicket(ev.token, Date.now() - 12 * 60_000) }, null), /Time is up/)
+      await throws(tx, 'a forged ticket is refused', () => joinEventIn(tx, ev.token, { name: 'Forger', email: 'f@example.com', mobile: '9876543217', answers: [1, 0], ticket: `${Date.now()}.${'A'.repeat(43)}` }, null), /Start the quiz/)
+      await throws(tx, 'a name with a link is refused (no phishing through the certificate mail)', () => joinEventIn(tx, ev.token, { name: 'Claim prize at https://evil.example', email: 'v@example.com', mobile: '9876543218', answers: [1, 0], ticket: t }, null), /letters only/)
+      const pass = await joinEventIn(tx, ev.token, { name: 'Aman Gill', email: 'Aman@Example.com', mobile: '9876543210', organisation: 'DAV College', answers: [1, 0], ticket: t }, '1.2.3.4')
       check('all right: passed, certificate issued', pass.score === 2 && pass.total === 2 && pass.passed === true && /^EV-\d{2}-\d{6}$/.test(pass.certNo ?? '') && pass.mail)
-      const fail = await joinEventIn(tx, ev.token, { name: 'Ravi Kumar', email: 'ravi@example.com', mobile: '9876543211', answers: [0, 1] }, null)
+      const fail = await joinEventIn(tx, ev.token, { name: 'Ravi Kumar', email: 'ravi@example.com', mobile: '9876543211', answers: [0, 1], ticket: t }, null)
       check('all wrong: not passed, no certificate (pass only)', fail.score === 0 && fail.passed === false && !fail.certNo && !fail.mail)
-      const again = await joinEventIn(tx, ev.token, { name: 'Aman Again', email: 'aman@example.com', mobile: '9876543210', answers: [0, 0] }, null)
-      check('the same e-mail again gets the first result back (one try)', again.already && again.participantId === pass.participantId && again.passed === true && !again.mail)
-      await throws(tx, 'the mobile is needed when the event asks', () => joinEventIn(tx, ev.token, { name: 'No Phone', email: 'np@example.com', answers: [1, 0] }, null), /mobile/)
+      const again = await joinEventIn(tx, ev.token, { name: 'Aman Again', email: 'aman@example.com', mobile: '9876543210', answers: [0, 0], ticket: t }, null)
+      check('the same e-mail again: one try, and nothing of the first one comes back', again.already && !again.hash && !again.certNo && again.score === null && again.passed === null && !again.mail)
+      await throws(tx, 'the mobile is needed when the event asks', () => joinEventIn(tx, ev.token, { name: 'No Phone', email: 'np@example.com', answers: [1, 0], ticket: t }, null), /mobile/)
       await throws(tx, 'a name with markup is refused', () => joinEventIn(tx, ev.token, { name: '<b>x</b>', email: 'x@example.com', mobile: '9876543212', answers: [] }, null), /printed/)
 
       // ---- the certificate ----
@@ -101,6 +106,12 @@ async function main() {
       const ops = designOps(cert.design, cert.values, `https://example.test/e/c/${pass.hash}`)
       check('it prints the name and the QR code of its own page', ops.some((o) => o.k === 'text' && o.s === 'Aman Gill') && ops.some((o) => o.k === 'qr' && o.text.endsWith(pass.hash)))
       check('no certificate page for one who did not pass', (await eventCertificateIn(tx, fail.hash)) === null && (await eventCertificateIn(tx, 'zz')) === null)
+
+      // ---- own work only: a second-branch helper sees only the events they made ----
+      const helper: Actor = { userId: u3.id, role: 'academic_manager', branchId: b1.id, ownOnly: true }
+      await as(tx, helper)
+      check('"own work only" staff do not see others’ events or participants', !(await listEvents(tx, helper)).some((e) => e.id === eventId)
+        && !(await tx.execute(sql`select 1 from event_participants where event_id = ${eventId}`)).rows.length)
 
       // ---- staff: change, close, issue ----
       await as(tx, mgr1)
@@ -112,14 +123,15 @@ async function main() {
       await setEventOpen(tx, mgr1, eventId, false)
       await asSystem(tx)
       check('closed: the public page says so', (await publicEventIn(tx, ev.token))!.open === false)
-      await throws(tx, 'closed: nobody new can sign up', () => joinEventIn(tx, ev.token, { name: 'Late Comer', email: 'late@example.com', mobile: '9876543213', answers: [1, 0] }, null), /closed/)
+      await throws(tx, 'closed: a past participant’s e-mail learns nothing either', () => joinEventIn(tx, ev.token, { name: 'Aman Gill', email: 'aman@example.com', mobile: '9876543210', answers: [1, 0], ticket: t }, null), /closed/)
+      await throws(tx, 'closed: nobody new can sign up', () => joinEventIn(tx, ev.token, { name: 'Late Comer', email: 'late@example.com', mobile: '9876543213', answers: [1, 0], ticket: t }, null), /closed/)
       await as(tx, mgr1)
-      const listed = (await listEvents(tx)).find((e) => e.id === eventId)!
+      const listed = (await listEvents(tx, mgr1)).find((e) => e.id === eventId)!
       check('the list counts sign-ups, passes and certificates', listed.joined === 2 && listed.passed === 1 && listed.certified === 2 && !listed.isOpen)
 
       // an event with no quiz: everyone gets the certificate at once
       const seminar = await createEvent(tx, mgr1, { ...base, kind: 'seminar', title: 'Career Seminar', hasQuiz: false, quiz: [], askMobile: false })
-      const seminarToken = (await getEvent(tx, seminar))!.event.token
+      const seminarToken = (await getEvent(tx, mgr1, seminar))!.event.token
       await asSystem(tx)
       const s = await joinEventIn(tx, seminarToken, { name: 'Simran', email: 'simran@example.com', answers: [] }, null)
       check('no quiz: signed up and certified at once', !!s.certNo && s.score === null && s.passed === null)
