@@ -35,7 +35,6 @@ const LeadCategoryViewLazy = dynamic(() => import('@/components/lead-categories'
 const LeadDistributionLazy = dynamic(() => import('@/components/lead-distribution').then((m) => m.LeadDistribution))
 const RegistrationsPanelLazy = dynamic(() => import('@/components/registrations-panel').then((m) => m.RegistrationsPanel))
 const ReportsPanelLazy = dynamic(() => import('@/components/reports-panel').then((m) => m.ReportsPanel))
-const RoleHomeLazy = dynamic(() => import('@/components/role-home').then((m) => m.RoleHome))
 const RolesPanelLazy = dynamic(() => import('@/components/roles-panel').then((m) => m.RolesPanel))
 const StudentFeesPageLazy = dynamic(() => import('@/components/student-fees').then((m) => m.StudentFeesPage))
 const StudentsPanelLazy = dynamic(() => import('@/components/students-panel').then((m) => m.StudentsPanel))
@@ -69,7 +68,8 @@ export function Screen(s: ScreenProps) {
   const router = useRouter()
   const go = (m: string) => { const p = PATH[m as ModuleKey]; if (p) router.push(p) }
   switch (s.name) {
-    case 'dashboard': return <><RoleHomeLazy {...s.home} onNavigate={go} /><DashboardViewLazy {...s.dashboard} onNavigate={go} /></>
+    // My day sits inside the dashboard, under the greeting and the period's numbers
+    case 'dashboard': return <DashboardViewLazy {...s.dashboard} home={s.home} onNavigate={go} />
     case 'calls': return <CallsPanelLazy {...s.props} notify={notify} />
     case 'enquiries': return <EnquiriesPanelLazy {...s.props} notify={notify} />
     case 'registrations': return <RegistrationsPanelLazy {...s.props} notify={notify} />

@@ -7,7 +7,7 @@ import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { createEnquiry, listCalls, logCall, promoteCall } from '../modules/enquiries/service'
 import { recordPayment } from '../modules/fees/service'
 import { createRegistration } from '../modules/registrations/service'
-import { dashboard, reports } from '../modules/reports/service'
+import { dashboard, dashRange, reports } from '../modules/reports/service'
 import { createUser, listUsers, setUserActive } from '../modules/users/service'
 
 class Rollback extends Error {}
@@ -22,6 +22,8 @@ async function throws(tx: Tx, name: string, fn: () => Promise<unknown>, match?: 
     check(name, !match || match.test(msg), match ? msg.slice(0, 100).replace(/\s+/g, ' ') : '')
   }
 }
+/** A day in India time (the dashboard's days). */
+const istDay = (offsetDays: number) => new Date(Date.now() + offsetDays * 86400000 + 5.5 * 3600000).toISOString().slice(0, 10)
 const iso = (offsetDays: number) => new Date(Date.now() + offsetDays * 86400000).toISOString().slice(0, 10)
 
 async function main() {
@@ -56,6 +58,11 @@ async function main() {
       check('12-month series, current month holds the counts', d.series.length === 12 && d.series[11].enquiries === 3 && d.series[11].registrations === 1)
       check('department breakdown', d.byDepartment.length === 1 && d.byDepartment[0].count === 1)
       check('recent activity present and excludes logins', d.recentActivity.length > 0 && d.recentActivity.every((r) => !/login/.test(r.what)))
+      const today = await dashboard(tx, mgr, a.id, dashRange(istDay(0), istDay(0)))
+      check('a picked day: its numbers, day by day, against the day before', today.range.picked && today.range.days === 1 && today.enquiries.value === 3 && today.registrations.value === 1 && today.feesCollected.value === 400000 && today.seriesBy === 'day' && today.series.length === 1 && today.sources.reduce((n, x) => n + x.enquiries, 0) === 3)
+      const before = await dashboard(tx, mgr, a.id, dashRange(istDay(-40), istDay(-10)))
+      check('a range before anything happened shows nothing', before.enquiries.value === 0 && before.feesCollected.value === 0 && before.recentActivity.length === 0)
+      check('a bad range is no range', dashRange('2026-13-40', 'x') === null && dashRange('2026-10-12', '2026-10-01')?.from === '2026-10-01')
 
       const r = await reports(tx, mgr, null)
       const bucket = Object.fromEntries(r.dues.map((x) => [x.bucket, x]))
