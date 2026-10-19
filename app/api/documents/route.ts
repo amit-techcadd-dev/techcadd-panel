@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   const { actor } = await getActor()
   const blocked = await branchEmailBlock(actor) // the branch's own mail server comes first
   if (blocked) return Response.json({ ok: false, error: blocked }, { status: 409 })
-  const len = Number(req.headers.get('content-length') ?? 0)
+  const len = Number(req.headers.get('content-length') ?? Infinity)
   if (len > MAX_DOC_BYTES + 64 * 1024) return Response.json({ ok: false, error: 'Files must be 5 MB or smaller' }, { status: 413 })
   try {
     const fd = await req.formData()

@@ -576,9 +576,14 @@ async function main() {
       await m.getByRole('button', { name: 'Cancel' }).click()
     }, tp)
 
-    await ok('record capstone, trainer approves it', async () => {
-      await tp.getByRole('button', { name: 'Record submission' }).click(); await toast(tp, 'Capstone recorded')
-      await tp.getByRole('button', { name: 'Approve', exact: true }).click(); await toast(tp, 'Capstone approved'); await expectText(tp, 'Approved')
+    await ok('record the project (title and tools), trainer checks and approves it', async () => {
+      // the project is named (the project certificate prints its title); the trainer checks it and approves
+      await tp.getByRole('button', { name: 'Record submission' }).click()
+      await tp.getByPlaceholder('e.g. Student Management System').fill('Student Management System')
+      await tp.getByPlaceholder(/^e\.g\. React, Node\.js/).fill('React, Node.js, MySQL')
+      await tp.getByRole('button', { name: 'Record project' }).click(); await toast(tp, 'Project recorded')
+      await tp.getByRole('button', { name: 'Check & approve' }).click()
+      await tp.getByRole('button', { name: 'Approve project' }).click(); await toast(tp, 'Project approved'); await expectText(tp, 'Approved')
     }, tp)
 
     // ============ Certificate gates ============
@@ -635,11 +640,14 @@ async function main() {
     await ok('certificate prints (design + QR) and verifies publicly without login', async () => {
       const anon = await browser.newContext(); const page = await anon.newPage(); page.setDefaultTimeout(20000)
       await page.goto(`${BASE}/verify/${certHash}/certificate`, { waitUntil: 'networkidle' })
-      await expectText(page, 'COMPLETION'); await expectText(page, new RegExp(`${STUDENT.first}\\s+${STUDENT.last}`, 'i')); await expectText(page, new RegExp(COURSE, 'i'))
-      if (!(await page.locator('svg').count())) throw new Error('no QR')
+      // the certificate is drawn as letter outlines (the same in every browser and the PDF): check the drawing here, and
+      // the name and course on the verification page, which is text
+      const art = page.locator('svg[aria-label="Course completion certificate"]'); await art.waitFor()
+      if ((await art.locator('path').count()) < 50) throw new Error('the certificate drawing is empty')
       const pdf = await page.request.get(`${BASE}/verify/${certHash}/certificate/pdf`)
       if (pdf.status() !== 200 || pdf.headers()['content-type'] !== 'application/pdf' || (await pdf.body()).subarray(0, 5).toString() !== '%PDF-') throw new Error('certificate PDF download failed')
       await page.goto(`${BASE}/verify/${certHash}`, { waitUntil: 'networkidle' }); await expectText(page, 'Valid certificate')
+      await expectText(page, new RegExp(`${STUDENT.first}\\s+${STUDENT.last}`, 'i')); await expectText(page, new RegExp(COURSE, 'i'))
       await page.goto(`${BASE}/verify/${certHash.slice(0, 63)}${certHash.endsWith('0') ? '1' : '0'}`, { waitUntil: 'networkidle' }); await expectText(page, 'Not found')
       await anon.close()
     })

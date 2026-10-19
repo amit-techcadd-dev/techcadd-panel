@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   const { actor } = await getActor()
   const blocked = await branchEmailBlock(actor) // the branch's own mail server comes first
   if (blocked) return Response.json({ ok: false, error: blocked }, { status: 409 })
-  if (Number(req.headers.get('content-length') ?? 0) > (MAX_PROOFS + MAX_SLIPS) * MAX_DOC_BYTES + 256 * 1024) return Response.json({ ok: false, error: 'The proof files are too large (5 MB each at most)' }, { status: 413 })
+  if (Number(req.headers.get('content-length') ?? Infinity) > (MAX_PROOFS + MAX_SLIPS) * MAX_DOC_BYTES + 256 * 1024) return Response.json({ ok: false, error: 'The proof files are too large (5 MB each at most)' }, { status: 413 })
   try {
     const fd = await req.formData()
     const text = (k: string) => { const v = fd.get(k); return typeof v === 'string' && v.trim() !== '' ? v.trim() : null }

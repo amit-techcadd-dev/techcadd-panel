@@ -2111,6 +2111,11 @@ button.db-stat { width: 100%; text-align: left; cursor: pointer; font: inherit; 
 .db-sources small { color: var(--faint); font-size: 11px; }
 
 /* ---- the panel footer ---- */
+/* the page area is a column: a short page still puts the footer at the bottom of the window, a long one after it */
+.main-content { display: flex; flex-direction: column; }
+.main-content > .page-slot { flex: 1 0 auto; }
+.main-content > .page-slot[hidden] { display: none; }
+.main-content > .topbar, .main-content > .panel-footer { flex: none; }
 .panel-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 20px; margin: 28px clamp(16px, 4vw, 40px) 18px; padding: 16px 20px; border: 1px solid var(--line); border-radius: 18px; background: #fff; color: var(--muted); font-size: 12px; }
 .pf-brand { display: flex; align-items: baseline; gap: 10px; }
 .pf-brand strong { color: var(--navy); font-size: 15px; font-weight: 800; letter-spacing: -.3px; }

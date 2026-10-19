@@ -16,7 +16,7 @@ export async function POST(req: Request) {
   const { actor } = await getActor()
   const blocked = await branchEmailBlock(actor)
   if (blocked) return Response.json({ ok: false, error: blocked }, { status: 409 })
-  if (Number(req.headers.get('content-length') ?? 0) > 11 * 1024 * 1024) return Response.json({ ok: false, error: 'Files must be 10 MB or smaller' }, { status: 413 })
+  if (Number(req.headers.get('content-length') ?? Infinity) > 11 * 1024 * 1024) return Response.json({ ok: false, error: 'Files must be 10 MB or smaller' }, { status: 413 })
   try {
     const fd = await req.formData()
     const text = (k: string) => { const v = fd.get(k); return typeof v === 'string' && v.trim() !== '' ? v.trim() : null }

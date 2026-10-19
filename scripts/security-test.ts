@@ -13,7 +13,7 @@ import { can } from '../lib/auth/permissions'
 import { canManageBranchEmail } from '../lib/config/store'
 import { createEnquiry } from '../modules/enquiries/service'
 import { cleanQuery } from '../lib/list-query-sql'
-import { assertPublicHost, isInternalIp } from '../lib/net-guard'
+import { assertPublicHost, isInternalIp, publicGet } from '../lib/net-guard'
 import { userMessage } from '../lib/errors'
 import { serverSecret } from '../lib/auth/secret'
 import { loadUserStateIn } from '../modules/auth/account'
@@ -163,6 +163,11 @@ async function main() {
       check('an inherited name is not a sort key', cleanQuery({ sort: 'constructor' }).sort === '' && cleanQuery({ sort: '__proto__' }).sort === '' && cleanQuery({ sort: 'name' }).sort === 'name')
       // outgoing connections never reach the server's own network
       check('internal addresses are recognised', ['127.0.0.1', '10.0.0.5', '172.17.0.2', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '::1', 'fd00::1', '::ffff:127.0.0.1'].every(isInternalIp) && !isInternalIp('8.8.8.8'))
+      // IPv6 spellings of an internal IPv4 (the URL parser turns [::ffff:127.0.0.1] into [::ffff:7f00:1])
+      check('IPv6 forms that carry an internal IPv4 are internal too', ['::ffff:7f00:1', '[::ffff:7f00:1]', '::ffff:a9fe:a9fe', '::7f00:1', '::127.0.0.1', '64:ff9b::7f00:1', '64:ff9b::a00:5', '2002:7f00:1::1', '2001:0:4136:e378::1', 'fe80::1', 'ff02::1', '0:0:0:0:0:0:0:1'].every(isInternalIp)
+        && !['2606:4700:4700::1111', '::ffff:808:808', '64:ff9b::808:808', '2002:808:808::1'].some(isInternalIp))
+      check('a picture link to the server itself is refused at connect time', await publicGet(new URL('http://[::ffff:127.0.0.1]:9/x.png'), 1000).then(() => false, (e) => /not allowed/.test(String(e))))
+      check('a picture link to localhost by name is refused', await publicGet(new URL('http://localhost:9/x.png'), 1000).then(() => false, (e) => /not allowed/.test(String(e))))
       for (const host of ['postgres', 'techcadd-panel-redis', 'localhost', '127.0.0.1', '169.254.169.254']) {
         check(`a mail server / webhook at "${host}" is refused`, await assertPublicHost(host).then(() => false, () => true))
       }

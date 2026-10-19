@@ -152,7 +152,7 @@ export async function listRecycle(tx: Tx, actor: Actor): Promise<BinRow[]> {
 
 export async function restoreItem(tx: Tx, actor: Actor, kind: Kind, rawId: string) {
   assertCan(actor, 'update', 'recycle')
-  if (!KINDS[kind]) throw new Error('Unknown item')
+  if (!Object.hasOwn(KINDS, kind)) throw new Error('Unknown item')
   const id = uuid.parse(rawId)
   await assertMayTouch(actor, kind, id)
   await showDeleted(tx, true)
@@ -216,7 +216,7 @@ async function purgeOne(kind: Kind, id: string): Promise<string | null> {
 /** "Delete for good" from the Recycle Bin. */
 export async function purgeItem(actor: Actor, kind: Kind, rawId: string) {
   if (!can(actor, 'delete', 'recycle')) throw new Error('Forbidden: delete for good')
-  if (!KINDS[kind]) throw new Error('Unknown item')
+  if (!Object.hasOwn(KINDS, kind)) throw new Error('Unknown item')
   const id = uuid.parse(rawId)
   await assertMayTouch(actor, kind, id)
   const why = await purgeOne(kind, id)

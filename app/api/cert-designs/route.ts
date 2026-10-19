@@ -13,7 +13,7 @@ export async function POST(req: Request) {
   const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host')
   if (!origin || !host || new URL(origin).host !== host) return Response.json({ ok: false, error: 'Bad origin' }, { status: 403 })
   const { actor } = await getActor()
-  if (Number(req.headers.get('content-length') ?? 0) > MAX_DESIGN_BYTES + 64 * 1024) return Response.json({ ok: false, error: 'The design is too big (over 8 MB): use smaller pictures' }, { status: 413 })
+  if (Number(req.headers.get('content-length') ?? Infinity) > MAX_DESIGN_BYTES + 64 * 1024) return Response.json({ ok: false, error: 'The design is too big (over 8 MB): use smaller pictures' }, { status: 413 })
   try {
     const body = (await req.json()) as { id?: string | null; name: string; design: unknown }
     const id = await withTenant(actor, (tx) => saveDesign(tx, actor, body.id || null, { name: body.name, design: body.design as never }))

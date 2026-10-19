@@ -73,7 +73,7 @@ export async function setActingBranchAction(branchId: string) {
   const { session, myBranches } = await getActor()
   if (session.role !== 'super_admin' && !myBranches.some((b) => b.id === branchId)) return
   const jar = await cookies()
-  if (branchId) jar.set(ACTING_BRANCH_COOKIE, branchId, { httpOnly: true, sameSite: 'lax', path: '/' })
+  if (branchId) jar.set(ACTING_BRANCH_COOKIE, branchId, { httpOnly: true, sameSite: 'lax', path: '/', secure: await httpsRequest() })
   else jar.delete(ACTING_BRANCH_COOKIE)
   revalidatePath('/', 'layout')
 }

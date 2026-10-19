@@ -14,7 +14,7 @@ export async function POST(req: Request) {
   if (!origin || !host || new URL(origin).host !== host) return Response.json({ ok: false, error: 'Bad origin' }, { status: 403 })
 
   const { actor } = await getActor()
-  if (Number(req.headers.get('content-length') ?? 0) > MAX_DOC_BYTES + 64 * 1024) return Response.json({ ok: false, error: 'Files must be 5 MB or smaller' }, { status: 413 })
+  if (Number(req.headers.get('content-length') ?? Infinity) > MAX_DOC_BYTES + 64 * 1024) return Response.json({ ok: false, error: 'Files must be 5 MB or smaller' }, { status: 413 })
   try {
     const fd = await req.formData()
     const file = fd.get('file')

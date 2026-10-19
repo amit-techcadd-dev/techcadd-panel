@@ -13,7 +13,7 @@ export async function POST(req: Request) {
   const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host')
   if (!origin || !host || new URL(origin).host !== host) return Response.json({ ok: false, error: 'Bad origin' }, { status: 403 })
   const { actor } = await getActor()
-  if (Number(req.headers.get('content-length') ?? 0) > MAX_SIGNATURE_BYTES + 64 * 1024) return Response.json({ ok: false, error: 'The signature image must be 5 MB or smaller' }, { status: 413 })
+  if (Number(req.headers.get('content-length') ?? Infinity) > MAX_SIGNATURE_BYTES + 64 * 1024) return Response.json({ ok: false, error: 'The signature image must be 5 MB or smaller' }, { status: 413 })
   try {
     const fd = await req.formData()
     const file = fd.get('file')
