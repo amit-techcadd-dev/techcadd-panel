@@ -4,7 +4,7 @@ import type { Action, Resource } from '@/lib/auth/permissions'
 type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
   | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students'
-  | 'Fees' | 'Collection' | 'Students' | 'Courses' | 'Reports' | 'Graphs' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Bulk WhatsApp' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Settings'
+  | 'Fees' | 'Collection' | 'Students' | 'Courses' | 'Reports' | 'Graphs' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Seminars & Workshops' | 'Certificate Designs' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Bulk WhatsApp' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Settings'
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
   { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
@@ -36,6 +36,9 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Internship Requests', path: '/internships', group: 'Documents', allowed: (ok) => ok('read', 'internship') },
   { key: 'Internship Complete', path: '/internship-complete', group: 'Documents', allowed: (ok) => ok('read', 'internship') },
   { key: 'Letter Templates', path: '/letter-templates', group: 'Documents', allowed: (ok) => ok('update', 'setting') },
+  // Events: seminars, workshops and webinars with a sign-up link / QR code, an optional quiz and e-mailed certificates
+  { key: 'Seminars & Workshops', path: '/events', group: 'Events', allowed: (ok) => ok('read', 'event') },
+  { key: 'Certificate Designs', path: '/certificate-designs', group: 'Events', allowed: (ok) => ok('read', 'certdesign') },
   // Reports: the numbers, charts and the day-by-day calendar of the admissions work.
   { key: 'Collection', path: '/collection', group: 'Reports', allowed: (ok) => ok('read', 'fee') },
   { key: 'Reports', path: '/reports', group: 'Reports', allowed: (ok) => ok('read', 'report') },
@@ -88,6 +91,8 @@ export const ABOUT: Record<ModuleKey, string> = {
   'Internship Requests': 'Students’ internship requests.',
   'Internship Complete': 'Internship letters for students who finished their internship.',
   'Letter Templates': 'The wording of certificates and letters that get printed.',
+  'Seminars & Workshops': 'Seminars, workshops and webinars: a sign-up link and QR code, an optional quiz, and certificates by e-mail.',
+  'Certificate Designs': 'Design certificates on a canvas: start from a template, a blank page or a picture.',
   Collection: 'Fee money collected: by day, mode and counselor.',
   Reports: 'Reports on admissions and fees, worked out live from the records.',
   Graphs: 'Charts of leads, admissions and fees over time.',

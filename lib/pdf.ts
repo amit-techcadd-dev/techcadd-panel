@@ -123,7 +123,8 @@ export type CertPdfData = {
 /** Draws a certificate layout (lib/cert-course.ts, lib/cert-project.ts) on an A4 landscape page: the same shapes as the page's SVG. */
 async function drawCertOps(doc: PDFDocument, page: PDFPage, ops: CertOp[]) {
   const H = page.getHeight()
-  const faces = await embedFaces(doc, ['light', 'regular', 'medium', 'semibold', 'bold', 'extrabold'] as CertFont[])
+  // only the fonts the layout uses
+  const faces = await embedFaces(doc, [...new Set(ops.flatMap((o) => (o.k === 'text' || o.k === 'glyph' ? [o.font] : [])))] as CertFont[])
   const images = new Map<string, PDFImage>()
   const image = async (src: string) => {
     if (!images.has(src)) {
@@ -158,10 +159,18 @@ async function drawCertOps(doc: PDFDocument, page: PDFPage, ops: CertOp[]) {
     } else if (o.k === 'img') {
       const img = await image(o.src)
       if (!img) continue
-      const s = Math.min(o.w / img.width, o.h / img.height), w = img.width * s, h = img.height * s
-      page.drawImage(img, { x: (o.x + (o.w - w) / 2) * MM, y: H - (o.y + o.h) * MM, width: w * MM, height: h * MM })
+      const s = Math.min(o.w / img.width, o.h / img.height), w = o.stretch ? o.w : img.width * s, h = o.stretch ? o.h : img.height * s
+      page.drawImage(img, { x: (o.x + (o.w - w) / 2) * MM, y: H - (o.y + o.h) * MM, width: w * MM, height: h * MM, ...(o.opacity !== undefined ? { opacity: o.opacity } : {}) })
     } else if (o.k === 'qr') svg(qrPath(o.text, o.x, o.y, o.size), { color: hex(o.fill) })
   }
+}
+
+/** A layout made in Certificate Designs (lib/cert-design-ops.ts) as a one-page PDF, A4 landscape or portrait. */
+export async function layoutPdf(title: string, ops: CertOp[], portrait = false): Promise<Uint8Array> {
+  const doc = await PDFDocument.create()
+  doc.setTitle(title); doc.setAuthor('techcadd'); doc.setCreator('techcadd ERP')
+  await drawCertOps(doc, doc.addPage(portrait ? [210 * MM, 297 * MM] : [297 * MM, 210 * MM]), ops)
+  return doc.save()
 }
 
 /**

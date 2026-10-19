@@ -9,7 +9,7 @@ import type { Actor, Tx } from '@/lib/db/withTenant'
 import { can } from '@/lib/auth/permissions'
 import { plainText } from '@/lib/notify/layout'
 
-export type TemplateKey = 'birthday_email' | 'birthday_card' | 'certificate_email' | 'ticket_reply_email' | 'help_request_email' | 'help_chosen_email'
+export type TemplateKey = 'birthday_email' | 'birthday_card' | 'certificate_email' | 'ticket_reply_email' | 'help_request_email' | 'help_chosen_email' | 'event_certificate_email'
 type Def = { label: string; about: string; subjectLabel: string; bodyLabel: string; vars: Record<string, string>; subject: string; body: string }
 
 export const TEMPLATES: Record<TemplateKey, Def> = {
@@ -101,6 +101,25 @@ Their e-mail is in Project Help:
 Mark it done there once you have helped.
 
 - techcadd`,
+  },
+  event_certificate_email: {
+    label: 'Seminar / workshop certificate e-mail', about: 'Sent to each participant of a seminar, workshop or other event as soon as their certificate is ready (after the quiz, when the event has one).',
+    subjectLabel: 'Subject', bodyLabel: 'Message',
+    vars: { first_name: 'First name', name: 'Full name', event: 'Event title', kind: 'Seminar, Workshop…', date: 'Event date', cert_no: 'Certificate number', score_line: 'The quiz score sentence (empty when there was no quiz)', branch: 'Branch name', certificate_link: 'Button to view / download the certificate' },
+    subject: 'Your certificate for {{event}} 🎓',
+    body: `Dear {{first_name}},
+
+Thank you for joining our {{kind}} “{{event}}” on {{date}}. {{score_line}}
+
+Your certificate {{cert_no}} is ready:
+
+{{certificate_link}}
+
+Anyone can check it is genuine by scanning the QR code on it.
+
+We hope to see you again soon!
+
+Team techcadd`,
   },
 }
 export const TEMPLATE_KEYS = Object.keys(TEMPLATES) as TemplateKey[]

@@ -645,6 +645,13 @@
       "when": 1792044800000,
       "tag": "0091_project_tools",
       "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1792131200000,
+      "tag": "0092_events",
+      "breakpoints": true
     }
   ]
 }

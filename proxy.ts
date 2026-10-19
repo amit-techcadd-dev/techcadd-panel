@@ -34,10 +34,12 @@ function withCsp(req: NextRequest, res?: (headers: Headers) => NextResponse) {
 }
 
 // Route guard: everything except /login, /login/* (forgot / reset password), /support (public help page), /verify/* (public certificate check),
+// /e/* (public event sign-up and event certificates),
 // webhooks and static assets needs a valid session.
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl
   if (pathname.startsWith('/verify/')) return withCsp(req) // public certificate and receipt checks
+  if (pathname.startsWith('/e/')) return withCsp(req) // public event sign-up (seminars, workshops) and event certificates
   const session = await readSession(req.cookies.get(SESSION_COOKIE)?.value)
   if (pathname === '/login') return session ? NextResponse.redirect(new URL('/', req.url)) : withCsp(req)
   if (pathname.startsWith('/login/') || pathname === '/support') return withCsp(req)

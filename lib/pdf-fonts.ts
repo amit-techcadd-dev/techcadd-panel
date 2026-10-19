@@ -21,6 +21,8 @@ const FILES = {
   semibold: { latin: 'Poppins-SemiBold', gurmukhi: 'NotoSansGurmukhi-Bold', devanagari: 'NotoSansDevanagari-Bold' },
   bold: { latin: 'Poppins-Bold', gurmukhi: 'NotoSansGurmukhi-Bold', devanagari: 'NotoSansDevanagari-Bold' },
   extrabold: { latin: 'Poppins-ExtraBold', gurmukhi: 'NotoSansGurmukhi-Bold', devanagari: 'NotoSansDevanagari-Bold' },
+  // Great Vibes, the handwriting of the designs made in Certificate Designs
+  script: { latin: 'GreatVibes-Regular', gurmukhi: 'NotoSansGurmukhi-Regular', devanagari: 'NotoSansDevanagari-Regular' },
 } as const
 export type FaceName = keyof typeof FILES
 

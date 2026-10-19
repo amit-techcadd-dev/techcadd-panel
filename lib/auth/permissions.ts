@@ -6,7 +6,7 @@ export const RESOURCES = [
   'branch', 'user', 'role', 'catalog', 'setting',
   'call', 'enquiry', 'lead', 'weblead', 'registration', 'fee', 'receipt',
   'batch', 'attendance', 'assessment', 'teaching', 'certificate', 'internship', 'report', 'audit',
-  'helpdesk', 'template', 'overdue', 'branchmail', 'recycle', 'broadcast',
+  'helpdesk', 'template', 'overdue', 'branchmail', 'recycle', 'broadcast', 'event', 'certdesign',
 ] as const
 export type Resource = (typeof RESOURCES)[number]
 export const ACTIONS = ['read', 'create', 'update', 'approve', 'delete', 'clear', 'assign'] as const
@@ -41,6 +41,8 @@ export const CATALOG: Record<Resource, { label: string; actions: Partial<Record<
   branchmail: { label: 'Branch e-mail', actions: { update: 'Set up the branch’s own e-mail' } },
   recycle: { label: 'Recycle Bin', actions: { read: 'See deleted items', update: 'Restore', delete: 'Delete for good' } },
   broadcast: { label: 'Bulk WhatsApp', actions: { read: 'See bulk messages sent', create: 'Send bulk WhatsApp' } },
+  event: { label: 'Seminars & workshops', actions: { read: 'See events & who joined', create: 'Create events (quiz, certificate)', update: 'Edit / open / close events, resend certificates' } },
+  certdesign: { label: 'Certificate designs', actions: { read: 'See the designs', update: 'Design certificates on the canvas' } },
 }
 export const ALL_PERMS: Perm[] = RESOURCES.flatMap((r) => (Object.keys(CATALOG[r].actions) as Action[]).map((a) => `${r}:${a}` as Perm))
 
@@ -52,6 +54,7 @@ export const PERM_GROUPS: { title: string; hint: string; areas: Resource[] }[] =
   { title: 'Fees', hint: 'Money coming in', areas: ['fee', 'receipt'] },
   { title: 'Academics', hint: 'Classes, teaching, grades and certificates', areas: ['batch', 'attendance', 'assessment', 'teaching', 'certificate', 'internship'] },
   { title: 'Students & messages', hint: 'Help desk, e-mail wording, the branch mailbox and bulk WhatsApp', areas: ['helpdesk', 'template', 'branchmail', 'broadcast'] },
+  { title: 'Events', hint: 'Seminars, workshops and webinars: sign-up link, quiz and e-mailed certificates', areas: ['event', 'certdesign'] },
   { title: 'Administration', hint: 'People, branches and how the panel is set up', areas: ['branch', 'user', 'role', 'catalog', 'setting', 'recycle'] },
   { title: 'Oversight', hint: 'Numbers, escalations and history', areas: ['report', 'overdue', 'audit'] },
 ]
@@ -82,6 +85,8 @@ export const PERM_HELP: Record<Resource, { about: string; actions: Partial<Recor
   overdue: { about: 'Leads and fees past their date go up to the branch manager, then to head office.', actions: { read: 'Receive what is escalated to the branch manager: counts on the dashboard and bell, and the morning e-mail.' } },
   branchmail: { about: 'The branch’s own mail server, so its e-mails go out from the branch’s address.', actions: { update: 'Set up and change the branch e-mail.' } },
   recycle: { about: 'Deleted records wait here for 30 days. Head office sees every branch; others see their own branch’s.', actions: { read: 'Open the Recycle Bin.', update: 'Restore a deleted record.', delete: 'Delete a record for good before the 30 days.' } },
+  event: { about: 'Seminars, workshops, webinars and other events. Each has a public link and QR code where people sign up, take the quiz (when the event has one) and get their certificate by e-mail.', actions: { read: 'Open Seminars & Workshops and see each event’s sign-ups, quiz scores and certificates.', create: 'Create an event: its details, an optional quiz and the certificate design.', update: 'Change an event, open or close its sign-ups, and resend a certificate e-mail.' } },
+  certdesign: { about: 'Certificate designs made on the canvas (from a ready-made template, a blank page or a picture), used by events. Head office’s designs are offered to every branch.', actions: { read: 'See the designs and preview them.', update: 'Create and edit designs on the canvas (a branch: its own; head office: every one).' } },
   broadcast: { about: 'WhatsApp campaigns (made in AiSensy, listed by head office in Settings) sent to many students or leads at once.', actions: { read: 'Open Bulk WhatsApp and see what was sent from this branch.', create: 'Send a campaign to students or leads of this branch (head office: of every branch).' } },
 }
 
@@ -105,7 +110,8 @@ export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'branch_manager', name: 'Branch Manager', kind: 'staff', locked: false, description: 'Branch head: everything a super admin can do, inside their own branch.', perms: ALL_PERMS.filter((x) => !NOT_MANAGER.includes(x)) },
   { key: 'academic_manager', name: 'Academic Manager', kind: 'staff', locked: false, description: 'Courses, batches, trainers, attendance, grades; requests certificates.', perms: [
     ...p('catalog', 'read', 'create', 'update'), ...p('registration', 'read'), ...p('batch', 'read', 'create', 'update'), ...p('attendance', 'read', 'create'),
-    ...p('assessment', 'read', 'create', 'update'), ...p('teaching', 'read', 'create'), ...p('certificate', 'read', 'create'), ...p('internship', 'read', 'create'), ...p('report', 'read')] },
+    ...p('assessment', 'read', 'create', 'update'), ...p('teaching', 'read', 'create'), ...p('certificate', 'read', 'create'), ...p('internship', 'read', 'create'), ...p('report', 'read'),
+    ...p('event', 'read', 'create', 'update'), ...p('certdesign', 'read')] },
   { key: 'counselor', name: 'Counselor', kind: 'staff', locked: false, description: 'Enquiries and admissions; collects fee payments and asks accounts for fee changes; requests certificates and internship letters.', perms: [
     ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update'), ...p('enquiry', 'read', 'create', 'update'), ...p('registration', 'read', 'create', 'update'), ...p('fee', 'read', 'create'), ...p('receipt', 'read'),
     ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read', 'create'), ...p('internship', 'read', 'create')] },

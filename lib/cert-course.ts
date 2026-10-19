@@ -10,18 +10,22 @@ import { join } from 'path'
 import QRCode from 'qrcode'
 import { fmtCertDate } from '@/lib/cert-art'
 
-export type CertFont = 'light' | 'regular' | 'medium' | 'semibold' | 'bold' | 'extrabold'
+// Poppins in six weights; serif (Noto Serif) and script (Great Vibes) for the designs made in Certificate Designs.
+export type CertFont = 'light' | 'regular' | 'medium' | 'semibold' | 'bold' | 'extrabold' | 'serif' | 'script'
 export const CERT_FONT_FILES: Record<CertFont, string> = {
   light: 'Poppins-Light', regular: 'Poppins-Regular', medium: 'Poppins-Medium', semibold: 'Poppins-SemiBold', bold: 'Poppins-Bold', extrabold: 'Poppins-ExtraBold',
+  serif: 'NotoSerif-Regular', script: 'GreatVibes-Regular',
 }
-export const CERT_FONT_WEIGHT: Record<CertFont, number> = { light: 300, regular: 400, medium: 500, semibold: 600, bold: 700, extrabold: 800 }
+export const CERT_FONT_WEIGHT: Record<CertFont, number> = { light: 300, regular: 400, medium: 500, semibold: 600, bold: 700, extrabold: 800, serif: 400, script: 400 }
+/** The CSS family each font is loaded under on the certificate page (the Poppins weights share one). */
+export const CERT_FONT_FAMILY: Record<CertFont, string> = { light: 'CertPoppins', regular: 'CertPoppins', medium: 'CertPoppins', semibold: 'CertPoppins', bold: 'CertPoppins', extrabold: 'CertPoppins', serif: 'CertSerif', script: 'CertScript' }
 
 /** What the design draws: all text is start-anchored at a measured x (no browser / PDF differences in centring). */
 export type CertOp =
   | { k: 'text'; x: number; y: number; s: string; font: CertFont; size: number; fill: string; track?: number } // track: extra space per letter, in em
   | { k: 'glyph'; x: number; y: number; ch: string; font: CertFont; size: number; fill: string; rot: number; w: number } // one letter centred on (x, y), turned rot degrees
   | { k: 'path'; d: string; fill?: string; stroke?: string; sw?: number; opacity?: number; round?: boolean }
-  | { k: 'img'; x: number; y: number; w: number; h: number; src: string } // fitted into the box: centred, resting on its bottom
+  | { k: 'img'; x: number; y: number; w: number; h: number; src: string; stretch?: boolean; opacity?: number } // fitted into the box: centred, resting on its bottom (stretch: filling it)
   | { k: 'qr'; x: number; y: number; size: number; text: string; fill: string }
 
 export type CourseCertInput = {
