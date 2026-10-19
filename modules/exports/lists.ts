@@ -16,6 +16,8 @@ import { listUsers } from '@/modules/users/service'
 import { listTransfers } from '@/modules/registrations/transfer'
 import { listTickets, categoryLabel } from '@/modules/support/service'
 import { leaderboards } from '@/modules/reports/leaderboards'
+import { listWebLeads } from '@/modules/web-leads/service'
+import { getEvent } from '@/modules/events/service'
 import { todayIST } from '@/lib/ist'
 
 export const MAX_ROWS = 10000
@@ -87,6 +89,23 @@ export const EXPORTS: Record<string, Def> = {
     columns: [T('Student'), T('Phone'), T('Course'), T('From branch'), T('From reg. no.'), T('To branch'), T('To reg. no.'), T('Reason'), M('Balance when asked'), T('Status'), DT('Asked'), T('Asked by'), DT('Decided'), T('Decided by'), T('Note')],
     rows: async (tx, actor) => (await listTransfers(tx, actor)).map((r) => [
       r.name, r.phone, r.course, r.fromBranch, r.fromRegNo, r.toBranch, r.toRegNo, r.reason, r.balance, word(r.status === 'accepted' ? 'transferred' : r.status), r.requestedAt, r.requestedBy, r.decidedAt, r.decidedBy, r.decisionNote]),
+  },
+  // the screen's website (f.site), state (f.state) and search
+  'web-leads': {
+    title: 'Website leads', module: 'Web Leads',
+    columns: [DT('Received'), T('Name'), T('Phone'), T('E-mail'), T('Course'), T('Location'), T('Message', 40), T('Website'), T('Page'), T('Branch'), T('Sent to the branch'), T('Lead no.'), T('Not made a lead because')],
+    rows: async (tx, actor, q) => (await listWebLeads(tx, actor, { site: q.f?.site || undefined, state: q.f?.state || undefined, q: q.q, limit: MAX_ROWS, max: MAX_ROWS })).rows.map((r) => [
+      r.submittedAt, r.name, r.phone, r.email, r.course, r.location, r.message, r.siteHost, r.sourceUrl, r.branchName, r.matchedBy === 'location' ? 'By place' : r.matchedBy === 'manual' ? 'By head office' : r.matchedBy ? 'By its website' : '', r.enquiryNo, r.problem]),
+  },
+  // one event's participants (f.event)
+  'event-participants': {
+    title: 'Event participants', module: 'Seminars & Workshops',
+    columns: [T('Name'), T('E-mail'), T('Mobile'), T('College / company'), N('Score'), N('Out of'), T('Passed'), T('Certificate no.'), DT('Certificate e-mailed'), T('E-mail problem'), DT('Signed up')],
+    rows: async (tx, _actor, q) => {
+      const ev = /^[0-9a-f-]{36}$/i.test(q.f?.event ?? '') ? await getEvent(tx, q.f!.event!) : null
+      if (!ev) return []
+      return ev.participants.map((p) => [p.name, p.email, p.mobile, p.organisation, p.score, p.total, p.passed == null ? '' : yes(p.passed), p.certNo, p.mailedAt, p.mailError, p.createdAt])
+    },
   },
   tickets: {
     title: 'Help desk tickets', module: 'Help Desk',

@@ -2,6 +2,7 @@
 // Website leads: every form sent on the institute websites, by website. A website set on a branch sends its leads
 // straight to that branch as Leads; the rest wait here until head office sends them to a branch.
 import { useEffect, useRef, useState, useTransition } from 'react'
+import { ExportButton } from '@/components/export-button'
 import Link from 'next/link'
 import { Eye, ExternalLink, Globe, Pencil, PhoneCall, Search, Send, Trash2, UserPlus } from 'lucide-react'
 import { assignWebLeadAction, deleteWebLeadAction, editWebLeadAction, listWebLeadsAction, queryAllEnquiriesAction } from '@/app/actions'
@@ -114,6 +115,8 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canOpen
               <option value="placed">Made a lead</option>
               <option value="problem">Not made a lead</option>
             </select>
+            {/* every page of what the list shows now: the same website, state and search */}
+            <ExportButton list="web-leads" query={{ q: q.trim() || undefined, f: { site, state } }} />
           </div>
         </div>
         <div className="table-scroll">

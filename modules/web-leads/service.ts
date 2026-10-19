@@ -127,7 +127,8 @@ export type WebSite = { host: string; total: number; waiting: number; branchName
  * Website leads, newest first. Filters: site (host), state (waiting | placed | problem), q (name / phone / email).
  * Head office sees every website; a branch sees what was given to it (RLS).
  */
-export async function listWebLeads(tx: Tx, actor: Actor, opts: { site?: string; state?: string; q?: string; limit?: number; offset?: number } = {}) {
+/** max: the most rows at once (the screen pages by 200 at most; a download takes them all). */
+export async function listWebLeads(tx: Tx, actor: Actor, opts: { site?: string; state?: string; q?: string; limit?: number; offset?: number; max?: number } = {}) {
   assertCan(actor, 'read', 'weblead')
   const parts = [sql`true`]
   if (opts.site) parts.push(eq(webLeads.siteHost, opts.site))
@@ -146,7 +147,7 @@ export async function listWebLeads(tx: Tx, actor: Actor, opts: { site?: string; 
     from web_leads left join branches b on b.id = web_leads.branch_id left join enquiries e on e.id = web_leads.enquiry_id
     where ${where}
     order by web_leads.submitted_at desc, web_leads.created_at desc
-    limit ${Math.min(opts.limit ?? 50, 200)} offset ${opts.offset ?? 0}`)
+    limit ${Math.min(opts.limit ?? 50, opts.max ?? 200)} offset ${opts.offset ?? 0}`)
   const [{ n }] = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from web_leads where ${where}`)).rows
   // Every website seen so far, with the branch it belongs to (when one has it set).
   const sites = await tx.execute<{ host: string; total: number; waiting: number; branch_name: string | null }>(sql`

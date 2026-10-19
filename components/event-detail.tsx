@@ -7,12 +7,12 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Award, Copy, Download, ExternalLink, Mail, Pencil, Printer, Radio, Search, Square } from 'lucide-react'
 import { resendEventCertificateAction, setEventOpenAction } from '@/app/event-actions'
+import { ExportButton } from '@/components/export-button'
 import { useNotify } from '@/components/panel-shell'
 import { fmtWhen, isLive } from '@/components/events-panel'
 import type { EventFull, ParticipantRow } from '@/modules/events/service'
 
 const KIND: Record<string, string> = { seminar: 'Seminar', workshop: 'Workshop', webinar: 'Webinar', bootcamp: 'Bootcamp', competition: 'Competition', other: 'Event' }
-const csvCell = (v: unknown) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s }
 
 export function EventDetail({ event: e, participants, link, qr, canUpdate }: { event: EventFull; participants: ParticipantRow[]; link: string; qr: string; canUpdate: boolean }) {
   const router = useRouter()
@@ -50,12 +50,7 @@ export function EventDetail({ event: e, participants, link, qr, canUpdate }: { e
     }
     img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr.replace('<svg', '<svg width="896" height="896"'))}`
   }
-  const exportCsv = () => {
-    const head = ['Name', 'E-mail', 'Mobile', 'College / company', ...(e.hasQuiz ? ['Score', 'Out of', 'Passed'] : []), 'Certificate no.', 'E-mailed', 'Signed up']
-    const rows = participants.map((p) => [p.name, p.email, p.mobile, p.organisation, ...(e.hasQuiz ? [p.score, p.total, p.passed ? 'Yes' : 'No'] : []), p.certNo, p.mailedAt ? fmtWhen(p.mailedAt) : p.mailError ?? '', fmtWhen(p.createdAt)])
-    const blob = new Blob(['﻿' + [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' })
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${e.title.replace(/[^\w]+/g, '-').slice(0, 60)}-participants.csv`; a.click(); URL.revokeObjectURL(a.href)
-  }
+
 
   return (
     <section className="page-container table-page">
@@ -101,7 +96,7 @@ export function EventDetail({ event: e, participants, link, qr, canUpdate }: { e
           <div><h2>Participants</h2><span>{live ? 'Refreshes every 15 seconds while sign-ups are open.' : 'Newest first.'}</span></div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '0 12px', border: '1px solid var(--line)', borderRadius: 999, height: 38, background: '#fff' }}><Search size={14} /><input value={q} onChange={(ev) => setQ(ev.target.value)} placeholder="Search" aria-label="Search participants" style={{ border: 0, outline: 0 }} /></label>
-            <button type="button" className="button secondary" onClick={exportCsv} disabled={!participants.length}><Download size={14} /> Export (CSV)</button>
+            <ExportButton list="event-participants" query={{ f: { event: e.id } }} />
           </div>
         </div>
         <div className="table-scroll"><table>
