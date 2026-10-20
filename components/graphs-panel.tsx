@@ -22,6 +22,7 @@ const LINES = [
   { key: 'leads', label: 'Leads', color: '#8b5cf6' },
   { key: 'visits', label: 'Visits', color: '#f59e0b' },
   { key: 'registrations', label: 'Registrations', color: '#10b981' },
+  { key: 'discontinued', label: 'Discontinued', color: '#ef4444' },
 ] as const
 /** What a money chart can show: the money collected, or the students who stopped and the fees they leave unpaid. */
 const SHOW = [
@@ -83,12 +84,13 @@ export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Gra
         <div><strong>{g.totals.leads.toLocaleString('en-IN')}</strong><span>New leads</span></div>
         <div><strong>{g.totals.visits.toLocaleString('en-IN')}</strong><span>Visits</span></div>
         <div><strong>{g.totals.registrations.toLocaleString('en-IN')}</strong><span>Registrations</span></div>
+        <div><strong className={g.totals.discontinued ? 'text-red' : ''}>{g.totals.discontinued.toLocaleString('en-IN')}</strong><span>Discontinued</span></div>
         <div><strong>{inr(g.totals.collected)}</strong><span>Collected</span></div>
       </div>
 
       <h2 className="gr-section">Over time</h2>
       <div className="panel">
-        <div className="panel-header"><div><h2>Activity per {g.by}</h2><span>Four lines, one per kind of work. A rising line means more of that work; the gap between leads and registrations is the people still to convert.</span></div>
+        <div className="panel-header"><div><h2>Activity per {g.by}</h2><span>One line per kind of work, and the students who discontinued (red). A rising line means more of that work; the gap between leads and registrations is the people still to convert.</span></div>
           <div className="chart-legend">{LINES.map((l) => <span key={l.key}><i style={{ background: l.color }} />{l.label}</span>)}</div></div>
         <Lines series={g.series} lines={LINES} name={name} />
       </div>

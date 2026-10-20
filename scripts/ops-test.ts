@@ -95,6 +95,7 @@ async function main() {
       const h = g.holds
       check('graphs: one put on hold and one discontinued this week (a "dates changed" note is not a second hold)', h.totals.onHold === 1 && h.totals.discontinued === 1 && h.totals.resumed === 0, JSON.stringify(h.totals))
       check('graphs: today\'s point carries the count and the fees', h.series.at(-1)!.discontinued === 1 && h.series.at(-1)!.discontinuedDue === 600000 && h.series.at(-1)!.onHoldDue === 600000, JSON.stringify(h.series.at(-1)))
+      check('graphs: the activity chart carries the discontinued line and total', g.series.at(-1)!.discontinued === 1 && g.totals.discontinued === 1)
       check('graphs: the money of those who stopped', h.money.discontinued.due === 600000 && h.money.discontinued.collected === 400000 && h.money.onHold.due === 600000)
       check('graphs: last 12 months end with this month\'s discontinued', h.months.length === 12 && h.months[11].discontinued === 1 && h.months[11].discontinuedDue === 600000)
       check('graphs: the period\'s admissions by status, discontinued by course, latest with the reason', h.intake.find((x) => x.status === 'discontinued')?.students === 1 && h.courses[0]?.count === 1 && h.recent.find((x) => x.status === 'discontinued')?.note === 'Moved city' && !!h.recent.find((x) => x.status === 'discontinued')?.stillSo && h.recent.length === 2, JSON.stringify({ intake: h.intake, courses: h.courses, recent: h.recent.map((x) => [x.status, x.note, x.stillSo, x.at]) }))
