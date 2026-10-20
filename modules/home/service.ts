@@ -6,6 +6,7 @@ import type { Actor, Tx } from '@/lib/db/withTenant'
 import { canAnswerTickets, escalateOverdue } from '@/modules/support/service'
 import { escalatedToMe } from '@/modules/overdues/service'
 import { NOT_TRANSFERRED_IN } from '@/lib/report-filters'
+import { waitingToPrint } from '@/modules/certificates/printing'
 
 export type HomeTile = { label: string; value: string; tone: 'blue' | 'amber' | 'green' | 'violet' | 'red'; goTo: string }
 export type HomeSection = { title: string; tiles: HomeTile[] }
@@ -124,6 +125,10 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
   if (can(actor, 'approve', 'certificate')) {
     const r = await one(sql`select count(*)::int as n from certificate_requests where status = 'pending' and fee_cleared_at is not null`)
     certTiles.push({ label: 'Fees cleared, ready to issue', value: String(n(r.n)), tone: n(r.n) ? 'violet' : 'green', goTo: 'Issue Certificate' })
+  }
+  if (can(actor, 'update', 'printing')) {
+    const w = await waitingToPrint(tx)
+    certTiles.push({ label: 'Issued, waiting to be printed', value: String(w), tone: w ? 'amber' : 'green', goTo: 'Print Certificates' })
   }
   if (certTiles.length) out.push({ title: 'Certificates', tiles: certTiles })
   if (can(actor, 'read', 'teaching')) {

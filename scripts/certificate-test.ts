@@ -7,6 +7,7 @@ import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { addAssessment, addBatchMember, approveCapstone, batchRoster, createBatch, createSession, markAttendance } from '../modules/academics/service'
 import { approveCertificate, certificateOverview, clearCertificateFees, getEligibility, rejectCertificate, requestCertificate, revokeCertificate, verifyCertificateIn } from '../modules/certificates/service'
 import { certificateDesk } from '../modules/certificates/documents'
+import { printQueue, recordPrint, waitingToPrint } from '../modules/certificates/printing'
 import { createEnquiry } from '../modules/enquiries/service'
 import { recordPayment } from '../modules/fees/service'
 import { createRegistration } from '../modules/registrations/service'
@@ -29,7 +30,7 @@ async function main() {
     await db.transaction(async (tx) => {
       const [a] = await tx.insert(branches).values({ code: 'CA1', name: 'Cert A' }).returning()
       const mk = async (name: string) => (await tx.insert(users).values({ branchId: a.id, name, email: `${name}@cert.test.invalid`, passwordHash: 'x' }).returning())[0]
-      const [uc, ut, um, uacc, ut2] = [await mk('c'), await mk('t'), await mk('m'), await mk('acc'), await mk('t2')]
+      const [uc, ut, um, uacc, ut2, upr] = [await mk('c'), await mk('t'), await mk('m'), await mk('acc'), await mk('t2'), await mk('pr')]
       const [dept] = await tx.select().from(departments).limit(1)
       const [cash] = await tx.select().from(lookups).where(eq(lookups.value, 'Cash'))
       const counselor: Actor = { userId: uc.id, role: 'counselor', branchId: a.id }
@@ -37,6 +38,7 @@ async function main() {
       const otherTrainer: Actor = { userId: ut2.id, role: 'trainer', branchId: a.id }
       const mgr: Actor = { userId: um.id, role: 'branch_manager', branchId: a.id }
       const acct: Actor = { userId: uacc.id, role: 'accountant', branchId: a.id }
+      const printer: Actor = { userId: upr.id, role: 'printing', branchId: a.id }
       await applyTenant(tx, mgr)
 
       const enq = await createEnquiry(tx, counselor, { person: { firstName: 'Asha', lastName: 'Gill', phone: '9866600001' }, departmentId: dept.id, proposedFee: 1000000 })
@@ -117,6 +119,25 @@ async function main() {
       await throws(tx, 'tampering with the stored hash is rejected by the DB', () => tx.execute(sql`update certificates set verification_hash = repeat('a', 64)`), /immutable|permission denied/)
       await throws(tx, 'certificates cannot be deleted', () => tx.execute(sql`delete from certificates`), /permission denied|cannot be deleted/)
 
+      // printing: the issued certificate waits in the Printing role's queue; the download marks it printed
+      await tx.execute(sql`reset role`); await applyTenant(tx, printer)
+      const queued = async (status = '') => (await printQueue(tx, printer, { status, branchId: a.id })).rows.find((x) => x.certificateId === cert.id)
+      check('an issued certificate shows up in the print queue, to print', (await queued('waiting'))?.printed === false && (await waitingToPrint(tx)) >= 1)
+      await throws(tx, 'a trainer cannot open the print queue', () => printQueue(tx, trainer, { branchId: a.id }), /Forbidden/)
+      await throws(tx, 'a trainer cannot mark a certificate printed', () => recordPrint(tx, trainer, cert.id, 'course'), /Forbidden/)
+      await throws(tx, 'no project certificate to print when the course has none', () => recordPrint(tx, printer, cert.id, 'project'), /no project certificate/)
+      await recordPrint(tx, printer, cert.id, 'course')
+      const done = await queued('printed')
+      check('downloading marks it printed, with when and by whom', !!done?.printed && done.coursePrint?.by === 'pr' && done.coursePrint.times === 1, JSON.stringify(done?.coursePrint))
+      check('a printed certificate leaves the "to print" list', !(await queued('waiting')))
+      await recordPrint(tx, printer, cert.id, 'course')
+      check('a reprint is counted', (await queued())?.coursePrint?.times === 2)
+      await throws(tx, 'the print log cannot be changed', () => tx.execute(sql`delete from certificate_prints`), /permission denied/)
+      await tx.execute(sql`reset role`); await applyTenant(tx, trainer)
+      await throws(tx, 'the database refuses a print record from someone without printing', () => tx.execute(sql`insert into certificate_prints (certificate_id, branch_id, printed_by) values (${cert.id}, ${a.id}, ${ut.id})`), /row-level security|permission denied/)
+      await tx.execute(sql`reset role`); await applyTenant(tx, mgr)
+      check('the issue desk shows it printed', !!(await certificateDesk(tx, mgr, { list: 'issue', today: '2027-01-01', branchId: a.id })).rows.find((x) => x.certificateId === cert.id)?.printedAt)
+
       // revoking: head office only (the app, and the database too)
       await throws(tx, 'a branch manager cannot revoke', () => revokeCertificate(tx, mgr, cert.id, 'issued in error'), /Only head office/)
       await throws(tx, 'the database refuses a revoke that is not head office', () => tx.execute(sql`update certificates set is_revoked = true where id = ${cert.id}`), /only head office/)
@@ -132,6 +153,8 @@ async function main() {
       await throws(tx, 'a revoked certificate cannot be un-revoked', () => tx.execute(sql`update certificates set is_revoked = false`), /un-revoked|permission denied/)
       const deskRow = async () => (await certificateDesk(tx, mgr, { list: 'requests', today: '2027-01-01', branchId: a.id })).rows.find((x) => x.registrationId === reg.id)
       check('the desk shows it revoked, with the reason', (await deskRow())?.stage === 'revoked' && (await deskRow())?.revoked?.reason === 'issued in error')
+      check('a revoked certificate leaves the print queue', !(await printQueue(tx, mgr, { branchId: a.id })).rows.some((x) => x.certificateId === cert.id))
+      await throws(tx, 'a revoked certificate cannot be printed', () => recordPrint(tx, mgr, cert.id, 'course'), /revoked/)
 
       // the student no longer sees it
       const student: Actor = { userId: uc.id, role: 'student', branchId: a.id, personId: reg.personId }

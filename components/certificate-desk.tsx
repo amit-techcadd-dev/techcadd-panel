@@ -137,6 +137,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
                     {r.stage === 'rejected' && r.rejectionReason && <small className="text-red">Reason: {r.rejectionReason}</small>}
                     {(r.certCourseTitle || r.certTools) && r.stage !== 'issued' && <small className="text-amber" title="Asked for with the request: printed instead of the course's own">Prints: {r.certCourseTitle ?? r.course}{r.certTools ? ` · ${r.certTools.join(', ')}` : ''}</small>}
                     {r.certNo && <small className={r.revoked ? 'text-red' : undefined}>{r.certNo} · {day(r.issuedAt)}{r.revoked ? ' · revoked' : ''}</small>}
+                    {r.stage === 'issued' && <small className={r.printedAt ? 'text-green' : 'text-amber'}>{r.printedAt ? `Printed ${day(r.printedAt)}` : 'Not printed yet'}</small>}
                     {r.revoked && <small className="text-red" title={r.revoked.reason ?? ''}>Revoked {day(r.revoked.at)}{r.revoked.by ? ` by ${r.revoked.by}` : ''}{r.revoked.reason ? `: ${r.revoked.reason}` : ''}</small>}
                   </td>
                   <td>

@@ -34,6 +34,8 @@ t('the branch manager runs help desk, templates, escalations and branch e-mail',
 t('the branch manager is not a trainer and does not approve the syllabus', !can('branch_manager', 'read', 'teaching') && !can('branch_manager', 'approve', 'teaching'))
 t('trainers and academic managers teach', can('trainer', 'read', 'teaching') && can('trainer', 'create', 'teaching') && can('academic_manager', 'read', 'teaching'))
 t('only head office revokes certificates by default', !DEFAULT_ROLES.some((r) => r.kind !== 'super' && r.perms.includes('certificate:delete')))
+t('the printing role gets Print Certificates and nothing of the certificate desk', menu('printing').includes('Print Certificates') && !menu('printing').includes('Issue Certificate') && !can('printing', 'approve', 'certificate'))
+t('the branch manager can print; a counselor cannot', can('branch_manager', 'update', 'printing') && !can('counselor', 'read', 'printing'))
 t('every permission area is explained', RESOURCES.every((r) => PERM_HELP[r] && Object.keys(CATALOG[r].actions).every((a) => PERM_HELP[r].actions[a as never])))
 
 // the acting branch comes from the LIVE state, never the sign-in session

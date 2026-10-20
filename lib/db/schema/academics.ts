@@ -139,3 +139,18 @@ export const certificates = pgTable(
     index('certificates_registration_idx').on(t.registrationId, t.issuedAt.desc()),
     index('certificates_request_idx').on(t.requestId)],
 )
+
+// Each download of a certificate to print (Print Certificates): the certificate counts as printed once it has one.
+// The log only grows; RLS keeps it to the branch, and only someone with printing:update adds to it.
+export const certificatePrints = pgTable(
+  'certificate_prints',
+  {
+    id: id(),
+    certificateId: uuid('certificate_id').notNull().references(() => certificates.id),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    kind: text('kind').$type<'course' | 'project'>().notNull().default('course'),
+    printedBy: uuid('printed_by').references(() => users.id),
+    printedAt: ts('printed_at').notNull().defaultNow(),
+  },
+  (t) => [index('certificate_prints_certificate_idx').on(t.certificateId, t.kind, t.printedAt)],
+)
