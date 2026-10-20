@@ -5,6 +5,7 @@ import { sql, type SQL } from 'drizzle-orm'
 import { assertCan } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { NOT_TRANSFERRED_IN } from '@/lib/report-filters'
+import { holdGraphs, type HoldGraphs } from '@/modules/reports/statuses'
 
 export type GraphPoint = { key: string; calls: number; leads: number; visits: number; registrations: number; collected: number }
 export type Ranked = { name: string; count: number; extra?: number }
@@ -22,6 +23,7 @@ export type Graphs = {
   departments: { name: string; count: number }[] // registrations per department
   statuses: { name: string; count: number }[] // the period's leads by where they stand now
   modes: { name: string; count: number; total: number }[] // money by mode of payment
+  holds: HoldGraphs // students put on hold / discontinued / resumed, and the money behind them
 }
 
 export async function graphs(tx: Tx, actor: Actor, q: { from: string; to: string; branchId: string | null }): Promise<Graphs> {
@@ -110,8 +112,10 @@ export async function graphs(tx: Tx, actor: Actor, q: { from: string; to: string
     select coalesce(m.value, 'Other') as name, count(*)::int as count, sum(p.amount)::bigint as total
     from v_live_payments p left join lookups m on m.id = p.mode_id where ${inBranch('p.branch_id')} and ${between(ist('p.paid_at'))} group by 1 order by total desc`)
 
+  const holds = await holdGraphs(tx, { from: q.from, to: q.to, branchId: b, by, keys })
+
   return {
-    from: q.from, to: q.to, by, series, totals,
+    from: q.from, to: q.to, by, series, totals, holds,
     months: months.map((m) => ({ key: m.k, leads: n(m.leads), registrations: n(m.registrations), collected: n(m.collected) })),
     regCourses: regCourses.map((r) => ({ name: r.name, count: n(r.count), fee: n(r.fee) })),
     departments: departments.map((r) => ({ name: r.name, count: n(r.count) })),

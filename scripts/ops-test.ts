@@ -6,8 +6,10 @@ import { branches, departments, lookups, personOccupations, users } from '../lib
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { createEnquiry, listCalls, logCall, promoteCall } from '../modules/enquiries/service'
 import { recordPayment } from '../modules/fees/service'
-import { createRegistration } from '../modules/registrations/service'
+import { createRegistration, transitionRegistration } from '../modules/registrations/service'
 import { dashboard, dashRange, reports } from '../modules/reports/service'
+import { graphs } from '../modules/reports/graphs'
+import { collectionReport } from '../modules/fees/collection'
 import { createUser, listUsers, setUserActive } from '../modules/users/service'
 
 class Rollback extends Error {}
@@ -77,6 +79,30 @@ async function main() {
       check('a manager sees only their own branch in the branch table', r.branches.length === 1 && r.branches[0].code === 'OA1' && r.branches[0].collected === 400000)
       check('source breakdown adds up', r.sources.reduce((n, s) => n + s.enquiries, 0) === 3)
       await throws(tx, 'counselor cannot open reports', () => reports(tx, counselor, null), /Forbidden/)
+
+      // ---- on hold and discontinued: students, and the money behind them ----------------
+      await tx.execute(sql`savepoint holds_sp`)
+      const st = (rep: Awaited<ReturnType<typeof reports>>, k: string) => rep.statuses.find((x) => x.status === k)!
+      check('students by status: the active one with fees, collected and due', st(r, 'active').students === 1 && st(r, 'active').fees === 1000000 && st(r, 'active').collected === 400000 && st(r, 'active').due === 600000, JSON.stringify(st(r, 'active')))
+      await transitionRegistration(tx, mgr, { registrationId: reg.id, to: 'on_hold', note: 'Exams at college' })
+      await tx.execute(sql`insert into registration_events (registration_id, branch_id, by_user, from_status, to_status, note) values (${reg.id}, ${a.id}, ${um.id}, 'on_hold', 'on_hold', 'Dates changed: moved')`)
+      const rh = await reports(tx, mgr, null)
+      check('on hold: counted with the fees waiting', st(rh, 'on_hold').students === 1 && st(rh, 'on_hold').due === 600000 && st(rh, 'active').students === 0 && rh.branches[0].onHold === 1)
+      await transitionRegistration(tx, mgr, { registrationId: reg.id, to: 'discontinued', note: 'Moved city' })
+      const rx = await reports(tx, mgr, null)
+      check('discontinued: counted, unpaid fees are revenue lost', st(rx, 'discontinued').students === 1 && st(rx, 'discontinued').due === 600000 && st(rx, 'discontinued').collected === 400000 && rx.branches[0].discontinued === 1 && rx.branches[0].lost === 600000, JSON.stringify(rx.branches[0]))
+      const g = await graphs(tx, mgr, { from: istDay(-6), to: istDay(0), branchId: a.id })
+      const h = g.holds
+      check('graphs: one put on hold and one discontinued this week (a "dates changed" note is not a second hold)', h.totals.onHold === 1 && h.totals.discontinued === 1 && h.totals.resumed === 0, JSON.stringify(h.totals))
+      check('graphs: today\'s point carries the count and the fees', h.series.at(-1)!.discontinued === 1 && h.series.at(-1)!.discontinuedDue === 600000 && h.series.at(-1)!.onHoldDue === 600000, JSON.stringify(h.series.at(-1)))
+      check('graphs: the money of those who stopped', h.money.discontinued.due === 600000 && h.money.discontinued.collected === 400000 && h.money.onHold.due === 600000)
+      check('graphs: last 12 months end with this month\'s discontinued', h.months.length === 12 && h.months[11].discontinued === 1 && h.months[11].discontinuedDue === 600000)
+      check('graphs: the period\'s admissions by status, discontinued by course, latest with the reason', h.intake.find((x) => x.status === 'discontinued')?.students === 1 && h.courses[0]?.count === 1 && h.recent.find((x) => x.status === 'discontinued')?.note === 'Moved city' && !!h.recent.find((x) => x.status === 'discontinued')?.stillSo && h.recent.length === 2, JSON.stringify({ intake: h.intake, courses: h.courses, recent: h.recent.map((x) => [x.status, x.note, x.stillSo, x.at]) }))
+      await transitionRegistration(tx, mgr, { registrationId: reg.id, to: 'active', note: 'Came back' })
+      check('graphs: coming back counts as resumed', (await graphs(tx, mgr, { from: istDay(-6), to: istDay(0), branchId: a.id })).holds.totals.resumed === 1)
+      const col = await collectionReport(tx, mgr, { from: istDay(-6), to: istDay(0), branchId: a.id })
+      check('collection: each bar has its on hold / discontinued figures', col.stops.length === col.series.length && col.stops.at(-1)!.discontinued === 1 && col.stops.at(-1)!.discontinuedDue === 600000)
+      await tx.execute(sql`rollback to savepoint holds_sp`)
 
       // ---- users ---------------------------------------------------------------
       const made = await createUser(tx, mgr, { name: 'New Trainer', email: 'New.Trainer@ops.test.invalid', role: 'trainer' })

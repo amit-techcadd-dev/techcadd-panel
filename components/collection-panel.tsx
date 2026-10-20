@@ -29,6 +29,16 @@ function presets(today: string): [string, string, string][] {
   ]
 }
 
+/** What the "per day / month" chart can show: the money collected, or the students who stopped and their unpaid fees. */
+const SHOW = [
+  { key: 'total', label: 'Money collected', money: true },
+  { key: 'discontinued', label: 'Discontinued: students', money: false },
+  { key: 'discontinuedDue', label: 'Discontinued: fees lost', money: true },
+  { key: 'onHold', label: 'On hold: students', money: false },
+  { key: 'onHoldDue', label: 'On hold: fees waiting', money: true },
+] as const
+type Show = (typeof SHOW)[number]['key']
+
 export function CollectionPanel({ report: r, today, branchId, modeId, paymentModes, branches }: {
   report: CollectionReport; today: string; branchId: string; modeId: string
   paymentModes: { id: string; value: string }[]
@@ -43,6 +53,9 @@ export function CollectionPanel({ report: r, today, branchId, modeId, paymentMod
     router.push(`${path}?${sp}`)
   }
   const [view, setView] = useState<'chart' | 'table'>('chart')
+  const [show, setShow] = useState<Show>('total')
+  const shown = SHOW.find((x) => x.key === show)!
+  const points = r.series.map((s, i) => ({ key: s.key, value: show === 'total' ? s.total : r.stops[i]?.[show] ?? 0, count: show === 'total' ? s.count : null }))
   const ps = presets(today)
   const active = ps.find(([, f, t]) => f === r.from && t === r.to)?.[0]
   const online = r.byMode.filter((m) => paymentChannel(m.name) === 'online').reduce((n, m) => n + m.total, 0)
@@ -82,13 +95,14 @@ export function CollectionPanel({ report: r, today, branchId, modeId, paymentMod
       {!single && (
         <div className="panel">
           <div className="panel-header">
-            <div><h2>Collection per {r.by}</h2><span>{r.by === 'day' ? 'Each bar is one day.' : 'Each bar is one month.'} Point at a bar for the figure.</span></div>
+            <div><h2>{show === 'total' ? 'Collection' : shown.label} per {r.by}</h2><span>{r.by === 'day' ? 'Each bar is one day.' : 'Each bar is one month.'} Point at a bar for the figure.{show !== 'total' ? ' Fees = what those students still owe today.' : ''}</span></div>
+            <label className="col-show">Show<select value={show} onChange={(e) => setShow(e.target.value as Show)}>{SHOW.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select></label>
             <div className="reg-seg" role="group" aria-label="Show as"><button type="button" className={view === 'chart' ? 'on' : ''} onClick={() => setView('chart')}>Chart</button><button type="button" className={view === 'table' ? 'on' : ''} onClick={() => setView('table')}>Table</button></div>
           </div>
-          {view === 'chart' ? <TimeBars series={r.series} by={r.by} /> : (
+          {view === 'chart' ? <TimeBars series={points} by={r.by} money={shown.money} what={shown.label} /> : (
             <div className="table-scroll" style={{ maxHeight: 340 }}><table style={{ minWidth: 0 }}>
-              <thead><tr><th>{r.by === 'day' ? 'Day' : 'Month'}</th><th style={{ textAlign: 'right' }}>Payments</th><th style={{ textAlign: 'right' }}>Collected</th></tr></thead>
-              <tbody>{r.series.map((s) => <tr key={s.key}><td>{r.by === 'day' ? fmtLong(s.key) : fmtMonth(s.key)}</td><td style={{ textAlign: 'right' }}>{s.count}</td><td style={{ textAlign: 'right' }}>{inr(s.total)}</td></tr>)}</tbody>
+              <thead><tr><th>{r.by === 'day' ? 'Day' : 'Month'}</th><th style={{ textAlign: 'right' }}>Payments</th><th style={{ textAlign: 'right' }}>Collected</th><th style={{ textAlign: 'right' }}>Discontinued</th><th style={{ textAlign: 'right' }}>Fees lost</th><th style={{ textAlign: 'right' }}>On hold</th><th style={{ textAlign: 'right' }}>Fees waiting</th></tr></thead>
+              <tbody>{r.series.map((s, i) => { const st = r.stops[i]; return <tr key={s.key}><td>{r.by === 'day' ? fmtLong(s.key) : fmtMonth(s.key)}</td><td style={{ textAlign: 'right' }}>{s.count}</td><td style={{ textAlign: 'right' }}>{inr(s.total)}</td><td style={{ textAlign: 'right' }}>{st?.discontinued ?? 0}</td><td style={{ textAlign: 'right' }} className={st?.discontinuedDue ? 'text-red' : ''}>{inr(st?.discontinuedDue ?? 0)}</td><td style={{ textAlign: 'right' }}>{st?.onHold ?? 0}</td><td style={{ textAlign: 'right' }} className={st?.onHoldDue ? 'text-amber' : ''}>{inr(st?.onHoldDue ?? 0)}</td></tr> })}</tbody>
             </table></div>
           )}
         </div>
@@ -129,12 +143,16 @@ export function CollectionPanel({ report: r, today, branchId, modeId, paymentMod
   )
 }
 
-/** Money per day or month: one series, so one colour and no legend; the tooltip gives the exact figure. */
-function TimeBars({ series, by }: { series: CollectionReport['series']; by: 'day' | 'month' }) {
+/** One figure per day or month (money, or a count of students): one series, so one colour and no legend; the tooltip gives the exact figure. */
+function TimeBars({ series, by, money, what }: { series: { key: string; value: number; count: number | null }[]; by: 'day' | 'month'; money: boolean; what: string }) {
   const [hover, setHover] = useState<number | null>(null)
-  const max = Math.max(...series.map((s) => s.total), 1)
+  const fmt = (v: number) => (money ? inr(v) : `${v} student${v === 1 ? '' : 's'}`)
+  // nothing at all (a quiet period, nobody stopped): say so rather than draw an empty scale
+  if (!series.some((s) => s.value > 0)) return <p className="section-hint" style={{ margin: 0, padding: '28px 0', textAlign: 'center' }}>Nothing in this period ({what.toLowerCase()}: none).</p>
+  // students are whole people: the scale goes to at least 4, in steps of whole numbers
+  const max = Math.max(...series.map((s) => s.value), money ? 1 : 4)
   // a round top for the scale: 1, 2 or 5 times a power of ten
-  const pow = 10 ** Math.floor(Math.log10(max)), top = [1, 2, 5, 10].map((k) => k * pow).find((v) => v >= max)!
+  const pow = 10 ** Math.floor(Math.log10(max)), top = !money && max <= 4 ? 4 : [1, 2, 5, 10].map((k) => k * pow).find((v) => v >= max)! // a few students: 0–4 in whole steps
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * top)
   const W = 960, H = 260, L = 56, B = 28, T = 10, plotW = W - L - 8, plotH = H - T - B
   const slot = plotW / series.length, bw = Math.max(2, Math.min(34, slot - 2))
@@ -143,14 +161,14 @@ function TimeBars({ series, by }: { series: CollectionReport['series']; by: 'day
   const h = hover != null ? series[hover] : null
   return (
     <div className="col-chart">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Collection per ${by}`} onMouseLeave={() => setHover(null)}>
-        {ticks.map((v) => { const y = T + plotH - (v / top) * plotH; return <g key={v}><line x1={L} x2={W - 8} y1={y} y2={y} className="grid" /><text x={L - 8} y={y + 4} textAnchor="end" className="tick">{short(v)}</text></g> })}
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${what} per ${by}`} onMouseLeave={() => setHover(null)}>
+        {ticks.map((v) => { const y = T + plotH - (v / top) * plotH; return <g key={v}><line x1={L} x2={W - 8} y1={y} y2={y} className="grid" /><text x={L - 8} y={y + 4} textAnchor="end" className="tick">{money ? short(v) : Math.round(v)}</text></g> })}
         {series.map((s, i) => {
-          const x = L + i * slot + (slot - bw) / 2, bh = (s.total / top) * plotH, y = T + plotH - bh, rr = Math.min(4, bw / 2, bh)
+          const x = L + i * slot + (slot - bw) / 2, bh = (s.value / top) * plotH, y = T + plotH - bh, rr = Math.min(4, bw / 2, bh)
           return (
             <g key={s.key}>
               {/* the whole column is the hit target, not only the bar */}
-              <rect x={L + i * slot} y={T} width={slot} height={plotH} fill="transparent" onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} tabIndex={0} aria-label={`${name(s.key)}: ${inr(s.total)}, ${s.count} payments`} />
+              <rect x={L + i * slot} y={T} width={slot} height={plotH} fill="transparent" onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} tabIndex={0} aria-label={`${name(s.key)}: ${fmt(s.value)}${s.count != null ? `, ${s.count} payments` : ''}`} />
               {bh > 0 && <path d={`M${x},${T + plotH} V${y + rr} Q${x},${y} ${x + rr},${y} H${x + bw - rr} Q${x + bw},${y} ${x + bw},${y + rr} V${T + plotH} Z`} className={`bar${hover === i ? ' on' : ''}`} pointerEvents="none" />}
               {i % labelEvery === 0 && <text x={L + i * slot + slot / 2} y={H - 8} textAnchor="middle" className="tick">{name(s.key)}</text>}
             </g>
@@ -158,7 +176,7 @@ function TimeBars({ series, by }: { series: CollectionReport['series']; by: 'day
         })}
         <line x1={L} x2={W - 8} y1={T + plotH} y2={T + plotH} className="axis" />
       </svg>
-      {h && <div className="col-tip" style={{ left: `${((L + hover! * slot + slot / 2) / W) * 100}%` }}><strong>{inr(h.total)}</strong><span>{by === 'day' ? fmtLong(h.key) : fmtMonth(h.key)} · {h.count} payment{h.count === 1 ? '' : 's'}</span></div>}
+      {h && <div className="col-tip" style={{ left: `${((L + hover! * slot + slot / 2) / W) * 100}%` }}><strong>{fmt(h.value)}</strong><span>{by === 'day' ? fmtLong(h.key) : fmtMonth(h.key)}{h.count != null ? ` · ${h.count} payment${h.count === 1 ? '' : 's'}` : ` · ${what}`}</span></div>}
     </div>
   )
 }

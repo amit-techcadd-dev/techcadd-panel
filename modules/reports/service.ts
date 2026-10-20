@@ -5,6 +5,7 @@ import { sql, type SQL } from 'drizzle-orm'
 import { assertCan } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { NOT_TRANSFERRED_IN } from '@/lib/report-filters'
+import { branchHolds, studentsByStatus, type StatusMoney } from '@/modules/reports/statuses'
 
 export type Delta = { value: number; changePct: number | null } // changePct vs the period before, null when no baseline
 
@@ -125,8 +126,10 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
 export type Reports = {
   dues: { bucket: string; count: number; amount: number }[] // paise
   funnel: { enquiries: number; demo: number; joined: number; registered: number; dead: number }
-  branches: { code: string; name: string; enquiries: number; registrations: number; collected: number; pending: number }[]
+  branches: { code: string; name: string; enquiries: number; registrations: number; collected: number; pending: number; onHold: number; discontinued: number; lost: number }[]
   sources: { source: string; enquiries: number; joined: number }[]
+  /** every student by their status today, with course fees, collected and still due (paise) */
+  statuses: StatusMoney[]
 }
 
 export async function reports(tx: Tx, actor: Actor, branchId: string | null): Promise<Reports> {
@@ -149,8 +152,10 @@ export async function reports(tx: Tx, actor: Actor, branchId: string | null): Pr
       count(*) filter (where status = 'dead')::int as dead
     from enquiries e where (${b}::uuid is null and e.branch_id in (select id from branches where is_active) or e.branch_id = ${b})`)
 
-  const branches = await rows<{ code: string; name: string; enquiries: number; registrations: number; collected: number; pending: number }>(sql`
-    select br.code, br.name,
+  const statuses = await studentsByStatus(tx, b)
+  const holds = await branchHolds(tx, b)
+  const branches = await rows<{ id: string; code: string; name: string; enquiries: number; registrations: number; collected: number; pending: number }>(sql`
+    select br.id, br.code, br.name,
       (select count(*)::int from enquiries e where e.branch_id = br.id) as enquiries,
       (select count(*)::int from registrations r where r.branch_id = br.id and ${NOT_TRANSFERRED_IN}) as registrations,
       (select coalesce(sum(p.amount), 0)::bigint from v_live_payments p where p.branch_id = br.id) as collected,
@@ -165,7 +170,9 @@ export async function reports(tx: Tx, actor: Actor, branchId: string | null): Pr
   return {
     dues: order.map((k) => { const r = dues.find((d) => d.bucket === k); return { bucket: k, count: n(r?.count), amount: n(r?.amount) } }),
     funnel: { enquiries: n(f.enquiries), demo: n(f.demo), joined: n(f.joined), registered: n(f.registered), dead: n(f.dead) },
-    branches: branches.map((r) => ({ code: r.code, name: r.name, enquiries: n(r.enquiries), registrations: n(r.registrations), collected: n(r.collected), pending: n(r.pending) })),
+    branches: branches.map((r) => ({ code: r.code, name: r.name, enquiries: n(r.enquiries), registrations: n(r.registrations), collected: n(r.collected), pending: n(r.pending),
+      onHold: holds.get(r.id)?.onHold ?? 0, discontinued: holds.get(r.id)?.discontinued ?? 0, lost: holds.get(r.id)?.lost ?? 0 })),
+    statuses,
     sources: sources.map((s) => ({ source: s.source, enquiries: n(s.enquiries), joined: n(s.joined) })),
   }
 }

@@ -524,6 +524,10 @@ tr.doc-on td { background: var(--tint-2); }
 .col-presets button { padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .col-presets button:hover { border-color: #c3c8e6; }
 .col-presets button.on { border-color: var(--navy); background: var(--navy); color: #fff; }
+/* the "Show" pick on a chart's header: money collected, or discontinued / on hold students and their fees */
+.col-show { display: flex; align-items: center; gap: 8px; flex-shrink: 0; color: var(--muted-foreground); font-size: 12.5px; font-weight: 600; }
+.col-show select { height: 34px; padding: 0 10px; border: 1px solid #dcdff0; border-radius: 9px; background-color: #fff; color: var(--ink); font-size: 13px; }
+@media (max-width: 640px) { .panel-header:has(.col-show) { flex-wrap: wrap; } }
 .col-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
 .col-controls label { display: block; color: var(--text); font-size: 12.5px; font-weight: 600; }
 .col-controls input, .col-controls select { display: block; width: 100%; height: 42px; margin-top: 6px; padding: 0 12px; border: 1px solid #dcdff0; border-radius: 10px; background-color: #fff; color: var(--ink); font-size: 14px; }

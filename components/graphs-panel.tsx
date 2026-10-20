@@ -14,6 +14,7 @@ const long = (k: string) => new Date(`${k}T00:00:00`).toLocaleDateString('en-IN'
 const pct = (a: number, b: number) => (b ? Math.round((a * 1000) / b) / 10 : 0)
 const shiftDays = (k: string, n: number) => new Date(Date.parse(`${k}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
 
+const STUDENT: Record<string, string> = { active: 'Active', on_hold: 'On hold', discontinued: 'Discontinued', completed: 'Completed' }
 const STATUS: Record<string, string> = { new: 'New', contacted: 'Contacted', follow_up: 'Follow-up', demo: 'Demo', joined: 'Joined', not_joined: 'Not joined', dead: 'Dead' }
 
 const LINES = [
@@ -21,6 +22,23 @@ const LINES = [
   { key: 'leads', label: 'Leads', color: '#8b5cf6' },
   { key: 'visits', label: 'Visits', color: '#f59e0b' },
   { key: 'registrations', label: 'Registrations', color: '#10b981' },
+] as const
+/** What a money chart can show: the money collected, or the students who stopped and the fees they leave unpaid. */
+const SHOW = [
+  { key: 'collected', label: 'Money collected', money: true },
+  { key: 'discontinued', label: 'Discontinued: students', money: false },
+  { key: 'discontinuedDue', label: 'Discontinued: fees lost', money: true },
+  { key: 'onHold', label: 'On hold: students', money: false },
+  { key: 'onHoldDue', label: 'On hold: fees waiting', money: true },
+] as const
+type Show = (typeof SHOW)[number]['key']
+const ShowPick = ({ value, onChange }: { value: Show; onChange: (v: Show) => void }) => (
+  <label className="col-show">Show<select value={value} onChange={(e) => onChange(e.target.value as Show)}>{SHOW.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</select></label>
+)
+const HOLD_LINES = [
+  { key: 'onHold', label: 'Put on hold', color: '#f59e0b' },
+  { key: 'discontinued', label: 'Discontinued', color: '#ef4444' },
+  { key: 'resumed', label: 'Resumed', color: '#10b981' },
 ] as const
 
 export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Graphs; today: string; showBranches: boolean; scope: string }) {
@@ -36,6 +54,11 @@ export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Gra
   ]
   const active = presets.find(([, f, to]) => f === g.from && to === g.to)?.[0]
   const name = (k: string) => (g.by === 'day' ? day(k) : mon(k))
+  // the two money charts: what each shows (collected, or discontinued / on hold students and their unpaid fees)
+  const [showMonths, setShowMonths] = useState<Show>('collected')
+  const [showPeriod, setShowPeriod] = useState<Show>('collected')
+  const pick = (show: Show, collected: number, st: { onHold: number; onHoldDue: number; discontinued: number; discontinuedDue: number } | undefined) => (show === 'collected' ? collected : st?.[show] ?? 0)
+  const label = (show: Show) => SHOW.find((x) => x.key === show)!
 
   return (
     <section className="page-container table-page col-page">
@@ -67,7 +90,7 @@ export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Gra
       <div className="panel">
         <div className="panel-header"><div><h2>Activity per {g.by}</h2><span>Four lines, one per kind of work. A rising line means more of that work; the gap between leads and registrations is the people still to convert.</span></div>
           <div className="chart-legend">{LINES.map((l) => <span key={l.key}><i style={{ background: l.color }} />{l.label}</span>)}</div></div>
-        <Lines series={g.series} name={name} />
+        <Lines series={g.series} lines={LINES} name={name} />
       </div>
       <div className="col-grid">
         <div className="panel">
@@ -76,8 +99,8 @@ export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Gra
           <PairBars items={g.months.map((m) => ({ label: mon(m.key), a: m.leads, b: m.registrations }))} />
         </div>
         <div className="panel">
-          <div className="panel-header"><div><h2>Money per month — last 12 months</h2><span>Fee payments received each month.</span></div></div>
-          <Bars items={g.months.map((m) => ({ key: m.key, label: mon(m.key), value: m.collected }))} money />
+          <div className="panel-header"><div><h2>{showMonths === 'collected' ? 'Money' : label(showMonths).label} per month — last 12 months</h2><span>{showMonths === 'collected' ? 'Fee payments received each month.' : 'Students whose status changed that month; fees = what they still owe today.'}</span></div><ShowPick value={showMonths} onChange={setShowMonths} /></div>
+          <Bars items={g.months.map((m, i) => ({ key: m.key, label: mon(m.key), value: pick(showMonths, m.collected, g.holds.months[i]) }))} money={label(showMonths).money} />
         </div>
       </div>
 
@@ -122,13 +145,85 @@ export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Gra
       <h2 className="gr-section">Money</h2>
       <div className="col-grid">
         <div className="panel">
-          <div className="panel-header"><div><h2>Money collected per {g.by}</h2><span>Fee payments received. Total {inr(g.totals.collected)}.</span></div></div>
-          <Bars items={g.series.map((s) => ({ key: s.key, label: name(s.key), value: s.collected }))} money />
+          <div className="panel-header"><div><h2>{showPeriod === 'collected' ? 'Money collected' : label(showPeriod).label} per {g.by}</h2><span>{showPeriod === 'collected' ? `Fee payments received. Total ${inr(g.totals.collected)}.` : 'Students whose status changed; fees = what they still owe today.'}</span></div><ShowPick value={showPeriod} onChange={setShowPeriod} /></div>
+          <Bars items={g.series.map((s, i) => ({ key: s.key, label: name(s.key), value: pick(showPeriod, s.collected, g.holds.series[i]) }))} money={label(showPeriod).money} />
         </div>
         <div className="panel">
           <div className="panel-header"><div><h2>By mode of payment</h2><span>How the money came in: cash, UPI, card, bank transfer…</span></div></div>
           <Donut items={g.modes.map((x) => ({ name: x.name, value: x.total }))} money unit="" />
         </div>
+      </div>
+
+      <h2 className="gr-section">Hold and discontinued</h2>
+      <div className="table-summary">
+        <div><strong className="text-amber">{g.holds.totals.onHold}</strong><span>Put on hold</span></div>
+        <div><strong className="text-red">{g.holds.totals.discontinued}</strong><span>Discontinued</span></div>
+        <div><strong className="text-green">{g.holds.totals.resumed}</strong><span>Came back (resumed)</span></div>
+        <div><strong className="text-red">{inr(g.holds.money.discontinued.due)}</strong><span>Revenue lost (unpaid by discontinued)</span></div>
+        <div><strong className="text-amber">{inr(g.holds.money.onHold.due)}</strong><span>Revenue waiting (unpaid by on hold)</span></div>
+      </div>
+      <div className="panel">
+        <div className="panel-header"><div><h2>On hold, discontinued and resumed per {g.by}</h2><span>Students whose status changed in the period. A student who came back after a hold or a break counts as resumed.</span></div>
+          <div className="chart-legend">{HOLD_LINES.map((l) => <span key={l.key}><i style={{ background: l.color }} />{l.label}</span>)}</div></div>
+        <Lines series={g.holds.series} lines={HOLD_LINES} name={name} />
+      </div>
+      <div className="col-grid three">
+        <div className="panel">
+          <div className="panel-header"><div><h2>The period&apos;s admissions today</h2><span>Students registered in the period, by where they stand now.</span></div></div>
+          <Donut items={g.holds.intake.map((x) => ({ name: STUDENT[x.status], value: x.students }))} unit="students" />
+        </div>
+        <div className="panel">
+          <div className="panel-header"><div><h2>Money of those who stopped</h2><span>Course fees of the students discontinued or put on hold in the period: collected against unpaid.</span></div></div>
+          <ul className="col-rank">
+            {([['Discontinued', g.holds.totals.discontinued, g.holds.money.discontinued, 'lost', '#ef4444'], ['On hold', g.holds.totals.onHold, g.holds.money.onHold, 'waiting', '#f59e0b']] as const).map(([label, count, m, word, color]) => (
+              <li key={label}>
+                <div><span>{label} · {count} student{count === 1 ? '' : 's'}</span><strong style={{ color: m.due ? color : undefined }}>{inr(m.due)} {word}</strong></div>
+                <div className="track"><i style={{ width: `${m.fees ? Math.max(1.5, (m.collected / m.fees) * 100) : 0}%`, background: '#10b981' }} /></div>
+                <small>Course fees {inr(m.fees)} · collected {inr(m.collected)} ({pct(m.collected, m.fees)}%)</small>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="panel">
+          <div className="panel-header"><div><h2>Discontinued by course</h2><span>Which courses students left in the period, with the fees left unpaid.</span></div></div>
+          <HBars items={g.holds.courses.map((x) => ({ name: x.name, value: x.count, note: `${inr(x.due)} lost` }))} color="#ef4444" />
+        </div>
+      </div>
+      <div className="col-grid">
+        <div className="panel">
+          <div className="panel-header"><div><h2>Month by month — last 12 months</h2><span>Put on hold (amber) against discontinued (red) each month, up to {mon(g.to.slice(0, 7))}.</span></div>
+            <div className="chart-legend"><span><i style={{ background: '#f59e0b' }} />On hold</span><span><i style={{ background: '#ef4444' }} />Discontinued</span></div></div>
+          <PairBars items={g.holds.months.map((m) => ({ label: mon(m.key), a: m.onHold, b: m.discontinued }))} names={['On hold', 'Discontinued']} colors={['#f59e0b', '#ef4444']} />
+        </div>
+        <div className="panel">
+          <div className="panel-header"><div><h2>Admissions by status — the money</h2><span>For the period&apos;s admissions: course fees, collected and still unpaid, by where they stand now.</span></div></div>
+          <div className="table-scroll"><table>
+            <thead><tr><th>Status</th><th>Students</th><th>Fees</th><th>Collected</th><th>Unpaid</th></tr></thead>
+            <tbody>{g.holds.intake.map((x) => <tr key={x.status}><td><strong>{STUDENT[x.status]}</strong></td><td>{x.students}</td><td>{inr(x.fees)}</td><td>{inr(x.collected)}</td><td className={x.due && x.status === 'discontinued' ? 'text-red' : x.due && x.status === 'on_hold' ? 'text-amber' : ''}>{inr(x.due)}</td></tr>)}</tbody>
+          </table></div>
+        </div>
+      </div>
+      {showBranches && (
+        <div className="panel table-panel">
+          <div className="panel-header"><div><h2>Hold and discontinued per branch</h2><span>Students put on hold or discontinued in the period, and the fees the discontinued ones left unpaid.</span></div></div>
+          <div className="table-scroll"><table>
+            <thead><tr><th>Branch</th><th>On hold</th><th>Discontinued</th><th>Revenue lost</th></tr></thead>
+            <tbody>{g.holds.branches.map((b) => <tr key={b.name}><td><strong>{b.name}</strong></td><td><Cell v={b.onHold} max={Math.max(...g.holds.branches.map((x) => x.onHold), 1)} /></td><td><Cell v={b.discontinued} max={Math.max(...g.holds.branches.map((x) => x.discontinued), 1)} /></td><td className={b.lost ? 'text-red' : ''}>{inr(b.lost)}</td></tr>)}</tbody>
+          </table></div>
+        </div>
+      )}
+      <div className="panel table-panel">
+        <div className="panel-header"><div><h2>Latest put on hold or discontinued</h2><span>The last {g.holds.recent.length} in the period, with the reason written and their fees. &quot;Since resumed&quot;: they are no longer in that status.</span></div></div>
+        <div className="table-scroll"><table>
+          <thead><tr><th>Student</th><th>Course</th>{showBranches && <th>Branch</th>}<th>What</th><th>When</th><th>Reason</th><th>Fees</th><th>Collected</th><th>Unpaid</th></tr></thead>
+          <tbody>{g.holds.recent.map((r) => (
+            <tr key={r.regNo + r.at}>
+              <td><strong>{r.name}</strong><small>{r.regNo}</small></td><td>{r.course}</td>{showBranches && <td>{r.branch}</td>}
+              <td><span className={`status-badge status-${r.status === 'discontinued' ? 'red' : 'amber'}`}><span className="status-dot" />{STUDENT[r.status]}</span>{!r.stillSo && <small className="text-green">Since resumed</small>}</td>
+              <td>{long(r.at.slice(0, 10))}</td><td style={{ maxWidth: 280 }}>{r.note || '—'}</td><td>{inr(r.fees)}</td><td>{inr(r.collected)}</td><td className={r.due ? (r.status === 'discontinued' ? 'text-red' : 'text-amber') : ''}>{inr(r.due)}</td>
+            </tr>))}
+            {!g.holds.recent.length && <tr><td colSpan={showBranches ? 9 : 8} style={{ textAlign: 'center', padding: 24, color: '#8b98aa' }}>Nobody was put on hold or discontinued in this period.</td></tr>}</tbody>
+        </table></div>
       </div>
 
       {showBranches && (<>
@@ -181,10 +276,12 @@ export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Gra
 }
 
 /** Several counts over time as lines; one tooltip lists them all for the column under the pointer. */
-function Lines({ series, name }: { series: Graphs['series']; name: (k: string) => string }) {
+type Line = { readonly key: string; readonly label: string; readonly color: string }
+function Lines<S extends { key: string }>({ series, lines, name }: { series: S[]; lines: readonly Line[]; name: (k: string) => string }) {
   const [hover, setHover] = useState<number | null>(null)
-  const max = Math.max(1, ...series.flatMap((s) => LINES.map((l) => s[l.key])))
-  const pow = 10 ** Math.floor(Math.log10(max)), top = [1, 2, 5, 10].map((k) => k * pow).find((v) => v >= max)!
+  const v = (s: S, k: string) => Number((s as unknown as Record<string, unknown>)[k] ?? 0)
+  const max = Math.max(4, ...series.flatMap((s) => lines.map((l) => v(s, l.key))))
+  const pow = 10 ** Math.floor(Math.log10(max)), top = max <= 4 ? 4 : [1, 2, 5, 10].map((k) => k * pow).find((v) => v >= max)! // small counts: 0–4 in whole steps
   const W = 960, H = 280, L = 44, B = 28, T = 12, pw = W - L - 12, ph = H - T - B
   const x = (i: number) => L + (series.length === 1 ? pw / 2 : (i * pw) / (series.length - 1))
   const y = (v: number) => T + ph - (v / top) * ph
@@ -194,9 +291,9 @@ function Lines({ series, name }: { series: Graphs['series']; name: (k: string) =
     <div className="col-chart">
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Activity over time" onMouseLeave={() => setHover(null)}>
         {[0, 0.25, 0.5, 0.75, 1].map((f) => <g key={f}><line x1={L} x2={W - 12} y1={y(f * top)} y2={y(f * top)} className="grid" /><text x={L - 8} y={y(f * top) + 4} textAnchor="end" className="tick">{Math.round(f * top)}</text></g>)}
-        {LINES.map((l) => <polyline key={l.key} fill="none" stroke={l.color} strokeWidth={2.2} strokeLinejoin="round" points={series.map((s, i) => `${x(i)},${y(s[l.key])}`).join(' ')} />)}
+        {lines.map((l) => <polyline key={l.key} fill="none" stroke={l.color} strokeWidth={2.2} strokeLinejoin="round" points={series.map((s, i) => `${x(i)},${y(v(s, l.key))}`).join(' ')} />)}
         {hover != null && <line x1={x(hover)} x2={x(hover)} y1={T} y2={T + ph} className="axis" />}
-        {hover != null && LINES.map((l) => <circle key={l.key} cx={x(hover)} cy={y(series[hover][l.key])} r={4} fill={l.color} />)}
+        {hover != null && lines.map((l) => <circle key={l.key} cx={x(hover)} cy={y(v(series[hover], l.key))} r={4} fill={l.color} />)}
         {series.map((s, i) => (
           <g key={s.key}>
             <rect x={x(i) - pw / series.length / 2} y={T} width={Math.max(pw / series.length, 4)} height={ph} fill="transparent" onMouseEnter={() => setHover(i)} />
@@ -205,18 +302,19 @@ function Lines({ series, name }: { series: Graphs['series']; name: (k: string) =
         ))}
         <line x1={L} x2={W - 12} y1={T + ph} y2={T + ph} className="axis" />
       </svg>
-      {h && <div className="col-tip" style={{ left: `${(x(hover!) / W) * 100}%` }}><strong>{name(h.key)}</strong>{LINES.map((l) => <span key={l.key}>{l.label}: {h[l.key]}</span>)}</div>}
+      {h && <div className="col-tip" style={{ left: `${(x(hover!) / W) * 100}%` }}><strong>{name(h.key)}</strong>{lines.map((l) => <span key={l.key}>{l.label}: {v(h, l.key)}</span>)}</div>}
     </div>
   )
 }
 
 function Bars({ items, money }: { items: { key: string; label: string; value: number }[]; money?: boolean }) {
   const [hover, setHover] = useState<number | null>(null)
-  const max = Math.max(1, ...items.map((i) => i.value))
+  if (!items.some((i) => i.value > 0)) return <p className="section-hint" style={{ margin: 0, padding: '28px 0', textAlign: 'center' }}>Nothing in this period.</p>
+  const max = Math.max(money ? 1 : 4, ...items.map((i) => i.value))
   const W = 480, H = 220, L = 52, B = 26, T = 10, pw = W - L - 6, ph = H - T - B
   const slot = pw / items.length, bw = Math.max(2, Math.min(26, slot - 2))
   const every = Math.ceil(items.length / 6)
-  const fmt = (v: number) => (money ? short(v) : String(v))
+  const fmt = (v: number) => (money ? short(v) : String(Math.round(v)))
   const h = hover != null ? items[hover] : null
   return (
     <div className="col-chart">
@@ -230,7 +328,7 @@ function Bars({ items, money }: { items: { key: string; label: string; value: nu
           </g>) })}
         <line x1={L} x2={W - 6} y1={T + ph} y2={T + ph} className="axis" />
       </svg>
-      {h && <div className="col-tip" style={{ left: `${((L + hover! * slot + slot / 2) / W) * 100}%` }}><strong>{money ? inr(h.value) : h.value}</strong><span>{h.label}</span></div>}
+      {h && <div className="col-tip" style={{ left: `${((L + hover! * slot + slot / 2) / W) * 100}%` }}><strong>{money ? inr(h.value) : `${h.value} student${h.value === 1 ? '' : 's'}`}</strong><span>{h.label}</span></div>}
     </div>
   )
 }
@@ -329,7 +427,7 @@ function HBars({ items, color, money }: { items: { name: string; value: number; 
 }
 
 /** Two bars per month side by side (leads and registrations). */
-function PairBars({ items }: { items: { label: string; a: number; b: number }[] }) {
+function PairBars({ items, names = ['Leads', 'Registrations'], colors = ['#8b5cf6', '#10b981'] }: { items: { label: string; a: number; b: number }[]; names?: [string, string]; colors?: [string, string] }) {
   const [hover, setHover] = useState<number | null>(null)
   const max = Math.max(1, ...items.flatMap((i) => [i.a, i.b]))
   const W = 480, H = 220, L = 36, B = 26, T = 10, pw = W - L - 6, ph = H - T - B
@@ -337,22 +435,22 @@ function PairBars({ items }: { items: { label: string; a: number; b: number }[] 
   const h = hover != null ? items[hover] : null
   return (
     <div className="col-chart">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Leads and registrations per month" onMouseLeave={() => setHover(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`${names[0]} and ${names[1]} per month`} onMouseLeave={() => setHover(null)}>
         {[0, 0.5, 1].map((f) => <g key={f}><line x1={L} x2={W - 6} y1={T + ph - f * ph} y2={T + ph - f * ph} className="grid" /><text x={L - 6} y={T + ph - f * ph + 4} textAnchor="end" className="tick">{Math.round(f * max)}</text></g>)}
         {items.map((it, i) => {
           const cx = L + i * slot + slot / 2, ha = (it.a / max) * ph, hb = (it.b / max) * ph
           return (
             <g key={it.label}>
               <rect x={L + i * slot} y={T} width={slot} height={ph} fill="transparent" onMouseEnter={() => setHover(i)} />
-              {ha > 0 && <rect x={cx - bw - 1} y={T + ph - ha} width={bw} height={ha} rx={2} fill="#8b5cf6" opacity={hover == null || hover === i ? 1 : 0.45} pointerEvents="none" />}
-              {hb > 0 && <rect x={cx + 1} y={T + ph - hb} width={bw} height={hb} rx={2} fill="#10b981" opacity={hover == null || hover === i ? 1 : 0.45} pointerEvents="none" />}
+              {ha > 0 && <rect x={cx - bw - 1} y={T + ph - ha} width={bw} height={ha} rx={2} fill={colors[0]} opacity={hover == null || hover === i ? 1 : 0.45} pointerEvents="none" />}
+              {hb > 0 && <rect x={cx + 1} y={T + ph - hb} width={bw} height={hb} rx={2} fill={colors[1]} opacity={hover == null || hover === i ? 1 : 0.45} pointerEvents="none" />}
               <text x={cx} y={H - 8} textAnchor="middle" className="tick">{it.label}</text>
             </g>
           )
         })}
         <line x1={L} x2={W - 6} y1={T + ph} y2={T + ph} className="axis" />
       </svg>
-      {h && <div className="col-tip" style={{ left: `${((L + hover! * slot + slot / 2) / W) * 100}%` }}><strong>{h.label}</strong><span>Leads: {h.a}</span><span>Registrations: {h.b} ({pct(h.b, h.a)}%)</span></div>}
+      {h && <div className="col-tip" style={{ left: `${((L + hover! * slot + slot / 2) / W) * 100}%` }}><strong>{h.label}</strong><span>{names[0]}: {h.a}</span><span>{names[1]}: {h.b}{names[0] === 'Leads' ? ` (${pct(h.b, h.a)}%)` : ''}</span></div>}
     </div>
   )
 }
