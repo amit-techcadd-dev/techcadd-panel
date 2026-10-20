@@ -91,6 +91,9 @@ async function main() {
       await transitionRegistration(tx, mgr, { registrationId: reg.id, to: 'discontinued', note: 'Moved city' })
       const rx = await reports(tx, mgr, null)
       check('discontinued: counted, unpaid fees are revenue lost', st(rx, 'discontinued').students === 1 && st(rx, 'discontinued').due === 600000 && st(rx, 'discontinued').collected === 400000 && rx.branches[0].discontinued === 1 && rx.branches[0].lost === 600000, JSON.stringify(rx.branches[0]))
+      const bizOf = async () => (await collectionReport(tx, mgr, { from: istDay(-6), to: istDay(0), branchId: a.id })).business.find((x) => x.status === 'discontinued')!
+      const dead = await bizOf()
+      check('collections: admissions in the period show the dead business of a discontinued student', dead.students === 1 && dead.fees === 1000000 && dead.collected === 400000 && dead.due === 600000, JSON.stringify(dead))
       const g = await graphs(tx, mgr, { from: istDay(-6), to: istDay(0), branchId: a.id })
       const h = g.holds
       check('graphs: one put on hold and one discontinued this week (a "dates changed" note is not a second hold)', h.totals.onHold === 1 && h.totals.discontinued === 1 && h.totals.resumed === 0, JSON.stringify(h.totals))
@@ -102,6 +105,8 @@ async function main() {
       await transitionRegistration(tx, mgr, { registrationId: reg.id, to: 'active', note: 'Came back' })
       check('graphs: coming back counts as resumed', (await graphs(tx, mgr, { from: istDay(-6), to: istDay(0), branchId: a.id })).holds.totals.resumed === 1)
       const col = await collectionReport(tx, mgr, { from: istDay(-6), to: istDay(0), branchId: a.id })
+      const live = col.business.find((x) => x.status === 'active')!
+      check('collections: after coming back the same business is pending again (expected = got + pending)', live.students === 1 && live.fees === live.collected + live.due && live.due === 600000 && col.business.find((x) => x.status === 'discontinued')!.students === 0)
       check('collection: each bar has its on hold / discontinued figures', col.stops.length === col.series.length && col.stops.at(-1)!.discontinued === 1 && col.stops.at(-1)!.discontinuedDue === 600000)
       await tx.execute(sql`rollback to savepoint holds_sp`)
 

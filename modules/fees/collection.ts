@@ -3,7 +3,8 @@
 import { sql } from 'drizzle-orm'
 import { assertCan } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
-import { stopSeries, type StopPoint } from '@/modules/reports/statuses'
+import { NOT_TRANSFERRED_IN } from '@/lib/report-filters'
+import { stopSeries, studentsByStatus, type StatusMoney, type StopPoint } from '@/modules/reports/statuses'
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -23,6 +24,9 @@ export type CollectionReport = {
   series: { key: string; total: number; count: number }[]
   /** per bucket of `series`: students put on hold / discontinued and the fees they leave unpaid (whatever the mode) */
   stops: StopPoint[]
+  /** the business of the admissions made in the period, by where each student stands today: fees agreed, collected so
+   * far, still unpaid (whatever the mode of payment). Discontinued unpaid = dead business; on hold = waiting. */
+  business: StatusMoney[]
   byMode: { name: string; total: number; count: number }[]
   byCourse: { name: string; total: number; count: number }[]
   byBranch: { name: string; total: number; count: number }[]
@@ -73,10 +77,11 @@ export async function collectionReport(tx: Tx, actor: Actor, q: CollectionQuery)
   const rest = byCourse.slice(8)
   if (rest.length) top.push({ name: `Other courses (${rest.length})`, total: rest.reduce((n, x) => n + x.total, 0), count: rest.reduce((n, x) => n + x.count, 0) })
 
+  const business = await studentsByStatus(tx, branchId, sql`r.enrollment_date between ${q.from}::date and ${q.to}::date and ${NOT_TRANSFERRED_IN}`)
   const stops = await stopSeries(tx, { from: q.from, to: q.to, branchId, by, keys: filled.map((f) => f.key) })
 
   return {
-    stops,
+    stops, business,
     from: q.from, to: q.to, total: Number(tot.total), count: Number(tot.count), students: Number(tot.students), by, series: filled, byMode, byCourse: top, byBranch,
     rows: rows.map((r) => ({
       receiptNo: r.receipt_no, registrationId: r.registration_id, paidAt: new Date(r.paid_at).toISOString(), amount: r.amount, mode: r.mode, txnRef: r.txn_ref, paperSlip: !!r.manual_slip_no,

@@ -519,6 +519,11 @@ tr.doc-on td { background: var(--tint-2); }
 .proof-link:hover { text-decoration: underline; }
 .col-page { display: grid; gap: 16px; }
 .col-page .page-heading, .col-page .table-summary { margin-bottom: 0; }
+/* Collections: the business of the period's admissions, five figures in one panel */
+.col-business .panel-header { margin-bottom: 12px; }
+.col-business .table-summary { grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 0; border: 0; box-shadow: none; }
+@media (max-width: 1200px) { .col-business .table-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .col-business .table-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .col-filters { display: grid; gap: 14px; }
 .col-presets { display: flex; gap: 6px; flex-wrap: wrap; }
 .col-presets button { padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }

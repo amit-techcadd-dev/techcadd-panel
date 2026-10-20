@@ -60,6 +60,10 @@ export function CollectionPanel({ report: r, today, branchId, modeId, paymentMod
   const active = ps.find(([, f, t]) => f === r.from && t === r.to)?.[0]
   const online = r.byMode.filter((m) => paymentChannel(m.name) === 'online').reduce((n, m) => n + m.total, 0)
   const single = r.from === r.to
+  const bz = (k: string) => r.business.find((x) => x.status === k) ?? { students: 0, fees: 0, collected: 0, due: 0 }
+  const biz = r.business.reduce((t, x) => ({ students: t.students + x.students, fees: t.fees + x.fees, collected: t.collected + x.collected }), { students: 0, fees: 0, collected: 0 })
+  const live = { due: bz('active').due + bz('completed').due }
+  const pctOf = (v: number) => `${biz.fees ? Math.round((v * 100) / biz.fees) : 0}%`
   const title = single ? (r.from === today ? 'Today' : fmtLong(r.from)) : `${fmtLong(r.from)} to ${fmtLong(r.to)}`
 
   return (
@@ -90,6 +94,18 @@ export function CollectionPanel({ report: r, today, branchId, modeId, paymentMod
         <div><strong>{r.count.toLocaleString('en-IN')}</strong><span>Payments from {r.students.toLocaleString('en-IN')} student{r.students === 1 ? '' : 's'}</span></div>
         <div><strong>{inr(online)}</strong><span>Online ({r.total ? Math.round(online * 100 / r.total) : 0}%)</span></div>
         <div><strong>{inr(r.total - online)}</strong><span>Offline: cash and cheques ({r.total ? 100 - Math.round(online * 100 / r.total) : 0}%)</span></div>
+      </div>
+
+      {/* the business of the period's admissions: what they agreed to pay, what came in, and where the rest stands */}
+      <div className="panel col-business">
+        <div className="panel-header"><div><h2>Business from admissions in this period</h2><span>Students who joined {single ? 'on this day' : 'in this period'}{branches.length ? '' : ' in this branch'}: their course fees (after discounts) and where that money stands today, whatever the mode of payment. Dead business = fees discontinued students will not pay.</span></div></div>
+        <div className="table-summary">
+          <div><strong>{inr(biz.fees)}</strong><span>Total business expected · {biz.students} admission{biz.students === 1 ? '' : 's'}</span></div>
+          <div><strong className="text-green">{inr(biz.collected)}</strong><span>Business got (collected) · {pctOf(biz.collected)}</span></div>
+          <div><strong className="text-blue">{inr(live.due)}</strong><span>Pending (active / completed) · {pctOf(live.due)}</span></div>
+          <div><strong className="text-amber">{inr(bz('on_hold').due)}</strong><span>On hold · {bz('on_hold').students} student{bz('on_hold').students === 1 ? '' : 's'} · {pctOf(bz('on_hold').due)}</span></div>
+          <div><strong className="text-red">{inr(bz('discontinued').due)}</strong><span>Dead business (discontinued) · {bz('discontinued').students} student{bz('discontinued').students === 1 ? '' : 's'} · {pctOf(bz('discontinued').due)}</span></div>
+        </div>
       </div>
 
       {!single && (
