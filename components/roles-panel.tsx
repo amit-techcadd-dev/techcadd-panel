@@ -1,5 +1,6 @@
 'use client'
 // Roles & permissions: pick a role on the left, tick what it may do on the right, area by area. Super admin only.
+import { DeleteButton } from '@/components/delete-button'
 import { useState, useTransition } from 'react'
 import { Info, Lock, Pencil, Plus, Trash2, Users } from 'lucide-react'
 import { deleteRoleAction, saveRoleAction } from '@/app/actions'
@@ -176,7 +177,7 @@ export function RolesPanel({ roles, canEdit, notify }: { roles: RoleRow[]; canEd
           {editingRole && <p className="section-hint" style={{ margin: '12px 0 0' }}>{editingRole.users} user{editingRole.users === 1 ? '' : 's'} hold this role{editingRole.isSystem ? ' · built-in role' : ' · custom role'}.</p>}
           <Err msg={modalError} />
           <div className="modal-actions" style={{ justifyContent: 'space-between' }}>
-            <div>{editingRole && !editingRole.isSystem && <button className="button secondary" disabled={pending} onClick={() => remove(editingRole)}><Trash2 size={14} /> Delete role</button>}</div>
+            <div>{editingRole && !editingRole.isSystem && <DeleteButton label word="Delete role" what={`Role “${editingRole.name}”`} text={`The role “${editingRole.name}” is deleted for good. A role still given to someone cannot be deleted: take it off them first.`} done={`Role deleted: ${editingRole.name}`} run={() => deleteRoleAction(editingRole.key)} onDone={() => setDetails(null)} />}</div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="button secondary" onClick={() => setDetails(null)}>Cancel</button>
               <button className="button primary" disabled={pending} onClick={saveDetails}>{pending ? 'Saving…' : details.key ? 'Save changes' : 'Create role'}</button>

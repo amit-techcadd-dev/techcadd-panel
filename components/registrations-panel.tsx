@@ -265,7 +265,7 @@ function DocumentsModal({ row, canEdit, onClose }: { row: RegistrationRow; canEd
               <td>{fmt(d.uploadedAt)}<small>{size(d.sizeBytes)}</small></td>
               <td><div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                 <button type="button" className="filter-button" onClick={() => setViewing(viewing?.id === d.id ? null : d)}><Eye size={14} /> {viewing?.id === d.id ? 'Hide' : 'View'}</button>
-                {canEdit && !d.payment && <button type="button" className="filter-button" disabled={busy} onClick={() => remove(d)}>Delete</button>}
+                {canEdit && !d.payment && <DeleteButton what={`Document ${d.fileName}`} run={() => deleteDocumentAction(d.id)} onDone={() => void load()} />}
               </div></td>
             </tr>
           ))}</tbody>

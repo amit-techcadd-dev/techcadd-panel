@@ -65,7 +65,8 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Branches', path: '/branches', group: 'Administration', allowed: (ok) => ok('read', 'branch') },
   { key: 'Logs', path: '/logs', group: 'Administration', allowed: (ok) => ok('read', 'audit') },
   { key: 'Sign-in Security', path: '/login-logs', group: 'Administration', allowed: (ok) => ok('update', 'setting') },
-  { key: 'Recycle Bin', path: '/recycle-bin', group: 'Administration', allowed: (ok) => ok('read', 'recycle') },
+  // everyone: what they deleted, for 30 days (head office: everything; deleting for good is head office's alone)
+  { key: 'Recycle Bin', path: '/recycle-bin', group: 'Administration', allowed: () => true },
   // head office: a branch's students and payments from the old techcadd system (phpMyAdmin CSV), re-runnable to sync
   { key: 'Old System Import', path: '/import-old', group: 'Administration', allowed: (ok) => ok('create', 'branch') },
   { key: 'Settings', path: '/settings', group: 'Administration', allowed: () => true },
@@ -118,7 +119,7 @@ export const ABOUT: Record<ModuleKey, string> = {
   Branches: 'Create a branch and complete its setup.',
   Logs: 'Who did what and when, across the panel.',
   'Sign-in Security': 'Sign-in history, locked accounts and allowed IP addresses.',
-  'Recycle Bin': 'Deleted records: restore them if removed by mistake.',
+  'Recycle Bin': 'What you deleted, kept 30 days before it is removed for good.',
   'Old System Import': 'Bring a branch’s students and payments over from the old techcadd system; run again to sync.',
   Settings: 'How the panel works for every branch: e-mail, messages, reminders and more.',
 }

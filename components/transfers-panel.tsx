@@ -75,7 +75,7 @@ export function TransfersPanel({ rows, canAccept, canCancel, newBranches, scope 
                     {r.status === 'pending' && mineIn && canAccept && <><button type="button" className="filter-button" disabled={pending} onClick={() => setDeciding({ row: r, accept: true })}>Accept</button>
                       <button type="button" className="filter-button" disabled={pending} onClick={() => setDeciding({ row: r, accept: false })}>Turn down</button></>}
                     {r.status === 'pending' && mineOut && canCancel && <button type="button" className="filter-button" disabled={pending} onClick={() => cancel(r)}>Cancel</button>}
-                    {r.status !== 'accepted' && ((mineOut && canCancel) || (mineIn && canAccept)) && <DeleteButton permanent what={`Transfer request for ${r.name}`} run={() => removeRecordAction('transfer', r.id)} onDone={() => router.refresh()} />}
+                    {r.status !== 'accepted' && ((mineOut && canCancel) || (mineIn && canAccept)) && <DeleteButton what={`Transfer request for ${r.name}`} run={() => removeRecordAction('transfer', r.id)} onDone={() => router.refresh()} />}
                   </div></td>
                 </tr>
               )

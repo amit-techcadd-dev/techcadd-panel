@@ -67,7 +67,7 @@ export function BranchAdmin({ branches, roles, notify }: { branches: BranchOpt[]
                   <td>{b.phone ?? '—'}<br /><span style={{ color: '#8b98aa' }}>{b.email ?? 'no e-mail'}</span></td>
                   <td><Progress pct={b.setupPct} status={b.status} /></td>
                   <td><div className="row-actions" style={{ justifyContent: 'flex-end' }}><button className="filter-button" onClick={() => setOpenId(b.id)}>{b.status === 'active' ? 'View / edit' : 'Continue setup'}</button>
-                    <DeleteButton permanent what={`Branch ${b.code} (${b.name})`} run={() => removeBranchAction(b.id)} onDone={() => window.location.reload()} /></div></td>
+                    <DeleteButton what={`Branch ${b.code} (${b.name})`} run={() => removeBranchAction(b.id)} onDone={() => window.location.reload()} /></div></td>
                 </tr>
               ))}
               {!list.rows.length && <tr><td colSpan={6} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No branches match these filters.' : 'No branches yet — add your first one.'}</td></tr>}

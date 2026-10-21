@@ -29,7 +29,7 @@ t('a custom role with teaching:read gets My Classes and Project Help', ['My Clas
 t('a custom role with helpdesk:read gets the Help Desk', menu(custom(['helpdesk:read'])).includes('Help Desk'))
 t('a custom role with template:read gets Message Templates', menu(custom(['template:read'])).includes('Message Templates'))
 t('a custom role with recycle:read gets the Recycle Bin', menu(custom(['recycle:read'])).includes('Recycle Bin'))
-t('a custom role with nothing ticked gets only the pages everyone has', menu(custom([])).every((k) => ['Dashboard', 'My Tickets', 'Settings'].includes(k)))
+t('a custom role with nothing ticked gets only the pages everyone has', menu(custom([])).every((k) => ['Dashboard', 'My Tickets', 'Recycle Bin', 'Settings'].includes(k)))
 t('the branch manager runs help desk, templates, escalations and branch e-mail', (['helpdesk:update', 'template:update', 'overdue:read', 'branchmail:update'] as const).every((x) => can('branch_manager', x.split(':')[1] as never, x.split(':')[0] as never)))
 t('the branch manager is not a trainer and does not approve the syllabus', !can('branch_manager', 'read', 'teaching') && !can('branch_manager', 'approve', 'teaching'))
 t('trainers and academic managers teach', can('trainer', 'read', 'teaching') && can('trainer', 'create', 'teaching') && can('academic_manager', 'read', 'teaching'))

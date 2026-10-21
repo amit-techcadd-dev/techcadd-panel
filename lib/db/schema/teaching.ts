@@ -111,6 +111,7 @@ export const notes = pgTable(
     createdBy: uuid('created_by').notNull().references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    deletedBy: uuid('deleted_by').references(() => users.id),
   },
   (t) => [index('notes_batch_idx').on(t.batchId, t.createdAt)],
 )
@@ -174,4 +175,17 @@ export const trainerRequests = pgTable(
     index('trainer_requests_trainer').on(t.trainerId, t.status),
     check('trainer_requests_status_check', sql`status IN ('pending', 'accepted', 'declined', 'cancelled', 'ended')`),
   ],
+)
+
+// A student's own tick on a syllabus topic ("I have done this"). With the trainer's tick on their batch (batch_topics)
+// the topic is complete for them and locked: neither side can take its tick back.
+export const studentTopics = pgTable(
+  'student_topics',
+  {
+    registrationId: uuid('registration_id').notNull().references(() => registrations.id, { onDelete: 'cascade' }),
+    topicId: uuid('topic_id').notNull().references(() => courseTopics.id, { onDelete: 'cascade' }),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    doneAt: timestamp('done_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.registrationId, t.topicId] }), index('student_topics_topic_idx').on(t.topicId)],
 )

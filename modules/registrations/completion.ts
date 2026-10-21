@@ -1,5 +1,6 @@
 // Course completion. A registration becomes COMPLETED on its own once everything it was admitted for is done:
-//   - the syllabus: one of the student's batches has covered every topic of the course;
+//   - the syllabus: every topic of the course is complete — ticked by the trainer of one of the student's batches AND by
+//     the student in their portal (a topic counts only when both did; then it is locked);
 //   - the course certificate is issued (and not revoked) — it carries the project certificate when one was chosen;
 //   - the internship letters picked at admission (or on an internship set up later) are issued: the completion
 //     certificate when it was asked for, else the selection letter.
@@ -31,6 +32,7 @@ const rowsFor = (tx: Tx, ids: string[]) => tx.execute<Row>(sql`
     (select count(*)::int from course_topics t where t.course_id = r.course_id) as total,
     coalesce((select max(n) from (select count(distinct bt.topic_id)::int as n from batch_members m
       join batch_topics bt on bt.batch_id = m.batch_id join course_topics t on t.id = bt.topic_id and t.course_id = r.course_id
+      join student_topics st on st.registration_id = r.id and st.topic_id = bt.topic_id
       where m.registration_id = r.id group by m.batch_id) x), 0) as covered,
     exists (select 1 from certificates c where c.registration_id = r.id and not c.is_revoked) as cert,
     r.internship_offer as wants_offer, r.internship_completion as wants_completion,
@@ -45,7 +47,7 @@ function judge(r: Row): Completion {
   const internship = { needs, done: needs === 'none' || (needs === 'completion' ? r.completion_issued : r.offer_issued || r.completion_issued) } as Completion['internship']
   const missing: string[] = []
   if (!r.total) missing.push('No syllabus for this course in the panel')
-  else if (!syllabus.done) missing.push(`Syllabus: ${syllabus.covered} of ${syllabus.total} topics covered`)
+  else if (!syllabus.done) missing.push(`Syllabus: ${syllabus.covered} of ${syllabus.total} topics complete (marked by both the trainer and the student)`)
   if (!r.cert) missing.push(r.project ? 'Course and project certificate not issued' : 'Course certificate not issued')
   if (!internship.done) missing.push(needs === 'completion' ? 'Internship completion certificate not issued' : 'Internship selection letter not issued')
   return { status: r.status, syllabus, certificate: { done: r.cert, project: r.project }, internship, missing, ready: !missing.length }

@@ -56,7 +56,7 @@ export function EventsPanel({ events, canCreate, canEdit, showBranch }: { events
                 <td>{e.certificate ? (e.design ?? <span className="status-badge status-red">No design</span>) : '—'}</td>
                 <td><b>{e.joined}</b>{e.hasQuiz ? <div className="section-hint">{e.passed} passed</div> : null}{e.certificate ? <div className="section-hint">{e.certified} certificates</div> : null}</td>
                 <td>{isLive(e) ? <span className="status-badge status-green"><span className="status-dot" />Live</span> : <span className="status-badge status-red"><span className="status-dot" />Closed</span>}</td>
-                {canEdit && <td>{e.joined === 0 && <DeleteButton permanent what={e.title} run={() => removeRecordAction('event', e.id)} onDone={() => router.refresh()} />}</td>}
+                {canEdit && <td>{e.joined === 0 && <DeleteButton what={e.title} run={() => removeRecordAction('event', e.id)} onDone={() => router.refresh()} />}</td>}
               </tr>
             ))}
             {!list.length && <tr><td colSpan={(showBranch ? 7 : 6) + (canEdit ? 1 : 0)} style={{ textAlign: 'center', padding: 28 }} className="section-hint">{events.length ? 'No event matches.' : canCreate ? 'No events yet: create the first one.' : 'No events yet.'}</td></tr>}

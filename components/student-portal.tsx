@@ -12,9 +12,8 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import {
   ArrowRight, Award, BadgeCheck, BookMarked, BookOpen, Briefcase, ExternalLink, HandHelping, Link2, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock,
   FileText, GraduationCap, Home, IdCard, LifeBuoy, LogOut, Mail, MapPin, Megaphone, MoreHorizontal, Phone, Pin, Printer, Receipt,
-  Send, ShieldCheck, Sparkles, User, Wallet, X,
-} from 'lucide-react'
-import { askHelpAction, chooseHelperAction, closeHelpAction, closeTicketAction, raiseTicketAction, replyTicketAction, requestCertificateAction, submitMyProjectAction, ticketMessagesAction } from '@/app/actions'
+  Send, ShieldCheck, Sparkles, User, Wallet, X, Lock } from 'lucide-react'
+import { askHelpAction, chooseHelperAction, closeHelpAction, closeTicketAction, markMyTopicsAction, raiseTicketAction, replyTicketAction, requestCertificateAction, submitMyProjectAction, ticketMessagesAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
 import { ChangePasswordForm } from '@/components/change-password'
 import { Err } from '@/components/modal'
@@ -804,33 +803,54 @@ function AccountTab({ p, s, avatar }: { p: Props; s: Study; avatar: React.ReactN
 
 // ---- Syllabus & notes
 
+// A topic is complete when the trainer ticked it for the batch AND the student ticked it here; then it is locked.
 function LearnTab({ s, notes }: { s: Study; notes: NoteRow[] }) {
-  const done = s.syllabus.filter((t) => t.coveredOn).length
+  const router = useRouter()
+  const [pending, start] = useTransition()
+  const [err, setErr] = useState('')
+  const mark = (ids: string[], done: boolean) => start(async () => { setErr(''); const r = await markMyTopicsAction(s.registrationId, ids, done); if (!r.ok) return setErr(r.error); router.refresh() })
+  const complete = (t: Study['syllabus'][number]) => !!t.coveredOn && !!t.doneByMe
+  const done = s.syllabus.filter(complete).length
   const pct = s.syllabus.length ? pctOf(done, s.syllabus.length) : 0
   const next = s.syllabus.find((t) => !t.coveredOn)
   const last = [...s.syllabus].filter((t) => t.coveredOn).sort((a, b) => (a.coveredOn! < b.coveredOn! ? 1 : -1))[0]
   return (
     <>
       <section className="pt-card pt-fees">
-        <Ring pct={pct} size={120} stroke={11} value={`${pct}%`} label="covered" tone="violet" />
+        <Ring pct={pct} size={120} stroke={11} value={`${pct}%`} label="complete" tone="violet" />
         <div className="pt-fees-nums">
-          <div><small>Topics covered</small><strong>{done} / {s.syllabus.length}</strong></div>
+          <div><small>Topics complete</small><strong>{done} / {s.syllabus.length}</strong><em>ticked by you and your trainer</em></div>
           <div><small>{last?.coveredOn === todayIso() ? 'Today’s topic' : 'Last class'}</small><strong className="pt-small">{last ? last.title : '—'}</strong>{last && <em>{last.coveredOn === todayIso() ? 'Today' : fmt(last.coveredOn)}</em>}</div>
           <div><small>Coming up</small><strong className="pt-small">{next ? next.title : s.syllabus.length ? 'All done 🎉' : '—'}</strong></div>
         </div>
       </section>
       <div className="pt-cols">
         <Card title="Syllabus" icon={BookMarked} aside={s.syllabusFile && s.courseId ? <a className="pt-btn ghost" href={`/api/syllabus/${s.courseId}`}><FileText size={14} /> Syllabus PDF</a> : undefined}>
-          {!s.syllabus.length ? <Empty icon={BookMarked} title="Syllabus coming soon" text="Your branch adds the course topics. You will see each one ticked as your trainer teaches it." /> : (
+          {!s.syllabus.length ? <Empty icon={BookMarked} title="Syllabus coming soon" text="Your branch adds the course topics. You will see each one ticked as your trainer teaches it." /> : (<>
+            <p className="pt-muted" style={{ margin: '0 0 8px', fontSize: 12.5 }}>Tick each topic when you have learnt it. When you and your trainer have both ticked it, it is complete and locked.</p>
+            {err && <p role="alert" className="form-problem">{err}</p>}
             <ol className="pt-syl">
-              {s.syllabus.map((t, i) => (
-                <li key={i} className={t.coveredOn ? 'done' : t === next ? 'next' : ''}>
-                  {(i === 0 || s.syllabus[i - 1].module !== t.module) && t.module && <h4>{t.module}</h4>}
-                  <div><span className="pt-syl-dot">{t.coveredOn ? <Check size={12} /> : i + 1}</span><strong>{t.title}</strong><small>{t.coveredOn ? `Taught ${fmt(t.coveredOn)}` : t === next ? 'Next' : ''}</small></div>
-                </li>
-              ))}
+              {s.syllabus.map((t, i) => {
+                const first = i === 0 || s.syllabus[i - 1].module !== t.module
+                const left = s.syllabus.filter((y) => y.module === t.module && !y.doneByMe).map((y) => y.id)
+                const locked = complete(t)
+                return (
+                  <li key={t.id} className={locked ? 'done' : t === next ? 'next' : ''}>
+                    {first && t.module && <h4 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>{t.module}
+                      {left.length > 0 && <button type="button" className="pt-btn ghost" style={{ padding: '2px 8px', fontSize: 11 }} disabled={pending} onClick={() => mark(left, true)}><Check size={12} /> Mark module done</button>}</h4>}
+                    <div>
+                      <span className="pt-syl-dot">{locked ? <Lock size={11} /> : t.doneByMe || t.coveredOn ? <Check size={12} /> : i + 1}</span>
+                      <strong>{t.title}</strong>
+                      <small>{locked ? `Complete · locked` : t.coveredOn ? `Trainer: done ${fmt(t.coveredOn)}` : t.doneByMe ? 'You: done · trainer: not yet' : t === next ? 'Next' : ''}</small>
+                      {!locked && (t.doneByMe
+                        ? <button type="button" className="pt-btn ghost" style={{ padding: '2px 8px', fontSize: 11 }} disabled={pending} onClick={() => mark([t.id], false)}>Undo</button>
+                        : <button type="button" className="pt-btn" style={{ padding: '2px 8px', fontSize: 11 }} disabled={pending} onClick={() => mark([t.id], true)}><Check size={12} /> Mark done</button>)}
+                    </div>
+                  </li>
+                )
+              })}
             </ol>
-          )}
+          </>)}
         </Card>
         <Card title="Notes from your trainer" icon={FileText} aside={notes.length ? <Pill tone="indigo">{notes.length}</Pill> : undefined}>
           {!notes.length ? <Empty icon={FileText} title="No notes yet" text="Links and files your trainer shares with your batch show up here." /> : (

@@ -99,7 +99,7 @@ export function StudentRequestsPanel({ acceptTransfers, acceptShares, placeTrans
                   <td><div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                     <button type="button" className="filter-button" disabled={pending} onClick={() => openAccept(i, true)}>Accept</button>
                     <button type="button" className="filter-button" disabled={pending} onClick={() => openAccept(i, false)}>Turn down</button>
-                    <DeleteButton permanent what={`${i.kind === 'transfer' ? 'Transfer' : 'Class'} request for ${i.row.name}`} run={() => removeRecordAction(i.kind, i.row.id)} onDone={() => router.refresh()} />
+                    <DeleteButton what={`${i.kind === 'transfer' ? 'Transfer' : 'Class'} request for ${i.row.name}`} run={() => removeRecordAction(i.kind, i.row.id)} onDone={() => router.refresh()} />
                   </div></td>
                 </tr>
               ))}

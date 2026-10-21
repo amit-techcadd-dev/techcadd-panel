@@ -5,11 +5,12 @@
 // trainers), Calendar (every class held) and Students (attendance and average score).
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { BookOpen, Camera, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardCheck, ExternalLink, FileText, Link2, NotebookPen, Plus, Trash2, Users } from 'lucide-react'
+import { BookOpen, Camera, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardCheck, ExternalLink, FileText, Link2, NotebookPen, Lock, Pencil, Plus, Trash2, Users } from 'lucide-react'
 import {
   batchTeachingAction, createTestAction, deleteNoteAction, deleteTestAction, listNotesAction, loadRosterAction, saveClassAction, saveTestMarksAction,
-  setTopicCoveredAction, teachingCalendarAction,
+  setModuleCoveredAction, setTopicCoveredAction, teachingCalendarAction,
 } from '@/app/actions'
+import { DeleteButton } from '@/components/delete-button'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import { WEEKDAYS } from '@/components/timetable'
@@ -149,23 +150,35 @@ function TodayTab({ batchId, t, onSaved }: { batchId: string; t: Teaching; onSav
   )
 }
 
+// A topic is complete when the trainer ticked it AND the student ticked it in their portal; once a student confirmed a
+// topic the trainer ticked, it is locked (neither side can untick it). "Mark module done" ticks a whole module today.
 function SyllabusTab({ batchId, t, onChanged }: { batchId: string; t: Teaching; onChanged: () => void }) {
+  const notify = useNotify()
   const [pending, start] = useTransition()
   if (!t.topics.length) return <p className="section-hint">This course has no syllabus yet. Head office, the branch manager or the academic manager sets it on Courses → Syllabus.</p>
-  const toggle = (x: BatchTopic) => start(async () => { await setTopicCoveredAction(batchId, x.id, x.coveredOn ? null : todayIso()); onChanged() })
+  const run = (fn: () => Promise<{ ok: boolean; error?: string }>, msg?: string) => start(async () => { const r = await fn(); if (!r.ok) notify(r.error ?? 'Could not save'); else if (msg) notify(msg); onChanged() })
+  const toggle = (x: BatchTopic) => run(() => setTopicCoveredAction(batchId, x.id, x.coveredOn ? null : todayIso()))
+  const moduleOf = (m: string | null) => t.topics.filter((x) => x.module === m)
+  const complete = t.topics.filter((x) => x.locked).length
   return (
     <div className="tp-syl">
+      <p className="section-hint" style={{ margin: '0 0 8px' }}>Tick a topic when you have taught it; each student ticks it too in their portal. When both have, it is complete and locked. {complete} of {t.topics.length} topics complete.</p>
       {t.syllabusFile && t.courseId && <a className="filter-button" href={`/api/syllabus/${t.courseId}`} style={{ marginBottom: 10 }}><FileText size={14} /> {t.syllabusFile}</a>}
-      {t.topics.map((x, i) => (
-        <div key={x.id}>
-          {(i === 0 || t.topics[i - 1].module !== x.module) && x.module && <h4>{x.module}</h4>}
-          <div className={`tp-syl-row${x.coveredOn ? ' done' : ''}`}>
-            <button type="button" disabled={pending} onClick={() => toggle(x)} aria-label={x.coveredOn ? 'Mark not done' : 'Mark done today'}>{x.coveredOn ? <Check size={13} /> : i + 1}</button>
-            <span>{x.title}</span>
-            <small>{x.coveredOn ? `Done ${fmt(x.coveredOn)}` : 'Not yet'}</small>
+      {t.topics.map((x, i) => {
+        const first = i === 0 || t.topics[i - 1].module !== x.module
+        const left = moduleOf(x.module).filter((y) => !y.coveredOn)
+        return (
+          <div key={x.id}>
+            {first && x.module && <h4 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>{x.module}
+              {left.length > 0 && <button type="button" className="link-button" disabled={pending} onClick={() => run(() => setModuleCoveredAction(batchId, left.map((y) => y.id)), `${x.module}: ${left.length} topic${left.length === 1 ? '' : 's'} marked done`)}><Check size={12} /> Mark module done</button>}</h4>}
+            <div className={`tp-syl-row${x.coveredOn ? ' done' : ''}`}>
+              <button type="button" disabled={pending || x.locked} onClick={() => toggle(x)} title={x.locked ? 'Locked: you and your students both marked it complete' : undefined} aria-label={x.locked ? 'Locked' : x.coveredOn ? 'Mark not done' : 'Mark done today'}>{x.locked ? <Lock size={12} /> : x.coveredOn ? <Check size={13} /> : i + 1}</button>
+              <span>{x.title}</span>
+              <small>{x.coveredOn ? `You: done ${fmt(x.coveredOn)}` : 'You: not yet'} · Students: {x.confirmed}/{x.members}{x.locked ? ' · Locked' : ''}</small>
+            </div>
           </div>
-        </div>
-      ))}
+        )
+      })}
     </div>
   )
 }
@@ -213,7 +226,7 @@ function MarksSheet({ test, roster, onChanged }: { test: TestRow; roster: Roster
   return (
     <div className="tp-sheet">
       <div className="tp-sheet-head"><strong>{test.title}</strong><span>{fmt(test.date)} · total {test.maxScore} marks{avg != null ? ` · class average ${avg}/${test.maxScore}` : ''}</span>
-        <button type="button" className="link-button" onClick={() => start(async () => { const r = await deleteTestAction(test.id); if (!r.ok) return setError(r.error); onChanged('Test removed') })}><Trash2 size={13} /> remove test</button></div>
+        <DeleteButton what={`Test “${test.title}” and its marks`} run={() => deleteTestAction(test.id)} onDone={() => onChanged()} /></div>
       <div className="table-scroll"><table>
         <thead><tr><th>Student</th><th>Marks obtained</th><th>%</th><th>Answer sheet</th></tr></thead>
         <tbody>{roster.map((r) => {
@@ -280,6 +293,7 @@ function NoBatch() {
 function NotesTab({ batchId, batchName }: { batchId: string | null; batchName: string }) {
   const [notes, setNotes] = useState<NoteRow[] | null>(null)
   const [adding, setAdding] = useState(false)
+  const [editing, setEditing] = useState<NoteRow | null>(null)
   const [view, setView] = useState<'batch' | 'shared' | 'mine'>(batchId ? 'batch' : 'shared')
   const notify = useNotify()
   const load = () => listNotesAction(null).then((r) => setNotes(r.ok ? r.data! : []))
@@ -303,7 +317,8 @@ function NotesTab({ batchId, batchName }: { batchId: string | null; batchName: s
                 <div className="row-actions" style={{ marginTop: 6 }}>
                   {n.url && <a className="filter-button" href={n.url} target="_blank" rel="noreferrer"><ExternalLink size={13} /> Open link</a>}
                   {n.fileName && <a className="filter-button" href={`/api/notes/${n.id}`}><FileText size={13} /> {n.fileName}</a>}
-                  {n.mine && <button type="button" className="filter-button" onClick={async () => { const r = await deleteNoteAction(n.id); notify(r.ok ? 'Note removed' : r.error); void load() }}><Trash2 size={13} /> Remove</button>}
+                  {n.mine && <button type="button" className="filter-button" onClick={() => setEditing(n)}><Pencil size={13} /> Edit</button>}
+                  {n.mine && <DeleteButton label what={`Note “${n.title}”`} run={() => deleteNoteAction(n.id)} onDone={() => void load()} />}
                 </div>
               </div>
             </div>
@@ -311,31 +326,33 @@ function NotesTab({ batchId, batchName }: { batchId: string | null; batchName: s
         </div>
       )}
       {adding && <NewNote batchId={batchId} batchName={batchName} onClose={() => setAdding(false)} onDone={() => { setAdding(false); notify('Notes shared'); void load() }} />}
+      {editing && <NewNote note={editing} batchId={editing.batchId} batchName={editing.batch ?? ''} onClose={() => setEditing(null)} onDone={() => { setEditing(null); notify('Note saved'); void load() }} />}
     </div>
   )
 }
 
-function NewNote({ batchId, batchName, onClose, onDone }: { batchId: string | null; batchName: string; onClose: () => void; onDone: () => void }) {
+/** Share a new note, or (note) change one already shared: a file chosen here replaces its file. */
+function NewNote({ note, batchId, batchName, onClose, onDone }: { note?: NoteRow; batchId: string | null; batchName: string; onClose: () => void; onDone: () => void }) {
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   return (
-    <Modal title="Share notes" onClose={onClose}>
+    <Modal title={note ? 'Edit note' : 'Share notes'} onClose={onClose}>
       <form onSubmit={(e) => {
         e.preventDefault(); const fd = new FormData(e.currentTarget)
-        fd.set('what', 'note'); fd.set('batchId', batchId ?? ''); fd.set('shareStudents', batchId && fd.get('ss') ? '1' : ''); fd.set('shareTrainers', fd.get('st') ? '1' : '')
+        fd.set('what', 'note'); fd.set('batchId', batchId ?? ''); if (note) fd.set('noteId', note.id); fd.set('shareStudents', batchId && fd.get('ss') ? '1' : ''); fd.set('shareTrainers', fd.get('st') ? '1' : '')
         if (!batchId && !fd.get('st')) return setError('Without a batch, notes can only be shared with trainers')
         start(async () => { const r = await fetch('/api/teaching', { method: 'POST', body: fd }).then((x) => x.json()).catch(() => ({ ok: false, error: 'Could not send' })); if (!r.ok) return setError(r.error); onDone() })
       }}>
         <div className="form-grid" style={{ gridTemplateColumns: '1fr' }}>
-          <label>Title<span className="required-mark">*</span><input name="title" required maxLength={150} placeholder="e.g. Flexbox cheat sheet" /></label>
-          <label>Link (optional)<input name="url" type="url" placeholder="https://drive.google.com/…" /></label>
-          <label className="full-label">Text (optional)<textarea name="body" rows={3} maxLength={5000} placeholder="What it is, what to read before the next class…" /></label>
-          <label>File (optional, PDF or picture, up to 10 MB)<input name="file" type="file" accept="application/pdf,image/*" /></label>
-          {batchId && <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input name="ss" type="checkbox" defaultChecked style={{ width: 'auto', margin: 0 }} /> Students of {batchName} see it in their portal</label>}
-          <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input name="st" type="checkbox" defaultChecked={!batchId} style={{ width: 'auto', margin: 0 }} /> Share with all trainers (every branch)</label>
+          <label>Title<span className="required-mark">*</span><input name="title" required maxLength={150} defaultValue={note?.title} placeholder="e.g. Flexbox cheat sheet" /></label>
+          <label>Link (optional)<input name="url" type="url" defaultValue={note?.url ?? ''} placeholder="https://drive.google.com/…" /></label>
+          <label className="full-label">Text (optional)<textarea name="body" rows={3} maxLength={5000} defaultValue={note?.body ?? ''} placeholder="What it is, what to read before the next class…" /></label>
+          <label>{note?.fileName ? `Replace the file ${note.fileName} (optional)` : 'File (optional, PDF or picture, up to 10 MB)'}<input name="file" type="file" accept="application/pdf,image/*" /></label>
+          {batchId && <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input name="ss" type="checkbox" defaultChecked={note ? note.shareStudents : true} style={{ width: 'auto', margin: 0 }} /> Students of {batchName} see it in their portal</label>}
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input name="st" type="checkbox" defaultChecked={note ? note.shareTrainers : !batchId} style={{ width: 'auto', margin: 0 }} /> Share with all trainers (every branch)</label>
         </div>
         <Err msg={error} />
-        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Sharing…' : 'Share'}</button></div>
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : note ? 'Save' : 'Share'}</button></div>
       </form>
     </Modal>
   )

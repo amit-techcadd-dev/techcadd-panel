@@ -7,6 +7,7 @@ import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { addBatchMember, createBatch } from '../modules/academics/service'
 import { createRegistration } from '../modules/registrations/service'
 import { completeIfDone, completionStatus, markCompleted } from '../modules/registrations/completion'
+import { batchTeaching, markMyTopic, setTopicCovered } from '../modules/teaching/service'
 
 class Rollback extends Error {}
 let failed = 0
@@ -42,9 +43,34 @@ async function main() {
       await applyTenant(tx, mgr)
       await tx.execute(sql`insert into batch_topics (batch_id, topic_id, branch_id, covered_on) values (${batch.id}, ${topics[0].id}, ${a.id}, '2026-10-05')`)
       c = (await completionStatus(tx, mgr, reg.id))!
-      check('half the syllabus: 1 of 2 covered', c.syllabus.covered === 1 && c.syllabus.total === 2 && !c.syllabus.done)
+      check('ticked by the trainer only: not complete yet (0 of 2)', c.syllabus.covered === 0 && !c.syllabus.done)
+
+      // the student ticks it too, in their portal: complete, and locked for both
+      await tx.execute(sql`reset role`)
+      const [su] = (await tx.execute<{ id: string }>(sql`insert into users (branch_id, name, email, password_hash) values (${a.id}, 'Done', 'done-student@completion.test.invalid', 'x') returning id`)).rows
+      const [pr] = (await tx.execute<{ person_id: string }>(sql`update persons set user_id = ${su.id} from registrations r where r.id = ${reg.id} and persons.id = r.person_id returning persons.id as person_id`)).rows
+      const student: Actor = { userId: su.id, role: 'student', branchId: a.id, personId: pr.person_id } as Actor
+      await applyTenant(tx, student)
+      await markMyTopic(tx, student, reg.id, topics[0].id, true)
+      await throws(tx, 'the student cannot untick a topic the trainer ticked too (locked)', () => markMyTopic(tx, student, reg.id, topics[0].id, false), /Locked/)
+      await markMyTopic(tx, student, reg.id, topics[1].id, true)
+      await markMyTopic(tx, student, reg.id, topics[1].id, false)
+      check('... but can untick one the trainer has not ticked yet', (await tx.execute(sql`select 1 from student_topics where registration_id = ${reg.id} and topic_id = ${topics[1].id}`)).rows.length === 0)
+      await tx.execute(sql`reset role`)
+      await applyTenant(tx, mgr)
+      await throws(tx, 'the trainer cannot untick a topic a student confirmed (locked)', () => setTopicCovered(tx, mgr, batch.id, topics[0].id, null), /Locked/)
+      await tx.execute(sql`update batches set course_id = ${course.id} where id = ${batch.id}`)
+      const bt = await batchTeaching(tx, mgr, batch.id)
+      check('the trainer sees it confirmed and locked', bt.topics[0].confirmed === 1 && bt.topics[0].locked && !bt.topics[1].locked)
+      c = (await completionStatus(tx, mgr, reg.id))!
+      check('half the syllabus: 1 of 2 complete', c.syllabus.covered === 1 && c.syllabus.total === 2 && !c.syllabus.done)
 
       await tx.execute(sql`insert into batch_topics (batch_id, topic_id, branch_id, covered_on) values (${batch.id}, ${topics[1].id}, ${a.id}, '2026-10-06')`)
+      await tx.execute(sql`reset role`)
+      await applyTenant(tx, student)
+      await markMyTopic(tx, student, reg.id, topics[1].id, true)
+      await tx.execute(sql`reset role`)
+      await applyTenant(tx, mgr)
       check('syllabus done but no certificate: stays active', (await completeIfDone(tx, mgr, [reg.id])).length === 0 && (await status(reg.id)) === 'active')
 
       await tx.execute(sql`insert into certificates (cert_no, branch_id, registration_id, verification_hash) values ('CERT-CP1-T-1', ${a.id}, ${reg.id}, repeat('b', 64))`)

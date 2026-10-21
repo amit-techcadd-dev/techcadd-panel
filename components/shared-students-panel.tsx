@@ -85,7 +85,7 @@ export function SharedStudentsPanel({ rows, batches, canHost, canPlace, canAsk, 
                     {r.status === 'pending' && host && canHost && <><button type="button" className="filter-button" disabled={pending} onClick={() => open(r, 'accept')}>Accept</button>
                       <button type="button" className="filter-button" disabled={pending} onClick={() => open(r, 'decline')}>Turn down</button></>}
                     {r.status === 'pending' && home && !host && canAsk && <button type="button" className="filter-button" disabled={pending} onClick={() => open(r, 'cancel')}>Cancel</button>}
-                    {r.status !== 'accepted' && ((home && canAsk) || (host && (canHost || canPlace))) && <DeleteButton permanent what={`Class request for ${r.name}`} run={() => removeRecordAction('share', r.id)} onDone={() => router.refresh()} />}
+                    {r.status !== 'accepted' && ((home && canAsk) || (host && (canHost || canPlace))) && <DeleteButton what={`Class request for ${r.name}`} run={() => removeRecordAction('share', r.id)} onDone={() => router.refresh()} />}
                     {r.status === 'accepted' && (canAsk || canHost || canPlace) && <button type="button" className="filter-button" disabled={pending} onClick={() => open(r, 'end')}>End</button>}
                   </div></td>
                 </tr>

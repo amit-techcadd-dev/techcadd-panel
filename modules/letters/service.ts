@@ -2,6 +2,7 @@
 //   add intern (= selection letter requested) -> manager issues the selection letter (text frozen)
 //   -> completion requested (with what they did) -> manager issues the completion certificate (text frozen)
 // Who may do what follows the certificate permissions: create = request, approve = issue. Templates: head office.
+import { archiveRow } from '@/modules/ops/archive'
 import { emitInternshipLetter } from '@/modules/integrations/webhooks'
 import { and, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
@@ -198,6 +199,8 @@ export async function createTemplate(tx: Tx, actor: Actor, rawKind: string, name
 /** Deletes a named template; students who used it fall back to Standard (issued letters keep their text). */
 export async function deleteTemplate(tx: Tx, actor: Actor, id: string) {
   assertCan(actor, 'update', 'setting')
+  const [keep] = await tx.select({ name: letterTemplates.name }).from(letterTemplates).where(and(eq(letterTemplates.id, id), sql`lower(${letterTemplates.name}) <> 'standard'`))
+  if (keep) await archiveRow(tx, actor, { kind: 'letter_template', table: 'letter_templates', id, title: `Letter template: ${keep.name}`, branchId: null })
   const [r] = await tx.delete(letterTemplates).where(and(eq(letterTemplates.id, id), sql`lower(${letterTemplates.name}) <> 'standard'`)).returning({ id: letterTemplates.id })
   if (!r) throw new Error('Template not found')
   await audit(tx, actor, { action: 'delete', entity: 'letter_template', entityId: id })

@@ -46,7 +46,7 @@ function Request({ r, kinds, canDelete }: { r: HelpRequest; kinds: Record<string
       <div className="ph-head">
         <div><span className="ph-kind">{kinds[r.kind] ?? r.kind}</span><h2>{r.title}</h2><small>{r.no} · {r.student}{r.course ? ` · ${r.course}` : ''}{r.branch ? ` · ${r.branch}` : ''} · {when(r.at)}</small></div>
         <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}><span className={`status-badge status-${tone}`}><span className="status-dot" />{label}</span>
-          {canDelete && <DeleteButton permanent what={`Request ${r.no}`} run={() => removeRecordAction('help_request', r.id)} onDone={() => router.refresh()} />}</span>
+          {canDelete && <DeleteButton what={`Request ${r.no}`} run={() => removeRecordAction('help_request', r.id)} onDone={() => router.refresh()} />}</span>
       </div>
       <p className="ph-details">{r.details}</p>
       {r.offers.length > 0 && <p className="section-hint" style={{ margin: '0 0 10px' }}>{r.offers.length} trainer{r.offers.length === 1 ? '' : 's'} offered: {r.offers.map((o) => o.trainer).join(', ')}</p>}

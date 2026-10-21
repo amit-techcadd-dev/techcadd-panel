@@ -68,7 +68,7 @@ export function CourseCategoriesPanel({ rows, isSuper, canAdd }: { rows: Categor
                       <button type="button" className="button primary small" disabled={pending} onClick={() => start(async () => { const res = await decideCategoryAction(r.id, true); notify(res.ok ? `${r.name} approved` : res.error); router.refresh() })}><CheckCircle2 size={14} /> Approve</button>
                       <button type="button" className="filter-button" disabled={pending} onClick={() => setRejecting(r)}><X size={14} /> Reject</button>
                     </>}
-                    {isSuper && r.courses === 0 && <DeleteButton permanent what={`Category ${r.name}`} run={() => removeRecordAction('department', r.id)} onDone={() => router.refresh()} />}
+                    {isSuper && r.courses === 0 && <DeleteButton what={`Category ${r.name}`} run={() => removeRecordAction('department', r.id)} onDone={() => router.refresh()} />}
                   </div>
                 </td>
               </tr>

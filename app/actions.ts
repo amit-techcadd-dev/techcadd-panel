@@ -33,7 +33,7 @@ import { removeBranch, removeRecord, type Removable } from '@/modules/ops/remove
 import { acceptShare, askShare, declineShare, endShare, placeShare, type ShareAsk } from '@/modules/registrations/shares'
 import { branchMatchDetails, branchMatches, type MatchQuery } from '@/modules/people/matches'
 import { deleteAnnouncementTemplate, fillTemplate, resetTemplate as resetMessageTemplate, resolveTemplate, saveAnnouncementTemplate, saveTemplate as saveMessageTemplate } from '@/modules/templates/service'
-import { askForHelp, batchTeaching, chooseHelper, closeHelp, courseSyllabus, createTest, decideSyllabusChange, deleteNote, deleteTest, helpMails, listNotes, offerHelp, saveSyllabus, saveTestMarks, setDayTopics, setSyllabusFile, setTopicCovered, studentHelp, teachingCalendar, withdrawOffer, type HelpInput, type TestInput, type TopicInput } from '@/modules/teaching/service'
+import { askForHelp, batchTeaching, chooseHelper, closeHelp, courseSyllabus, createTest, decideSyllabusChange, deleteNote, deleteTest, helpMails, listNotes, markMyTopic, offerHelp, saveSyllabus, saveTestMarks, setDayTopics, setSyllabusFile, setTopicCovered, studentHelp, teachingCalendar, withdrawOffer, type HelpInput, type TestInput, type TopicInput } from '@/modules/teaching/service'
 import { assignTicket, closeTicket, escalateTicket, postAnnouncement, raiseInternalTicket, raiseTicket, rateTicket, removeAnnouncement, replyTicket, setAnnouncementPinned, setTicketPriority, ticketAssignees, ticketMessages, type AnnouncementInput, type InternalTicketInput, type RaiseTicketInput } from '@/modules/support/service'
 import { branches } from '@/lib/db/schema'
 import { appOrigin } from '@/lib/app-url'
@@ -1519,14 +1519,14 @@ export async function deleteUserAction(id: string) {
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }
-export async function restoreItemAction(kind: RecycleKind, id: string) {
+export async function restoreItemAction(kind: RecycleKind | 'archive', id: string) {
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => restoreItem(tx, actor, kind, id)))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }
-export async function purgeItemAction(kind: RecycleKind, id: string) {
+export async function purgeItemAction(kind: RecycleKind | 'archive', id: string) {
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => purgeItem(actor, kind, id))
@@ -1683,6 +1683,21 @@ export async function setTopicCoveredAction(batchId: string, topicId: string, co
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => setTopicCovered(tx, actor, batchId, topicId, coveredOn)))
   if (res.ok && coveredOn) await completeCoursesOf(actor, sql`select registration_id as id from batch_members where batch_id = ${batchId}::uuid`)
+  return res
+}
+/** A whole module of the syllabus ticked at once (its topics not ticked yet), today. */
+export async function setModuleCoveredAction(batchId: string, topicIds: string[]) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => { for (const id of topicIds.slice(0, 200)) await setTopicCovered(tx, actor, batchId, id, new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })) }))
+  if (res.ok) await completeCoursesOf(actor, sql`select registration_id as id from batch_members where batch_id = ${batchId}::uuid`)
+  return res
+}
+/** The student ticks syllabus topics (one, or a whole module) done or not; with the trainer's tick a topic is complete and locked. */
+export async function markMyTopicsAction(registrationId: string, topicIds: string[], done: boolean) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, async (tx) => { for (const id of topicIds.slice(0, 200)) await markMyTopic(tx, actor, registrationId, id, done) }))
+  if (res.ok && done) await completeCoursesOf(actor, sql`select ${registrationId}::uuid as id`)
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 export async function createTestAction(batchId: string, input: TestInput) {

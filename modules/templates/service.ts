@@ -2,6 +2,7 @@
 // default for every branch; a branch manager may write their branch's own version (it wins there) or go back to the
 // default. Each template has fixed placeholders, e.g. {{first_name}}, filled in when it is used. Announcements have a
 // list of ready-made texts to start a new announcement from.
+import { archiveRow } from '@/modules/ops/archive'
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
@@ -242,6 +243,8 @@ export async function saveAnnouncementTemplate(tx: Tx, actor: Actor, raw: z.inpu
 
 export async function deleteAnnouncementTemplate(tx: Tx, actor: Actor, id: string) {
   if (!canEditTemplates(actor)) throw new Error('Only head office or a branch manager edits templates')
+  const [t] = (await tx.execute<{ subject: string | null }>(sql`select subject from message_templates where id = ${z.string().uuid().parse(id)} and key = 'announcement' and branch_id is not distinct from ${actor.branchId ?? null}::uuid`)).rows
+  if (t) await archiveRow(tx, actor, { kind: 'announcement_template', table: 'message_templates', id, title: `Ready-made announcement: ${t.subject ?? 'untitled'}` })
   const [r] = (await tx.execute<{ id: string }>(sql`delete from message_templates where id = ${z.string().uuid().parse(id)} and key = 'announcement' and branch_id is not distinct from ${actor.branchId ?? null}::uuid returning id`)).rows
   if (!r) throw new Error(actor.branchId ? 'A branch removes only its own ready-made announcements' : 'Template not found')
 }

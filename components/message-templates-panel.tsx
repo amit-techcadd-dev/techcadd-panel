@@ -1,6 +1,7 @@
 'use client'
 // Message templates: each template with its placeholders (click one to put it in), a live preview with sample
 // details, save, and "back to default". Below, the ready-made announcements to start a new announcement from.
+import { DeleteButton } from '@/components/delete-button'
 import { useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
@@ -135,7 +136,7 @@ function AnnouncementTemplates({ list, scope, onDone }: { list: AnnouncementTemp
               <td>{a.branchWide ? 'This branch' : 'Every branch'}</td>
               <td>{mine(a) && <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                 <button type="button" className="filter-button icon-only" title="Edit" aria-label={`Edit ${a.title}`} onClick={() => { setEditing(a); setError('') }}><Pencil size={14} /></button>
-                {a.id && <button type="button" className="filter-button icon-only" title="Remove" aria-label={`Remove ${a.title}`} disabled={pending} onClick={() => remove(a)}><Trash2 size={14} /></button>}
+                {a.id && <DeleteButton what={`Ready-made announcement “${a.title}”`} run={() => deleteAnnouncementTemplateAction(a.id!)} onDone={() => onDone(`“${a.title}” removed`)} />}
               </div>}</td>
             </tr>
           ))}

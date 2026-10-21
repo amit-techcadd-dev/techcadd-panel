@@ -3,6 +3,7 @@
 // Trainers tick topics off it as they teach; students of every branch see it with what is done. It is shared by all
 // branches: an academic manager or branch manager sends a change for head office to approve (only then does it go
 // live); head office's own edits apply at once, and head office reviews the waiting change here.
+import { DeleteButton } from '@/components/delete-button'
 import { useEffect, useState, useTransition } from 'react'
 import { ArrowDown, ArrowUp, Check, Clock, FileText, Plus, Trash2, Upload, X } from 'lucide-react'
 import { decideSyllabusChangeAction, removeSyllabusFileAction, saveSyllabusAction, syllabusAction } from '@/app/actions'
@@ -88,7 +89,7 @@ export function SyllabusEditor({ courseId, course, canEdit, fresh, onClose, onSa
           </div>
           <div className="syl-file">
             <FileText size={16} />
-            {data.file && !file ? <span>Syllabus file: <a href={`/api/syllabus/${courseId}`}>{data.file.name}</a> <button type="button" className="link-button" onClick={() => start(async () => { const r = await removeSyllabusFileAction(courseId); if (!r.ok) return setError(r.error); await load() })}>remove</button></span>
+            {data.file && !file ? <span>Syllabus file: <a href={`/api/syllabus/${courseId}`}>{data.file.name}</a> <DeleteButton what={`Syllabus file ${data.file.name}`} text="The syllabus file is removed for students and trainers. The topics stay." done="Syllabus file removed" run={() => removeSyllabusFileAction(courseId)} onDone={() => void load()} /></span>
               : <span>{file ? file.name : 'A syllabus file (PDF) students and trainers can download — optional'}</span>}
             <label className="filter-button" style={{ marginLeft: 'auto', cursor: 'pointer' }}><Upload size={14} /> {data.file || file ? 'Replace' : 'Upload'}<input type="file" accept="application/pdf,image/*" hidden onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
           </div>

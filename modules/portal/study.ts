@@ -12,7 +12,8 @@ export type StudyClass = { date: string; present: boolean; topic: string | null;
 export type StudyGrade = { kind: 'assignment' | 'test' | 'capstone'; title: string; score: number | null; maxScore: number | null; approved: boolean; at: string; sheetDocId: string | null
   /** capstone: what the project was built with */
   tools: string | null }
-export type StudyTopic = { module: string | null; title: string; coveredOn: string | null }
+/** coveredOn: the trainer ticked it for the batch; doneByMe: the student ticked it; both = complete, and locked. */
+export type StudyTopic = { id: string; module: string | null; title: string; coveredOn: string | null; doneByMe: string | null }
 export type StudyLetter = { id: string; refNo: string; status: string; offerIssuedAt: string | null; completedAt: string | null }
 
 export type Study = {
@@ -67,6 +68,7 @@ export async function myStudy(tx: Tx, actor: Actor): Promise<Study[]> {
     select id, course_id, module, title from course_topics where course_id in (${sql.join(courseIds.map((c) => sql`${c}::uuid`), sql`, `)}) order by sort_order, created_at`)).rows : []
   const covered = (await tx.execute<{ topic_id: string; covered_on: string; registration_id: string }>(sql`
     select bt.topic_id, bt.covered_on::text, m.registration_id from batch_topics bt join batch_members m on m.batch_id = bt.batch_id`)).rows
+  const mine = (await tx.execute<{ topic_id: string; registration_id: string; done_at: string }>(sql`select topic_id, registration_id, done_at from student_topics`)).rows // the student rule: theirs
   const files = courseIds.length ? (await tx.execute<{ course_id: string }>(sql`select course_id from course_syllabus_files where course_id in (${sql.join(courseIds.map((c) => sql`${c}::uuid`), sql`, `)})`)).rows.map((f) => f.course_id) : []
 
   const out: Study[] = []
@@ -84,7 +86,10 @@ export async function myStudy(tx: Tx, actor: Actor): Promise<Study[]> {
       attendance: { sessions: classes.length, present, pct: classes.length ? Math.round((present / classes.length) * 100) : 0 },
       grades: grades.filter((g) => g.registration_id === r.id).map((g) => ({ kind: g.kind, title: g.title, score: g.score, maxScore: g.max_score, approved: !!g.approved_at, at: new Date(g.created_at).toISOString(), sheetDocId: g.sheet_doc_id, tools: g.tools })),
       courseId: r.course_id, syllabusFile: !!r.course_id && files.includes(r.course_id),
-      syllabus: topics.filter((t) => t.course_id === r.course_id).map((t) => ({ module: t.module, title: t.title, coveredOn: covered.find((c) => c.topic_id === t.id && c.registration_id === r.id)?.covered_on ?? null })),
+      syllabus: topics.filter((t) => t.course_id === r.course_id).map((t) => {
+        const me = mine.find((m) => m.topic_id === t.id && m.registration_id === r.id)
+        return { id: t.id, module: t.module, title: t.title, coveredOn: covered.find((c) => c.topic_id === t.id && c.registration_id === r.id)?.covered_on ?? null, doneByMe: me ? new Date(me.done_at).toISOString() : null }
+      }),
       installments: (sched?.installments ?? []).map((i) => ({ dueDate: i.dueDate, amount: i.amount, status: i.status })),
       letters: hidden.letters.filter((l) => l.registration_id === r.id).map((l) => ({
         id: l.id, refNo: l.ref_no, status: l.status, offerIssuedAt: l.offer_issued_at ? new Date(l.offer_issued_at).toISOString() : null, completedAt: l.completed_at ? new Date(l.completed_at).toISOString() : null,

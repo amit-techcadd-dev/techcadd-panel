@@ -1,5 +1,7 @@
-// Recycle Bin. Deleting keeps the record hidden for 30 days (Administration → Recycle Bin, head office), where it can
-// be restored or removed for good; the daily "purge" job removes what is older. Hidden by the database: random calls,
+// Recycle Bin. Deleting keeps the record for 30 days in the Recycle Bin, which everyone has: each person sees what they
+// deleted (and how many days it has left); head office sees every branch's, restores, and alone removes for good. Records
+// hidden with deleted_at are listed from their tables; records removed outright were copied to recycle_archive first
+// (modules/ops/archive.ts). Otherwise: the daily "purge" job removes what is older. Hidden by the database: random calls,
 // leads, registrations and website leads (policy not_deleted); hidden by the screens: courses, batches and staff,
 // whose names older records still show, so those are never removed for good (only kept hidden).
 // Removing for good deletes the item's own rows (its history, installments, documents...) and lets go of links from
@@ -12,6 +14,7 @@ import { assertCan, can } from '@/lib/auth/permissions'
 import { ownerDb as db } from '@/lib/db/client' // owner: TRUNCATE / purge (see lib/db/client.ts)
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { log } from '@/lib/log'
+import { ARCHIVE_LABEL, listArchived, purgeArchived, purgeExpiredArchive, restoreArchived } from '@/modules/ops/archive'
 import { assertBranchMayChange } from '@/modules/users/service'
 
 export const KEEP_DAYS = 30
@@ -23,6 +26,8 @@ export const KINDS = {
   course: { table: 'courses', label: 'Course', purge: false },
   batch: { table: 'batches', label: 'Batch', purge: false },
   user: { table: 'users', label: 'Staff login', purge: false },
+  note: { table: 'notes', label: 'Note', purge: true },
+  announcement: { table: 'announcements', label: 'Announcement', purge: true },
 } as const
 export type Kind = keyof typeof KINDS
 const PROTECTED = ['payments', 'receipts', 'certificates', 'audit_logs']
@@ -96,7 +101,8 @@ export async function deleteWebLeadSoft(tx: Tx, actor: Actor, rawId: string) {
 
 // ---- the bin
 
-export type BinRow = { kind: Kind; id: string; title: string; detail: string | null; branch: string | null; deletedAt: string; deletedBy: string | null; daysLeft: number; purge: boolean }
+/** kind 'archive': a copy of a record removed outright (label says what it was). mine: deleted by the person looking. */
+export type BinRow = { kind: Kind | 'archive'; label: string; id: string; title: string; detail: string | null; branch: string | null; deletedAt: string; deletedBy: string | null; daysLeft: number; purge: boolean; mine: boolean }
 
 /** Head office sees (and restores) every branch's deleted records; anyone else given the Recycle Bin, their own branch's. */
 const headOffice = (actor: Actor) => actor.role === 'super_admin'
@@ -113,45 +119,58 @@ async function assertMayTouch(actor: Actor, kind: Kind, id: string) {
   if (!actor.branchId || branch !== actor.branchId) throw new Error('Only head office can restore or delete this: it is not your branch’s')
 }
 
-/** Everything deleted in the last 30 days, newest first (head office: every branch; others: their own branch). */
+/** Everything deleted in the last 30 days, newest first: head office every branch; whoever has the bin rights, their
+ * branch; everyone else, what they deleted themselves. */
 export async function listRecycle(tx: Tx, actor: Actor): Promise<BinRow[]> {
-  assertCan(actor, 'read', 'recycle')
   await showDeleted(tx, true)
   const PERSON = sql`trim(p.first_name || ' ' || coalesce(p.last_name, ''))`
-  const all = headOffice(actor)
+  const all = headOffice(actor), branch = !all && can(actor, 'read', 'recycle')
+  const me = `'${uuid.parse(actor.userId)}'::uuid`
   const fresh = (col: string, branchCol: string | null) => sql.raw(`${col} > now() - interval '${KEEP_DAYS} days'`
-    + (all ? '' : branchCol ? ` and ${branchCol} = '${actor.branchId ?? '00000000-0000-0000-0000-000000000000'}'::uuid` : ' and false'))
-  const rows = (await tx.execute<{ kind: Kind; id: string; title: string; detail: string | null; branch: string | null; deleted_at: string; deleted_by: string | null }>(sql`
-    select 'call' as kind, k.id, ${PERSON} as title, p.phone as detail, b.name as branch, k.deleted_at, u.name as deleted_by
+    + (all ? '' : branch && branchCol ? ` and ${branchCol} = '${actor.branchId ?? '00000000-0000-0000-0000-000000000000'}'::uuid` : ` and ${col.split('.')[0]}.deleted_by = ${me}`))
+  const rows = (await tx.execute<{ kind: Kind; id: string; title: string; detail: string | null; branch: string | null; deleted_at: string; deleted_by: string | null; by_id: string | null }>(sql`
+    select 'call' as kind, k.id, ${PERSON} as title, p.phone as detail, b.name as branch, k.deleted_at, u.name as deleted_by, k.deleted_by::text as by_id
       from calls k left join persons p on p.id = k.person_id left join branches b on b.id = k.branch_id left join users u on u.id = k.deleted_by where ${fresh('k.deleted_at', 'k.branch_id')}
     union all
-    select 'lead', e.id, ${PERSON} || ' · ' || e.enquiry_no, p.phone, b.name, e.deleted_at, u.name
+    select 'lead', e.id, ${PERSON} || ' · ' || e.enquiry_no, p.phone, b.name, e.deleted_at, u.name, e.deleted_by::text
       from enquiries e join persons p on p.id = e.person_id left join branches b on b.id = e.branch_id left join users u on u.id = e.deleted_by where ${fresh('e.deleted_at', 'e.branch_id')}
     union all
-    select 'web_lead', w.id, w.name, coalesce(w.phone, '') || ' · ' || w.site_host, b.name, w.deleted_at, u.name
+    select 'web_lead', w.id, w.name, coalesce(w.phone, '') || ' · ' || w.site_host, b.name, w.deleted_at, u.name, w.deleted_by::text
       from web_leads w left join branches b on b.id = w.branch_id left join users u on u.id = w.deleted_by where ${fresh('w.deleted_at', 'w.branch_id')}
     union all
-    select 'registration', r.id, ${PERSON} || ' · ' || r.reg_no, coalesce(c.title, r.custom_course_title), b.name, r.deleted_at, u.name
+    select 'registration', r.id, ${PERSON} || ' · ' || r.reg_no, coalesce(c.title, r.custom_course_title), b.name, r.deleted_at, u.name, r.deleted_by::text
       from registrations r join persons p on p.id = r.person_id left join courses c on c.id = r.course_id left join branches b on b.id = r.branch_id left join users u on u.id = r.deleted_by where ${fresh('r.deleted_at', 'r.branch_id')}
     union all
-    select 'course', c.id, c.title, d.name, null, c.deleted_at, u.name
+    select 'course', c.id, c.title, d.name, null, c.deleted_at, u.name, c.deleted_by::text
       from courses c left join departments d on d.id = c.department_id left join users u on u.id = c.deleted_by where ${fresh('c.deleted_at', null)}
     union all
-    select 'batch', bt.id, bt.name, null, b.name, bt.deleted_at, u.name
+    select 'batch', bt.id, bt.name, null, b.name, bt.deleted_at, u.name, bt.deleted_by::text
       from batches bt left join branches b on b.id = bt.branch_id left join users u on u.id = bt.deleted_by where ${fresh('bt.deleted_at', 'bt.branch_id')}
     union all
-    select 'user', x.id, x.name, x.email, b.name, x.deleted_at, u.name
+    select 'user', x.id, x.name, x.email, b.name, x.deleted_at, u.name, x.deleted_by::text
       from users x left join branches b on b.id = x.branch_id left join users u on u.id = x.deleted_by where ${fresh('x.deleted_at', 'x.branch_id')}
+    union all
+    select 'note', n.id, n.title, coalesce(bt.name, 'No batch'), b.name, n.deleted_at, u.name, n.deleted_by::text
+      from notes n left join batches bt on bt.id = n.batch_id left join branches b on b.id = n.branch_id left join users u on u.id = n.deleted_by where n.deleted_at is not null and ${fresh('n.deleted_at', 'n.branch_id')}
+    union all
+    select 'announcement', an.id, an.title, null, b.name, an.deleted_at, u.name, an.deleted_by::text
+      from announcements an left join branches b on b.id = an.branch_id left join users u on u.id = an.deleted_by where an.deleted_at is not null and ${fresh('an.deleted_at', 'an.branch_id')}
     order by 6 desc limit 1000`)).rows
   await showDeleted(tx, false)
-  return rows.map((r) => ({
-    kind: r.kind, id: r.id, title: r.title, detail: r.detail, branch: r.branch, deletedBy: r.deleted_by, deletedAt: new Date(r.deleted_at).toISOString(), purge: KINDS[r.kind].purge,
-    daysLeft: Math.max(0, KEEP_DAYS - Math.floor((Date.now() - new Date(r.deleted_at).getTime()) / 864e5)),
+  const left = (at: string) => Math.max(0, KEEP_DAYS - Math.floor((Date.now() - new Date(at).getTime()) / 864e5))
+  const archived = (await listArchived(tx, KEEP_DAYS)).map((r) => ({
+    kind: 'archive' as const, label: ARCHIVE_LABEL[r.kind] ?? r.kind, id: r.id, title: r.title.replace(/^[^:]+: /, ''), detail: r.detail, branch: r.branch, deletedBy: r.deleted_by,
+    deletedAt: new Date(r.deleted_at).toISOString(), purge: true, daysLeft: left(r.deleted_at), mine: r.by_id === actor.userId,
   }))
+  return [...rows.map((r) => ({
+    kind: r.kind, label: KINDS[r.kind].label, id: r.id, title: r.title, detail: r.detail, branch: r.branch, deletedBy: r.deleted_by, deletedAt: new Date(r.deleted_at).toISOString(), purge: KINDS[r.kind].purge,
+    daysLeft: left(r.deleted_at), mine: r.by_id === actor.userId,
+  })), ...archived].sort((a, b) => b.deletedAt.localeCompare(a.deletedAt))
 }
 
-export async function restoreItem(tx: Tx, actor: Actor, kind: Kind, rawId: string) {
+export async function restoreItem(tx: Tx, actor: Actor, kind: Kind | 'archive', rawId: string) {
   assertCan(actor, 'update', 'recycle')
+  if (kind === 'archive') return restoreArchived(actor, rawId)
   if (!Object.hasOwn(KINDS, kind)) throw new Error('Unknown item')
   const id = uuid.parse(rawId)
   await assertMayTouch(actor, kind, id)
@@ -214,8 +233,9 @@ async function purgeOne(kind: Kind, id: string): Promise<string | null> {
 }
 
 /** "Delete for good" from the Recycle Bin. */
-export async function purgeItem(actor: Actor, kind: Kind, rawId: string) {
-  if (!can(actor, 'delete', 'recycle')) throw new Error('Forbidden: delete for good')
+export async function purgeItem(actor: Actor, kind: Kind | 'archive', rawId: string) {
+  if (!can(actor, 'delete', 'recycle') || !headOffice(actor)) throw new Error('Only head office deletes for good')
+  if (kind === 'archive') return purgeArchived(actor, rawId)
   if (!Object.hasOwn(KINDS, kind)) throw new Error('Unknown item')
   const id = uuid.parse(rawId)
   await assertMayTouch(actor, kind, id)
@@ -236,7 +256,7 @@ export async function purgeExpired() {
     }
     return out
   })
-  let removed = 0
+  let removed = await purgeExpiredArchive(KEEP_DAYS) // copies of records removed outright
   const kept: string[] = []
   for (const d of due) {
     const why = await purgeOne(d.kind, d.id)

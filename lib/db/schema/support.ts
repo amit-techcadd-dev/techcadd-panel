@@ -57,5 +57,6 @@ export const announcements = pgTable('announcements', {
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  deletedBy: uuid('deleted_by').references(() => users.id),
 },
   (t) => [index('announcements_branch_idx').on(t.branchId, t.createdAt)])

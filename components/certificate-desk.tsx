@@ -165,7 +165,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
                           : <small>Ready: a manager issues it</small>
                         : <small>Issue after the course ends</small>)}
                       {(r.stage === 'waiting' || r.stage === 'approved') && can.issue && <button className="filter-button" disabled={pending} onClick={() => setRejecting(r)}><X size={14} /> Reject</button>}
-                      {r.requestId && (r.stage === 'waiting' || r.stage === 'approved' || r.stage === 'rejected') && (can.issue || can.request) && <DeleteButton permanent what={`Certificate request for ${r.name}`} run={() => removeRecordAction('cert_request', r.requestId!)} onDone={() => router.refresh()} />}
+                      {r.requestId && (r.stage === 'waiting' || r.stage === 'approved' || r.stage === 'rejected') && (can.issue || can.request) && <DeleteButton what={`Certificate request for ${r.name}`} run={() => removeRecordAction('cert_request', r.requestId!)} onDone={() => router.refresh()} />}
                       {r.stage === 'revoked' && (can.request
                         ? <button className="button primary small" disabled={pending || r.balance > 0} title={r.balance > 0 ? `Fees of ${inr(r.balance)} are due. Collect them first.` : 'Request a new certificate (a new number); then issue it as usual'} onClick={() => setAsking(r)}><RotateCcw size={14} /> Issue again</button>
                         : <small>The branch can request it again</small>)}

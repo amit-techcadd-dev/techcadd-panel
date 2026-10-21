@@ -8,6 +8,8 @@ import { createRegistration } from '../modules/registrations/service'
 import { acceptTransferIn, requestTransfer } from '../modules/registrations/transfer'
 import { acceptShare, askShare } from '../modules/registrations/shares'
 import { removeBranch, removeRecord } from '../modules/ops/remove'
+import { listRecycle } from '../modules/ops/recycle'
+import { purgeArchived, restoreArchived } from '../modules/ops/archive'
 
 class Rollback extends Error {}
 let failed = 0
@@ -77,6 +79,13 @@ async function main() {
       await removeRecord(tx, counselorA, 'ticket', tk.id)
       check('whoever raised an internal ticket deleted it', await gone(tx, 'support_tickets', tk.id))
       check('... with its messages', (await tx.execute(sql`select 1 from support_messages where ticket_id = ${tk.id}`)).rows.length === 0)
+      const [arc] = (await tx.execute<{ rows: { table: string }[]; deleted_by: string }>(sql`select rows, deleted_by from recycle_archive where entity_id = ${tk.id}`)).rows
+      check('a copy of the ticket and its message waits in the Recycle Bin', arc?.rows.length === 2 && arc.rows[0].table === 'support_tickets' && arc.deleted_by === uc.id)
+      await as(tx, counselorA)
+      const mine = await listRecycle(tx, counselorA)
+      check('the counselor sees what they deleted in the Recycle Bin, with 30 days left', mine.some((r) => r.kind === 'archive' && r.mine && r.daysLeft === 30 && /Printer/.test(r.title)))
+      await as(tx, mgrA)
+      check('... and not in someone else’s bin (the branch manager without bin rights)', !(await listRecycle(tx, mgrA)).some((r) => /Printer/.test(r.title)))
       await as(tx, counselorA)
       await removeRecord(tx, counselorA, 'cert_request', cr.id)
       check('the counselor deleted their certificate request (nothing issued)', await gone(tx, 'certificate_requests', cr.id))
@@ -126,12 +135,22 @@ async function main() {
     const [e] = (await pool.query(`insert into branches (code, name, status) values ('RMX', 'Remove empty', 'setup') returning id`)).rows
     await removeBranch(superActor, e.id)
     check('head office deleted an empty branch', (await pool.query('select 1 from branches where id = $1', [e.id])).rowCount === 0)
+    const arc = async () => (await pool.query(`select id from recycle_archive where entity_id = $1`, [e.id])).rows[0]?.id as string | undefined
+    const a1 = await arc()
+    try { await restoreArchived({ ...superActor, role: 'counselor', branchId: null }, a1!); check('only head office restores another branch’s item', false) } catch (x) { check('only head office restores another branch’s item', /head office/.test(String(x))) }
+    await restoreArchived(superActor, a1!)
+    check('restored from the Recycle Bin: the branch is back, same id', (await pool.query('select 1 from branches where id = $1', [e.id])).rowCount === 1 && !(await arc()))
+    await removeBranch(superActor, e.id)
+    try { await purgeArchived({ ...superActor, role: 'branch_manager' }, (await arc())!); check('only head office deletes for good', false) } catch (x) { check('only head office deletes for good', /head office/.test(String(x))) }
+    await purgeArchived(superActor, (await arc())!)
+    check('head office deleted it for good: nothing left to restore', !(await arc()))
     const [f] = (await pool.query(`insert into branches (code, name, status) values ('RMY', 'Remove staffed', 'setup') returning id`)).rows
     const [fu] = (await pool.query(`insert into users (branch_id, name, email, password_hash) values ($1, 'rm staff', 'rmstaff@remove.test.invalid', 'x') returning id`, [f.id])).rows
     try { await removeBranch(superActor, f.id); check('a branch with staff cannot be deleted', false, 'expected error') }
     catch (x) { check('a branch with staff cannot be deleted', /staff or records/.test(String(x)), String(x).slice(0, 100)) }
     await pool.query('delete from users where id = $1', [fu.id])
     await removeBranch(superActor, f.id)
+    await pool.query(`delete from recycle_archive where entity_id = $1`, [f.id])
     try { await removeBranch({ ...superActor, role: 'branch_manager', branchId: f.id }, f.id); check('only head office deletes branches', false) } catch (x) { check('only head office deletes branches', /Forbidden/.test(String(x))) }
   } else console.log('SKIP  branches (no super admin in this database)')
 

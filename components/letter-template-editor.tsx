@@ -3,6 +3,7 @@
 // intern's details. Top: the company (techcadd, Syntax Developer…) and its letters. Left: the text, simple formatting
 // buttons and every variable (click to insert). Right: the letter as it will print, on the company's letterhead with
 // sample details. Issued letters keep the wording they had; a change applies to letters issued after it.
+import { DeleteButton } from '@/components/delete-button'
 import { useMemo, useRef, useState, useTransition } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { Bold, Building2, Heading1, Heading2, List, ListOrdered, Plus, RotateCcw, Save, Trash2 } from 'lucide-react'
@@ -95,7 +96,7 @@ export function LetterTemplateEditor({ kind, template, templates, companies, com
           <div className="te-actions">
             {isStd
               ? <button type="button" className="button secondary" disabled={pending || (!edited && !dirty)} onClick={() => { if (!confirm('Go back to the built-in standard wording? Your changes to the Standard are removed.')) return; start(async () => { const r = await resetLetterTemplateAction(kind, company.id); if (!r.ok) return notify(r.error); notify('Back to the standard wording'); router.refresh() }) }}><RotateCcw size={14} /> Reset to standard</button>
-              : <button type="button" className="button secondary wl-danger" disabled={pending} onClick={() => { if (!confirm(`Delete the template “${template.name}”? Students who use it get the Standard; letters already issued keep their wording.`)) return; start(async () => { const r = await deleteLetterTemplateAction(template.id!); if (!r.ok) return notify(r.error); notify('Template deleted'); router.push(`${path}?company=${company.id}&kind=${kind}`) }) }}><Trash2 size={14} /> Delete template</button>}
+              : <DeleteButton label word="Delete template" what={`Template “${template.name}”`} text={`Students who use “${template.name}” get the Standard; letters already issued keep their wording. The template stays 30 days in the Recycle Bin.`} done="Template deleted" run={() => deleteLetterTemplateAction(template.id!)} onDone={() => router.push(`${path}?company=${company.id}&kind=${kind}`)} />}
             <button type="button" className="button secondary" disabled={!dirty || pending} onClick={() => { setText(body); setName(template.name) }}>Undo changes</button>
             <button type="button" className="button primary" disabled={!dirty || pending || unknown.length > 0} onClick={() => start(async () => { const r = await saveLetterTemplateAction(kind, template.id, text, isStd ? undefined : name, company.id); if (!r.ok) return notify(r.error); notify('Template saved'); router.refresh() })}><Save size={14} /> {pending ? 'Saving…' : 'Save'}</button>
           </div>

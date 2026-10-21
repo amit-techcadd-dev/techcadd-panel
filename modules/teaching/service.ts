@@ -3,6 +3,7 @@
 // trainer's class calendar, and the project / study help students ask of every trainer.
 // Who may do what: the syllabus — head office, a branch manager or anyone who edits courses (academic manager);
 // a batch's teaching — its trainer, or whoever manages the branch's batches.
+import { archiveRow } from '@/modules/ops/archive'
 import { createHash } from 'crypto'
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
@@ -193,23 +194,27 @@ async function teachBatch(tx: Tx, actor: Actor, batchId: string): Promise<BatchR
   return b
 }
 
-export type BatchTopic = Topic & { coveredOn: string | null }
+/** confirmed: students of the batch who ticked it too; locked once the trainer ticked it and a student confirmed it. */
+export type BatchTopic = Topic & { coveredOn: string | null; confirmed: number; members: number; locked: boolean }
 export type TestRow = { id: string; title: string; date: string; maxScore: number; marks: { registrationId: string; score: number | null; sheetDocId: string | null }[] }
 export type NoteRow = { id: string; title: string; body: string | null; url: string | null; fileName: string | null; size: number | null; batch: string | null; batchId: string | null; shareStudents: boolean; shareTrainers: boolean; by: string | null; mine: boolean; at: string }
 
 /** The batch's syllabus with what is covered (and when), its tests with every student's marks. */
 export async function batchTeaching(tx: Tx, actor: Actor, batchId: string) {
   const b = await teachBatch(tx, actor, batchId)
-  const topics = b.course_id ? (await tx.execute<{ id: string; module: string | null; title: string; details: string | null; sort_order: number; covered_on: string | null }>(sql`
-    select t.id, t.module, t.title, t.details, t.sort_order, bt.covered_on::text from course_topics t left join batch_topics bt on bt.topic_id = t.id and bt.batch_id = ${b.id}
+  const topics = b.course_id ? (await tx.execute<{ id: string; module: string | null; title: string; details: string | null; sort_order: number; covered_on: string | null; confirmed: number }>(sql`
+    select t.id, t.module, t.title, t.details, t.sort_order, bt.covered_on::text,
+      (select count(*)::int from student_topics st join batch_members m on m.registration_id = st.registration_id where m.batch_id = ${b.id} and st.topic_id = t.id) as confirmed
+    from course_topics t left join batch_topics bt on bt.topic_id = t.id and bt.batch_id = ${b.id}
     where t.course_id = ${b.course_id} order by t.sort_order, t.created_at`)).rows : []
+  const [{ members }] = (await tx.execute<{ members: number }>(sql`select count(*)::int as members from batch_members where batch_id = ${b.id}`)).rows
   const tests = (await tx.execute<{ id: string; title: string; test_date: string; max_score: number }>(sql`select id, title, test_date::text, max_score from tests where batch_id = ${b.id} order by test_date desc, created_at desc`)).rows
   const marks = tests.length ? (await tx.execute<{ test_id: string; registration_id: string; score: number | null; sheet_doc_id: string | null }>(sql`
     select test_id, registration_id, score, sheet_doc_id from assessments where test_id in (${sql.join(tests.map((t) => sql`${t.id}::uuid`), sql`, `)})`)).rows : []
   const file = b.course_id ? (await tx.execute<{ file_name: string }>(sql`select file_name from course_syllabus_files where course_id = ${b.course_id}`)).rows[0] : null
   return {
     courseId: b.course_id, syllabusFile: file?.file_name ?? null,
-    topics: topics.map((t) => ({ id: t.id, module: t.module, title: t.title, details: t.details, sort: t.sort_order, coveredOn: t.covered_on })) as BatchTopic[],
+    topics: topics.map((t) => ({ id: t.id, module: t.module, title: t.title, details: t.details, sort: t.sort_order, coveredOn: t.covered_on, confirmed: t.confirmed, members, locked: !!t.covered_on && t.confirmed > 0 })) as BatchTopic[],
     tests: tests.map((t) => ({ id: t.id, title: t.title, date: t.test_date, maxScore: t.max_score, marks: marks.filter((m) => m.test_id === t.id).map((m) => ({ registrationId: m.registration_id, score: m.score, sheetDocId: m.sheet_doc_id })) })) as TestRow[],
   }
 }
@@ -225,9 +230,12 @@ export async function setDayTopics(tx: Tx, actor: Actor, batchId: string, date: 
   const [s] = (await tx.execute<{ id: string }>(sql`
     insert into class_sessions (batch_id, branch_id, session_date, topic, created_by) values (${b.id}, ${b.branch_id}, ${d}, ${line}, ${actor.userId})
     on conflict (batch_id, session_date) do update set topic = excluded.topic returning id`)).rows
-  // the day's ticks: what was ticked for this day before and is no longer ticked is un-ticked
-  await tx.execute(sql`delete from batch_topics where batch_id = ${b.id} and covered_on = ${d} ${ids.length ? sql`and topic_id not in (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)})` : sql``}`)
+  // the day's ticks: what was ticked for this day before and is no longer ticked is un-ticked (unless a student confirmed it: locked)
+  const locked = await lockedTopics(tx, b.id)
+  await tx.execute(sql`delete from batch_topics where batch_id = ${b.id} and covered_on = ${d} ${ids.length ? sql`and topic_id not in (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)})` : sql``}
+    ${locked.length ? sql`and topic_id not in (${sql.join(locked.map((i) => sql`${i}::uuid`), sql`, `)})` : sql``}`)
   for (const t of ids) {
+    if (locked.includes(t)) continue // already ticked and confirmed: it keeps its day
     await tx.execute(sql`
       insert into batch_topics (batch_id, topic_id, branch_id, session_id, covered_on, marked_by) values (${b.id}, ${t}, ${b.branch_id}, ${s.id}, ${d}, ${actor.userId})
       on conflict (batch_id, topic_id) do update set covered_on = excluded.covered_on, session_id = excluded.session_id, marked_by = excluded.marked_by`)
@@ -235,9 +243,17 @@ export async function setDayTopics(tx: Tx, actor: Actor, batchId: string, date: 
   return s.id
 }
 
-/** Ticks one topic on or off without a class (catching up the record). */
+/** Topics of the batch the trainer ticked and at least one of its students confirmed: complete, so locked. */
+async function lockedTopics(tx: Tx, batchId: string, topicId?: string) {
+  return (await tx.execute<{ topic_id: string }>(sql`
+    select distinct bt.topic_id from batch_topics bt join batch_members m on m.batch_id = bt.batch_id join student_topics st on st.registration_id = m.registration_id and st.topic_id = bt.topic_id
+    where bt.batch_id = ${batchId} ${topicId ? sql`and bt.topic_id = ${topicId}` : sql``}`)).rows.map((r) => r.topic_id)
+}
+
+/** Ticks one topic on or off without a class (catching up the record). A topic a student confirmed is locked. */
 export async function setTopicCovered(tx: Tx, actor: Actor, batchId: string, topicId: string, coveredOn: string | null) {
   const b = await teachBatch(tx, actor, batchId)
+  if ((await lockedTopics(tx, b.id, uuid.parse(topicId))).length) throw new Error('Locked: you and your students both marked this topic complete')
   if (!coveredOn) { await tx.execute(sql`delete from batch_topics where batch_id = ${b.id} and topic_id = ${uuid.parse(topicId)}`); return }
   await tx.execute(sql`
     insert into batch_topics (batch_id, topic_id, branch_id, covered_on, marked_by) select ${b.id}, t.id, ${b.branch_id}, ${isoDate.parse(coveredOn)}, ${actor.userId} from course_topics t where t.id = ${uuid.parse(topicId)} and t.course_id = ${b.course_id}::uuid
@@ -305,8 +321,31 @@ export async function uploadAnswerSheet(tx: Tx, actor: Actor, testId: string, re
 
 export async function deleteTest(tx: Tx, actor: Actor, testId: string) {
   const t = await testOf(tx, actor, testId)
+  await archiveRow(tx, actor, { kind: 'test', table: 'tests', id: t.id, title: `Test: ${t.title}`, children: [{ table: 'assessments', col: 'test_id' }] })
   await tx.execute(sql`delete from tests where id = ${t.id}`)
   await audit(tx, actor, { action: 'delete_test', entity: 'test', entityId: t.id, after: { title: t.title } })
+}
+
+// ---- the student's own ticks on the syllabus
+
+/** The student marks a topic of their course done (or not). Once their trainer ticked it too, it is locked. */
+export async function markMyTopic(tx: Tx, actor: Actor, registrationId: string, topicId: string, done: boolean) {
+  if (actor.role !== 'student') throw new Error('Only the student marks their own syllabus')
+  const [r] = (await tx.execute<{ id: string; branch_id: string; course_id: string | null; status: string }>(sql`
+    select id, branch_id, course_id, status::text from registrations where id = ${uuid.parse(registrationId)}`)).rows // the student rule: only their own
+  if (!r) throw new Error('Registration not found')
+  const [t] = (await tx.execute(sql`select 1 from course_topics where id = ${uuid.parse(topicId)} and course_id = ${r.course_id}::uuid`)).rows
+  if (!t) throw new Error('This topic is not in your course')
+  const [byTrainer] = (await tx.execute(sql`
+    select 1 from batch_topics bt join batch_members m on m.batch_id = bt.batch_id where m.registration_id = ${r.id} and bt.topic_id = ${topicId}`)).rows
+  const [mine] = (await tx.execute(sql`select 1 from student_topics where registration_id = ${r.id} and topic_id = ${topicId}`)).rows
+  if (!done) {
+    if (mine && byTrainer) throw new Error('Locked: you and your trainer both marked this topic complete')
+    await tx.execute(sql`delete from student_topics where registration_id = ${r.id} and topic_id = ${topicId}`)
+    return
+  }
+  if (r.status !== 'active' && r.status !== 'on_hold') throw new Error('Only a running course can be ticked')
+  await tx.execute(sql`insert into student_topics (registration_id, topic_id, branch_id) values (${r.id}, ${topicId}, ${r.branch_id}) on conflict do nothing`)
 }
 
 // ---- notes
@@ -353,8 +392,29 @@ export async function listNotes(tx: Tx, actor: Actor, batchId?: string | null): 
   return rows.map((n) => ({ id: n.id, title: n.title, body: n.body, url: n.url, fileName: n.file_name, size: n.size_bytes, batch: n.batch, batchId: n.batch_id, shareStudents: n.share_students, shareTrainers: n.share_trainers, by: n.by, mine: n.created_by === actor.userId, at: new Date(n.created_at).toISOString() }))
 }
 
+/** The trainer who shared a note changes it: title, text, link and who sees it (a new file replaces the old one). */
+export async function updateNote(tx: Tx, actor: Actor, id: string, raw: NoteInput, file?: { fileName: string; bytes: Buffer } | null) {
+  if (!canTeach(actor)) throw new Error('Forbidden: notes')
+  const v = noteInput.parse(raw)
+  const [n] = (await tx.execute<{ id: string; batch_id: string | null; file_name: string | null; title: string }>(sql`
+    select id, batch_id, file_name, title from notes where id = ${uuid.parse(id)} and deleted_at is null and (created_by = ${actor.userId} or ${approvesSyllabus(actor)}) for update`)).rows
+  if (!n) throw new Error('Only who shared a note changes it')
+  let f: { name: string; mime: string; bytes: Buffer } | null = null
+  if (file && file.bytes.length) {
+    if (file.bytes.length > 10 * 1024 * 1024) throw new Error('Files must be 10 MB or smaller')
+    const mime = sniffMime(file.bytes)
+    if (!mime) throw new Error('Upload a PDF or a picture (JPG, PNG, WebP); for other files share a link')
+    f = { name: (file.fileName.trim() || 'notes').slice(0, 200).replace(/[\/\r\n"]/g, '_'), mime, bytes: file.bytes }
+  }
+  if (!v.url && !v.body && !f && !n.file_name) throw new Error('Add a link, some text or a file')
+  if (v.shareStudents && !n.batch_id) throw new Error('This note has no batch, so it can only be shared with trainers')
+  await tx.execute(sql`update notes set title = ${v.title}, body = ${v.body}, url = ${v.url}, share_students = ${v.shareStudents}, share_trainers = ${v.shareTrainers}
+    ${f ? sql`, file_name = ${f.name}, mime = ${f.mime}, size_bytes = ${f.bytes.length}, data = ${f.bytes}` : sql``} where id = ${n.id}`)
+  await audit(tx, actor, { action: 'update', entity: 'note', entityId: n.id, before: { title: n.title }, after: { title: v.title } })
+}
+
 export async function deleteNote(tx: Tx, actor: Actor, id: string) {
-  const [n] = (await tx.execute<{ id: string }>(sql`update notes set deleted_at = now() where id = ${uuid.parse(id)} and deleted_at is null and (created_by = ${actor.userId} or ${approvesSyllabus(actor)}) returning id`)).rows
+  const [n] = (await tx.execute<{ id: string }>(sql`update notes set deleted_at = now(), deleted_by = ${actor.userId} where id = ${uuid.parse(id)} and deleted_at is null and (created_by = ${actor.userId} or ${approvesSyllabus(actor)}) returning id`)).rows
   if (!n) throw new Error('Only who shared a note removes it')
 }
 

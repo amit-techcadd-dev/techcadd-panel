@@ -117,7 +117,7 @@ export function AttendancePanel({
                 {roster.map((r) => (
                   <tr key={r.registrationId}>
                     <td><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.regNo}</span></div>
-                      {canCreateBatch && !batch?.otherBranch && <button type="button" className="filter-button icon-only danger" disabled={pending} title="Take out of this batch (attendance and marks stay)" aria-label={`Remove ${r.name} from the batch`} onClick={() => act(() => removeBatchMemberAction(batchId, r.registrationId), `${r.name} taken out of the batch`)}><UserMinus size={14} /></button>}</div></td>
+                      {canCreateBatch && !batch?.otherBranch && <DeleteButton word="Take out" icon={<UserMinus size={14} />} what={`${r.name} from the batch`} text={`${r.name} leaves this batch. Their attendance and marks stay on their record.`} done={`${r.name} taken out of the batch`} run={() => removeBatchMemberAction(batchId, r.registrationId)} onDone={() => router.refresh()} />}</div></td>
                     <td>{r.pct}%</td>
                     <td>{r.avgScore != null ? `${r.avgScore}%` : '—'}{r.graded > 0 && <small>{r.graded} graded</small>}{canMark && <button className="filter-button" style={{ marginLeft: 6 }} onClick={() => setGrading(r)}>Grade</button>}</td>
                     <td><input type="checkbox" disabled={!canMark} checked={marks[r.registrationId] ?? true} onChange={(e) => setMarks((m) => ({ ...m, [r.registrationId]: e.target.checked }))} aria-label={`Present: ${r.name}`} /></td>

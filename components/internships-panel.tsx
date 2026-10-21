@@ -130,7 +130,7 @@ export function InternshipsPanel({ page, data, fromReg, templates, companies, fi
                       {r.status === 'offer_issued' && can.request && <button type="button" className="button primary small" disabled={pending} onClick={() => setCompleting(r)}><Send size={13} /> Request completion</button>}
                       {r.status === 'completion_requested' && can.issue && <button type="button" className="button primary small" disabled={pending} onClick={() => act(r.id, () => issueCompletionAction(r.id), `Completion certificate issued to ${r.name}`)}>{busy === r.id ? 'Issuing…' : 'Issue completion certificate'}</button>}
                       {open && can.issue && <button type="button" className="filter-button icon-only" title="Cancel this internship" aria-label={`Cancel ${r.name}`} onClick={() => setCancelling(r)}><Ban size={14} /></button>}
-                      {!r.offerIssuedAt && !r.completedAt && (can.issue || can.request) && <DeleteButton permanent what={`Internship of ${r.name}`} run={() => removeRecordAction('internship', r.id)} onDone={() => router.refresh()} />}
+                      {!r.offerIssuedAt && !r.completedAt && (can.issue || can.request) && <DeleteButton what={`Internship of ${r.name}`} run={() => removeRecordAction('internship', r.id)} onDone={() => router.refresh()} />}
                     </div>
                   </td>
                 </tr>

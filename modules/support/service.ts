@@ -323,7 +323,7 @@ export async function setAnnouncementPinned(tx: Tx, actor: Actor, id: string, pi
 
 export async function removeAnnouncement(tx: Tx, actor: Actor, id: string) {
   if (!canPostAnnouncements(actor)) throw new Error('Only head office or a branch manager removes announcements')
-  const [a] = (await tx.execute<{ id: string }>(sql`update announcements set deleted_at = now() where id = ${z.string().uuid().parse(id)} and deleted_at is null returning id`)).rows
+  const [a] = (await tx.execute<{ id: string }>(sql`update announcements set deleted_at = now(), deleted_by = ${actor.userId} where id = ${z.string().uuid().parse(id)} and deleted_at is null returning id`)).rows
   if (!a) throw new Error('Announcement not found (a branch removes only its own)')
   await audit(tx, actor, { action: 'delete', entity: 'announcement', entityId: a.id })
 }

@@ -1,5 +1,6 @@
 // Registration documents. Branch scope and student isolation are enforced by RLS; this layer adds roles,
 // a size cap, and a content check (the file's own bytes decide its type, never the name or browser-sent type).
+import { archiveRow } from '@/modules/ops/archive'
 import { createHash } from 'crypto'
 import { eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
@@ -98,6 +99,7 @@ export async function deleteDocument(tx: Tx, actor: Actor, id: string) {
   // The proof of a payment is part of the money record: only someone who approves fees may remove it.
   const [target] = await tx.select({ kind: registrationDocuments.kind }).from(registrationDocuments).where(eq(registrationDocuments.id, id))
   if ((target?.kind === 'payment_proof' || target?.kind === 'payment_slip') && !can(actor, 'approve', 'fee')) throw new Error('A payment proof or paper slip can only be removed by a manager')
+  if (target) await archiveRow(tx, actor, { kind: 'document', table: 'registration_documents', id, title: `Document: ${(await tx.select({ f: registrationDocuments.fileName }).from(registrationDocuments).where(eq(registrationDocuments.id, id)))[0]?.f ?? 'file'}` })
   const [d] = await tx.delete(registrationDocuments).where(eq(registrationDocuments.id, id))
     .returning({ id: registrationDocuments.id, registrationId: registrationDocuments.registrationId, fileName: registrationDocuments.fileName, sha256: registrationDocuments.sha256 })
   if (!d) throw new Error('Document not found')
