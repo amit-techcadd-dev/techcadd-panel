@@ -7,8 +7,8 @@ import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { BookOpen, Camera, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardCheck, ExternalLink, FileText, Link2, NotebookPen, Lock, Pencil, Plus, Trash2, Users } from 'lucide-react'
 import {
-  batchTeachingAction, createTestAction, deleteNoteAction, deleteTestAction, listNotesAction, loadRosterAction, saveClassAction, saveTestMarksAction,
-  setModuleCoveredAction, setTopicCoveredAction, teachingCalendarAction,
+  batchTeachingAction, createTestAction, deleteNoteAction, deleteTestAction, deleteTestFileAction, listNotesAction, loadRosterAction, saveClassAction, saveTestMarksAction,
+  approveCapstoneAction, setModuleCoveredAction, setTopicCoveredAction, teachingCalendarAction,
 } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
 import { Err, Modal } from '@/components/modal'
@@ -17,14 +17,24 @@ import { WEEKDAYS } from '@/components/timetable'
 import type { RosterRow } from '@/modules/academics/service'
 import type { BatchTopic, CalendarDay, NoteRow, TestRow } from '@/modules/teaching/service'
 
-type Batch = { id: string; name: string; course: string | null; department: string; members: number; timing: string | null; otherBranch: string | null }
+type Batch = { id: string; name: string; course: string | null; department: string; members: number; timing: string | null; otherBranch: string | null; trainer?: string | null }
 type Teaching = { courseId: string | null; syllabusFile: string | null; topics: BatchTopic[]; tests: TestRow[] }
 const TABS = [['today', "Today's class", ClipboardCheck], ['syllabus', 'Syllabus', BookOpen], ['tests', 'Tests & marks', NotebookPen], ['notes', 'Notes', FileText], ['calendar', 'Calendar', CalendarDays], ['students', 'Students', Users]] as const
 type Tab = (typeof TABS)[number][0]
+/** Uploads files to a test, one by one; returns the first problem, if any. */
+async function uploadTestFiles(testId: string, files: File[]): Promise<string | null> {
+  for (const f of files) {
+    const fd = new FormData(); fd.set('what', 'testfile'); fd.set('testId', testId); fd.set('file', f)
+    const r = await fetch('/api/teaching', { method: 'POST', body: fd }).then((x) => x.json()).catch(() => ({ ok: false, error: 'Upload failed' }))
+    if (!r.ok) return `${f.name}: ${r.error}`
+  }
+  return null
+}
 const todayIso = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
 const fmt = (d: string) => new Date(d.length > 10 ? d : `${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 
-export function TrainerPanel({ batches, name }: { batches: Batch[]; name: string }) {
+/** manage: Class Management (other trainers' batches) instead of My Classes (one's own). */
+export function TrainerPanel({ batches, name, manage = false }: { batches: Batch[]; name: string; manage?: boolean }) {
   const [batchId, setBatchId] = useState(batches[0]?.id ?? '')
   const [tab, setTab] = useState<Tab>('today')
   const [t, setT] = useState<Teaching | null>(null)
@@ -42,14 +52,15 @@ export function TrainerPanel({ batches, name }: { batches: Batch[]; name: string
 
   return (
     <section className="page-container tp">
-      <div className="page-heading"><div><p className="eyebrow">Teaching / My Classes</p><h1>My Classes</h1><p className="subheading">Hello {name.split(' ')[0]}: mark today&apos;s class, tick the syllabus, give marks and share notes.</p></div></div>
-      {!batches.length ? <NoBatch /> : (
+      <div className="page-heading"><div><p className="eyebrow">Teaching / {manage ? 'Class Management' : 'My Classes'}</p><h1>{manage ? 'Class Management' : 'My Classes'}</h1>
+        <p className="subheading">{manage ? 'The batches other trainers teach: their classes, syllabus, tests and marks, notes and capstone projects. Your own batches are in My Classes.' : <>Hello {name.split(' ')[0]}: the batches you teach. Mark today&apos;s class, tick the syllabus, give marks and share notes.</>}</p></div></div>
+      {!batches.length ? (manage ? <p className="section-hint">No batch of another trainer in this branch.</p> : <NoBatch />) : (
         <>
           <div className="tp-batches">
             {batches.map((b) => (
               <button key={b.id} type="button" className={`tp-batch${b.id === batchId ? ' on' : ''}`} onClick={() => setBatchId(b.id)}>
                 <strong>{b.name}</strong><small>{b.course ?? b.department}</small>
-                <span>{b.members} student{b.members === 1 ? '' : 's'}{b.timing ? ` · ${b.timing}` : ''}{b.otherBranch ? ` · ${b.otherBranch}` : ''}</span>
+                <span>{b.members} student{b.members === 1 ? '' : 's'}{b.timing ? ` · ${b.timing}` : ''}{b.otherBranch ? ` · ${b.otherBranch}` : ''}{manage ? ` · ${b.trainer ?? 'no trainer yet'}` : ''}</span>
               </button>
             ))}
           </div>
@@ -70,7 +81,7 @@ export function TrainerPanel({ batches, name }: { batches: Batch[]; name: string
                     {tab === 'tests' && <TestsTab batchId={batchId} t={t} roster={roster} onChanged={(m) => { if (m) notify(m); void reload() }} />}
                     {tab === 'notes' && <NotesTab batchId={batchId} batchName={batch.name} />}
                     {tab === 'calendar' && <CalendarTab />}
-                    {tab === 'students' && <StudentsTab roster={roster} />}
+                    {tab === 'students' && <StudentsTab roster={roster} onChanged={(m) => { if (m) notify(m); void reload() }} />}
                   </>
                 )}
               </div>
@@ -227,6 +238,15 @@ function MarksSheet({ test, roster, onChanged }: { test: TestRow; roster: Roster
     <div className="tp-sheet">
       <div className="tp-sheet-head"><strong>{test.title}</strong><span>{fmt(test.date)} · total {test.maxScore} marks{avg != null ? ` · class average ${avg}/${test.maxScore}` : ''}</span>
         <DeleteButton what={`Test “${test.title}” and its marks`} run={() => deleteTestAction(test.id)} onDone={() => onChanged()} /></div>
+      <div className="tp-test-files">
+        {test.files.map((f) => (
+          <span key={f.id} className="tp-test-file"><a href={`/api/test-files/${f.id}`}><FileText size={13} /> {f.name}</a>
+            <DeleteButton word="Remove" what={`file ${f.name}`} text={`${f.name} is taken off this test; students no longer see it.`} done="File removed" run={() => deleteTestFileAction(f.id)} onDone={() => onChanged()} /></span>
+        ))}
+        <label className="filter-button" style={{ cursor: 'pointer' }}><Plus size={13} /> {test.files.length ? 'Add files' : 'Add files (question paper, answer key…)'}
+          <input type="file" multiple accept="application/pdf,image/*" hidden onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ''; if (!files.length) return
+            start(async () => { const problem = await uploadTestFiles(test.id, files); if (problem) setError(problem); onChanged(problem ? undefined : `${files.length} file${files.length === 1 ? '' : 's'} added to ${test.title}`) }) }} /></label>
+      </div>
       <div className="table-scroll"><table>
         <thead><tr><th>Student</th><th>Marks obtained</th><th>%</th><th>Answer sheet</th></tr></thead>
         <tbody>{roster.map((r) => {
@@ -259,13 +279,22 @@ function NewTest({ batchId, onClose, onDone }: { batchId: string; onClose: () =>
     <Modal title="New test" onClose={onClose}>
       <form onSubmit={(e) => {
         e.preventDefault(); const fd = new FormData(e.currentTarget)
-        start(async () => { const r = await createTestAction(batchId, { title: String(fd.get('title') ?? ''), date: String(fd.get('date') ?? ''), maxScore: Number(fd.get('max')) }); if (!r.ok) return setError(r.error); onDone(r.data!.id) })
+        const files = (fd.getAll('files') as File[]).filter((f) => f.size > 0)
+        start(async () => {
+          const r = await createTestAction(batchId, { title: String(fd.get('title') ?? ''), date: String(fd.get('date') ?? ''), maxScore: Number(fd.get('max')) })
+          if (!r.ok) return setError(r.error)
+          const problem = files.length ? await uploadTestFiles(r.data!.id, files) : null
+          if (problem) setError(`The test was added, but a file was not: ${problem}`)
+          onDone(r.data!.id)
+        })
       }}>
         <div className="form-grid">
           <label style={{ gridColumn: '1 / -1' }}>Test title<span className="required-mark">*</span><input name="title" required placeholder="e.g. Unit test 1 — HTML & CSS" /></label>
           <label>Test date<span className="required-mark">*</span><input name="date" type="date" required defaultValue={todayIso()} /></label>
           <label>Total marks<span className="required-mark">*</span><input name="max" type="number" min={1} max={1000} required defaultValue={50} /></label>
+          <label style={{ gridColumn: '1 / -1' }}>Files (optional: question paper, answer key… PDF or pictures, several at once)<input name="files" type="file" multiple accept="application/pdf,image/*" /></label>
         </div>
+        <p className="section-hint" style={{ margin: '4px 0 0' }}>The students of this batch see the test, its files and their marks in their portal.</p>
         <Err msg={error} />
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Adding…' : 'Add test'}</button></div>
       </form>
@@ -403,19 +432,44 @@ function CalendarTab() {
   )
 }
 
-function StudentsTab({ roster }: { roster: RosterRow[] }) {
+/** The batch's students; their capstone project: the title and tools the student gave, checked (and corrected) and approved here. */
+function StudentsTab({ roster, onChanged }: { roster: RosterRow[]; onChanged: (m?: string) => void }) {
+  const [checking, setChecking] = useState<RosterRow | null>(null)
   if (!roster.length) return <p className="section-hint">No students in this batch yet.</p>
   return (
-    <div className="table-scroll"><table>
-      <thead><tr><th>Student</th><th>Attendance</th><th>Average score</th><th>Capstone</th></tr></thead>
-      <tbody>{roster.map((r) => (
-        <tr key={r.registrationId}>
-          <td><strong>{r.name}</strong><small style={{ display: 'block' }}>{r.regNo}</small></td>
-          <td><span className={`status-badge status-${r.pct >= 80 ? 'green' : r.pct >= 60 ? 'amber' : 'red'}`}><span className="status-dot" />{r.pct}%</span></td>
-          <td>{r.avgScore == null ? '—' : `${r.avgScore}% (${r.graded} graded)`}</td>
-          <td>{r.capstoneApproved ? 'Approved' : r.capstoneId ? 'Submitted' : '—'}</td>
-        </tr>
-      ))}</tbody>
-    </table></div>
+    <>
+      <div className="table-scroll"><table>
+        <thead><tr><th>Student</th><th>Attendance</th><th>Average score</th><th>Capstone project</th><th /></tr></thead>
+        <tbody>{roster.map((r) => (
+          <tr key={r.registrationId}>
+            <td><strong>{r.name}</strong><small style={{ display: 'block' }}>{r.regNo}</small></td>
+            <td><span className={`status-badge status-${r.pct >= 80 ? 'green' : r.pct >= 60 ? 'amber' : 'red'}`}><span className="status-dot" />{r.pct}%</span></td>
+            <td>{r.avgScore == null ? '—' : `${r.avgScore}% (${r.graded} graded)`}</td>
+            <td>{r.capstoneId ? <><strong>{r.capstoneTitle ?? 'Untitled'}</strong>{r.capstoneTools && <small style={{ display: 'block' }}>{r.capstoneTools}</small>}</> : <small>Not sent yet</small>}</td>
+            <td>{r.capstoneApproved ? <span className="status-badge status-green"><span className="status-dot" />Approved</span>
+              : r.capstoneId ? <button type="button" className="filter-button" onClick={() => setChecking(r)}><Check size={13} /> Check &amp; approve</button> : null}</td>
+          </tr>
+        ))}</tbody>
+      </table></div>
+      {checking && <ApproveProject r={checking} onClose={() => setChecking(null)} onDone={() => { setChecking(null); onChanged(`${checking.name}’s project approved: it prints on the project certificate`) }} />}
+    </>
+  )
+}
+
+function ApproveProject({ r, onClose, onDone }: { r: RosterRow; onClose: () => void; onDone: () => void }) {
+  const [f, setF] = useState({ title: r.capstoneTitle ?? '', tools: r.capstoneTools ?? '' })
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  return (
+    <Modal title={`Capstone project — ${r.name}`} onClose={onClose}>
+      <p className="section-hint" style={{ margin: '-8px 0 12px' }}>Check the title and the tools the student sent; correct the spelling if needed. Once approved, the title prints on their project certificate and cannot be changed.</p>
+      <div className="form-grid" style={{ gridTemplateColumns: '1fr' }}>
+        <label>Project title<span className="required-mark">*</span><input value={f.title} maxLength={120} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
+        <label>Tools used<input value={f.tools} maxLength={300} onChange={(e) => setF({ ...f, tools: e.target.value })} /></label>
+      </div>
+      <Err msg={error} />
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button>
+        <button type="button" className="button primary" disabled={pending || f.title.trim().length < 3} onClick={() => start(async () => { const x = await approveCapstoneAction(r.capstoneId!, f); if (!x.ok) return setError(x.error); onDone() })}><Check size={14} /> {pending ? 'Approving…' : 'Approve project'}</button></div>
+    </Modal>
   )
 }

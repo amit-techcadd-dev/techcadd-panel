@@ -2,13 +2,14 @@ import { revalidatePath } from 'next/cache'
 import { getActor } from '@/lib/auth/current'
 import { branchEmailBlock } from '@/lib/config/store'
 import { withTenant } from '@/lib/db/withTenant'
-import { createNote, setSyllabusFile, updateNote, uploadAnswerSheet } from '@/modules/teaching/service'
+import { addTestFile, createNote, setSyllabusFile, updateNote, uploadAnswerSheet } from '@/modules/teaching/service'
 import { userMessage } from '@/lib/errors'
 
 export const dynamic = 'force-dynamic'
 
 // Teaching uploads (multipart), as a route so files up to 10 MB fit: `what` = syllabus (courseId + file),
-// note (batchId, title, body, url, shareStudents, shareTrainers + optional file; noteId: change that note) or sheet (testId, registrationId + file).
+// note (batchId, title, body, url, shareStudents, shareTrainers + optional file; noteId: change that note), testfile
+// (testId + file: a test's question paper, answer key…) or sheet (testId, registrationId + file).
 export async function POST(req: Request) {
   const origin = req.headers.get('origin')
   const host = req.headers.get('x-forwarded-host') ?? req.headers.get('host')
@@ -34,6 +35,9 @@ export async function POST(req: Request) {
       }
       const noteId = text('noteId')
       data = await withTenant<unknown>(actor, (tx) => (noteId ? updateNote(tx, actor, noteId, input, file) : createNote(tx, actor, input, file)))
+    } else if (what === 'testfile') {
+      if (!file) throw new Error('Choose the file')
+      data = await withTenant<unknown>(actor, (tx) => addTestFile(tx, actor, text('testId') ?? '', file))
     } else if (what === 'sheet') {
       if (!file) throw new Error('Choose the photo of the answer sheet')
       data = await withTenant(actor, (tx) => uploadAnswerSheet(tx, actor, text('testId') ?? '', text('registrationId') ?? '', file))

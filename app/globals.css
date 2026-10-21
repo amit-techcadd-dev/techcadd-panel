@@ -2138,3 +2138,8 @@ button.db-stat { width: 100%; text-align: left; cursor: pointer; font: inherit; 
 .panel-footer a:hover { color: var(--indigo-600); text-decoration: underline; }
 .pf-copy { color: var(--faint); }
 @media print { .panel-footer { display: none; } }
+
+/* a test's files (My Classes → Tests & marks) */
+.tp-test-files { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 12px; }
+.tp-test-file { display: inline-flex; align-items: center; gap: 4px; padding: 4px 4px 4px 10px; border: 1px solid #e3e6f3; border-radius: 10px; font-size: 12.5px; }
+.tp-test-file a { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); text-decoration: none; }

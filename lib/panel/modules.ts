@@ -3,7 +3,7 @@ import type { Action, Resource } from '@/lib/auth/permissions'
 
 type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
-  | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students' | 'Student Requests'
+  | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Class Management' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students' | 'Student Requests'
   | 'Fees' | 'Collection' | 'Students' | 'Courses' | 'Reports' | 'Graphs' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Print Certificates' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Seminars & Workshops' | 'Certificate Designs' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Bulk WhatsApp' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Old System Import' | 'Settings'
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
@@ -16,6 +16,8 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'My Tickets', path: '/my-tickets', group: 'Overview', allowed: () => true },
   // the trainer's own panel, and students' project / study help from every branch
   { key: 'My Classes', path: '/my-classes', group: 'Overview', allowed: (ok) => ok('read', 'teaching') },
+  // the batches other trainers teach, for whoever works on every batch (the academic manager): the same tools as My Classes
+  { key: 'Class Management', path: '/class-management', group: 'Overview', allowed: (ok) => ok('all', 'batch') && (ok('read', 'teaching') || ok('read', 'batch')) },
   { key: 'Project Help', path: '/project-help', group: 'Overview', allowed: (ok) => ok('read', 'teaching') },
   { key: 'Random Call', path: '/calls', group: 'Overview', allowed: (ok) => ok('read', 'call') },
   { key: 'Leads', path: '/leads', group: 'Overview', allowed: (ok) => ok('read', 'enquiry') },
@@ -80,7 +82,8 @@ export const ABOUT: Record<ModuleKey, string> = {
   Overdues: 'Leads past their follow-up date and fees past their installment date.',
   'Help Desk': 'Students’ questions from the portal: answer, assign and close tickets.',
   'My Tickets': 'Tickets you raised to your branch manager or head office, and tickets given to you.',
-  'My Classes': 'Your batches: mark today’s class, tick the syllabus, give marks and share notes.',
+  'My Classes': 'The batches you teach: mark today’s class, tick the syllabus, give marks and share notes.',
+  'Class Management': 'The batches other trainers teach: attendance, syllabus, tests and marks, notes and capstone approval.',
   'Project Help': 'Students asking for project or study help: offer to help and follow up.',
   'Random Call': 'Log walk-in and phone calls, and follow them up.',
   Leads: 'People who contacted you (website, e-mail, other) but have not visited yet.',

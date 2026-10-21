@@ -198,7 +198,8 @@ async function teachBatch(tx: Tx, actor: Actor, batchId: string): Promise<BatchR
 
 /** confirmed: students of the batch who ticked it too; locked once the trainer ticked it and a student confirmed it. */
 export type BatchTopic = Topic & { coveredOn: string | null; confirmed: number; members: number; locked: boolean }
-export type TestRow = { id: string; title: string; date: string; maxScore: number; marks: { registrationId: string; score: number | null; sheetDocId: string | null }[] }
+export type TestFileRow = { id: string; name: string; size: number }
+export type TestRow = { id: string; title: string; date: string; maxScore: number; marks: { registrationId: string; score: number | null; sheetDocId: string | null }[]; files: TestFileRow[] }
 export type NoteRow = { id: string; title: string; body: string | null; url: string | null; fileName: string | null; size: number | null; batch: string | null; batchId: string | null; shareStudents: boolean; shareTrainers: boolean; by: string | null; mine: boolean; at: string }
 
 /** The batch's syllabus with what is covered (and when), its tests with every student's marks. */
@@ -214,10 +215,13 @@ export async function batchTeaching(tx: Tx, actor: Actor, batchId: string) {
   const marks = tests.length ? (await tx.execute<{ test_id: string; registration_id: string; score: number | null; sheet_doc_id: string | null }>(sql`
     select test_id, registration_id, score, sheet_doc_id from assessments where test_id in (${sql.join(tests.map((t) => sql`${t.id}::uuid`), sql`, `)})`)).rows : []
   const file = b.course_id ? (await tx.execute<{ file_name: string }>(sql`select file_name from course_syllabus_files where course_id = ${b.course_id}`)).rows[0] : null
+  const tfiles = tests.length ? (await tx.execute<{ id: string; test_id: string; file_name: string; size_bytes: number }>(sql`
+    select id, test_id, file_name, size_bytes from test_files where test_id in (${sql.join(tests.map((t) => sql`${t.id}::uuid`), sql`, `)}) order by uploaded_at`)).rows : []
   return {
     courseId: b.course_id, syllabusFile: file?.file_name ?? null,
     topics: topics.map((t) => ({ id: t.id, module: t.module, title: t.title, details: t.details, sort: t.sort_order, coveredOn: t.covered_on, confirmed: t.confirmed, members, locked: !!t.covered_on && t.confirmed > 0 })) as BatchTopic[],
-    tests: tests.map((t) => ({ id: t.id, title: t.title, date: t.test_date, maxScore: t.max_score, marks: marks.filter((m) => m.test_id === t.id).map((m) => ({ registrationId: m.registration_id, score: m.score, sheetDocId: m.sheet_doc_id })) })) as TestRow[],
+    tests: tests.map((t) => ({ id: t.id, title: t.title, date: t.test_date, maxScore: t.max_score, marks: marks.filter((m) => m.test_id === t.id).map((m) => ({ registrationId: m.registration_id, score: m.score, sheetDocId: m.sheet_doc_id })),
+      files: tfiles.filter((f) => f.test_id === t.id).map((f) => ({ id: f.id, name: f.file_name, size: f.size_bytes })) })) as TestRow[],
   }
 }
 
@@ -280,6 +284,38 @@ async function testOf(tx: Tx, actor: Actor, testId: string) {
   if (!t) throw new Error('Test not found')
   await teachBatch(tx, actor, t.batch_id)
   return t
+}
+
+/** A file of a test (question paper, answer key…): the test's trainer adds as many as needed (PDF or picture, 10 MB each). */
+export async function addTestFile(tx: Tx, actor: Actor, testId: string, file: { fileName: string; bytes: Buffer }) {
+  const t = await testOf(tx, actor, testId)
+  if (!file.bytes.length) throw new Error('The file is empty')
+  if (file.bytes.length > 10 * 1024 * 1024) throw new Error('Files must be 10 MB or smaller')
+  const mime = sniffMime(file.bytes)
+  if (!mime) throw new Error('Upload a PDF or a picture (JPG, PNG, WebP)')
+  const [{ n }] = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from test_files where test_id = ${t.id}`)).rows
+  if (n >= 20) throw new Error('A test can have up to 20 files')
+  const name = (file.fileName.trim() || 'test').slice(0, 200).replace(/[\/\r\n"]/g, '_')
+  const [f] = (await tx.execute<{ id: string }>(sql`
+    insert into test_files (test_id, branch_id, file_name, mime, size_bytes, data, uploaded_by) values (${t.id}, ${t.branch_id}, ${name}, ${mime}, ${file.bytes.length}, ${file.bytes}, ${actor.userId}) returning id`)).rows
+  await audit(tx, actor, { action: 'add_test_file', entity: 'test', entityId: t.id, after: { file: name } })
+  return f
+}
+
+/** Takes a file off a test. */
+export async function deleteTestFile(tx: Tx, actor: Actor, fileId: string) {
+  const [f] = (await tx.execute<{ test_id: string; file_name: string }>(sql`select test_id, file_name from test_files where id = ${uuid.parse(fileId)}`)).rows
+  if (!f) throw new Error('File not found')
+  const t = await testOf(tx, actor, f.test_id)
+  await tx.execute(sql`delete from test_files where id = ${fileId}`)
+  await audit(tx, actor, { action: 'delete_test_file', entity: 'test', entityId: t.id, before: { file: f.file_name } })
+}
+
+/** A test's file, to download (the database shows it only to the test's branch, its trainer, and its batch's students). */
+export async function testFile(tx: Tx, id: string) {
+  if (!uuid.safeParse(id).success) return null
+  const [f] = (await tx.execute<{ file_name: string; mime: string; data: Buffer }>(sql`select file_name, mime, data from test_files where id = ${id}`)).rows
+  return f ?? null
 }
 
 /** Marks obtained per student (empty = not marked yet). Each is the student's grade for this test. */

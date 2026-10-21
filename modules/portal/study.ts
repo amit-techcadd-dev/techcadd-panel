@@ -14,6 +14,8 @@ export type StudyGrade = { kind: 'assignment' | 'test' | 'capstone'; title: stri
   tools: string | null }
 /** coveredOn: the trainer ticked it for the batch; doneByMe: the student ticked it; both = complete, and locked. */
 export type StudyTopic = { id: string; module: string | null; title: string; coveredOn: string | null; doneByMe: string | null }
+/** A test of the student's batch: their marks once the trainer gives them (null before), and its files (question paper…). */
+export type StudyTest = { id: string; title: string; date: string; maxScore: number; score: number | null; files: { id: string; name: string }[] }
 export type StudyLetter = { id: string; refNo: string; status: string; offerIssuedAt: string | null; completedAt: string | null }
 
 export type Study = {
@@ -29,6 +31,8 @@ export type Study = {
   letters: StudyLetter[]
   /** The course syllabus, with what the student's batch has covered (and when). */
   courseId: string | null; syllabus: StudyTopic[]; syllabusFile: boolean
+  /** every test of the student's batches, newest first */
+  tests: StudyTest[]
 }
 
 export async function myStudy(tx: Tx, actor: Actor): Promise<Study[]> {
@@ -69,6 +73,13 @@ export async function myStudy(tx: Tx, actor: Actor): Promise<Study[]> {
   const covered = (await tx.execute<{ topic_id: string; covered_on: string; registration_id: string }>(sql`
     select bt.topic_id, bt.covered_on::text, m.registration_id from batch_topics bt join batch_members m on m.batch_id = bt.batch_id`)).rows
   const mine = (await tx.execute<{ topic_id: string; registration_id: string; done_at: string }>(sql`select topic_id, registration_id, done_at from student_topics`)).rows // the student rule: theirs
+  // tests of the student's batches (student rule: their batches), their own marks, and each test's files
+  const tests = (await tx.execute<{ id: string; title: string; test_date: string; max_score: number; registration_id: string; score: number | null }>(sql`
+    select t.id, t.title, t.test_date::text, t.max_score, m.registration_id, a.score
+    from tests t join batch_members m on m.batch_id = t.batch_id left join assessments a on a.test_id = t.id and a.registration_id = m.registration_id
+    order by t.test_date desc, t.created_at desc`)).rows
+  const testFiles = tests.length ? (await tx.execute<{ id: string; test_id: string; file_name: string }>(sql`
+    select id, test_id, file_name from test_files where test_id in (${sql.join([...new Set(tests.map((t) => t.id))].map((x) => sql`${x}::uuid`), sql`, `)}) order by uploaded_at`)).rows : []
   const files = courseIds.length ? (await tx.execute<{ course_id: string }>(sql`select course_id from course_syllabus_files where course_id in (${sql.join(courseIds.map((c) => sql`${c}::uuid`), sql`, `)})`)).rows.map((f) => f.course_id) : []
 
   const out: Study[] = []
@@ -91,6 +102,7 @@ export async function myStudy(tx: Tx, actor: Actor): Promise<Study[]> {
         return { id: t.id, module: t.module, title: t.title, coveredOn: covered.find((c) => c.topic_id === t.id && c.registration_id === r.id)?.covered_on ?? null, doneByMe: me ? new Date(me.done_at).toISOString() : null }
       }),
       installments: (sched?.installments ?? []).map((i) => ({ dueDate: i.dueDate, amount: i.amount, status: i.status })),
+      tests: tests.filter((t) => t.registration_id === r.id).map((t) => ({ id: t.id, title: t.title, date: t.test_date, maxScore: t.max_score, score: t.score, files: testFiles.filter((f) => f.test_id === t.id).map((f) => ({ id: f.id, name: f.file_name })) })),
       letters: hidden.letters.filter((l) => l.registration_id === r.id).map((l) => ({
         id: l.id, refNo: l.ref_no, status: l.status, offerIssuedAt: l.offer_issued_at ? new Date(l.offer_issued_at).toISOString() : null, completedAt: l.completed_at ? new Date(l.completed_at).toISOString() : null,
       })),

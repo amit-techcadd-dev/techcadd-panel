@@ -34,7 +34,7 @@ import { removeBranch, removeRecord, type Removable } from '@/modules/ops/remove
 import { acceptShare, askShare, declineShare, endShare, placeShare, type ShareAsk } from '@/modules/registrations/shares'
 import { branchMatchDetails, branchMatches, type MatchQuery } from '@/modules/people/matches'
 import { deleteAnnouncementTemplate, fillTemplate, resetTemplate as resetMessageTemplate, resolveTemplate, saveAnnouncementTemplate, saveTemplate as saveMessageTemplate } from '@/modules/templates/service'
-import { askForHelp, batchTeaching, chooseHelper, closeHelp, courseSyllabus, createTest, decideSyllabusChange, deleteNote, deleteTest, helpMails, listNotes, markMyTopic, offerHelp, saveSyllabus, saveTestMarks, setDayTopics, setSyllabusFile, setTopicCovered, studentHelp, teachingCalendar, withdrawOffer, type HelpInput, type TestInput, type TopicInput } from '@/modules/teaching/service'
+import { askForHelp, batchTeaching, chooseHelper, closeHelp, courseSyllabus, createTest, decideSyllabusChange, deleteNote, deleteTest, deleteTestFile, helpMails, listNotes, markMyTopic, offerHelp, saveSyllabus, saveTestMarks, setDayTopics, setSyllabusFile, setTopicCovered, studentHelp, teachingCalendar, withdrawOffer, type HelpInput, type TestInput, type TopicInput } from '@/modules/teaching/service'
 import { assignTicket, closeTicket, escalateTicket, postAnnouncement, raiseInternalTicket, raiseTicket, rateTicket, removeAnnouncement, replyTicket, setAnnouncementPinned, setTicketPriority, ticketAssignees, ticketMessages, type AnnouncementInput, type InternalTicketInput, type RaiseTicketInput } from '@/modules/support/service'
 import { branches } from '@/lib/db/schema'
 import { appOrigin } from '@/lib/app-url'
@@ -1737,6 +1737,13 @@ export async function saveTestMarksAction(testId: string, rows: { registrationId
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   return run(() => withTenant(actor, (tx) => saveTestMarks(tx, actor, testId, rows)))
+}
+/** Takes a file (question paper, answer key…) off a test. */
+export async function deleteTestFileAction(fileId: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => deleteTestFile(tx, actor, fileId)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
 }
 export async function deleteTestAction(testId: string) {
   const { actor } = await getActor()

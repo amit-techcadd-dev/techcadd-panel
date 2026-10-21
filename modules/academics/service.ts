@@ -214,7 +214,8 @@ export async function approveCapstone(tx: Tx, actor: Actor, assessmentId: string
   return u
 }
 
-export async function listBatches(tx: Tx, actor: Actor) {
+/** scope: mine = batches this person teaches (My Classes); others = the rest of the branch (Class Management, "Every batch"). */
+export async function listBatches(tx: Tx, actor: Actor, scope: 'mine' | 'others' | 'all' = 'all') {
   if (!can(actor, 'read', 'batch') && !can(actor, 'read', 'teaching')) throw new Error('Forbidden: read batch') // a trainer sees their own batches
   const res = await tx.execute<{ id: string; name: string; department: string; course: string | null; trainer: string | null; timing: string | null; capacity: number | null; members: number; trainer_id: string | null; other_branch: string | null; trainer_label: string | null }>(sql`
     select b.id, b.name, d.name as department, c.title as course, u.name as trainer, b.trainer_id, b.timing, b.capacity,
@@ -226,7 +227,8 @@ export async function listBatches(tx: Tx, actor: Actor) {
     left join lateral (select x.branch_label, x.trainer_label from trainer_requests x where x.batch_id = b.id and x.trainer_id = b.trainer_id and x.status = 'accepted' order by x.decided_at desc limit 1) tr on true
     where b.is_active order by b.created_at desc`)
   const all = res.rows.map((r) => ({ id: r.id, name: r.name, department: r.department, course: r.course, trainer: r.trainer_label ?? r.trainer, trainerId: r.trainer_id, timing: r.timing, capacity: r.capacity, members: r.members, otherBranch: r.other_branch }))
-  return !everyBatch(actor) ? all.filter((b) => b.trainerId === actor.userId) : all
+  if (scope === 'mine' || !everyBatch(actor)) return all.filter((b) => b.trainerId === actor.userId)
+  return scope === 'others' ? all.filter((b) => b.trainerId !== actor.userId) : all
 }
 
 export type RosterRow = { registrationId: string; regNo: string; name: string; pct: number; avgScore: number | null; graded: number; present: boolean | null; capstoneId: string | null; capstoneApproved: boolean

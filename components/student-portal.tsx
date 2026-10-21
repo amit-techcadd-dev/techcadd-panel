@@ -129,7 +129,7 @@ export function StudentPortal(p: Props) {
             <div className="pt-card pt-empty"><span className="pt-empty-ic"><GraduationCap size={30} /></span><h2>No enrolment yet</h2><p>We could not find a course on your account. Please contact your branch office.</p></div>
           ) : (
             <div className="pt-fade" key={`${tab}-${regId}`}>
-              {tab === 'home' && <HomeTab p={p} s={s} item={item} go={go} />}
+              {tab === 'home' && <HomeTab p={p} s={s} item={item} go={go} say={say} />}
               {tab === 'course' && <CourseTab s={s} />}
               {tab === 'learn' && <LearnTab s={s} notes={p.notes} />}
               {tab === 'fees' && <FeesTab s={s} item={item} />}
@@ -242,7 +242,7 @@ const greeting = () => { const h = istNow().getUTCHours(); return h < 12 ? 'Good
 
 // ---- Home
 
-function HomeTab({ p, s, item, go }: { p: Props; s: Study; item: PortalItem; go: (t: Tab) => void }) {
+function HomeTab({ p, s, item, go, say }: { p: Props; s: Study; item: PortalItem; go: (t: Tab) => void; say: (m: string) => void }) {
   const f = item.fee, c = item.cert, el = c?.eligibility
   const min = el?.minAttendancePct ?? 80
   const next = nextClass(s)
@@ -328,6 +328,8 @@ function HomeTab({ p, s, item, go }: { p: Props; s: Study; item: PortalItem; go:
           </div>
         </Card>
       </div>
+      {/* the capstone project: named here, approved by the trainer (or the academic manager), printed on the project certificate */}
+      <ProjectCard s={s} say={say} />
     </>
   )
 }
@@ -564,6 +566,26 @@ function GradesTab({ s, say }: { s: Study; say: (m: string) => void }) {
         <Kpi icon={BadgeCheck} tone={cap.some((c) => c.approved) ? 'green' : 'violet'} label="Capstone project" value={cap.some((c) => c.approved) ? 'Approved' : cap.length ? 'Submitted' : 'Not yet'} sub="needed for the certificate" />
       </div>
       <ProjectCard s={s} say={say} />
+      {/* every test of the batch: its date and total, the marks once given, and its files (question paper…) */}
+      <Card title="Tests" icon={FileText} aside={s.tests.length ? <Pill tone="indigo">{s.tests.length}</Pill> : undefined}>
+        {!s.tests.length ? <Empty icon={FileText} title="No tests yet" text="Tests your trainer gives your batch show up here, with your marks and any files." /> : (
+          <div className="pt-grades">
+            {s.tests.map((t) => {
+              const pct = t.score != null ? pctOf(t.score, t.maxScore) : null
+              const tone: Tone = pct == null ? 'indigo' : pct >= 75 ? 'green' : pct >= 50 ? 'amber' : 'red'
+              return (
+                <div key={t.id} className="pt-grade">
+                  <span className="pt-tile-ic t-sky"><FileText size={17} /></span>
+                  <div className="pt-grade-t"><strong>{t.title}</strong><small>{fmt(t.date)} · total {t.maxScore} marks</small>
+                    {t.files.length > 0 && <small>{t.files.map((f, i) => <span key={f.id}>{i > 0 ? ' · ' : ''}<a href={`/api/test-files/${f.id}`} target="_blank" rel="noreferrer">{f.name}</a></span>)}</small>}
+                    {pct != null && <Bar pct={pct} tone={tone} />}</div>
+                  {pct == null ? <Pill>Not marked yet</Pill> : <div className={`pt-score c-${tone}`}><strong>{pct}%</strong><small>{t.score}/{t.maxScore}</small></div>}
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </Card>
       <Card title="All grades" icon={Award}>
         {!s.grades.length ? <Empty icon={Award} title="No grades yet" text="Your trainer adds marks after tests and assignments." /> : (
           <div className="pt-grades">

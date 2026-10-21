@@ -3,7 +3,7 @@
 // education, check & send) with every required field marked; the institute adds the course and the fees afterwards.
 // The link belongs to the browser that opened it first: its key is kept by this page (in this browser's storage).
 import { useEffect, useRef, useState, useTransition } from 'react'
-import { BookOpen, Check, ChevronLeft, ChevronRight, ClipboardCheck, Lock, Phone, ShieldCheck, User } from 'lucide-react'
+import { BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardCheck, Lock, Phone, ShieldCheck, User } from 'lucide-react'
 import { openRegLinkAction, submitRegLinkAction } from '@/app/join-actions'
 import type { PublicLink } from '@/modules/registrations/links'
 
@@ -133,7 +133,7 @@ export function JoinForm({ token }: { token: string }) {
                   <div className="rl-grid">
                     {field('firstName', 'First name', <input value={f.firstName} onChange={set('firstName')} autoComplete="given-name" maxLength={100} />)}
                     {field('lastName', 'Last name', <input value={f.lastName} onChange={set('lastName')} autoComplete="family-name" maxLength={100} />)}
-                    {field('dob', 'Date of birth', <input type="date" value={f.dob} onChange={set('dob')} max={new Date().toISOString().slice(0, 10)} />)}
+                    {field('dob', 'Date of birth', <DateOfBirth value={f.dob} onChange={set('dob')} />, { hint: f.dob ? new Date(`${f.dob}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Tap to pick the date from the calendar' })}
                     {field('gender', 'Gender', <div className="rl-seg" role="radiogroup">{Object.entries(GENDER).map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={f.gender === v} className={f.gender === v ? 'on' : ''} onClick={() => { setF({ ...f, gender: v }); setErrs(({ gender: _g, ...rest }) => rest) }}>{l}</button>)}</div>)}
                     {field('aadhaarNo', 'Aadhaar number', <input value={f.aadhaarNo} onChange={set('aadhaarNo')} inputMode="numeric" maxLength={14} placeholder="12 digits" />, { required: false, wide: true, hint: 'Kept safe by the institute; only the last 4 digits are shown to staff.' })}
                   </div>
@@ -177,6 +177,18 @@ export function JoinForm({ token }: { token: string }) {
   )
 }
 
+/** The date of birth: a calendar opens on a tap (the field itself or its calendar button). */
+function DateOfBirth({ value, onChange }: { value: string; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void }) {
+  const ref = useRef<HTMLInputElement>(null)
+  const open = () => { try { ref.current?.showPicker() } catch { ref.current?.focus() } }
+  return (
+    <div className="rl-date">
+      <input ref={ref} type="date" value={value} onChange={onChange} onClick={open} max={new Date().toISOString().slice(0, 10)} min="1940-01-01" aria-label="Date of birth" />
+      <button type="button" onClick={open} aria-label="Open the calendar" tabIndex={-1}><CalendarDays size={19} /></button>
+    </div>
+  )
+}
+
 const CSS = `
 .rl { min-height: 100vh; padding: 24px 14px 32px; display: grid; justify-items: center; align-content: start; gap: 14px; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: #10142e;
   background: radial-gradient(1200px 500px at 10% -10%, #21c1bd55, transparent 60%), radial-gradient(900px 500px at 110% 10%, #4a4af455, transparent 60%), linear-gradient(160deg, #0b2a5a, #10186a 60%, #1b1f7a); }
@@ -207,6 +219,11 @@ const CSS = `
 .rl-field input:focus, .rl-field select:focus, .rl-field textarea:focus { outline: none; border-color: #4a4af4; box-shadow: 0 0 0 4px #4a4af41f; }
 .rl-field.bad input, .rl-field.bad select, .rl-field.bad textarea, .rl-field.bad .rl-seg { border-color: #dc2626; box-shadow: 0 0 0 3px #dc26261a; }
 .rl-field small { color: #6b7394; font-size: 12px; }
+.rl-date { position: relative; }
+.rl-date input { padding-right: 48px !important; cursor: pointer; color-scheme: light; }
+.rl-date input::-webkit-calendar-picker-indicator { opacity: 0; position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+.rl-date button { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 10px; background: #eef0ff; color: #3b3fd8; cursor: pointer; }
+.rl-field.bad .rl-date button { background: #fef2f2; color: #dc2626; }
 .rl-field small.rl-err { color: #dc2626; font-weight: 600; }
 .rl-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border: 1.5px solid #dfe2ef; border-radius: 12px; }
 .rl-seg button { height: 38px; border: 0; border-radius: 9px; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: #3a4062; cursor: pointer; }

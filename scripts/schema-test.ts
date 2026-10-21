@@ -68,8 +68,9 @@ async function main() {
     const open = (await pool.query<{ t: string; u: boolean; d: boolean }>(`select t, has_table_privilege('techcadd_app', t, 'UPDATE') u, has_table_privilege('techcadd_app', t, 'DELETE') d from unnest($1::text[]) t`, [LOCKED])).rows.filter((r) => r.u || r.d)
     check('append-only and immutable tables cannot be changed or emptied by the app', !open.length, open.map((r) => `${r.t}${r.u ? ' UPDATE' : ''}${r.d ? ' DELETE' : ''}`).join(', '))
     const wide = (await pool.query<{ n: number }>(`select count(*)::int n from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname = 'public' and c.relkind in ('r','p') and has_table_privilege('techcadd_app', c.oid, 'DELETE')`)).rows[0].n
-    // 20 before the delete buttons (0096: requests, tickets, unused categories and events, help requests); money and history stay LOCKED above
-    check('DELETE is granted on few tables (where the code removes rows)', wide <= 30, `${wide} tables`)
+    // 20 before the delete buttons (0096: requests, tickets, unused categories and events, help requests), then a student's own
+    // syllabus ticks (0097) and a test's files (0102); money and history stay LOCKED above
+    check('DELETE is granted on few tables (where the code removes rows)', wide <= 35, `${wide} tables`)
     console.log(`(${code.size} tables, ${[...code.values()].reduce((n, c) => n + c.columns.length, 0)} columns)`)
   } catch (e) { console.error(e); failed++ }
   await pool.end()

@@ -189,3 +189,20 @@ export const studentTopics = pgTable(
   },
   (t) => [primaryKey({ columns: [t.registrationId, t.topicId] }), index('student_topics_topic_idx').on(t.topicId)],
 )
+
+// Files of a test (question paper, answer key…), as many as needed; the students of its batch download them.
+export const testFiles = pgTable(
+  'test_files',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    testId: uuid('test_id').notNull().references(() => tests.id, { onDelete: 'cascade' }),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    fileName: text('file_name').notNull(),
+    mime: text('mime').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    data: bytea('data').notNull(),
+    uploadedBy: uuid('uploaded_by').references(() => users.id),
+    uploadedAt: timestamp('uploaded_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('test_files_test_idx').on(t.testId, t.uploadedAt)],
+)
