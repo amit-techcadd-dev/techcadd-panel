@@ -28,14 +28,18 @@ async function main() {
     check('only the hash of the token is kept', (await pool.query('select 1 from registration_links where token_hash = $1', [l.token])).rowCount === 0)
 
     const first = await openRegLink(l.token, null)
-    check('the first browser opens it and gets its key', first.ok && !!first.key && first.occupationTypes.length >= 0)
+    check('the first browser opens it and gets its key', first.ok && !!first.key)
     const key = first.ok ? first.key! : ''
     const other = await openRegLink(l.token, null)
     check('another browser is turned away', !other.ok && /another phone or computer/.test(other.why))
     check('the same browser opens it again (refresh)', (await openRegLink(l.token, key)).ok)
-    await fails('the course or a missing date of birth is refused', () => submitRegLink(l.token, key, { firstName: 'Link', phone: '9876500011' }), /date of birth/)
-    await fails('sending from another browser is refused', () => submitRegLink(l.token, 'wrong-key', { firstName: 'Link', phone: '9876500011', dob: '2004-05-06' }), /not valid/)
-    await submitRegLink(l.token, key, { firstName: 'Link', lastName: 'Student', phone: '9876500011', dob: '2004-05-06', fatherName: 'Dad', aadhaarNo: null, email: '' })
+    const [occ] = (await pool.query(`select id from lookups where kind = 'occupation_type' limit 1`)).rows
+    const full = { firstName: 'Link', lastName: 'Student', phone: '9876500011', dob: '2004-05-06', gender: 'male', email: 'link.student@example.com', address: '12 Model Town, Jalandhar',
+      fatherName: 'Dad', motherName: 'Mom', guardianPhone: '9876500012', occupationTypeId: occ?.id, qualification: 'B.Tech', schoolOrCollege: 'LPU', aadhaarNo: null, altPhone: '' }
+    await fails('every required field is asked for (date of birth, gender, parents, address…)', () => submitRegLink(l.token, key, { firstName: 'Link', phone: '9876500011' }), /date of birth[\s\S]*gender[\s\S]*father/i)
+    await fails('sending from another browser is refused', () => submitRegLink(l.token, 'wrong-key', full), /another phone or computer/)
+    await fails('a page that lost its key is told to open the link again', () => submitRegLink(l.token, null, full), /open the link again/)
+    await submitRegLink(l.token, key, full)
     const after = await openRegLink(l.token, key)
     check('once sent, the link is closed', !after.ok && /already sent/.test(after.why))
 

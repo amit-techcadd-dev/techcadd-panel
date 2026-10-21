@@ -106,7 +106,7 @@ export function EventSignup({ e }: { e: PublicEvent }) {
   )
 }
 
-export const CSS = `
+const CSS = `
 .es { min-height: 100vh; background: linear-gradient(160deg, #0b4a73 0%, #10186a 55%, #21c1bd 140%); padding: 20px 14px 30px; display: grid; justify-items: center; align-content: start; gap: 12px; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: #0f1437; }
 .es-card { width: 100%; max-width: 620px; background: #fff; border-radius: 20px; padding: 22px 20px; box-shadow: 0 24px 60px -20px #0009; }
 .es-head { text-align: center; display: grid; justify-items: center; gap: 6px; padding-bottom: 14px; border-bottom: 1px solid #eef0f6; }

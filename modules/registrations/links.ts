@@ -18,23 +18,25 @@ const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 const TOKEN = /^[\w-]{20,64}$/
 
 const optText = (max = 200) => z.preprocess((v) => (typeof v === 'string' && v.trim() ? v.trim() : null), z.string().max(max).nullable())
-/** What the student fills in: themselves only (never the course or the fees). */
+/** A field the student must fill in, with the message shown when it is empty. */
+const must = (msg: string, max = 200) => z.preprocess((v) => (typeof v === 'string' ? v.trim() : ''), z.string().min(1, msg).max(max))
+/** What the student fills in: themselves only (never the course or the fees). All but the other mobile and Aadhaar are required. */
 export const linkDetailsInput = z.object({
-  firstName: z.preprocess((v) => v ?? '', z.string().trim().min(1, 'Enter your first name').max(100)),
-  lastName: optText(100),
+  firstName: must('Enter your first name', 100),
+  lastName: must('Enter your last name', 100),
   phone: z.preprocess((v) => v ?? '', z.string().trim().refine(isValidPhone, 'Enter your 10-digit mobile number')),
   altPhone: optText(20),
-  email: z.preprocess((v) => (typeof v === 'string' && v.trim() ? v.trim() : null), z.string().email('Enter a valid e-mail address').nullable()),
+  email: z.preprocess((v) => (typeof v === 'string' ? v.trim() : ''), z.string().min(1, 'Enter your e-mail address').email('Enter a valid e-mail address, like name@example.com')),
   dob: z.preprocess((v) => v ?? '', z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter your date of birth')),
-  gender: z.enum(['male', 'female', 'other']).nullable().optional(),
-  fatherName: optText(100),
-  motherName: optText(100),
-  guardianPhone: optText(20),
-  address: optText(500),
+  gender: z.enum(['male', 'female', 'other'], { error: 'Choose your gender' }),
+  fatherName: must('Enter your father’s name', 100),
+  motherName: must('Enter your mother’s name', 100),
+  guardianPhone: z.preprocess((v) => v ?? '', z.string().trim().refine(isValidPhone, 'Enter your parent’s 10-digit mobile number')),
+  address: must('Enter your address', 500),
   aadhaarNo: z.preprocess((v) => (typeof v === 'string' && v.trim() ? v.trim() : null), z.string().refine(isValidAadhaar, 'Enter a valid 12-digit Aadhaar number').transform(cleanAadhaar).nullable()),
-  occupationTypeId: z.preprocess((v) => (v ? v : null), uuid.nullable()),
-  qualification: optText(200),
-  schoolOrCollege: optText(200),
+  occupationTypeId: z.preprocess((v) => (v ? v : ''), z.string().uuid('Choose what you are (student, working…)')),
+  qualification: must('Enter your qualification'),
+  schoolOrCollege: must('Enter your school, college or company'),
 })
 export type LinkDetails = z.output<typeof linkDetailsInput>
 
@@ -98,9 +100,9 @@ export async function markRegLinkUsed(tx: Tx, rawId: string, registrationId: str
 
 // ---- the student's side (no sign-in): every step checks the token, and the key of the browser that opened it
 
-export type PublicLink = { ok: true; branch: string; occupationTypes: { id: string; value: string }[]; key: string | null } | { ok: false; why: string }
+export type PublicLink = { ok: true; branch: string; occupationTypes: { id: string; value: string }[]; key: string } | { ok: false; why: string }
 
-/** Opening the link: the first browser gets a key (kept in a cookie by the caller); any other browser is turned away. */
+/** Opening the link: the first browser gets a key (the page keeps it, in that browser only); any other is turned away. */
 export async function openRegLink(token: string, key: string | null): Promise<PublicLink> {
   if (!TOKEN.test(token)) return { ok: false, why: 'This link is not valid.' }
   return withSystem(async (tx) => {
@@ -110,26 +112,30 @@ export async function openRegLink(token: string, key: string | null): Promise<Pu
     if (!l || l.status === 'cancelled') return { ok: false, why: 'This link is not valid any more. Ask the institute for a new one.' }
     if (l.status !== 'open') return { ok: false, why: 'Your details were already sent with this link. Thank you! The institute will contact you.' }
     if (l.expired) return { ok: false, why: 'This link has expired. Ask the institute for a new one.' }
-    let fresh: string | null = null
+    let own = key
     if (!l.open_key) {
-      fresh = randomBytes(24).toString('base64url')
-      await tx.execute(sql`update registration_links set opened_at = now(), open_key = ${hash(fresh)} where id = ${l.id}`)
+      own = randomBytes(24).toString('base64url')
+      await tx.execute(sql`update registration_links set opened_at = now(), open_key = ${hash(own)} where id = ${l.id}`)
     } else if (!key || hash(key) !== l.open_key) {
       return { ok: false, why: 'This link was already opened on another phone or computer. It works only once: ask the institute for a new link.' }
     }
     const occupationTypes = (await tx.execute<{ id: string; value: string }>(sql`select id, value from lookups where kind = 'occupation_type' and is_active order by sort_order, value`)).rows
-    return { ok: true, branch: l.branch, occupationTypes, key: fresh }
+    return { ok: true, branch: l.branch, occupationTypes, key: own! }
   })
 }
 
 /** The student sends their details: the link closes. */
 export async function submitRegLink(token: string, key: string | null, raw: unknown) {
-  if (!TOKEN.test(token) || !key) throw new Error('This link is not valid.')
+  if (!TOKEN.test(token)) throw new Error('This link is not valid.')
+  if (!key) throw new Error('This page lost its link: open the link again on this phone or computer.')
   const d = linkDetailsInput.parse(raw)
   return withSystem(async (tx) => {
     const [l] = (await tx.execute<{ id: string; status: string; expired: boolean; open_key: string | null }>(sql`
       select id, status, expires_at < now() as expired, open_key from registration_links where token_hash = ${hash(token)} for update`)).rows
-    if (!l || l.status !== 'open' || l.expired || !l.open_key || hash(key) !== l.open_key) throw new Error('This link is not valid any more. Ask the institute for a new one.')
+    if (!l || l.status === 'cancelled') throw new Error('This link is not valid any more. Ask the institute for a new one.')
+    if (l.status !== 'open') throw new Error('Your details were already sent with this link. Thank you!')
+    if (l.expired) throw new Error('This link has expired. Ask the institute for a new one.')
+    if (!l.open_key || hash(key) !== l.open_key) throw new Error('This link was opened on another phone or computer: send your details from there, or ask the institute for a new link.')
     await tx.execute(sql`update registration_links set status = 'submitted', submitted_at = now(), details = ${JSON.stringify(d)}::jsonb where id = ${l.id}`)
   })
 }
