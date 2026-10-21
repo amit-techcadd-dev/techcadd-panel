@@ -17,9 +17,9 @@ type Item = { kind: 'transfer'; row: TransferRow } | { kind: 'share'; row: Share
 const regNo = (i: Item) => (i.kind === 'transfer' ? i.row.toRegNo ?? i.row.fromRegNo : i.row.regNo)
 const KIND = { transfer: ['Request Transfer', 'status-violet'], share: ['Request Class', 'status-blue'] } as const
 
-export function StudentRequestsPanel({ acceptTransfers, acceptShares, placeTransfers, placeShares, canAccept, canPlace, batches, scope }: {
+export function StudentRequestsPanel({ acceptTransfers, acceptShares, placeTransfers, placeShares, canAccept, canPlace, canDeleteTransfer = false, canDeleteShare = false, batches, scope }: {
   acceptTransfers: TransferRow[]; acceptShares: ShareRow[]; placeTransfers: TransferRow[]; placeShares: ShareRow[]
-  canAccept: boolean; canPlace: boolean; batches: HostBatch[]; scope: string
+  canAccept: boolean; canPlace: boolean; canDeleteTransfer?: boolean; canDeleteShare?: boolean; batches: HostBatch[]; scope: string
 }) {
   const router = useRouter()
   const toAccept: Item[] = [...acceptTransfers.map((row) => ({ kind: 'transfer' as const, row })), ...acceptShares.map((row) => ({ kind: 'share' as const, row }))]
@@ -99,7 +99,7 @@ export function StudentRequestsPanel({ acceptTransfers, acceptShares, placeTrans
                   <td><div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                     <button type="button" className="filter-button" disabled={pending} onClick={() => openAccept(i, true)}>Accept</button>
                     <button type="button" className="filter-button" disabled={pending} onClick={() => openAccept(i, false)}>Turn down</button>
-                    <DeleteButton what={`${i.kind === 'transfer' ? 'Transfer' : 'Class'} request for ${i.row.name}`} run={() => removeRecordAction(i.kind, i.row.id)} onDone={() => router.refresh()} />
+                    {(i.kind === 'transfer' ? canDeleteTransfer : canDeleteShare) && <DeleteButton what={`${i.kind === 'transfer' ? 'Transfer' : 'Class'} request for ${i.row.name}`} run={() => removeRecordAction(i.kind, i.row.id)} onDone={() => router.refresh()} />}
                   </div></td>
                 </tr>
               ))}

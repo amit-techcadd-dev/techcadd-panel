@@ -37,6 +37,8 @@ export type Syllabus = { courseId: string; topics: Topic[]; file: { name: string
 
 /** Whoever approves syllabus changes (head office by default); their own edits apply at once. */
 export const approvesSyllabus = (a: Actor) => !isStudent(a) && can(a, 'approve', 'teaching')
+/** Changes or deletes other trainers' notes and tests (everyone may their own). */
+export const managesTeaching = (a: Actor) => !isStudent(a) && can(a, 'delete', 'teaching')
 
 export async function courseSyllabus(tx: Tx, courseId: string, actor?: Actor): Promise<Syllabus> {
   const id = uuid.parse(courseId)
@@ -397,7 +399,7 @@ export async function updateNote(tx: Tx, actor: Actor, id: string, raw: NoteInpu
   if (!canTeach(actor)) throw new Error('Forbidden: notes')
   const v = noteInput.parse(raw)
   const [n] = (await tx.execute<{ id: string; batch_id: string | null; file_name: string | null; title: string }>(sql`
-    select id, batch_id, file_name, title from notes where id = ${uuid.parse(id)} and deleted_at is null and (created_by = ${actor.userId} or ${approvesSyllabus(actor)}) for update`)).rows
+    select id, batch_id, file_name, title from notes where id = ${uuid.parse(id)} and deleted_at is null and (created_by = ${actor.userId} or ${managesTeaching(actor)}) for update`)).rows
   if (!n) throw new Error('Only who shared a note changes it')
   let f: { name: string; mime: string; bytes: Buffer } | null = null
   if (file && file.bytes.length) {
@@ -414,7 +416,7 @@ export async function updateNote(tx: Tx, actor: Actor, id: string, raw: NoteInpu
 }
 
 export async function deleteNote(tx: Tx, actor: Actor, id: string) {
-  const [n] = (await tx.execute<{ id: string }>(sql`update notes set deleted_at = now(), deleted_by = ${actor.userId} where id = ${uuid.parse(id)} and deleted_at is null and (created_by = ${actor.userId} or ${approvesSyllabus(actor)}) returning id`)).rows
+  const [n] = (await tx.execute<{ id: string }>(sql`update notes set deleted_at = now(), deleted_by = ${actor.userId} where id = ${uuid.parse(id)} and deleted_at is null and (created_by = ${actor.userId} or ${managesTeaching(actor)}) returning id`)).rows
   if (!n) throw new Error('Only who shared a note removes it')
 }
 

@@ -134,7 +134,7 @@ function Thread({ t, categories, priorities, now, onChanged }: { t: TicketRow; c
         <div><h2>{t.subject}</h2><small>{t.ticketNo} · {categories[t.category] ?? t.category} · {t.kind === 'internal' ? `raised by ${t.student}${t.toHeadOffice ? ', for head office' : ''}` : `${t.student}${t.regNo ? ` (${t.regNo})` : ''}`}{t.phone ? ` · ${t.phone}` : ''}</small></div>
         <div style={{ display: 'flex', gap: 6 }}>
           {t.status !== 'closed' && (t.can.answer || t.can.requester) && <button type="button" className="filter-button" disabled={pending} onClick={() => act(() => closeTicketAction(t.id), `${t.ticketNo} closed`)}><CheckCircle2 size={14} /> Close ticket</button>}
-          {(t.can.manage || (t.kind === 'internal' && t.can.requester)) && <DeleteButton what={`Ticket ${t.ticketNo}`} run={() => removeRecordAction('ticket', t.id)} onDone={() => onChanged(`${t.ticketNo} deleted`)} />}
+          {t.can.delete && <DeleteButton what={`Ticket ${t.ticketNo}`} run={() => removeRecordAction('ticket', t.id)} onDone={() => onChanged(`${t.ticketNo} deleted`)} />}
         </div>
       </div>
       {/* the ticket's handling: priority + SLA, assignee, escalation, rating */}

@@ -51,23 +51,21 @@ export async function removeRecord(tx: Tx, actor: Actor, kind: Removable, rawId:
     case 'transfer': {
       const t = await one<{ status: string; from_branch_id: string; to_branch_id: string; reason: string }>(tx, sql`select status, from_branch_id, to_branch_id, reason from registration_transfers where id = ${id} for update`)
       if (!t) throw new Error('Transfer request not found')
-      const from = mine(t.from_branch_id) && can(actor, 'create', 'transfer'), to = mine(t.to_branch_id) && can(actor, 'approve', 'transfer')
-      if (!from && !to) throw new Error('Forbidden: delete this transfer request')
+      if (!can(actor, 'delete', 'transfer') || (!mine(t.from_branch_id) && !mine(t.to_branch_id))) throw new Error('Forbidden: delete this transfer request')
       if (t.status === 'accepted') throw new Error('An accepted transfer cannot be deleted: the student, their fees and login already moved')
       return del('registration_transfers', t)
     }
     case 'share': {
       const s = await one<{ status: string; from_branch_id: string; to_branch_id: string; note: string }>(tx, sql`select status, from_branch_id, to_branch_id, note from student_shares where id = ${id} for update`)
       if (!s) throw new Error('Class request not found')
-      const from = mine(s.from_branch_id) && can(actor, 'create', 'share'), to = mine(s.to_branch_id) && (can(actor, 'approve', 'share') || can(actor, 'assign', 'share'))
-      if (!from && !to) throw new Error('Forbidden: delete this class request')
+      if (!can(actor, 'delete', 'share') || (!mine(s.from_branch_id) && !mine(s.to_branch_id))) throw new Error('Forbidden: delete this class request')
       if (s.status === 'accepted') throw new Error('The student attends these classes now: end the classes first, then delete')
       return del('student_shares', s)
     }
     case 'ticket': {
       const t = await one<{ ticket_no: string; subject: string; created_by: string | null; kind: string }>(tx, sql`select ticket_no, ticket_no || ' · ' || subject as subject, created_by, kind from support_tickets where id = ${id} for update`)
       if (!t) throw new Error('Ticket not found')
-      if (!can(actor, 'update', 'helpdesk') && !(t.kind === 'internal' && t.created_by === actor.userId)) throw new Error('Forbidden: delete this ticket')
+      if (!can(actor, 'delete', 'helpdesk') && !(t.kind === 'internal' && t.created_by === actor.userId)) throw new Error('Forbidden: delete this ticket')
       return del('support_tickets', t) // its messages go with it
     }
     case 'cert_request': {
@@ -82,25 +80,25 @@ export async function removeRecord(tx: Tx, actor: Actor, kind: Removable, rawId:
       const r = await one<{ ref_no: string; name: string; offer_issued_at: string | null; completed_at: string | null; created_by: string | null }>(tx, sql`
         select ref_no, name, offer_issued_at, completed_at, created_by from internships where id = ${id} for update`)
       if (!r) throw new Error('Internship not found')
-      if (!can(actor, 'approve', 'internship') && !(can(actor, 'create', 'internship') && r.created_by === actor.userId)) throw new Error('Forbidden: delete this internship')
+      if (!can(actor, 'delete', 'internship') && !(can(actor, 'create', 'internship') && r.created_by === actor.userId)) throw new Error('Forbidden: delete this internship')
       if (r.offer_issued_at || r.completed_at) throw new Error('A letter was issued for this internship, so it cannot be deleted: cancel it instead')
       return del('internships', r)
     }
     case 'event': {
-      if (!can(actor, 'update', 'event')) throw new Error('Forbidden: delete events')
+      if (!can(actor, 'delete', 'event')) throw new Error('Forbidden: delete events')
       const e = await one<{ title: string; joined: number }>(tx, sql`select title, (select count(*)::int from event_participants p where p.event_id = e.id) as joined from events e where id = ${id} for update`)
       if (!e) throw new Error('Event not found')
       if (e.joined) throw new Error(`${e.joined} ${e.joined === 1 ? 'person has' : 'people have'} signed up, so the event cannot be deleted: close its sign-ups instead`)
       return del('events', e)
     }
     case 'department': {
-      if (!can(actor, 'update', 'catalog')) throw new Error('Forbidden: delete course categories')
+      if (!can(actor, 'delete', 'catalog')) throw new Error('Forbidden: delete course categories')
       const d = await one<{ name: string }>(tx, sql`select name from departments where id = ${id} for update`)
       if (!d) throw new Error('Category not found')
       return del('departments', d, 'Courses, batches, leads or students use this category, so it cannot be deleted')
     }
     case 'lead_category': {
-      if (!can(actor, 'update', 'catalog')) throw new Error('Forbidden: delete lead categories')
+      if (!can(actor, 'delete', 'catalog')) throw new Error('Forbidden: delete lead categories')
       const c = await one<{ name: string }>(tx, sql`select name from lead_categories where id = ${id} for update`)
       if (!c) throw new Error('Category not found')
       return del('lead_categories', c, 'Calls or leads are in this category, so it cannot be deleted: switch it off instead')
@@ -108,7 +106,7 @@ export async function removeRecord(tx: Tx, actor: Actor, kind: Removable, rawId:
     case 'help_request': {
       const h = await one<{ request_no: string; title: string; branch_id: string }>(tx, sql`select request_no, request_no || ' · ' || title as title, branch_id from help_requests where id = ${id} for update`)
       if (!h) throw new Error('Request not found')
-      if (!can(actor, 'update', 'helpdesk') || !mine(h.branch_id)) throw new Error('Forbidden: delete help requests')
+      if (!can(actor, 'delete', 'helpdesk') || !mine(h.branch_id)) throw new Error('Forbidden: delete help requests')
       return del('help_requests', h) // the trainers' offers go with it
     }
   }

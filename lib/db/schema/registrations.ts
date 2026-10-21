@@ -1,4 +1,5 @@
-import { boolean, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import { boolean, check, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { branches, courses, departments, lookups, users } from './core'
 import { enquiries, persons } from './admissions'
 import type { FeePlan } from '@/modules/fees/plan'
@@ -89,3 +90,25 @@ export const registrationEvents = pgTable(
 export type CustomCourse = { durationWeeks: number | null; feeMode: 'modules' | 'total'; modules: { name: string; fee: number | null }[] }
 
 export type RegistrationStatus = (typeof registrationStatusEnum.enumValues)[number]
+
+// A one-time registration link (modules/registrations/links.ts): the student fills in their details, the counselor
+// registers them. Only hashes of the token and of the opening browser's key are kept.
+export const registrationLinks = pgTable(
+  'registration_links',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    tokenHash: text('token_hash').notNull(),
+    status: text('status').notNull().default('open'), // open | submitted | registered | cancelled
+    createdBy: uuid('created_by').references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    openedAt: timestamp('opened_at', { withTimezone: true }),
+    openKey: text('open_key'),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+    details: jsonb('details'),
+    registrationId: uuid('registration_id').references(() => registrations.id),
+  },
+  (t) => [uniqueIndex('registration_links_token_uq').on(t.tokenHash), index('registration_links_branch_idx').on(t.branchId, t.status, t.createdAt),
+    check('registration_links_status_ck', sql`status IN ('open', 'submitted', 'registered', 'cancelled')`)],
+)

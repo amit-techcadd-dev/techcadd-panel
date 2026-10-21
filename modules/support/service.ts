@@ -63,7 +63,7 @@ export type TicketRow = {
   escalationLevel: 0 | 1 | 2; escalatedAt: string | null; escalationNote: string | null; toHeadOffice: boolean
   rating: number | null; ratingNote: string | null
   /** what this person may do with it */
-  can: { answer: boolean; manage: boolean; requester: boolean }
+  can: { answer: boolean; manage: boolean; requester: boolean; delete: boolean }
 }
 
 const body = z.string().trim().min(2, 'Write your message').max(4000, 'The message is too long (4,000 characters at most)')
@@ -248,7 +248,7 @@ export async function listTickets(tx: Tx, actor: Actor, opts: { status?: string;
       assignedTo: r.assigned_to ? { id: String(r.assigned_to), name: String(r.assignee ?? 'Staff') } : null,
       escalationLevel: Number(r.escalation_level ?? 0) as 0 | 1 | 2, escalatedAt: iso(r.escalated_at), escalationNote: (r.escalation_note as string) ?? null, toHeadOffice: !!r.to_head_office,
       rating: r.rating == null ? null : Number(r.rating), ratingNote: (r.rating_note as string) ?? null,
-      can: { answer: !requester && isHandler(actor, ref), manage: !requester && isManager(actor) && isHandler(actor, ref), requester },
+      can: { answer: !requester && isHandler(actor, ref), manage: !requester && isManager(actor) && isHandler(actor, ref), requester, delete: can(actor, 'delete', 'helpdesk') || (r.kind === 'internal' && requester) },
     }
   })
 }

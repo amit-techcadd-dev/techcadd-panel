@@ -694,6 +694,20 @@
       "when": 1792649600000,
       "tag": "0098_recycle_for_everyone",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1792736000000,
+      "tag": "0099_registration_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1792822400000,
+      "tag": "0100_deep_permissions",
+      "breakpoints": true
     }
   ]
 }

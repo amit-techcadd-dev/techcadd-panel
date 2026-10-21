@@ -22,6 +22,7 @@ import { companyTemplateOptions, letterCompaniesOf } from '@/lib/letters/options
 import type { Catalogs } from '@/modules/catalog/service'
 import { formatAadhaar, isValidAadhaar } from '@/modules/people/aadhaar'
 import type { CallForRegistration, EnquiryForRegistration, RegistrationForUpgrade, SourceFilter, StudentPrefill } from '@/modules/registrations/service'
+import type { LinkDetails } from '@/modules/registrations/links'
 
 const money = (paise: number) => (paise ? `₹${(paise / 100).toLocaleString('en-IN')}` : '₹0')
 const inr = (paise: number | null) => (paise ? `₹${(paise / 100).toLocaleString('en-IN')}` : '—')
@@ -91,6 +92,14 @@ const fromEnquiry = (e: StudentPrefill, keep: F): F => ({
   offerFee: e.courseFee && e.proposedFee && e.proposedFee < e.courseFee ? String(e.proposedFee / 100) : '',
 })
 
+/** The details a student sent with a registration link: everything but the course and the fees. */
+const fromRequest = (d: LinkDetails, keep: F): F => ({
+  ...keep,
+  firstName: d.firstName, lastName: d.lastName ?? '', phone: d.phone, altPhone: d.altPhone ?? '', email: d.email ?? '', dob: d.dob, gender: d.gender ?? '', address: d.address ?? '',
+  fatherName: d.fatherName ?? '', motherName: d.motherName ?? '', guardianPhone: d.guardianPhone ?? '',
+  aadhaar: d.aadhaarNo ? formatAadhaar(d.aadhaarNo) : '', occTypeId: d.occupationTypeId ?? '', qualification: d.qualification ?? '', college: d.schoolOrCollege ?? '',
+})
+
 const STEPS = [
   { title: 'Office details', hint: 'Filled by the institute' },
   { title: 'Student profile', hint: 'As on the ID proof' },
@@ -99,13 +108,13 @@ const STEPS = [
   { title: 'Check & register', hint: 'Confirm everything' },
 ] as const
 
-export function RegistrationNew({ catalogs, enquiry, regNo, branchName, templates }: { catalogs: Catalogs; enquiry: EnquiryForRegistration | null; regNo: string | null; branchName: string | null; templates: TemplateRef[] }) {
+export function RegistrationNew({ catalogs, enquiry, regNo, branchName, templates, request = null }: { catalogs: Catalogs; enquiry: EnquiryForRegistration | null; regNo: string | null; branchName: string | null; templates: TemplateRef[]; request?: { id: string; details: LinkDetails } | null }) {
   const router = useRouter()
   const [done, setDone] = useState<{ id: string; regNo: string; name: string; note: string } | null>(null)
   const [plan, setPlan] = useState<PlanState>(() => newPlanState(today())) // how the fee is paid
   const [enq, setEnq] = useState<EnquiryForRegistration | null>(enquiry)
   const blank = (): F => ({ ...EMPTY, enrollmentDate: today(), joiningDate: today() })
-  const [f, setF] = useState<F>(() => (enquiry ? fromEnquiry(enquiry, blank()) : blank()))
+  const [f, setF] = useState<F>(() => (enquiry ? fromEnquiry(enquiry, blank()) : request ? fromRequest(request.details, blank()) : blank()))
   const [kind, setKind] = useState<'new' | 'upgrade'>('new')
   const [filter, setFilter] = useState<SourceFilter>('all')
   const [call, setCall] = useState<CallForRegistration | null>(null) // the random call the details were fetched from
@@ -238,7 +247,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
         internshipOffer: letters.offer, internshipCompletion: letters.completion,
         offerTemplateId: letters.offer && letters.offerTpl ? letters.offerTpl : null, completionTemplateId: letters.completion && letters.completionTpl ? letters.completionTpl : null,
         letterCompanyId: (letters.offer || letters.completion) && letters.company ? letters.company : null,
-      })
+      }, request?.id ?? null)
       if (!res.ok || !res.data) return setError(res.ok ? 'Could not register' : res.error)
       let note = ''
       if (photo) {
@@ -334,7 +343,11 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
             </div>
 
             <h3 className="reg-sub">{kind === 'upgrade' ? 'Upgrading from' : 'Find the student'}</h3>
-            {!source && kind === 'new' && (
+            {request && kind === 'new' && (
+              <div className="reg-enq-head"><strong>{[request.details.firstName, request.details.lastName].filter(Boolean).join(' ')}</strong><span className="status-badge status-blue">Registration request</span><span>{request.details.phone}</span>
+                <p className="section-hint" style={{ margin: '6px 0 0', flexBasis: '100%' }}>The student filled in their own details with a registration link: they are filled in on the next steps. Choose the course and the fees here.</p></div>
+            )}
+            {!source && kind === 'new' && !request && (
               <>
                 <div className="reg-seg reg-filter" role="radiogroup" aria-label="Search in">
                   {FILTERS.map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={filter === v} className={filter === v ? 'on' : ''} onClick={() => setFilter(v)}>{l}</button>)}

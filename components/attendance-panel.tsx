@@ -26,10 +26,10 @@ export type TrainerOpt = { id: string; name: string }
 const today = () => todayIST()
 
 export function AttendancePanel({
-  batches, catalogs, trainers, canCreateBatch, canAddMember = canCreateBatch, canMark, canApproveCapstone, needsBranch, notify, top, canAskTrainer = false, requestsOut = [], requestsIn = [],
+  batches, catalogs, trainers, canCreateBatch, canDeleteBatch = false, canAddMember = canCreateBatch, canMark, canApproveCapstone, needsBranch, notify, top, canAskTrainer = false, requestsOut = [], requestsIn = [],
 }: {
   batches: BatchRow[]; catalogs: Catalogs; trainers: TrainerOpt[]
-  canCreateBatch: boolean; /** put a student in the batch: the academic manager, or the counselor who admitted them */ canAddMember?: boolean; canMark: boolean; canApproveCapstone: boolean; needsBranch: boolean; notify: (m: string) => void
+  canCreateBatch: boolean; canDeleteBatch?: boolean; /** put a student in the batch: the academic manager, or the counselor who admitted them */ canAddMember?: boolean; canMark: boolean; canApproveCapstone: boolean; needsBranch: boolean; notify: (m: string) => void
   /** Asking a trainer of another branch to take a batch (academic manager), the requests waiting, and those to answer (trainer). */
   canAskTrainer?: boolean; requestsOut?: OutgoingTrainerRequest[]; requestsIn?: IncomingTrainerRequest[]
   /** The Students page's tabs, shown above the heading. */
@@ -102,7 +102,7 @@ export function AttendancePanel({
             {batch && canAskTrainer && !batch.otherBranch && (waiting
               ? <span className="trainer-waiting">Waiting for {waiting.trainer} to accept <button type="button" className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await cancelTrainerRequestAction(waiting.id); notify(r.ok ? 'Request cancelled' : r.error); if (r.ok) router.refresh() })}>Cancel</button></span>
               : <button type="button" className="filter-button" onClick={() => setAsking(true)} title="Ask a trainer of another branch to take this batch"><ArrowLeftRight size={14} /> Trainer from another branch</button>)}
-            {batch && canCreateBatch && !batch.otherBranch && <DeleteButton what={`Batch ${batch.name}`} run={() => deleteBatchAction(batch.id)} onDone={() => router.refresh()} />}
+            {batch && canDeleteBatch && !batch.otherBranch && <DeleteButton what={`Batch ${batch.name}`} run={() => deleteBatchAction(batch.id)} onDone={() => router.refresh()} />}
           </div>
           {canAddMember && (
             <div style={{ display: 'flex', gap: 8, padding: '0 16px 12px' }}>

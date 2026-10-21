@@ -22,7 +22,7 @@ export type CourseRow = {
   topics: number; syllabusFile: boolean
 }
 
-export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, canSyllabus, syllabusChanges = [], notify }: {
+export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, canSyllabus, syllabusChanges = [], notify, canDelete = false }: { canDelete?: boolean;
   rows: CourseRow[]; catalogs: Catalogs; canCreate: boolean; canEdit: boolean; isSuper: boolean; canSyllabus: boolean; syllabusChanges?: SyllabusChangeRow[]; notify: (m: string) => void
 }) {
   const [syllabusOf, setSyllabusOf] = useState<{ id: string; title: string; fresh?: boolean } | null>(null)
@@ -101,7 +101,7 @@ export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, canS
                   <button className="button primary small" disabled={pending} onClick={() => decide(c, true)}><Check size={14} /> Approve</button>
                   <button className="filter-button" disabled={pending} onClick={() => { setRejecting(c); setReason('') }}><X size={14} /> Turn down</button>
                 </>}
-                {canEdit && <><button className="filter-button icon-only" title="Skills / tools taught (for internship letters)" aria-label={`Skills of ${c.title}`} onClick={() => { setSkillsFor(c); setSkillsText(c.skills ?? '') }}><Pencil size={14} /></button><DeleteButton what={`Course ${c.title}`} run={() => deleteCourseAction(c.id)} onDone={() => router.refresh()} /></>}
+                {canEdit && <><button className="filter-button icon-only" title="Skills / tools taught (for internship letters)" aria-label={`Skills of ${c.title}`} onClick={() => { setSkillsFor(c); setSkillsText(c.skills ?? '') }}><Pencil size={14} /></button></>}{canDelete && <DeleteButton what={`Course ${c.title}`} run={() => deleteCourseAction(c.id)} onDone={() => router.refresh()} />}
               </div></td></tr>)}
               {!list.rows.length && <tr><td colSpan={7} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No courses match these filters.' : 'No courses yet — a super admin can add them here.'}</td></tr>}
             </tbody>

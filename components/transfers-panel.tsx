@@ -18,7 +18,7 @@ const STATUS: Record<TransferRow['status'], [string, string]> = {
   pending: ['Waiting', 'status-amber'], accepted: ['Transferred', 'status-green'], rejected: ['Turned down', 'status-red'], cancelled: ['Cancelled', 'status-slate'],
 }
 
-export function TransfersPanel({ rows, canAccept, canCancel, newBranches, scope }: { rows: TransferRow[]; canAccept: boolean; canCancel: boolean; newBranches: { id: string; name: string }[]; scope: string }) {
+export function TransfersPanel({ rows, canAccept, canCancel, canDelete = false, newBranches, scope }: { rows: TransferRow[]; canAccept: boolean; canCancel: boolean; canDelete?: boolean; newBranches: { id: string; name: string }[]; scope: string }) {
   const router = useRouter()
   const [view, setView] = useState<'all' | 'in' | 'out' | 'pending'>(rows.some((r) => r.status === 'pending') ? 'pending' : 'all')
   const [deciding, setDeciding] = useState<{ row: TransferRow; accept: boolean } | null>(null)
@@ -75,7 +75,7 @@ export function TransfersPanel({ rows, canAccept, canCancel, newBranches, scope 
                     {r.status === 'pending' && mineIn && canAccept && <><button type="button" className="filter-button" disabled={pending} onClick={() => setDeciding({ row: r, accept: true })}>Accept</button>
                       <button type="button" className="filter-button" disabled={pending} onClick={() => setDeciding({ row: r, accept: false })}>Turn down</button></>}
                     {r.status === 'pending' && mineOut && canCancel && <button type="button" className="filter-button" disabled={pending} onClick={() => cancel(r)}>Cancel</button>}
-                    {r.status !== 'accepted' && ((mineOut && canCancel) || (mineIn && canAccept)) && <DeleteButton what={`Transfer request for ${r.name}`} run={() => removeRecordAction('transfer', r.id)} onDone={() => router.refresh()} />}
+                    {r.status !== 'accepted' && canDelete && <DeleteButton what={`Transfer request for ${r.name}`} run={() => removeRecordAction('transfer', r.id)} onDone={() => router.refresh()} />}
                   </div></td>
                 </tr>
               )

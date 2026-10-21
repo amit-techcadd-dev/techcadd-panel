@@ -20,7 +20,7 @@ const STATUS: Record<ShareRow['status'], [string, string]> = {
 type Deciding = { row: ShareRow; kind: 'accept' | 'decline' | 'cancel' | 'end' }
 const TITLE: Record<Deciding['kind'], string> = { accept: 'Accept', decline: 'Turn down', cancel: 'Cancel request', end: 'End classes' }
 
-export function SharedStudentsPanel({ rows, batches, canHost, canPlace, canAsk, newBranches, scope }: { rows: ShareRow[]; batches: HostBatch[]; canHost: boolean; canPlace: boolean; canAsk: boolean; newBranches: { id: string; name: string }[]; scope: string }) {
+export function SharedStudentsPanel({ rows, batches, canHost, canPlace, canAsk, canDelete = false, newBranches, scope }: { rows: ShareRow[]; batches: HostBatch[]; canHost: boolean; canPlace: boolean; canAsk: boolean; canDelete?: boolean; newBranches: { id: string; name: string }[]; scope: string }) {
   const router = useRouter()
   const [view, setView] = useState<'all' | 'in' | 'out' | 'pending' | 'accepted'>(rows.some((r) => r.status === 'pending') ? 'pending' : 'accepted')
   const [deciding, setDeciding] = useState<Deciding | null>(null)
@@ -85,7 +85,7 @@ export function SharedStudentsPanel({ rows, batches, canHost, canPlace, canAsk, 
                     {r.status === 'pending' && host && canHost && <><button type="button" className="filter-button" disabled={pending} onClick={() => open(r, 'accept')}>Accept</button>
                       <button type="button" className="filter-button" disabled={pending} onClick={() => open(r, 'decline')}>Turn down</button></>}
                     {r.status === 'pending' && home && !host && canAsk && <button type="button" className="filter-button" disabled={pending} onClick={() => open(r, 'cancel')}>Cancel</button>}
-                    {r.status !== 'accepted' && ((home && canAsk) || (host && (canHost || canPlace))) && <DeleteButton what={`Class request for ${r.name}`} run={() => removeRecordAction('share', r.id)} onDone={() => router.refresh()} />}
+                    {r.status !== 'accepted' && canDelete && <DeleteButton what={`Class request for ${r.name}`} run={() => removeRecordAction('share', r.id)} onDone={() => router.refresh()} />}
                     {r.status === 'accepted' && (canAsk || canHost || canPlace) && <button type="button" className="filter-button" disabled={pending} onClick={() => open(r, 'end')}>End</button>}
                   </div></td>
                 </tr>

@@ -23,5 +23,5 @@ export default async function Page() {
     acceptShares={acceptS ? d.shares.filter((r) => incoming(r) && r.status === 'pending') : []}
     placeTransfers={placeT ? d.placeTransfers : []}
     placeShares={placeS ? d.shares.filter((r) => incoming(r) && r.status === 'accepted' && !r.batch) : []}
-    canAccept={acceptT || acceptS} canPlace={placeT || placeS} batches={d.batches} scope={isSuper ? user.branchName : ''} />
+    canAccept={acceptT || acceptS} canDeleteTransfer={can(actor, 'delete', 'transfer')} canDeleteShare={can(actor, 'delete', 'share')} canPlace={placeT || placeS} batches={d.batches} scope={isSuper ? user.branchName : ''} />
 }

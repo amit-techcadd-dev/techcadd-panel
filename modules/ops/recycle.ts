@@ -61,7 +61,7 @@ export async function deleteRegistration(tx: Tx, actor: Actor, rawId: string) {
 }
 
 export async function deleteCourse(tx: Tx, actor: Actor, rawId: string) {
-  assertCan(actor, 'update', 'catalog')
+  assertCan(actor, 'delete', 'catalog')
   const id = uuid.parse(rawId)
   const [c] = (await tx.execute<{ title: string }>(sql`select title from courses where id = ${id}`)).rows
   if (!c) throw new Error('Course not found')
@@ -69,7 +69,7 @@ export async function deleteCourse(tx: Tx, actor: Actor, rawId: string) {
 }
 
 export async function deleteBatch(tx: Tx, actor: Actor, rawId: string) {
-  assertCan(actor, 'update', 'batch')
+  assertCan(actor, 'delete', 'batch')
   const id = uuid.parse(rawId)
   const [b] = (await tx.execute<{ name: string }>(sql`select name from batches where id = ${id}`)).rows
   if (!b) throw new Error('Batch not found')

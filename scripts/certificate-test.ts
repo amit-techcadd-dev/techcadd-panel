@@ -77,8 +77,11 @@ async function main() {
       check('fees now clear', el.feeBalance === 0 && !el.reasons.some((r) => r.startsWith('Fees')))
 
       // fix attendance: flip 2 absences to present -> 90%
-      await markAttendance(tx, trainer, sessions[7].id, [{ registrationId: reg.id, present: true }])
-      await markAttendance(tx, trainer, sessions[8].id, [{ registrationId: reg.id, present: true }])
+      // changing an earlier day's attendance needs "Change attendance": not the trainer, the academic manager
+      await throws(tx, 'a trainer cannot change attendance of an earlier day', () => markAttendance(tx, trainer, sessions[7].id, [{ registrationId: reg.id, present: true }]), /Change attendance/)
+      const academic: Actor = { ...trainer, role: 'academic_manager' }
+      await markAttendance(tx, academic, sessions[7].id, [{ registrationId: reg.id, present: true }])
+      await markAttendance(tx, academic, sessions[8].id, [{ registrationId: reg.id, present: true }])
       el = await getEligibility(tx, reg.id)
       check('90% attendance passes; only capstone blocks', el.attendancePct === 90 && el.reasons.length === 1 && /Capstone/.test(el.reasons[0]), el.reasons.join(' | '))
 

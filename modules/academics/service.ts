@@ -129,6 +129,12 @@ export async function markAttendance(tx: Tx, actor: Actor, sessionId: string, ma
   const ids = marks.map((m) => m.registrationId)
   const members = await tx.select({ id: batchMembers.registrationId }).from(batchMembers).where(and(eq(batchMembers.batchId, s.batchId), inArray(batchMembers.registrationId, ids)))
   if (members.length !== new Set(ids).size) throw new Error('Attendance can only be marked for members of this batch')
+  // changing a mark already given on an earlier day needs its own tick (Attendance → Change); the same day it can be corrected
+  if (String(s.sessionDate) < todayIST() && !can(actor, 'update', 'attendance')) {
+    const before = await tx.select({ id: attendance.registrationId, present: attendance.present }).from(attendance).where(eq(attendance.sessionId, sessionId))
+    if (marks.some((m) => before.some((b) => b.id === m.registrationId && b.present !== m.present)))
+      throw new Error('Attendance of an earlier day is already marked: changing it needs the “Change attendance” permission (ask the academic manager)')
+  }
   for (const m of marks) {
     await tx
       .insert(attendance)

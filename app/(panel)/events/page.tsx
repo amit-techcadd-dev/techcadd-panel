@@ -8,5 +8,5 @@ import { listEvents } from '@/modules/events/service'
 export default async function Page() {
   const b = await requirePage('Seminars & Workshops')
   const events = await withTenant(b.actor, (tx) => listEvents(tx, b.actor))
-  return <EventsPanel events={events} canCreate={b.ok('create', 'event')} canEdit={b.ok('update', 'event')} showBranch={b.isSuper && !b.actor.branchId} />
+  return <EventsPanel events={events} canCreate={b.ok('create', 'event')} canEdit={b.ok('delete', 'event')} showBranch={b.isSuper && !b.actor.branchId} />
 }

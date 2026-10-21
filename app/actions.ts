@@ -29,6 +29,7 @@ import { certificateIssuedMail } from '@/modules/certificates/mail'
 import { announceCertificate } from '@/modules/notifications/whatsapp-events'
 import { broadcastFailures, listCampaigns, paramsFor, previewBroadcast, saveCampaign, sendBroadcast, type AudienceInput, type CampaignInput } from '@/modules/notifications/broadcasts'
 import { acceptTransfer, assertTransferBranch, cancelTransfer, placeTransfer, rejectTransfer, requestTransfer, transferPersonCheck } from '@/modules/registrations/transfer'
+import { cancelRegLink, createRegLink, markRegLinkUsed } from '@/modules/registrations/links'
 import { removeBranch, removeRecord, type Removable } from '@/modules/ops/remove'
 import { acceptShare, askShare, declineShare, endShare, placeShare, type ShareAsk } from '@/modules/registrations/shares'
 import { branchMatchDetails, branchMatches, type MatchQuery } from '@/modules/people/matches'
@@ -265,11 +266,33 @@ export async function createRegistrationAction(input: CreateRegistrationInput) {
 }
 
 /** Registers a student and returns the new registration's id too (the page then saves the photo against it). */
-export async function registerStudentAction(input: CreateRegistrationInput) {
+/** linkId: registered from a registration request a student sent with a link (the link is then done, in the same step). */
+export async function registerStudentAction(input: CreateRegistrationInput, linkId?: string | null) {
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
-  const res = await run(() => withTenant(actor, async (tx) => { const r = await createRegistration(tx, actor, input); return { id: r.id, regNo: r.regNo } }))
+  const res = await run(() => withTenant(actor, async (tx) => {
+    const r = await createRegistration(tx, actor, input)
+    if (linkId) await markRegLinkUsed(tx, linkId, r.id)
+    return { id: r.id, regNo: r.regNo }
+  }))
   if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+
+/** Registration links: the office makes a one-time link for a student to fill in their details, or takes one back. */
+export async function createRegLinkAction() {
+  const { actor } = await getActor()
+  const res = await run(async () => {
+    const l = await withTenant(actor, (tx) => createRegLink(tx, actor))
+    return { url: `${await appOrigin()}/join/${l.token}`, expiresAt: l.expiresAt }
+  })
+  if (res.ok) revalidatePath('/registrations')
+  return res
+}
+export async function cancelRegLinkAction(id: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => cancelRegLink(tx, actor, id)))
+  if (res.ok) revalidatePath('/registrations')
   return res
 }
 
