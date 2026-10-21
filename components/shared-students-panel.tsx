@@ -1,7 +1,8 @@
 'use client'
 // Shared students: a student of one branch (home) also takes classes in another (host) — some days there, or online.
 // Sending: asked by this branch, waiting for the other (cancellable while it waits). Hosting: asked by another branch,
-// accepted here into one of this branch's batches, or turned down. Either side ends an accepted share. The host sees
+// accepted here by the counselor (or turned down), then put in one of this branch's batches by the academic manager
+// (Student Requests); someone who does both picks the batch as they accept. Either side ends an accepted share. The host sees
 // only that student in its batch; the fees, certificate and records stay at home, where the classes there count.
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
@@ -9,9 +10,8 @@ import { ArrowRight } from 'lucide-react'
 import { acceptShareAction, declineShareAction, endShareAction } from '@/app/actions'
 import { Modal } from '@/components/modal'
 import { NewMoveButton } from '@/components/student-move'
-import type { ShareRow } from '@/modules/registrations/shares'
+import type { HostBatch, ShareRow } from '@/modules/registrations/shares'
 
-type HostBatch = { id: string; name: string; course: string | null; members: number; capacity: number | null }
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const STATUS: Record<ShareRow['status'], [string, string]> = {
   pending: ['Waiting', 'status-amber'], accepted: ['Attending', 'status-green'], declined: ['Turned down', 'status-red'], cancelled: ['Cancelled', 'status-slate'], ended: ['Ended', 'status-slate'],
@@ -19,7 +19,7 @@ const STATUS: Record<ShareRow['status'], [string, string]> = {
 type Deciding = { row: ShareRow; kind: 'accept' | 'decline' | 'cancel' | 'end' }
 const TITLE: Record<Deciding['kind'], string> = { accept: 'Accept', decline: 'Turn down', cancel: 'Cancel request', end: 'End classes' }
 
-export function SharedStudentsPanel({ rows, batches, canHost, canAsk, newBranches, scope }: { rows: ShareRow[]; batches: HostBatch[]; canHost: boolean; canAsk: boolean; newBranches: { id: string; name: string }[]; scope: string }) {
+export function SharedStudentsPanel({ rows, batches, canHost, canPlace, canAsk, newBranches, scope }: { rows: ShareRow[]; batches: HostBatch[]; canHost: boolean; canPlace: boolean; canAsk: boolean; newBranches: { id: string; name: string }[]; scope: string }) {
   const router = useRouter()
   const [view, setView] = useState<'all' | 'in' | 'out' | 'pending' | 'accepted'>(rows.some((r) => r.status === 'pending') ? 'pending' : 'accepted')
   const [deciding, setDeciding] = useState<Deciding | null>(null)
@@ -35,15 +35,14 @@ export function SharedStudentsPanel({ rows, batches, canHost, canAsk, newBranche
   function decide() {
     if (!deciding) return
     const { row, kind } = deciding
-    if (kind === 'accept' && !batchId) return setError('Choose the batch the student joins.')
     if (kind !== 'accept' && note.trim().length < 3) return setError('Say why.')
     start(async () => {
-      const res = kind === 'accept' ? await acceptShareAction(row.id, batchId, note || null)
+      const res = kind === 'accept' ? await acceptShareAction(row.id, canPlace && batchId ? batchId : null, note || null)
         : kind === 'end' ? await endShareAction(row.id, note)
         : await declineShareAction(row.id, note)
       if (!res.ok) return setError(res.error)
       setDeciding(null)
-      setMsg(kind === 'accept' ? `${row.name} joins ${batches.find((b) => b.id === batchId)?.name}` : kind === 'end' ? `${row.name} no longer attends at ${row.toBranch}` : kind === 'cancel' ? `Request for ${row.name} cancelled` : `Request for ${row.name} turned down`)
+      setMsg(kind === 'accept' ? (canPlace && batchId ? `${row.name} joins ${batches.find((b) => b.id === batchId)?.name}` : `${row.name} accepted: the academic manager puts them in a batch (Student Requests)`) : kind === 'end' ? `${row.name} no longer attends at ${row.toBranch}` : kind === 'cancel' ? `Request for ${row.name} cancelled` : `Request for ${row.name} turned down`)
       router.refresh()
     })
   }
@@ -54,7 +53,7 @@ export function SharedStudentsPanel({ rows, batches, canHost, canAsk, newBranche
         <div>
           <p className="eyebrow">Admissions / Shared Students</p>
           <h1>Shared students</h1>
-          <p className="subheading">Students who also take classes in another branch{scope ? ` · ${scope}` : ''}. Their own branch asks (Share a student, or Registrations → share icon); the other branch accepts here into one of its batches. Fees, certificate and records stay with their own branch, where the classes taken here count.</p>
+          <p className="subheading">Students who also take classes in another branch{scope ? ` · ${scope}` : ''}. Their own branch asks (Share a student, or Registrations → share icon); the other branch accepts here (or in Student Requests) and puts them in one of its batches, with a trainer. Fees, certificate and records stay with their own branch, where the classes taken here count.</p>
         </div>
         {newBranches.length > 0 && <div className="heading-actions"><NewMoveButton kind="share" branches={newBranches} onDone={() => router.refresh()} /></div>}
       </div>
@@ -76,7 +75,7 @@ export function SharedStudentsPanel({ rows, batches, canHost, canAsk, newBranche
               return (
                 <tr key={r.id}>
                   <td><strong>{r.name}</strong><small>{r.regNo}{r.course ? ` · ${r.course}` : ''}</small>{r.phone && <small>{r.phone}</small>}</td>
-                  <td><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{r.fromBranch} <ArrowRight size={13} /> {r.toBranch}</span>{r.batch && <small>Batch: {r.batch}</small>}</td>
+                  <td><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{r.fromBranch} <ArrowRight size={13} /> {r.toBranch}</span>{r.batch ? <small>Batch: {r.batch}</small> : r.status === 'accepted' && <small className="text-amber">Waiting for a batch / trainer</small>}</td>
                   <td>{r.mode === 'online' ? 'Online' : 'Classroom'}{r.schedule && <small>{r.schedule}</small>}</td>
                   <td style={{ maxWidth: 240 }}>{r.note}</td>
                   <td>{fmt(r.requestedAt)}<small>{r.requestedBy ?? '—'}</small></td>
@@ -85,7 +84,7 @@ export function SharedStudentsPanel({ rows, batches, canHost, canAsk, newBranche
                     {r.status === 'pending' && host && canHost && <><button type="button" className="filter-button" disabled={pending} onClick={() => open(r, 'accept')}>Accept</button>
                       <button type="button" className="filter-button" disabled={pending} onClick={() => open(r, 'decline')}>Turn down</button></>}
                     {r.status === 'pending' && home && !host && canAsk && <button type="button" className="filter-button" disabled={pending} onClick={() => open(r, 'cancel')}>Cancel</button>}
-                    {r.status === 'accepted' && (canAsk || canHost) && <button type="button" className="filter-button" disabled={pending} onClick={() => open(r, 'end')}>End</button>}
+                    {r.status === 'accepted' && (canAsk || canHost || canPlace) && <button type="button" className="filter-button" disabled={pending} onClick={() => open(r, 'end')}>End</button>}
                   </div></td>
                 </tr>
               )
@@ -97,14 +96,14 @@ export function SharedStudentsPanel({ rows, batches, canHost, canAsk, newBranche
       {deciding && (
         <Modal title={`${TITLE[deciding.kind]} — ${deciding.row.name}`} onClose={() => setDeciding(null)}>
           <p className="section-hint" style={{ margin: '-8px 0 14px' }}>
-            {deciding.kind === 'accept' ? `${deciding.row.name} (${deciding.row.regNo}, ${deciding.row.fromBranch}) joins the batch you choose. You see this student only: their attendance and marks here count for their certificate at ${deciding.row.fromBranch}; fees stay there.`
+            {deciding.kind === 'accept' ? `${deciding.row.name} (${deciding.row.regNo}, ${deciding.row.fromBranch}) ${canPlace ? 'joins the batch you choose (or leave it for later, in Student Requests)' : 'comes here: the academic manager then puts them in a batch, with a trainer'}. You see this student only: their attendance and marks here count for their certificate at ${deciding.row.fromBranch}; fees stay there.`
               : deciding.kind === 'end' ? `${deciding.row.name} leaves the batch at ${deciding.row.toBranch}. The attendance and marks already taken there stay on their record.`
               : `${deciding.row.name} keeps taking classes at ${deciding.row.fromBranch} only.`}
           </p>
-          {deciding.kind === 'accept' && (
-            <div className="form-grid"><label>Batch<span className="required-mark">*</span><select value={batchId} required onChange={(e) => { setBatchId(e.target.value); setError('') }}>
-              <option value="" disabled>Select batch</option>
-              {batches.map((b) => <option key={b.id} value={b.id} disabled={!!b.capacity && b.members >= b.capacity}>{b.name}{b.course ? ` · ${b.course}` : ''} ({b.members}{b.capacity ? `/${b.capacity}` : ''})</option>)}
+          {deciding.kind === 'accept' && canPlace && (
+            <div className="form-grid"><label>Batch (optional)<select value={batchId} onChange={(e) => { setBatchId(e.target.value); setError('') }}>
+              <option value="">Choose later</option>
+              {batches.map((b) => <option key={b.id} value={b.id} disabled={!!b.capacity && b.members >= b.capacity}>{b.name}{b.course ? ` · ${b.course}` : ''}{b.trainer ? ` · ${b.trainer}` : ''} ({b.members}{b.capacity ? `/${b.capacity}` : ''})</option>)}
             </select></label></div>
           )}
           <label className="full-label">{deciding.kind === 'accept' ? 'Note (optional)' : 'Reason'}{deciding.kind !== 'accept' && <span className="required-mark">*</span>}<textarea value={note} onChange={(e) => { setNote(e.target.value); setError('') }} placeholder={deciding.kind === 'accept' ? 'e.g. Joins the Tue/Thu evening batch' : 'e.g. No seat in this course'} /></label>

@@ -28,8 +28,8 @@ import { completeIfDone, completionStatus, markCompleted } from '@/modules/regis
 import { certificateIssuedMail } from '@/modules/certificates/mail'
 import { announceCertificate } from '@/modules/notifications/whatsapp-events'
 import { broadcastFailures, listCampaigns, paramsFor, previewBroadcast, saveCampaign, sendBroadcast, type AudienceInput, type CampaignInput } from '@/modules/notifications/broadcasts'
-import { acceptTransfer, assertTransferBranch, cancelTransfer, rejectTransfer, requestTransfer, transferPersonCheck } from '@/modules/registrations/transfer'
-import { acceptShare, askShare, declineShare, endShare, type ShareAsk } from '@/modules/registrations/shares'
+import { acceptTransfer, assertTransferBranch, cancelTransfer, placeTransfer, rejectTransfer, requestTransfer, transferPersonCheck } from '@/modules/registrations/transfer'
+import { acceptShare, askShare, declineShare, endShare, placeShare, type ShareAsk } from '@/modules/registrations/shares'
 import { branchMatchDetails, branchMatches, type MatchQuery } from '@/modules/people/matches'
 import { deleteAnnouncementTemplate, fillTemplate, resetTemplate as resetMessageTemplate, resolveTemplate, saveAnnouncementTemplate, saveTemplate as saveMessageTemplate } from '@/modules/templates/service'
 import { askForHelp, batchTeaching, chooseHelper, closeHelp, courseSyllabus, createTest, decideSyllabusChange, deleteNote, deleteTest, helpMails, listNotes, offerHelp, saveSyllabus, saveTestMarks, setDayTopics, setSyllabusFile, setTopicCovered, studentHelp, teachingCalendar, withdrawOffer, type HelpInput, type TestInput, type TopicInput } from '@/modules/teaching/service'
@@ -376,9 +376,16 @@ export async function askShareAction(input: ShareAsk) {
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }
-export async function acceptShareAction(shareId: string, batchId: string, note: string | null) {
+export async function acceptShareAction(shareId: string, batchId: string | null, note: string | null) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => acceptShare(tx, actor, shareId, batchId, note)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+/** Student Requests: the academic manager puts a student who came in (shared or transferred) into a batch, with its trainer. */
+export async function placeIncomingAction(kind: 'share' | 'transfer', id: string, batchId: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => (kind === 'share' ? placeShare(tx, actor, id, batchId) : placeTransfer(tx, actor, id, batchId))))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }

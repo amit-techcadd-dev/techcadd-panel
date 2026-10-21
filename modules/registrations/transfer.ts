@@ -24,12 +24,14 @@ export type TransferRow = {
 }
 
 const uuid = z.string().uuid()
-export const mayRequestTransfer = (a: Actor) => can(a, 'approve', 'registration')
-export const mayAcceptTransfer = (a: Actor) => can(a, 'create', 'registration')
+export const mayRequestTransfer = (a: Actor) => can(a, 'create', 'transfer')
+export const mayAcceptTransfer = (a: Actor) => can(a, 'approve', 'transfer')
+/** Puts a student who came in into a batch (with its trainer): the academic manager. */
+export const mayPlaceTransfer = (a: Actor) => can(a, 'assign', 'transfer')
 
 /** The old branch asks to move a student to another branch. */
 export async function requestTransfer(tx: Tx, actor: Actor, raw: { registrationId: string; toBranchId: string; reason: string }) {
-  assertCan(actor, 'approve', 'registration')
+  assertCan(actor, 'create', 'transfer')
   const v = z.object({ registrationId: uuid, toBranchId: uuid, reason: z.string().trim().min(5, 'Say why the student is moving (a few words)').max(500) }).parse(raw)
   const [r] = (await tx.execute<{ id: string; branch_id: string; status: string; reg_no: string; balance: number }>(sql`
     select r.id, r.branch_id, r.status::text as status, r.reg_no, coalesce(b.balance, 0)::int as balance
@@ -59,7 +61,7 @@ export const transferTargets = (actor: Actor) => withSystem(async (sys) => (awai
 
 /** The old branch takes its request back while it waits. */
 export async function cancelTransfer(tx: Tx, actor: Actor, transferId: string) {
-  assertCan(actor, 'approve', 'registration')
+  assertCan(actor, 'create', 'transfer')
   const [t] = (await tx.execute<{ status: string; from_branch_id: string }>(sql`select status, from_branch_id from registration_transfers where id = ${uuid.parse(transferId)} for update`)).rows
   if (!t) throw new Error('Transfer not found')
   if (actor.branchId && t.from_branch_id !== actor.branchId) throw new Error('Only the branch the student is leaving can cancel')
@@ -230,7 +232,7 @@ export async function acceptTransferIn(tx: Tx, actor: Actor, transferId: string,
 
 /** Transfers out of and into the branch (head office: every branch, or the one picked). */
 export async function listTransfers(tx: Tx, actor: Actor): Promise<TransferRow[]> {
-  assertCan(actor, 'read', 'registration')
+  assertCan(actor, 'read', 'transfer')
   const b = actor.branchId
   const rows = (await tx.execute<Record<string, never>>(sql`
     select t.id, t.status, t.from_branch_id, t.to_branch_id, t.from_registration_id, t.to_registration_id, t.reason, t.balance_at_request,
@@ -260,4 +262,34 @@ export async function listTransfers(tx: Tx, actor: Actor): Promise<TransferRow[]
       requestedBy: t.requested_by, requestedAt: iso(t.requested_at)!, decidedBy: t.decided_by, decidedAt: iso(t.decided_at), decisionNote: t.decision_note,
     }
   })
+}
+
+/** Students who came in by transfer and are in no batch yet (newest first): the academic manager puts them in one. */
+export async function transfersToPlace(tx: Tx, actor: Actor, rows: TransferRow[]) {
+  if (!mayPlaceTransfer(actor)) return []
+  const came = rows.filter((r) => r.status === 'accepted' && r.direction !== 'out' && r.toRegistrationId)
+  if (!came.length) return []
+  const free = new Set((await tx.execute<{ id: string }>(sql`
+    select r.id from registrations r where r.id in (${sql.join(came.map((r) => sql`${r.toRegistrationId}::uuid`), sql`, `)}) and r.status = 'active'
+      and not exists (select 1 from batch_members m where m.registration_id = r.id)`)).rows.map((r) => r.id))
+  return came.filter((r) => free.has(r.toRegistrationId!))
+}
+
+/** The academic manager of the new branch puts a student who came in by transfer into one of its batches (with its trainer). */
+export async function placeTransfer(tx: Tx, actor: Actor, transferId: string, batchId: string) {
+  if (!mayPlaceTransfer(actor)) throw new Error('Forbidden: put a transferred student in a batch')
+  const [t] = (await tx.execute<{ status: string; to_branch_id: string; to_registration_id: string | null }>(sql`
+    select status, to_branch_id, to_registration_id from registration_transfers where id = ${uuid.parse(transferId)}`)).rows
+  if (!t) throw new Error('Transfer not found')
+  if (actor.branchId ? t.to_branch_id !== actor.branchId : actor.role !== 'super_admin') throw new Error('Only the branch the student moved to can choose the batch')
+  if (t.status !== 'accepted' || !t.to_registration_id) throw new Error('Accept the transfer first')
+  const [r] = (await tx.execute<{ status: string }>(sql`select status::text from registrations where id = ${t.to_registration_id} for update`)).rows
+  if (r?.status !== 'active') throw new Error('Only an active student can join a batch')
+  const [b] = (await tx.execute<{ id: string; branch_id: string; capacity: number | null; n: number }>(sql`
+    select b.id, b.branch_id, b.capacity, (select count(*)::int from batch_members m where m.batch_id = b.id) as n
+    from batches b where b.id = ${uuid.parse(batchId)} and b.is_active and b.deleted_at is null`)).rows
+  if (!b || b.branch_id !== t.to_branch_id) throw new Error('Choose one of this branch’s batches')
+  if (b.capacity && b.n >= b.capacity) throw new Error('That batch is full')
+  await tx.execute(sql`insert into batch_members (batch_id, registration_id, branch_id) values (${b.id}, ${t.to_registration_id}, ${b.branch_id}) on conflict do nothing`)
+  await audit(tx, actor, { action: 'place_transfer', entity: 'registration_transfer', entityId: transferId, after: { batchId: b.id, registrationId: t.to_registration_id } })
 }

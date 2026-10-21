@@ -3,7 +3,7 @@ import type { Action, Resource } from '@/lib/auth/permissions'
 
 type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
-  | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students'
+  | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students' | 'Student Requests'
   | 'Fees' | 'Collection' | 'Students' | 'Courses' | 'Reports' | 'Graphs' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Print Certificates' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Seminars & Workshops' | 'Certificate Designs' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Bulk WhatsApp' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Old System Import' | 'Settings'
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
@@ -27,9 +27,11 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Registration', path: '/registrations', group: 'Admissions', allowed: (ok) => ok('read', 'registration') },
   { key: 'Enquiry Update', path: '/enquiries/update', group: 'Admissions', allowed: (ok) => ok('read', 'enquiry') },
   // students moving between branches: asked by the branch they leave, accepted by the branch they go to
-  { key: 'Transfers', path: '/transfers', group: 'Admissions', allowed: (ok) => ok('read', 'registration') },
+  { key: 'Transfers', path: '/transfers', group: 'Admissions', allowed: (ok) => ok('read', 'transfer') },
   // students of one branch taking some classes in another: asked by their branch, accepted into a batch by the other
-  { key: 'Shared Students', path: '/shared-students', group: 'Admissions', allowed: (ok) => ok('read', 'registration') || ok('update', 'batch') },
+  { key: 'Shared Students', path: '/shared-students', group: 'Admissions', allowed: (ok) => ok('read', 'share') },
+  // students coming in from another branch (transferred or shared): the counselor accepts, the academic manager puts them in a trainer's batch
+  { key: 'Student Requests', path: '/student-requests', group: 'Admissions', allowed: (ok) => ok('approve', 'transfer') || ok('approve', 'share') || ok('assign', 'transfer') || ok('assign', 'share') },
   // Documents: certificates, from the request to the certificate in the student's hand.
   { key: 'Certificate Requests', path: '/certificate-requests', group: 'Documents', allowed: (ok) => ok('read', 'certificate') },
   { key: 'Issue Certificate', path: '/issue-certificate', group: 'Documents', allowed: (ok) => ok('read', 'certificate') },
@@ -90,6 +92,7 @@ export const ABOUT: Record<ModuleKey, string> = {
   'Enquiry Update': 'Find an enquiry by phone number and update its status.',
   Transfers: 'Move a student to another branch: ask, accept or reject.',
   'Shared Students': 'Students taking some classes in another branch.',
+  'Student Requests': 'Students coming in from another branch: accept them, then put them in a trainer’s batch.',
   'Certificate Requests': 'Certificate requests and what still blocks them (fees, attendance, capstone).',
   'Issue Certificate': 'Issue approved certificates and e-mail them to the students.',
   'Print Certificates': 'Certificates issued and waiting to be printed. Downloading one marks it printed.',

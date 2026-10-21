@@ -10,7 +10,7 @@ import { createBatch, createSession, markAttendance } from '../modules/academics
 import { recordPayment } from '../modules/fees/service'
 import { getEligibility } from '../modules/certificates/service'
 import { createRegistration, listRegistrations } from '../modules/registrations/service'
-import { acceptShare, askShare, declineShare, listShares } from '../modules/registrations/shares'
+import { acceptShare, askShare, declineShare, listShares, placeShare } from '../modules/registrations/shares'
 
 class Rollback extends Error {}
 let failed = 0
@@ -76,6 +76,23 @@ async function main() {
       const s3 = await askShare(tx, mgrA, { registrationId: other.id, toBranchId: b.id, note: 'Asking once more' })
       await declineShare(tx, mgrA, s3.id, 'Not needed now')
       check('Mohali took its own request back (cancelled)', (await listShares(tx, mgrA)).find((x) => x.id === s3.id)?.status === 'cancelled')
+
+      // the Student Requests way: Phagwara's counselor accepts (no batch), then its academic manager assigns the trainer's batch
+      const s4 = await askShare(tx, mgrA, { registrationId: other.id, toBranchId: b.id, note: 'Weekend classes at Phagwara' })
+      const counselorB: Actor = { userId: ux.id, role: 'counselor', branchId: b.id }
+      const amB: Actor = { userId: ux.id, role: 'academic_manager', branchId: b.id }
+      await as(tx, amB)
+      await throws(tx, 'the academic manager does not accept (the counselor does)', () => acceptShare(tx, amB, s4.id, null, null), /Forbidden/)
+      await as(tx, counselorB)
+      await throws(tx, 'the counselor cannot pick the batch', () => acceptShare(tx, counselorB, s4.id, bb.id, null), /Forbidden/)
+      await acceptShare(tx, counselorB, s4.id, null, 'Saturdays')
+      const s4row = (await listShares(tx, counselorB)).find((x) => x.id === s4.id)
+      check('accepted by the counselor, waiting for a batch', s4row?.status === 'accepted' && !s4row.batch)
+      await throws(tx, 'the counselor cannot assign the trainer', () => placeShare(tx, counselorB, s4.id, bb.id), /Forbidden/)
+      await as(tx, amB)
+      await placeShare(tx, amB, s4.id, bb.id)
+      check('the academic manager put the student in the batch', (await n(tx, sql`select count(*)::int as n from batch_members where batch_id = ${bb.id} and registration_id = ${other.id}`)) === 1)
+      check('the share records the batch', (await tx.execute<{ batch_id: string }>(sql`select batch_id from student_shares where id = ${s4.id}`)).rows[0].batch_id === bb.id)
 
       // ---- 2. own work only in a second branch
       await tx.execute(sql`reset role`)

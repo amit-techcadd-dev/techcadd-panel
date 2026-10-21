@@ -1,6 +1,7 @@
 // Shared students: a student of one branch (home) takes classes in another (host) — some days in each, or online.
-// The home branch asks (whoever edits admissions there); the host branch accepts into one of its batches (whoever
-// manages batches there) or declines; the home branch may cancel while it waits; either side may end it. While it
+// The home branch asks (share:create); the host branch's counselor accepts (share:approve, Student Requests) or
+// declines, then its academic manager puts the student in one of its batches, and so with a trainer (share:assign);
+// someone who may do both picks the batch as they accept. The home branch may cancel while it waits; either side may end it. While it
 // is accepted the host sees only that student — in its batch, attendance and tests (database rule
 // app_shared_students) — never the home branch's other data or the student's fees. Attendance and marks taken at
 // the host count for the student's certificate at home.
@@ -18,8 +19,10 @@ export type ShareRow = {
 }
 
 const uuid = z.string().uuid()
-export const mayAskShare = (a: Actor) => can(a, 'update', 'registration')
-export const mayHostShare = (a: Actor) => can(a, 'update', 'batch')
+export const mayAskShare = (a: Actor) => can(a, 'create', 'share')
+export const mayHostShare = (a: Actor) => can(a, 'approve', 'share')
+/** Puts an accepted shared student into one of the host's batches (with its trainer): the academic manager. */
+export const mayPlaceShare = (a: Actor) => can(a, 'assign', 'share')
 
 const askInput = z.object({
   registrationId: uuid, toBranchId: uuid,
@@ -54,20 +57,42 @@ async function lockShare(tx: Tx, id: string) {
   return s
 }
 
-/** The host branch accepts into one of its active batches: the student joins it (their classes there count at home). */
-export async function acceptShare(tx: Tx, actor: Actor, shareId: string, batchId: string, note: string | null) {
-  if (!mayHostShare(actor)) throw new Error('Only whoever manages batches can accept a student')
-  const s = await lockShare(tx, shareId)
-  if (actor.branchId ? s.to_branch_id !== actor.branchId : actor.role !== 'super_admin') throw new Error('Only the branch the student comes to can accept')
-  if (s.status !== 'pending') throw new Error(`This request is already ${s.status}`)
+/** One of the host branch's active batches with room (the student joins it, and so its trainer). */
+async function hostBatch(tx: Tx, branchId: string, batchId: string) {
   const [b] = (await tx.execute<{ id: string; branch_id: string; capacity: number | null; n: number }>(sql`
     select b.id, b.branch_id, b.capacity, (select count(*)::int from batch_members m where m.batch_id = b.id) as n
     from batches b where b.id = ${uuid.parse(batchId)} and b.is_active and b.deleted_at is null`)).rows
-  if (!b || b.branch_id !== s.to_branch_id) throw new Error('Choose one of this branch’s batches')
+  if (!b || b.branch_id !== branchId) throw new Error('Choose one of this branch’s batches')
   if (b.capacity && b.n >= b.capacity) throw new Error('That batch is full')
+  return b
+}
+
+/** The host branch accepts (the counselor). With a batch (someone who also places students) the student joins it now;
+ * without one they wait in Student Requests for the academic manager to choose a batch and trainer. */
+export async function acceptShare(tx: Tx, actor: Actor, shareId: string, batchId: string | null, note: string | null) {
+  if (!mayHostShare(actor)) throw new Error('Forbidden: accept a shared student')
+  if (batchId && !mayPlaceShare(actor)) throw new Error('Forbidden: put a shared student in a batch')
+  const s = await lockShare(tx, shareId)
+  if (actor.branchId ? s.to_branch_id !== actor.branchId : actor.role !== 'super_admin') throw new Error('Only the branch the student comes to can accept')
+  if (s.status !== 'pending') throw new Error(`This request is already ${s.status}`)
+  const b = batchId ? await hostBatch(tx, s.to_branch_id, batchId) : null
+  if (b) await tx.execute(sql`insert into batch_members (batch_id, registration_id, branch_id) values (${b.id}, ${s.registration_id}, ${b.branch_id}) on conflict do nothing`)
+  await tx.execute(sql`update student_shares set status = 'accepted', batch_id = ${b?.id ?? null}, decided_by = ${actor.userId}, decided_at = now(), decision_note = ${note?.trim().slice(0, 500) || null} where id = ${s.id}`)
+  await audit(tx, actor, { action: 'accept_share', entity: 'student_share', entityId: s.id, after: { batchId: b?.id ?? null } })
+}
+
+/** The academic manager of the host branch puts an accepted shared student into one of its batches (or moves them to another). */
+export async function placeShare(tx: Tx, actor: Actor, shareId: string, batchId: string) {
+  if (!mayPlaceShare(actor)) throw new Error('Forbidden: put a shared student in a batch')
+  const s = await lockShare(tx, shareId)
+  if (actor.branchId ? s.to_branch_id !== actor.branchId : actor.role !== 'super_admin') throw new Error('Only the branch the student comes to can choose the batch')
+  if (s.status !== 'accepted') throw new Error(s.status === 'pending' ? 'Accept the student first' : `This share is ${s.status}`)
+  const b = await hostBatch(tx, s.to_branch_id, batchId)
+  if (s.batch_id === b.id) return
+  if (s.batch_id) await tx.execute(sql`delete from batch_members where batch_id = ${s.batch_id} and registration_id = ${s.registration_id}`)
   await tx.execute(sql`insert into batch_members (batch_id, registration_id, branch_id) values (${b.id}, ${s.registration_id}, ${b.branch_id}) on conflict do nothing`)
-  await tx.execute(sql`update student_shares set status = 'accepted', batch_id = ${b.id}, decided_by = ${actor.userId}, decided_at = now(), decision_note = ${note?.trim().slice(0, 500) || null} where id = ${s.id}`)
-  await audit(tx, actor, { action: 'accept_share', entity: 'student_share', entityId: s.id, after: { batchId: b.id } })
+  await tx.execute(sql`update student_shares set batch_id = ${b.id} where id = ${s.id}`)
+  await audit(tx, actor, { action: 'place_share', entity: 'student_share', entityId: s.id, before: { batchId: s.batch_id }, after: { batchId: b.id } })
 }
 
 /** The host branch says no (with a reason); the home branch may take its request back while it waits. */
@@ -90,7 +115,7 @@ export async function endShare(actor: Actor, shareId: string, reason: string) {
   return withSystem(async (tx) => {
     const s = await lockShare(tx, shareId)
     const side = actor.role === 'super_admin' || actor.branchId === s.from_branch_id || actor.branchId === s.to_branch_id
-    if (!side || !(mayAskShare(actor) || mayHostShare(actor))) throw new Error('Forbidden: end this share')
+    if (!side || !(mayAskShare(actor) || mayHostShare(actor) || mayPlaceShare(actor))) throw new Error('Forbidden: end this share')
     if (s.status !== 'accepted') throw new Error(`This share is ${s.status}`)
     if (s.batch_id) await tx.execute(sql`delete from batch_members where batch_id = ${s.batch_id} and registration_id = ${s.registration_id}`)
     await tx.execute(sql`update student_shares set status = 'ended', ended_by = ${actor.userId}, ended_at = now(), decision_note = coalesce(decision_note || ' · ', '') || ${`Ended: ${why}`} where id = ${s.id}`)
@@ -100,7 +125,7 @@ export async function endShare(actor: Actor, shareId: string, reason: string) {
 
 /** Students this branch shares out (home) and hosts (in); head office sees every branch's. */
 export async function listShares(tx: Tx, actor: Actor): Promise<ShareRow[]> {
-  if (!can(actor, 'read', 'registration') && !can(actor, 'read', 'batch')) throw new Error('Forbidden: shared students')
+  if (!can(actor, 'read', 'share')) throw new Error('Forbidden: shared students')
   const b = actor.branchId
   const rows = (await tx.execute<Record<string, never>>(sql`
     select s.id, s.status, s.registration_id, s.from_branch_id, s.to_branch_id, s.mode, s.schedule, s.note, s.batch_id,
@@ -131,11 +156,13 @@ export async function listShares(tx: Tx, actor: Actor): Promise<ShareRow[]> {
   })
 }
 
-/** The host branch's active batches, to accept a student into. */
-export async function hostBatches(tx: Tx, actor: Actor) {
-  if (!mayHostShare(actor)) return []
-  return (await tx.execute<{ id: string; name: string; course: string | null; members: number; capacity: number | null }>(sql`
-    select b.id, b.name, coalesce(c.title, d.name) as course, (select count(*)::int from batch_members m where m.batch_id = b.id) as members, b.capacity
-    from batches b join departments d on d.id = b.department_id left join courses c on c.id = b.course_id
+/** The host branch's active batches (with their trainer and time), to put a student who came in into. */
+export type HostBatch = { id: string; name: string; course: string | null; members: number; capacity: number | null; trainer: string | null; time: string | null }
+export async function hostBatches(tx: Tx, actor: Actor): Promise<HostBatch[]> {
+  if (!mayPlaceShare(actor) && !can(actor, 'assign', 'transfer')) return []
+  return (await tx.execute<HostBatch>(sql`
+    select b.id, b.name, coalesce(c.title, d.name) as course, (select count(*)::int from batch_members m where m.batch_id = b.id) as members, b.capacity,
+      t.name as trainer, case when b.start_time is not null then to_char(b.start_time, 'HH12:MI am') || coalesce('–' || to_char(b.end_time, 'HH12:MI am'), '') end as time
+    from batches b join departments d on d.id = b.department_id left join courses c on c.id = b.course_id left join users t on t.id = b.trainer_id
     where b.is_active and b.deleted_at is null ${actor.branchId ? sql`and b.branch_id = ${actor.branchId}` : sql``} order by b.name`)).rows
 }

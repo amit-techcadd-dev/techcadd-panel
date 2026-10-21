@@ -4,7 +4,7 @@
 
 export const RESOURCES = [
   'branch', 'user', 'role', 'catalog', 'setting',
-  'call', 'enquiry', 'lead', 'weblead', 'registration', 'fee', 'receipt',
+  'call', 'enquiry', 'lead', 'weblead', 'registration', 'transfer', 'share', 'fee', 'receipt',
   'batch', 'attendance', 'assessment', 'teaching', 'certificate', 'internship', 'report', 'audit',
   'helpdesk', 'template', 'overdue', 'branchmail', 'recycle', 'broadcast', 'event', 'certdesign', 'printing',
 ] as const
@@ -25,6 +25,8 @@ export const CATALOG: Record<Resource, { label: string; actions: Partial<Record<
   lead: { label: 'Lead distribution', actions: { read: 'Work own lead queue', assign: 'Assign leads to telecallers' } },
   weblead: { label: 'Website leads', actions: { read: 'See website leads', assign: 'Send website leads to a branch' } },
   registration: { label: 'Admissions', actions: { read: 'See students', create: 'Admit / register', update: 'Edit / hold / discontinue / documents', approve: 'Re-activate discontinued', delete: 'Delete (to the Recycle Bin)' } },
+  transfer: { label: 'Transfers', actions: { read: 'See', create: 'Ask to move a student out', approve: 'Accept / turn down students coming in', assign: 'Put students who came in into a trainer’s batch' } },
+  share: { label: 'Shared students', actions: { read: 'See', create: 'Ask another branch to take a student', approve: 'Accept / turn down students coming in', assign: 'Put students who came in into a trainer’s batch' } },
   fee: { label: 'Fees', actions: { read: 'See fees & dues', create: 'Take payments / give discounts', update: 'Change total fees / plans, approve fee requests', clear: 'Check fees / raise remarks', approve: 'Reverse payments / refunds' } },
   receipt: { label: 'Receipts', actions: { read: 'See / print' } },
   batch: { label: 'Batches', actions: { read: 'See', create: 'Add batches', update: 'Edit / add students' } },
@@ -51,7 +53,7 @@ export const ALL_PERMS: Perm[] = RESOURCES.flatMap((r) => (Object.keys(CATALOG[r
 // How Roles & Permissions groups the areas. Every resource must sit in exactly one group (pnpm test:unit checks it),
 // or it could not be ticked.
 export const PERM_GROUPS: { title: string; hint: string; areas: Resource[] }[] = [
-  { title: 'Leads & admissions', hint: 'From the first call to an admitted student', areas: ['call', 'enquiry', 'lead', 'weblead', 'registration'] },
+  { title: 'Leads & admissions', hint: 'From the first call to an admitted student', areas: ['call', 'enquiry', 'lead', 'weblead', 'registration', 'transfer', 'share'] },
   { title: 'Fees', hint: 'Money coming in', areas: ['fee', 'receipt'] },
   { title: 'Academics', hint: 'Classes, teaching, grades and certificates', areas: ['batch', 'attendance', 'assessment', 'teaching', 'certificate', 'printing', 'internship'] },
   { title: 'Students & messages', hint: 'Help desk, e-mail wording, the branch mailbox and bulk WhatsApp', areas: ['helpdesk', 'template', 'branchmail', 'broadcast'] },
@@ -71,6 +73,8 @@ export const PERM_HELP: Record<Resource, { about: string; actions: Partial<Recor
   lead: { about: 'Sharing enquiries out to telecallers, and each telecaller’s own queue.', actions: { read: 'Work the leads assigned to this person (My Leads).', assign: 'Hand leads out to telecallers.' } },
   weblead: { about: 'Forms sent on the institute websites. A website set on a branch sends its leads to that branch; the rest wait for head office.', actions: { read: 'Open Web Leads and see the website leads of this branch (head office: of every website).', assign: 'Send a website lead that has no branch yet to a branch (head office).' } },
   registration: { about: 'Admitted students and their admission records.', actions: { read: 'See students and their admission details.', create: 'Admit / register a new student.', update: 'Edit an admission, put it on hold, discontinue it, or manage documents.', approve: 'Re-activate a student who was discontinued.', delete: 'Delete a registration with no payment (it waits 30 days in the Recycle Bin).' } },
+  transfer: { about: 'A student moving to another branch for good: the branch they leave asks, the counselor of the branch they go to accepts (Student Requests), then the academic manager puts them in a trainer’s batch.', actions: { read: 'Open Transfers and see the students moving in and out of the branch.', create: 'Ask to move one of this branch’s students to another branch, and cancel the request while it waits.', approve: 'Accept or turn down a student another branch is moving here (their fees and login come with them).', assign: 'Put a student who came in by transfer into a batch, and so with its trainer.' } },
+  share: { about: 'A student of one branch taking some classes in another: their branch asks, the counselor of the other branch accepts (Student Requests), then the academic manager puts them in a trainer’s batch.', actions: { read: 'Open Shared Students and see the students shared out and hosted.', create: 'Ask another branch to take one of this branch’s students for some classes.', approve: 'Accept or turn down a student another branch asks this branch to teach.', assign: 'Put an accepted shared student into one of this branch’s batches, and so with its trainer.' } },
   fee: { about: 'Student fees, dues, payments and discounts.', actions: { read: 'See what each student has paid and still owes.', create: 'Take payments, give discounts (no fixed limit, with a reason) and fix what accounts remarks on. A change of total fees or plan is asked for with a request.', update: 'Change a student’s total fees or payment plan, give discounts, and approve or reject fee-change requests.', clear: 'Check the fees taken (accounts) and raise a remark on anything wrong, for whoever collects fees to fix.', approve: 'Reverse a wrong payment or record a refund.' } },
   receipt: { about: 'Payment receipts.', actions: { read: 'See and print receipts.' } },
   batch: { about: 'Batches (class groups) and their class days.', actions: { read: 'See batches.', create: 'Create new batches.', update: 'Edit a batch and add students to it.' } },
@@ -111,28 +115,28 @@ export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'super_admin', name: 'Super Admin', kind: 'super', locked: true, description: 'Head office. Everything, in every branch.', perms: ALL_PERMS },
   { key: 'branch_manager', name: 'Branch Manager', kind: 'staff', locked: false, description: 'Branch head: everything a super admin can do, inside their own branch.', perms: ALL_PERMS.filter((x) => !NOT_MANAGER.includes(x)) },
   { key: 'academic_manager', name: 'Academic Manager', kind: 'staff', locked: false, description: 'Courses, batches, trainers, attendance, grades; requests certificates.', perms: [
-    ...p('catalog', 'read', 'create', 'update'), ...p('registration', 'read'), ...p('batch', 'read', 'create', 'update'), ...p('attendance', 'read', 'create'),
+    ...p('catalog', 'read', 'create', 'update'), ...p('registration', 'read'), ...p('transfer', 'read', 'assign'), ...p('share', 'read', 'assign'), ...p('batch', 'read', 'create', 'update'), ...p('attendance', 'read', 'create'),
     ...p('assessment', 'read', 'create', 'update'), ...p('teaching', 'read', 'create'), ...p('certificate', 'read', 'create'), ...p('internship', 'read', 'create'), ...p('report', 'read'),
     ...p('event', 'read', 'create', 'update'), ...p('certdesign', 'read')] },
   { key: 'counselor', name: 'Counselor', kind: 'staff', locked: false, description: 'Enquiries and admissions; collects fee payments and asks accounts for fee changes; requests certificates and internship letters.', perms: [
-    ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update'), ...p('enquiry', 'read', 'create', 'update'), ...p('registration', 'read', 'create', 'update'), ...p('fee', 'read', 'create'), ...p('receipt', 'read'),
+    ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update'), ...p('enquiry', 'read', 'create', 'update'), ...p('registration', 'read', 'create', 'update'), ...p('transfer', 'read', 'approve'), ...p('share', 'read', 'create', 'approve'), ...p('fee', 'read', 'create'), ...p('receipt', 'read'),
     ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read', 'create'), ...p('internship', 'read', 'create')] },
   { key: 'telecaller', name: 'Telecaller', kind: 'staff', locked: false, description: 'Calls the leads assigned to them (from any branch) and records the outcome.', perms: [
     ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update'), ...p('enquiry', 'read', 'create', 'update'), ...p('lead', 'read')] },
   { key: 'accountant', name: 'Accountant', kind: 'staff', locked: false, description: 'Checks the fees admissions collects (remarks to fix), approves fee changes and discounts; clears fees and issues course and project certificates.', perms: [
-    ...p('catalog', 'read'), ...p('enquiry', 'read'), ...p('registration', 'read'), ...p('fee', 'read', 'update', 'clear'), ...p('receipt', 'read'),
+    ...p('catalog', 'read'), ...p('enquiry', 'read'), ...p('registration', 'read'), ...p('transfer', 'read'), ...p('share', 'read'), ...p('fee', 'read', 'update', 'clear'), ...p('receipt', 'read'),
     ...p('certificate', 'read', 'clear', 'approve'), ...p('report', 'read')] },
   { key: 'hr', name: 'HR', kind: 'staff', locked: false, description: 'Interns: adds them and issues internship selection letters and completion certificates.', perms: [
-    ...p('catalog', 'read'), ...p('registration', 'read'), ...p('internship', 'read', 'create', 'approve')] },
+    ...p('catalog', 'read'), ...p('registration', 'read'), ...p('transfer', 'read'), ...p('share', 'read'), ...p('internship', 'read', 'create', 'approve')] },
   { key: 'printing', name: 'Printing', kind: 'staff', locked: false, description: 'Prints the certificates: each one issued shows up in their queue; downloading it marks it printed.', perms: [
     ...p('printing', 'read', 'update')] },
   { key: 'trainer', name: 'Trainer', kind: 'staff', locked: false, description: 'Their own batches: attendance, grades and capstone sign-off.', perms: [
-    ...p('catalog', 'read'), ...p('registration', 'read'), ...p('batch', 'read'), ...p('attendance', 'read', 'create'), ...p('assessment', 'read', 'create', 'update'), ...p('teaching', 'read', 'create'), ...p('certificate', 'read'), ...p('internship', 'read')] },
+    ...p('catalog', 'read'), ...p('registration', 'read'), ...p('transfer', 'read'), ...p('share', 'read'), ...p('batch', 'read'), ...p('attendance', 'read', 'create'), ...p('assessment', 'read', 'create', 'update'), ...p('teaching', 'read', 'create'), ...p('certificate', 'read'), ...p('internship', 'read')] },
   { key: 'support', name: 'Support Team', kind: 'staff', locked: false, description: 'Read-only view of students, fees, receipts and certificates to answer questions.', perms: [
-    ...p('catalog', 'read'), ...p('enquiry', 'read'), ...p('registration', 'read'), ...p('fee', 'read'), ...p('receipt', 'read'),
+    ...p('catalog', 'read'), ...p('enquiry', 'read'), ...p('registration', 'read'), ...p('transfer', 'read'), ...p('share', 'read'), ...p('fee', 'read'), ...p('receipt', 'read'),
     ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read'), ...p('internship', 'read')] },
   { key: 'helpdesk', name: 'Student Help Desk', kind: 'staff', locked: false, description: 'Helps enrolled students: their fees, receipts, attendance and certificate requests.', perms: [
-    ...p('catalog', 'read'), ...p('registration', 'read'), ...p('fee', 'read'), ...p('receipt', 'read'), ...p('batch', 'read'), ...p('attendance', 'read'),
+    ...p('catalog', 'read'), ...p('registration', 'read'), ...p('transfer', 'read'), ...p('share', 'read'), ...p('fee', 'read'), ...p('receipt', 'read'), ...p('batch', 'read'), ...p('attendance', 'read'),
     ...p('certificate', 'read', 'create'), ...p('internship', 'read', 'create')] },
   { key: 'front_desk', name: 'Front Desk', kind: 'staff', locked: false, description: 'Walk-ins: logs calls and enquiries.', perms: [
     ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update'), ...p('enquiry', 'read', 'create', 'update')] },

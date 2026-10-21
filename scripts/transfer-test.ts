@@ -10,7 +10,7 @@ import { getEligibility } from '../modules/certificates/service'
 import { reconcile } from '../modules/ops/reconcile'
 import { reports } from '../modules/reports/service'
 import { createRegistration } from '../modules/registrations/service'
-import { acceptTransferIn, cancelTransfer, listTransfers, rejectTransfer, requestTransfer } from '../modules/registrations/transfer'
+import { acceptTransferIn, cancelTransfer, listTransfers, placeTransfer, rejectTransfer, requestTransfer, transfersToPlace } from '../modules/registrations/transfer'
 
 class Rollback extends Error {}
 let failed = 0
@@ -104,6 +104,20 @@ async function main() {
       const adm = (code: string) => rep2.branches.find((x) => x.code === code)?.registrations
       check('reports count the admission once (Mohali 1, Phagwara 0)', adm('TRA') === 1 && adm('TRB') === 0, `TRA ${adm('TRA')} TRB ${adm('TRB')}`)
       await throws(tx, 'cannot accept twice', () => acceptTransferIn(tx, counselorB, t.id, null), /already accepted/)
+
+      // Student Requests: the academic manager of Phagwara puts the student who came in into a batch (with its trainer)
+      await tx.execute(sql`select set_config('app.is_super', 'false', true)`)
+      const amB: Actor = { userId: ub.id, role: 'academic_manager', branchId: b.id }
+      check('the counselor cannot assign a trainer', (await transfersToPlace(tx, counselorB, await listTransfers(tx, counselorB))).length === 0)
+      check('the academic manager sees the student waiting for a trainer', (await transfersToPlace(tx, amB, await listTransfers(tx, amB))).some((x) => x.id === t.id))
+      await throws(tx, 'a counselor cannot put them in a batch', () => placeTransfer(tx, counselorB, t.id, batch.id), /Forbidden/)
+      await throws(tx, 'not into the old branch’s batch', () => placeTransfer(tx, amB, t.id, batch.id), /this branch’s batches/)
+      const bbB = await createBatch(tx, amB, { name: 'Phagwara transfer batch', departmentId: dept.id, capacity: 5 })
+      await placeTransfer(tx, amB, t.id, bbB.id)
+      check('in the Phagwara batch now', (await tx.execute<{ n: number }>(sql`select count(*)::int as n from batch_members where batch_id = ${bbB.id} and registration_id = ${done.registrationId}`)).rows[0].n === 1)
+      check('... and no longer waiting for a trainer', !(await transfersToPlace(tx, amB, await listTransfers(tx, amB))).some((x) => x.id === t.id))
+      await applyTenant(tx, counselorB)
+      await tx.execute(sql`select set_config('app.is_super', 'true', true)`)
 
       // a second student: turned down, then another request cancelled
       await applyTenant(tx, mgrA)
