@@ -43,6 +43,8 @@ const HOLD_LINES = [
 ] as const
 
 export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Graphs; today: string; showBranches: boolean; scope: string }) {
+  // money only with Reports → "See money" (the server sends 0 otherwise): money charts are left out, money cells show "—"
+  const rs = (paise: number) => (g.money ? inr(paise) : '—')
   const router = useRouter()
   const path = usePathname()
   const go = (from: string, to: string) => router.push(`${path}?${new URLSearchParams({ from, to })}`)
@@ -85,7 +87,7 @@ export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Gra
         <div><strong>{g.totals.visits.toLocaleString('en-IN')}</strong><span>Visits</span></div>
         <div><strong>{g.totals.registrations.toLocaleString('en-IN')}</strong><span>Registrations</span></div>
         <div><strong className={g.totals.discontinued ? 'text-red' : ''}>{g.totals.discontinued.toLocaleString('en-IN')}</strong><span>Discontinued</span></div>
-        <div><strong>{inr(g.totals.collected)}</strong><span>Collected</span></div>
+        <div><strong>{rs(g.totals.collected)}</strong><span>Collected</span></div>
       </div>
 
       <h2 className="gr-section">Over time</h2>
@@ -100,10 +102,10 @@ export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Gra
             <div className="chart-legend"><span><i style={{ background: '#8b5cf6' }} />Leads</span><span><i style={{ background: '#10b981' }} />Registrations</span></div></div>
           <PairBars items={g.months.map((m) => ({ label: mon(m.key), a: m.leads, b: m.registrations }))} />
         </div>
-        <div className="panel">
+        {g.money && <div className="panel">
           <div className="panel-header"><div><h2>{showMonths === 'collected' ? 'Money' : label(showMonths).label} per month — last 12 months</h2><span>{showMonths === 'collected' ? 'Fee payments received each month.' : 'Students whose status changed that month; fees = what they still owe today.'}</span></div><ShowPick value={showMonths} onChange={setShowMonths} /></div>
           <Bars items={g.months.map((m, i) => ({ key: m.key, label: mon(m.key), value: pick(showMonths, m.collected, g.holds.months[i]) }))} money={label(showMonths).money} />
-        </div>
+        </div>}
       </div>
 
       <h2 className="gr-section">Leads</h2>
@@ -136,7 +138,7 @@ export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Gra
       <div className="col-grid">
         <div className="panel">
           <div className="panel-header"><div><h2>Registrations by course</h2><span>Students registered in the period per course, with the total course fees agreed.</span></div></div>
-          <HBars items={g.regCourses.map((x) => ({ name: x.name, value: x.count, note: inr(x.fee) }))} color="#10b981" />
+          <HBars items={g.regCourses.map((x) => ({ name: x.name, value: x.count, note: rs(x.fee) }))} color="#10b981" />
         </div>
         <div className="panel">
           <div className="panel-header"><div><h2>Registrations by department</h2><span>Each department&apos;s share of the registrations.</span></div></div>
@@ -144,25 +146,25 @@ export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Gra
         </div>
       </div>
 
-      <h2 className="gr-section">Money</h2>
-      <div className="col-grid">
+      {g.money && <h2 className="gr-section">Money</h2>}
+      {g.money && <div className="col-grid">
         <div className="panel">
-          <div className="panel-header"><div><h2>{showPeriod === 'collected' ? 'Money collected' : label(showPeriod).label} per {g.by}</h2><span>{showPeriod === 'collected' ? `Fee payments received. Total ${inr(g.totals.collected)}.` : 'Students whose status changed; fees = what they still owe today.'}</span></div><ShowPick value={showPeriod} onChange={setShowPeriod} /></div>
+          <div className="panel-header"><div><h2>{showPeriod === 'collected' ? 'Money collected' : label(showPeriod).label} per {g.by}</h2><span>{showPeriod === 'collected' ? `Fee payments received. Total ${rs(g.totals.collected)}.` : 'Students whose status changed; fees = what they still owe today.'}</span></div><ShowPick value={showPeriod} onChange={setShowPeriod} /></div>
           <Bars items={g.series.map((s, i) => ({ key: s.key, label: name(s.key), value: pick(showPeriod, s.collected, g.holds.series[i]) }))} money={label(showPeriod).money} />
         </div>
         <div className="panel">
           <div className="panel-header"><div><h2>By mode of payment</h2><span>How the money came in: cash, UPI, card, bank transfer…</span></div></div>
           <Donut items={g.modes.map((x) => ({ name: x.name, value: x.total }))} money unit="" />
         </div>
-      </div>
+      </div>}
 
       <h2 className="gr-section">Hold and discontinued</h2>
       <div className="table-summary">
         <div><strong className="text-amber">{g.holds.totals.onHold}</strong><span>Put on hold</span></div>
         <div><strong className="text-red">{g.holds.totals.discontinued}</strong><span>Discontinued</span></div>
         <div><strong className="text-green">{g.holds.totals.resumed}</strong><span>Came back (resumed)</span></div>
-        <div><strong className="text-red">{inr(g.holds.money.discontinued.due)}</strong><span>Revenue lost (unpaid by discontinued)</span></div>
-        <div><strong className="text-amber">{inr(g.holds.money.onHold.due)}</strong><span>Revenue waiting (unpaid by on hold)</span></div>
+        {g.money && <div><strong className="text-red">{rs(g.holds.money.discontinued.due)}</strong><span>Revenue lost (unpaid by discontinued)</span></div>}
+        {g.money && <div><strong className="text-amber">{rs(g.holds.money.onHold.due)}</strong><span>Revenue waiting (unpaid by on hold)</span></div>}
       </div>
       <div className="panel">
         <div className="panel-header"><div><h2>On hold, discontinued and resumed per {g.by}</h2><span>Students whose status changed in the period. A student who came back after a hold or a break counts as resumed.</span></div>
@@ -174,21 +176,21 @@ export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Gra
           <div className="panel-header"><div><h2>The period&apos;s admissions today</h2><span>Students registered in the period, by where they stand now.</span></div></div>
           <Donut items={g.holds.intake.map((x) => ({ name: STUDENT[x.status], value: x.students }))} unit="students" />
         </div>
-        <div className="panel">
+        {g.money && <div className="panel">
           <div className="panel-header"><div><h2>Money of those who stopped</h2><span>Course fees of the students discontinued or put on hold in the period: collected against unpaid.</span></div></div>
           <ul className="col-rank">
             {([['Discontinued', g.holds.totals.discontinued, g.holds.money.discontinued, 'lost', '#ef4444'], ['On hold', g.holds.totals.onHold, g.holds.money.onHold, 'waiting', '#f59e0b']] as const).map(([label, count, m, word, color]) => (
               <li key={label}>
-                <div><span>{label} · {count} student{count === 1 ? '' : 's'}</span><strong style={{ color: m.due ? color : undefined }}>{inr(m.due)} {word}</strong></div>
+                <div><span>{label} · {count} student{count === 1 ? '' : 's'}</span><strong style={{ color: m.due ? color : undefined }}>{rs(m.due)} {word}</strong></div>
                 <div className="track"><i style={{ width: `${m.fees ? Math.max(1.5, (m.collected / m.fees) * 100) : 0}%`, background: '#10b981' }} /></div>
-                <small>Course fees {inr(m.fees)} · collected {inr(m.collected)} ({pct(m.collected, m.fees)}%)</small>
+                <small>Course fees {rs(m.fees)} · collected {rs(m.collected)} ({pct(m.collected, m.fees)}%)</small>
               </li>
             ))}
           </ul>
-        </div>
+        </div>}
         <div className="panel">
           <div className="panel-header"><div><h2>Discontinued by course</h2><span>Which courses students left in the period, with the fees left unpaid.</span></div></div>
-          <HBars items={g.holds.courses.map((x) => ({ name: x.name, value: x.count, note: `${inr(x.due)} lost` }))} color="#ef4444" />
+          <HBars items={g.holds.courses.map((x) => ({ name: x.name, value: x.count, note: `${rs(x.due)} lost` }))} color="#ef4444" />
         </div>
       </div>
       <div className="col-grid">
@@ -197,20 +199,20 @@ export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Gra
             <div className="chart-legend"><span><i style={{ background: '#f59e0b' }} />On hold</span><span><i style={{ background: '#ef4444' }} />Discontinued</span></div></div>
           <PairBars items={g.holds.months.map((m) => ({ label: mon(m.key), a: m.onHold, b: m.discontinued }))} names={['On hold', 'Discontinued']} colors={['#f59e0b', '#ef4444']} />
         </div>
-        <div className="panel">
+        {g.money && <div className="panel">
           <div className="panel-header"><div><h2>Admissions by status — the money</h2><span>For the period&apos;s admissions: course fees, collected and still unpaid, by where they stand now.</span></div></div>
           <div className="table-scroll"><table>
             <thead><tr><th>Status</th><th>Students</th><th>Fees</th><th>Collected</th><th>Unpaid</th></tr></thead>
-            <tbody>{g.holds.intake.map((x) => <tr key={x.status}><td><strong>{STUDENT[x.status]}</strong></td><td>{x.students}</td><td>{inr(x.fees)}</td><td>{inr(x.collected)}</td><td className={x.due && x.status === 'discontinued' ? 'text-red' : x.due && x.status === 'on_hold' ? 'text-amber' : ''}>{inr(x.due)}</td></tr>)}</tbody>
+            <tbody>{g.holds.intake.map((x) => <tr key={x.status}><td><strong>{STUDENT[x.status]}</strong></td><td>{x.students}</td><td>{rs(x.fees)}</td><td>{rs(x.collected)}</td><td className={x.due && x.status === 'discontinued' ? 'text-red' : x.due && x.status === 'on_hold' ? 'text-amber' : ''}>{rs(x.due)}</td></tr>)}</tbody>
           </table></div>
-        </div>
+        </div>}
       </div>
       {showBranches && (
         <div className="panel table-panel">
           <div className="panel-header"><div><h2>Hold and discontinued per branch</h2><span>Students put on hold or discontinued in the period, and the fees the discontinued ones left unpaid.</span></div></div>
           <div className="table-scroll"><table>
             <thead><tr><th>Branch</th><th>On hold</th><th>Discontinued</th><th>Revenue lost</th></tr></thead>
-            <tbody>{g.holds.branches.map((b) => <tr key={b.name}><td><strong>{b.name}</strong></td><td><Cell v={b.onHold} max={Math.max(...g.holds.branches.map((x) => x.onHold), 1)} /></td><td><Cell v={b.discontinued} max={Math.max(...g.holds.branches.map((x) => x.discontinued), 1)} /></td><td className={b.lost ? 'text-red' : ''}>{inr(b.lost)}</td></tr>)}</tbody>
+            <tbody>{g.holds.branches.map((b) => <tr key={b.name}><td><strong>{b.name}</strong></td><td><Cell v={b.onHold} max={Math.max(...g.holds.branches.map((x) => x.onHold), 1)} /></td><td><Cell v={b.discontinued} max={Math.max(...g.holds.branches.map((x) => x.discontinued), 1)} /></td><td className={b.lost ? 'text-red' : ''}>{rs(b.lost)}</td></tr>)}</tbody>
           </table></div>
         </div>
       )}
@@ -222,7 +224,7 @@ export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Gra
             <tr key={r.regNo + r.at}>
               <td><strong>{r.name}</strong><small>{r.regNo}</small></td><td>{r.course}</td>{showBranches && <td>{r.branch}</td>}
               <td><span className={`status-badge status-${r.status === 'discontinued' ? 'red' : 'amber'}`}><span className="status-dot" />{STUDENT[r.status]}</span>{!r.stillSo && <small className="text-green">Since resumed</small>}</td>
-              <td>{long(r.at.slice(0, 10))}</td><td style={{ maxWidth: 280 }}>{r.note || '—'}</td><td>{inr(r.fees)}</td><td>{inr(r.collected)}</td><td className={r.due ? (r.status === 'discontinued' ? 'text-red' : 'text-amber') : ''}>{inr(r.due)}</td>
+              <td>{long(r.at.slice(0, 10))}</td><td style={{ maxWidth: 280 }}>{r.note || '—'}</td><td>{rs(r.fees)}</td><td>{rs(r.collected)}</td><td className={r.due ? (r.status === 'discontinued' ? 'text-red' : 'text-amber') : ''}>{rs(r.due)}</td>
             </tr>))}
             {!g.holds.recent.length && <tr><td colSpan={showBranches ? 9 : 8} style={{ textAlign: 'center', padding: 24, color: '#8b98aa' }}>Nobody was put on hold or discontinued in this period.</td></tr>}</tbody>
         </table></div>
@@ -248,7 +250,7 @@ export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Gra
           <div className="panel-header"><div><h2>Branches side by side</h2><span>Leads, registrations and money per branch in this period. Conversion = registrations ÷ leads.</span></div></div>
           <div className="table-scroll"><table>
             <thead><tr><th>Branch</th><th>Leads</th><th>Registrations</th><th>Conversion</th><th>Collected</th></tr></thead>
-            <tbody>{g.branches.map((b) => <tr key={b.name}><td><strong>{b.name}</strong></td><td><Cell v={b.leads} max={Math.max(...g.branches.map((x) => x.leads), 1)} /></td><td><Cell v={b.registrations} max={Math.max(...g.branches.map((x) => x.registrations), 1)} /></td><td>{pct(b.registrations, b.leads)}%</td><td>{inr(b.collected)}</td></tr>)}</tbody>
+            <tbody>{g.branches.map((b) => <tr key={b.name}><td><strong>{b.name}</strong></td><td><Cell v={b.leads} max={Math.max(...g.branches.map((x) => x.leads), 1)} /></td><td><Cell v={b.registrations} max={Math.max(...g.branches.map((x) => x.registrations), 1)} /></td><td>{pct(b.registrations, b.leads)}%</td><td>{rs(b.collected)}</td></tr>)}</tbody>
           </table></div>
         </div>
       </>)}

@@ -9,6 +9,7 @@ import { withTenant } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
 import { todaysBirthdays } from '@/modules/notifications/birthday'
 import { BirthdayToast } from '@/components/birthday-toast'
+import { EXPORTS } from '@/modules/exports/lists'
 
 export const dynamic = 'force-dynamic'
 
@@ -28,7 +29,8 @@ export default async function PanelLayout({ children }: { children: React.ReactN
       : [],
   ])
   return (
-    <PanelShell user={b.user} modules={b.modules} branches={b.switchBranches} isSuper={b.isSuper} actingBranchId={b.actor.branchId}>
+    <PanelShell user={b.user} modules={b.modules} branches={b.switchBranches} isSuper={b.isSuper} actingBranchId={b.actor.branchId}
+      exports={Object.entries(EXPORTS).filter(([, d]) => b.modules.includes(d.module) && b.ok(d.perm[0], d.perm[1])).map(([k]) => k)}>
       {children}
       {birthdays.length > 0 && <BirthdayToast people={birthdays} today={today} showBranch={b.isSuper && !b.actor.branchId} />}
       {askEmail && <BranchEmailPrompt branchName={b.user.branchName} canSetUp={canManageBranchEmail(b.actor)} />}

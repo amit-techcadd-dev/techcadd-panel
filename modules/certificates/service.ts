@@ -150,7 +150,7 @@ export async function approveCertificate(tx: Tx, actor: Actor, requestId: string
 }
 
 export async function rejectCertificate(tx: Tx, actor: Actor, requestId: string, reason: string) {
-  assertCan(actor, 'approve', 'certificate')
+  assertCan(actor, 'reject', 'certificate')
   if (!reason.trim()) throw new Error('A reason is required')
   const [req] = await tx.select().from(certificateRequests).where(eq(certificateRequests.id, requestId)).for('update')
   if (!req) throw new Error('Request not found')
@@ -209,6 +209,7 @@ const CERT_SORTS: Record<string, string> = {
  * Sort: name, reg, attendance, enrolled, balance.
  */
 export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number; query?: ListQuery } = {}): Promise<{ rows: CertOverviewRow[]; total: number }> {
+  const money = can(actor, 'money', 'registration')
   assertCan(actor, 'read', 'certificate')
   const c = cleanQuery({ ...opts.query, q: opts.query?.q ?? opts.q })
   // the branch's own students only: a student shared INTO this branch for some classes is not one of its registrations
@@ -251,9 +252,11 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
   return {
     total: n,
     rows: res.rows.map((r) => ({
-      registrationId: r.id, regNo: r.reg_no, name: r.name, course: r.course, eligibility: eligibilityFrom(r.id, r),
+      registrationId: r.id, regNo: r.reg_no, name: r.name, course: r.course,
+      // the fee amount only with "See their fees": otherwise 1 when something is due (the reasons just say "Fees pending")
+      eligibility: money ? eligibilityFrom(r.id, r) : { ...eligibilityFrom(r.id, { ...r, fee_balance: r.fee_balance > 0 ? 1 : 0 }), reasons: eligibilityFrom(r.id, r).reasons.map((x) => (x.startsWith('Fees:') ? 'Fees pending' : x)) },
       requestId: r.req_id, requestStatus: r.req_status, feeCleared: !!r.req_cleared, certificateId: r.cert_id, certNo: r.cert_no, verificationHash: r.hash, revoked: r.revoked ?? false,
-      hasLogin: !!r.user_id, email: r.email, joined: r.joined, ends: r.ends, projectCertificate: !!r.project_certificate,
+      hasLogin: !!r.user_id, email: can(actor, 'pii', 'registration') || can(actor, 'create', 'user') ? r.email : null, joined: r.joined, ends: r.ends, projectCertificate: !!r.project_certificate,
       internship: {
         offer: !!r.internship_offer || (!!r.has_intern && !!r.wants_offer), completion: !!r.internship_completion || !!r.has_intern,
         offerIssued: !!r.offer_issued, completionIssued: !!r.completion_issued, completionRequested: !!r.completion_requested,

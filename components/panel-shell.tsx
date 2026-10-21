@@ -1,6 +1,7 @@
 'use client'
 // The panel frame: sidebar (one link per page the person may open), top bar, and the shared toast.
 // Each page is its own URL and loads its own data; this frame stays the same between them.
+import { ExportsContext } from '@/components/export-button'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -32,9 +33,11 @@ const ToastContext = createContext<(m: string) => void>(() => {})
 /** Show a short confirmation at the bottom of the screen (any page). */
 export const useNotify = () => useContext(ToastContext)
 
-export function PanelShell({ user, modules, branches, isSuper, actingBranchId, children }: {
+export function PanelShell({ user, modules, branches, isSuper, actingBranchId, exports = null, children }: {
   user: ShellUser; modules: ModuleKey[]; branches: { id: string; code: string; name: string }[]
-  isSuper: boolean; actingBranchId: string | null; children: React.ReactNode
+  isSuper: boolean; actingBranchId: string | null; /** the lists this person may download (Export buttons hide otherwise) */
+  exports?: string[] | null
+  children: React.ReactNode
 }) {
   const pathname = usePathname()
   const onAccount = pathname.startsWith('/account') // My account is reached from the profile menu, not the sidebar
@@ -72,6 +75,7 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, c
 
   return (
     <ToastContext.Provider value={notify}>
+    <ExportsContext.Provider value={exports}>
       <TooltipLayer />
       <div className="app-shell">
         {sidebarOpen && <button type="button" className="sidebar-scrim" onClick={() => setSidebarOpen(false)} aria-label="Close navigation" tabIndex={-1} />}
@@ -146,6 +150,7 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, c
         </main>
         {toast && <div className="toast"><div className="toast-check"><Check size={15} /></div>{toast}</div>}
       </div>
+    </ExportsContext.Provider>
     </ToastContext.Provider>
   )
 }

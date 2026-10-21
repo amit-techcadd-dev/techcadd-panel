@@ -13,8 +13,8 @@ import { todayIST } from '@/lib/ist'
 
 const day = (d: string) => new Date(d.length > 10 ? d : `${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 
-export function AnnouncementsPanel({ rows, canPost, isSuper, branches, actingBranchId, templates = [] }: {
-  rows: Announcement[]; canPost: boolean; isSuper: boolean; branches: { id: string; code: string; name: string }[]; actingBranchId: string | null
+export function AnnouncementsPanel({ rows, canPost, canRemove = canPost, isSuper, branches, actingBranchId, templates = [] }: {
+  rows: Announcement[]; canPost: boolean; canRemove?: boolean; isSuper: boolean; branches: { id: string; code: string; name: string }[]; actingBranchId: string | null
   /** ready-made announcements (Message templates) to start from */
   templates?: { title: string; body: string }[]
 }) {
@@ -38,9 +38,9 @@ export function AnnouncementsPanel({ rows, canPost, isSuper, branches, actingBra
               <div className="an-head">
                 <div><h2>{a.pinned && <Pin size={14} />} {a.title}</h2>
                   <small>{a.branch ?? 'All branches'} · {day(a.createdAt)}{a.by ? ` · ${a.by}` : ''}{a.endsOn ? ` · ${ended ? 'ended' : 'shown until'} ${day(a.endsOn)}` : ''}</small></div>
-                {canPost && (isSuper || a.branch) && <div className="row-actions">
-                  <button type="button" className="filter-button icon-only" disabled={pending} title={a.pinned ? 'Unpin' : 'Pin to the top'} aria-label={a.pinned ? 'Unpin' : 'Pin'} onClick={() => pin(a)}>{a.pinned ? <PinOff size={14} /> : <Pin size={14} />}</button>
-                  <DeleteButton what={`Announcement “${a.title}”`} run={() => removeAnnouncementAction(a.id)} onDone={() => router.refresh()} />
+                {(canPost || canRemove) && (isSuper || a.branch) && <div className="row-actions">
+                  <button type="button" className="filter-button icon-only" disabled={pending} title={a.pinned ? 'Unpin' : 'Pin to the top'} aria-label={a.pinned ? 'Unpin' : 'Pin'} onClick={() => pin(a)} hidden={!canPost}>{a.pinned ? <PinOff size={14} /> : <Pin size={14} />}</button>
+                  {canRemove && <DeleteButton what={`Announcement “${a.title}”`} run={() => removeAnnouncementAction(a.id)} onDone={() => router.refresh()} />}
                 </div>}
               </div>
               <p className="an-body">{a.body}</p>

@@ -71,7 +71,7 @@ export async function createCourse(tx: Tx, actor: Actor, raw: CreateCourseInput)
 
 /** Head office approves (or turns down, with a reason) a course a branch added. Only approved courses can be picked. */
 export async function decideCourse(tx: Tx, actor: Actor, id: string, approve: boolean, reason?: string) {
-  if (!isSuper(actor)) throw new Error('Only head office approves courses')
+  if (!can(actor, 'approve', 'catalog')) throw new Error('Approving courses needs “Approve” (Courses & lists)')
   const [cur] = await tx.select().from(courses).where(eq(courses.id, id)).for('update')
   if (!cur) throw new Error('Course not found')
   if (cur.status !== 'pending') throw new Error(`This course is already ${cur.status}`)

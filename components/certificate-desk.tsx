@@ -30,10 +30,13 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
   data: CertDesk
   filters: { q: string; stage: string; fee: string; period: string }
   /** skipAccounts: head office / branch manager, who issue without waiting for accounts. revoke: head office only. */
-  can: { request: boolean; clear: boolean; issue: boolean; skipAccounts: boolean; revoke?: boolean }
+  can: { request: boolean; clear: boolean; issue: boolean; reject?: boolean; skipAccounts: boolean; revoke?: boolean }
   showBranch: boolean
 }) {
   const router = useRouter()
+  // amounts only with "See their fees" (otherwise the row says only whether fees are due)
+  const hidden = d.feesHidden
+  const due = (n: number) => (hidden ? 'Fees are' : `Fees of ${inr(n)} are`)
   const path = usePathname()
   const notify = useNotify()
   const [pending, start] = useTransition()
@@ -129,8 +132,8 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
                     : r.daysLeft <= 0 ? <span className="status-badge status-green"><span className="status-dot" />Completed{r.daysLeft < 0 ? ` ${-r.daysLeft} day${r.daysLeft === -1 ? '' : 's'} ago` : ' today'}</span>
                     : <span className={`status-badge status-${r.daysLeft <= 7 ? 'amber' : r.daysLeft <= 31 ? 'blue' : 'slate'}`}><span className="status-dot" />{r.daysLeft} day{r.daysLeft === 1 ? '' : 's'} left</span>}</td>
                   <td>{r.balance > 0
-                    ? <span className="status-badge status-red" title={`Paid ${inr(r.paid)} of ${inr(r.totalFee)}`}><span className="status-dot" />{inr(r.balance)} due</span>
-                    : <span className="status-badge status-green" title={`Paid ${inr(r.paid)}`}><span className="status-dot" />Clear</span>}</td>
+                    ? <span className="status-badge status-red" title={hidden ? 'Fees are due' : `Paid ${inr(r.paid)} of ${inr(r.totalFee)}`}><span className="status-dot" />{hidden ? 'Fees' : inr(r.balance)} due</span>
+                    : <span className="status-badge status-green" title={hidden ? 'Fees are clear' : `Paid ${inr(r.paid)}`}><span className="status-dot" />Clear</span>}</td>
                   <td>
                     <span className={`status-badge status-${s.tone}`} title={s.what}><span className="status-dot" />{s.label}</span>
                     {r.requestedAt && r.stage !== 'issued' && <small>Requested {day(r.requestedAt)}{r.requestedBy ? ` by ${r.requestedBy}` : ''}</small>}
@@ -146,15 +149,15 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
                       {(r.stage === 'none' || r.stage === 'rejected') && (can.request
                         ? <span className="cd-req">
                             {/* fees due: the request waits until they are paid */}
-                            <button className="button primary small" disabled={pending || r.balance > 0} title={r.balance > 0 ? `Fees of ${inr(r.balance)} are due. Collect them first.` : 'Ask for this student\'s certificate'} onClick={() => setAsking(r)}>Request certificate</button>
-                            {r.balance > 0 && <small className="text-red">Fees due: {inr(r.balance)}</small>}
+                            <button className="button primary small" disabled={pending || r.balance > 0} title={r.balance > 0 ? `${due(r.balance)} due. Collect them first.` : 'Ask for this student\'s certificate'} onClick={() => setAsking(r)}>Request certificate</button>
+                            {r.balance > 0 && <small className="text-red">Fees due{hidden ? '' : `: ${inr(r.balance)}`}</small>}
                           </span>
                         : <small>Branch staff request it</small>)}
                       {r.stage === 'waiting' && can.skipAccounts && r.balance <= 0 && r.courseComplete && !r.blockers.length
                         && <button className="button primary small" disabled={pending} title="No need to wait for accounts: the fees are clear and you approve it" onClick={() => act(r.requestId!, () => approveCertificateAction(r.requestId!), `Certificate issued to ${r.name}`)}><FileBadge size={14} /> {busy === r.requestId ? 'Issuing…' : 'Issue certificate'}</button>}
                       {r.stage === 'waiting' && (can.clear
                         ? r.balance > 0
-                          ? <small className="text-red">Collect {inr(r.balance)} first</small>
+                          ? <small className="text-red">Collect {hidden ? 'the fees' : inr(r.balance)} first</small>
                           : <button className="button primary small" disabled={pending} onClick={() => act(r.requestId!, () => clearCertificateFeesAction(r.requestId!), `Approved: fees clear for ${r.name}`)}><CheckCircle2 size={14} /> {busy === r.requestId ? 'Approving…' : 'Approve (fees clear)'}</button>
                         : <small>Waiting for accounts</small>)}
                       {r.stage === 'approved' && (ready
@@ -164,10 +167,10 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
                             : <button className="button primary small" disabled={pending} onClick={() => act(r.requestId!, () => approveCertificateAction(r.requestId!), `Certificate issued to ${r.name}`)}><FileBadge size={14} /> {busy === r.requestId ? 'Issuing…' : 'Issue certificate'}</button>)
                           : <small>Ready: a manager issues it</small>
                         : <small>Issue after the course ends</small>)}
-                      {(r.stage === 'waiting' || r.stage === 'approved') && can.issue && <button className="filter-button" disabled={pending} onClick={() => setRejecting(r)}><X size={14} /> Reject</button>}
+                      {(r.stage === 'waiting' || r.stage === 'approved') && (can.reject ?? can.issue) && <button className="filter-button" disabled={pending} onClick={() => setRejecting(r)}><X size={14} /> Reject</button>}
                       {r.requestId && (r.stage === 'waiting' || r.stage === 'approved' || r.stage === 'rejected') && (can.issue || can.request) && <DeleteButton what={`Certificate request for ${r.name}`} run={() => removeRecordAction('cert_request', r.requestId!)} onDone={() => router.refresh()} />}
                       {r.stage === 'revoked' && (can.request
-                        ? <button className="button primary small" disabled={pending || r.balance > 0} title={r.balance > 0 ? `Fees of ${inr(r.balance)} are due. Collect them first.` : 'Request a new certificate (a new number); then issue it as usual'} onClick={() => setAsking(r)}><RotateCcw size={14} /> Issue again</button>
+                        ? <button className="button primary small" disabled={pending || r.balance > 0} title={r.balance > 0 ? `${due(r.balance)} due. Collect them first.` : 'Request a new certificate (a new number); then issue it as usual'} onClick={() => setAsking(r)}><RotateCcw size={14} /> Issue again</button>
                         : <small>The branch can request it again</small>)}
                       {r.stage === 'issued' && can.revoke && <button className="filter-button" disabled={pending} title="Head office: the certificate stops being valid and the student no longer sees it" onClick={() => setRevoking(r)}><Ban size={14} /> Revoke</button>}
                       {r.verificationHash && <a className="filter-button" href={`/verify/${r.verificationHash}/certificate`} target="_blank" rel="noreferrer">{r.revoked ? 'View revoked' : 'Print / verify'}</a>}

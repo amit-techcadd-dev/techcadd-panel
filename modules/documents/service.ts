@@ -30,7 +30,7 @@ const uploadInput = z.object({
 })
 
 export async function uploadDocument(tx: Tx, actor: Actor, raw: { registrationId: string; kind: string; fileName: string; bytes: Buffer }) {
-  assertCan(actor, 'update', 'registration')
+  assertCan(actor, 'create', 'document')
   const input = uploadInput.parse(raw)
   const bytes = raw.bytes
   if (!bytes.length) throw new Error('The file is empty')
@@ -67,8 +67,15 @@ export async function attachPaymentProof(tx: Tx, actor: Actor, reg: { id: string
   return doc
 }
 
+/** Who may open a document of this kind (staff): ID proofs need "See ID proofs", payment proofs and slips Fees → See. */
+export const mayOpenDoc = (actor: Actor, kind: string) =>
+  kind === 'id_proof' ? can(actor, 'idproof', 'document')
+    : kind === 'payment_proof' || kind === 'payment_slip' ? can(actor, 'read', 'fee')
+    : kind === 'photo' ? can(actor, 'read', 'document') || can(actor, 'read', 'fee')
+    : can(actor, 'read', 'document')
+
 export async function listDocuments(tx: Tx, actor: Actor, registrationId: string): Promise<DocumentRow[]> {
-  assertCan(actor, 'read', 'registration')
+  assertCan(actor, 'read', 'document')
   if (!z.string().uuid().safeParse(registrationId).success) return []
   // A proof of payment or paper slip comes with its payment: which one it was (1st, 2nd...), its receipt and amount.
   const res = await tx.execute<Record<string, never>>(sql`
@@ -76,7 +83,8 @@ export async function listDocuments(tx: Tx, actor: Actor, registrationId: string
       (select count(*)::int from payments o where o.registration_id = pay.registration_id and (o.paid_at, o.created_at) <= (pay.paid_at, pay.created_at)) as nth
     from registration_documents d left join payments pay on pay.id = d.payment_id left join receipts rc on rc.payment_id = pay.id
     where d.registration_id = ${registrationId} order by d.uploaded_at desc`)
-  return res.rows.map((r) => ({
+  // payment proofs (with their receipt and amount) only for whoever sees fees
+  return res.rows.filter((r) => can(actor, 'read', 'fee') || (r.kind !== 'payment_proof' && r.kind !== 'payment_slip')).map((r) => ({
     id: r.id, kind: r.kind as DocKind, fileName: r.file_name, mime: r.mime, sizeBytes: r.size_bytes, uploadedAt: new Date(r.uploaded_at).toISOString(), uploadedBy: r.uploaded_by,
     payment: r.receipt_no ? { receiptNo: r.receipt_no, amount: r.amount, nth: r.nth } : null,
   }))
@@ -86,16 +94,16 @@ export async function listDocuments(tx: Tx, actor: Actor, registrationId: string
 export async function getDocument(tx: Tx, actor: Actor, id: string) {
   // A student reaches only the files of their own registrations (the database shows them no others).
   const student = actor.role === 'student'
-  if (!student && !can(actor, 'read', 'registration') && !can(actor, 'read', 'fee')) throw new Error('Forbidden: read registration')
+  if (!student && !can(actor, 'read', 'document') && !can(actor, 'read', 'fee')) throw new Error('Forbidden: read document')
   if (!z.string().uuid().safeParse(id).success) return null
   const [d] = await tx.select().from(registrationDocuments).where(eq(registrationDocuments.id, id))
   if (d && student && (d.kind === 'payment_proof' || d.kind === 'payment_slip')) return null // the proof of payment is the office's record; the slip is shown through the receipt
-  if (d && !student && !can(actor, 'read', 'registration') && d.kind !== 'payment_proof' && d.kind !== 'payment_slip' && d.kind !== 'photo') return null // accounts: payment proofs, paper slips and the photo only
+  if (d && !student && !mayOpenDoc(actor, d.kind)) return null // each kind with its own tick (ID proofs, payment proofs)
   return d ?? null
 }
 
 export async function deleteDocument(tx: Tx, actor: Actor, id: string) {
-  assertCan(actor, 'update', 'registration')
+  assertCan(actor, 'delete', 'document')
   // The proof of a payment is part of the money record: only someone who approves fees may remove it.
   const [target] = await tx.select({ kind: registrationDocuments.kind }).from(registrationDocuments).where(eq(registrationDocuments.id, id))
   if ((target?.kind === 'payment_proof' || target?.kind === 'payment_slip') && !can(actor, 'approve', 'fee')) throw new Error('A payment proof or paper slip can only be removed by a manager')

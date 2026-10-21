@@ -22,7 +22,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
   const b = await requirePage('Settings')
   const { tab } = await searchParams
   const canEdit = b.ok('update', 'setting')
-  const headOffice = b.isSuper
+  // e-mail, WhatsApp, SMS, jobs, webhooks and API keys are the same for every branch: the tick, on a head-office login
+  const headOffice = b.ok('integrations', 'setting') && (b.isSuper || !b.actor.branchId)
+  const canLetters = b.ok('letters', 'setting')
   const base = await withTenant(b.actor, async (tx) => ({
     rules: await listRules(tx), choice: await getSignatureChoice(tx), signer: await authorisedSignatureInfo(tx), image: await signatureImage(tx, { authorised: true }),
     integrations: headOffice ? await integrations(tx, b.actor) : null,
@@ -69,7 +71,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
     <SettingsTabs
       tab={tab ?? 'rules'}
       data={{ rules: base.rules, canEdit, integrations: base.integrations, branchEmail, admin }}
-      signatures={(canEdit || headOffice) ? <CertificateSignatures key="signatures" choice={base.choice} signer={base.signer} image={base.image} canEdit={canEdit} /> : null}
+      signatures={canLetters ? <CertificateSignatures key="signatures" choice={base.choice} signer={base.signer} image={base.image} canEdit={canLetters} /> : null}
     />
   )
 }

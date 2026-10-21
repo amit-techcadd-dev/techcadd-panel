@@ -89,7 +89,7 @@ export async function createUser(tx: Tx, actor: Actor, raw: CreateUserInput) {
 }
 
 export async function setUserActive(tx: Tx, actor: Actor, userId: string, active: boolean) {
-  assertCan(actor, 'update', 'user')
+  assertCan(actor, 'status', 'user')
   if (userId === actor.userId) throw new Error('You cannot deactivate your own account')
   await assertBranchMayChange(tx, actor, userId)
   const [u] = await tx.update(users).set({ isActive: active }).where(eq(users.id, userId)).returning()
@@ -124,7 +124,7 @@ export async function createStudentLogin(tx: Tx, actor: Actor, input: { registra
  * managers or other admins. Nobody resets their own password this way (use "change password").
  */
 export async function resetUserPassword(tx: Tx, actor: Actor, userId: string) {
-  assertCan(actor, 'update', 'user')
+  assertCan(actor, 'password', 'user')
   if (userId === actor.userId) throw new Error('Use "change password" for your own account')
   const [u] = await tx.select().from(users).where(eq(users.id, userId)) // RLS: only this branch (or all, for super admin)
   if (!u) throw new Error('User not found')
@@ -141,7 +141,7 @@ export async function resetUserPassword(tx: Tx, actor: Actor, userId: string) {
 
 /** Replace a staff member's roles (several allowed). Same no-escalation rule; takes effect on their next click. */
 export async function setUserRoles(tx: Tx, actor: Actor, userId: string, keys: string[]) {
-  assertCan(actor, 'update', 'user')
+  assertCan(actor, 'roles', 'user')
   if (userId === actor.userId) throw new Error('You cannot change your own roles')
   const [u] = await tx.select().from(users).where(eq(users.id, userId)) // RLS: own branch (all for super admin)
   if (!u) throw new Error('User not found')

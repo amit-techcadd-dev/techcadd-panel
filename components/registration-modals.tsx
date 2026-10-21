@@ -48,7 +48,7 @@ export function DetailsModal({ row, onClose, actions }: { row: Pick<Registration
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {actions ?? <>
                   <a className="button secondary" href={`/registrations/${d.id}/id-card`} target="_blank" rel="noreferrer"><IdCard size={15} /> ID card</a>
-                  <a className="button secondary" href={`/fees/${d.id}`}><IndianRupee size={15} /> Fees page</a>
+                  {d.sees.money && <a className="button secondary" href={`/fees/${d.id}`}><IndianRupee size={15} /> Fees page</a>}
                 </>}
               </div>
             </div>
@@ -66,10 +66,10 @@ export function DetailsModal({ row, onClose, actions }: { row: Pick<Registration
             ['Class time', d.classMinutesPerDay ? `${hours(d.classMinutesPerDay)} a day, ${d.classDaysPerWeek ?? '—'} days a week${d.classStartTime ? ` (${clock(d.classStartTime)} to ${clock(d.classStartTime, d.classMinutesPerDay)})` : ''}` : null],
             ['Course hours', d.courseHours ? `${d.courseHours} hours` : null], ['Registered by', d.createdBy],
           ]} />
-          <Section title="Fees" rows={[
+          {d.sees.money && d.totalFee != null && <Section title="Fees" rows={[
             ['Total fees (before offer)', inr(d.listFee)], ['Discount', d.listFee != null && d.listFee > d.totalFee ? inr(d.listFee - d.totalFee) : 'None'], ['Fees to pay', inr(d.totalFee)],
-            ['of which GST', d.gstAmount != null ? inr(d.gstAmount) : null], ['Paid', inr(d.paid)], ['Balance', d.balance > 0 ? inr(d.balance) : 'Cleared'], ['Payment plan', planLabel(d.feePlan)],
-          ]} />
+            ['of which GST', d.gstAmount != null ? inr(d.gstAmount) : null], ['Paid', inr(d.paid)], ['Balance', (d.balance ?? 0) > 0 ? inr(d.balance) : 'Cleared'], ['Payment plan', planLabel(d.feePlan)],
+          ]} />}
           {d.installments.length > 0 && (
             <section className="reg-view-block"><h3>Installments</h3>
               <ol className="plan-lines">{d.installments.map((i, k) => <li className="plan-line" key={k}><i>{k + 1}</i><span>{i.status === 'paid' ? 'Paid' : 'To pay'}</span><span>{fmt(i.dueDate)}</span><strong>{inr(i.amount)}</strong></li>)}</ol>

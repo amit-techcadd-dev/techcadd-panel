@@ -36,6 +36,16 @@ t('trainers and academic managers teach', can('trainer', 'read', 'teaching') && 
 t('only head office revokes certificates by default', !DEFAULT_ROLES.some((r) => r.kind !== 'super' && r.perms.includes('certificate:delete')))
 t('the printing role gets Print Certificates and nothing of the certificate desk', menu('printing').includes('Print Certificates') && !menu('printing').includes('Issue Certificate') && !can('printing', 'approve', 'certificate'))
 t('the branch manager can print; a counselor cannot', can('branch_manager', 'update', 'printing') && !can('counselor', 'read', 'printing'))
+// the split: seeing one area never shows another's money or personal details
+t('a trainer sees students but not their fees, Aadhaar or ID scans', can('trainer', 'read', 'registration') && !can('trainer', 'money', 'registration') && !can('trainer', 'pii', 'registration') && !can('trainer', 'idproof', 'document'))
+t('a counselor sees fees and personal details of the students they admit', can('counselor', 'money', 'registration') && can('counselor', 'pii', 'registration') && can('counselor', 'idproof', 'document'))
+t('the academic manager sees reports but not the money in them', can('academic_manager', 'read', 'report') && !can('academic_manager', 'money', 'report'))
+t('accounts sees the money in reports', can('accountant', 'money', 'report') && can('accountant', 'read', 'fee'))
+t('taking payments is not giving discounts, back-dating or refunds by itself', ['discount', 'backdate', 'refund'].every((a) => can('branch_manager', a as never, 'fee')) && !can('accountant', 'create', 'fee') && can('accountant', 'discount', 'fee') && !can('trainer', 'discount', 'fee'))
+t('editing an admission is not changing its status or dates', can('counselor', 'update', 'registration') && can('counselor', 'status', 'registration') && !can('counselor', 'complete', 'registration'))
+t('a trainer works on their own batches, the academic manager on every batch', !can('trainer', 'all', 'batch') && can('academic_manager', 'all', 'batch'))
+t('connections, campaigns, numbering and approvals stay with head office', !['integrations'].some((a) => can('branch_manager', a as never, 'setting')) && !can('branch_manager', 'campaigns', 'broadcast') && !can('branch_manager', 'numbering', 'branch') && !can('branch_manager', 'approve', 'catalog'))
+t('more than 100 ticks, each with a label and an explanation', RESOURCES.flatMap((r) => Object.keys(CATALOG[r].actions)).length > 100)
 t('every permission area is explained', RESOURCES.every((r) => PERM_HELP[r] && Object.keys(CATALOG[r].actions).every((a) => PERM_HELP[r].actions[a as never])))
 
 // the acting branch comes from the LIVE state, never the sign-in session

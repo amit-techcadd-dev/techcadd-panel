@@ -126,7 +126,7 @@ export async function createEnquiry(tx: Tx, actor: Actor, raw: CreateEnquiryInpu
 }
 
 export async function transitionEnquiry(tx: Tx, actor: Actor, raw: TransitionInput) {
-  assertCan(actor, 'update', 'enquiry')
+  assertCan(actor, 'status', 'enquiry')
   const input = transitionInput.parse(raw)
   const [enq] = await tx.select().from(enquiries).where(eq(enquiries.id, input.enquiryId)).for('update')
   if (!enq) throw new Error('Enquiry not found')
@@ -160,6 +160,8 @@ export async function updateLead(tx: Tx, actor: Actor, raw: UpdateLeadInput) {
   if (!enq) throw new Error('Enquiry not found')
   const after = leadColumns(input.lead, enq.visitedAt)
   const b = input.basics
+  // the fees talked about with the lead are their own tick
+  if (b && ((b.courseFee ?? null) !== (enq.courseFee ?? null) || (b.proposedFee ?? null) !== (enq.proposedFee ?? null))) assertCan(actor, 'fee', 'enquiry')
   if (b) {
     if (b.courseFee != null && b.proposedFee != null && b.proposedFee > b.courseFee) throw new Error('The discounted fee cannot be more than the actual fee')
     const norm = normalizePhone(b.person.phone)
@@ -184,7 +186,7 @@ export async function updateLead(tx: Tx, actor: Actor, raw: UpdateLeadInput) {
 
 /** A follow-up call on a lead: kept in the enquiry history; the lead takes the new call details and the next follow-up date. */
 export async function followUpLead(tx: Tx, actor: Actor, raw: FollowUpLeadInput) {
-  assertCan(actor, 'update', 'enquiry')
+  assertCan(actor, 'followup', 'enquiry')
   const input = followUpLeadInput.parse(raw)
   const [enq] = await tx.select().from(enquiries).where(eq(enquiries.id, input.enquiryId)).for('update')
   if (!enq) throw new Error('Enquiry not found')
@@ -250,9 +252,9 @@ export async function listDeleted(tx: Tx, actor: Actor): Promise<DeletedRow[]> {
   }))
 }
 
-/** Bring back a call or lead deleted in the last 30 days. Needs the same permission as deleting it. */
+/** Bring back a call or lead deleted in the last 30 days (its own tick: Restore). */
 export async function restoreDeleted(tx: Tx, actor: Actor, kind: 'call' | 'lead', rawId: string) {
-  assertCan(actor, 'delete', kind === 'call' ? 'call' : 'enquiry')
+  assertCan(actor, 'restore', kind === 'call' ? 'call' : 'enquiry')
   if (!/^[0-9a-f-]{36}$/i.test(rawId)) throw new Error('Record not found')
   let n = 0
   await hide(tx, async () => {
@@ -307,7 +309,7 @@ function callLeadColumns(i: { status?: string | null; callRemark?: string | null
 
 /** A follow-up call: kept in the history, and the call itself takes the new status, remarks and next follow-up date. */
 export async function followUpCall(tx: Tx, actor: Actor, raw: FollowUpCallInput) {
-  assertCan(actor, 'update', 'call')
+  assertCan(actor, 'followup', 'call')
   const input = followUpCallInput.parse(raw)
   const [call] = await tx.select().from(calls).where(eq(calls.id, input.callId)).for('update')
   if (!call) throw new Error('Call not found')
@@ -391,7 +393,8 @@ export async function listEnquiries(
   // visited: true = the Enquiries screen (came to the office), false = the Leads screen (not visited yet), absent = both
   opts: { q?: string; status?: EnquiryStatus; mine?: boolean; visited?: boolean; limit?: number; offset?: number; query?: ListQuery } = {},
 ) {
-  assertCan(actor, 'read', 'enquiry')
+  // My Leads: a telecaller works their own queue with "Work own queue" (Lead distribution) alone
+  if (!(opts.mine && can(actor, 'read', 'lead'))) assertCan(actor, 'read', 'enquiry')
   const src = alias(lookups, 'src')
   const c = cleanQuery({ ...opts.query, q: opts.query?.q ?? opts.q })
   const status = opts.status ?? c.one(ENQ_STATUSES, 'status')

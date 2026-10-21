@@ -66,7 +66,8 @@ export async function branchMatchDetailsIn(tx: Tx, actor: Actor, raw: MatchQuery
   const [m] = await findPeople(tx, actor, query.parse(raw), z.string().uuid().parse(personId))
   if (!m) throw new Error('This person does not match what was typed')
   if (!m.sameBranch) await audit(tx, actor, { action: 'view_person', entity: 'person', entityId: m.personId, after: { branch: m.branch, matchedOn: m.matchedOn } })
-  return m
+  // another branch's date of birth, parents and address only with "See personal details" (Admissions)
+  return m.sameBranch || can(actor, 'pii', 'registration') ? m : { ...m, dob: null, fatherName: null, motherName: null, address: null }
 }
 
 async function findPeople(tx: Tx, actor: Actor, q: z.output<typeof query>, onlyId?: string): Promise<BranchMatch[]> {

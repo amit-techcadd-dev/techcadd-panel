@@ -11,6 +11,6 @@ export default async function Page() {
   const d = await withTenant(actor, async (tx) => ({ ...(await listWebLeads(tx, actor, { limit: 50 })), catalogs: await cachedCatalogs(tx) }))
   return <Screen name="webLeads" props={{
     rows: d.rows, total: d.total, sites: d.sites, branches: branches.filter((b) => b.status === 'active').map((b) => ({ id: b.id, code: b.code, name: b.name })),
-    canAssign: ok('assign', 'weblead'), canOpenLead: ok('read', 'enquiry'), canEditLead: ok('update', 'enquiry'), isHeadOffice: isSuper, catalogs: d.catalogs,
+    canAssign: ok('assign', 'weblead'), canEdit: ok('update', 'weblead'), canDelete: ok('delete', 'weblead'), canOpenLead: ok('read', 'enquiry'), canEditLead: ok('update', 'enquiry'), isHeadOffice: isSuper, catalogs: d.catalogs,
   }} />
 }

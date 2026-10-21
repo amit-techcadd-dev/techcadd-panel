@@ -23,7 +23,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
       sums: seeStudents ? await summaries(tx, actor) : null,
       batches: seeBatches ? await listBatches(tx, actor) : null,
       trainers: seeBatches ? await listTrainers(tx) : [],
-      requestsOut: seeBatches && ok('update', 'batch') ? await outgoingTrainerRequests(tx) : [],
+      requestsOut: seeBatches && ok('trainer', 'batch') ? await outgoingTrainerRequests(tx) : [],
       requestsIn: seeBatches ? await incomingTrainerRequests(tx, actor) : [],
     }
   })
@@ -36,8 +36,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
       canCreateLogin: ok('create', 'user'), canSeeAttendance: ok('read', 'attendance'),
     } : null,
     batchesView: d.batches ? {
-      batches: d.batches, catalogs: d.catalogs, trainers: d.trainers, canCreateBatch: ok('create', 'batch'), canDeleteBatch: ok('delete', 'batch'), canAddMember: ok('update', 'batch') || ok('update', 'registration'), canMark: ok('create', 'attendance'), canApproveCapstone: ok('update', 'assessment'), needsBranch,
-      canAskTrainer: ok('update', 'batch'), requestsOut: d.requestsOut, requestsIn: d.requestsIn,
+      batches: d.batches, catalogs: d.catalogs, trainers: d.trainers, canCreateBatch: ok('create', 'batch'), canDeleteBatch: ok('delete', 'batch'), canAddMember: ok('members', 'batch') || ok('update', 'registration'), canTakeOut: ok('members', 'batch'), canSetTrainer: ok('trainer', 'batch'), canMark: ok('create', 'attendance'), canGrade: ok('create', 'assessment'), canApproveCapstone: ok('approve', 'assessment'), needsBranch,
+      canAskTrainer: ok('trainer', 'batch'), requestsOut: d.requestsOut, requestsIn: d.requestsIn,
     } : null,
   }} />
 }

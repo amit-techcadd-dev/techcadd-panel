@@ -4,7 +4,7 @@
 // within minutes by the scheduler. A branch sends to its own people only; head office to every branch or one.
 import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
-import { assertCan } from '@/lib/auth/permissions'
+import { assertCan, can } from '@/lib/auth/permissions'
 import { audit } from '@/lib/audit'
 import { notifications, waBroadcasts, waCampaigns } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
@@ -47,7 +47,7 @@ export async function listCampaigns(tx: Tx, opts: { activeOnly?: boolean } = {})
 
 /** Adds (no id) or changes a campaign. Head office only (the database also allows only head office). */
 export async function saveCampaign(tx: Tx, actor: Actor, id: string | null, input: CampaignInput) {
-  if (actor.role !== 'super_admin') throw new Error('Only head office can set up WhatsApp campaigns')
+  if (!can(actor, 'campaigns', 'broadcast') || (actor.role !== 'super_admin' && actor.branchId)) throw new Error('Only head office sets up campaigns (Bulk WhatsApp → Set up campaigns)')
   const v = campaignInput.parse(input)
   const params = v.params.map((p) => (p.field === 'text' ? { field: p.field, label: p.label } : { field: p.field }))
   const values = { ...v, params, updatedAt: new Date() }

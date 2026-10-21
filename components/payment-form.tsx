@@ -16,7 +16,7 @@ const MAX_BYTES = 5 * 1024 * 1024
 
 type Proof = { file: File; url: string | null } // url = a preview, for pictures
 
-export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; modes: { id: string; value: string }[]; enrolledOn: string; onDone: (m: string) => void }) {
+export function PaymentForm({ row, modes, enrolledOn, canBackdate = true, onDone }: { row: FeeRow; modes: { id: string; value: string }[]; enrolledOn: string; canBackdate?: boolean; onDone: (m: string) => void }) {
   const [amount, setAmount] = useState('')
   const [modeId, setModeId] = useState('')
   const [txnRef, setTxnRef] = useState('')
@@ -124,7 +124,7 @@ export function PaymentForm({ row, modes, enrolledOn, onDone }: { row: FeeRow; m
           <select name="mode" value={modeId} onChange={(e) => { setModeId(e.target.value); setError('') }}><option value="" disabled>Select mode</option>{modes.map((m) => <option key={m.id} value={m.id}>{m.value}</option>)}</select>
           {rule && <small className="reg-note"><strong>{rule.label}.</strong> {channel === 'online' ? 'An e-receipt is made automatically.' : channel === 'cheque' ? 'The receipt says it is subject to the cheque being cleared.' : 'A receipt to print and sign is made.'}</small>}
         </label>
-        <label>Received on<span className="required-mark">*</span><DateInput name="paidOn" type="date" max={today()} min={enrolledOn} value={paidOn} onChange={(e) => { setPaidOn(e.target.value); setError('') }} />
+        <label>Received on<span className="required-mark">*</span><DateInput name="paidOn" type="date" max={today()} min={canBackdate ? enrolledOn : today()} readOnly={!canBackdate} title={canBackdate ? undefined : 'Back-dating a payment needs “Back-date payments” (Fees)'} value={paidOn} onChange={(e) => { setPaidOn(e.target.value); setError('') }} />
           {paidOn && paidOn < today() && <small className="reg-note">Back-dated: the receipt carries this date.</small>}
         </label>
         <label>Receipt given to the student<span className="required-mark">*</span>

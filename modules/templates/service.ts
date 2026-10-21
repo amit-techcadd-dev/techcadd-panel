@@ -163,7 +163,7 @@ export type AnnouncementTemplate = { id: string | null; title: string; body: str
 
 /** The editor: every template as the branch (or head office's default, when no branch is picked) has it. */
 export async function templatesForEditor(tx: Tx, actor: Actor): Promise<{ scope: 'branch' | 'default'; templates: TemplateView[]; announcements: AnnouncementTemplate[] }> {
-  if (!canEditTemplates(actor)) throw new Error('Only head office or a branch manager edits templates')
+  if (!can(actor, 'read', 'template')) throw new Error('Forbidden: message templates') // seeing is enough to read them; saving needs Edit
   const b = actor.branchId
   const rows = (await tx.execute<{ id: string; key: string; branch_id: string | null; title: string | null; subject: string | null; body: string; by: string | null; updated_at: string }>(sql`
     select t.id, t.key, t.branch_id, t.title, t.subject, t.body, u.name as by, t.updated_at from message_templates t left join users u on u.id = t.updated_by

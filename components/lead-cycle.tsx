@@ -62,7 +62,7 @@ export function LeadCyclePanel({ data: c }: { data: LeadCycle }) {
         </dl>
         <div className="lc-actions">
           <Link className="filter-button" href={`/enquiries/update?q=${encodeURIComponent(c.enquiryNo)}`}><ClipboardCheck size={14} /> Update this lead</Link>
-          {c.registrationId && <Link className="filter-button" href={`/fees/${c.registrationId}`}><IndianRupee size={14} /> Fees</Link>}
+          {c.registrationId && c.money && <Link className="filter-button" href={`/fees/${c.registrationId}`}><IndianRupee size={14} /> Fees</Link>}
         </div>
       </div>
 

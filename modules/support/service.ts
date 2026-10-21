@@ -48,8 +48,8 @@ const isStudent = (a: Actor) => a.role === 'student'
 const isManager = (a: Actor) => a.role !== 'student' && can(a, 'update', 'helpdesk')
 /** Who runs the help desk: head office and branch managers (every ticket of the branch). */
 export const canAnswerTickets = (a: Actor) => isManager(a)
-/** Who posts announcements: head office, or a branch manager for their branch. */
-export const canPostAnnouncements = (a: Actor) => isManager(a)
+/** Who posts and pins announcements (Announcements → Post); removing them is Announcements → Remove. */
+export const canPostAnnouncements = (a: Actor) => a.role !== 'student' && can(a, 'create', 'announcement')
 
 export type TicketMessage = { id: string; body: string; fromStaff: boolean; author: string | null; at: string; requester: boolean }
 export type TicketRow = {
@@ -154,7 +154,7 @@ export async function closeTicket(tx: Tx, actor: Actor, ticketId: string) {
 /** A handler hands the ticket to a staff member of its branch (or takes it back with null). */
 export async function assignTicket(tx: Tx, actor: Actor, ticketId: string, userId: string | null) {
   const t = await lockTicket(tx, ticketId)
-  if (!isManager(actor) || !isHandler(actor, t)) throw new Error('Only head office or the branch manager assigns tickets')
+  if (!can(actor, 'assign', 'helpdesk') || !isHandler(actor, t)) throw new Error('Assigning tickets needs “Assign” (Help desk)')
   const uid = userId ? z.string().uuid().parse(userId) : null
   if (uid) {
     const [u] = (await tx.execute<{ id: string }>(sql`
@@ -171,7 +171,7 @@ export async function assignTicket(tx: Tx, actor: Actor, ticketId: string, userI
 export async function setTicketPriority(tx: Tx, actor: Actor, ticketId: string, priority: string) {
   const p = z.enum(PRIORITIES.map((x) => x.key) as [Priority, ...Priority[]]).parse(priority)
   const t = await lockTicket(tx, ticketId)
-  if (!isHandler(actor, t)) throw new Error('Forbidden: change the priority')
+  if (!isHandler(actor, t) || !can(actor, 'assign', 'helpdesk')) throw new Error('Changing the priority needs “Assign” (Help desk)')
   await tx.execute(sql`update support_tickets set priority = ${p},
     due_at = case when status = 'open' then due_at - make_interval(hours => ${slaHours(t.priority)}) + make_interval(hours => ${slaHours(p)}) else due_at end where id = ${t.id}`)
   await audit(tx, actor, { action: 'priority', entity: 'support_ticket', entityId: t.id, after: { priority: p } })
@@ -217,7 +217,7 @@ export async function escalateOverdue(tx: Tx) {
  */
 export async function listTickets(tx: Tx, actor: Actor, opts: { status?: string; scope?: 'desk' | 'mine' } = {}): Promise<TicketRow[]> {
   const scope = isStudent(actor) ? 'student' : opts.scope ?? 'desk'
-  if (scope === 'desk' && !canAnswerTickets(actor)) throw new Error('Forbidden: read tickets')
+  if (scope === 'desk' && !can(actor, 'read', 'helpdesk')) throw new Error('Forbidden: read tickets')
   if (!isStudent(actor)) await escalateOverdue(tx)
   const st = opts.status && ['open', 'answered', 'closed'].includes(opts.status) ? opts.status : null
   const where: SQL[] = []
@@ -248,7 +248,7 @@ export async function listTickets(tx: Tx, actor: Actor, opts: { status?: string;
       assignedTo: r.assigned_to ? { id: String(r.assigned_to), name: String(r.assignee ?? 'Staff') } : null,
       escalationLevel: Number(r.escalation_level ?? 0) as 0 | 1 | 2, escalatedAt: iso(r.escalated_at), escalationNote: (r.escalation_note as string) ?? null, toHeadOffice: !!r.to_head_office,
       rating: r.rating == null ? null : Number(r.rating), ratingNote: (r.rating_note as string) ?? null,
-      can: { answer: !requester && isHandler(actor, ref), manage: !requester && isManager(actor) && isHandler(actor, ref), requester, delete: can(actor, 'delete', 'helpdesk') || (r.kind === 'internal' && requester) },
+      can: { answer: !requester && isHandler(actor, ref), manage: !requester && can(actor, 'assign', 'helpdesk') && isHandler(actor, ref), requester, delete: can(actor, 'delete', 'helpdesk') || (r.kind === 'internal' && requester) },
     }
   })
 }
@@ -322,7 +322,7 @@ export async function setAnnouncementPinned(tx: Tx, actor: Actor, id: string, pi
 }
 
 export async function removeAnnouncement(tx: Tx, actor: Actor, id: string) {
-  if (!canPostAnnouncements(actor)) throw new Error('Only head office or a branch manager removes announcements')
+  if (actor.role === 'student' || !can(actor, 'delete', 'announcement')) throw new Error('Removing notices needs “Remove” (Announcements)')
   const [a] = (await tx.execute<{ id: string }>(sql`update announcements set deleted_at = now(), deleted_by = ${actor.userId} where id = ${z.string().uuid().parse(id)} and deleted_at is null returning id`)).rows
   if (!a) throw new Error('Announcement not found (a branch removes only its own)')
   await audit(tx, actor, { action: 'delete', entity: 'announcement', entityId: a.id })

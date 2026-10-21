@@ -17,7 +17,7 @@ export type IncomingTrainerRequest = { id: string; from: string; batch: string; 
 
 /** Trainers of the other branches (to ask one to take a batch). Names and branches only. */
 export async function otherBranchTrainers(actor: Actor): Promise<TrainerOption[]> {
-  assertCan(actor, 'update', 'batch')
+  assertCan(actor, 'trainer', 'batch')
   return withSystem(async (tx) => (await tx.execute<TrainerOption>(sql`
     select distinct u.id, u.name, b.name as branch
     from users u join branches b on b.id = u.branch_id
@@ -27,7 +27,7 @@ export async function otherBranchTrainers(actor: Actor): Promise<TrainerOption[]
 
 /** Asks a trainer of another branch to take one of this branch's batches. One open request per batch. */
 export async function requestTrainer(tx: Tx, actor: Actor, raw: { batchId: string; trainerId: string; note?: string | null }) {
-  assertCan(actor, 'update', 'batch')
+  assertCan(actor, 'trainer', 'batch')
   const batchId = uuid.parse(raw.batchId)
   const trainerId = uuid.parse(raw.trainerId)
   const note = raw.note?.trim().slice(0, 300) || null
@@ -58,7 +58,7 @@ export async function requestTrainer(tx: Tx, actor: Actor, raw: { batchId: strin
 
 /** The batch's branch withdraws a request the trainer has not answered. */
 export async function cancelTrainerRequest(tx: Tx, actor: Actor, id: string) {
-  assertCan(actor, 'update', 'batch')
+  assertCan(actor, 'trainer', 'batch')
   const [r] = (await tx.execute<{ id: string }>(sql`
     update trainer_requests set status = 'cancelled', decided_by = ${actor.userId}, decided_at = now()
     where id = ${uuid.parse(id)} and status = 'pending' and branch_id is not distinct from coalesce(${actor.branchId}::uuid, branch_id) returning id`)).rows

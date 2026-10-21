@@ -12,6 +12,6 @@ export default async function Page() {
     rows: await listAnnouncements(tx, b.actor, true),
     templates: canPostAnnouncements(b.actor) ? (await announcementTemplates(tx, b.actor.branchId)).map((t) => ({ title: t.title, body: t.body })) : [],
   }))
-  return <AnnouncementsPanel rows={rows} canPost={canPostAnnouncements(b.actor)} isSuper={b.isSuper} actingBranchId={b.actor.branchId} templates={templates}
+  return <AnnouncementsPanel rows={rows} canPost={canPostAnnouncements(b.actor)} canRemove={b.ok('delete', 'announcement')} isSuper={b.isSuper} actingBranchId={b.actor.branchId} templates={templates}
     branches={b.branches.map((x) => ({ id: x.id, code: x.code, name: x.name }))} />
 }

@@ -65,10 +65,10 @@ export function TransfersPanel({ rows, canAccept, canCancel, canDelete = false, 
                   <td><strong>{r.name}</strong><small>{r.phone}{r.course ? ` · ${r.course}` : ''}</small></td>
                   <td>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{r.fromBranch} <ArrowRight size={13} /> {r.toBranch}</span>
-                    <small>{mineOut ? <a className="id-text" href={`/fees/${r.fromRegistrationId}`}>{r.fromRegNo}</a> : r.fromRegNo}{r.toRegNo && <> → {mineIn ? <a className="id-text" href={`/fees/${r.toRegistrationId}`}>{r.toRegNo}</a> : r.toRegNo}</>}</small>
+                    <small>{mineOut && r.balance != null ? <a className="id-text" href={`/fees/${r.fromRegistrationId}`}>{r.fromRegNo}</a> : r.fromRegNo}{r.toRegNo && <> → {mineIn && r.balance != null ? <a className="id-text" href={`/fees/${r.toRegistrationId}`}>{r.toRegNo}</a> : r.toRegNo}</>}</small>
                   </td>
                   <td style={{ maxWidth: 240 }}>{r.reason}</td>
-                  <td>{r.balance > 0 ? inr(r.balance) : 'Cleared'}</td>
+                  <td>{r.balance == null ? '—' : r.balance > 0 ? inr(r.balance) : 'Cleared'}</td>
                   <td>{fmt(r.requestedAt)}<small>{r.requestedBy ?? '—'}</small></td>
                   <td><span className={`status-badge ${STATUS[r.status][1]}`}><span className="status-dot" />{STATUS[r.status][0]}</span>{r.decidedAt && <small>{r.decidedBy ?? '—'}, {fmt(r.decidedAt)}</small>}{r.decisionNote && <small>{r.decisionNote}</small>}</td>
                   <td><div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>

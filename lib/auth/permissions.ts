@@ -4,103 +4,272 @@
 
 export const RESOURCES = [
   'branch', 'user', 'role', 'catalog', 'setting',
-  'call', 'enquiry', 'lead', 'weblead', 'registration', 'reglink', 'transfer', 'share', 'fee', 'receipt',
+  'call', 'enquiry', 'lead', 'weblead', 'registration', 'document', 'reglink', 'transfer', 'share', 'fee', 'receipt',
   'batch', 'attendance', 'assessment', 'teaching', 'certificate', 'internship', 'report', 'audit',
-  'helpdesk', 'template', 'overdue', 'branchmail', 'recycle', 'broadcast', 'event', 'certdesign', 'printing',
+  'helpdesk', 'announcement', 'template', 'overdue', 'branchmail', 'recycle', 'broadcast', 'event', 'certdesign', 'printing',
 ] as const
 export type Resource = (typeof RESOURCES)[number]
-export const ACTIONS = ['read', 'create', 'update', 'approve', 'delete', 'clear', 'assign'] as const
+/** Every kind of tick. Each area offers only the ones that make sense for it (SPEC below). */
+export const ACTIONS = [
+  'read', 'pii', 'money', 'idproof', 'all', 'create', 'update', 'followup', 'fee', 'status', 'backdate', 'members', 'trainer', 'plan', 'discount', 'request',
+  'approve', 'reject', 'complete', 'clear', 'assign', 'activate', 'staff', 'roles', 'password', 'numbering', 'refund', 'cancel', 'print', 'campaigns',
+  'security', 'integrations', 'letters', 'export', 'restore', 'delete',
+] as const
 export type Action = (typeof ACTIONS)[number]
 export type Perm = `${Resource}:${Action}`
 
-/** What each area means and which actions make sense for it (drives the permission grid). */
-export const CATALOG: Record<Resource, { label: string; actions: Partial<Record<Action, string>> }> = {
-  branch: { label: 'Branches', actions: { read: 'See', create: 'Add', update: 'Edit', delete: 'Delete' } },
-  user: { label: 'Users & staff', actions: { read: 'See', create: 'Add', update: 'Edit / deactivate / reset password' } },
-  role: { label: 'Roles & permissions', actions: { read: 'See', update: 'Create & edit roles' } },
-  catalog: { label: 'Courses & lists', actions: { read: 'See', create: 'Add courses & categories', update: 'Edit', delete: 'Delete courses & unused categories' } },
-  setting: { label: 'Settings & rules', actions: { read: 'See', update: 'Edit' } },
-  call: { label: 'Random calls', actions: { read: 'See', create: 'Log calls', update: 'Edit / follow up', delete: 'Delete' } },
-  enquiry: { label: 'Enquiries', actions: { read: 'See', create: 'Add', update: 'Edit / follow up', approve: 'Approve', delete: 'Delete leads' } },
-  lead: { label: 'Lead distribution', actions: { read: 'Work own lead queue', assign: 'Assign leads to telecallers' } },
-  weblead: { label: 'Website leads', actions: { read: 'See website leads', assign: 'Send website leads to a branch' } },
-  registration: { label: 'Admissions', actions: { read: 'See students', create: 'Admit / register', update: 'Edit / hold / discontinue / documents', approve: 'Re-activate discontinued', delete: 'Delete (to the Recycle Bin)' } },
-  reglink: { label: 'Registration links', actions: { read: 'See registration requests', create: 'Make registration links' } },
-  transfer: { label: 'Transfer requests', actions: { read: 'See', create: 'Request Transfer (move a student out)', approve: 'Accept / turn down students coming in', assign: 'Put students who came in into a trainer’s batch', delete: 'Delete requests not accepted' } },
-  share: { label: 'Class requests', actions: { read: 'See', create: 'Request Class (classes in another branch)', approve: 'Accept / turn down students coming in', assign: 'Put students who came in into a trainer’s batch', delete: 'Delete requests not attending now' } },
-  fee: { label: 'Fees', actions: { read: 'See fees & dues', create: 'Take payments / give discounts', update: 'Change total fees / plans, approve fee requests', clear: 'Check fees / raise remarks', approve: 'Reverse payments / refunds' } },
-  receipt: { label: 'Receipts', actions: { read: 'See / print' } },
-  batch: { label: 'Batches', actions: { read: 'See', create: 'Add batches', update: 'Edit / add students', delete: 'Delete batches' } },
-  attendance: { label: 'Attendance', actions: { read: 'See', create: 'Mark (today, or a day not marked yet)', update: 'Change attendance marked on an earlier day' } },
-  assessment: { label: 'Grades & capstone', actions: { read: 'See', create: 'Add grades', update: 'Approve capstone' } },
-  teaching: { label: 'Teaching', actions: { read: 'My Classes & Project Help (is a trainer)', create: 'Teach: syllabus, tests, notes, help', approve: 'Approve syllabus changes', delete: 'Delete / change other trainers’ notes and tests' } },
-  certificate: { label: 'Certificates', actions: { read: 'See', create: 'Request', clear: 'Clear fees (accounts)', approve: 'Issue / reject', delete: 'Revoke issued certificates' } },
-  internship: { label: 'Internship letters', actions: { read: 'See', create: 'Add interns / ask for completion', approve: 'Issue letters / cancel', delete: 'Delete internships with no letter issued' } },
-  report: { label: 'Dashboard & reports', actions: { read: 'See' } },
-  audit: { label: 'Audit log', actions: { read: 'See' } },
-  helpdesk: { label: 'Help desk & tickets', actions: { read: 'See the Help Desk', update: 'Answer, assign & close tickets', delete: 'Delete tickets & students’ help requests' } },
-  template: { label: 'Message templates', actions: { read: 'See', update: 'Edit the e-mail wording' } },
-  overdue: { label: 'Overdue escalations', actions: { read: 'Receive escalations (branch manager level)' } },
-  branchmail: { label: 'Branch e-mail', actions: { update: 'Set up the branch’s own e-mail' } },
-  recycle: { label: 'Recycle Bin', actions: { read: 'See deleted items', update: 'Restore', delete: 'Delete for good' } },
-  broadcast: { label: 'Bulk WhatsApp', actions: { read: 'See bulk messages sent', create: 'Send bulk WhatsApp' } },
-  event: { label: 'Seminars & workshops', actions: { read: 'See events & who joined', create: 'Create events (quiz, certificate)', update: 'Edit / open / close events, resend certificates', delete: 'Delete events nobody signed up for' } },
-  certdesign: { label: 'Certificate designs', actions: { read: 'See the designs', update: 'Design certificates on the canvas' } },
-  printing: { label: 'Certificate printing', actions: { read: 'See the print queue', update: 'Download to print (marks it printed)' } },
+// What each area is, and each tick in it: [the short label on the tick, what it allows in plain words (the "i" button)].
+// Drives the Roles & Permissions grid. A tick never shows another area's data: seeing money, personal details or ID
+// scans has its own tick wherever they appear (lists, popups, exports).
+type Spec = { label: string; about: string; actions: Partial<Record<Action, [string, string]>> }
+const SPEC: Record<Resource, Spec> = {
+  branch: { label: 'Branches', about: 'The institute branches (centres) and their set-up.', actions: {
+    read: ['See', 'Open the branch list and see branch details and set-up.'],
+    create: ['Add', 'Set up a new branch.'],
+    update: ['Edit details', 'Change a branch’s name, address, contacts, website and certificate code.'],
+    activate: ['Activate & send logins', 'Switch a branch on once it is set up, and e-mail its staff their logins (again).'],
+    staff: ['Share staff', 'Let staff of one branch work in another, set their home branch and whether they see everything or only their own work.'],
+    numbering: ['Registration numbers', 'Set the format and the next number of a branch’s registration numbers.'],
+    delete: ['Delete', 'Delete a branch set up by mistake (only one with no staff or records; it waits 30 days in the Recycle Bin).'],
+  } },
+  user: { label: 'Users & staff', about: 'The staff logins of the branch and the roles each person holds.', actions: {
+    read: ['See', 'See the list of staff, their roles and contacts.'],
+    create: ['Add', 'Add a staff member and give them a login (and make a student’s portal login).'],
+    update: ['Edit details', 'Change a staff member’s name, phone and e-mail.'],
+    roles: ['Change roles', 'Give or take away roles (never more than you hold yourself).'],
+    password: ['Reset passwords', 'Send a staff member a new password.'],
+    status: ['Switch logins off / on', 'Stop a staff login working (and switch it back on).'],
+    export: ['Download list', 'Download the staff list (Excel / CSV).'],
+    delete: ['Delete', 'Delete a staff login (it waits 30 days in the Recycle Bin).'],
+  } },
+  role: { label: 'Roles & permissions', about: 'This screen: the roles and what each one may do.', actions: {
+    read: ['See', 'Open this screen and see every role.'],
+    update: ['Create & edit roles', 'Create, rename and delete roles, and change their ticks.'],
+  } },
+  catalog: { label: 'Courses & lists', about: 'Courses, course and lead categories, and the pick-lists used in forms.', actions: {
+    read: ['See', 'See courses and lists. Needed to fill most forms.'],
+    create: ['Add', 'Add courses and course categories (a branch’s wait for head office to approve them).'],
+    update: ['Edit', 'Edit courses, their skills and the lead categories.'],
+    approve: ['Approve', 'Approve or reject the courses and categories branches ask for.'],
+    export: ['Download list', 'Download the course list (Excel / CSV).'],
+    delete: ['Delete', 'Delete a course, or a course or lead category nothing uses (they wait 30 days in the Recycle Bin).'],
+  } },
+  setting: { label: 'Settings & rules', about: 'How the panel works for every branch.', actions: {
+    update: ['Edit rules', 'Change the business rules (minimum first payment, reminders, attendance needed…).'],
+    security: ['Sign-in security', 'See the sign-in history, block or trust addresses and unlock locked accounts.'],
+    integrations: ['E-mail, WhatsApp & connections', 'Set up the e-mail, WhatsApp and SMS senders, scheduled jobs, webhooks and API keys.'],
+    letters: ['Letters & signatures', 'Edit the wording of certificates and letters, the letter companies and the signatures printed on them.'],
+  } },
+  call: { label: 'Random calls', about: 'Phone calls from people who are not yet an enquiry.', actions: {
+    read: ['See', 'See the call log.'],
+    create: ['Log calls', 'Log a new call.'],
+    update: ['Edit', 'Edit a logged call.'],
+    followup: ['Follow up', 'Record follow-up calls and the next follow-up date.'],
+    export: ['Download list', 'Download the call log (Excel / CSV).'],
+    restore: ['Restore', 'Bring back a deleted call (Logs).'],
+    delete: ['Delete', 'Delete a call logged by mistake (it waits 30 days in the Recycle Bin).'],
+  } },
+  enquiry: { label: 'Leads & enquiries', about: 'People who asked about a course (leads), and those who visited (enquiries).', actions: {
+    read: ['See', 'See leads and enquiries.'],
+    create: ['Add', 'Add a lead or an enquiry.'],
+    update: ['Edit details', 'Edit a lead’s name, phone, source and course.'],
+    fee: ['Set fees', 'Set the course fee and the fee offered to a lead (the discount talked about).'],
+    followup: ['Follow up', 'Record follow-ups and the next follow-up date.'],
+    status: ['Change status', 'Move a lead on: contacted, demo, joined, not joined or dead.'],
+    export: ['Download list', 'Download leads and enquiries (Excel / CSV).'],
+    restore: ['Restore', 'Bring back a deleted lead (Logs).'],
+    delete: ['Delete', 'Delete a lead that has not visited (it waits 30 days in the Recycle Bin).'],
+  } },
+  lead: { label: 'Lead distribution', about: 'Sharing leads out to telecallers, and each telecaller’s own queue.', actions: {
+    read: ['Work own queue', 'Work the leads given to this person (My Leads).'],
+    assign: ['Hand out leads', 'Share leads out among telecallers and counselors.'],
+  } },
+  weblead: { label: 'Website leads', about: 'Forms sent on the institute websites.', actions: {
+    read: ['See', 'Open Web Leads and see the website leads of this branch (head office: of every website).'],
+    update: ['Edit', 'Correct a website lead’s details.'],
+    assign: ['Send to a branch', 'Send a website lead that has no branch yet to a branch.'],
+    export: ['Download list', 'Download the website leads (Excel / CSV).'],
+    delete: ['Delete', 'Delete a spam or duplicate website lead.'],
+  } },
+  registration: { label: 'Admissions', about: 'Admitted students and their admission records.', actions: {
+    read: ['See students', 'See students: name, registration number, course, status and dates. Not their fees, Aadhaar or documents (those have their own ticks).'],
+    pii: ['See personal details', 'See a student’s Aadhaar, parents, address and other phone numbers.'],
+    money: ['See their fees', 'See total fees, paid and balance next to students (lists, the View popup, transfers, certificates, exports).'],
+    create: ['Admit / register', 'Register a new student (from an enquiry, a call, a registration link or directly).'],
+    update: ['Edit admission', 'Edit an admission: class mode, project certificate, internship letters.'],
+    status: ['Hold / discontinue', 'Put a student on hold, discontinue them, or make them active again from hold.'],
+    backdate: ['Change dates', 'Change the registration, joining and end dates (back-dating).'],
+    approve: ['Re-activate', 'Make a discontinued student active again.'],
+    complete: ['Mark completed', 'Mark a course completed by hand, with a reason.'],
+    export: ['Download list', 'Download the student list (Excel / CSV; fees only with “See their fees”).'],
+    delete: ['Delete', 'Delete a registration with no payment (it waits 30 days in the Recycle Bin).'],
+  } },
+  document: { label: 'Student documents', about: 'Files kept with a registration: photo, marksheets, ID proof, payment proofs.', actions: {
+    read: ['See', 'See and open a student’s documents (not ID proofs).'],
+    idproof: ['See ID proofs', 'Open Aadhaar and other ID-proof scans.'],
+    create: ['Upload', 'Upload documents to a registration.'],
+    delete: ['Delete', 'Delete a document (a payment proof also needs “Reverse wrong entries” in Fees).'],
+  } },
+  reglink: { label: 'Registration links', about: 'A one-time link sent to a student, who fills in their own details; the counselor then adds the course and the fees.', actions: {
+    read: ['See requests', 'See the registration requests students sent with a link.'],
+    create: ['Make links', 'Make a registration link, take it back, and register a student from their request.'],
+  } },
+  transfer: { label: 'Transfer requests', about: 'Request Transfer: a student moving to another branch for good (registration, fees still due, installments, documents and login move once accepted, never before).', actions: {
+    read: ['See', 'Open Transfer Requests and see the students moving in and out (their balance only with “See their fees”).'],
+    create: ['Request Transfer', 'Ask to move one of this branch’s students to another branch, and cancel the request while it waits.'],
+    approve: ['Accept / turn down', 'Accept or turn down a student another branch is moving here (their fees and login come with them).'],
+    assign: ['Assign a trainer', 'Put a student who came in by transfer into a batch, and so with its trainer.'],
+    export: ['Download list', 'Download the transfers (Excel / CSV).'],
+    delete: ['Delete', 'Delete a transfer request that was not accepted (it waits 30 days in the Recycle Bin).'],
+  } },
+  share: { label: 'Class requests', about: 'Request Class: a student of one branch taking some classes in another (their registration number and fees do not change).', actions: {
+    read: ['See', 'Open Class Requests and see the students sent out for classes and hosted.'],
+    create: ['Request Class', 'Ask another branch to take one of this branch’s students for some classes.'],
+    approve: ['Accept / turn down', 'Accept or turn down a student another branch asks this branch to teach.'],
+    assign: ['Assign a trainer', 'Put an accepted student into one of this branch’s batches, and so with its trainer.'],
+    delete: ['Delete', 'Delete a class request the student is not attending now (it waits 30 days in the Recycle Bin).'],
+  } },
+  fee: { label: 'Fees', about: 'Student fees, dues, payments and discounts.', actions: {
+    read: ['See fees & dues', 'Open Fees and Collections: what each student has paid and still owes.'],
+    create: ['Take payments', 'Record a payment (and the next installment date).'],
+    backdate: ['Back-date payments', 'Record a payment on an earlier date than today.'],
+    discount: ['Give discounts', 'Give a discount (with a reason).'],
+    request: ['Ask for fee changes', 'Ask accounts to change a student’s total fees or plan.'],
+    plan: ['Change plans', 'Change a student’s payment plan (installments).'],
+    update: ['Change total fees', 'Change a student’s total fees, and approve or reject fee-change requests.'],
+    clear: ['Check fees (remarks)', 'Check the fees taken (accounts) and raise remarks on anything wrong.'],
+    approve: ['Reverse wrong entries', 'Reverse a payment entered by mistake.'],
+    refund: ['Refunds', 'Record money given back to a student.'],
+    export: ['Download list', 'Download the fees list (Excel / CSV).'],
+  } },
+  receipt: { label: 'Receipts', about: 'Payment receipts.', actions: {
+    read: ['See', 'See the receipts of a payment.'],
+    print: ['Print / download', 'Print or download receipts and paper slips (PDF).'],
+  } },
+  batch: { label: 'Batches', about: 'Batches (class groups) and their class days.', actions: {
+    read: ['See', 'See batches (a trainer: their own).'],
+    all: ['Every batch', 'Work on every batch of the branch (teaching, attendance, marks), not only one’s own.'],
+    create: ['Add batches', 'Create new batches.'],
+    update: ['Edit batches', 'Change a batch’s name, days, time and room.'],
+    members: ['Add / remove students', 'Put students in a batch or take them out.'],
+    trainer: ['Set the trainer', 'Choose a batch’s trainer, or ask another branch for one.'],
+    delete: ['Delete', 'Delete a batch (it waits 30 days in the Recycle Bin; attendance stays).'],
+  } },
+  attendance: { label: 'Attendance', about: 'Daily student attendance.', actions: {
+    read: ['See', 'See attendance.'],
+    create: ['Mark', 'Mark attendance (today, or a day not marked yet; the same day it can be corrected).'],
+    update: ['Change earlier days', 'Change attendance already marked on an earlier day.'],
+  } },
+  assessment: { label: 'Tests, marks & capstone', about: 'Grades, tests with marks, and the capstone project.', actions: {
+    read: ['See', 'See grades and marks.'],
+    create: ['Give marks', 'Add grades, create tests and enter marks (with the answer-sheet photo).'],
+    approve: ['Approve capstone', 'Sign off a student’s capstone project.'],
+    delete: ['Delete tests', 'Delete a test and its marks (it waits 30 days in the Recycle Bin).'],
+  } },
+  teaching: { label: 'Teaching', about: 'Classes, the syllabus, notes and students’ project help.', actions: {
+    read: ['Is a trainer', 'Open My Classes and Project Help, and count as a trainer in the trainer lists.'],
+    create: ['Teach', 'Tick the syllabus taught, share notes and offer project help.'],
+    approve: ['Approve syllabus', 'Approve the syllabus changes branches send (head office).'],
+    delete: ['Manage others’ notes & tests', 'Change or delete notes and tests other trainers shared (everyone may their own).'],
+  } },
+  certificate: { label: 'Certificates', about: 'Course and project certificates: request, accounts clears the fees, then it is issued.', actions: {
+    read: ['See', 'See students’ certificates and requests (their fees only with “See their fees”).'],
+    create: ['Request', 'Request a certificate for a student.'],
+    clear: ['Clear fees', 'Confirm the student’s fees are cleared (accounts). Someone who can both request and clear skips the accounts step.'],
+    approve: ['Issue', 'Issue a course or project certificate.'],
+    reject: ['Reject', 'Turn down a certificate request (with a reason).'],
+    export: ['Download list', 'Download the students’ certificate list (Excel / CSV).'],
+    delete: ['Revoke', 'Revoke a certificate already issued.'],
+  } },
+  internship: { label: 'Internship letters', about: 'Internship selection letters and completion certificates.', actions: {
+    read: ['See', 'See interns and their letters.'],
+    create: ['Add interns', 'Add an intern (or set one up from a registration) and ask for the completion certificate.'],
+    update: ['Edit interns', 'Change an intern’s details before the letters are issued.'],
+    approve: ['Issue letters', 'Issue the selection letter and the completion certificate.'],
+    cancel: ['Cancel', 'Cancel an internship.'],
+    delete: ['Delete', 'Delete an internship with no letter issued (it waits 30 days in the Recycle Bin).'],
+  } },
+  report: { label: 'Dashboard & reports', about: 'The dashboard numbers, the reports and the graphs.', actions: {
+    read: ['See', 'See the dashboard, reports and graphs: leads, admissions, students (money only with “See money”).'],
+    money: ['See money', 'See fees collected, dues and money by branch, course and payment mode.'],
+    export: ['Download', 'Download reports and leaderboards (Excel / CSV).'],
+  } },
+  audit: { label: 'Logs', about: 'The record of who did what, and when.', actions: {
+    read: ['See', 'See the logs (and deleted leads and calls, to restore them).'],
+    export: ['Download', 'Download the logs (Excel / CSV).'],
+  } },
+  helpdesk: { label: 'Help desk & tickets', about: 'Students’ questions from the portal, and staff’s internal tickets.', actions: {
+    read: ['See', 'Open the Help Desk and see the branch’s tickets.'],
+    update: ['Answer & close', 'Answer tickets and close them.'],
+    assign: ['Assign', 'Give a ticket to someone and change its priority.'],
+    export: ['Download list', 'Download the tickets (Excel / CSV).'],
+    delete: ['Delete', 'Delete tickets and students’ project-help requests (they wait 30 days in the Recycle Bin).'],
+  } },
+  announcement: { label: 'Announcements', about: 'Notices on the students’ notice board.', actions: {
+    read: ['See', 'Open Announcements and see the notices.'],
+    create: ['Post', 'Post and pin notices for the branch’s students.'],
+    delete: ['Remove', 'Take a notice down (it waits 30 days in the Recycle Bin).'],
+  } },
+  template: { label: 'Message templates', about: 'The wording of the e-mails the panel sends and ready-made announcements.', actions: {
+    read: ['See', 'Open Message Templates.'],
+    update: ['Edit', 'Change the wording for this branch (head office: for every branch).'],
+  } },
+  overdue: { label: 'Overdue escalations', about: 'Leads and fees past their date go up to the branch manager, then to head office.', actions: {
+    read: ['Receive escalations', 'Receive what is escalated to the branch manager: counts on the dashboard and bell, and the morning e-mail.'],
+  } },
+  branchmail: { label: 'Branch e-mail', about: 'The branch’s own mail server, so its e-mails go out from the branch’s address.', actions: {
+    update: ['Set up', 'Set up and change the branch e-mail.'],
+  } },
+  recycle: { label: 'Recycle Bin', about: 'Deleted records wait here 30 days. Everyone sees what they deleted.', actions: {
+    read: ['See the branch’s', 'See everything deleted in the branch (not only one’s own).'],
+    update: ['Restore', 'Restore a deleted record (a staff login also needs “Edit details” in Users).'],
+    delete: ['Delete for good', 'Remove a deleted record now (head office).'],
+  } },
+  broadcast: { label: 'Bulk WhatsApp', about: 'WhatsApp campaigns sent to many students or leads at once.', actions: {
+    read: ['See', 'Open Bulk WhatsApp and see what was sent.'],
+    create: ['Send', 'Send a campaign to students or leads picked by a filter.'],
+    campaigns: ['Set up campaigns', 'List the campaigns made in AiSensy so they can be sent (head office).'],
+  } },
+  event: { label: 'Seminars & workshops', about: 'Events with a public sign-up link and QR code, an optional quiz and e-mailed certificates.', actions: {
+    read: ['See', 'See events, who signed up, quiz scores and certificates.'],
+    create: ['Create', 'Create an event: details, quiz and certificate design.'],
+    update: ['Edit / open / close', 'Change an event, open or close its sign-ups, and resend certificates.'],
+    export: ['Download', 'Download the people who signed up (Excel / CSV).'],
+    delete: ['Delete', 'Delete an event nobody signed up for (it waits 30 days in the Recycle Bin).'],
+  } },
+  certdesign: { label: 'Certificate designs', about: 'Certificate designs made on the canvas, used by events.', actions: {
+    read: ['See', 'See the designs and preview them.'],
+    update: ['Design', 'Create and edit designs on the canvas (a branch: its own; head office: every one).'],
+  } },
+  printing: { label: 'Certificate printing', about: 'Print Certificates: every certificate issued, waiting to be printed.', actions: {
+    read: ['See the queue', 'See what is waiting to be printed and what was printed (when, by whom).'],
+    update: ['Download to print', 'Download a certificate to print; the download marks it printed.'],
+  } },
 }
-export const ALL_PERMS: Perm[] = RESOURCES.flatMap((r) => (Object.keys(CATALOG[r].actions) as Action[]).map((a) => `${r}:${a}` as Perm))
-
+/** The short label of each tick (the Roles & Permissions grid). */
+export const CATALOG = Object.fromEntries(RESOURCES.map((r) => [r, { label: SPEC[r].label, actions: Object.fromEntries(Object.entries(SPEC[r].actions).map(([a, v]) => [a, v![0]])) }])) as Record<Resource, { label: string; actions: Partial<Record<Action, string>> }>
 /** Plain-words explanation of each area and each tick (the "i" buttons on the Roles & permissions screen). */
+export const PERM_HELP = Object.fromEntries(RESOURCES.map((r) => [r, { about: SPEC[r].about, actions: Object.fromEntries(Object.entries(SPEC[r].actions).map(([a, v]) => [a, v![1]])) }])) as Record<Resource, { about: string; actions: Partial<Record<Action, string>> }>
+export const ALL_PERMS: Perm[] = RESOURCES.flatMap((r) => (ACTIONS.filter((a) => SPEC[r].actions[a])).map((a) => `${r}:${a}` as Perm))
+
 // How Roles & Permissions groups the areas. Every resource must sit in exactly one group (pnpm test:unit checks it),
 // or it could not be ticked.
 export const PERM_GROUPS: { title: string; hint: string; areas: Resource[] }[] = [
-  { title: 'Leads & admissions', hint: 'From the first call to an admitted student', areas: ['call', 'enquiry', 'lead', 'weblead', 'registration', 'reglink', 'transfer', 'share'] },
+  { title: 'Leads & admissions', hint: 'From the first call to an admitted student', areas: ['call', 'enquiry', 'lead', 'weblead', 'registration', 'document', 'reglink', 'transfer', 'share'] },
   { title: 'Fees', hint: 'Money coming in', areas: ['fee', 'receipt'] },
   { title: 'Academics', hint: 'Classes, teaching, grades and certificates', areas: ['batch', 'attendance', 'assessment', 'teaching', 'certificate', 'printing', 'internship'] },
-  { title: 'Students & messages', hint: 'Help desk, e-mail wording, the branch mailbox and bulk WhatsApp', areas: ['helpdesk', 'template', 'branchmail', 'broadcast'] },
+  { title: 'Students & messages', hint: 'Help desk, notices, e-mail wording, the branch mailbox and bulk WhatsApp', areas: ['helpdesk', 'announcement', 'template', 'branchmail', 'broadcast'] },
   { title: 'Events', hint: 'Seminars, workshops and webinars: sign-up link, quiz and e-mailed certificates', areas: ['event', 'certdesign'] },
   { title: 'Administration', hint: 'People, branches and how the panel is set up', areas: ['branch', 'user', 'role', 'catalog', 'setting', 'recycle'] },
   { title: 'Oversight', hint: 'Numbers, escalations and history', areas: ['report', 'overdue', 'audit'] },
 ]
 
-export const PERM_HELP: Record<Resource, { about: string; actions: Partial<Record<Action, string>> }> = {
-  branch: { about: 'The institute branches (centres) and their details.', actions: { read: 'Open the branch list and see branch details.', create: 'Set up a new branch.', update: 'Change a branch’s details.', delete: 'Remove a branch.' } },
-  user: { about: 'The staff logins of the branch and the roles each person holds.', actions: { read: 'See the list of staff and their roles.', create: 'Add a new staff member and give them a login.', update: 'Edit a staff member, switch their login off, or reset their password.' } },
-  role: { about: 'This screen: the roles and what each one may do.', actions: { read: 'Open this screen and see every role.', update: 'Create, rename and delete roles, and change their ticks.' } },
-  catalog: { about: 'Courses, departments and the pick-lists used in forms (sources, class modes and so on).', actions: { read: 'See courses and lists. Needed to fill most forms.', create: 'Add new courses and course categories. Those a branch adds wait for head office to approve them.', update: 'Edit courses and lists.', delete: 'Delete a course (it waits 30 days in the Recycle Bin), or a course or lead category nothing uses.' } },
-  setting: { about: 'Branch settings and the rules the panel follows.', actions: { read: 'See the settings.', update: 'Change the settings and rules.' } },
-  call: { about: 'Phone calls from people who are not yet an enquiry.', actions: { read: 'See the call log.', create: 'Log a new call.', update: 'Edit a logged call and record follow-up calls.', delete: 'Delete a call that was logged by mistake.' } },
-  enquiry: { about: 'People who asked about a course, and the follow-ups with them.', actions: { read: 'See enquiries.', create: 'Add a new enquiry.', update: 'Edit an enquiry and record follow-ups.', approve: 'Approve enquiries that need a manager’s approval.', delete: 'Delete a lead that has not visited yet.' } },
-  lead: { about: 'Sharing enquiries out to telecallers, and each telecaller’s own queue.', actions: { read: 'Work the leads assigned to this person (My Leads).', assign: 'Hand leads out to telecallers.' } },
-  weblead: { about: 'Forms sent on the institute websites. A website set on a branch sends its leads to that branch; the rest wait for head office.', actions: { read: 'Open Web Leads and see the website leads of this branch (head office: of every website).', assign: 'Send a website lead that has no branch yet to a branch (head office).' } },
-  registration: { about: 'Admitted students and their admission records.', actions: { read: 'See students and their admission details.', create: 'Admit / register a new student.', update: 'Edit an admission, put it on hold, discontinue it, or manage documents.', approve: 'Re-activate a student who was discontinued.', delete: 'Delete a registration with no payment (it waits 30 days in the Recycle Bin).' } },
-  reglink: { about: 'A one-time link sent to a student, who fills in their own details; the counselor then adds the course and the fees and registers them (Registrations → Registration requests).', actions: { read: 'See the registration requests students sent with a link.', create: 'Make a registration link, take it back, and register a student from their request.' } },
-  transfer: { about: 'Request Transfer: a student moving to another branch for good (registration, fees still due, installments, documents and login move once accepted, never before): the branch they leave asks, the counselor of the branch they go to accepts (Student Requests), then the academic manager puts them in a trainer’s batch.', actions: { read: 'Open Transfer Requests and see the students moving in and out of the branch.', create: 'Ask to move one of this branch’s students to another branch, and cancel the request while it waits.', approve: 'Accept or turn down a student another branch is moving here (their fees and login come with them).', assign: 'Put a student who came in by transfer into a batch, and so with its trainer.', delete: 'Delete a transfer request that was not accepted (it waits 30 days in the Recycle Bin).' } },
-  share: { about: 'Request Class: a student of one branch taking some classes in another (their registration number and fees do not change): their branch asks, the counselor of the other branch accepts (Student Requests), then the academic manager puts them in a trainer’s batch.', actions: { read: 'Open Class Requests and see the students sent out for classes and hosted.', create: 'Ask another branch to take one of this branch’s students for some classes.', approve: 'Accept or turn down a student another branch asks this branch to teach.', assign: 'Put an accepted shared student into one of this branch’s batches, and so with its trainer.', delete: 'Delete a class request the student is not attending now (it waits 30 days in the Recycle Bin).' } },
-  fee: { about: 'Student fees, dues, payments and discounts.', actions: { read: 'See what each student has paid and still owes.', create: 'Take payments, give discounts (no fixed limit, with a reason) and fix what accounts remarks on. A change of total fees or plan is asked for with a request.', update: 'Change a student’s total fees or payment plan, give discounts, and approve or reject fee-change requests.', clear: 'Check the fees taken (accounts) and raise a remark on anything wrong, for whoever collects fees to fix.', approve: 'Reverse a wrong payment or record a refund.' } },
-  receipt: { about: 'Payment receipts.', actions: { read: 'See and print receipts.' } },
-  batch: { about: 'Batches (class groups) and their class days.', actions: { read: 'See batches.', create: 'Create new batches.', update: 'Edit a batch and add students to it.', delete: 'Delete a batch (it waits 30 days in the Recycle Bin; its students’ attendance stays).' } },
-  attendance: { about: 'Daily student attendance.', actions: { read: 'See attendance.', create: 'Mark attendance.', update: 'Change attendance already marked on an earlier day. Without it, attendance can still be corrected on the day it was marked.' } },
-  assessment: { about: 'Student grades and the capstone project.', actions: { read: 'See grades.', create: 'Enter grades.', update: 'Approve the capstone project.' } },
-  teaching: { about: 'Classes, the syllabus, tests, notes and students’ project help.', actions: { read: 'Open My Classes and Project Help, and count as a trainer: shown in the trainer lists of batches and asked for project help.', create: 'Tick the syllabus topics taught, give tests and marks, share notes and offer project help.', approve: 'Approve the syllabus changes branches send (head office).', delete: 'Delete or change notes and tests shared by other trainers (everyone may change and delete their own).' } },
-  certificate: { about: 'Course and project certificates. Order: request, accounts clears the fees, then it is issued.', actions: { read: 'See certificates and requests.', create: 'Request a certificate for a student.', clear: 'Confirm the student’s fees are cleared (accounts). Someone who can both request and clear (a branch manager) skips the accounts step for their own requests.', approve: 'Issue or reject a course or project certificate.', delete: 'Revoke a certificate already issued.' } },
-  internship: { about: 'Internship selection letters and completion certificates, on the letterhead.', actions: { read: 'See interns and their letters.', create: 'Add an intern (or set one up from a registration) and ask for the completion certificate.', approve: 'Issue the selection letter and the completion certificate, or cancel an internship.', delete: 'Delete an internship whose letters were not issued yet (it waits 30 days in the Recycle Bin).' } },
-  report: { about: 'The dashboard numbers and the reports.', actions: { read: 'See the dashboard and reports.' } },
-  audit: { about: 'The record of who did what, and when.', actions: { read: 'See the audit log.' } },
-  helpdesk: { about: 'Students’ questions from the portal, and the staff’s internal tickets to the branch manager.', actions: { read: 'Open the Help Desk.', update: 'Answer, assign and close tickets, and see the branch’s internal tickets.', delete: 'Delete tickets and students’ project-help requests (they wait 30 days in the Recycle Bin).' } },
-  template: { about: 'The wording of the e-mails the panel sends (birthday, certificate, help desk…) and the ready-made announcements.', actions: { read: 'Open Message Templates.', update: 'Change the wording for this branch (head office: for every branch).' } },
-  overdue: { about: 'Leads and fees past their date go up to the branch manager, then to head office.', actions: { read: 'Receive what is escalated to the branch manager: counts on the dashboard and bell, and the morning e-mail.' } },
-  branchmail: { about: 'The branch’s own mail server, so its e-mails go out from the branch’s address.', actions: { update: 'Set up and change the branch e-mail.' } },
-  recycle: { about: 'Deleted records wait here for 30 days. Head office sees every branch; others see their own branch’s.', actions: { read: 'Open the Recycle Bin.', update: 'Restore a deleted record.', delete: 'Delete a record for good before the 30 days.' } },
-  event: { about: 'Seminars, workshops, webinars and other events. Each has a public link and QR code where people sign up, take the quiz (when the event has one) and get their certificate by e-mail.', actions: { read: 'Open Seminars & Workshops and see each event’s sign-ups, quiz scores and certificates.', create: 'Create an event: its details, an optional quiz and the certificate design.', update: 'Change an event, open or close its sign-ups, and resend a certificate e-mail.', delete: 'Delete an event nobody signed up for (it waits 30 days in the Recycle Bin).' } },
-  certdesign: { about: 'Certificate designs made on the canvas (from a ready-made template, a blank page or a picture), used by events. Head office’s designs are offered to every branch.', actions: { read: 'See the designs and preview them.', update: 'Create and edit designs on the canvas (a branch: its own; head office: every one).' } },
-  printing: { about: 'Print Certificates: every certificate issued, waiting to be printed. Downloading one to print marks it printed by itself.', actions: { read: 'Open Print Certificates and see what is waiting to be printed and what was printed (when, by whom).', update: 'Download a certificate to print; the download marks it printed.' } },
-  broadcast: { about: 'WhatsApp campaigns (made in AiSensy, listed by head office in Settings) sent to many students or leads at once.', actions: { read: 'Open Bulk WhatsApp and see what was sent from this branch.', create: 'Send a campaign to students or leads of this branch (head office: of every branch).' } },
-}
-
-/** Rule: nobody can act on an area they cannot see. Any tick in an area brings that area's "See" with it. */
+/** Rule: nobody can act on an area they cannot see. Any tick in an area brings that area's "See" with it (where it has one). */
 export function withRequired(perms: readonly string[]): string[] {
-  return [...new Set(perms.flatMap((perm) => [`${perm.split(':')[0]}:read`, perm]))]
+  return [...new Set(perms.flatMap((perm) => {
+    const res = perm.split(':')[0] as Resource
+    return SPEC[res]?.actions.read ? [`${res}:read`, perm] : [perm]
+  }))]
 }
 
 /** super = every permission, all branches. student = the student portal only. staff = what the role lists, in their branch. */
@@ -108,8 +277,9 @@ export type RoleKind = 'super' | 'staff' | 'student'
 export type RoleDef = { key: string; name: string; description: string; kind: RoleKind; locked: boolean; perms: Perm[] }
 
 const p = (r: Resource, ...a: Action[]) => a.map((x) => `${r}:${x}` as Perm)
-/** Shared by every branch (the branch list, roles, courses, global rules), so only head office holds these. */
-const HEAD_OFFICE: Perm[] = [...p('branch', 'read', 'create', 'update', 'delete'), ...p('role', 'read', 'update'), ...p('catalog', 'update', 'delete'), ...p('setting', 'update'), ...p('weblead', 'assign'),
+/** Shared by every branch (the branch list, roles, courses, global rules and connections), so only head office holds these. */
+const HEAD_OFFICE: Perm[] = [...p('branch', 'read', 'create', 'update', 'activate', 'staff', 'numbering', 'delete'), ...p('role', 'read', 'update'), ...p('catalog', 'update', 'approve', 'delete'),
+  ...p('setting', 'update', 'security', 'integrations', 'letters'), ...p('weblead', 'assign'), ...p('broadcast', 'campaigns'),
   ...p('teaching', 'approve'), ...p('certificate', 'delete'), ...p('recycle', 'read', 'update', 'delete')]
 /** A branch manager runs the branch but does not teach (is not listed as a trainer). */
 const NOT_MANAGER: Perm[] = [...HEAD_OFFICE, ...p('teaching', 'read')]
@@ -117,33 +287,39 @@ export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'super_admin', name: 'Super Admin', kind: 'super', locked: true, description: 'Head office. Everything, in every branch.', perms: ALL_PERMS },
   { key: 'branch_manager', name: 'Branch Manager', kind: 'staff', locked: false, description: 'Branch head: everything a super admin can do, inside their own branch.', perms: ALL_PERMS.filter((x) => !NOT_MANAGER.includes(x)) },
   { key: 'academic_manager', name: 'Academic Manager', kind: 'staff', locked: false, description: 'Courses, batches, trainers, attendance, grades; requests certificates.', perms: [
-    ...p('catalog', 'read', 'create', 'update'), ...p('registration', 'read'), ...p('transfer', 'read', 'assign'), ...p('share', 'read', 'assign', 'delete'), ...p('batch', 'read', 'create', 'update', 'delete'), ...p('attendance', 'read', 'create', 'update'),
-    ...p('assessment', 'read', 'create', 'update'), ...p('teaching', 'read', 'create', 'delete'), ...p('certificate', 'read', 'create'), ...p('internship', 'read', 'create'), ...p('report', 'read'),
-    ...p('event', 'read', 'create', 'update', 'delete'), ...p('certdesign', 'read')] },
+    ...p('catalog', 'read', 'create', 'update', 'export'), ...p('registration', 'read', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'assign', 'export'), ...p('share', 'read', 'assign', 'delete'),
+    ...p('batch', 'read', 'all', 'create', 'update', 'members', 'trainer', 'delete'), ...p('attendance', 'read', 'create', 'update'),
+    ...p('assessment', 'read', 'create', 'approve', 'delete'), ...p('teaching', 'read', 'create', 'delete'), ...p('certificate', 'read', 'create', 'export'), ...p('internship', 'read', 'create', 'update'), ...p('report', 'read', 'export'),
+    ...p('event', 'read', 'create', 'update', 'delete', 'export'), ...p('certdesign', 'read'), ...p('announcement', 'read')] },
   { key: 'counselor', name: 'Counselor', kind: 'staff', locked: false, description: 'Enquiries and admissions; collects fee payments and asks accounts for fee changes; requests certificates and internship letters.', perms: [
-    ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update'), ...p('enquiry', 'read', 'create', 'update'), ...p('registration', 'read', 'create', 'update'), ...p('reglink', 'read', 'create'), ...p('transfer', 'read', 'approve', 'delete'), ...p('share', 'read', 'create', 'approve', 'delete'), ...p('fee', 'read', 'create'), ...p('receipt', 'read'),
-    ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read', 'create'), ...p('internship', 'read', 'create')] },
+    ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export'),
+    ...p('registration', 'read', 'pii', 'money', 'create', 'update', 'status', 'backdate', 'export'), ...p('document', 'read', 'idproof', 'create', 'delete'), ...p('reglink', 'read', 'create'),
+    ...p('transfer', 'read', 'approve', 'delete', 'export'), ...p('share', 'read', 'create', 'approve', 'delete'),
+    ...p('fee', 'read', 'create', 'backdate', 'discount', 'request', 'export'), ...p('receipt', 'read', 'print'),
+    ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read', 'create', 'export'), ...p('internship', 'read', 'create', 'update'), ...p('announcement', 'read')] },
   { key: 'telecaller', name: 'Telecaller', kind: 'staff', locked: false, description: 'Calls the leads assigned to them (from any branch) and records the outcome.', perms: [
-    ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update'), ...p('enquiry', 'read', 'create', 'update'), ...p('lead', 'read')] },
+    ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export'), ...p('lead', 'read')] },
   { key: 'accountant', name: 'Accountant', kind: 'staff', locked: false, description: 'Checks the fees admissions collects (remarks to fix), approves fee changes and discounts; clears fees and issues course and project certificates.', perms: [
-    ...p('catalog', 'read'), ...p('enquiry', 'read'), ...p('registration', 'read'), ...p('transfer', 'read'), ...p('share', 'read'), ...p('fee', 'read', 'update', 'clear'), ...p('receipt', 'read'),
-    ...p('certificate', 'read', 'clear', 'approve'), ...p('report', 'read')] },
+    ...p('catalog', 'read'), ...p('enquiry', 'read', 'export'), ...p('registration', 'read', 'money', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'),
+    ...p('fee', 'read', 'discount', 'plan', 'update', 'clear', 'export'), ...p('announcement', 'read'), ...p('receipt', 'read', 'print'),
+    ...p('certificate', 'read', 'clear', 'approve', 'reject', 'export'), ...p('report', 'read', 'money', 'export')] },
   { key: 'hr', name: 'HR', kind: 'staff', locked: false, description: 'Interns: adds them and issues internship selection letters and completion certificates.', perms: [
-    ...p('catalog', 'read'), ...p('registration', 'read'), ...p('transfer', 'read'), ...p('share', 'read'), ...p('internship', 'read', 'create', 'approve', 'delete')] },
+    ...p('catalog', 'read'), ...p('registration', 'read', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'), ...p('internship', 'read', 'create', 'update', 'approve', 'cancel', 'delete'), ...p('announcement', 'read')] },
   { key: 'printing', name: 'Printing', kind: 'staff', locked: false, description: 'Prints the certificates: each one issued shows up in their queue; downloading it marks it printed.', perms: [
     ...p('printing', 'read', 'update')] },
   { key: 'trainer', name: 'Trainer', kind: 'staff', locked: false, description: 'Their own batches: attendance, grades and capstone sign-off.', perms: [
-    ...p('catalog', 'read'), ...p('registration', 'read'), ...p('transfer', 'read'), ...p('share', 'read'), ...p('batch', 'read'), ...p('attendance', 'read', 'create'), ...p('assessment', 'read', 'create', 'update'), ...p('teaching', 'read', 'create'), ...p('certificate', 'read'), ...p('internship', 'read')] },
+    ...p('catalog', 'read'), ...p('registration', 'read', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'), ...p('batch', 'read'), ...p('attendance', 'read', 'create'),
+    ...p('assessment', 'read', 'create', 'approve', 'delete'), ...p('teaching', 'read', 'create'), ...p('certificate', 'read', 'export'), ...p('internship', 'read'), ...p('announcement', 'read')] },
   { key: 'support', name: 'Support Team', kind: 'staff', locked: false, description: 'Read-only view of students, fees, receipts and certificates to answer questions.', perms: [
-    ...p('catalog', 'read'), ...p('enquiry', 'read'), ...p('registration', 'read'), ...p('transfer', 'read'), ...p('share', 'read'), ...p('fee', 'read'), ...p('receipt', 'read'),
-    ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read'), ...p('internship', 'read')] },
+    ...p('catalog', 'read'), ...p('enquiry', 'read', 'export'), ...p('registration', 'read', 'money', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'), ...p('fee', 'read', 'export'), ...p('receipt', 'read', 'print'),
+    ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read', 'export'), ...p('internship', 'read'), ...p('announcement', 'read')] },
   { key: 'helpdesk', name: 'Student Help Desk', kind: 'staff', locked: false, description: 'Helps enrolled students: their fees, receipts, attendance and certificate requests.', perms: [
-    ...p('catalog', 'read'), ...p('registration', 'read'), ...p('transfer', 'read'), ...p('share', 'read'), ...p('fee', 'read'), ...p('receipt', 'read'), ...p('batch', 'read'), ...p('attendance', 'read'),
-    ...p('certificate', 'read', 'create'), ...p('internship', 'read', 'create')] },
+    ...p('catalog', 'read'), ...p('registration', 'read', 'money', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'), ...p('fee', 'read', 'export'), ...p('receipt', 'read', 'print'), ...p('batch', 'read'), ...p('attendance', 'read'),
+    ...p('certificate', 'read', 'create', 'export'), ...p('internship', 'read', 'create', 'update'), ...p('announcement', 'read')] },
   { key: 'front_desk', name: 'Front Desk', kind: 'staff', locked: false, description: 'Walk-ins: logs calls and enquiries.', perms: [
-    ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update'), ...p('enquiry', 'read', 'create', 'update')] },
+    ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export')] },
   { key: 'student', name: 'Student', kind: 'student', locked: true, description: 'Student portal: own fees, receipts, classes and certificate.', perms: [
-    ...p('fee', 'read'), ...p('receipt', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read', 'create')] },
+    ...p('fee', 'read'), ...p('receipt', 'read', 'print'), ...p('attendance', 'read'), ...p('certificate', 'read', 'create')] },
 ]
 export const DEFAULT_ROLE = Object.fromEntries(DEFAULT_ROLES.map((r) => [r.key, r])) as Record<string, RoleDef>
 
@@ -174,7 +350,8 @@ export function assertCan(who: Subject, action: Action, resource: Resource): voi
 /** Permissions that manage people, money approvals or the system itself (as opposed to day-to-day work). */
 export const isManagementPerm = (perm: string) => {
   const [res, act] = perm.split(':')
-  return ['user', 'role', 'branch', 'setting', 'branchmail', 'template', 'helpdesk', 'recycle'].includes(res) || ['approve', 'assign', 'clear', 'delete'].includes(act)
+  return ['user', 'role', 'branch', 'setting', 'branchmail', 'template', 'helpdesk', 'recycle'].includes(res)
+    || ['approve', 'assign', 'clear', 'delete', 'discount', 'refund', 'complete', 'reject', 'cancel', 'restore', 'backdate', 'idproof', 'all', 'roles', 'password', 'campaigns'].includes(act)
 }
 
 /**

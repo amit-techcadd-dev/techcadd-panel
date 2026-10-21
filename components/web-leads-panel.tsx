@@ -16,8 +16,8 @@ type Branch = { id: string; code: string; name: string }
 const fmtTime = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 const MATCHED: Record<string, string> = { website: 'by its website', location: 'by place', manual: 'by head office' }
 
-export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canOpenLead, canEditLead, isHeadOffice, catalogs, notify }: {
-  rows: WebLeadRow[]; total: number; sites: WebSite[]; branches: Branch[]; canAssign: boolean; canOpenLead: boolean; canEditLead: boolean; isHeadOffice: boolean; catalogs: Catalogs; notify: (m: string) => void
+export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canEdit = canAssign, canDelete = canAssign, canOpenLead, canEditLead, isHeadOffice, catalogs, notify }: {
+  rows: WebLeadRow[]; total: number; sites: WebSite[]; branches: Branch[]; canAssign: boolean; canEdit?: boolean; canDelete?: boolean; canOpenLead: boolean; canEditLead: boolean; isHeadOffice: boolean; catalogs: Catalogs; notify: (m: string) => void
 }) {
   const [data, setData] = useState({ rows, total, sites })
   const [site, setSite] = useState('')
@@ -148,7 +148,7 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canOpen
                       <button type="button" className="filter-button icon-only" title="View: every detail and the full page address" aria-label={`View ${r.name}`} onClick={() => setOpen({ row: r, mode: 'view' })}><Eye size={15} /></button>
                       {r.enquiryNo
                         ? canEditLead && <button type="button" className="filter-button icon-only" title="Edit the lead" aria-label={`Edit ${r.name}`} disabled={pending} onClick={() => openLead(r, 'edit')}><Pencil size={15} /></button>
-                        : canAssign && <button type="button" className="filter-button icon-only" title="Edit the form as it arrived" aria-label={`Edit ${r.name}`} onClick={() => setOpen({ row: r, mode: 'edit' })}><Pencil size={15} /></button>}
+                        : canEdit && <button type="button" className="filter-button icon-only" title="Edit the form as it arrived" aria-label={`Edit ${r.name}`} onClick={() => setOpen({ row: r, mode: 'edit' })}><Pencil size={15} /></button>}
                       {r.enquiryNo && canEditLead && <button type="button" className="filter-button icon-only" title="Follow up: the call and what was said" aria-label={`Follow up ${r.name}`} disabled={pending} onClick={() => openLead(r, 'follow')}><PhoneCall size={15} /></button>}
                       {!r.enquiryNo && canAssign && isMobile(r.phone) && (!r.branchId || r.problem) && <button type="button" className="filter-button icon-only wl-go" title="Send to Leads: choose the branch it goes to" aria-label={`Send ${r.name} to leads`} onClick={() => setOpen({ row: r, mode: 'view' })}><UserPlus size={15} /></button>}
                     </div>
@@ -167,7 +167,7 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canOpen
       </div>
 
       {open?.mode === 'view' && (
-        <ViewModal r={open.row} branches={branches} canAssign={canAssign} canOpenLead={canOpenLead}
+        <ViewModal r={open.row} branches={branches} canAssign={canAssign} canEdit={canEdit} canDelete={canDelete} canOpenLead={canOpenLead}
           pick={pick[open.row.id] ?? ''} setPick={(v) => setPick({ ...pick, [open.row.id]: v })} sending={pending} onSend={() => send(open.row)}
           onEdit={() => setOpen({ row: open.row, mode: 'edit' })} onDelete={() => setOpen({ row: open.row, mode: 'delete' })} onClose={() => setOpen(null)} />
       )}
@@ -180,8 +180,8 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canOpen
 }
 
 /** Everything about one website lead, with what can be done next: send it to a branch, edit, delete, or close. */
-function ViewModal({ r, branches, canAssign, canOpenLead, pick, setPick, sending, onSend, onEdit, onDelete, onClose }: {
-  r: WebLeadRow; branches: Branch[]; canAssign: boolean; canOpenLead: boolean
+function ViewModal({ r, branches, canAssign, canEdit, canDelete, canOpenLead, pick, setPick, sending, onSend, onEdit, onDelete, onClose }: {
+  r: WebLeadRow; branches: Branch[]; canAssign: boolean; canEdit: boolean; canDelete: boolean; canOpenLead: boolean
   pick: string; setPick: (v: string) => void; sending: boolean; onSend: () => void
   onEdit: () => void; onDelete: () => void; onClose: () => void
 }) {
@@ -211,8 +211,8 @@ function ViewModal({ r, branches, canAssign, canOpenLead, pick, setPick, sending
       )}
       {!isMobile(r.phone) && !r.enquiryNo && <p className="section-hint">No valid mobile number, so it cannot become a lead until the number is corrected (Edit).</p>}
       <div className="modal-actions">
-        {canAssign && <button type="button" className="button secondary" onClick={onEdit}><Pencil size={14} /> Edit</button>}
-        {canAssign && !r.enquiryNo && <button type="button" className="button secondary wl-danger" onClick={onDelete}><Trash2 size={14} /> Delete</button>}
+        {canEdit && <button type="button" className="button secondary" onClick={onEdit}><Pencil size={14} /> Edit</button>}
+        {canDelete && !r.enquiryNo && <button type="button" className="button secondary wl-danger" onClick={onDelete}><Trash2 size={14} /> Delete</button>}
         <button type="button" className="button primary" onClick={onClose}>Close</button>
       </div>
     </Modal>

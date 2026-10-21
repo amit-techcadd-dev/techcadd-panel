@@ -19,7 +19,7 @@ import { nextRegNo } from '@/lib/numbering'
 export type TransferRow = {
   id: string; status: 'pending' | 'accepted' | 'rejected' | 'cancelled'; direction: 'out' | 'in' | 'both'
   fromBranch: string; toBranch: string; fromRegistrationId: string; fromRegNo: string; toRegistrationId: string | null; toRegNo: string | null
-  name: string; phone: string; course: string | null; reason: string; balance: number
+  name: string; phone: string; course: string | null; reason: string; balance: number | null
   requestedBy: string | null; requestedAt: string; decidedBy: string | null; decidedAt: string | null; decisionNote: string | null
 }
 
@@ -101,6 +101,8 @@ export type TransferDone = {
   regNo: string; registrationId: string; fromRegNo: string; fromBranch: string; toBranch: string
   charged: number; discounted: number; paid: number; balance: number
   installments: number; documents: number; classes: number; present: number; login: boolean; person: 'new record' | 'existing record'
+  /** the amounts above are 0 without "See their fees" */
+  money: boolean
 }
 
 const norm = (s: unknown) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
@@ -236,7 +238,7 @@ export async function acceptTransferIn(tx: Tx, actor: Actor, transferId: string,
     const [cls] = (await tx.execute<{ classes: number; present: number }>(sql`select prior_sessions::int as classes, prior_present::int as present from registrations where id = ${nr.id}`)).rows
     const done: TransferDone = {
       regNo, registrationId: nr.id, fromRegNo: fromNo, fromBranch: names.from_name, toBranch: names.to_name,
-      charged: bal.charged, discounted: bal.discounted, paid: bal.paid, balance: bal.balance,
+      ...(can(actor, 'money', 'registration') ? { charged: bal.charged, discounted: bal.discounted, paid: bal.paid, balance: bal.balance, money: true } : { charged: 0, discounted: 0, paid: 0, balance: 0, money: false }),
       installments: inst.rowCount ?? 0, documents: docs.rowCount ?? 0, classes: cls?.classes ?? 0, present: cls?.present ?? 0,
       login: loginMoved, person: match.kind === 'none' ? 'new record' : 'existing record',
     }
@@ -266,13 +268,14 @@ export async function listTransfers(tx: Tx, actor: Actor): Promise<TransferRow[]
     names: (await sys.execute<{ id: string; name: string }>(sql`select id, name from branches where id in (${list(branchIds)})`)).rows,
   }))
   const branchName = (id: string) => names.find((n) => n.id === id)?.name ?? 'Branch'
+  const money = can(actor, 'money', 'registration') // the balance only with "See their fees"
   const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null)
   return rows.map((t) => {
     const from = regs.find((x) => x.id === t.from_registration_id), to = regs.find((x) => x.id === t.to_registration_id)
     return {
       id: t.id, status: t.status, direction: !b ? 'both' : t.from_branch_id === b ? 'out' : 'in',
       fromBranch: branchName(t.from_branch_id), toBranch: branchName(t.to_branch_id), fromRegistrationId: t.from_registration_id, fromRegNo: from?.reg_no ?? '—', toRegistrationId: t.to_registration_id, toRegNo: to?.reg_no ?? null,
-      name: from?.name ?? 'Student', phone: from?.phone ?? '', course: from?.course ?? null, reason: t.reason, balance: t.balance_at_request,
+      name: from?.name ?? 'Student', phone: from?.phone ?? '', course: from?.course ?? null, reason: t.reason, balance: money ? t.balance_at_request : null,
       requestedBy: t.requested_by, requestedAt: iso(t.requested_at)!, decidedBy: t.decided_by, decidedAt: iso(t.decided_at), decisionNote: t.decision_note,
     }
   })

@@ -1,8 +1,9 @@
 // Read-only numbers for the dashboard and Reports. Every figure is computed from the source tables/views (P6);
 // nothing here is stored. RLS decides what the caller may count; branchId only narrows a super admin's view.
 // "All branches" means all ACTIVE branches: a closed or test branch drops out of the totals but stays viewable when picked.
+import { withMoney } from '@/modules/reports/money'
 import { sql, type SQL } from 'drizzle-orm'
-import { assertCan } from '@/lib/auth/permissions'
+import { assertCan, can } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { NOT_TRANSFERRED_IN } from '@/lib/report-filters'
 import { branchHolds, studentsByStatus, type StatusMoney } from '@/modules/reports/statuses'
@@ -13,6 +14,8 @@ export type Delta = { value: number; changePct: number | null } // changePct vs 
 export type DashRange = { from: string; to: string }
 export type Dashboard = {
   range: DashRange & { days: number; prevFrom: string; prevTo: string; picked: boolean }
+  /** false without Reports → "See money": the money in here is 0 and the page hides it */
+  money: boolean
   enquiries: Delta & { total: number }
   registrations: Delta & { total: number }
   students: number
@@ -106,7 +109,7 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
     where a.action <> 'login' and (${b}::uuid is null or a.branch_id = ${b}) and ${within(sql`a.at`, from, to)} order by a.at desc limit 8`)
 
   const n = (v: unknown) => Number(v ?? 0)
-  return {
+  return withMoney(actor, {
     range: { from, to, days, prevFrom, prevTo, picked: !!picked },
     enquiries: { total: n(counts.enq_total), value: n(counts.enq_cur), changePct: pct(n(counts.enq_cur), n(counts.enq_prev)) },
     registrations: { total: n(counts.reg_total), value: n(counts.reg_cur), changePct: pct(n(counts.reg_cur), n(counts.reg_prev)) },
@@ -119,11 +122,13 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
     byDepartment: byDepartment.map((d) => ({ name: d.name, count: n(d.count) })),
     sources: sources.map((x) => ({ source: x.source, enquiries: n(x.enquiries), joined: n(x.joined) })),
     todaysFollowUps: followUps.map((f) => ({ enquiryNo: f.enquiry_no, name: f.name, course: f.course, dueDate: f.due, overdue: f.overdue })),
-    recentActivity: activity.map((a) => ({ who: a.who ?? 'System', what: `${a.action.replace(/_/g, ' ')} ${a.entity.replace(/_/g, ' ')}`, at: a.at })),
-  }
+    // who did what: only for whoever may see the logs
+    recentActivity: !can(actor, 'read', 'audit') ? [] : activity.map((a) => ({ who: a.who ?? 'System', what: `${a.action.replace(/_/g, ' ')} ${a.entity.replace(/_/g, ' ')}`, at: a.at })),
+  })
 }
 
 export type Reports = {
+  money: boolean
   dues: { bucket: string; count: number; amount: number }[] // paise
   funnel: { enquiries: number; demo: number; joined: number; registered: number; dead: number }
   branches: { code: string; name: string; enquiries: number; registrations: number; collected: number; pending: number; onHold: number; discontinued: number; lost: number }[]
@@ -167,14 +172,14 @@ export async function reports(tx: Tx, actor: Actor, branchId: string | null): Pr
     from enquiries e left join lookups l on l.id = e.source_id where (${b}::uuid is null and e.branch_id in (select id from branches where is_active) or e.branch_id = ${b})
     group by l.value order by enquiries desc`)
 
-  return {
+  return withMoney(actor, {
     dues: order.map((k) => { const r = dues.find((d) => d.bucket === k); return { bucket: k, count: n(r?.count), amount: n(r?.amount) } }),
     funnel: { enquiries: n(f.enquiries), demo: n(f.demo), joined: n(f.joined), registered: n(f.registered), dead: n(f.dead) },
     branches: branches.map((r) => ({ code: r.code, name: r.name, enquiries: n(r.enquiries), registrations: n(r.registrations), collected: n(r.collected), pending: n(r.pending),
       onHold: holds.get(r.id)?.onHold ?? 0, discontinued: holds.get(r.id)?.discontinued ?? 0, lost: holds.get(r.id)?.lost ?? 0 })),
     statuses,
     sources: sources.map((s) => ({ source: s.source, enquiries: n(s.enquiries), joined: n(s.joined) })),
-  }
+  })
 }
 
 export type Summaries = {
@@ -206,11 +211,12 @@ export async function summaries(tx: Tx, actor: Actor): Promise<Summaries> {
   const aw = await one(sql`select count(*)::int as n from certificate_requests q where q.status = 'pending'
     and not exists (select 1 from certificates c where c.registration_id = q.registration_id and not c.is_revoked)`)
   const iss = await one(sql`select count(*)::int as n from certificates where not is_revoked`)
-  void actor
+  // money only for whoever sees fees (the list screens show these counters)
+  const fees = can(actor, 'read', 'fee')
   return {
     enquiries: { total: n(e.total), new: n(e.new), followUp: n(e.follow_up), joined: n(e.joined) },
     registrations: { total: n(r.total), active: n(r.active), onHold: n(r.on_hold), toConvert: n(conv.n) },
-    fees: { collected: n(f.collected), pending: n(f2.pending), overdue: n(od.n), registrations: n(f2.regs) },
+    fees: fees ? { collected: n(f.collected), pending: n(f2.pending), overdue: n(od.n), registrations: n(f2.regs) } : { collected: 0, pending: 0, overdue: 0, registrations: 0 },
     calls: { total: n(c.total), converted: n(c.converted) },
     students: { total: n(st.total), eligible: n(st.eligible), awaiting: n(aw.n), issued: n(iss.n) },
   }

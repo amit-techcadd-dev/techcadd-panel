@@ -39,8 +39,10 @@ const SHOW = [
 ] as const
 type Show = (typeof SHOW)[number]['key']
 
-export function CollectionPanel({ report: r, today, branchId, modeId, paymentModes, branches }: {
+export function CollectionPanel({ report: r, today, branchId, modeId, paymentModes, branches, canReceipts = true }: {
   report: CollectionReport; today: string; branchId: string; modeId: string
+  /** Receipts → See: the receipt links */
+  canReceipts?: boolean
   paymentModes: { id: string; value: string }[]
   /** Head office only: the branches to narrow to. Empty for branch staff. */
   branches: { id: string; name: string }[]
@@ -146,7 +148,7 @@ export function CollectionPanel({ report: r, today, branchId, modeId, paymentMod
                   <td>{x.mode}{x.txnRef && <small>{x.txnRef}</small>}</td>
                   <td>{x.receivedBy ?? '—'}</td>
                   <td style={{ textAlign: 'right' }}><strong>{inr(x.amount)}</strong></td>
-                  <td><div className="row-actions"><a className="filter-button" href={`/receipts/${encodeURIComponent(x.receiptNo)}`} target="_blank" rel="noreferrer">{x.paperSlip ? 'Slip' : 'Receipt'}</a><a className="filter-button" href={`/fees/${x.registrationId}`}>Fees</a></div></td>
+                  <td><div className="row-actions">{canReceipts && <a className="filter-button" href={`/receipts/${encodeURIComponent(x.receiptNo)}`} target="_blank" rel="noreferrer">{x.paperSlip ? 'Slip' : 'Receipt'}</a>}<a className="filter-button" href={`/fees/${x.registrationId}`}>Fees</a></div></td>
                 </tr>
               ))}
               {!r.rows.length && <tr><td colSpan={branches.length ? 9 : 8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>Nothing was collected in this period.</td></tr>}

@@ -12,7 +12,7 @@ const today = () => new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 
 // Fee collection: what was received in a period (today by default), by day or month, by mode, course and branch,
 // with every payment listed. The period and filters live in the address, so a view can be bookmarked or shared.
 export default async function Page({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; branch?: string; mode?: string }> }) {
-  const { actor, isSuper, branches } = await requirePage('Collection')
+  const { actor, isSuper, branches, ok } = await requirePage('Collection')
   const sp = await searchParams
   const t = today()
   const from = sp.from && ISO.test(sp.from) ? sp.from : t
@@ -23,7 +23,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   return (
     <CollectionPanel
       report={d.report} today={t} branchId={branchId ?? ''} modeId={sp.mode ?? ''} paymentModes={d.catalogs.paymentModes}
-      branches={isSuper ? branches.map((b) => ({ id: b.id, name: b.name })) : []}
+      branches={isSuper ? branches.map((b) => ({ id: b.id, name: b.name })) : []} canReceipts={ok('read', 'receipt')}
     />
   )
 }

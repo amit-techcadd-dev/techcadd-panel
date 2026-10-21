@@ -31,7 +31,7 @@ export function InternshipsPanel({ page, data, fromReg, templates, companies, fi
   companies: LetterCompany[] // the active ones, the main company (techcadd) first
   data: { tab: string; counts: Record<string, number>; rows: InternListRow[] }
   filters: { tab: string; q: string }
-  can: { request: boolean; issue: boolean; delete?: boolean }
+  can: { request: boolean; issue: boolean; edit?: boolean; cancel?: boolean; delete?: boolean }
   showBranch: boolean
   needsBranch: boolean
 }) {
@@ -125,11 +125,11 @@ export function InternshipsPanel({ page, data, fromReg, templates, companies, fi
                     <div className="row-actions" style={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
                       <Link className="filter-button" href={`/letters/${r.id}/internship_offer`} target="_blank" title={r.offerIssuedAt ? `Issued ${day(r.offerIssuedAt)}` : 'A draft until it is issued'}><FileText size={14} /> Selection letter</Link>
                       {(r.status === 'completion_requested' || r.status === 'completed') && <Link className="filter-button" href={`/letters/${r.id}/internship_completion`} target="_blank" title={r.completedAt ? `Issued ${day(r.completedAt)}` : 'A draft until it is issued'}><FileBadge size={14} /> Completion</Link>}
-                      {open && can.request && <button type="button" className="filter-button icon-only" title="Edit the intern's details" aria-label={`Edit ${r.name}`} onClick={() => setForm({ row: r })}><Pencil size={14} /></button>}
+                      {open && (can.edit ?? can.request) && <button type="button" className="filter-button icon-only" title="Edit the intern's details" aria-label={`Edit ${r.name}`} onClick={() => setForm({ row: r })}><Pencil size={14} /></button>}
                       {r.status === 'offer_requested' && can.issue && <button type="button" className="button primary small" disabled={pending} onClick={() => act(r.id, () => issueOfferAction(r.id), `Selection letter issued to ${r.name}`)}>{busy === r.id ? 'Issuing…' : 'Issue selection letter'}</button>}
                       {r.status === 'offer_issued' && can.request && <button type="button" className="button primary small" disabled={pending} onClick={() => setCompleting(r)}><Send size={13} /> Request completion</button>}
                       {r.status === 'completion_requested' && can.issue && <button type="button" className="button primary small" disabled={pending} onClick={() => act(r.id, () => issueCompletionAction(r.id), `Completion certificate issued to ${r.name}`)}>{busy === r.id ? 'Issuing…' : 'Issue completion certificate'}</button>}
-                      {open && can.issue && <button type="button" className="filter-button icon-only" title="Cancel this internship" aria-label={`Cancel ${r.name}`} onClick={() => setCancelling(r)}><Ban size={14} /></button>}
+                      {open && (can.cancel ?? can.issue) && <button type="button" className="filter-button icon-only" title="Cancel this internship" aria-label={`Cancel ${r.name}`} onClick={() => setCancelling(r)}><Ban size={14} /></button>}
                       {!r.offerIssuedAt && !r.completedAt && (can.delete || can.request) && <DeleteButton what={`Internship of ${r.name}`} run={() => removeRecordAction('internship', r.id)} onDone={() => router.refresh()} />}
                     </div>
                   </td>

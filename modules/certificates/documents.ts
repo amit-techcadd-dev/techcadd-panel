@@ -6,7 +6,7 @@
 // The steps themselves (request, accounts approval, issue) are the existing ones in ./service. RLS scopes the rows to
 // the branch; head office sees every branch (or the one picked in the sidebar).
 import { sql, type SQL } from 'drizzle-orm'
-import { assertCan } from '@/lib/auth/permissions'
+import { assertCan, can } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 
 export type CertStage = 'none' | 'waiting' | 'approved' | 'rejected' | 'issued' | 'revoked'
@@ -27,7 +27,7 @@ export type CertDeskRow = {
   revoked: { reason: string | null; at: string | null; by: string | null } | null
   blockers: string[] // what still stops the certificate being issued (fees, attendance, capstone, course not finished)
 }
-export type CertDesk = { rows: CertDeskRow[]; total: number; counts: Record<CertStage | 'due' | 'clear' | 'ready' | 'thisMonth' | 'nextMonth' | 'all', number> }
+export type CertDesk = { rows: CertDeskRow[]; total: number; /** amounts hidden (no "See their fees"): balance is 1 when something is due */ feesHidden: boolean; counts: Record<CertStage | 'due' | 'clear' | 'ready' | 'thisMonth' | 'nextMonth' | 'all', number> }
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const LIMIT = 300
@@ -108,8 +108,10 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
     select count(*)::int as all, count(*) filter (where ${thisMonth})::int as this_month, count(*) filter (where ${nextMonth})::int as next_month
     ${FROM} where ${all}`)).rows
   const num = (v: unknown) => Number(v ?? 0)
+  const money = can(actor, 'money', 'registration')
 
   return {
+    feesHidden: !money,
     total: num(c?.total),
     counts: { none: num(c?.none), waiting: num(c?.waiting), approved: num(c?.approved), rejected: num(c?.rejected), issued: num(c?.issued), revoked: num(c?.revoked), due: num(c?.due), clear: num(c?.clear), ready: num(c?.ready), thisMonth: num(t?.this_month), nextMonth: num(t?.next_month), all: num(t?.all) },
     rows: rows.map((r): CertDeskRow => {
@@ -117,7 +119,7 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
       const blockers: string[] = []
       if (!r.complete) blockers.push(r.expected_end ? `Course runs till ${new Date(`${r.expected_end}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` : 'Course end date not set')
       if (r.reg_status === 'on_hold') blockers.push('Registration is on hold')
-      if (balance > 0) blockers.push(`Fees: ${inr(balance)} due`)
+      if (balance > 0) blockers.push(money ? `Fees: ${inr(balance)} due` : 'Fees pending')
       if (!num(r.sessions_total)) blockers.push('Attendance: no classes recorded')
       else if (num(r.attendance_pct) < num(r.min_attendance_pct)) blockers.push(`Attendance ${num(r.attendance_pct)}% (needs ${num(r.min_attendance_pct)}%)`)
       if (!r.capstone_ok) blockers.push('Capstone project not approved by the trainer')
@@ -125,7 +127,8 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
         registrationId: String(r.id), regNo: String(r.reg_no), name: String(r.name), phone: String(r.phone ?? ''), course: String(r.course), branch: String(r.branch),
         joined: String(r.joined), expectedEnd: (r.expected_end as string) ?? null, courseComplete: !!r.complete, projectCertificate: !!r.project_certificate,
         daysLeft: r.days_left == null ? null : num(r.days_left),
-        totalFee: num(r.total_fee), paid: num(r.paid), balance,
+        // amounts only with "See their fees": otherwise just whether something is due
+        totalFee: money ? num(r.total_fee) : 0, paid: money ? num(r.paid) : 0, balance: money ? balance : balance > 0 ? 1 : 0,
         stage: r.stage as CertStage,
         requestId: (r.request_id as string) ?? null, requestedAt: (r.requested_at as string) ?? null, requestedBy: (r.requested_by as string) ?? null,
         clearedAt: (r.cleared_at as string) ?? null, clearedBy: (r.cleared_by as string) ?? null, rejectionReason: (r.rejection_reason as string) ?? null,

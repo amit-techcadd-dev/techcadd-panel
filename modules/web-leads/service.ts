@@ -191,7 +191,7 @@ const editInput = z.object({
  * already a lead, the lead is not touched: edit it there.
  */
 export async function editWebLead(tx: Tx, actor: Actor, raw: z.input<typeof editInput>) {
-  assertCan(actor, 'assign', 'weblead')
+  assertCan(actor, 'update', 'weblead')
   const v = editInput.parse(raw)
   const [lead] = await tx.select().from(webLeads).where(eq(webLeads.id, v.id)).for('update')
   if (!lead) throw new Error('Website lead not found')
@@ -203,7 +203,7 @@ export async function editWebLead(tx: Tx, actor: Actor, raw: z.input<typeof edit
 
 /** Head office removes a website lead that is spam or a duplicate. Only while it is not a lead yet. */
 export async function deleteWebLead(tx: Tx, actor: Actor, id: string) {
-  assertCan(actor, 'assign', 'weblead')
+  assertCan(actor, 'delete', 'weblead')
   if (!z.string().uuid().safeParse(id).success) throw new Error('Website lead not found')
   const [lead] = await tx.select().from(webLeads).where(eq(webLeads.id, id)).for('update')
   if (!lead) throw new Error('Website lead not found')

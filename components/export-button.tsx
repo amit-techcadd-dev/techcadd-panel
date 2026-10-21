@@ -1,6 +1,6 @@
 'use client'
 // "Export" on a list: Excel, CSV or PDF of what the list shows now (search, filters, dates, sort), every page of it.
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Download, FileSpreadsheet, FileText, Sheet } from 'lucide-react'
 import type { ListQuery } from '@/lib/list-query'
 
@@ -10,7 +10,11 @@ const FORMATS = [
   { key: 'pdf', label: 'PDF', icon: FileText, hint: 'To print or share' },
 ] as const
 
+/** The lists this person may download (their page and its Download tick), set by the panel frame; null = not known. */
+export const ExportsContext = createContext<string[] | null>(null)
+
 export function ExportButton({ list, query = {}, label = 'Export' }: { list: string; query?: ListQuery; label?: string }) {
+  const allowed = useContext(ExportsContext)
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -21,6 +25,7 @@ export function ExportButton({ list, query = {}, label = 'Export' }: { list: str
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc) }
   }, [open])
   const href = (format: string) => `/api/export?${new URLSearchParams({ list, format, query: JSON.stringify(query) })}`
+  if (allowed && !allowed.includes(list)) return null // no Download tick for this list
   return (
     <div ref={ref} style={{ position: 'relative', display: 'inline-block' }}>
       <button type="button" className="filter-button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} title="Download this list (all pages, with the current filters)">

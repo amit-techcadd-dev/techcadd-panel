@@ -87,6 +87,7 @@ export async function cancelRegLink(tx: Tx, actor: Actor, rawId: string) {
 /** The details a student sent, to fill the new-registration form with. */
 export async function regLinkDetails(tx: Tx, actor: Actor, rawId: string): Promise<{ id: string; details: LinkDetails } | null> {
   assertCan(actor, 'create', 'registration')
+  assertCan(actor, 'read', 'reglink')
   if (!uuid.safeParse(rawId).success) return null
   const [l] = (await tx.execute<{ id: string; details: LinkDetails }>(sql`select id, details from registration_links where id = ${rawId} and status = 'submitted'`)).rows
   return l ?? null

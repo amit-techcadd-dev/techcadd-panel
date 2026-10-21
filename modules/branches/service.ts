@@ -3,7 +3,7 @@ import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { hashPassword } from '@/lib/auth/password'
-import { assertCan } from '@/lib/auth/permissions'
+import { assertCan, can } from '@/lib/auth/permissions'
 import { passwordProblem } from '@/lib/auth/validity'
 import { codeForCity, nextFreeCode } from '@/lib/branch-code'
 import { peekRegNo, REG_DEFAULT_FORMAT, regFormatProblem, renderRegNo, setRegCounter } from '@/lib/numbering'
@@ -171,7 +171,7 @@ export async function setupOverview(tx: Tx): Promise<Record<string, number>> {
  * returned here so the caller can e-mail it AFTER the transaction commits.
  */
 export async function activateBranch(tx: Tx, actor: Actor, branchId: string): Promise<{ branch: typeof branches.$inferSelect; logins: Login[] }> {
-  assertCan(actor, 'update', 'branch')
+  assertCan(actor, 'activate', 'branch')
   const setup = await branchSetup(tx, actor, branchId)
   if (setup.status === 'active') throw new Error('This branch is already active')
   if (!setup.ready) throw new Error(`Setup is ${setup.pct}% complete. Still missing: ${setup.steps.filter((s) => !s.done).map((s) => s.label).join(', ')}`)
@@ -197,7 +197,7 @@ export async function freshLogins(tx: Tx, branchId: string, onlyUserId?: string)
 
 /** "Resend login" for one person of an ACTIVE branch (super admin): new one-time password, mailed again. */
 export async function resendLogin(tx: Tx, actor: Actor, userId: string): Promise<{ branch: typeof branches.$inferSelect; logins: Login[] }> {
-  assertCan(actor, 'update', 'branch')
+  assertCan(actor, 'activate', 'branch')
   const [u] = await tx.select().from(users).where(eq(users.id, userId))
   if (!u?.branchId) throw new Error('User not found')
   const [b] = await tx.select().from(branches).where(eq(branches.id, u.branchId))
@@ -215,7 +215,7 @@ export type StaffOption = { id: string; name: string; email: string; home: strin
 
 /** Everyone in the company holding this role who is not yet in this branch (to share them with it). */
 export async function staffElsewhere(tx: Tx, actor: Actor, branchId: string, role: string): Promise<StaffOption[]> {
-  assertCan(actor, 'update', 'branch')
+  assertCan(actor, 'staff', 'branch')
   const rows = await tx.execute<StaffOption>(sql`
     select u.id, u.name, u.email, hb.code as home
     from users u join user_roles r on r.user_id = u.id and r.role = ${role} join branches hb on hb.id = u.branch_id
@@ -227,7 +227,7 @@ export async function staffElsewhere(tx: Tx, actor: Actor, branchId: string, rol
 
 /** The person keeps their home branch and login, and also works in this branch. */
 export async function shareStaff(tx: Tx, actor: Actor, branchId: string, userId: string) {
-  assertCan(actor, 'update', 'branch')
+  assertCan(actor, 'staff', 'branch')
   const [u] = await tx.select().from(users).where(and(eq(users.id, userId), eq(users.isActive, true), isNull(users.deletedAt)))
   if (!u?.branchId) throw new Error('Choose a branch staff member')
   if (u.branchId === branchId) throw new Error(`${u.name} already belongs to this branch`)
@@ -243,7 +243,7 @@ export async function shareStaff(tx: Tx, actor: Actor, branchId: string, userId:
  * home stays one of their branches; otherwise they leave it. Their login, roles and records stay as they are.
  */
 export async function setHomeBranch(tx: Tx, actor: Actor, userId: string, branchId: string, keepOld: boolean) {
-  assertCan(actor, 'update', 'branch')
+  assertCan(actor, 'staff', 'branch')
   const [u] = await tx.select().from(users).where(and(eq(users.id, userId), isNull(users.deletedAt)))
   if (!u?.branchId) throw new Error('Choose a branch staff member')
   if (u.branchId === branchId) throw new Error(`This is already ${u.name}'s home branch`)
@@ -261,7 +261,7 @@ export async function setHomeBranch(tx: Tx, actor: Actor, userId: string, branch
 
 /** In a branch they are shared with, a person sees only their own work there ('own', the default) or all of it as their role allows ('full'). */
 export async function setStaffAccess(tx: Tx, actor: Actor, branchId: string, userId: string, access: 'own' | 'full') {
-  assertCan(actor, 'update', 'branch')
+  assertCan(actor, 'staff', 'branch')
   if (access !== 'own' && access !== 'full') throw new Error('Choose own work or full access')
   const [row] = await tx.update(userBranches).set({ access }).where(and(eq(userBranches.userId, userId), eq(userBranches.branchId, branchId))).returning({ userId: userBranches.userId })
   if (!row) throw new Error('This person is not shared with this branch')
@@ -269,7 +269,7 @@ export async function setStaffAccess(tx: Tx, actor: Actor, branchId: string, use
 }
 
 export async function unshareStaff(tx: Tx, actor: Actor, branchId: string, userId: string) {
-  assertCan(actor, 'update', 'branch')
+  assertCan(actor, 'staff', 'branch')
   await tx.delete(userBranches).where(and(eq(userBranches.userId, userId), eq(userBranches.branchId, branchId)))
   await audit(tx, actor, { action: 'unshare_staff', entity: 'branch', entityId: branchId, before: { userId } })
 }
@@ -293,7 +293,7 @@ export async function regNumbering(tx: Tx, actor: Actor, branchId: string): Prom
  * never given again (the counter never goes below the highest one in this format, and a used number is skipped).
  */
 export async function setRegNumbering(tx: Tx, actor: Actor, branchId: string, rawFormat: string | null, next: number | null) {
-  if (actor.role !== 'super_admin') throw new Error('Only head office sets registration numbers')
+  if (!can(actor, 'numbering', 'branch')) throw new Error('Only head office sets registration numbers (Branches → Registration numbers)')
   const format = rawFormat?.trim() || null
   if (format) { const why = regFormatProblem(format); if (why) throw new Error(`Number format: ${why}`) }
   if (next != null && (!Number.isInteger(next) || next < 1 || next > 99_999_999)) throw new Error('Next number: a whole number from 1')

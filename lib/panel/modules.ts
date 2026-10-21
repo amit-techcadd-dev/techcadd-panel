@@ -39,7 +39,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Print Certificates', path: '/print-certificates', group: 'Documents', allowed: (ok) => ok('read', 'printing') },
   { key: 'Internship Requests', path: '/internships', group: 'Documents', allowed: (ok) => ok('read', 'internship') },
   { key: 'Internship Complete', path: '/internship-complete', group: 'Documents', allowed: (ok) => ok('read', 'internship') },
-  { key: 'Letter Templates', path: '/letter-templates', group: 'Documents', allowed: (ok) => ok('update', 'setting') },
+  { key: 'Letter Templates', path: '/letter-templates', group: 'Documents', allowed: (ok) => ok('letters', 'setting') },
   // Events: seminars, workshops and webinars with a sign-up link / QR code, an optional quiz and e-mailed certificates
   { key: 'Seminars & Workshops', path: '/events', group: 'Events', allowed: (ok) => ok('read', 'event') },
   { key: 'Certificate Designs', path: '/certificate-designs', group: 'Events', allowed: (ok) => ok('read', 'certdesign') },
@@ -55,7 +55,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Courses', path: '/courses', group: 'Management', allowed: (ok) => ok('read', 'catalog') },
   { key: 'Course Categories', path: '/course-categories', group: 'Management', allowed: (ok) => ok('read', 'catalog') },
   // the student portal's help tickets, answered by the branch; and the notice board students see
-  { key: 'Announcements', path: '/announcements', group: 'Management', allowed: (ok) => ok('read', 'registration') },
+  { key: 'Announcements', path: '/announcements', group: 'Management', allowed: (ok) => ok('read', 'announcement') },
   // the words of the birthday e-mail and card, help desk and trainer e-mails, ready-made announcements
   { key: 'Message Templates', path: '/message-templates', group: 'Management', allowed: (ok) => ok('read', 'template') },
   // a WhatsApp campaign (made in AiSensy, listed in Settings) sent to students or leads picked by a filter
@@ -64,7 +64,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Roles & Permissions', path: '/roles', group: 'Administration', allowed: (ok) => ok('read', 'role') },
   { key: 'Branches', path: '/branches', group: 'Administration', allowed: (ok) => ok('read', 'branch') },
   { key: 'Logs', path: '/logs', group: 'Administration', allowed: (ok) => ok('read', 'audit') },
-  { key: 'Sign-in Security', path: '/login-logs', group: 'Administration', allowed: (ok) => ok('update', 'setting') },
+  { key: 'Sign-in Security', path: '/login-logs', group: 'Administration', allowed: (ok) => ok('security', 'setting') },
   // everyone: what they deleted, for 30 days (head office: everything; deleting for good is head office's alone)
   { key: 'Recycle Bin', path: '/recycle-bin', group: 'Administration', allowed: () => true },
   // head office: a branch's students and payments from the old techcadd system (phpMyAdmin CSV), re-runnable to sync

@@ -32,7 +32,7 @@ export type RegistrationRow = {
   enrollmentDate: string
   joiningDate: string | null
   expectedEndDate: string | null
-  totalFee: number // paise
+  totalFee: number | null // paise; null without "See their fees"
   /** Paid so far (paise). Under the minimum first payment the student is not active yet. */
   settled: number
   /** A fee change is waiting with accounts. */
@@ -45,13 +45,13 @@ export type RegistrationRow = {
 }
 
 const STYLE: Record<RegistrationStatus, string> = { active: 'status-green', on_hold: 'status-amber', discontinued: 'status-red', completed: 'status-blue', transferred: 'status-slate' }
-const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
+const inr = (paise: number | null) => (paise == null ? '—' : '₹' + (paise / 100).toLocaleString('en-IN'))
 const fmt = (d: string) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 const val = (fd: FormData, k: string) => { const v = fd.get(k); return typeof v === 'string' && v.trim() !== '' ? v.trim() : null }
 
 
 export function RegistrationsPanel({
-  rows, total, summary, catalogs, canCreate, canUpdate, canReactivate, canDelete = false, transferBranches = [], shareBranches = [], needsBranch, mode, notify,
+  rows, total, summary, catalogs, canCreate, canUpdate, canReactivate, canDelete = false, canSeeFees = false, docs = { read: false, idproof: false, upload: false, delete: false }, canStatus = false, canBackdate = false, canComplete = false, transferBranches = [], shareBranches = [], needsBranch, mode, notify,
 }: {
   rows: RegistrationRow[]
   total: number
@@ -62,6 +62,10 @@ export function RegistrationsPanel({
   /** Delete (to the Recycle Bin): a registration with no payment. */
   canDelete?: boolean
   canReactivate: boolean
+  canSeeFees?: boolean
+  /** documents: see, open ID proofs, upload, delete (each its own tick) */
+  docs?: { read: boolean; idproof: boolean; upload: boolean; delete: boolean }
+  canStatus?: boolean; canBackdate?: boolean; canComplete?: boolean
   /** the branches a student can be moved to (shown to those who may ask for a transfer) */
   transferBranches?: { id: string; name: string }[]
   /** the branches a student can also take classes in (shown to those who may ask for that) */
@@ -83,13 +87,11 @@ export function RegistrationsPanel({
   // everything that can be done to a registration: icons in its row, labelled buttons in its View popup (delete comes last in both)
   const actionsFor = (r: RegistrationRow): { key: string; label: string; aria: string; title: string; icon: typeof Eye; href?: string; newTab?: boolean; run?: () => void }[] => [
     { key: 'id', label: 'ID card', aria: `ID card of ${r.regNo}`, title: 'ID card', icon: IdCard, href: `/registrations/${r.id}/id-card`, newTab: true },
-    { key: 'fees', label: 'Fees', aria: `Fees of ${r.regNo}`, title: 'Fees: details, installments and fee update request', icon: IndianRupee, href: `/fees/${r.id}` },
-    { key: 'docs', label: 'Documents', aria: `Documents of ${r.regNo}`, title: 'Documents', icon: FolderOpen, run: () => setDocsFor(r) },
-    ...(canUpdate ? [
-      { key: 'edit', label: 'Edit', aria: `Edit ${r.regNo}`, title: 'Edit: project certificate, mode of classes, internship letters', icon: Pencil, run: () => setLettersFor(r) },
-      { key: 'dates', label: 'Edit dates', aria: `Edit dates of ${r.regNo}`, title: 'Edit dates (back-date)', icon: CalendarClock, run: () => setDating(r) },
-    ] : []),
-    ...(canUpdate && REG_TRANSITIONS[r.status].length > 0 && (r.status !== 'discontinued' || canReactivate) ? [{ key: 'status', label: 'Update status', aria: `Update status of ${r.regNo}`, title: 'Update status: active, on hold, discontinued', icon: RefreshCw, run: () => setEditing(r) }] : []),
+    ...(canSeeFees ? [{ key: 'fees', label: 'Fees', aria: `Fees of ${r.regNo}`, title: 'Fees: details, installments and fee update request', icon: IndianRupee, href: `/fees/${r.id}` }] : []),
+    ...(docs.read ? [{ key: 'docs', label: 'Documents', aria: `Documents of ${r.regNo}`, title: 'Documents', icon: FolderOpen, run: () => setDocsFor(r) }] : []),
+    ...(canUpdate ? [{ key: 'edit', label: 'Edit', aria: `Edit ${r.regNo}`, title: 'Edit: project certificate, mode of classes, internship letters', icon: Pencil, run: () => setLettersFor(r) }] : []),
+    ...(canBackdate ? [{ key: 'dates', label: 'Edit dates', aria: `Edit dates of ${r.regNo}`, title: 'Edit dates (back-date)', icon: CalendarClock, run: () => setDating(r) }] : []),
+    ...(canStatus && REG_TRANSITIONS[r.status].length > 0 && (r.status !== 'discontinued' || canReactivate) ? [{ key: 'status', label: 'Update status', aria: `Update status of ${r.regNo}`, title: 'Update status: active, on hold, discontinued', icon: RefreshCw, run: () => setEditing(r) }] : []),
     ...(canTransfer(r) ? [{ key: 'transfer', label: 'Request Transfer', aria: `Request transfer of ${r.regNo}`, title: 'Request transfer: move to another branch for good', icon: ArrowRightLeft, run: () => setMoving(r) }] : []),
     ...(canShare(r) ? [{ key: 'share', label: 'Request Class', aria: `Request classes for ${r.regNo} in another branch`, title: 'Request class: also take classes in another branch (registration and fees stay here)', icon: Share2, run: () => setSharing(r) }] : []),
   ]
@@ -127,11 +129,11 @@ export function RegistrationsPanel({
           sorts={[
             { key: 'created', label: 'Newest first', dir: 'desc' }, { key: 'enrolled', label: 'Enrolled, latest', dir: 'desc' }, { key: 'enrolled', label: 'Enrolled, earliest', dir: 'asc' },
             { key: 'name', label: 'Name A–Z', dir: 'asc' }, { key: 'reg', label: 'Registration ID', dir: 'asc' },
-            { key: 'fee', label: 'Fee, highest', dir: 'desc' }, { key: 'fee', label: 'Fee, lowest', dir: 'asc' }, { key: 'status', label: 'Status', dir: 'asc' },
+            ...(canSeeFees ? [{ key: 'fee', label: 'Fee, highest', dir: 'desc' as const }, { key: 'fee', label: 'Fee, lowest', dir: 'asc' as const }] : []), { key: 'status', label: 'Status', dir: 'asc' },
           ]} />
         <div className="table-scroll">
           <table>
-            <thead><tr><SortTh list={list} k="reg">Registration ID</SortTh><SortTh list={list} k="name">Student</SortTh><th>Course</th><th>Mode</th><SortTh list={list} k="fee" first="desc">Total fee</SortTh><SortTh list={list} k="enrolled" first="desc">Enrolled</SortTh><SortTh list={list} k="status">Status</SortTh><th /></tr></thead>
+            <thead><tr><SortTh list={list} k="reg">Registration ID</SortTh><SortTh list={list} k="name">Student</SortTh><th>Course</th><th>Mode</th>{canSeeFees && <SortTh list={list} k="fee" first="desc">Total fee</SortTh>}<SortTh list={list} k="enrolled" first="desc">Enrolled</SortTh><SortTh list={list} k="status">Status</SortTh><th /></tr></thead>
             <tbody>
               {list.rows.map((r) => (
                 <tr key={r.id}>
@@ -139,7 +141,7 @@ export function RegistrationsPanel({
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span></div></td>
                   <td>{r.course ?? r.department}</td>
                   <td>{r.mode ?? '—'}</td>
-                  <td>{inr(r.totalFee)}</td>
+                  {canSeeFees && <td>{inr(r.totalFee)}</td>}
                   <td>{fmt(r.enrollmentDate)}</td>
                   <td>
                     {inactive(r)
@@ -162,7 +164,7 @@ export function RegistrationsPanel({
         </div>
         <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="registrations" />
       </div>
-      {docsFor && <DocumentsModal row={docsFor} canEdit={canUpdate} onClose={() => setDocsFor(null)} />}
+      {docsFor && <DocumentsModal row={docsFor} can={docs} onClose={() => setDocsFor(null)} />}
       {viewing && <DetailsModal row={viewing} onClose={() => setViewing(null)} actions={<>
         {actionsFor(viewing).map((a) => a.href
           ? <a key={a.key} className="button secondary" title={a.title} href={a.href} {...(a.newTab ? { target: '_blank', rel: 'noreferrer' } : {})}><a.icon size={15} /> {a.label}</a>
@@ -172,7 +174,7 @@ export function RegistrationsPanel({
       {dating && <DatesForm row={dating} onClose={() => setDating(null)} onDone={(m) => { setDating(null); notify(m) }} />}
       {sharing && <ShareForm row={sharing} branches={shareBranches.filter((b) => b.id !== sharing.branchId)} onClose={() => setSharing(null)} onDone={(m) => { setSharing(null); notify(m) }} />}
       {moving && <TransferForm row={moving} branches={transferBranches.filter((b) => b.id !== moving.branchId)} onClose={() => setMoving(null)} onDone={(m) => { setMoving(null); notify(m) }} />}
-      {editing && <StatusForm row={editing} canComplete={canReactivate} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
+      {editing && <StatusForm row={editing} canComplete={canComplete} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
       {lettersFor && <RegistrationEditModal registrationId={lettersFor.id} title={`${lettersFor.name} (${lettersFor.regNo})`} classModes={catalogs.classModes} onClose={() => setLettersFor(null)} onSaved={() => { setLettersFor(null); notify('Registration saved'); router.refresh() }} />}
     </section>
   )
@@ -222,7 +224,7 @@ function StatusForm({ row, canComplete, onClose, onDone }: { row: RegistrationRo
 
 const size = (n: number) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 
-function DocumentsModal({ row, canEdit, onClose }: { row: RegistrationRow; canEdit: boolean; onClose: () => void }) {
+function DocumentsModal({ row, can, onClose }: { row: RegistrationRow; can: { read: boolean; idproof: boolean; upload: boolean; delete: boolean }; onClose: () => void }) {
   const [docs, setDocs] = useState<DocumentRow[] | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -264,8 +266,9 @@ function DocumentsModal({ row, canEdit, onClose }: { row: RegistrationRow; canEd
               <td><strong>{docLabel(d)}</strong>{d.payment && <small>{d.payment.receiptNo} · {inr(d.payment.amount)}</small>}</td>
               <td>{fmt(d.uploadedAt)}<small>{size(d.sizeBytes)}</small></td>
               <td><div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-                <button type="button" className="filter-button" onClick={() => setViewing(viewing?.id === d.id ? null : d)}><Eye size={14} /> {viewing?.id === d.id ? 'Hide' : 'View'}</button>
-                {canEdit && !d.payment && <DeleteButton what={`Document ${d.fileName}`} run={() => deleteDocumentAction(d.id)} onDone={() => void load()} />}
+                {(d.kind !== 'id_proof' || can.idproof) ? <button type="button" className="filter-button" onClick={() => setViewing(viewing?.id === d.id ? null : d)}><Eye size={14} /> {viewing?.id === d.id ? 'Hide' : 'View'}</button>
+                  : <small title="Opening ID proofs needs “See ID proofs”">Hidden</small>}
+                {can.delete && !d.payment && <DeleteButton what={`Document ${d.fileName}`} run={() => deleteDocumentAction(d.id)} onDone={() => void load()} />}
               </div></td>
             </tr>
           ))}</tbody>
@@ -280,7 +283,7 @@ function DocumentsModal({ row, canEdit, onClose }: { row: RegistrationRow; canEd
             : <img src={`/documents/${viewing.id}`} alt={docLabel(viewing)} />}
         </div>
       )}
-      {canEdit && (
+      {can.upload && (
         <form ref={formRef} onSubmit={upload} style={{ marginTop: 16 }}>
           <div className="form-grid">
             <label>Document type<select name="kind" defaultValue="id_proof">{Object.entries(DOC_KINDS).filter(([k]) => k !== 'payment_proof' && k !== 'payment_slip').map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>

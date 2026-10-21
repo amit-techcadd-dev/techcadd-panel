@@ -3,7 +3,7 @@
 import type { NotificationLog } from '@/modules/notifications/service'
 import type { Reports } from '@/modules/reports/service'
 
-const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
+const rupees = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const STATUS: Record<string, { label: string; tone: string; what: string }> = {
   active: { label: 'Active', tone: 'green', what: 'Studying now' },
   on_hold: { label: 'On hold', tone: 'amber', what: 'Paused: the unpaid fees wait until they come back' },
@@ -13,6 +13,8 @@ const STATUS: Record<string, { label: string; tone: string; what: string }> = {
 const LABEL: Record<string, string> = { upcoming: 'Not yet due', '0-15': '1–15 days overdue', '16-30': '16–30 days overdue', '30+': 'Over 30 days overdue' }
 
 export function ReportsPanel({ data, showBranches, log }: { data: Reports | null; showBranches: boolean; log: NotificationLog | null }) {
+  // money only with Reports → "See money" (the server sends 0 otherwise): "—" in money cells
+  const inr = (paise: number) => (data?.money ? rupees(paise) : '—')
   if (!data) return <section className="page-container"><div className="panel" style={{ padding: 24 }}>Reports are available to managers, accountants and admins.</div></section>
   const f = data.funnel
   const rate = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '—')

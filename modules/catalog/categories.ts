@@ -61,13 +61,14 @@ export async function updateCategory(tx: Tx, actor: Actor, id: string, raw: Cate
   const v = categoryInput.parse(raw)
   const [cur] = await tx.select().from(departments).where(eq(departments.id, id)).for('update')
   if (!cur) throw new Error('Category not found')
-  if (!isSuper(actor) && !(cur.status === 'pending' && cur.requestedBranchId === actor.branchId)) throw new Error('Only head office can change an approved category')
+  // head office edits any category (Courses & lists → Edit); a branch, the one it asked for while it waits (→ Add)
+  if (!(isSuper(actor) && can(actor, 'update', 'catalog')) && !(cur.status === 'pending' && cur.requestedBranchId === actor.branchId && can(actor, 'create', 'catalog'))) throw new Error('Only head office can change an approved category')
   await tx.update(departments).set({ name: v.name, remark: v.remark, headName: v.headName, ...(isSuper(actor) && raw.isActive !== undefined ? { isActive: raw.isActive } : {}) }).where(eq(departments.id, id))
   await audit(tx, actor, { action: 'update', entity: 'course_category', entityId: id })
 }
 
 export async function decideCategory(tx: Tx, actor: Actor, id: string, approve: boolean, reason?: string) {
-  if (!isSuper(actor)) throw new Error('Only head office approves categories')
+  if (!can(actor, 'approve', 'catalog')) throw new Error('Approving categories needs “Approve” (Courses & lists)')
   const [cur] = await tx.select().from(departments).where(eq(departments.id, id)).for('update')
   if (!cur) throw new Error('Category not found')
   if (cur.status !== 'pending') throw new Error(`This category is already ${cur.status}`)
@@ -97,7 +98,7 @@ export async function setCategorySignature(tx: Tx, actor: Actor, id: string, byt
 }
 
 export async function setAuthorisedSignature(tx: Tx, actor: Actor, input: { bytes?: Buffer | null; name?: string | null; title?: string | null }) {
-  assertCan(actor, 'update', 'setting')
+  assertCan(actor, 'letters', 'setting')
   const [cur] = await tx.select().from(signatureImages).where(eq(signatureImages.key, 'authorised'))
   const name = input.name?.trim() || null, title = input.title?.trim() || null
   if (input.bytes && input.bytes.length) {
@@ -121,7 +122,7 @@ export async function getSignatureChoice(tx: Tx): Promise<SignatureChoice> {
 }
 
 export async function setSignatureChoice(tx: Tx, actor: Actor, choice: string) {
-  assertCan(actor, 'update', 'setting')
+  assertCan(actor, 'letters', 'setting')
   if (!['both', 'authorised', 'instructor'].includes(choice)) throw new Error('Unknown choice')
   const [cur] = await tx.select().from(settings).where(and(isNull(settings.branchId), eq(settings.key, SIGNATURE_KEY)))
   if (cur) await tx.update(settings).set({ value: choice }).where(eq(settings.id, cur.id))

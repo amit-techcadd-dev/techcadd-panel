@@ -124,7 +124,7 @@ export async function upcomingRegNo(tx: Tx, actor: Actor): Promise<string | null
 }
 
 export async function transitionRegistration(tx: Tx, actor: Actor, raw: RegTransitionInput) {
-  assertCan(actor, 'update', 'registration')
+  assertCan(actor, 'status', 'registration')
   const input = regTransitionInput.parse(raw)
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, input.registrationId)).for('update')
   if (!reg) throw new Error('Registration not found')
@@ -188,7 +188,9 @@ export async function listRegistrations(
     .limit(opts.limit ?? 25)
     .offset(opts.offset ?? 0)
   const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(registrations).innerJoin(persons, eq(persons.id, registrations.personId)).where(where)
-  return { rows, total: n }
+  // fees only with "See their fees" (seeing students is not seeing their money); whether the first payment is in still shows
+  const money = can(actor, 'money', 'registration')
+  return { rows: rows.map((r) => (money ? r : { ...r, totalFee: null, settled: r.settled >= MIN_FIRST_PAYMENT ? MIN_FIRST_PAYMENT : 0, feeRequest: false })), total: n }
 }
 
 export async function registrationHistory(tx: Tx, actor: Actor, registrationId: string) {
@@ -233,6 +235,7 @@ export async function enquiryForRegistration(tx: Tx, actor: Actor, rawId: string
     where e.id = ${rawId}`)
   const r = res.rows[0] as Record<string, never> | undefined
   if (!r || r.registered || r.status === 'dead') return null
+  if (!can(actor, 'pii', 'registration')) (r as Record<string, unknown>).aadhaar_no = null
   const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null)
   return {
     id: r.id, enquiryNo: r.enquiry_no, status: r.status, visited: r.visited, visitedAt: iso(r.visited_at), createdAt: iso(r.created_at)!,
@@ -329,12 +332,13 @@ export async function searchRegistrationsToUpgrade(tx: Tx, actor: Actor, q: stri
     where p.first_name ilike ${like} or p.last_name ilike ${like} or trim(p.first_name || ' ' || coalesce(p.last_name, '')) ilike ${like}
       or p.phone ilike ${like} or r.reg_no ilike ${like} or r.legacy_reg_no ilike ${like}
     order by r.created_at desc limit 20`)
-  return res.rows.map((r) => ({ id: r.id, kind: 'registration' as const, ref: r.reg_no, name: r.name, phone: r.phone, fee: r.total_fee }))
+  const money = can(actor, 'money', 'registration')
+  return res.rows.map((r) => ({ id: r.id, kind: 'registration' as const, ref: r.reg_no, name: r.name, phone: r.phone, fee: money ? r.total_fee : null }))
 }
 
 export type RegistrationForUpgrade = StudentPrefill & {
   id: string; regNo: string; status: string; kind: string; department: string | null; course: string | null; classMode: string | null
-  enrollmentDate: string; joiningDate: string | null; expectedEndDate: string | null; totalFee: number; paid: number; balance: number
+  enrollmentDate: string; joiningDate: string | null; expectedEndDate: string | null; totalFee: number | null; paid: number | null; balance: number | null
 }
 
 /** The older registration an upgrade continues from: the student (same person) and everything about that registration. */
@@ -351,16 +355,20 @@ export async function registrationForUpgrade(tx: Tx, actor: Actor, rawId: string
     where r.id = ${rawId}`)
   const r = res.rows[0]
   if (!r) return null
+  const money = can(actor, 'money', 'registration')
+  const person = personOf(r)
   return {
-    ...personOf(r), id: r.id, regNo: r.reg_no, status: r.status, kind: r.kind, departmentId: r.department_id, courseId: null, classModeId: r.class_mode_id,
+    ...person, aadhaarNo: can(actor, 'pii', 'registration') ? person.aadhaarNo : null,
+    id: r.id, regNo: r.reg_no, status: r.status, kind: r.kind, departmentId: r.department_id, courseId: null, classModeId: r.class_mode_id,
     courseFee: null, proposedFee: null, department: r.department, course: r.course, classMode: r.class_mode,
-    enrollmentDate: r.enrollment_date, joiningDate: r.joining_date, expectedEndDate: r.expected_end_date, totalFee: r.total_fee, paid: r.paid, balance: r.balance,
+    enrollmentDate: r.enrollment_date, joiningDate: r.joining_date, expectedEndDate: r.expected_end_date,
+    totalFee: money ? r.total_fee : null, paid: money ? r.paid : null, balance: money ? r.balance : null,
   }
 }
 
 /** Corrects the dates of a registration afterwards (back-dating), with the reason kept in the history and the audit log. */
 export async function updateRegistrationDates(tx: Tx, actor: Actor, raw: RegDatesInput) {
-  assertCan(actor, 'update', 'registration')
+  assertCan(actor, 'backdate', 'registration')
   const input = regDatesInput.parse(raw)
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, input.registrationId)).for('update')
   if (!reg) throw new Error('Registration not found')
@@ -382,8 +390,11 @@ export type RegistrationDetails = {
   department: string | null; course: string | null; customModules: string[]; classMode: string | null
   enrollmentDate: string; joiningDate: string | null; expectedEndDate: string | null
   classMinutesPerDay: number | null; classDaysPerWeek: number | null; classStartTime: string | null; courseHours: number | null
-  listFee: number | null; courseFee: number | null; gstAmount: number | null; totalFee: number; paid: number; balance: number
+  /** fees: only with "See their fees" (otherwise null, and no installments) */
+  listFee: number | null; courseFee: number | null; gstAmount: number | null; totalFee: number | null; paid: number | null; balance: number | null
   feePlan: FeePlan | null; installments: { dueDate: string; amount: number; status: string }[]
+  /** what the person looking may see (personal details are null without "See personal details") */
+  sees: { pii: boolean; money: boolean }
   enquiryNo: string | null; upgradedFrom: string | null; photoId: string | null; createdBy: string | null; createdAt: string
   // certificates and internship letters
   projectCertificate: boolean
@@ -413,16 +424,22 @@ export async function registrationDetails(tx: Tx, actor: Actor, rawId: string): 
   const inst = await tx.execute<{ due_date: string; amount: number; status: string }>(sql`
     select due_date::text as due_date, amount, status::text as status from installments where registration_id = ${rawId} and status <> 'cancelled' order by due_date, created_at`)
   const custom = r.custom_course as { modules?: { name: string }[] } | null
+  // personal details only with "See personal details", fees only with "See their fees", letters and the certificate with their own areas
+  const pii = can(actor, 'pii', 'registration'), money = can(actor, 'money', 'registration')
+  const person = personOf(r)
+  const hidden = pii ? {} : { aadhaarNo: null, altPhone: null, guardianPhone: null, fatherName: null, motherName: null, address: null }
+  const letters = await lettersView(tx, rawId)
   return {
-    ...personOf(r), id: r.id, personId: r.person_id, regNo: r.reg_no, status: r.status, kind: r.kind, active: (r.paid as number) >= MIN_FIRST_PAYMENT,
+    ...person, ...hidden, sees: { pii, money }, id: r.id, personId: r.person_id, regNo: r.reg_no, status: r.status, kind: r.kind, active: (r.paid as number) >= MIN_FIRST_PAYMENT,
     branch: r.branch, branchCity: r.branch_city, name: [r.first_name, r.last_name].filter(Boolean).join(' '),
     occupation: r.occupation, department: r.department, course: r.course, customModules: custom?.modules?.map((m) => m.name) ?? [], classMode: r.class_mode,
     enrollmentDate: r.enrollment_date, joiningDate: r.joining_date, expectedEndDate: r.expected_end_date,
     classMinutesPerDay: r.class_minutes_per_day, classDaysPerWeek: r.class_days_per_week, classStartTime: r.class_start_time, courseHours: r.course_hours,
-    listFee: r.list_fee, courseFee: r.course_fee, gstAmount: r.gst_amount, totalFee: r.total_fee, paid: r.paid, balance: r.balance,
-    feePlan: r.fee_plan, installments: inst.rows.map((i) => ({ dueDate: i.due_date, amount: i.amount, status: i.status })),
+    listFee: money ? r.list_fee : null, courseFee: money ? r.course_fee : null, gstAmount: money ? r.gst_amount : null, totalFee: money ? r.total_fee : null, paid: money ? r.paid : null, balance: money ? r.balance : null,
+    feePlan: money ? r.fee_plan : null, installments: money ? inst.rows.map((i) => ({ dueDate: i.due_date, amount: i.amount, status: i.status })) : [],
     enquiryNo: r.enquiry_no, upgradedFrom: r.upgraded_from, photoId: r.photo_id, createdBy: r.created_by, createdAt: new Date(r.created_at).toISOString(),
-    projectCertificate: !!r.project_certificate, letters: await lettersView(tx, rawId),
+    projectCertificate: !!r.project_certificate,
+    letters: { ...letters, intern: can(actor, 'read', 'internship') ? letters.intern : null, certificate: can(actor, 'read', 'certificate') ? letters.certificate : null },
   }
 }
 

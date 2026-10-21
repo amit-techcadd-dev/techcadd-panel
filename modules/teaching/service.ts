@@ -192,7 +192,7 @@ async function teachBatch(tx: Tx, actor: Actor, batchId: string): Promise<BatchR
   if (!canTeach(actor)) throw new Error('Forbidden: teaching')
   const [b] = (await tx.execute<BatchRef>(sql`select id, branch_id, course_id, trainer_id, name from batches where id = ${uuid.parse(batchId)}`)).rows
   if (!b) throw new Error('Batch not found')
-  if (!can(actor, 'update', 'batch') && b.trainer_id !== actor.userId) throw new Error('Forbidden: this is not your batch')
+  if (!can(actor, 'all', 'batch') && b.trainer_id !== actor.userId) throw new Error('Forbidden: this is not your batch')
   return b
 }
 
@@ -322,7 +322,10 @@ export async function uploadAnswerSheet(tx: Tx, actor: Actor, testId: string, re
 }
 
 export async function deleteTest(tx: Tx, actor: Actor, testId: string) {
+  if (!can(actor, 'delete', 'assessment')) throw new Error('Forbidden: delete tests')
   const t = await testOf(tx, actor, testId)
+  const [own] = (await tx.execute<{ created_by: string | null }>(sql`select created_by from tests where id = ${t.id}`)).rows
+  if (own?.created_by && own.created_by !== actor.userId && !managesTeaching(actor)) throw new Error('Another trainer made this test: deleting it needs “Manage others’ notes & tests”')
   await archiveRow(tx, actor, { kind: 'test', table: 'tests', id: t.id, title: `Test: ${t.title}`, children: [{ table: 'assessments', col: 'test_id' }] })
   await tx.execute(sql`delete from tests where id = ${t.id}`)
   await audit(tx, actor, { action: 'delete_test', entity: 'test', entityId: t.id, after: { title: t.title } })
@@ -434,7 +437,7 @@ export type CalendarDay = { kind: 'class' | 'planned' | 'test'; date: string; ba
 export async function teachingCalendar(tx: Tx, actor: Actor, month: string): Promise<CalendarDay[]> {
   if (!canTeach(actor)) throw new Error('Forbidden: teaching')
   const m = /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : monthIST()
-  const mine = can(actor, 'update', 'batch') ? sql`` : sql`and b.trainer_id = ${actor.userId}`
+  const mine = can(actor, 'all', 'batch') ? sql`` : sql`and b.trainer_id = ${actor.userId}`
   const time = sql`case when b.start_time is not null then to_char(b.start_time, 'HH24:MI') || '–' || to_char(b.end_time, 'HH24:MI') end`
   const members = sql`(select count(*)::int from batch_members x where x.batch_id = b.id)`
   type Row = { kind: CalendarDay['kind']; date: string; batch: string; batch_id: string; topic: string | null; present: number; marked: number; members: number; time: string | null; max_score: number | null; graded: number | null }
@@ -529,7 +532,7 @@ export async function helpMails(requestId: string, event: 'new' | 'chosen', orig
  */
 export async function listHelp(tx: Tx, actor: Actor): Promise<HelpRequest[]> {
   const student = isStudent(actor)
-  if (!student && !canTeach(actor)) throw new Error('Forbidden: help requests')
+  if (!student && !can(actor, 'read', 'teaching')) throw new Error('Forbidden: help requests') // offering help needs Teach
   const reqs = (await tx.execute<{ id: string; request_no: string; kind: string; title: string; details: string; status: HelpRequest['status']; created_at: string; person_id: string; chosen_trainer_id: string | null; registration_id: string | null; branch_id: string }>(sql`
     select h.id, h.request_no, h.kind, h.title, h.details, h.status, h.created_at, h.person_id, h.chosen_trainer_id, h.registration_id, h.branch_id from help_requests h
     ${student ? sql`` : sql`where h.status = 'open' or h.chosen_trainer_id = ${actor.userId} or exists (select 1 from help_offers o where o.request_id = h.id and o.trainer_id = ${actor.userId})`}

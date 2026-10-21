@@ -27,7 +27,7 @@ const day = (v: unknown) => (v ? new Date(`${String(v).slice(0, 10)}T00:00:00`).
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export async function leadCycle(tx: Tx, actor: Actor, rawId: string): Promise<LeadCycle | null> {
-  assertCan(actor, 'read', 'enquiry')
+  if (!can(actor, 'read', 'enquiry') && !can(actor, 'read', 'lead')) throw new Error('Forbidden: read enquiry') // a telecaller: the leads given to them (the database shows only those)
   if (!UUID.test(rawId)) return null
   const rows = async <T>(q: ReturnType<typeof sql>) => (await tx.execute<T & Record<string, unknown>>(q)).rows
   const [e] = await rows<Record<string, unknown>>(sql`
@@ -88,7 +88,7 @@ export async function leadCycle(tx: Tx, actor: Actor, rawId: string): Promise<Le
     from registrations r left join users u on u.id = r.created_by left join courses co on co.id = r.course_id left join v_fee_balance fb on fb.registration_id = r.id
     where r.enquiry_id = ${id}`) : []
   if (r) {
-    push(r.created_at, 'registration', `Registered — ${r.reg_no}`, [`Course: ${r.course ?? '—'}`, `Fees: ${inr(Number(r.total_fee))}`, `Registered on ${day(r.enrollment_date)}`, r.joining_date && `Joins ${day(r.joining_date)}`, r.project_certificate && 'Project certificate included'].filter(Boolean).join('\n'), r.by)
+    push(r.created_at, 'registration', `Registered — ${r.reg_no}`, [`Course: ${r.course ?? '—'}`, ...(can(actor, 'money', 'registration') ? [`Fees: ${inr(Number(r.total_fee))}`] : []), `Registered on ${day(r.enrollment_date)}`, r.joining_date && `Joins ${day(r.joining_date)}`, r.project_certificate && 'Project certificate included'].filter(Boolean).join('\n'), r.by)
     for (const x of await rows<Record<string, unknown>>(sql`select x.at, x.from_status, x.to_status, x.note, u.name as by from registration_events x left join users u on u.id = x.by_user where x.registration_id = ${r.id as string} and x.from_status is not null`)) {
       push(x.at, 'registration', `Registration: ${st(x.from_status)} → ${st(x.to_status)}`, (x.note as string) ?? null, x.by)
     }

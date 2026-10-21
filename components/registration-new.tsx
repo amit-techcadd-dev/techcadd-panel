@@ -414,11 +414,13 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
                   <div><dt>Registered on</dt><dd>{fmtDay(prev.enrollmentDate)}</dd></div>
                   <div><dt>Joined on</dt><dd>{fmtDay(prev.joiningDate)}</dd></div>
                   <div><dt>Expected to finish</dt><dd>{fmtDay(prev.expectedEndDate)}</dd></div>
-                  <div><dt>Total fees</dt><dd>{inr(prev.totalFee)}</dd></div>
-                  <div><dt>Paid</dt><dd>{prev.paid ? inr(prev.paid) : '₹0'}</dd></div>
-                  <div><dt>Balance</dt><dd className={prev.balance > 0 ? 'due' : ''}>{prev.balance > 0 ? inr(prev.balance) : 'Nothing due'}</dd></div>
+                  {prev.balance != null && <>
+                    <div><dt>Total fees</dt><dd>{inr(prev.totalFee)}</dd></div>
+                    <div><dt>Paid</dt><dd>{prev.paid ? inr(prev.paid) : '₹0'}</dd></div>
+                    <div><dt>Balance</dt><dd className={prev.balance > 0 ? 'due' : ''}>{prev.balance > 0 ? inr(prev.balance) : 'Nothing due'}</dd></div>
+                  </>}
                 </dl>
-                {prev.balance > 0 && <div className="detail-note"><span>Note</span>The earlier registration still has {inr(prev.balance)} to pay. It stays on that registration; the upgrade gets its own fee.</div>}
+                {prev.balance != null && prev.balance > 0 && <div className="detail-note"><span>Note</span>The earlier registration still has {inr(prev.balance)} to pay. It stays on that registration; the upgrade gets its own fee.</div>}
               </div>
             )}
 

@@ -82,7 +82,7 @@ export async function completeIfDone(tx: Tx, actor: Actor, registrationIds: (str
 
 /** A manager marks a course completed by hand, with a reason; what was still missing is kept with it. */
 export async function markCompleted(tx: Tx, actor: Actor, raw: { registrationId: string; note: string }) {
-  assertCan(actor, 'approve', 'registration')
+  assertCan(actor, 'complete', 'registration')
   const id = z.string().uuid().parse(raw.registrationId)
   const note = z.string().trim().min(3, 'Say why the course is marked completed').max(500).parse(raw.note)
   const [r] = (await rowsFor(tx, [id])).rows

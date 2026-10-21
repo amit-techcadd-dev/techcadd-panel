@@ -120,7 +120,7 @@ export type LoginStats = { today: number; failedToday: number; lockedNow: number
 const PAGE = 50
 const place = (g: { city: string | null; region: string | null; country: string | null }) => [g.city, g.region, g.country].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(', ') || null
 
-const headOffice = (actor: Actor) => assertCan(actor, 'update', 'setting')
+const headOffice = (actor: Actor) => assertCan(actor, 'security', 'setting') // Settings → Sign-in security
 
 export const loginLogQuery = z.object({
   q: z.string().trim().max(120).optional().default(''),

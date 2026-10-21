@@ -11,6 +11,6 @@ export default async function Page() {
   const d = await withTenant(actor, async (tx) => ({ list: await listEnquiries(tx, actor, { limit: 25, mine: true }), catalogs: await cachedCatalogs(tx), sums: await summaries(tx, actor) }))
   return <Screen name="enquiries" props={{
     mode: 'mine', rows: d.list.rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString(), nextFollowUp: r.nextFollowUp ?? null, callAt: r.callAt?.toISOString() ?? null })), total: d.list.total, summary: d.sums.enquiries, catalogs: d.catalogs,
-    canCreate: false, canUpdate: ok('update', 'enquiry'), needsBranch: false,
+    canCreate: false, canUpdate: ok('update', 'enquiry'), can: { followup: ok('followup', 'enquiry'), status: ok('status', 'enquiry'), register: ok('create', 'registration') }, needsBranch: false,
   }} />
 }

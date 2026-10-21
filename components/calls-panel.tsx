@@ -110,9 +110,9 @@ const g = (fd: FormData, k: string) => { const v = fd.get(k); return typeof v ==
 /** What the "visited" step needs to turn a call into an enquiry. */
 type Visit = Pick<CallRow, 'id' | 'name' | 'departmentId'>
 
-export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate, canEdit, canDelete, canPromote, needsBranch, notify }: {
+export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate, canEdit, canFollowUp = canEdit, canDelete, canPromote, needsBranch, notify }: {
   rows: CallRow[]; total: number; summary: Summaries['calls']; catalogs: Catalogs; branches: { id: string; code: string; name: string }[]
-  canCreate: boolean; canEdit: boolean; canDelete: boolean; canPromote: boolean; needsBranch: boolean; notify: (m: string) => void
+  canCreate: boolean; canEdit: boolean; canFollowUp?: boolean; canDelete: boolean; canPromote: boolean; needsBranch: boolean; notify: (m: string) => void
 }) {
   const showBranch = branches.length > 0 // head office: calls of every branch
   const list = usePagedList({ rows, total }, queryCallsAction)
@@ -182,7 +182,7 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
         <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="calls" />
       </div>
       {adding && <CallForm catalogs={catalogs} onClose={() => setAdding(false)} onDone={(m, visit) => { setAdding(false); notify(m); if (visit && canPromote) setPromoting(visit) }} />}
-      {viewing && <CallView row={viewing} canEdit={canEdit} canPromote={canPromote} onEdit={() => { setEditing(viewing); setViewing(null) }}
+      {viewing && <CallView row={viewing} canEdit={canEdit} canFollowUp={canFollowUp} canPromote={canPromote} onEdit={() => { setEditing(viewing); setViewing(null) }}
         onFollowUp={() => { setFollowing(viewing); setViewing(null) }} onVisited={() => { setPromoting(viewing); setViewing(null) }} onClose={() => setViewing(null)} />}
       {deleting && <ConfirmDelete title={`Delete call — ${deleting.name}`} text={`The call of ${deleting.name} (${deleting.phone}) and its follow-ups will be removed from every list and report.`} onClose={() => setDeleting(null)}
         onConfirm={async () => { const res = await deleteCallAction(deleting.id); if (!res.ok) return res.error; setDeleting(null); notify('Call deleted') }} />}
@@ -251,7 +251,7 @@ type FollowUp = {
   interested: boolean | null; interestPct: number | null; nextFollowUp: string | null; expectedVisitDate: string | null; deadReason: string | null
 }
 
-function CallView({ row, canEdit, canPromote, onEdit, onFollowUp, onVisited, onClose }: { row: CallRow; canEdit: boolean; canPromote: boolean; onEdit: () => void; onFollowUp: () => void; onVisited: () => void; onClose: () => void }) {
+function CallView({ row, canEdit, canFollowUp, canPromote, onEdit, onFollowUp, onVisited, onClose }: { row: CallRow; canEdit: boolean; canFollowUp: boolean; canPromote: boolean; onEdit: () => void; onFollowUp: () => void; onVisited: () => void; onClose: () => void }) {
   const [history, setHistory] = useState<FollowUp[] | null>(row.followUps ? null : [])
   const [error, setError] = useState('')
   useEffect(() => {
@@ -291,7 +291,7 @@ function CallView({ row, canEdit, canPromote, onEdit, onFollowUp, onVisited, onC
         <button type="button" className="button secondary" onClick={onClose}>Close</button>
         {canEdit && <button type="button" className="button secondary" onClick={onEdit}><Pencil size={14} /> Edit</button>}
         {canPromote && !row.enquiryId && <button type="button" className="button secondary" title="The person came to the branch: make this call an enquiry" onClick={onVisited}>Mark visited</button>}
-        {canEdit && !row.enquiryId && <button type="button" className="button primary" onClick={onFollowUp}><PhoneCall size={14} /> Add follow-up</button>}
+        {canFollowUp && !row.enquiryId && <button type="button" className="button primary" onClick={onFollowUp}><PhoneCall size={14} /> Add follow-up</button>}
       </div>
     </Modal>
   )

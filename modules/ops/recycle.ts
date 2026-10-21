@@ -78,7 +78,7 @@ export async function deleteBatch(tx: Tx, actor: Actor, rawId: string) {
 
 /** A staff login: signed out at once and hidden. Head office logins only by head office; never one's own. */
 export async function deleteUser(tx: Tx, actor: Actor, rawId: string) {
-  assertCan(actor, 'update', 'user')
+  assertCan(actor, 'delete', 'user')
   const id = uuid.parse(rawId)
   if (id === actor.userId) throw new Error('You cannot delete your own login')
   const [u] = (await tx.execute<{ name: string; email: string; ho: boolean }>(sql`
@@ -91,7 +91,7 @@ export async function deleteUser(tx: Tx, actor: Actor, rawId: string) {
 
 /** A website lead not yet made a lead in a branch. */
 export async function deleteWebLeadSoft(tx: Tx, actor: Actor, rawId: string) {
-  assertCan(actor, 'assign', 'weblead')
+  assertCan(actor, 'delete', 'weblead')
   const id = uuid.parse(rawId)
   const [w] = (await tx.execute<{ name: string; site_host: string; enquiry_id: string | null }>(sql`select name, site_host, enquiry_id from web_leads where id = ${id} for update`)).rows
   if (!w) throw new Error('Website lead not found')
@@ -172,6 +172,7 @@ export async function restoreItem(tx: Tx, actor: Actor, kind: Kind | 'archive', 
   assertCan(actor, 'update', 'recycle')
   if (kind === 'archive') return restoreArchived(actor, rawId)
   if (!Object.hasOwn(KINDS, kind)) throw new Error('Unknown item')
+  if (kind === 'user') assertCan(actor, 'update', 'user') // a staff login comes back only for someone who manages staff
   const id = uuid.parse(rawId)
   await assertMayTouch(actor, kind, id)
   await showDeleted(tx, true)

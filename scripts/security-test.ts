@@ -55,7 +55,8 @@ async function main() {
       check('the own branch sees its person in full', fromA[0]?.full === true && fromA[0].email === 'harpreet@x.test' && fromA[0].lastName === 'Sandhu')
       const before = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from audit_logs where action = 'view_person' and entity_id = ${m.personId}`)).rows[0].n
       const full = await branchMatchDetailsIn(tx, frontB, { phone: '9855500001' }, m.personId)
-      check('"Use these details" gives the full record', full.full && full.email === 'harpreet@x.test' && full.dob === '2004-04-04' && full.address === 'House 1, Mohali')
+      check('"Use these details" fills in the name, phone and e-mail', full.full && full.email === 'harpreet@x.test')
+      check('... the date of birth and address only with "See personal details" (front desk has not)', full.dob === null && full.address === null)
       const after = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from audit_logs where action = 'view_person' and entity_id = ${m.personId}`)).rows[0].n
       check('... and the look-up is in the activity log', after === before + 1)
       await throws(tx, 'details only for a person that matches what was typed', () => branchMatchDetailsIn(tx, frontB, { phone: '9855500002' }, m.personId), /does not match/)

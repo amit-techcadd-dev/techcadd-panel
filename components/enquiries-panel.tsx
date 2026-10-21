@@ -95,7 +95,7 @@ const val = (fd: FormData, k: string) => {
 }
 
 export function EnquiriesPanel({
-  rows, total, summary, visits, catalogs, canCreate, canUpdate, canDelete = false, needsBranch, mode, notify,
+  rows, total, summary, visits, catalogs, canCreate, canUpdate, canDelete = false, can = { followup: canUpdate, status: canUpdate, register: true }, needsBranch, mode, notify,
 }: {
   rows: EnquiryRow[]
   total: number
@@ -105,6 +105,8 @@ export function EnquiriesPanel({
   canCreate: boolean
   canUpdate: boolean
   canDelete?: boolean // leads only: a lead that has not visited can be deleted
+  /** follow-ups, status changes and registering are ticks of their own */
+  can?: { followup: boolean; status: boolean; register: boolean }
   needsBranch: boolean
   /** list = visited enquiries · leads = not visited yet (web, e-mail, other) · update = search any by phone · mine = assigned to me */
   mode: 'list' | 'leads' | 'update' | 'mine'
@@ -230,7 +232,7 @@ export function EnquiriesPanel({
       </div>
 
       {adding && <EnquiryForm asLead={mode === 'leads'} catalogs={catalogs} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
-      {viewing && <LeadView row={viewing} canUpdate={canUpdate} onClose={() => setViewing(null)}
+      {viewing && <LeadView row={viewing} canUpdate={canUpdate} can={can} onClose={() => setViewing(null)}
         onEdit={() => { setEdit({ row: viewing, tab: 'details' }); setViewing(null) }} onFollowUp={() => { setFollowing(viewing); setViewing(null) }}
         onStatus={() => { setEdit({ row: viewing, tab: 'status' }); setViewing(null) }} onVisited={() => { markVisited(viewing); setViewing(null) }} />}
       {following && <LeadFollowUpForm row={following} onClose={() => setFollowing(null)} onDone={(m) => { setFollowing(null); notify(m) }} />}
@@ -367,8 +369,8 @@ export function LeadForm({ row, catalogs, tabs, onClose, onDone }: { row: Enquir
 type TimelineRow = { id: string; at: string; by: string | null; fromStatus: EnquiryStatus | null; toStatus: EnquiryStatus; followUpDate: string | null; note: string | null }
 
 /** Everything about one lead, its follow-up history, and what can be done next. */
-function LeadView({ row, canUpdate, onClose, onEdit, onFollowUp, onStatus, onVisited }: {
-  row: EnquiryRow; canUpdate: boolean; onClose: () => void; onEdit: () => void; onFollowUp: () => void; onStatus: () => void; onVisited: () => void
+function LeadView({ row, canUpdate, can, onClose, onEdit, onFollowUp, onStatus, onVisited }: {
+  row: EnquiryRow; canUpdate: boolean; can: { followup: boolean; status: boolean; register: boolean }; onClose: () => void; onEdit: () => void; onFollowUp: () => void; onStatus: () => void; onVisited: () => void
 }) {
   const [history, setHistory] = useState<TimelineRow[] | null>(null)
   const [error, setError] = useState('')
@@ -403,10 +405,10 @@ function LeadView({ row, canUpdate, onClose, onEdit, onFollowUp, onStatus, onVis
       <div className="modal-actions">
         <button type="button" className="button secondary" onClick={onClose}>Close</button>
         {canUpdate && <button type="button" className="button secondary" onClick={onEdit}><Pencil size={14} /> Edit</button>}
-        {canUpdate && TRANSITIONS[row.status].length > 0 && <button type="button" className="button secondary" onClick={onStatus}>Change status</button>}
+        {can.status && TRANSITIONS[row.status].length > 0 && <button type="button" className="button secondary" onClick={onStatus}>Change status</button>}
         {canUpdate && !row.visited && <button type="button" className="button secondary" title="The person came to the office: make this a visited enquiry" onClick={onVisited}>Mark visited</button>}
-        {!row.registeredAt && row.status !== 'dead' && <Link className="button secondary" href={`/registrations/new?enquiry=${row.id}`} prefetch={false} title="Open the registration page with this person's details filled in">Register</Link>}
-        {canUpdate && row.status !== 'joined' && <button type="button" className="button primary" onClick={onFollowUp}><PhoneCall size={14} /> Add follow-up</button>}
+        {can.register && !row.registeredAt && row.status !== 'dead' && <Link className="button secondary" href={`/registrations/new?enquiry=${row.id}`} prefetch={false} title="Open the registration page with this person's details filled in">Register</Link>}
+        {can.followup && row.status !== 'joined' && <button type="button" className="button primary" onClick={onFollowUp}><PhoneCall size={14} /> Add follow-up</button>}
       </div>
     </Modal>
   )

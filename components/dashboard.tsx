@@ -171,7 +171,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
   const cards = [
     { label: 'New enquiries', value: data.enquiries.value.toLocaleString('en-IN'), change: data.enquiries.changePct as number | null | undefined, note: vs, icon: Sparkles, go: 'Enquiry' },
     { label: 'Registrations', value: data.registrations.value.toLocaleString('en-IN'), change: data.registrations.changePct, note: conv === null ? vs : `${conv}% of the enquiries · ${vs}`, icon: FileText, go: 'Registration' },
-    { label: 'Fees collected', value: inr(data.feesCollected.value), change: data.feesCollected.changePct, note: vs, icon: CircleDollarSign, go: 'Collection' },
+    ...(data.money ? [{ label: 'Fees collected', value: inr(data.feesCollected.value), change: data.feesCollected.changePct, note: vs, icon: CircleDollarSign, go: 'Collection' }] : []),
     { label: 'Follow-ups due', value: String(data.followUpsDue), change: undefined, note: 'today or overdue', icon: Clock3, go: 'Enquiry' },
   ]
   const totalDept = data.byDepartment.reduce((n, d) => n + d.count, 0)
@@ -215,7 +215,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
             <div className="db-strip">
               <div className="navy"><strong>{data.registrations.total.toLocaleString('en-IN')}</strong><span>Total registrations</span></div>
               <div className="green"><strong>{data.students.toLocaleString('en-IN')}</strong><span>Active students</span></div>
-              <div className="amber"><strong>{inr(data.pendingDues)}</strong><span>Pending dues</span></div>
+              {data.money && <div className="amber"><strong>{inr(data.pendingDues)}</strong><span>Pending dues</span></div>}
             </div>
           </div>
 
@@ -247,7 +247,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
             </div>
           </div>
 
-          <div className="panel">
+          {data.recentActivity.length > 0 && <div className="panel">
             <div className="panel-header"><div><h2>Recent activity</h2><span>Latest actions · {rangeText(r.from, r.to)}</span></div></div>
             <ol className="db-log">
               {data.recentActivity.map((a, i) => {
@@ -261,7 +261,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
               })}
             </ol>
             {!data.recentActivity.length && <p className="db-empty">No activity in this period.</p>}
-          </div>
+          </div>}
         </div>
 
         <div className="db-col">
@@ -278,7 +278,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
             </div>
           </div>
 
-          <div className="panel db-rate">
+          {data.money && <div className="panel db-rate">
             <div className="panel-header"><div><h2>Fee collection rate</h2><span>All time</span></div></div>
             <div className="db-gauge-wrap"><Gauge pct={rate} /><div><strong>{rate}%</strong><span>of fees collected</span></div></div>
             <div className="db-rate-legend">
@@ -290,7 +290,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
               <button className="button secondary" onClick={() => onNavigate('Fees')}>Show details</button>
               <button className="button secondary" onClick={() => onNavigate('Reports')}>Dues aging &amp; funnel</button>
             </div>
-          </div>
+          </div>}
 
           <div className="panel">
             <div className="panel-header"><div><h2>Students by department</h2><span>{totalDept} active now</span></div></div>

@@ -39,10 +39,12 @@ export function TransferDecision({ row, accept, onClose, onDone }: { row: Transf
     const facts: [string, string][] = [
       ['Registration', `${moved.fromRegNo} (${moved.fromBranch}) → ${moved.regNo} (${moved.toBranch})`],
       ['Student record', moved.person === 'new record' ? 'A new record made in this branch' : 'Added to the record this branch already had'],
-      ['Total fees', inr(moved.charged)],
-      ['Discount given there', moved.discounted ? inr(moved.discounted) : 'None'],
-      [`Paid at ${moved.fromBranch}`, inr(moved.paid)],
-      ['Still to pay here', moved.balance > 0 ? inr(moved.balance) : 'Nothing'],
+      ...(moved.money ? [
+        ['Total fees', inr(moved.charged)],
+        ['Discount given there', moved.discounted ? inr(moved.discounted) : 'None'],
+        [`Paid at ${moved.fromBranch}`, inr(moved.paid)],
+        ['Still to pay here', moved.balance > 0 ? inr(moved.balance) : 'Nothing'],
+      ] as [string, string][] : [['Fees', 'Moved with the student (amounts need “See their fees”)'] as [string, string]]),
       ['Coming installments', moved.installments ? `${moved.installments} moved` : 'None'],
       ['Documents', moved.documents ? `${moved.documents} copied (photo, ID…)` : 'None'],
       ['Classes counted', moved.classes ? `${moved.present} attended of ${moved.classes}` : 'None yet'],
@@ -54,7 +56,7 @@ export function TransferDecision({ row, accept, onClose, onDone }: { row: Transf
         <div className="review-card" style={{ display: 'block' }}>
           {facts.map(([k, v]) => <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '5px 0', fontSize: 13 }}><span style={{ color: '#5b6480' }}>{k}</span><b style={{ textAlign: 'right' }}>{v}</b></div>)}
         </div>
-        <div className="modal-actions"><a className="button secondary" href={`/fees/${moved.registrationId}`}>Open fees</a><button type="button" className="button primary" onClick={() => onDone(`${row.name} is now ${moved.regNo} in ${moved.toBranch}`)}>Done</button></div>
+        <div className="modal-actions">{moved.money && <a className="button secondary" href={`/fees/${moved.registrationId}`}>Open fees</a>}<button type="button" className="button primary" onClick={() => onDone(`${row.name} is now ${moved.regNo} in ${moved.toBranch}`)}>Done</button></div>
       </Modal>
     )
   }
@@ -63,7 +65,7 @@ export function TransferDecision({ row, accept, onClose, onDone }: { row: Transf
     <Modal title={`${accept ? 'Accept' : 'Turn down'} transfer — ${row.name}`} onClose={onClose}>
       <p className="section-hint" style={{ margin: '-8px 0 14px' }}>
         {accept
-          ? `${row.name} (${row.fromRegNo}) joins ${row.toBranch} with a new registration number, the same course and total fees, what was paid at ${row.fromBranch} written in, and ${row.balance > 0 ? `${inr(row.balance)} still to pay` : 'nothing left to pay'}. Their login moves too.`
+          ? `${row.name} (${row.fromRegNo}) joins ${row.toBranch} with a new registration number, the same course and total fees, what was paid at ${row.fromBranch} written in, and ${row.balance == null ? 'whatever is still to pay' : row.balance > 0 ? `${inr(row.balance)} still to pay` : 'nothing left to pay'}. Their login moves too.`
           : `${row.name} stays at ${row.fromBranch}.`}
       </p>
       {accept && (!match

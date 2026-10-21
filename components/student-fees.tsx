@@ -27,18 +27,24 @@ const fmtTime = (d: string) => new Date(d).toLocaleString('en-IN', { day: 'numer
 const REQ: Record<string, [string, string]> = { pending: ['Waiting with accounts', 'status-amber'], approved: ['Approved', 'status-green'], rejected: ['Rejected', 'status-red'] }
 const REG: Record<string, string> = { active: 'Active', on_hold: 'On hold', discontinued: 'Discontinued', completed: 'Completed' }
 
-export function StudentFeesPage({ d, paymentModes, canCollect, canEdit = canCollect, canDiscount, canRequest, canReverse = false, canRemark = false, canFix = false, backHref, notify }: {
+export function StudentFeesPage({ d, paymentModes, canCollect, canEdit = canCollect, canPlan = canEdit, canBackdate = canCollect, canDiscount, canRequest, canReverse = false, canRefund = canReverse, canRemark = false, canFix = false, backHref, notify }: {
   d: StudentFees
   paymentModes: { id: string; value: string }[]
   /** Takes payments (admissions). */
   canCollect: boolean
-  /** Changes the total and the plan, decides requests. */
+  /** Changes the total fees and decides fee-change requests. */
   canEdit?: boolean
+  /** Changes the payment plan. */
+  canPlan?: boolean
+  /** Records a payment on an earlier date. */
+  canBackdate?: boolean
   canDiscount: boolean
   /** Admissions: may ask accounts for a change. */
   canRequest: boolean
-  /** Branch manager / head office: reverses a wrong payment or records a refund. */
+  /** Reverses a payment entered by mistake. */
   canReverse?: boolean
+  /** Records a refund (money given back). */
+  canRefund?: boolean
   /** Accounts: raises a remark on these fees. */
   canRemark?: boolean
   /** Fixes accounts' remarks (whoever collects fees). */
@@ -52,7 +58,7 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canEdit = canColl
   const history = d.ledger.map((l, k) => ({ ...l, balance: d.ledger.slice(0, k + 1).reduce((sum, x) => sum + x.amount, 0) }))
   // The page is worked through tabs (also reachable as /fees/<id>?tab=pay): nothing opens in a pop-up.
   const tabs = ([
-    ['overview', 'Overview', LayoutList, true], ['pay', 'Record payment', CircleDollarSign, canCollect], ['plan', 'Payment plan', CalendarRange, canEdit],
+    ['overview', 'Overview', LayoutList, true], ['pay', 'Record payment', CircleDollarSign, canCollect], ['plan', 'Payment plan', CalendarRange, canPlan],
     ['total', 'Change total fees', FilePenLine, canEdit], ['discount', 'Discount', Percent, canDiscount], ['request', 'Request fee update', Send, !canEdit && canRequest],
     ['remark', 'Raise a remark', MessageSquareWarning, canRemark], ['history', 'Receipts and history', History, true],
   ] as const).filter((t) => t[3])
@@ -130,7 +136,7 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canEdit = canColl
       {tab === 'pay' && (
         <div className="panel">
           <div className="panel-header"><div><h2>Record payment</h2><span>Outstanding <strong>{inr(Math.max(r.balance, 0))}</strong>. Choose how the money came in: what to fill in and the kind of receipt follow from it.</span></div></div>
-          <PaymentForm key={ver} row={r} modes={paymentModes} enrolledOn={d.enrollmentDate} onDone={paid} />
+          <PaymentForm key={ver} row={r} modes={paymentModes} enrolledOn={d.enrollmentDate} canBackdate={canBackdate} onDone={paid} />
         </div>
       )}
       {tab === 'plan' && (
@@ -191,7 +197,7 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canEdit = canColl
                   <td style={{ textAlign: 'right' }}>{x.reversal ? <s style={{ color: 'var(--faint)' }}>{inr(x.amount)}</s> : <strong>{inr(x.amount)}</strong>}</td>
                   <td>{x.reversal
                     ? <span className="status-badge status-red" title={`${x.reversal.reason}${x.reversal.by ? ` · by ${x.reversal.by}` : ''} · ${fmt(x.reversal.at)}`}><span className="status-dot" />{x.reversal.kind === 'refund' ? 'Refunded' : 'Cancelled'}</span>
-                    : canReverse && <button type="button" className="filter-button" title="Wrong entry or refund: the receipt stays, marked cancelled, and the amount goes back on the balance" onClick={() => setReversing(x)}><Undo2 size={14} /> Reverse</button>}</td>
+                    : (canReverse || canRefund) && <button type="button" className="filter-button" title="Wrong entry or refund: the receipt stays, marked cancelled, and the amount goes back on the balance" onClick={() => setReversing(x)}><Undo2 size={14} /> Reverse</button>}</td>
                 </tr>
               )
             })}
@@ -270,7 +276,7 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canEdit = canColl
         </>
       )}
       {preview && <ReceiptPreview r={preview.r} show={preview.show} name={r.name} onClose={() => setPreview(null)} />}
-      {reversing && <ReverseForm r={reversing} onClose={() => setReversing(null)} onDone={(m) => { setReversing(null); done(m) }} />}
+      {reversing && <ReverseForm r={reversing} kinds={{ wrong: canReverse, refund: canRefund }} onClose={() => setReversing(null)} onDone={(m) => { setReversing(null); done(m) }} />}
     </section>
   )
 }
@@ -357,8 +363,8 @@ function RequestForm({ d, notify }: { d: StudentFees; notify: (m: string) => voi
 
 /** A receipt or a proof of payment in a small pop-up: the uploaded picture, or the receipt's main lines. */
 /** Reverses a payment: a wrong entry (never received / entered twice) or a refund (money given back). */
-function ReverseForm({ r, onClose, onDone }: { r: StudentFees['receipts'][number]; onClose: () => void; onDone: (m: string) => void }) {
-  const [kind, setKind] = useState<'wrong_entry' | 'refund'>('wrong_entry')
+function ReverseForm({ r, kinds, onClose, onDone }: { r: StudentFees['receipts'][number]; kinds: { wrong: boolean; refund: boolean }; onClose: () => void; onDone: (m: string) => void }) {
+  const [kind, setKind] = useState<'wrong_entry' | 'refund'>(kinds.wrong ? 'wrong_entry' : 'refund')
   const [reason, setReason] = useState('')
   const [mode, setMode] = useState('')
   const [ref, setRef] = useState('')
@@ -374,8 +380,8 @@ function ReverseForm({ r, onClose, onDone }: { r: StudentFees['receipts'][number
         <p className="section-hint" style={{ margin: '-8px 0 12px' }}>{inr(r.amount)} paid on {fmt(r.paidAt)} ({r.mode}). The receipt is kept and shown as cancelled; the amount goes back on the student&apos;s balance and onto the coming installments. This cannot be undone.</p>
         <div className="form-grid" style={{ gridTemplateColumns: '1fr' }}>
           <div className="tp-chips" role="radiogroup" aria-label="What happened">
-            <button type="button" role="radio" aria-checked={kind === 'wrong_entry'} className={kind === 'wrong_entry' ? 'on' : ''} onClick={() => setKind('wrong_entry')}>Wrong entry (not received / entered twice)</button>
-            <button type="button" role="radio" aria-checked={kind === 'refund'} className={kind === 'refund' ? 'on' : ''} onClick={() => setKind('refund')}>Refund (money given back)</button>
+            {kinds.wrong && <button type="button" role="radio" aria-checked={kind === 'wrong_entry'} className={kind === 'wrong_entry' ? 'on' : ''} onClick={() => setKind('wrong_entry')}>Wrong entry (not received / entered twice)</button>}
+            {kinds.refund && <button type="button" role="radio" aria-checked={kind === 'refund'} className={kind === 'refund' ? 'on' : ''} onClick={() => setKind('refund')}>Refund (money given back)</button>}
           </div>
           <label>Why<span className="required-mark">*</span><textarea required rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={kind === 'refund' ? 'e.g. Student left in the first week; refund approved' : 'e.g. Same UPI payment entered twice'} /></label>
           {kind === 'refund' && <>

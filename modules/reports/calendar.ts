@@ -147,7 +147,8 @@ export async function calendar(tx: Tx, actor: Actor, q: { view: CalendarView; mo
       select r.reg_no, ${name('p')} as name, p.phone, coalesce(co.title, r.custom_course_title) as course, r.total_fee as fee, r.status::text as status
       from registrations r join persons p on p.id = r.person_id left join courses co on co.id = r.course_id
       where ${inBranch('r.branch_id')} and ${onDay(sql`r.enrollment_date`)} and ${NOT_TRANSFERRED_IN} order by r.created_at limit ${LIMIT}`)
-    detail.registrations = r.map((x) => ({ regNo: x.reg_no, name: x.name, phone: x.phone, course: x.course, fee: n(x.fee), status: x.status }))
+    const money = can(actor, 'money', 'registration') // the fee next to each admission only with "See their fees"
+    detail.registrations = r.map((x) => ({ regNo: x.reg_no, name: x.name, phone: x.phone, course: x.course, fee: money ? n(x.fee) : 0, status: x.status }))
   }
   if (show.payments) {
     const p = await rows<{ at: string; receipt_no: string; name: string; reg_no: string; mode: string; amount: number }>(sql`

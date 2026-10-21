@@ -14,8 +14,10 @@ import type { StaffRow } from '@/modules/users/service'
 /** A role this viewer may hand out (computed on the server: no privilege escalation). */
 export type RoleOpt = { key: string; name: string; kind: string; description: string | null; grantable: boolean }
 
-export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit, canBranches, currentUserId, actingBranchId, notify }: {
+export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit, can = { roles: canEdit, password: canEdit, status: canEdit, delete: canEdit }, canBranches, currentUserId, actingBranchId, notify }: {
   rows: StaffRow[]; roles: RoleOpt[]; branches: { id: string; code: string; name: string }[]; isSuper: boolean; canCreate: boolean; canEdit: boolean
+  /** each power over a login is its own tick (Users & staff) */
+  can?: { roles: boolean; password: boolean; status: boolean; delete: boolean }
   /** Head office: may add or remove the other branches a staff member works in. */
   canBranches: boolean
   currentUserId: string; actingBranchId: string | null; notify: (m: string) => void
@@ -80,10 +82,10 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
                   <td><span className={`status-badge ${u.isActive ? 'status-green' : 'status-slate'}`}><span className="status-dot" />{u.isActive ? 'Active' : 'Inactive'}</span><small style={{ display: 'block', marginTop: 3 }}>{u.lastLoginAt ? `Last sign-in ${new Date(u.lastLoginAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` : 'Never signed in'}</small></td>
                   <td>{canEdit && u.id !== currentUserId && !mayChange(u) && <small style={{ color: '#8b98aa' }} title="Only head office can change this login">Made by head office</small>}
                     {canEdit && u.id !== currentUserId && mayChange(u) && (<div style={{ display: 'flex', gap: 6 }}>
-                    {!u.roles.includes('student') && <button type="button" className="filter-button icon-only" disabled={pending} title="Edit roles" aria-label={`Edit roles of ${u.name}`} onClick={() => setEditing(u)}><ShieldCheck size={14} /></button>}
-                    <button type="button" className="filter-button icon-only" disabled={pending} title="Reset password" aria-label={`Reset password of ${u.name}`} onClick={() => start(async () => { const r = await resetUserPasswordAction(u.id); if (r.ok) setResetInfo(r.data!); else notify(r.error) })}><KeyRound size={14} /></button>
-                    <button type="button" className={`filter-button icon-only${u.isActive ? ' danger' : ''}`} disabled={pending} title={u.isActive ? 'Deactivate' : 'Activate'} aria-label={`${u.isActive ? 'Deactivate' : 'Activate'} ${u.name}`} onClick={() => start(async () => { const r = await setUserActiveAction(u.id, !u.isActive); notify(r.ok ? (u.isActive ? 'User deactivated' : 'User activated') : r.error) })}>{u.isActive ? <PowerOff size={14} /> : <Power size={14} />}</button>
-                    <DeleteButton what={`Login of ${u.name}`} run={() => deleteUserAction(u.id)} onDone={() => router.refresh()} />
+                    {can.roles && !u.roles.includes('student') && <button type="button" className="filter-button icon-only" disabled={pending} title="Edit roles" aria-label={`Edit roles of ${u.name}`} onClick={() => setEditing(u)}><ShieldCheck size={14} /></button>}
+                    {can.password && <button type="button" className="filter-button icon-only" disabled={pending} title="Reset password" aria-label={`Reset password of ${u.name}`} onClick={() => start(async () => { const r = await resetUserPasswordAction(u.id); if (r.ok) setResetInfo(r.data!); else notify(r.error) })}><KeyRound size={14} /></button>}
+                    {can.status && <button type="button" className={`filter-button icon-only${u.isActive ? ' danger' : ''}`} disabled={pending} title={u.isActive ? 'Deactivate' : 'Activate'} aria-label={`${u.isActive ? 'Deactivate' : 'Activate'} ${u.name}`} onClick={() => start(async () => { const r = await setUserActiveAction(u.id, !u.isActive); notify(r.ok ? (u.isActive ? 'User deactivated' : 'User activated') : r.error) })}>{u.isActive ? <PowerOff size={14} /> : <Power size={14} />}</button>}
+                    {can.delete && <DeleteButton what={`Login of ${u.name}`} run={() => deleteUserAction(u.id)} onDone={() => router.refresh()} />}
                   </div>)}</td>
                 </tr>
               ))}

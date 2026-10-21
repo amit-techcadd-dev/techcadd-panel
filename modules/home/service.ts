@@ -132,7 +132,7 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
   }
   if (certTiles.length) out.push({ title: 'Certificates', tiles: certTiles })
   if (can(actor, 'read', 'teaching')) {
-    const own = !can(actor, 'update', 'batch')
+    const own = !can(actor, 'all', 'batch')
     const r = await one(sql`select count(*)::int as today,
         count(*) filter (where not exists (select 1 from class_sessions s where s.batch_id = b.id and s.session_date = current_date))::int as unmarked
       from batches b where b.is_active and extract(isodow from current_date)::int = any(coalesce(b.days, '{}'))

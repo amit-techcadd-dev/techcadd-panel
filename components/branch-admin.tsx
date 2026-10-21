@@ -30,7 +30,7 @@ function Progress({ pct, status }: { pct: number; status: string }) {
   )
 }
 
-export function BranchAdmin({ branches, roles, notify }: { branches: BranchOpt[]; roles: RoleOpt[]; notify: (m: string) => void }) {
+export function BranchAdmin({ branches, roles, canAdd = true, canDelete = false, notify }: { branches: BranchOpt[]; roles: RoleOpt[]; canAdd?: boolean; canDelete?: boolean; notify: (m: string) => void }) {
   const [adding, setAdding] = useState(false)
   const [openId, setOpenId] = useState<string | null>(null)
   const list = useLocalList(branches, {
@@ -45,7 +45,7 @@ export function BranchAdmin({ branches, roles, notify }: { branches: BranchOpt[]
       <div className="page-heading">
         <div><p className="eyebrow">Administration / Branches</p><h1>Branches</h1>
           <p className="subheading">Create a branch, then complete its setup: details, a counselor and an accountant. Its logins work only after you activate it.</p></div>
-        <div className="heading-actions"><button className="button primary" onClick={() => setAdding((o) => !o)}><Plus size={17} /> Add branch</button></div>
+        <div className="heading-actions">{canAdd && <button className="button primary" onClick={() => setAdding((o) => !o)}><Plus size={17} /> Add branch</button>}</div>
       </div>
       {adding && <NewBranchForm branches={branches} onDone={(id, code) => { setAdding(false); notify(`Branch created: ${code}`); setOpenId(id) }} onCancel={() => setAdding(false)} />}
       <div className="panel table-panel">
@@ -67,7 +67,7 @@ export function BranchAdmin({ branches, roles, notify }: { branches: BranchOpt[]
                   <td>{b.phone ?? '—'}<br /><span style={{ color: '#8b98aa' }}>{b.email ?? 'no e-mail'}</span></td>
                   <td><Progress pct={b.setupPct} status={b.status} /></td>
                   <td><div className="row-actions" style={{ justifyContent: 'flex-end' }}><button className="filter-button" onClick={() => setOpenId(b.id)}>{b.status === 'active' ? 'View / edit' : 'Continue setup'}</button>
-                    <DeleteButton what={`Branch ${b.code} (${b.name})`} run={() => removeBranchAction(b.id)} onDone={() => window.location.reload()} /></div></td>
+                    {canDelete && <DeleteButton what={`Branch ${b.code} (${b.name})`} run={() => removeBranchAction(b.id)} onDone={() => window.location.reload()} />}</div></td>
                 </tr>
               ))}
               {!list.rows.length && <tr><td colSpan={6} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No branches match these filters.' : 'No branches yet — add your first one.'}</td></tr>}

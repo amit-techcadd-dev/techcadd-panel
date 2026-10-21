@@ -139,7 +139,7 @@ function Thread({ t, categories, priorities, now, onChanged }: { t: TicketRow; c
       </div>
       {/* the ticket's handling: priority + SLA, assignee, escalation, rating */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', padding: '10px 0', borderBottom: '1px solid var(--line)', fontSize: 13 }}>
-        {t.can.answer
+        {t.can.manage
           ? <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>Priority<select value={t.priority} disabled={pending} onChange={(e) => act(() => setTicketPriorityAction(t.id, e.target.value), 'Priority changed')}>{priorities.map((p) => <option key={p.key} value={p.key}>{p.label} (reply in {p.hours} h)</option>)}</select></label>
           : <span className={`status-badge status-${PRIORITY[t.priority].tone}`}>{PRIORITY[t.priority].label} priority</span>}
         {s && <span style={{ color: s.overdue ? '#dc2626' : s.soon ? '#d97706' : 'var(--muted)', display: 'inline-flex', gap: 4, alignItems: 'center', fontWeight: 600 }}><Clock size={14} /> {s.text}</span>}

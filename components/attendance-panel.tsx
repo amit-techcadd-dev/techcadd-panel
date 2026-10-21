@@ -26,10 +26,10 @@ export type TrainerOpt = { id: string; name: string }
 const today = () => todayIST()
 
 export function AttendancePanel({
-  batches, catalogs, trainers, canCreateBatch, canDeleteBatch = false, canAddMember = canCreateBatch, canMark, canApproveCapstone, needsBranch, notify, top, canAskTrainer = false, requestsOut = [], requestsIn = [],
+  batches, catalogs, trainers, canCreateBatch, canDeleteBatch = false, canAddMember = canCreateBatch, canTakeOut = canCreateBatch, canSetTrainer = canCreateBatch, canMark, canGrade = canMark, canApproveCapstone, needsBranch, notify, top, canAskTrainer = false, requestsOut = [], requestsIn = [],
 }: {
   batches: BatchRow[]; catalogs: Catalogs; trainers: TrainerOpt[]
-  canCreateBatch: boolean; canDeleteBatch?: boolean; /** put a student in the batch: the academic manager, or the counselor who admitted them */ canAddMember?: boolean; canMark: boolean; canApproveCapstone: boolean; needsBranch: boolean; notify: (m: string) => void
+  canCreateBatch: boolean; canDeleteBatch?: boolean; /** put a student in the batch: the academic manager, or the counselor who admitted them */ canAddMember?: boolean; /** take students out (Batches → Add / remove students) */ canTakeOut?: boolean; /** Batches → Set the trainer */ canSetTrainer?: boolean; canMark: boolean; /** marks and capstone submissions (Tests, marks & capstone → Give marks) */ canGrade?: boolean; canApproveCapstone: boolean; needsBranch: boolean; notify: (m: string) => void
   /** Asking a trainer of another branch to take a batch (academic manager), the requests waiting, and those to answer (trainer). */
   canAskTrainer?: boolean; requestsOut?: OutgoingTrainerRequest[]; requestsIn?: IncomingTrainerRequest[]
   /** The Students page's tabs, shown above the heading. */
@@ -93,7 +93,7 @@ export function AttendancePanel({
           <div className="table-toolbar" style={{ gap: 12, flexWrap: 'wrap' }}>
             <select value={batchId} onChange={(e) => setPickedBatch(e.target.value)} aria-label="Batch">{batches.map((b) => <option key={b.id} value={b.id}>{b.name} — {b.course ?? b.department} ({b.members}{b.capacity ? `/${b.capacity}` : ''}){b.otherBranch ? ` · ${b.otherBranch}` : ''}</option>)}</select>
             <DateInput type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Class date" />
-            {batch && canCreateBatch && !batch.otherBranch
+            {batch && canSetTrainer && !batch.otherBranch
               ? <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#64748b' }}><UserCog size={14} /> Trainer
                   <select value={batch.trainerId ?? ''} disabled={pending} aria-label="Trainer of this batch" onChange={(e) => { const id = e.target.value || null; start(async () => { const r = await setBatchTrainerAction(batch.id, id); notify(r.ok ? (id ? 'Trainer assigned: the batch is now in their My Classes' : 'Trainer removed') : r.error); if (r.ok) router.refresh() }) }}>
                     <option value="">No trainer</option>{trainers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -117,14 +117,14 @@ export function AttendancePanel({
                 {roster.map((r) => (
                   <tr key={r.registrationId}>
                     <td><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.regNo}</span></div>
-                      {canCreateBatch && !batch?.otherBranch && <DeleteButton word="Take out" icon={<UserMinus size={14} />} what={`${r.name} from the batch`} text={`${r.name} leaves this batch. Their attendance and marks stay on their record.`} done={`${r.name} taken out of the batch`} run={() => removeBatchMemberAction(batchId, r.registrationId)} onDone={() => router.refresh()} />}</div></td>
+                      {canTakeOut && !batch?.otherBranch && <DeleteButton word="Take out" icon={<UserMinus size={14} />} what={`${r.name} from the batch`} text={`${r.name} leaves this batch. Their attendance and marks stay on their record.`} done={`${r.name} taken out of the batch`} run={() => removeBatchMemberAction(batchId, r.registrationId)} onDone={() => router.refresh()} />}</div></td>
                     <td>{r.pct}%</td>
-                    <td>{r.avgScore != null ? `${r.avgScore}%` : '—'}{r.graded > 0 && <small>{r.graded} graded</small>}{canMark && <button className="filter-button" style={{ marginLeft: 6 }} onClick={() => setGrading(r)}>Grade</button>}</td>
+                    <td>{r.avgScore != null ? `${r.avgScore}%` : '—'}{r.graded > 0 && <small>{r.graded} graded</small>}{canGrade && <button className="filter-button" style={{ marginLeft: 6 }} onClick={() => setGrading(r)}>Grade</button>}</td>
                     <td><input type="checkbox" disabled={!canMark} checked={marks[r.registrationId] ?? true} onChange={(e) => setMarks((m) => ({ ...m, [r.registrationId]: e.target.checked }))} aria-label={`Present: ${r.name}`} /></td>
                     <td>
                       {r.capstoneApproved ? <span className="status-badge status-green"><span className="status-dot" />Approved</span>
                         : r.capstoneId ? (canApproveCapstone ? <button className="filter-button" disabled={pending} onClick={() => setProject(r)}>Check &amp; approve</button> : 'Submitted')
-                        : canMark ? <button className="filter-button" disabled={pending} onClick={() => setProject(r)}>Record submission</button> : '—'}
+                        : canGrade ? <button className="filter-button" disabled={pending} onClick={() => setProject(r)}>Record submission</button> : '—'}
                       {r.capstoneId && namedProject(r.capstoneTitle) && <small style={{ display: 'block', maxWidth: 220 }} title={r.capstoneTools ?? undefined}>{r.capstoneTitle}</small>}
                     </td>
                   </tr>

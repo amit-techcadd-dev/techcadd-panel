@@ -62,7 +62,7 @@ export type CompanyInput = z.input<typeof companyInput>
 
 /** Adds (id null) or changes a company. Head office. The default company (techcadd) cannot be switched off. */
 export async function saveCompany(tx: Tx, actor: Actor, id: string | null, raw: CompanyInput) {
-  assertCan(actor, 'update', 'setting')
+  assertCan(actor, 'letters', 'setting')
   const v = companyInput.parse(raw)
   const legalName = v.legalName || v.name
   const [dup] = await tx.select({ id: letterCompanies.id }).from(letterCompanies).where(sql`lower(${letterCompanies.name}) = lower(${v.name})`)
@@ -84,7 +84,7 @@ export async function saveCompany(tx: Tx, actor: Actor, id: string | null, raw: 
 export const MAX_LETTER_IMAGE_BYTES = 5 * 1024 * 1024
 /** A company's letterhead (a full A4 page image) or stamp / signature; null removes it. PNG or JPEG. */
 export async function setCompanyImage(tx: Tx, actor: Actor, id: string, which: 'letterhead' | 'stamp', bytes: Buffer | null) {
-  assertCan(actor, 'update', 'setting')
+  assertCan(actor, 'letters', 'setting')
   let mime: string | null = null
   if (bytes) {
     if (bytes.length > MAX_LETTER_IMAGE_BYTES) throw new Error('The image must be 5 MB or smaller')
@@ -165,7 +165,7 @@ const cleanName = (n: string) => { const v = n.trim().replace(/\s+/g, ' '); if (
 
 /** Saves a template's wording (and name). id null saves the company's Standard. */
 export async function saveTemplate(tx: Tx, actor: Actor, rawKind: string, id: string | null, body: string, name?: string, companyId?: string | null) {
-  assertCan(actor, 'update', 'setting')
+  assertCan(actor, 'letters', 'setting')
   const kind = kindOf(rawKind)
   const text = checkBody(body)
   if (!id) {
@@ -184,7 +184,7 @@ export async function saveTemplate(tx: Tx, actor: Actor, rawKind: string, id: st
 
 /** A new named template of a company, starting from that company's Standard wording. */
 export async function createTemplate(tx: Tx, actor: Actor, rawKind: string, name: string, companyId?: string | null) {
-  assertCan(actor, 'update', 'setting')
+  assertCan(actor, 'letters', 'setting')
   const kind = kindOf(rawKind)
   const n = cleanName(name)
   const company = await companyOr(tx, companyId)
@@ -198,7 +198,7 @@ export async function createTemplate(tx: Tx, actor: Actor, rawKind: string, name
 
 /** Deletes a named template; students who used it fall back to Standard (issued letters keep their text). */
 export async function deleteTemplate(tx: Tx, actor: Actor, id: string) {
-  assertCan(actor, 'update', 'setting')
+  assertCan(actor, 'letters', 'setting')
   const [keep] = await tx.select({ name: letterTemplates.name }).from(letterTemplates).where(and(eq(letterTemplates.id, id), sql`lower(${letterTemplates.name}) <> 'standard'`))
   if (keep) await archiveRow(tx, actor, { kind: 'letter_template', table: 'letter_templates', id, title: `Letter template: ${keep.name}`, branchId: null })
   const [r] = await tx.delete(letterTemplates).where(and(eq(letterTemplates.id, id), sql`lower(${letterTemplates.name}) <> 'standard'`)).returning({ id: letterTemplates.id })
@@ -208,7 +208,7 @@ export async function deleteTemplate(tx: Tx, actor: Actor, id: string) {
 
 /** Puts a company's Standard back to the built-in wording. */
 export async function resetTemplate(tx: Tx, actor: Actor, rawKind: string, companyId?: string | null) {
-  assertCan(actor, 'update', 'setting')
+  assertCan(actor, 'letters', 'setting')
   const kind = kindOf(rawKind)
   const company = await companyOr(tx, companyId)
   await tx.delete(letterTemplates).where(and(eq(letterTemplates.companyId, company), eq(letterTemplates.kind, kind), sql`lower(${letterTemplates.name}) = 'standard'`))
@@ -324,7 +324,7 @@ export async function createInternship(tx: Tx, actor: Actor, raw: InternInput) {
 
 /** Corrects an intern's details; an issued letter keeps its frozen text. */
 export async function updateInternship(tx: Tx, actor: Actor, id: string, raw: InternInput) {
-  assertCan(actor, 'create', 'internship')
+  assertCan(actor, 'update', 'internship')
   const v = internInput.parse(raw)
   const [cur] = await tx.select().from(internships).where(eq(internships.id, id)).for('update')
   if (!cur) throw new Error('Intern not found')
@@ -390,7 +390,7 @@ export async function issueCompletion(tx: Tx, actor: Actor, id: string) {
 }
 
 export async function cancelInternship(tx: Tx, actor: Actor, id: string, reason: string) {
-  assertCan(actor, 'approve', 'internship')
+  assertCan(actor, 'cancel', 'internship')
   if (!reason.trim()) throw new Error('A reason is required')
   const i = await lock(tx, id)
   if (i.status === 'completed') throw new Error('A completed internship cannot be cancelled')

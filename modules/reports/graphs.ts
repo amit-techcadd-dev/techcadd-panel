@@ -1,6 +1,7 @@
 // Graphs: the admissions work over a period, drawn day by day (or month by month for long periods), plus where the
 // leads came from, how far they got, which courses they asked for, and who did the work. Days are India days (IST).
 // RLS decides which rows count; branchId only narrows head office.
+import { withMoney } from '@/modules/reports/money'
 import { sql, type SQL } from 'drizzle-orm'
 import { assertCan } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
@@ -13,6 +14,8 @@ export type GraphPoint = { key: string; calls: number; leads: number; visits: nu
 }
 export type Ranked = { name: string; count: number; extra?: number }
 export type Graphs = {
+  /** false without Reports → "See money": the money in here is 0 and the page hides it */
+  money: boolean
   from: string; to: string; by: 'day' | 'month'
   series: GraphPoint[]
   totals: Omit<GraphPoint, 'key'>
@@ -120,7 +123,7 @@ export async function graphs(tx: Tx, actor: Actor, q: { from: string; to: string
   series.forEach((s, i) => { s.discontinued = holds.series[i]?.discontinued ?? 0 })
   totals.discontinued = holds.totals.discontinued
 
-  return {
+  return withMoney(actor, {
     from: q.from, to: q.to, by, series, totals, holds,
     months: months.map((m) => ({ key: m.k, leads: n(m.leads), registrations: n(m.registrations), collected: n(m.collected) })),
     regCourses: regCourses.map((r) => ({ name: r.name, count: n(r.count), fee: n(r.fee) })),
@@ -133,5 +136,5 @@ export async function graphs(tx: Tx, actor: Actor, q: { from: string; to: string
     staff: staff.map((s) => ({ name: s.name, calls: n(s.calls), visits: n(s.visits), registrations: n(s.registrations) }))
       .filter((s) => s.calls + s.visits + s.registrations > 0).sort((a, c) => c.calls + c.visits * 3 + c.registrations * 10 - (a.calls + a.visits * 3 + a.registrations * 10)).slice(0, 12),
     branches: branches.map((r) => ({ name: r.name, leads: n(r.leads), registrations: n(r.registrations), collected: n(r.collected) })),
-  }
+  }, ['total'])
 }

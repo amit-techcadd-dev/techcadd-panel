@@ -272,7 +272,7 @@ export async function registerStudentAction(input: CreateRegistrationInput, link
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => {
     const r = await createRegistration(tx, actor, input)
-    if (linkId) await markRegLinkUsed(tx, linkId, r.id)
+    if (linkId) { assertCan(actor, 'create', 'reglink'); await markRegLinkUsed(tx, linkId, r.id) }
     return { id: r.id, regNo: r.regNo }
   }))
   if (res.ok) revalidatePath('/', 'layout')
@@ -663,7 +663,7 @@ export async function requestCertificateAction(registrationId: string, wording?:
 /** What a certificate would print (course name, tools / modules), to start the request form from. */
 export async function certificateWordingAction(registrationId: string) {
   const { actor } = await getActor()
-  return run(() => withTenant(actor, (tx) => certificateWording(tx, z.string().uuid().parse(registrationId))))
+  return run(() => { assertCan(actor, 'read', 'certificate'); return withTenant(actor, (tx) => certificateWording(tx, z.string().uuid().parse(registrationId))) })
 }
 
 export async function approveCertificateAction(requestId: string) {
@@ -919,7 +919,7 @@ export async function disableTwoFactorAction(password: string): Promise<ActionRe
 }
 
 // ---- Top bar: search everything, and the bell --------------------------------------------------
-import { can } from '@/lib/auth/permissions'
+import { assertCan, can } from '@/lib/auth/permissions'
 import { myAlerts, type Alert } from '@/modules/home/service'
 
 export type SearchHit = { kind: 'Random call' | 'Lead' | 'Visited enquiry' | 'Registration'; title: string; sub: string; href: string }
@@ -1262,7 +1262,7 @@ export async function setRegistrationLettersAction(registrationId: string, v: { 
 }
 export async function registrationLettersAction(registrationId: string) {
   const { actor } = await getActor()
-  return run(() => withTenant(actor, async (tx) => ({ letters: await registrationLetters(tx, registrationId), templates: await listTemplates(tx), options: await registrationOptions(tx, registrationId) })))
+  return run(() => withTenant(actor, async (tx) => (assertCan(actor, 'update', 'registration'), { letters: await registrationLetters(tx, registrationId), templates: await listTemplates(tx), options: await registrationOptions(tx, registrationId) })))
 }
 /** Edit registration: project certificate, mode of classes and internship letters, saved together. */
 export async function saveRegistrationEditAction(registrationId: string, v: { projectCertificate: boolean; classModeId: string | null; offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null; companyId?: string | null }) {
@@ -1321,10 +1321,12 @@ export async function decideTrainerRequestAction(id: string, accept: boolean, no
   return res
 }
 
-// ---- Settings (head office): e-mail, WhatsApp, SMS, reminders, scheduled jobs, webhooks and API keys
-async function headOffice() {
+// ---- Settings: e-mail, WhatsApp, SMS, reminders, scheduled jobs, webhooks and API keys. They are the same for every
+// branch, so they need the tick (Settings → E-mail, WhatsApp & connections) on a head-office login (one with no branch).
+async function headOffice(perm: ['integrations', 'setting'] | ['campaigns', 'broadcast'] = ['integrations', 'setting']) {
   const { actor } = await getActor()
-  if (actor.role !== 'super_admin') throw new Error('Only head office can change these settings')
+  if (!can(actor, perm[0], perm[1])) throw new Error(perm[1] === 'broadcast' ? 'Setting up campaigns needs “Set up campaigns” (Bulk WhatsApp)' : 'These settings need “E-mail, WhatsApp & connections” (Settings)')
+  if (actor.role !== 'super_admin' && actor.branchId) throw new Error('These are set for every branch: only a head-office login changes them')
   return actor
 }
 const settingsSaved = () => { dropConfigCache(); revalidatePath('/settings') }
@@ -1665,7 +1667,10 @@ export async function removeAnnouncementAction(id: string) {
 // ---- Teaching: syllabus, the day's class, tests, notes, calendar, help from trainers (modules/teaching/service.ts)
 export async function syllabusAction(courseId: string) {
   const { actor } = await getActor()
-  return run(() => withTenant(actor, (tx) => courseSyllabus(tx, courseId, actor)))
+  return run(() => {
+    if (!can(actor, 'read', 'teaching') && !can(actor, 'read', 'catalog')) throw new Error('Forbidden: syllabus')
+    return withTenant(actor, (tx) => courseSyllabus(tx, courseId, actor))
+  })
 }
 /** Head office approves a syllabus change (it goes live for every branch) or turns it down; its author may withdraw it. */
 export async function decideSyllabusChangeAction(changeId: string, approve: boolean, note: string | null) {
@@ -1739,7 +1744,10 @@ export async function deleteTestAction(testId: string) {
 }
 export async function listNotesAction(batchId: string | null) {
   const { actor } = await getActor()
-  return run(() => withTenant(actor, (tx) => listNotes(tx, actor, batchId)))
+  return run(() => {
+    if (actor.role !== 'student' && !can(actor, 'read', 'teaching')) throw new Error('Forbidden: notes') // trainers (and students: their batches')
+    return withTenant(actor, (tx) => listNotes(tx, actor, batchId))
+  })
 }
 export async function deleteNoteAction(id: string) {
   const { actor } = await getActor()
@@ -1800,7 +1808,7 @@ export async function closeHelpAction(requestId: string, outcome: 'done' | 'canc
 // ---- Bulk WhatsApp (modules/notifications/broadcasts.ts) ----------------------------------------------------------
 /** Settings → WhatsApp campaigns: adds (id null) or changes a campaign. Head office only. */
 export async function saveWaCampaignAction(id: string | null, input: CampaignInput) {
-  const res = await run(async () => { const a = await headOffice(); return withTenant(a, async (tx) => (await saveCampaign(tx, a, id, input)).id) })
+  const res = await run(async () => { const a = await headOffice(['campaigns', 'broadcast']); return withTenant(a, async (tx) => (await saveCampaign(tx, a, id, input)).id) })
   if (res.ok) { revalidatePath('/settings'); revalidatePath('/whatsapp') }
   return res
 }

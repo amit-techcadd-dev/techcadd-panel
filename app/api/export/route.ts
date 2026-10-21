@@ -26,7 +26,7 @@ function readQuery(raw: string | null): ListQuery {
 }
 
 // Downloads a list as Excel, CSV or PDF: GET /api/export?list=fees&format=xlsx&query={...}
-// Only for those who may open the list's page; every download is written to the activity log.
+// Only for those who may open the list's page and have its Download tick; every download is written to the activity log.
 export async function GET(req: Request) {
   const url = new URL(req.url)
   const def = EXPORTS[url.searchParams.get('list') ?? '']
@@ -34,6 +34,7 @@ export async function GET(req: Request) {
   if (!def || !(format in TYPES)) return new Response('Unknown list or format', { status: 400 })
   const b = await loadPanelBase()
   if (b.mustChange || b.session.role === 'student' || !b.modules.includes(def.module)) return new Response('Forbidden', { status: 403 })
+  if (!b.ok(def.perm[0], def.perm[1])) return new Response('Downloading this list needs its “Download” tick (Roles & permissions)', { status: 403 })
   const query = readQuery(url.searchParams.get('query'))
   try {
     const rows = await withTenant(b.actor, async (tx) => {

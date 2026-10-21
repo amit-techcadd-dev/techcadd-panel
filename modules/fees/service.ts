@@ -91,6 +91,7 @@ export async function recordPayment(tx: Tx, actor: Actor, raw: RecordPaymentInpu
 
   const today = todayIST()
   if (input.paidOn && input.paidOn > today) throw new Error('The payment date cannot be in the future')
+  if (input.paidOn && input.paidOn < today && !can(actor, 'backdate', 'fee')) throw new Error('Recording a payment on an earlier date needs “Back-date payments” (Fees)')
   if (input.paidOn && input.paidOn < String(reg.enrollmentDate)) throw new Error('The payment date cannot be before the registration date')
   // The same transfer or cheque is not taken twice (a reversed payment — e.g. entered wrongly — does not count).
   if (input.txnRef && paymentChannel(mode.value) !== 'cash') {
@@ -201,7 +202,7 @@ export async function writeFeePlan(tx: Tx, reg: RegRef, balance: number, raw: Fe
 
 /** Accounts (or whoever may change fees) sets or changes how the rest of a student's fee is paid. */
 export async function setFeePlan(tx: Tx, actor: Actor, raw: { registrationId: string; plan: FeePlanInput }) {
-  assertCan(actor, 'update', 'fee')
+  assertCan(actor, 'plan', 'fee')
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, z.string().uuid().parse(raw.registrationId))).for('update')
   if (!reg) throw new Error('Registration not found')
   assertOpenFees(reg)
@@ -262,7 +263,7 @@ export async function changeTotalFee(tx: Tx, actor: Actor, raw: FeeChangeInput) 
 
 /** Admissions asks accounts to change a student's total fees. One open request per registration. */
 export async function requestFeeChange(tx: Tx, actor: Actor, raw: FeeChangeInput) {
-  if (!can(actor, 'update', 'registration') && !can(actor, 'create', 'registration')) throw new Error('Forbidden: request a fee change')
+  assertCan(actor, 'request', 'fee')
   const input = feeChangeInput.parse(raw)
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, input.registrationId))
   if (!reg) throw new Error('Registration not found')
@@ -330,7 +331,7 @@ export type FeeRemarkRow = {
 }
 
 /** Who fixes a remark: whoever collects or changes fees (and branch heads). */
-export const mayFixFees = (a: Actor) => can(a, 'create', 'fee') || can(a, 'update', 'fee') || can(a, 'approve', 'fee')
+export const mayFixFees = (a: Actor) => can(a, 'create', 'fee') || can(a, 'update', 'fee') || can(a, 'approve', 'fee') || can(a, 'discount', 'fee')
 
 /** Accounts raises a remark on a student's fees, or on one of their receipts. */
 export async function raiseFeeRemark(tx: Tx, actor: Actor, raw: FeeRemarkInput) {
@@ -396,8 +397,8 @@ export type ReversalInput = z.infer<typeof reversalInput>
  * installments grow by it. Only who approves fees (branch manager, head office) does this; once per payment.
  */
 export async function reversePayment(tx: Tx, actor: Actor, raw: ReversalInput) {
-  assertCan(actor, 'approve', 'fee')
   const input = reversalInput.parse(raw)
+  assertCan(actor, input.kind === 'refund' ? 'refund' : 'approve', 'fee') // a refund and reversing a wrong entry are separate ticks
   if (input.kind === 'refund' && !input.refundMode) throw new Error('Say how the money was given back (cash, UPI, bank transfer…)')
   const [p] = (await tx.execute<{ id: string; amount: number; registration_id: string; branch_id: string }>(sql`
     select pay.id, pay.amount, pay.registration_id, pay.branch_id from receipts rc join payments pay on pay.id = rc.payment_id where rc.receipt_no = ${input.receiptNo}`)).rows
@@ -448,7 +449,7 @@ export async function recordPaymentWithProof(tx: Tx, actor: Actor, raw: RecordPa
 export async function applyDiscount(tx: Tx, actor: Actor, raw: DiscountInput) {
   // No fixed limit: whoever takes payments (counselors) or changes fees gives the discount the student needs, with a
   // reason; it is in the fee history and the activity log, and accounts can raise a remark on it.
-  if (!can(actor, 'create', 'fee') && !can(actor, 'update', 'fee') && !can(actor, 'approve', 'fee')) throw new Error('Forbidden: discount fee')
+  assertCan(actor, 'discount', 'fee')
   const input = discountInput.parse(raw)
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, input.registrationId)).for('update')
   if (!reg) throw new Error('Registration not found')
@@ -707,7 +708,7 @@ export type StudentFees = {
 
 /** Everything about one student's fees, for their fees page. Open to accounts and to admissions (who can only send requests). */
 export async function studentFees(tx: Tx, actor: Actor, rawId: string): Promise<StudentFees | null> {
-  if (!can(actor, 'read', 'fee') && !can(actor, 'read', 'registration')) throw new Error('Forbidden: read fee')
+  if (!can(actor, 'read', 'fee')) throw new Error('Forbidden: read fee') // seeing students is not seeing their fees
   const id = z.string().uuid().safeParse(rawId)
   if (!id.success) return null
   const res = await tx.execute<Record<string, never>>(sql`
@@ -751,7 +752,7 @@ export async function studentFees(tx: Tx, actor: Actor, rawId: string): Promise<
     ledger: led.rows.map((l) => ({ at: iso(l.created_at)!, type: l.type, amount: l.amount, note: l.note, by: l.by })),
     requests: req.rows.map((q) => ({ id: q.id, status: q.status, currentTotal: q.current_total, newTotal: q.new_total, plan: q.requested_plan, reason: q.reason, requestedBy: q.requested_by, requestedAt: iso(q.requested_at)!, decidedBy: q.decided_by, decidedAt: iso(q.decided_at), decisionNote: q.decision_note })),
     remarks,
-    oldPayments: oldPay.map((x) => ({ paidOn: x.paid_on, amount: Number(x.amount), mode: x.mode, receiptNo: x.receipt_no, bookNo: x.book_no, note: x.note })),
+    oldPayments: (can(actor, 'read', 'receipt') ? oldPay : oldPay.map((x) => ({ ...x, receipt_no: null, book_no: null }))).map((x) => ({ paidOn: x.paid_on, amount: Number(x.amount), mode: x.mode, receiptNo: x.receipt_no, bookNo: x.book_no, note: x.note })),
     legacyRegNo: legacy?.legacy_reg_no ?? null,
   }
 }
