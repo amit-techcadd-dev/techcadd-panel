@@ -28,17 +28,17 @@ export function TransferForm({ row, branches, onClose, onDone }: { row: MoveRow;
     start(async () => {
       const res = await requestTransferAction({ registrationId: row.id, toBranchId: to, reason })
       if (!res.ok) return setError(res.error)
-      onDone(`Transfer of ${row.regNo} sent to ${branches.find((b) => b.id === to)?.name}: it moves once they accept`)
+      onDone(`Transfer request for ${row.regNo} sent to ${branches.find((b) => b.id === to)?.name}: nothing moves until their counselor accepts`)
     })
   }
   return (
-    <Modal title={`Transfer ${row.regNo}`} onClose={onClose}>
-      <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name}. The other branch accepts it; until then the student stays here. On acceptance they get the student, the course, what is still to pay and the coming installments; payments and receipts made here stay here.</p>
+    <Modal title={`Request transfer — ${row.regNo}`} onClose={onClose}>
+      <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name}. The other branch’s counselor accepts it; until then nothing moves and the student stays here. On acceptance they get the student, the course, what is still to pay and the coming installments; payments and receipts made here stay here.</p>
       <form onSubmit={submit}>
         <div className="form-grid"><label>Move to branch<span className="required-mark">*</span><select value={to} required onChange={(e) => { setTo(e.target.value); setError('') }}><option value="" disabled>Select branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label></div>
         <label className="full-label">Reason<span className="required-mark">*</span><textarea value={reason} required onChange={(e) => { setReason(e.target.value); setError('') }} placeholder="e.g. Family moved to Phagwara" /></label>
         {error && <p role="alert" className="form-problem">{error}</p>}
-        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Sending…' : 'Ask for transfer'}</button></div>
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Sending…' : 'Send transfer request'}</button></div>
       </form>
     </Modal>
   )
@@ -58,12 +58,12 @@ export function ShareForm({ row, branches, onClose, onDone }: { row: MoveRow; br
     start(async () => {
       const res = await askShareAction({ registrationId: row.id, toBranchId: to, mode, schedule: schedule || null, note })
       if (!res.ok) return setError(res.error)
-      onDone(`${row.regNo}: asked ${branches.find((b) => b.id === to)?.name} to take them for classes; they choose the batch when they accept`)
+      onDone(`Class request for ${row.regNo} sent to ${branches.find((b) => b.id === to)?.name}: their counselor accepts, then their academic manager assigns a trainer`)
     })
   }
   return (
-    <Modal title={`Classes in another branch — ${row.regNo}`} onClose={onClose}>
-      <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name} stays a student of this branch (fees, certificate and records stay here). The other branch puts them in one of its batches; the attendance and marks there count here. They see only this student, never the fees.</p>
+    <Modal title={`Request class — ${row.regNo}`} onClose={onClose}>
+      <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name} stays a student of this branch: the registration number, fees, certificate and records do not change. The other branch’s counselor accepts and its academic manager puts them in a batch with a trainer; the attendance and marks there count here. They see only this student, never the fees.</p>
       <form onSubmit={submit}>
         <div className="form-grid">
           <label>Branch<span className="required-mark">*</span><select value={to} required onChange={(e) => { setTo(e.target.value); setError('') }}><option value="" disabled>Select branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
@@ -72,7 +72,7 @@ export function ShareForm({ row, branches, onClose, onDone }: { row: MoveRow; br
         </div>
         <label className="full-label">Why<span className="required-mark">*</span><textarea value={note} required onChange={(e) => { setNote(e.target.value); setError('') }} placeholder="e.g. Lives near Mohali; comes there three days a week" /></label>
         {error && <p role="alert" className="form-problem">{error}</p>}
-        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Sending…' : 'Ask the branch'}</button></div>
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Sending…' : 'Send class request'}</button></div>
       </form>
     </Modal>
   )
@@ -89,7 +89,7 @@ export function NewMoveButton({ kind, branches, onDone }: { kind: 'transfer' | '
   const others = row ? branches.filter((b) => b.id !== row.branchId) : []
   return (
     <>
-      <button type="button" className="button primary" onClick={() => setOpen(true)}><Icon size={16} /> {kind === 'transfer' ? 'New transfer' : 'Share a student'}</button>
+      <button type="button" className="button primary" onClick={() => setOpen(true)}><Icon size={16} /> {kind === 'transfer' ? 'Request Transfer' : 'Request Class'}</button>
       {open && !row && <PickStudent kind={kind} onPick={setRow} onClose={close} />}
       {row && (kind === 'transfer'
         ? <TransferForm row={row} branches={others} onClose={close} onDone={done} />
@@ -115,7 +115,7 @@ function PickStudent({ kind, onPick, onClose }: { kind: 'transfer' | 'share'; on
   }, [q])
   const why = kind === 'share' ? 'Only an active student can take classes in another branch.' : 'Only an active or on-hold student can be transferred.'
   return (
-    <Modal title={kind === 'transfer' ? 'New transfer: choose the student' : 'Share a student: choose the student'} onClose={onClose}>
+    <Modal title={kind === 'transfer' ? 'Request transfer: choose the student' : 'Request class: choose the student'} onClose={onClose}>
       <div className="form-grid" style={{ gridTemplateColumns: '1fr' }}>
         <label style={{ position: 'relative' }}>Student
           <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, phone or registration ID" style={{ paddingLeft: 38 }} />

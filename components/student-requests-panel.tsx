@@ -14,7 +14,7 @@ import type { TransferRow } from '@/modules/registrations/transfer'
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 type Item = { kind: 'transfer'; row: TransferRow } | { kind: 'share'; row: ShareRow }
 const regNo = (i: Item) => (i.kind === 'transfer' ? i.row.toRegNo ?? i.row.fromRegNo : i.row.regNo)
-const KIND = { transfer: ['Transfer', 'status-violet'], share: ['Shared', 'status-blue'] } as const
+const KIND = { transfer: ['Request Transfer', 'status-violet'], share: ['Request Class', 'status-blue'] } as const
 
 export function StudentRequestsPanel({ acceptTransfers, acceptShares, placeTransfers, placeShares, canAccept, canPlace, batches, scope }: {
   acceptTransfers: TransferRow[]; acceptShares: ShareRow[]; placeTransfers: TransferRow[]; placeShares: ShareRow[]
@@ -72,7 +72,7 @@ export function StudentRequestsPanel({ acceptTransfers, acceptShares, placeTrans
         <div>
           <p className="eyebrow">Admissions / Student Requests</p>
           <h1>Student requests</h1>
-          <p className="subheading">Students another branch sends here{scope ? ` · ${scope}` : ''}: moving here for good (transfer) or coming for some classes (shared). The counselor accepts them, then the academic manager puts each one in a batch, with its trainer.</p>
+          <p className="subheading">Requests from other branches{scope ? ` · ${scope}` : ''}. Request Transfer: the student moves here for good (registration, fees still due and login come once accepted). Request Class: the student only comes for some classes (registration and fees stay at their branch). The counselor accepts, then the academic manager assigns a trainer’s batch.</p>
         </div>
       </div>
       <div className="table-summary">
@@ -128,7 +128,7 @@ export function StudentRequestsPanel({ acceptTransfers, acceptShares, placeTrans
       {share && (
         <Modal title={`${share.accept ? 'Accept' : 'Turn down'} — ${share.row.name}`} onClose={() => setShare(null)}>
           <p className="section-hint" style={{ margin: '-8px 0 14px' }}>
-            {share.accept ? `${share.row.name} (${share.row.regNo}, ${share.row.fromBranch}) comes here for some classes; the academic manager then puts them in a batch, with a trainer. Fees, certificate and records stay at ${share.row.fromBranch}, where the classes here count.` : `${share.row.name} keeps taking classes at ${share.row.fromBranch} only.`}
+            {share.accept ? `${share.row.name} (${share.row.regNo}, ${share.row.fromBranch}) comes here for some classes only: their registration number and fees do not change. The academic manager then puts them in a batch, with a trainer. Fees, certificate and records stay at ${share.row.fromBranch}, where the classes here count.` : `${share.row.name} keeps taking classes at ${share.row.fromBranch} only.`}
           </p>
           <label className="full-label">{share.accept ? 'Note (optional)' : 'Reason'}{!share.accept && <span className="required-mark">*</span>}<textarea value={note} onChange={(e) => { setNote(e.target.value); setError('') }} placeholder={share.accept ? 'e.g. Tue/Thu evenings suit us' : 'e.g. No seat in this course'} /></label>
           {error && <p role="alert" className="form-problem">{error}</p>}

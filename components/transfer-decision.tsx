@@ -1,10 +1,11 @@
 'use client'
 // Accepting or turning down a student another branch moves here (Transfers and Student Requests). Accepting first checks
-// who the student is in this branch: a record with the same mobile is used only if it is them.
+// who the student is in this branch: a record with the same mobile is used only if it is them. Once accepted, a popup
+// lists everything that moved (nothing moves before).
 import { useEffect, useState, useTransition } from 'react'
 import { acceptTransferAction, rejectTransferAction, transferPersonCheckAction } from '@/app/actions'
 import { Modal } from '@/components/modal'
-import type { PersonMatch, TransferRow } from '@/modules/registrations/transfer'
+import type { PersonMatch, TransferDone, TransferRow } from '@/modules/registrations/transfer'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 
@@ -14,6 +15,7 @@ export function TransferDecision({ row, accept, onClose, onDone }: { row: Transf
   const [pending, start] = useTransition()
   const [match, setMatch] = useState<PersonMatch | null>(null)
   const [same, setSame] = useState(false)
+  const [moved, setMoved] = useState<TransferDone | null>(null)
   useEffect(() => {
     if (!accept) return
     let live = true
@@ -28,8 +30,33 @@ export function TransferDecision({ row, accept, onClose, onDone }: { row: Transf
     start(async () => {
       const res = accept ? await acceptTransferAction(row.id, note || null, same) : await rejectTransferAction(row.id, note)
       if (!res.ok) return setError(res.error)
-      onDone(accept ? `${row.name} is now ${(res.data as { regNo: string }).regNo} in ${row.toBranch}` : `Transfer of ${row.name} turned down`)
+      if (accept) return setMoved(res.data as TransferDone)
+      onDone(`Transfer of ${row.name} turned down`)
     })
+  }
+
+  if (moved) {
+    const facts: [string, string][] = [
+      ['Registration', `${moved.fromRegNo} (${moved.fromBranch}) → ${moved.regNo} (${moved.toBranch})`],
+      ['Student record', moved.person === 'new record' ? 'A new record made in this branch' : 'Added to the record this branch already had'],
+      ['Total fees', inr(moved.charged)],
+      ['Discount given there', moved.discounted ? inr(moved.discounted) : 'None'],
+      [`Paid at ${moved.fromBranch}`, inr(moved.paid)],
+      ['Still to pay here', moved.balance > 0 ? inr(moved.balance) : 'Nothing'],
+      ['Coming installments', moved.installments ? `${moved.installments} moved` : 'None'],
+      ['Documents', moved.documents ? `${moved.documents} copied (photo, ID…)` : 'None'],
+      ['Classes counted', moved.classes ? `${moved.present} attended of ${moved.classes}` : 'None yet'],
+      ['Student login', moved.login ? 'Moved here (signed out once)' : 'No login to move'],
+    ]
+    return (
+      <Modal title={`Transfer done — ${row.name}`} onClose={() => onDone(`${row.name} is now ${moved.regNo} in ${moved.toBranch}`)}>
+        <p className="section-hint" style={{ margin: '-8px 0 14px' }}>Everything below moved to {moved.toBranch}. Payments and receipts made at {moved.fromBranch} stay there; {moved.fromRegNo} is now marked Transferred.</p>
+        <div className="review-card" style={{ display: 'block' }}>
+          {facts.map(([k, v]) => <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '5px 0', fontSize: 13 }}><span style={{ color: '#5b6480' }}>{k}</span><b style={{ textAlign: 'right' }}>{v}</b></div>)}
+        </div>
+        <div className="modal-actions"><a className="button secondary" href={`/fees/${moved.registrationId}`}>Open fees</a><button type="button" className="button primary" onClick={() => onDone(`${row.name} is now ${moved.regNo} in ${moved.toBranch}`)}>Done</button></div>
+      </Modal>
+    )
   }
 
   return (

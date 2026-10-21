@@ -74,6 +74,7 @@ async function main() {
       await tx.execute(sql`select set_config('app.is_super', 'true', true)`)
       const done = await acceptTransferIn(tx, counselorB, t.id, null)
       check('new registration numbered in Phagwara', /^REG-\d{4}-TRB-\d{4}$/.test(done.regNo), done.regNo)
+      check('the summary shown once done: 10,000 paid, 18,000 due, the installment, the login', done.paid === 1000000 && done.balance === 1800000 && done.installments === 1 && done.login && done.person === 'new record', JSON.stringify(done))
       const nb = await getBalance(tx, done.registrationId), ob = await getBalance(tx, reg.id)
       check('the balance carries over exactly: 30,000 charged, 2,000 off, 10,000 paid, 18,000 due', nb.charged === 3000000 && nb.discounted === 200000 && nb.paid === 1000000 && nb.balance === 1800000, JSON.stringify(nb))
       const [ntf] = (await tx.execute<{ total_fee: number }>(sql`select total_fee from registrations where id = ${done.registrationId}`)).rows

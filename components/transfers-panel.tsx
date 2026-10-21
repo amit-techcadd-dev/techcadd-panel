@@ -38,9 +38,9 @@ export function TransfersPanel({ rows, canAccept, canCancel, newBranches, scope 
     <section className="page-container table-page">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">Admissions / Transfers</p>
-          <h1>Student transfers</h1>
-          <p className="subheading">Students moving between branches{scope ? ` · ${scope}` : ''}. The branch a student leaves asks (New transfer, or Registrations → transfer icon); the branch they go to accepts here. Until then the student stays where they are.</p>
+          <p className="eyebrow">Admissions / Transfer Requests</p>
+          <h1>Transfer requests</h1>
+          <p className="subheading">Students moving between branches{scope ? ` · ${scope}` : ''}. The branch a student leaves sends a request (Request Transfer, or Registrations → transfer icon); the counselor of the branch they go to accepts here or in Student Requests. Nothing moves until then: on acceptance the registration, fees still due, installments, documents and login move.</p>
         </div>
         <div className="heading-actions"><ExportButton list="transfers" />{newBranches.length > 0 && <NewMoveButton kind="transfer" branches={newBranches} onDone={() => router.refresh()} />}</div>
       </div>

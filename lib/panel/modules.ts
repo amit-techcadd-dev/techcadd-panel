@@ -71,7 +71,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Settings', path: '/settings', group: 'Administration', allowed: () => true },
 ]
 /** What the menu and the breadcrumb show, where it differs from the key. */
-export const LABEL: Partial<Record<ModuleKey, string>> = { Enquiry: 'Visited Enquiry', Collection: 'Collections' }
+export const LABEL: Partial<Record<ModuleKey, string>> = { Enquiry: 'Visited Enquiry', Collection: 'Collections', Transfers: 'Transfer Requests', 'Shared Students': 'Class Requests' }
 export const labelOf = (k: ModuleKey) => LABEL[k] ?? k
 /** What each page is for, shown as a tooltip on the menu. */
 export const ABOUT: Record<ModuleKey, string> = {
@@ -90,9 +90,9 @@ export const ABOUT: Record<ModuleKey, string> = {
   Enquiry: 'People who visited the branch: record and follow up their enquiry.',
   Registration: 'Enrol students from enquiries or directly, and set them active, on hold or discontinued.',
   'Enquiry Update': 'Find an enquiry by phone number and update its status.',
-  Transfers: 'Move a student to another branch: ask, accept or reject.',
-  'Shared Students': 'Students taking some classes in another branch.',
-  'Student Requests': 'Students coming in from another branch: accept them, then put them in a trainer’s batch.',
+  Transfers: 'Request Transfer: move a student to another branch for good (registration, fees and login move once accepted).',
+  'Shared Students': 'Request Class: a student takes some classes in another branch; registration and fees stay at home.',
+  'Student Requests': 'Class and transfer requests from other branches: the counselor accepts, the academic manager assigns a trainer.',
   'Certificate Requests': 'Certificate requests and what still blocks them (fees, attendance, capstone).',
   'Issue Certificate': 'Issue approved certificates and e-mail them to the students.',
   'Print Certificates': 'Certificates issued and waiting to be printed. Downloading one marks it printed.',

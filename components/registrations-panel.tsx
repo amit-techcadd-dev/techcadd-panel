@@ -78,7 +78,7 @@ export function RegistrationsPanel({
   const [docsFor, setDocsFor] = useState<RegistrationRow | null>(null)
   const [viewing, setViewing] = useState<RegistrationRow | null>(null)
   // who may be moved or shared: the same rules for the row's icons and the buttons in View
-  const canTransfer = (r: RegistrationRow) => canReactivate && transferBranches.length > 0 && movable('transfer', r)
+  const canTransfer = (r: RegistrationRow) => transferBranches.length > 0 && movable('transfer', r)
   const canShare = (r: RegistrationRow) => shareBranches.length > 0 && movable('share', r)
   // everything that can be done to a registration: icons in its row, labelled buttons in its View popup (delete comes last in both)
   const actionsFor = (r: RegistrationRow): { key: string; label: string; aria: string; title: string; icon: typeof Eye; href?: string; newTab?: boolean; run?: () => void }[] => [
@@ -90,8 +90,8 @@ export function RegistrationsPanel({
       { key: 'dates', label: 'Edit dates', aria: `Edit dates of ${r.regNo}`, title: 'Edit dates (back-date)', icon: CalendarClock, run: () => setDating(r) },
     ] : []),
     ...(canUpdate && REG_TRANSITIONS[r.status].length > 0 && (r.status !== 'discontinued' || canReactivate) ? [{ key: 'status', label: 'Update status', aria: `Update status of ${r.regNo}`, title: 'Update status: active, on hold, discontinued', icon: RefreshCw, run: () => setEditing(r) }] : []),
-    ...(canTransfer(r) ? [{ key: 'transfer', label: 'Transfer', aria: `Transfer ${r.regNo}`, title: 'Transfer to another branch', icon: ArrowRightLeft, run: () => setMoving(r) }] : []),
-    ...(canShare(r) ? [{ key: 'share', label: 'Share', aria: `Share ${r.regNo} with another branch`, title: 'Classes in another branch too (shared student)', icon: Share2, run: () => setSharing(r) }] : []),
+    ...(canTransfer(r) ? [{ key: 'transfer', label: 'Request Transfer', aria: `Request transfer of ${r.regNo}`, title: 'Request transfer: move to another branch for good', icon: ArrowRightLeft, run: () => setMoving(r) }] : []),
+    ...(canShare(r) ? [{ key: 'share', label: 'Request Class', aria: `Request classes for ${r.regNo} in another branch`, title: 'Request class: also take classes in another branch (registration and fees stay here)', icon: Share2, run: () => setSharing(r) }] : []),
   ]
   const [dating, setDating] = useState<RegistrationRow | null>(null)
   const [lettersFor, setLettersFor] = useState<RegistrationRow | null>(null)

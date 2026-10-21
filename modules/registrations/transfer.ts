@@ -96,6 +96,12 @@ export type PersonMatch =
   | { kind: 'none' } // no record with this mobile: a new one is made
   | { kind: 'same' | 'maybe' | 'other' | 'login'; existing: PersonFacts & { id: string }; student: PersonFacts; why: string }
 export type AcceptOpts = { samePerson?: boolean }
+/** What an accepted transfer moved, shown to the accepting branch once it is done. */
+export type TransferDone = {
+  regNo: string; registrationId: string; fromRegNo: string; fromBranch: string; toBranch: string
+  charged: number; discounted: number; paid: number; balance: number
+  installments: number; documents: number; classes: number; present: number; login: boolean; person: 'new record' | 'existing record'
+}
 
 const norm = (s: unknown) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ')
 const dayOf = (v: unknown) => (v == null ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10))
@@ -176,7 +182,8 @@ export async function acceptTransferIn(tx: Tx, actor: Actor, transferId: string,
         from person_occupations where person_id = ${oldPerson} order by valid_from desc limit 1`)
     }
     // the student's login follows them (and is signed out once, so it opens on the new branch)
-    if (p.user_id && !np.user_id) {
+    const loginMoved = !!(p.user_id && !np.user_id)
+    if (loginMoved) {
       await tx.execute(sql`update persons set user_id = null where id = ${oldPerson}`)
       await tx.execute(sql`update persons set user_id = ${p.user_id as string} where id = ${np.id}`)
       await tx.execute(sql`update users set branch_id = ${to}, password_changed_at = now() where id = ${p.user_id as string}`)
@@ -208,8 +215,8 @@ export async function acceptTransferIn(tx: Tx, actor: Actor, transferId: string,
         prior_present = o.prior_present + (select count(*) filter (where a.present) from attendance a where a.registration_id = o.id),
         prior_capstone_ok = o.prior_capstone_ok or exists (select 1 from assessments x where x.registration_id = o.id and x.kind = 'capstone' and x.approved_at is not null)
       from registrations o where o.id = ${t.from_registration_id} and n.id = ${nr.id}`)
-    await tx.execute(sql`insert into installments (branch_id, registration_id, due_date, amount) select ${to}, ${nr.id}, due_date, amount from installments where registration_id = ${t.from_registration_id} and status = 'scheduled'`)
-    await tx.execute(sql`
+    const inst = await tx.execute(sql`insert into installments (branch_id, registration_id, due_date, amount) select ${to}, ${nr.id}, due_date, amount from installments where registration_id = ${t.from_registration_id} and status = 'scheduled'`)
+    const docs = await tx.execute(sql`
       insert into registration_documents (branch_id, registration_id, kind, file_name, mime, size_bytes, sha256, data, uploaded_by, uploaded_at)
       select ${to}, ${nr.id}, kind, file_name, mime, size_bytes, sha256, data, uploaded_by, uploaded_at from registration_documents
       where registration_id = ${t.from_registration_id} and payment_id is null and kind not in ('payment_proof', 'payment_slip')`)
@@ -226,7 +233,14 @@ export async function acceptTransferIn(tx: Tx, actor: Actor, transferId: string,
 
     await tx.execute(sql`update registration_transfers set status = 'accepted', to_registration_id = ${nr.id}, decided_by = ${actor.userId}, decided_at = now(), decision_note = ${note?.trim().slice(0, 500) || null} where id = ${id}`)
     await audit(tx, actor, { action: 'accept_transfer', entity: 'registration_transfer', entityId: id, after: { from: fromNo, to: regNo, balance: bal.balance, person: match.kind === 'none' ? 'new record' : `existing record (${match.kind === 'same' ? match.why : 'confirmed by the branch'})` } })
-    return { regNo, registrationId: nr.id }
+    const [cls] = (await tx.execute<{ classes: number; present: number }>(sql`select prior_sessions::int as classes, prior_present::int as present from registrations where id = ${nr.id}`)).rows
+    const done: TransferDone = {
+      regNo, registrationId: nr.id, fromRegNo: fromNo, fromBranch: names.from_name, toBranch: names.to_name,
+      charged: bal.charged, discounted: bal.discounted, paid: bal.paid, balance: bal.balance,
+      installments: inst.rowCount ?? 0, documents: docs.rowCount ?? 0, classes: cls?.classes ?? 0, present: cls?.present ?? 0,
+      login: loginMoved, person: match.kind === 'none' ? 'new record' : 'existing record',
+    }
+    return done
   }
 }
 

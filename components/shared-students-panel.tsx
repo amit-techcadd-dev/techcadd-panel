@@ -51,9 +51,9 @@ export function SharedStudentsPanel({ rows, batches, canHost, canPlace, canAsk, 
     <section className="page-container table-page">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">Admissions / Shared Students</p>
-          <h1>Shared students</h1>
-          <p className="subheading">Students who also take classes in another branch{scope ? ` · ${scope}` : ''}. Their own branch asks (Share a student, or Registrations → share icon); the other branch accepts here (or in Student Requests) and puts them in one of its batches, with a trainer. Fees, certificate and records stay with their own branch, where the classes taken here count.</p>
+          <p className="eyebrow">Admissions / Class Requests</p>
+          <h1>Class requests</h1>
+          <p className="subheading">Students who also take classes in another branch{scope ? ` · ${scope}` : ''}. Their own branch sends a request (Request Class, or Registrations → share icon); the other branch’s counselor accepts here or in Student Requests, and its academic manager puts them in a batch with a trainer. The registration number, fees, certificate and records do not change: they stay with their own branch, where the classes taken here count.</p>
         </div>
         {newBranches.length > 0 && <div className="heading-actions"><NewMoveButton kind="share" branches={newBranches} onDone={() => router.refresh()} /></div>}
       </div>
