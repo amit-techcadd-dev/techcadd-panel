@@ -3,7 +3,8 @@
 import { useEffect, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, Eye, Plus, Send } from 'lucide-react'
-import { addLeadCategoryAction, leadRecordAction, updateLeadCategoryAction } from '@/app/actions'
+import { addLeadCategoryAction, leadRecordAction, removeRecordAction, updateLeadCategoryAction } from '@/app/actions'
+import { DeleteButton } from '@/components/delete-button'
 import { Interest } from '@/components/enquiries-panel'
 import { Err, Modal } from '@/components/modal'
 import type { LeadCategoryCount, LeadCategoryMember } from '@/modules/catalog/service'
@@ -46,6 +47,7 @@ export function LeadCategoriesPanel({ categories, canEdit, notify }: { categorie
                     <div className="row-actions">
                       <Link className="filter-button" href={`/lead-categories/${c.id}`} prefetch={false} aria-label={`View leads in ${c.name}`}><Eye size={13} /> View</Link>
                       {canEdit && <button className="filter-button" disabled={pending} onClick={() => start(async () => { const res = await updateLeadCategoryAction({ id: c.id, isActive: !c.isActive }); notify(res.ok ? (c.isActive ? 'Category switched off' : 'Category switched on') : res.error) })}>{c.isActive ? 'Switch off' : 'Switch on'}</button>}
+                      {canEdit && c.total === 0 && <DeleteButton permanent what={`Category ${c.name}`} run={() => removeRecordAction('lead_category', c.id)} />}
                     </div>
                   </td>
                 </tr>

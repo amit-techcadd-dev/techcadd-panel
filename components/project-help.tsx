@@ -4,7 +4,8 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Check, HandHelping, Mail, Send, X } from 'lucide-react'
-import { closeHelpAction, offerHelpAction, withdrawOfferAction } from '@/app/actions'
+import { closeHelpAction, offerHelpAction, removeRecordAction, withdrawOfferAction } from '@/app/actions'
+import { DeleteButton } from '@/components/delete-button'
 import { Err } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { HelpRequest } from '@/modules/teaching/service'
@@ -12,7 +13,7 @@ import type { HelpRequest } from '@/modules/teaching/service'
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 const STATUS: Record<HelpRequest['status'], [string, string]> = { open: ['Looking for a trainer', 'amber'], assigned: ['Trainer chosen', 'blue'], done: ['Done', 'green'], cancelled: ['Cancelled', 'slate'] }
 
-export function ProjectHelp({ rows, kinds }: { rows: HelpRequest[]; kinds: Record<string, string> }) {
+export function ProjectHelp({ rows, kinds, canDelete = false }: { rows: HelpRequest[]; kinds: Record<string, string>; canDelete?: boolean }) {
   const [view, setView] = useState<'open' | 'mine'>('open')
   const list = rows.filter((r) => (view === 'open' ? r.status === 'open' : r.iOffered || r.mineChosen))
   const mine = rows.filter((r) => r.mineChosen && r.status === 'assigned').length
@@ -24,14 +25,14 @@ export function ProjectHelp({ rows, kinds }: { rows: HelpRequest[]; kinds: Recor
         <button type="button" role="tab" aria-selected={view === 'mine'} className={view === 'mine' ? 'on' : ''} onClick={() => setView('mine')}>My offers & students<b>{mine || rows.filter((r) => r.iOffered || r.mineChosen).length}</b></button>
       </div>
       <div className="ph-list">
-        {list.map((r) => <Request key={r.id} r={r} kinds={kinds} />)}
+        {list.map((r) => <Request key={r.id} r={r} kinds={kinds} canDelete={canDelete} />)}
         {!list.length && <div className="panel hd-empty"><HandHelping size={34} /><p>{view === 'open' ? 'No student is waiting for help right now.' : 'You have not offered help yet.'}</p></div>}
       </div>
     </section>
   )
 }
 
-function Request({ r, kinds }: { r: HelpRequest; kinds: Record<string, string> }) {
+function Request({ r, kinds, canDelete }: { r: HelpRequest; kinds: Record<string, string>; canDelete: boolean }) {
   const router = useRouter()
   const notify = useNotify()
   const [msg, setMsg] = useState('')
@@ -44,7 +45,8 @@ function Request({ r, kinds }: { r: HelpRequest; kinds: Record<string, string> }
     <article className="panel ph-card">
       <div className="ph-head">
         <div><span className="ph-kind">{kinds[r.kind] ?? r.kind}</span><h2>{r.title}</h2><small>{r.no} · {r.student}{r.course ? ` · ${r.course}` : ''}{r.branch ? ` · ${r.branch}` : ''} · {when(r.at)}</small></div>
-        <span className={`status-badge status-${tone}`}><span className="status-dot" />{label}</span>
+        <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}><span className={`status-badge status-${tone}`}><span className="status-dot" />{label}</span>
+          {canDelete && <DeleteButton permanent what={`Request ${r.no}`} run={() => removeRecordAction('help_request', r.id)} onDone={() => router.refresh()} />}</span>
       </div>
       <p className="ph-details">{r.details}</p>
       {r.offers.length > 0 && <p className="section-hint" style={{ margin: '0 0 10px' }}>{r.offers.length} trainer{r.offers.length === 1 ? '' : 's'} offered: {r.offers.map((o) => o.trainer).join(', ')}</p>}

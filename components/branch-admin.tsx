@@ -3,7 +3,8 @@
 // Nobody of a branch can sign in before activation; activation e-mails everyone their login.
 import { useEffect, useState, useTransition } from 'react'
 import { ArrowLeft, CheckCircle2, Circle, Plus, X } from 'lucide-react'
-import { activateBranchAction, branchSetupAction, createBranchAction, createUserAction, resendLoginAction, regNumberingAction, setRegNumberingAction, setStaffAccessAction, setUserRolesAction, shareStaffAction, staffElsewhereAction, unshareStaffAction, updateBranchAction, type MailedLogin } from '@/app/actions'
+import { DeleteButton } from '@/components/delete-button'
+import { activateBranchAction, branchSetupAction, createBranchAction, removeBranchAction, createUserAction, resendLoginAction, regNumberingAction, setRegNumberingAction, setStaffAccessAction, setUserRolesAction, shareStaffAction, staffElsewhereAction, unshareStaffAction, updateBranchAction, type MailedLogin } from '@/app/actions'
 import { codeForCity, nextFreeCode } from '@/lib/branch-code'
 import type { RoleOpt } from '@/components/users-panel'
 import type { BranchSetup, StaffOption } from '@/modules/branches/service'
@@ -65,7 +66,8 @@ export function BranchAdmin({ branches, roles, notify }: { branches: BranchOpt[]
                   <td style={{ whiteSpace: 'normal', maxWidth: 240 }}>{[b.address, b.city, b.state, b.pincode].filter(Boolean).join(', ') || '—'}</td>
                   <td>{b.phone ?? '—'}<br /><span style={{ color: '#8b98aa' }}>{b.email ?? 'no e-mail'}</span></td>
                   <td><Progress pct={b.setupPct} status={b.status} /></td>
-                  <td><button className="filter-button" onClick={() => setOpenId(b.id)}>{b.status === 'active' ? 'View / edit' : 'Continue setup'}</button></td>
+                  <td><div className="row-actions" style={{ justifyContent: 'flex-end' }}><button className="filter-button" onClick={() => setOpenId(b.id)}>{b.status === 'active' ? 'View / edit' : 'Continue setup'}</button>
+                    <DeleteButton permanent what={`Branch ${b.code} (${b.name})`} run={() => removeBranchAction(b.id)} onDone={() => window.location.reload()} /></div></td>
                 </tr>
               ))}
               {!list.rows.length && <tr><td colSpan={6} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No branches match these filters.' : 'No branches yet — add your first one.'}</td></tr>}

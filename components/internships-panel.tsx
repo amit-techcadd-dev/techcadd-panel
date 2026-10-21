@@ -7,7 +7,8 @@ import { useState, useTransition } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { Ban, FileBadge, FileText, Pencil, Plus, Search, Send } from 'lucide-react'
-import { cancelInternshipAction, createInternshipAction, issueCompletionAction, issueOfferAction, requestCompletionAction, updateInternshipAction } from '@/app/actions'
+import { cancelInternshipAction, createInternshipAction, issueCompletionAction, issueOfferAction, removeRecordAction, requestCompletionAction, updateInternshipAction } from '@/app/actions'
+import { DeleteButton } from '@/components/delete-button'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { InternInput, InternListRow, LetterCompany, RegistrationLetterRow, TemplateRef } from '@/modules/letters/service'
@@ -129,6 +130,7 @@ export function InternshipsPanel({ page, data, fromReg, templates, companies, fi
                       {r.status === 'offer_issued' && can.request && <button type="button" className="button primary small" disabled={pending} onClick={() => setCompleting(r)}><Send size={13} /> Request completion</button>}
                       {r.status === 'completion_requested' && can.issue && <button type="button" className="button primary small" disabled={pending} onClick={() => act(r.id, () => issueCompletionAction(r.id), `Completion certificate issued to ${r.name}`)}>{busy === r.id ? 'Issuing…' : 'Issue completion certificate'}</button>}
                       {open && can.issue && <button type="button" className="filter-button icon-only" title="Cancel this internship" aria-label={`Cancel ${r.name}`} onClick={() => setCancelling(r)}><Ban size={14} /></button>}
+                      {!r.offerIssuedAt && !r.completedAt && (can.issue || can.request) && <DeleteButton permanent what={`Internship of ${r.name}`} run={() => removeRecordAction('internship', r.id)} onDone={() => router.refresh()} />}
                     </div>
                   </td>
                 </tr>

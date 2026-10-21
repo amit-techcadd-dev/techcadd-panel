@@ -5,7 +5,8 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { CheckCircle2, Pencil, Plus, Signature, X } from 'lucide-react'
-import { createCategoryAction, decideCategoryAction, updateCategoryAction } from '@/app/actions'
+import { createCategoryAction, decideCategoryAction, removeRecordAction, updateCategoryAction } from '@/app/actions'
+import { DeleteButton } from '@/components/delete-button'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { CategoryRow } from '@/modules/catalog/categories'
@@ -67,6 +68,7 @@ export function CourseCategoriesPanel({ rows, isSuper, canAdd }: { rows: Categor
                       <button type="button" className="button primary small" disabled={pending} onClick={() => start(async () => { const res = await decideCategoryAction(r.id, true); notify(res.ok ? `${r.name} approved` : res.error); router.refresh() })}><CheckCircle2 size={14} /> Approve</button>
                       <button type="button" className="filter-button" disabled={pending} onClick={() => setRejecting(r)}><X size={14} /> Reject</button>
                     </>}
+                    {isSuper && r.courses === 0 && <DeleteButton permanent what={`Category ${r.name}`} run={() => removeRecordAction('department', r.id)} onDone={() => router.refresh()} />}
                   </div>
                 </td>
               </tr>

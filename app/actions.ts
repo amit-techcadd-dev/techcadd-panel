@@ -29,6 +29,7 @@ import { certificateIssuedMail } from '@/modules/certificates/mail'
 import { announceCertificate } from '@/modules/notifications/whatsapp-events'
 import { broadcastFailures, listCampaigns, paramsFor, previewBroadcast, saveCampaign, sendBroadcast, type AudienceInput, type CampaignInput } from '@/modules/notifications/broadcasts'
 import { acceptTransfer, assertTransferBranch, cancelTransfer, placeTransfer, rejectTransfer, requestTransfer, transferPersonCheck } from '@/modules/registrations/transfer'
+import { removeBranch, removeRecord, type Removable } from '@/modules/ops/remove'
 import { acceptShare, askShare, declineShare, endShare, placeShare, type ShareAsk } from '@/modules/registrations/shares'
 import { branchMatchDetails, branchMatches, type MatchQuery } from '@/modules/people/matches'
 import { deleteAnnouncementTemplate, fillTemplate, resetTemplate as resetMessageTemplate, resolveTemplate, saveAnnouncementTemplate, saveTemplate as saveMessageTemplate } from '@/modules/templates/service'
@@ -379,6 +380,19 @@ export async function askShareAction(input: ShareAsk) {
 export async function acceptShareAction(shareId: string, batchId: string | null, note: string | null) {
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, (tx) => acceptShare(tx, actor, shareId, batchId, note)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+/** The delete button on the lists that had none (modules/ops/remove.ts): each kind checks its own rule. */
+export async function removeRecordAction(kind: Removable, id: string) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => removeRecord(tx, actor, kind, id)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function removeBranchAction(id: string) {
+  const { actor } = await getActor()
+  const res = await run(() => removeBranch(actor, id))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }

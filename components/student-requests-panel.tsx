@@ -5,7 +5,8 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowRight } from 'lucide-react'
-import { acceptShareAction, declineShareAction, placeIncomingAction } from '@/app/actions'
+import { acceptShareAction, declineShareAction, placeIncomingAction, removeRecordAction } from '@/app/actions'
+import { DeleteButton } from '@/components/delete-button'
 import { Modal } from '@/components/modal'
 import { TransferDecision } from '@/components/transfer-decision'
 import type { HostBatch, ShareRow } from '@/modules/registrations/shares'
@@ -98,6 +99,7 @@ export function StudentRequestsPanel({ acceptTransfers, acceptShares, placeTrans
                   <td><div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                     <button type="button" className="filter-button" disabled={pending} onClick={() => openAccept(i, true)}>Accept</button>
                     <button type="button" className="filter-button" disabled={pending} onClick={() => openAccept(i, false)}>Turn down</button>
+                    <DeleteButton permanent what={`${i.kind === 'transfer' ? 'Transfer' : 'Class'} request for ${i.row.name}`} run={() => removeRecordAction(i.kind, i.row.id)} onDone={() => router.refresh()} />
                   </div></td>
                 </tr>
               ))}

@@ -5,7 +5,8 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowRight } from 'lucide-react'
-import { cancelTransferAction } from '@/app/actions'
+import { cancelTransferAction, removeRecordAction } from '@/app/actions'
+import { DeleteButton } from '@/components/delete-button'
 import { TransferDecision } from '@/components/transfer-decision'
 import { ExportButton } from '@/components/export-button'
 import { NewMoveButton } from '@/components/student-move'
@@ -70,11 +71,12 @@ export function TransfersPanel({ rows, canAccept, canCancel, newBranches, scope 
                   <td>{r.balance > 0 ? inr(r.balance) : 'Cleared'}</td>
                   <td>{fmt(r.requestedAt)}<small>{r.requestedBy ?? '—'}</small></td>
                   <td><span className={`status-badge ${STATUS[r.status][1]}`}><span className="status-dot" />{STATUS[r.status][0]}</span>{r.decidedAt && <small>{r.decidedBy ?? '—'}, {fmt(r.decidedAt)}</small>}{r.decisionNote && <small>{r.decisionNote}</small>}</td>
-                  <td>{r.status === 'pending' && <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-                    {mineIn && canAccept && <><button type="button" className="filter-button" disabled={pending} onClick={() => setDeciding({ row: r, accept: true })}>Accept</button>
+                  <td><div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+                    {r.status === 'pending' && mineIn && canAccept && <><button type="button" className="filter-button" disabled={pending} onClick={() => setDeciding({ row: r, accept: true })}>Accept</button>
                       <button type="button" className="filter-button" disabled={pending} onClick={() => setDeciding({ row: r, accept: false })}>Turn down</button></>}
-                    {mineOut && canCancel && <button type="button" className="filter-button" disabled={pending} onClick={() => cancel(r)}>Cancel</button>}
-                  </div>}</td>
+                    {r.status === 'pending' && mineOut && canCancel && <button type="button" className="filter-button" disabled={pending} onClick={() => cancel(r)}>Cancel</button>}
+                    {r.status !== 'accepted' && ((mineOut && canCancel) || (mineIn && canAccept)) && <DeleteButton permanent what={`Transfer request for ${r.name}`} run={() => removeRecordAction('transfer', r.id)} onDone={() => router.refresh()} />}
+                  </div></td>
                 </tr>
               )
             })}

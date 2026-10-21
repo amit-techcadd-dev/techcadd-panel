@@ -7,7 +7,8 @@ import { useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { AlertTriangle, CheckCircle2, Clock, LifeBuoy, Plus, Send, Star, UserRound } from 'lucide-react'
 import { Rate, Stars } from '@/components/ticket-rating'
-import { assignTicketAction, closeTicketAction, escalateTicketAction, raiseInternalTicketAction, replyTicketAction, setTicketPriorityAction, ticketAssigneesAction, ticketMessagesAction } from '@/app/actions'
+import { DeleteButton } from '@/components/delete-button'
+import { assignTicketAction, closeTicketAction, removeRecordAction, escalateTicketAction, raiseInternalTicketAction, replyTicketAction, setTicketPriorityAction, ticketAssigneesAction, ticketMessagesAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import { ExportButton } from '@/components/export-button'
 import { useNotify } from '@/components/panel-shell'
@@ -131,7 +132,10 @@ function Thread({ t, categories, priorities, now, onChanged }: { t: TicketRow; c
     <>
       <div className="hd-thread-head">
         <div><h2>{t.subject}</h2><small>{t.ticketNo} · {categories[t.category] ?? t.category} · {t.kind === 'internal' ? `raised by ${t.student}${t.toHeadOffice ? ', for head office' : ''}` : `${t.student}${t.regNo ? ` (${t.regNo})` : ''}`}{t.phone ? ` · ${t.phone}` : ''}</small></div>
-        {t.status !== 'closed' && (t.can.answer || t.can.requester) && <button type="button" className="filter-button" disabled={pending} onClick={() => act(() => closeTicketAction(t.id), `${t.ticketNo} closed`)}><CheckCircle2 size={14} /> Close ticket</button>}
+        <div style={{ display: 'flex', gap: 6 }}>
+          {t.status !== 'closed' && (t.can.answer || t.can.requester) && <button type="button" className="filter-button" disabled={pending} onClick={() => act(() => closeTicketAction(t.id), `${t.ticketNo} closed`)}><CheckCircle2 size={14} /> Close ticket</button>}
+          {(t.can.manage || (t.kind === 'internal' && t.can.requester)) && <DeleteButton permanent what={`Ticket ${t.ticketNo}`} run={() => removeRecordAction('ticket', t.id)} onDone={() => onChanged(`${t.ticketNo} deleted`)} />}
+        </div>
       </div>
       {/* the ticket's handling: priority + SLA, assignee, escalation, rating */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', padding: '10px 0', borderBottom: '1px solid var(--line)', fontSize: 13 }}>

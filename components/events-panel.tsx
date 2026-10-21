@@ -3,7 +3,10 @@
 // got a certificate, and whether it is taking sign-ups now. Opens the event; New makes one.
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { Award, CalendarDays, Plus, Radio, Search, Users } from 'lucide-react'
+import { removeRecordAction } from '@/app/actions'
+import { DeleteButton } from '@/components/delete-button'
 import type { EventRow } from '@/modules/events/service'
 
 const KIND: Record<string, string> = { seminar: 'Seminar', workshop: 'Workshop', webinar: 'Webinar', bootcamp: 'Bootcamp', competition: 'Competition', other: 'Event' }
@@ -11,7 +14,8 @@ export const fmtWhen = (iso: string) => new Date(iso).toLocaleString('en-IN', { 
 /** Live = taking sign-ups now. */
 export const isLive = (e: Pick<EventRow, 'isOpen' | 'closesAt'>) => e.isOpen && (!e.closesAt || new Date(e.closesAt) > new Date())
 
-export function EventsPanel({ events, canCreate, showBranch }: { events: EventRow[]; canCreate: boolean; showBranch: boolean }) {
+export function EventsPanel({ events, canCreate, canEdit, showBranch }: { events: EventRow[]; canCreate: boolean; canEdit: boolean; showBranch: boolean }) {
+  const router = useRouter()
   const [q, setQ] = useState('')
   const [kind, setKind] = useState('')
   const list = useMemo(() => events.filter((e) => (!kind || e.kind === kind) && (!q || `${e.title} ${e.speaker ?? ''} ${e.venue ?? ''}`.toLowerCase().includes(q.toLowerCase()))), [events, q, kind])
@@ -41,7 +45,7 @@ export function EventsPanel({ events, canCreate, showBranch }: { events: EventRo
           </div>
         </div>
         <div className="table-scroll"><table>
-          <thead><tr><th>Event</th><th>When</th>{showBranch && <th>Branch</th>}<th>Quiz</th><th>Certificate</th><th>Signed up</th><th>Status</th></tr></thead>
+          <thead><tr><th>Event</th><th>When</th>{showBranch && <th>Branch</th>}<th>Quiz</th><th>Certificate</th><th>Signed up</th><th>Status</th>{canEdit && <th />}</tr></thead>
           <tbody>
             {list.map((e) => (
               <tr key={e.id}>
@@ -52,9 +56,10 @@ export function EventsPanel({ events, canCreate, showBranch }: { events: EventRo
                 <td>{e.certificate ? (e.design ?? <span className="status-badge status-red">No design</span>) : '—'}</td>
                 <td><b>{e.joined}</b>{e.hasQuiz ? <div className="section-hint">{e.passed} passed</div> : null}{e.certificate ? <div className="section-hint">{e.certified} certificates</div> : null}</td>
                 <td>{isLive(e) ? <span className="status-badge status-green"><span className="status-dot" />Live</span> : <span className="status-badge status-red"><span className="status-dot" />Closed</span>}</td>
+                {canEdit && <td>{e.joined === 0 && <DeleteButton permanent what={e.title} run={() => removeRecordAction('event', e.id)} onDone={() => router.refresh()} />}</td>}
               </tr>
             ))}
-            {!list.length && <tr><td colSpan={showBranch ? 7 : 6} style={{ textAlign: 'center', padding: 28 }} className="section-hint">{events.length ? 'No event matches.' : canCreate ? 'No events yet: create the first one.' : 'No events yet.'}</td></tr>}
+            {!list.length && <tr><td colSpan={(showBranch ? 7 : 6) + (canEdit ? 1 : 0)} style={{ textAlign: 'center', padding: 28 }} className="section-hint">{events.length ? 'No event matches.' : canCreate ? 'No events yet: create the first one.' : 'No events yet.'}</td></tr>}
           </tbody>
         </table></div>
       </div>
