@@ -195,6 +195,8 @@ export type CertOverviewRow = {
   requestId: string | null; requestStatus: string | null; feeCleared: boolean
   certificateId: string | null; certNo: string | null; verificationHash: string | null; revoked: boolean
   hasLogin: boolean; email: string | null
+  /** the portal login, for whoever looks after logins (reset its password, turn it off / on); null otherwise */
+  login: { userId: string; active: boolean } | null
   joined: string; ends: string | null
   /** The student's documents: project certificate and internship letters only when the registration includes them. */
   projectCertificate: boolean
@@ -245,7 +247,7 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
   const order = sql.raw(Object.hasOwn(CERT_SORTS, c.sort) ? `${CERT_SORTS[c.sort]} ${c.dir} nulls last, r.id` : 'r.created_at desc, r.id')
   const res = await tx.execute<EligibilityRow & {
     id: string; reg_no: string; name: string; course: string; req_id: string | null; req_status: string | null; req_cleared: boolean | null
-    cert_id: string | null; cert_no: string | null; hash: string | null; revoked: boolean | null; user_id: string | null; email: string | null
+    cert_id: string | null; cert_no: string | null; hash: string | null; revoked: boolean | null; user_id: string | null; login_active: boolean | null; email: string | null
     joined: string; ends: string | null; project_certificate: boolean; internship_offer: boolean; internship_completion: boolean
     offer_issued: boolean; completion_issued: boolean; completion_requested: boolean; has_intern: boolean; wants_offer: boolean | null
   }>(sql`
@@ -253,7 +255,7 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
       e.fee_balance, e.attendance_pct, e.min_attendance_pct, e.sessions_total, e.capstone_ok, e.registration_status,
       e.course_end::text as course_end, e.course_ended, e.syllabus_covered, e.syllabus_total, e.syllabus_done,
       rq.id as req_id, rq.status as req_status, rq.cleared as req_cleared, ce.id as cert_id, ce.cert_no, ce.verification_hash as hash, ce.is_revoked as revoked,
-      p.user_id, p.email, coalesce(r.joining_date, r.enrollment_date)::text as joined, r.expected_end_date::text as ends,
+      p.user_id, (select lu.is_active from users lu where lu.id = p.user_id) as login_active, p.email, coalesce(r.joining_date, r.enrollment_date)::text as joined, r.expected_end_date::text as ends,
       r.project_certificate, r.internship_offer, r.internship_completion, it.status is not null as has_intern, it.wants_offer,
       it.offer_issued_at is not null as offer_issued, it.completed_at is not null as completion_issued, it.status = 'completion_requested' as completion_requested
     ${CERT_FROM}
@@ -272,7 +274,7 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
       // the fee amount only with "See their fees": otherwise 1 when something is due (the reasons just say "Fees pending")
       eligibility: money ? eligibilityFrom(r.id, r) : { ...eligibilityFrom(r.id, { ...r, fee_balance: r.fee_balance > 0 ? 1 : 0 }), reasons: eligibilityFrom(r.id, r).reasons.map((x) => (x.startsWith('Fees:') ? 'Fees pending' : x)) },
       requestId: r.req_id, requestStatus: r.req_status, feeCleared: !!r.req_cleared, certificateId: r.cert_id, certNo: r.cert_no, verificationHash: r.hash, revoked: r.revoked ?? false,
-      hasLogin: !!r.user_id, email: can(actor, 'pii', 'registration') || can(actor, 'create', 'user') ? r.email : null, joined: r.joined, ends: r.ends, projectCertificate: !!r.project_certificate,
+      hasLogin: !!r.user_id, login: r.user_id && (can(actor, 'password', 'user') || can(actor, 'status', 'user')) ? { userId: r.user_id, active: r.login_active !== false } : null, email: can(actor, 'pii', 'registration') || can(actor, 'create', 'user') ? r.email : null, joined: r.joined, ends: r.ends, projectCertificate: !!r.project_certificate,
       internship: {
         offer: !!r.internship_offer || (!!r.has_intern && !!r.wants_offer), completion: !!r.internship_completion || !!r.has_intern,
         offerIssued: !!r.offer_issued, completionIssued: !!r.completion_issued, completionRequested: !!r.completion_requested,

@@ -9,7 +9,8 @@ import { createEnquiry } from '../modules/enquiries/service'
 import { getReceipt, recordPayment } from '../modules/fees/service'
 import { myPortal } from '../modules/portal/service'
 import { createRegistration } from '../modules/registrations/service'
-import { createStudentLogin } from '../modules/users/service'
+import { certificatePage } from '../modules/certificates/service'
+import { createStudentLogin, listUsers, resetUserPassword, setUserActive } from '../modules/users/service'
 
 class Rollback extends Error {}
 let failed = 0
@@ -53,6 +54,28 @@ async function main() {
       const l2 = await createStudentLogin(tx, mgr, { registrationId: r2.id, email: 'stu.two@s.test.invalid' })
       const [pp1] = await tx.select().from(persons).where(eq(persons.userId, l1.user.id))
       const [pp2] = await tx.select().from(persons).where(eq(persons.userId, l2.user.id))
+
+      // ---- a student's login is looked after on the Students screen, not under Users & Staff ----
+      const staffList = await listUsers(tx, mgr)
+      check('Users & Staff lists staff only (no student logins)', !staffList.some((u) => u.id === l1.user.id || u.id === l2.user.id) && staffList.some((u) => u.id === um.id))
+      const rowOf = async (a: Actor) => (await certificatePage(tx, a, { limit: 50 })).rows.find((r) => r.registrationId === r1.id)
+      const mine = await rowOf(mgr)
+      check('the Students list carries the login (on) for whoever looks after logins', mine?.hasLogin === true && mine.login?.userId === l1.user.id && mine.login.active === true)
+      check('…and not for a counselor, who cannot reset or turn it off', (await rowOf(counselor))?.login === null)
+      const reset = await resetUserPassword(tx, mgr, l1.user.id)
+      check('the manager resets a student’s portal password (a new one-time password)', reset.tempPassword.length >= 10)
+      await throws(tx, 'a counselor cannot reset it', () => resetUserPassword(tx, counselor, l1.user.id), /Forbidden/)
+      await setUserActive(tx, mgr, l1.user.id, false)
+      check('the manager turns the login off; the list shows it off', (await rowOf(mgr))?.login?.active === false)
+      await setUserActive(tx, mgr, l1.user.id, true)
+      check('…and back on', (await rowOf(mgr))?.login?.active === true)
+      // a student's login belongs to their branch even when head office made it (a staff login head office made does not)
+      await tx.execute(sql`reset role`)
+      await tx.update(users).set({ branchMade: false }).where(sql`${users.id} in (${l1.user.id}, ${uc.id})`)
+      await applyTenant(tx, mgr)
+      check('a student login head office made: the branch still resets it', (await resetUserPassword(tx, mgr, l1.user.id)).tempPassword.length >= 10)
+      await throws(tx, 'a staff login head office made stays head office’s', () => setUserActive(tx, mgr, uc.id, false), /Head office made this login/)
+      await tx.update(users).set({ mustChangePassword: false }).where(eq(users.id, l1.user.id))
 
       // ---- student 1's view -----------------------------------------------------------
       await tx.execute(sql`reset role`)

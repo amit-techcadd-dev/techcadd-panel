@@ -1,10 +1,11 @@
 'use client'
 
 import { useEffect, useState, useTransition } from 'react'
-import { CalendarCheck, CalendarDays, Eye, GraduationCap, HandHelping } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { CalendarCheck, CalendarDays, Eye, GraduationCap, HandHelping, KeyRound, Power } from 'lucide-react'
 import { AttendancePanel } from '@/components/attendance-panel'
 import { AttendanceCalendar } from '@/components/attendance-calendar'
-import { createStudentLoginAction, queryStudentsAction, studentHelpAction } from '@/app/actions'
+import { createStudentLoginAction, queryStudentsAction, resetUserPasswordAction, setUserActiveAction, studentHelpAction } from '@/app/actions'
 import { DetailsModal, Modal as WideModal } from '@/components/registration-modals'
 import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
@@ -33,7 +34,7 @@ function Documents({ r }: { r: CertOverviewRow }) {
 }
 
 type BatchesView = Omit<React.ComponentProps<typeof AttendancePanel>, 'notify' | 'top'>
-type ListProps = { rows: CertOverviewRow[]; total: number; summary: Summaries['students']; departments: { id: string; name: string }[]; canCreateLogin: boolean; canSeeAttendance: boolean }
+type ListProps = { rows: CertOverviewRow[]; total: number; summary: Summaries['students']; departments: { id: string; name: string }[]; canCreateLogin: boolean; canResetLogin?: boolean; canToggleLogin?: boolean; canSeeAttendance: boolean }
 
 /**
  * Students, with a second tab for Batches & attendance (the academic manager puts students in a batch with a
@@ -55,9 +56,11 @@ export function StudentsPanel({ list, batchesView, initialTab, notify }: { list:
   return list ? <StudentsList {...list} notify={notify} top={top} /> : null
 }
 
-function StudentsList({ rows, total, summary, departments, canCreateLogin, canSeeAttendance, notify, top }: ListProps & { notify?: (m: string) => void; top?: React.ReactNode }) {
+function StudentsList({ rows, total, summary, departments, canCreateLogin, canResetLogin, canToggleLogin, canSeeAttendance, notify, top }: ListProps & { notify?: (m: string) => void; top?: React.ReactNode }) {
   const list = usePagedList({ rows, total }, queryStudentsAction)
   const [loginFor, setLoginFor] = useState<CertOverviewRow | null>(null)
+  // a student's portal login: reset its password, or turn it off / on (looked after here, not under Users & Staff)
+  const [manage, setManage] = useState<{ row: CertOverviewRow; mode: 'reset' | 'toggle' } | null>(null)
   const [viewing, setViewing] = useState<CertOverviewRow | null>(null)
   const [attendanceFor, setAttendanceFor] = useState<CertOverviewRow | null>(null)
   const [helpFor, setHelpFor] = useState<CertOverviewRow | null>(null)
@@ -97,7 +100,13 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canSe
                   <td><Documents r={r} /></td>
                   <td>
                     <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center' }}>
-                      {canCreateLogin && (r.hasLogin ? <span className="status-badge status-slate"><span className="status-dot" />Has login</span> : <button className="filter-button" onClick={() => setLoginFor(r)}>Portal login</button>)}
+                      {r.hasLogin
+                        ? <>
+                            <span className={`status-badge ${r.login && !r.login.active ? 'status-red' : 'status-slate'}`}><span className="status-dot" />{r.login && !r.login.active ? 'Login off' : 'Has login'}</span>
+                            {r.login && canResetLogin && <button type="button" className="filter-button icon-only" title="Reset the portal password" aria-label={`Reset the portal password of ${r.name}`} onClick={() => setManage({ row: r, mode: 'reset' })}><KeyRound size={15} /></button>}
+                            {r.login && canToggleLogin && <button type="button" className="filter-button icon-only" title={r.login.active ? 'Turn the portal login off' : 'Turn the portal login back on'} aria-label={`${r.login.active ? 'Turn off' : 'Turn on'} the portal login of ${r.name}`} onClick={() => setManage({ row: r, mode: 'toggle' })}><Power size={15} /></button>}
+                          </>
+                        : canCreateLogin && <button className="filter-button" onClick={() => setLoginFor(r)}>Portal login</button>}
                       {canSeeAttendance && <button type="button" className="filter-button icon-only" title="Attendance: the calendar marked by the trainer" aria-label={`Attendance of ${r.name}`} onClick={() => setAttendanceFor(r)}><CalendarCheck size={15} /></button>}
                       <button type="button" className="filter-button icon-only" title="Project help: what the student asked and the trainer who helped" aria-label={`Help requests of ${r.name}`} onClick={() => setHelpFor(r)}><HandHelping size={15} /></button>
                       <button type="button" className="filter-button icon-only" title="View the full profile" aria-label={`View ${r.name}`} onClick={() => setViewing(r)}><Eye size={15} /></button>
@@ -112,10 +121,55 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canSe
         <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="students" />
       </div>
       {loginFor && <LoginModal row={loginFor} onClose={() => setLoginFor(null)} onDone={(m) => { setLoginFor(null); notify?.(m) }} />}
+      {manage && <ManageLoginModal row={manage.row} mode={manage.mode} onClose={() => setManage(null)} onDone={(m) => { setManage(null); notify?.(m) }} />}
       {attendanceFor && <AttendanceCalendar registrationId={attendanceFor.registrationId} title={`${attendanceFor.name} (${attendanceFor.regNo})`} onClose={() => setAttendanceFor(null)} />}
       {helpFor && <HelpModal row={helpFor} onClose={() => setHelpFor(null)} />}
       {viewing && <DetailsModal row={{ id: viewing.registrationId, regNo: viewing.regNo, name: viewing.name }} onClose={() => setViewing(null)} />}
     </section>
+  )
+}
+
+/** A student's portal login: a new one-time password (shown once; they choose their own at sign-in), or turned off / on. */
+function ManageLoginModal({ row, mode, onClose, onDone }: { row: CertOverviewRow; mode: 'reset' | 'toggle'; onClose: () => void; onDone: (m: string) => void }) {
+  const router = useRouter()
+  const [error, setError] = useState('')
+  const [shown, setShown] = useState<{ email: string; tempPassword: string } | null>(null)
+  const [pending, start] = useTransition()
+  const login = row.login!
+  const go = () => start(async () => {
+    setError('')
+    if (mode === 'reset') {
+      const r = await resetUserPasswordAction(login.userId)
+      if (!r.ok || !r.data) return setError(r.ok ? 'Could not reset the password' : r.error)
+      setShown(r.data)
+    } else {
+      const r = await setUserActiveAction(login.userId, !login.active)
+      if (!r.ok) return setError(r.error)
+      router.refresh()
+      onDone(login.active ? `Portal login of ${row.name} turned off` : `Portal login of ${row.name} turned back on`)
+    }
+  })
+  const title = mode === 'reset' ? 'Reset portal password' : login.active ? 'Turn off portal login' : 'Turn portal login back on'
+  return (
+    <Modal title={title} onClose={shown ? () => onDone(`New one-time password made for ${row.name}`) : onClose}>
+      {shown ? (
+        <>
+          <p className="section-hint" style={{ margin: '-8px 0 12px' }}>Give this one-time password to <strong>{row.name}</strong> ({shown.email}). It is shown only once; they choose their own at sign-in.</p>
+          <div className="review-card"><code style={{ fontSize: 14, userSelect: 'all' }}>{shown.tempPassword}</code></div>
+          <div className="modal-actions"><button className="button primary" onClick={() => onDone(`New one-time password made for ${row.name}`)}>Done</button></div>
+        </>
+      ) : (
+        <>
+          <p className="section-hint" style={{ margin: '-8px 0 12px' }}>
+            {mode === 'reset' ? <><strong>{row.name}</strong> ({row.regNo}) gets a new one-time password and is signed out of the portal everywhere.</>
+              : login.active ? <><strong>{row.name}</strong> ({row.regNo}) is signed out at once and cannot sign in to the portal until it is turned back on.</>
+              : <><strong>{row.name}</strong> ({row.regNo}) can sign in to the portal again with their password.</>}
+          </p>
+          <Err msg={error} />
+          <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button type="button" className={`button ${mode === 'toggle' && login.active ? 'danger' : 'primary'}`} disabled={pending} onClick={go}>{pending ? 'Working…' : mode === 'reset' ? 'Reset password' : login.active ? 'Turn off' : 'Turn on'}</button></div>
+        </>
+      )}
+    </Modal>
   )
 }
 

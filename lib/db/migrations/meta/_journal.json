@@ -736,6 +736,13 @@
       "when": 1793168000000,
       "tag": "0104_aadhaar_card_check",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1793254400000,
+      "tag": "0105_student_login_branch",
+      "breakpoints": true
     }
   ]
 }

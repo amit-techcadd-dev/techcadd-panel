@@ -47,9 +47,11 @@ export async function assertBranchMayChange(tx: Tx, actor: Actor, userId: string
   if (actor.role === 'super_admin') return
   const [u] = await tx.select({ branchMade: users.branchMade, branchId: users.branchId }).from(users).where(eq(users.id, userId))
   if (u && u.branchId !== actor.branchId) throw new Error('This person belongs to another branch; only head office can change them')
-  if (u && !u.branchMade) throw new Error('Head office made this login, so only head office can change it')
+  const roles = (await tx.select().from(userRoles).where(eq(userRoles.userId, userId))).map((r) => r.role)
+  // a student's portal login belongs to their branch, whoever made it; a staff login head office made stays head office's
+  if (u && !u.branchMade && !(roles.length && roles.every((r) => r === 'student'))) throw new Error('Head office made this login, so only head office can change it')
   // only someone who could have given every staff role this login holds may change it (no switching off a fellow manager)
-  const held = (await tx.select().from(userRoles).where(eq(userRoles.userId, userId))).map((r) => r.role).filter((r) => r !== 'student')
+  const held = roles.filter((r) => r !== 'student')
   if (held.length) await assertMayGrant(tx, actor, held).catch(() => { throw new Error('Forbidden: only head office can change a manager or admin') })
 }
 
@@ -59,7 +61,11 @@ export async function listUsers(tx: Tx, actor: Actor): Promise<StaffRow[]> {
     select u.id, u.name, u.email, u.phone, u.is_active, u.branch_made, u.branch_id,
       coalesce((select json_agg(json_build_object('id', ob.id, 'code', ob.code, 'name', ob.name, 'access', ub.access) order by ob.code) from user_branches ub join branches ob on ob.id = ub.branch_id where ub.user_id = u.id), '[]') as also, b.code, b.name as bname, to_json(u.created_at) #>> '{}' as created_at, to_json(u.last_login_at) #>> '{}' as last_login_at,
       coalesce((select array_agg(ur.role::text order by ur.role) from user_roles ur where ur.user_id = u.id), '{}') as roles
-    from users u left join branches b on b.id = u.branch_id where u.deleted_at is null order by u.created_at desc`)
+    from users u left join branches b on b.id = u.branch_id
+    where u.deleted_at is null
+      -- staff only: a student's portal login is looked after on the Students screen
+      and not exists (select 1 from user_roles ur join roles ro on ro.key = ur.role where ur.user_id = u.id and ro.kind = 'student')
+    order by u.created_at desc`)
   return res.rows.map((r) => ({
     id: r.id, name: r.name, email: r.email, phone: r.phone, roles: r.roles, branchCode: r.code, branchName: r.bname, isActive: r.is_active,
     createdAt: new Date(r.created_at).toISOString(), lastLoginAt: r.last_login_at ? new Date(r.last_login_at).toISOString() : null, branchMade: r.branch_made,
@@ -130,9 +136,10 @@ export async function resetUserPassword(tx: Tx, actor: Actor, userId: string) {
   if (!u) throw new Error('User not found')
   if (actor.role !== 'super_admin' && u.branchId !== actor.branchId) throw new Error('This person belongs to another branch; only head office can change them')
   await assertBranchMayChange(tx, actor, userId)
-  const held = (await tx.select().from(userRoles).where(eq(userRoles.userId, userId))).map((r) => r.role)
-  // Only someone who could have granted all of this user's roles may reset their password.
-  if (actor.role !== 'super_admin') await assertMayGrant(tx, actor, held).catch(() => { throw new Error('Forbidden: only a super admin can reset a manager or admin') })
+  // Only someone who could have granted all of this user's staff roles may reset their password. The student role is
+  // never granted on Users & Staff (a portal login is made on the Students screen), so it does not count here.
+  const held = (await tx.select().from(userRoles).where(eq(userRoles.userId, userId))).map((r) => r.role).filter((r) => r !== 'student')
+  if (actor.role !== 'super_admin' && held.length) await assertMayGrant(tx, actor, held).catch(() => { throw new Error('Forbidden: only a super admin can reset a manager or admin') })
   const tempPassword = randomBytes(9).toString('base64url')
   await tx.update(users).set({ passwordHash: await hashPassword(tempPassword), mustChangePassword: true, passwordChangedAt: new Date() }).where(eq(users.id, userId))
   await audit(tx, actor, { action: 'reset_password', entity: 'user', entityId: userId })
