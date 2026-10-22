@@ -14,7 +14,7 @@ const LABEL = { photo: 'Your photo (for the ID card)', aadhaarNo: 'Your Aadhaar 
 const STEP = {
   photo: { name: 'Photo', icon: ScanFace, hint: 'Take a photo or upload one. It is checked so that your face is clear and to the front, then it goes on your ID card.' },
   aadhaarNo: { name: 'Aadhaar number', icon: IdCard, hint: 'The 12-digit number printed on your Aadhaar card.' },
-  aadhaarCard: { name: 'Aadhaar card', icon: IdCard, hint: 'A clear photo or scan of your Aadhaar card (JPG, PNG, WebP or PDF, up to 5 MB).' },
+  aadhaarCard: { name: 'Aadhaar card', icon: IdCard, hint: 'A clear photo or screenshot of your own Aadhaar card with its QR code (JPG or PNG, up to 5 MB). The QR is read: the name on it must be yours.' },
 } as const
 
 async function upload(kind: 'photo' | 'id_proof', file: File): Promise<string> {

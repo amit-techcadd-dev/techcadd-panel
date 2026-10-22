@@ -229,6 +229,8 @@ function DocumentsModal({ row, can, onClose }: { row: RegistrationRow; can: { re
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [viewing, setViewing] = useState<DocumentRow | null>(null) // the document shown in place, instead of opening a new page
+  // an Aadhaar card that did not pass its check, and (staff who see ID proofs) the choice to keep it anyway
+  const [refused, setRefused] = useState<{ fd: FormData; problems: string[]; canAccept: boolean } | null>(null)
   const formRef = useRef<HTMLFormElement>(null)
   const load = async () => { const r = await listDocumentsAction(row.id); if (r.ok) setDocs(r.data ?? []); else setError(r.error) }
   useEffect(() => { void load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -240,13 +242,18 @@ function DocumentsModal({ row, can, onClose }: { row: RegistrationRow; can: { re
     const file = fd.get('file')
     if (!(file instanceof File) || !file.size) return setError('Choose a file')
     if (file.size > 5 * 1024 * 1024) return setError('Files must be 5 MB or smaller')
-    setBusy(true); setError('')
+    await send(fd)
+  }
+  async function send(fd: FormData) {
+    setBusy(true); setError(''); setRefused(null)
     const res = await fetch('/api/documents', { method: 'POST', body: fd }).then((r) => r.json()).catch(() => ({ ok: false, error: 'Upload failed' }))
     setBusy(false)
+    if (res.check) return setRefused({ fd, problems: res.check.problems, canAccept: !!res.canAccept })
     if (!res.ok) return setError(res.error)
     formRef.current?.reset()
     await load()
   }
+  const keepAnyway = () => { if (!refused) return; const fd = refused.fd; fd.set('accept', '1'); void send(fd) }
   async function remove(d: DocumentRow) {
     setBusy(true); setError('')
     const res = await deleteDocumentAction(d.id)
@@ -263,7 +270,10 @@ function DocumentsModal({ row, can, onClose }: { row: RegistrationRow; can: { re
           <thead><tr><th>Document</th><th>Uploaded</th><th /></tr></thead>
           <tbody>{docs.map((d) => (
             <tr key={d.id} className={viewing?.id === d.id ? 'doc-on' : ''}>
-              <td><strong>{docLabel(d)}</strong>{d.payment && <small>{d.payment.receiptNo} · {inr(d.payment.amount)}</small>}</td>
+              <td><strong>{docLabel(d)}</strong>{d.payment && <small>{d.payment.receiptNo} · {inr(d.payment.amount)}</small>}
+                {d.idCheck && (d.idCheck.status === 'verified'
+                  ? <small className="text-green">Aadhaar checked: {d.idCheck.cardName} matches</small>
+                  : <small className="text-amber" title={d.idCheck.problems.join(' ')}>{d.idCheck.status === 'mismatch' ? `Does not match (card: ${d.idCheck.cardName})` : 'Not checked'}{d.idCheck.acceptedBy ? ' · kept by staff' : ''}</small>)}</td>
               <td>{fmt(d.uploadedAt)}<small>{size(d.sizeBytes)}</small></td>
               <td><div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                 {(d.kind !== 'id_proof' || can.idproof) ? <button type="button" className="filter-button" onClick={() => setViewing(viewing?.id === d.id ? null : d)}><Eye size={14} /> {viewing?.id === d.id ? 'Hide' : 'View'}</button>
@@ -291,6 +301,18 @@ function DocumentsModal({ row, can, onClose }: { row: RegistrationRow; can: { re
           </div>
           <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button><button className="button primary" disabled={busy}>{busy ? 'Working…' : 'Upload'}</button></div>
         </form>
+      )}
+      {refused && (
+        <div className="fee-note" role="alert" style={{ marginTop: 12, display: 'grid', gap: 8 }}>
+          <strong>This Aadhaar card was not accepted</strong>
+          {refused.problems.map((p) => <span key={p}>{p}</span>)}
+          {refused.canAccept
+            ? <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <button type="button" className="button secondary small" disabled={busy} onClick={keepAnyway}>Upload anyway (I checked the card myself)</button>
+                <small>It is kept marked as not matching, with your name.</small>
+              </div>
+            : <small>Choose a clear photo of this student’s own Aadhaar card.</small>}
+        </div>
       )}
       {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11, marginTop: 10 }}>{error}</p>}
     </Modal>

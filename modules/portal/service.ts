@@ -8,7 +8,7 @@ import { todayIST } from '@/lib/ist'
 import { ageOn, isBirthday } from '../notifications/birthday'
 import { fillTemplate, resolveTemplate } from '../templates/service'
 import { withSystem } from '@/lib/db/withTenant'
-import { MAX_DOC_BYTES, sniffMime } from '../documents/service'
+import { checkIdProof, MAX_DOC_BYTES, sniffMime } from '../documents/service'
 import { cleanAadhaar, isValidAadhaar } from '../people/aadhaar'
 import { certificateOverview, type CertOverviewRow } from '../certificates/service'
 import { listFees, listReceipts, type FeeRow } from '../fees/service'
@@ -97,10 +97,12 @@ export async function myUpload(tx: Tx, actor: Actor, kind: string, file: { fileN
   // their latest registration: the file is kept with it
   const [reg] = await tx.select({ id: registrations.id, branchId: registrations.branchId }).from(registrations).orderBy(desc(registrations.createdAt)).limit(1)
   if (!reg) throw new Error('No enrolment found on your account')
+  // their Aadhaar card must be theirs: its QR is read and compared with their name, birth date and number on record
+  const idCheck = kind === 'id_proof' ? await checkIdProof(tx, actor, reg.id, bytes, mime) : null
   const fileName = (file.fileName.trim() || kind).slice(0, 200).replace(/[\/\r\n"]/g, '_')
   const [doc] = await tx.insert(registrationDocuments).values({
     branchId: reg.branchId, registrationId: reg.id, kind, fileName, mime, sizeBytes: bytes.length,
-    sha256: createHash('sha256').update(bytes).digest('hex'), data: bytes, uploadedBy: actor.userId,
+    sha256: createHash('sha256').update(bytes).digest('hex'), data: bytes, uploadedBy: actor.userId, idCheck,
   }).returning({ id: registrationDocuments.id })
   return doc
 }

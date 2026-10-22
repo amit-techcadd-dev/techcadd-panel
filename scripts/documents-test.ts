@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
 import { auditLogs, branches, departments, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
-import { deleteDocument, getDocument, listDocuments, sniffMime, uploadDocument } from '../modules/documents/service'
+import { deleteDocument, getDocument, listDocuments, mayAcceptCard, sniffMime, uploadDocument } from '../modules/documents/service'
 import { createRegistration } from '../modules/registrations/service'
 
 class Rollback extends Error {}
@@ -42,7 +42,7 @@ async function main() {
       const reg = await createRegistration(tx, counselor, { person: { firstName: 'Doc Student', phone: '9877700001' }, departmentId: dept.id, totalFee: 100000, enrollmentDate: '2026-10-01' })
       const other = await createRegistration(tx, counselor, { person: { firstName: 'Other Student', phone: '9877700002' }, departmentId: dept.id, totalFee: 100000, enrollmentDate: '2026-10-01' })
 
-      const d1 = await uploadDocument(tx, counselor, { registrationId: reg.id, kind: 'id_proof', fileName: 'aadhaar.pdf', bytes: PDF })
+      const d1 = await uploadDocument(tx, counselor, { registrationId: reg.id, kind: 'marksheet', fileName: 'marks.pdf', bytes: PDF })
       await uploadDocument(tx, counselor, { registrationId: reg.id, kind: 'photo', fileName: '../../evil"name.png', bytes: PNG })
       const list = await listDocuments(tx, counselor, reg.id)
       check('counselor uploads; list shows both, newest first, without file bytes', list.length === 2 && !('data' in list[0]))
@@ -80,6 +80,17 @@ async function main() {
       check('delete removes it', (await getDocument(tx, counselor, d1.id)) === null && (await listDocuments(tx, counselor, reg.id)).length === 1)
       const del = await tx.select().from(auditLogs).where(and(eq(auditLogs.entity, 'document'), eq(auditLogs.action, 'delete'), eq(auditLogs.entityId, d1.id)))
       check('delete is audited with the file hash', del.length === 1 && JSON.stringify(del[0].before).includes('sha256'))
+
+      // an Aadhaar card is read and checked (scripts/aadhaar-card-test.ts covers the reading): one that cannot be checked
+      // is refused; staff who see ID proofs may keep it, marked with what was found and who kept it
+      await throws(tx, 'an Aadhaar card that cannot be checked is refused', () => uploadDocument(tx, counselor, { registrationId: other.id, kind: 'id_proof', fileName: 'aadhaar.pdf', bytes: PDF }), /could not be checked.*photo or screenshot/)
+      const mgr: Actor = { ...counselor, role: 'branch_manager' }
+      check('a branch manager may keep such a card, a trainer or student may not', mayAcceptCard(mgr) && !mayAcceptCard(trainer) && !mayAcceptCard(student))
+      await throws(tx, 'without choosing to keep it, even the manager is refused', () => uploadDocument(tx, mgr, { registrationId: other.id, kind: 'id_proof', fileName: 'aadhaar.pdf', bytes: PDF }), /could not be checked/)
+      const kept = await uploadDocument(tx, mgr, { registrationId: other.id, kind: 'id_proof', fileName: 'aadhaar.pdf', bytes: PDF, accept: true })
+      const keptRow = (await listDocuments(tx, mgr, other.id)).find((d) => d.id === kept.id)
+      check('kept: marked as not checked, with who kept it', keptRow?.idCheck?.status === 'unreadable' && keptRow.idCheck.acceptedBy === mgr.userId, JSON.stringify(keptRow?.idCheck))
+      check('other documents carry no card check', (await listDocuments(tx, mgr, other.id)).filter((d) => d.kind !== 'id_proof').every((d) => !d.idCheck))
 
       await tx.execute(sql`reset role`)
       await throws(tx, 'the database itself refuses > 5 MB', () => tx.execute(sql`insert into registration_documents (branch_id, registration_id, kind, file_name, mime, size_bytes, sha256, data)

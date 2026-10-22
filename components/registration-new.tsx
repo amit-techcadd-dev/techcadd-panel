@@ -127,6 +127,10 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
   const [photo, setPhoto] = useState<Blob | null>(null)
   const [photoUrl, setPhotoUrl] = useState('')
   const [idCard, setIdCard] = useState<File | null>(null) // a picture or PDF of the Aadhaar card (optional)
+  // the card's check (its QR against the name, birth date and number typed); keepCard = staff kept one that did not match
+  const [cardCheck, setCardCheck] = useState<'checking' | { status: 'verified' | 'mismatch' | 'unreadable'; cardName: string | null; problems: string[]; canAccept: boolean } | null>(null)
+  const [keepCard, setKeepCard] = useState(false)
+  const [cardBox, setCardBox] = useState(0) // a new number empties the file box (the card removed)
   const [step, setStep] = useState(0)
   const [reached, setReached] = useState(0)
   const [error, setError] = useState('')
@@ -173,6 +177,22 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
     return () => URL.revokeObjectURL(u)
   }, [photo])
 
+  // The Aadhaar card is checked when chosen, and again when the name, birth date or number it is compared with change.
+  useEffect(() => {
+    setKeepCard(false)
+    if (!idCard) { setCardCheck(null); return }
+    setCardCheck('checking')
+    let live = true
+    const t = setTimeout(async () => {
+      const fd = new FormData()
+      fd.set('file', idCard); fd.set('firstName', f.firstName); fd.set('lastName', f.lastName); fd.set('dob', f.dob); fd.set('aadhaar', f.aadhaar)
+      const r = await fetch('/api/aadhaar-check', { method: 'POST', body: fd }).then((x) => x.json()).catch(() => null)
+      if (!live) return
+      setCardCheck(r?.ok ? { ...r.check, canAccept: !!r.canAccept } : { status: 'unreadable', cardName: null, problems: [r?.error ?? 'The card could not be checked. Try again.'], canAccept: false })
+    }, 600)
+    return () => { live = false; clearTimeout(t) }
+  }, [idCard, f.firstName, f.lastName, f.dob, f.aadhaar])
+
   // A red message goes away as soon as its field is right, also when the form filled it in (e.g. the fee of a chosen course).
   useEffect(() => {
     document.querySelectorAll('.reg-wizard [data-error]').forEach((n) => {
@@ -214,6 +234,9 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
     if (step === 0 && planStateProblem(plan, payPaise, limits)) return `Payment plan: ${planStateProblem(plan, payPaise, limits)}`
     if (step === 1 && !f.dob) return 'Choose the date of birth.'
     if (step === 1 && emailClash) return emailClash
+    if (step === 1 && idCard && cardCheck === 'checking') return 'Wait a moment: the Aadhaar card is being checked.'
+    if (step === 1 && idCard && cardCheck && cardCheck !== 'checking' && cardCheck.status !== 'verified' && !keepCard)
+      return `Aadhaar card: ${cardCheck.problems[0] ?? 'it did not pass the check.'} ${cardCheck.canAccept ? 'Choose another picture, remove it, or tick that you checked it yourself.' : 'Choose another picture or remove it.'}`
     if (step === 1 && f.aadhaar && !isValidAadhaar(f.aadhaar)) return 'The Aadhaar number is not valid. Check the 12 digits on the card, or leave it empty for now.'
     return ''
   }
@@ -263,7 +286,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
       }
       if (idCard) {
         const fd = new FormData()
-        fd.set('registrationId', res.data.id); fd.set('kind', 'id_proof'); fd.set('file', idCard)
+        fd.set('registrationId', res.data.id); fd.set('kind', 'id_proof'); fd.set('file', idCard); if (keepCard) fd.set('accept', '1')
         const up = await fetch('/api/documents', { method: 'POST', body: fd }).then((r) => r.json()).catch(() => ({ ok: false, error: 'Upload failed' }))
         if (!up.ok) note = `${note} The Aadhaar card file was not saved (${up.error}). The office can add it from Documents.`.trim()
       }
@@ -437,7 +460,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
                 {/* Choosing a course brings its fee and its duration with it. */}
                 {custom.on
                   ? <input name="customTitle" required minLength={2} maxLength={120} value={custom.title} placeholder="Name of the customized course" autoComplete="off" onChange={(e) => setCustom((c) => ({ ...c, title: e.target.value }))} />
-                  : <select name="courseId" value={f.courseId} required onChange={(e) => { const c = courses.find((x) => x.id === e.target.value); set({ courseId: e.target.value, ...(c?.baseFee ? { courseFee: String(c.baseFee / 100), offerFee: '' } : {}) }) }}><option value="" disabled>{courses.length ? 'Select course' : 'No courses defined yet'}</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select>}
+                  : <select name="courseId" value={f.courseId} required onChange={(e) => { const c = courses.find((x) => x.id === e.target.value); set({ courseId: e.target.value, ...(c ? { deptId: c.departmentId } : {}) /* a course picked from the whole list brings its department */, ...(c?.baseFee ? { courseFee: String(c.baseFee / 100), offerFee: '' } : {}) }) }}><option value="" disabled>{courses.length ? 'Select course' : 'No courses defined yet'}</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select>}
                 <button type="button" className="link-button reg-custom-toggle" onClick={() => { setCustom((c) => ({ ...c, on: !c.on })); set({ courseId: '', offerFee: '', ...(custom.on ? {} : { courseFee: '' }) }) }}>
                   {custom.on ? <><X size={14} /> Choose from the course list instead</> : <><ListPlus size={14} /> Course not in the list? Make a customized course</>}
                 </button>
@@ -565,7 +588,21 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
                   gender: m.gender ?? f.gender, address: m.address ?? f.address, fatherName: m.fatherName ?? f.fatherName, motherName: m.motherName ?? f.motherName,
                 })} />
               <label>Aadhaar no.<input name="aadhaar" inputMode="numeric" value={f.aadhaar} placeholder="12 digits (not needed if the card picture is attached)" autoComplete="off" maxLength={14} onChange={(e) => set({ aadhaar: formatAadhaar(e.target.value.replace(/\D/g, '').slice(0, 12)) })} /></label>
-              <label>Aadhaar card (picture or PDF)<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setIdCard(e.target.files?.[0] ?? null)} /><small className="reg-note">{idCard ? `Chosen: ${idCard.name}` : 'Optional. Up to 5 MB; kept with the registration as ID proof.'}</small></label>
+              <label>Aadhaar card (photo or screenshot)<input key={cardBox} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setIdCard(e.target.files?.[0] ?? null)} /><small className="reg-note">{idCard ? `Chosen: ${idCard.name}` : 'Optional. A clear photo or screenshot with the QR code: it is read and checked against the student.'}</small></label>
+              {idCard && cardCheck && (
+                <div className="fee-note" role="status" style={{ gridColumn: '1 / -1', margin: 0, display: 'grid', gap: 6 }}>
+                  {cardCheck === 'checking' ? <span>Checking the Aadhaar card…</span>
+                    : cardCheck.status === 'verified' ? <strong className="text-green">Aadhaar card checked: the name on it ({cardCheck.cardName}) matches the student.</strong>
+                    : <>
+                        <strong className="text-red">{cardCheck.status === 'mismatch' ? 'This Aadhaar card does not match the student' : 'This Aadhaar card could not be checked'}</strong>
+                        {cardCheck.problems.map((p) => <span key={p}>{p}</span>)}
+                        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+                          <button type="button" className="filter-button" onClick={() => { setIdCard(null); setCardBox((n) => n + 1) }}>Remove the card</button>
+                          {cardCheck.canAccept && <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontWeight: 400 }}><input type="checkbox" checked={keepCard} onChange={(e) => setKeepCard(e.target.checked)} style={{ width: 'auto' }} /> I checked this card myself: keep it (it is marked as not matching)</label>}
+                        </div>
+                      </>}
+                </div>
+              )}
               <label>Currently<span className="required-mark">*</span><select name="occTypeId" value={f.occTypeId} required onChange={(e) => set({ occTypeId: e.target.value })}><option value="" disabled>Select</option>{catalogs.occupationTypes.map((o) => <option key={o.id} value={o.id}>{o.value}</option>)}</select></label>
               <label>Qualification<span className="required-mark">*</span><input name="qualification" required value={f.qualification} placeholder="e.g. 12th pass, pursuing B.Com" autoComplete="off" onChange={(e) => set({ qualification: e.target.value })} /></label>
               <label>Workplace / college<span className="required-mark">*</span><input name="college" required value={f.college} autoComplete="off" onChange={(e) => set({ college: e.target.value })} /></label>

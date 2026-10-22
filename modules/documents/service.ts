@@ -6,8 +6,9 @@ import { eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
-import { registrationDocuments, registrations } from '@/lib/db/schema'
+import { persons, registrationDocuments, registrations } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
+import { checkAadhaarCard, type CardCheck } from '@/modules/people/aadhaar-card'
 
 import { DOC_KINDS, type DocKind, type DocumentRow } from './kinds'
 
@@ -29,7 +30,32 @@ const uploadInput = z.object({
   fileName: z.string().trim().min(1).max(200),
 })
 
-export async function uploadDocument(tx: Tx, actor: Actor, raw: { registrationId: string; kind: string; fileName: string; bytes: Buffer }) {
+export type IdCheck = NonNullable<typeof registrationDocuments.$inferInsert.idCheck>
+
+/** An Aadhaar card that did not pass its check. `canAccept`: the person uploading may still keep it (staff who see ID proofs). */
+export class AadhaarCheckError extends Error {
+  constructor(readonly check: CardCheck, readonly canAccept: boolean) {
+    super(`${check.status === 'mismatch' ? 'This Aadhaar card does not match the student.' : 'This Aadhaar card could not be checked.'} ${check.problems.join(' ')}`)
+  }
+}
+/** Staff who may see ID proofs can keep a card that did not match, after looking at it themselves. */
+export const mayAcceptCard = (actor: Actor) => actor.role !== 'student' && can(actor, 'idproof', 'document')
+
+/**
+ * The check of an Aadhaar card uploaded for a registration: its QR against that student (name, date of birth, the last
+ * 4 digits on record). Throws when it fails, unless `accept` and the uploader may keep it anyway.
+ */
+export async function checkIdProof(tx: Tx, actor: Actor, registrationId: string, bytes: Buffer, mime: string, accept = false): Promise<IdCheck> {
+  const [p] = await tx.select({ firstName: persons.firstName, lastName: persons.lastName, dob: persons.dob, aadhaarLast4: persons.aadhaarLast4 })
+    .from(registrations).innerJoin(persons, eq(persons.id, registrations.personId)).where(eq(registrations.id, registrationId))
+  if (!p) throw new Error('Registration not found')
+  const check = checkAadhaarCard(bytes, mime, { ...p, dob: p.dob ? String(p.dob).slice(0, 10) : null })
+  if (check.status === 'verified') return check
+  if (accept && mayAcceptCard(actor)) return { ...check, acceptedBy: actor.userId }
+  throw new AadhaarCheckError(check, mayAcceptCard(actor))
+}
+
+export async function uploadDocument(tx: Tx, actor: Actor, raw: { registrationId: string; kind: string; fileName: string; bytes: Buffer; accept?: boolean }) {
   assertCan(actor, 'create', 'document')
   const input = uploadInput.parse(raw)
   const bytes = raw.bytes
@@ -40,11 +66,12 @@ export async function uploadDocument(tx: Tx, actor: Actor, raw: { registrationId
   const [reg] = await tx.select({ id: registrations.id, branchId: registrations.branchId }).from(registrations).where(eq(registrations.id, input.registrationId))
   if (!reg) throw new Error('Registration not found')
   const fileName = input.fileName.replace(/[\/\r\n"]/g, '_')
+  const idCheck = input.kind === 'id_proof' ? await checkIdProof(tx, actor, reg.id, bytes, mime, raw.accept) : null
   const [doc] = await tx.insert(registrationDocuments).values({
     branchId: reg.branchId, registrationId: reg.id, kind: input.kind, fileName, mime, sizeBytes: bytes.length,
-    sha256: createHash('sha256').update(bytes).digest('hex'), data: bytes, uploadedBy: actor.userId,
+    sha256: createHash('sha256').update(bytes).digest('hex'), data: bytes, uploadedBy: actor.userId, idCheck,
   }).returning({ id: registrationDocuments.id })
-  await audit(tx, actor, { action: 'create', entity: 'document', entityId: doc.id, after: { registrationId: reg.id, kind: input.kind, fileName, mime, sizeBytes: bytes.length } })
+  await audit(tx, actor, { action: 'create', entity: 'document', entityId: doc.id, after: { registrationId: reg.id, kind: input.kind, fileName, mime, sizeBytes: bytes.length, ...(idCheck ? { idCheck: { status: idCheck.status, accepted: !!idCheck.acceptedBy } } : {}) } })
   return doc
 }
 
@@ -79,7 +106,7 @@ export async function listDocuments(tx: Tx, actor: Actor, registrationId: string
   if (!z.string().uuid().safeParse(registrationId).success) return []
   // A proof of payment or paper slip comes with its payment: which one it was (1st, 2nd...), its receipt and amount.
   const res = await tx.execute<Record<string, never>>(sql`
-    select d.id, d.kind, d.file_name, d.mime, d.size_bytes, d.uploaded_at, d.uploaded_by, rc.receipt_no, pay.amount,
+    select d.id, d.kind, d.file_name, d.mime, d.size_bytes, d.uploaded_at, d.uploaded_by, d.id_check, rc.receipt_no, pay.amount,
       (select count(*)::int from payments o where o.registration_id = pay.registration_id and (o.paid_at, o.created_at) <= (pay.paid_at, pay.created_at)) as nth
     from registration_documents d left join payments pay on pay.id = d.payment_id left join receipts rc on rc.payment_id = pay.id
     where d.registration_id = ${registrationId} order by d.uploaded_at desc`)
@@ -87,6 +114,7 @@ export async function listDocuments(tx: Tx, actor: Actor, registrationId: string
   return res.rows.filter((r) => can(actor, 'read', 'fee') || (r.kind !== 'payment_proof' && r.kind !== 'payment_slip')).map((r) => ({
     id: r.id, kind: r.kind as DocKind, fileName: r.file_name, mime: r.mime, sizeBytes: r.size_bytes, uploadedAt: new Date(r.uploaded_at).toISOString(), uploadedBy: r.uploaded_by,
     payment: r.receipt_no ? { receiptNo: r.receipt_no, amount: r.amount, nth: r.nth } : null,
+    idCheck: r.id_check ?? null,
   }))
 }
 
