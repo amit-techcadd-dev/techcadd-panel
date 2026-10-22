@@ -184,6 +184,9 @@ const sendgrid: Provider | null =
  * `branchId`: whose mail this is. E-mail then goes out from that branch's own server when it has one set up.
  */
 export async function providerFor(channel: Channel, branchId?: string | null): Promise<Provider | null> {
+  // Test servers (MESSAGES=off): nothing leaves the panel, whatever Settings hold. Messages stay queued, as when a
+  // channel is not set up — a copy of real data with live WhatsApp keys must never message real students.
+  if (process.env.MESSAGES === 'off') return null
   if (channel === 'email') {
     if (branchId) {
       const b = await getBranchEmail(branchId)

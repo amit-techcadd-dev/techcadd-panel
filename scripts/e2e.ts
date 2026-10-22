@@ -333,8 +333,9 @@ async function main() {
       await go(sp, 'Roles & Permissions')
       await sp.locator('.rp-list').getByText('Counselor', { exact: true }).click() // the grid shows one role at a time
       if (!(await sp.getByLabel('Counselor — Certificates: Request', { exact: true }).isChecked())) throw new Error('counselor should request certificates')
-      if (await sp.getByLabel('Counselor — Certificates: Clear fees (accounts)', { exact: true }).isChecked()) throw new Error('counselor must not clear fees')
-      if (await sp.getByLabel('Counselor — Certificates: Issue / reject', { exact: true }).isChecked()) throw new Error('counselor must not issue certificates (accounts / the branch manager do)')
+      if (await sp.getByLabel('Counselor — Certificates: Clear fees', { exact: true }).isChecked()) throw new Error('counselor must not clear fees')
+      if (await sp.getByLabel('Counselor — Certificates: Issue', { exact: true }).isChecked()) throw new Error('counselor must not issue certificates (accounts / the branch manager do)')
+      if (await sp.getByLabel('Counselor — Certificates: Reject', { exact: true }).isChecked()) throw new Error('counselor must not turn down certificate requests')
     }, sp)
 
     await ok('one person, two roles: the counselor also becomes a telecaller', async () => {
@@ -588,10 +589,12 @@ async function main() {
 
     // ============ Certificate gates ============
     await ok('certificate is BLOCKED while fees are pending (exact reason shown)', async () => {
-      // Certificate Requests: with fees due the Request button is off and the amount is shown
+      // Certificate Requests: while anything is missing the Request button is off and each reason is shown (here the
+      // fees due and the course still running)
       await go(mp, 'Certificate Requests')
       const row = mp.locator('tr', { hasText: STUDENT.first })
-      await row.getByText('Fees due: ₹15,000').waitFor()
+      await row.getByText(/^Not yet: .*Fees: ₹15,000 due/).waitFor()
+      await row.getByText(/^Not yet: .*Course runs till/).waitFor()
       if (!(await row.getByRole('button', { name: /^Request/ }).isDisabled())) throw new Error('Request must be off while fees are due')
     }, mp)
 

@@ -2,7 +2,7 @@ import type { Instrumentation } from 'next'
 import { log } from '@/lib/log'
 
 // The panel's own scheduler (daily jobs at the times in Settings → Scheduled jobs, webhooks every minute). It runs in
-// the production server; in development only when SCHEDULER=on.
+// the production server (unless SCHEDULER=off, as on test servers); in development only when SCHEDULER=on.
 export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return
   if (process.env.NODE_ENV === 'production') {
@@ -18,7 +18,7 @@ export async function register() {
       if (sealed) log.info('aadhaar.sealed', { count: sealed })
     })().catch((error) => log.error('aadhaar.seal_failed', { error }))
   }
-  if (process.env.NODE_ENV !== 'production' && process.env.SCHEDULER !== 'on') return
+  if (process.env.SCHEDULER === 'off' || (process.env.NODE_ENV !== 'production' && process.env.SCHEDULER !== 'on')) return
   const { startScheduler } = await import('@/lib/scheduler')
   startScheduler()
 }

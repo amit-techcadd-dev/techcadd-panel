@@ -4,10 +4,15 @@
 import { spawn, spawnSync } from 'node:child_process'
 
 const PORT = 3300
-// No real e-mail from test runs: blank values win over .env.local, so the app behaves as if no mail server is set
+// No real message from test runs: MESSAGES=off stops every e-mail, WhatsApp and SMS whatever Settings hold (the dev
+// database may carry live keys), and SCHEDULER=off keeps the daily jobs (reminders, escalations) from running. The blank
+// e-mail values make the app behave as if no mail server is set
 // (and branches may work without their own mail server).
-const env = { ...process.env, NEXT_DIST_DIR: '.next-build', BASE_URL: `http://localhost:${PORT}`, EMAIL_USER: '', EMAIL_PASS: '', SENDGRID_API_KEY: '', BRANCH_EMAIL_OPTIONAL: '1' }
+const env = { ...process.env, NEXT_DIST_DIR: '.next-build', BASE_URL: `http://localhost:${PORT}`, EMAIL_USER: '', EMAIL_PASS: '', SENDGRID_API_KEY: '', BRANCH_EMAIL_OPTIONAL: '1', MESSAGES: 'off', SCHEDULER: 'off' }
 const sh = (cmd, opts = {}) => spawnSync(cmd, { shell: true, stdio: 'inherit', env, ...opts })
+
+// An old server still on the port would be tested instead of this build (and with its own settings): refuse.
+if (await fetch(`http://localhost:${PORT}/api/health`).then(() => true, () => false)) { console.error(`[e2e] port ${PORT} is already in use: stop the server there first`); process.exit(1) }
 
 console.log('[e2e] building production bundle…')
 if (sh('pnpm exec next build').status !== 0) process.exit(1)
