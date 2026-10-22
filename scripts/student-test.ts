@@ -85,8 +85,8 @@ async function main() {
         if (r.rows.length) throw new Error('UPDATED!')
         throw new Error('no rows affected')
       }, /no rows affected/)
-      const own = await requestCertificate(tx, s1, r1.id)
-      check('student CAN request a certificate for their own enrolment', own.request.registrationId === r1.id)
+      // their own enrolment is found; it is refused only because it is not finished yet (fees, classes, project)
+      await throws(tx, 'student can ask for their own certificate, once it is ready', () => requestCertificate(tx, s1, r1.id), /Not ready for the certificate yet/)
 
       // ---- a broken student login sees nothing ---------------------------------------------
       await tx.execute(sql`reset role`)

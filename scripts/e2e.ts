@@ -139,7 +139,7 @@ async function main() {
     {
       const ctx = await browser.newContext(); const page = await ctx.newPage(); page.setDefaultTimeout(20000)
       await ok('signed-out visitors see the public landing page; private pages send them to /login', async () => {
-        await page.goto(`${BASE}/`); await expectText(page, 'Everything you need')
+        await page.goto(`${BASE}/`); await expectText(page, 'One place, three ways in')
         await page.goto(`${BASE}/receipts/RCP-NOPE-2026-27-00001`); await page.waitForURL(/\/login/)
       }, page)
       await ok('wrong password is refused with a generic message', async () => {

@@ -6,7 +6,7 @@
 import { useEffect, useState, useTransition } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
-import { BranchMatches } from '@/components/branch-matches'
+import { BranchMatches, EmailInUse } from '@/components/branch-matches'
 import { useRouter } from 'next/navigation'
 import { IdCard as IdCardIcon } from 'lucide-react'
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, ListPlus, Plus, Trash2, UserRound, X } from 'lucide-react'
@@ -130,6 +130,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
   const [step, setStep] = useState(0)
   const [reached, setReached] = useState(0)
   const [error, setError] = useState('')
+  const [emailClash, setEmailClash] = useState('') // the e-mail belongs to another student of this branch
   const [pending, start] = useTransition()
   const set = (patch: Partial<F>) => setF((cur) => ({ ...cur, ...patch }))
   const courses = catalogs.courses.filter((c) => !f.deptId || c.departmentId === f.deptId)
@@ -156,7 +157,9 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
   const classDays = totalHours ? Math.ceil(totalHours * 60 / Number(f.dailyMin)) : 0
   const runDays = classDays ? Math.ceil(classDays / Number(f.daysPerWeek) * 7) : 0
   const endDate = runDays && f.joiningDate ? addDays(f.joiningDate, runDays) : ''
-  const limits = planLimits(f.joiningDate, endDate) // installments: fewer than the course's months, the last a month before it ends
+  // installments: fewer than the course's months, the last a month before it ends. With today, a back-dated course whose
+  // last date has gone by takes the fee in one payment on any date (as the server allows) instead of being refused.
+  const limits = planLimits(f.joiningDate, endDate, today())
   const classTime = f.classStart ? `${clock(f.classStart)} to ${clock(f.classStart, Number(f.dailyMin))}` : ''
   const locked = !!enq || !!prev // the student is already on record: name and number are not retyped
   const source = enq ?? call ?? prev
@@ -210,6 +213,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
     if (step === 0 && (!f.enrollmentDate || !f.joiningDate)) return 'Choose the registration date and the joining date.'
     if (step === 0 && planStateProblem(plan, payPaise, limits)) return `Payment plan: ${planStateProblem(plan, payPaise, limits)}`
     if (step === 1 && !f.dob) return 'Choose the date of birth.'
+    if (step === 1 && emailClash) return emailClash
     if (step === 1 && f.aadhaar && !isValidAadhaar(f.aadhaar)) return 'The Aadhaar number is not valid. Check the 12 digits on the card, or leave it empty for now.'
     return ''
   }
@@ -333,7 +337,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
             <div className="form-grid">
               <label>Registration no.<input className="reg-fixed" value={regNo ?? '—'} readOnly tabIndex={-1} aria-describedby="regno-note" /><small id="regno-note" className="reg-note">Given automatically. It cannot be changed.</small></label>
               <label>Branch<input className="reg-fixed" value={branchName ?? '—'} readOnly tabIndex={-1} /></label>
-              <label>Registration date<span className="required-mark">*</span><DateInput name="enrollmentDate" type="date" required value={f.enrollmentDate} onChange={(e) => set({ enrollmentDate: e.target.value, ...(f.joiningDate < e.target.value ? { joiningDate: e.target.value } : {}) })} /></label>
+              <label>Registration date<span className="required-mark">*</span><DateInput name="enrollmentDate" type="date" required value={f.enrollmentDate} onChange={(e) => set({ enrollmentDate: e.target.value, ...(f.joiningDate < e.target.value || f.joiningDate === f.enrollmentDate ? { joiningDate: e.target.value } : {}) })} /></label>
               <label>Joining date<span className="required-mark">*</span><DateInput name="joiningDate" type="date" required min={f.enrollmentDate} value={f.joiningDate} onChange={(e) => set({ joiningDate: e.target.value })} />
                 <small className="reg-note">{f.joiningDate && f.joiningDate > f.enrollmentDate ? `Classes start ${Math.round((Date.parse(f.joiningDate) - Date.parse(f.enrollmentDate)) / 86400000)} day(s) after the registration.` : 'The day classes start. It can be later than the registration date.'}</small>
               </label>
@@ -553,6 +557,13 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
               <label>Date of birth<span className="required-mark">*</span><DateInput name="dob" type="date" required value={f.dob} max={today()} onChange={(e) => set({ dob: e.target.value })} /></label>
               <label>Gender<span className="required-mark">*</span><select name="gender" value={f.gender} required onChange={(e) => set({ gender: e.target.value })}><option value="" disabled>Select</option><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option></select></label>
               <label>Email ID<span className="required-mark">*</span><input name="email" type="email" required value={f.email} autoComplete="off" onChange={(e) => set({ email: e.target.value })} /></label>
+              {/* the e-mail is someone else's: use that student, or another e-mail */}
+              <EmailInUse email={f.email} phone={f.phone} onClash={setEmailClash}
+                onNewEmail={() => { set({ email: '' }); document.querySelector<HTMLInputElement>('.reg-wizard input[name="email"]')?.focus() }}
+                onUse={locked ? undefined : (m) => set({
+                  firstName: m.firstName, lastName: m.lastName ?? '', phone: m.phone, altPhone: m.altPhone ?? f.altPhone, email: m.email ?? f.email, dob: m.dob ?? f.dob,
+                  gender: m.gender ?? f.gender, address: m.address ?? f.address, fatherName: m.fatherName ?? f.fatherName, motherName: m.motherName ?? f.motherName,
+                })} />
               <label>Aadhaar no.<input name="aadhaar" inputMode="numeric" value={f.aadhaar} placeholder="12 digits (not needed if the card picture is attached)" autoComplete="off" maxLength={14} onChange={(e) => set({ aadhaar: formatAadhaar(e.target.value.replace(/\D/g, '').slice(0, 12)) })} /></label>
               <label>Aadhaar card (picture or PDF)<input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setIdCard(e.target.files?.[0] ?? null)} /><small className="reg-note">{idCard ? `Chosen: ${idCard.name}` : 'Optional. Up to 5 MB; kept with the registration as ID proof.'}</small></label>
               <label>Currently<span className="required-mark">*</span><select name="occTypeId" value={f.occTypeId} required onChange={(e) => set({ occTypeId: e.target.value })}><option value="" disabled>Select</option>{catalogs.occupationTypes.map((o) => <option key={o.id} value={o.id}>{o.value}</option>)}</select></label>

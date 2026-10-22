@@ -98,6 +98,12 @@ export function DatesForm({ row, onClose, onDone }: { row: RegistrationRow; onCl
   const [d, setD] = useState({ enrollmentDate: row.enrollmentDate.slice(0, 10), joiningDate: row.joiningDate ?? '', expectedEndDate: row.expectedEndDate ?? '', note: '' })
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
+  // The course keeps its length: moving the joining date moves the finish date with it. A joining date on the
+  // registration date (or before a new one) follows the registration date.
+  const span = row.joiningDate && row.expectedEndDate ? Math.round((Date.parse(row.expectedEndDate) - Date.parse(row.joiningDate)) / 86400000) : null
+  const shift = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10)
+  const withJoining = (joiningDate: string) => ({ joiningDate, ...(span != null && joiningDate ? { expectedEndDate: shift(joiningDate, span) } : {}) })
+  const setEnrollment = (enrollmentDate: string) => setD((cur) => ({ ...cur, enrollmentDate, ...(enrollmentDate && (!cur.joiningDate || cur.joiningDate === cur.enrollmentDate || cur.joiningDate < enrollmentDate) ? withJoining(enrollmentDate) : {}) }))
   function submit(e: React.FormEvent) {
     e.preventDefault()
     if (!d.enrollmentDate) return setError('Choose the registration date.')
@@ -113,9 +119,10 @@ export function DatesForm({ row, onClose, onDone }: { row: RegistrationRow; onCl
       <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{row.name}. Only the dates can be changed here; they may be set in the past (back-dated), for example to make the certificate earlier. The change and its reason are kept in the history.</p>
       <form onSubmit={submit} noValidate>
         <div className="form-grid">
-          <label>Registration date<span className="required-mark">*</span><DateInput type="date" value={d.enrollmentDate} onChange={(e) => setD({ ...d, enrollmentDate: e.target.value })} /></label>
-          <label>Joining date<DateInput type="date" value={d.joiningDate} onChange={(e) => setD({ ...d, joiningDate: e.target.value })} /></label>
-          <label>Expected finish date<DateInput type="date" value={d.expectedEndDate} onChange={(e) => setD({ ...d, expectedEndDate: e.target.value })} /></label>
+          <label>Registration date<span className="required-mark">*</span><DateInput type="date" value={d.enrollmentDate} onChange={(e) => setEnrollment(e.target.value)} /></label>
+          <label>Joining date<DateInput type="date" min={d.enrollmentDate} value={d.joiningDate} onChange={(e) => setD((cur) => ({ ...cur, ...withJoining(e.target.value) }))} /></label>
+          <label>Expected finish date<DateInput type="date" min={d.joiningDate || d.enrollmentDate} value={d.expectedEndDate} onChange={(e) => setD({ ...d, expectedEndDate: e.target.value })} />
+            {span != null && <small className="reg-note">Moves with the joining date ({span} days of course). It can still be changed by hand.</small>}</label>
         </div>
         <label className="full-label">Reason<span className="required-mark">*</span><textarea value={d.note} onChange={(e) => setD({ ...d, note: e.target.value })} placeholder="Why the dates are being changed" /></label>
         <Err msg={error} />

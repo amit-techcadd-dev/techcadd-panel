@@ -24,9 +24,20 @@ export type Eligibility = {
   minAttendancePct: number
   sessionsTotal: number
   capstoneOk: boolean
+  /** the course's expected finish date (null = not known) and whether it has come */
+  courseEnd: string | null
+  courseEnded: boolean
+  /** syllabus topics complete (trainer and student both ticked); total 0 = nothing to check */
+  syllabusCovered: number
+  syllabusTotal: number
 }
 
-type EligibilityRow = { fee_balance: number; attendance_pct: number; min_attendance_pct: number; sessions_total: number; capstone_ok: boolean; registration_status: string }
+type EligibilityRow = {
+  fee_balance: number; attendance_pct: number; min_attendance_pct: number; sessions_total: number; capstone_ok: boolean; registration_status: string
+  course_end: string | null; course_ended: boolean; syllabus_covered: number; syllabus_total: number; syllabus_done: boolean
+}
+const ELIGIBILITY_COLS = sql`fee_balance, attendance_pct, min_attendance_pct, sessions_total, capstone_ok, registration_status, course_end::text as course_end, course_ended, syllabus_covered, syllabus_total, syllabus_done`
+const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 
 /** The single definition of "what is blocking this certificate" (used by the detail check and the list). */
 function eligibilityFrom(registrationId: string, r: EligibilityRow): Eligibility {
@@ -36,9 +47,12 @@ function eligibilityFrom(registrationId: string, r: EligibilityRow): Eligibility
   if (r.sessions_total === 0) reasons.push('Attendance: no classes recorded yet')
   else if (r.attendance_pct < r.min_attendance_pct) reasons.push(`Attendance: ${r.attendance_pct}% (need ${r.min_attendance_pct}%)`)
   if (!r.capstone_ok) reasons.push('Capstone project: not approved by trainer')
+  if (!r.course_ended) reasons.push(`Course duration: not over yet (ends ${r.course_end ? day(r.course_end) : '—'})`)
+  if (!r.syllabus_done) reasons.push(`Syllabus: ${r.syllabus_covered} of ${r.syllabus_total} topics done (marked by both the trainer and the student)`)
   return {
     registrationId, eligible: reasons.length === 0, reasons, feeBalance: r.fee_balance, attendancePct: r.attendance_pct,
     minAttendancePct: r.min_attendance_pct, sessionsTotal: r.sessions_total, capstoneOk: r.capstone_ok,
+    courseEnd: r.course_end, courseEnded: r.course_ended, syllabusCovered: r.syllabus_covered, syllabusTotal: r.syllabus_total,
   }
 }
 
@@ -46,8 +60,7 @@ function eligibilityFrom(registrationId: string, r: EligibilityRow): Eligibility
 export const skipsAccounts = (a: Actor) => can(a, 'create', 'certificate') && can(a, 'clear', 'certificate')
 
 export async function getEligibility(tx: Tx, registrationId: string): Promise<Eligibility> {
-  const res = await tx.execute<EligibilityRow>(sql`select fee_balance, attendance_pct, min_attendance_pct, sessions_total, capstone_ok, registration_status
-         from v_certificate_eligibility where registration_id = ${registrationId}`)
+  const res = await tx.execute<EligibilityRow>(sql`select ${ELIGIBILITY_COLS} from v_certificate_eligibility where registration_id = ${registrationId}`)
   if (!res.rows[0]) throw new Error('Registration not found')
   return eligibilityFrom(registrationId, res.rows[0])
 }
@@ -83,6 +96,8 @@ export async function requestCertificate(tx: Tx, actor: Actor, registrationId: s
   const [open] = await tx.select({ id: certificateRequests.id }).from(certificateRequests).where(and(eq(certificateRequests.registrationId, registrationId), eq(certificateRequests.status, 'pending')))
   if (open) throw new Error('A request is already pending')
   const el = await getEligibility(tx, registrationId)
+  // asked for only when everything is done: fees, attendance, project, the course's time and its syllabus
+  if (!el.eligible) throw new Error(`Not ready for the certificate yet: ${el.reasons.join('; ')}`)
   // the wording only when it differs from the course's own (a student asking from the portal cannot change it)
   const def = await certificateWording(tx, registrationId)
   const title = actor.role !== 'student' ? wording?.courseTitle?.trim().replace(/\s+/g, ' ').slice(0, 150) || null : null
@@ -196,7 +211,7 @@ const CERT_FROM = sql`
     left join lateral (select x.* from certificates x where x.registration_id = r.id order by x.is_revoked, x.issued_at desc limit 1) ce on true
     left join lateral (select i.offer_issued_at, i.completed_at, i.status, i.wants_offer from internships i where i.registration_id = r.id and i.status <> 'cancelled' order by i.created_at desc limit 1) it on true`
 
-const ELIGIBLE = sql`(e.registration_status in ('active', 'completed') and e.fee_balance <= 0 and e.sessions_total > 0 and e.attendance_pct >= e.min_attendance_pct and e.capstone_ok)`
+export const ELIGIBLE = sql`(e.registration_status in ('active', 'completed') and e.fee_balance <= 0 and e.sessions_total > 0 and e.attendance_pct >= e.min_attendance_pct and e.capstone_ok and e.course_ended and e.syllabus_done)`
 
 const CERT_SORTS: Record<string, string> = {
   name: "lower(trim(p.first_name || ' ' || coalesce(p.last_name, '')))", reg: 'r.reg_no', attendance: 'e.attendance_pct',
@@ -236,6 +251,7 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
   }>(sql`
     select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, coalesce(c.title, r.custom_course_title, d.name) as course,
       e.fee_balance, e.attendance_pct, e.min_attendance_pct, e.sessions_total, e.capstone_ok, e.registration_status,
+      e.course_end::text as course_end, e.course_ended, e.syllabus_covered, e.syllabus_total, e.syllabus_done,
       rq.id as req_id, rq.status as req_status, rq.cleared as req_cleared, ce.id as cert_id, ce.cert_no, ce.verification_hash as hash, ce.is_revoked as revoked,
       p.user_id, p.email, coalesce(r.joining_date, r.enrollment_date)::text as joined, r.expected_end_date::text as ends,
       r.project_certificate, r.internship_offer, r.internship_completion, it.status is not null as has_intern, it.wants_offer,

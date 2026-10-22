@@ -148,9 +148,9 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
                     <div className="row-actions">
                       {(r.stage === 'none' || r.stage === 'rejected') && (can.request
                         ? <span className="cd-req">
-                            {/* fees due: the request waits until they are paid */}
-                            <button className="button primary small" disabled={pending || r.balance > 0} title={r.balance > 0 ? `${due(r.balance)} due. Collect them first.` : 'Ask for this student\'s certificate'} onClick={() => setAsking(r)}>Request certificate</button>
-                            {r.balance > 0 && <small className="text-red">Fees due{hidden ? '' : `: ${inr(r.balance)}`}</small>}
+                            {/* asked for only when everything is done: fees, attendance, project, the course's time, the syllabus */}
+                            <button className="button primary small" disabled={pending || r.blockers.length > 0} title={r.blockers.length ? `Not yet: ${r.blockers.join(' · ')}` : 'Ask for this student\'s certificate'} onClick={() => setAsking(r)}>Request certificate</button>
+                            {r.blockers.length > 0 && <small className="text-amber" title={r.blockers.join(' · ')}>Not yet: {r.blockers.join(' · ')}</small>}
                           </span>
                         : <small>Branch staff request it</small>)}
                       {r.stage === 'waiting' && can.skipAccounts && r.balance <= 0 && r.courseComplete && !r.blockers.length
@@ -170,7 +170,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
                       {(r.stage === 'waiting' || r.stage === 'approved') && (can.reject ?? can.issue) && <button className="filter-button" disabled={pending} onClick={() => setRejecting(r)}><X size={14} /> Reject</button>}
                       {r.requestId && (r.stage === 'waiting' || r.stage === 'approved' || r.stage === 'rejected') && (can.issue || can.request) && <DeleteButton what={`Certificate request for ${r.name}`} run={() => removeRecordAction('cert_request', r.requestId!)} onDone={() => router.refresh()} />}
                       {r.stage === 'revoked' && (can.request
-                        ? <button className="button primary small" disabled={pending || r.balance > 0} title={r.balance > 0 ? `${due(r.balance)} due. Collect them first.` : 'Request a new certificate (a new number); then issue it as usual'} onClick={() => setAsking(r)}><RotateCcw size={14} /> Issue again</button>
+                        ? <button className="button primary small" disabled={pending || r.blockers.length > 0} title={r.blockers.length ? `Not yet: ${r.blockers.join(' · ')}` : 'Request a new certificate (a new number); then issue it as usual'} onClick={() => setAsking(r)}><RotateCcw size={14} /> Issue again</button>
                         : <small>The branch can request it again</small>)}
                       {r.stage === 'issued' && can.revoke && <button className="filter-button" disabled={pending} title="Head office: the certificate stops being valid and the student no longer sees it" onClick={() => setRevoking(r)}><Ban size={14} /> Revoke</button>}
                       {r.verificationHash && <a className="filter-button" href={`/verify/${r.verificationHash}/certificate`} target="_blank" rel="noreferrer">{r.revoked ? 'View revoked' : 'Print / verify'}</a>}

@@ -74,6 +74,16 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
 
   // Personal details belong to the person - update them there, once (P2).
   const prof = input.profile
+  // One e-mail, one student in a branch: it is their portal login and where their receipts and certificate go.
+  // (Imports of old data keep what was there.)
+  if (prof?.email?.trim() && !opts.quiet) {
+    const taken = (await tx.execute<{ name: string; reg_no: string | null }>(sql`
+      select trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name,
+        (select r.reg_no from registrations r where r.person_id = p.id and r.deleted_at is null order by r.created_at desc limit 1) as reg_no
+      from persons p where p.branch_id = ${branchId}::uuid and p.id <> ${personId}::uuid and p.deleted_at is null and lower(p.email) = ${prof.email.trim().toLowerCase()}
+      limit 1`)).rows[0]
+    if (taken) throw new Error(`This e-mail is already used by ${taken.name}${taken.reg_no ? ` (registration ${taken.reg_no})` : ''}. Use that student, or enter a different e-mail.`)
+  }
   if (prof) {
     const patch = Object.fromEntries(
       Object.entries({ fatherName: prof.fatherName, motherName: prof.motherName, gender: prof.gender, dob: prof.dob, altPhone: prof.altPhone, guardianPhone: prof.guardianPhone, email: prof.email, address: prof.address, ...(prof.aadhaarNo ? aadhaarColumns(prof.aadhaarNo) : {}) })

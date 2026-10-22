@@ -91,7 +91,7 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
       rq.fee_cleared_at::text as cleared_at, cb.name as cleared_by, rq.rejection_reason, rq.cert_course_title, rq.cert_tools,
       ce.id as certificate_id, ce.cert_no, ce.issued_at::text as issued_at, ce.verification_hash,
       ce.is_revoked, ce.revoked_reason, ce.revoked_at::text as revoked_at, vb.name as revoked_by, pr.at as printed_at,
-      r.status::text as reg_status, el.sessions_total, el.attendance_pct, el.min_attendance_pct, el.capstone_ok
+      r.status::text as reg_status, el.sessions_total, el.attendance_pct, el.min_attendance_pct, el.capstone_ok, el.syllabus_done, el.syllabus_covered, el.syllabus_total
     ${FROM} where ${filtered}
     order by ${q.period ? sql`r.expected_end_date asc,` : sql``} coalesce(ce.issued_at, rq.requested_at, r.created_at) desc
     limit ${LIMIT}`)).rows
@@ -123,6 +123,7 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
       if (!num(r.sessions_total)) blockers.push('Attendance: no classes recorded')
       else if (num(r.attendance_pct) < num(r.min_attendance_pct)) blockers.push(`Attendance ${num(r.attendance_pct)}% (needs ${num(r.min_attendance_pct)}%)`)
       if (!r.capstone_ok) blockers.push('Capstone project not approved by the trainer')
+      if (r.syllabus_done === false) blockers.push(`Syllabus: ${num(r.syllabus_covered)} of ${num(r.syllabus_total)} topics done`)
       return {
         registrationId: String(r.id), regNo: String(r.reg_no), name: String(r.name), phone: String(r.phone ?? ''), course: String(r.course), branch: String(r.branch),
         joined: String(r.joined), expectedEnd: (r.expected_end as string) ?? null, courseComplete: !!r.complete, projectCertificate: !!r.project_certificate,

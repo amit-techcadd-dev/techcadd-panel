@@ -65,7 +65,11 @@ async function main() {
       const v3 = await verifyCertificateIn(tx, early.verificationHash)
       check('a certificate issued with no tools lists the course’s current skills', v3.found && v3.modules.join('|') === 'AutoCAD|Revit|3ds Max' && v3.toolsLabel === 'Tools', JSON.stringify(v3.found ? [v3.modules, v3.toolsLabel] : v3))
 
-      // asked for "as the course": nothing extra stored
+      // asked for "as the course": nothing extra stored (the second student made ready the same way)
+      await recordPayment(tx, mgr, { registrationId: reg2.id, amount: 50000, modeId: cash.id })
+      await tx.execute(sql`insert into attendance (session_id, registration_id, branch_id, present) values (${s1.id}, ${reg2.id}, ${a.id}, true)`)
+      await tx.execute(sql`insert into assessments (branch_id, registration_id, kind, title, approved_by, approved_at) values (${a.id}, ${reg2.id}, 'capstone', 'Project', ${u.id}, now())`)
+      await tx.execute(sql`update registrations set expected_end_date = '2026-09-01' where id = ${reg2.id}`)
       const r2 = await requestCertificate(tx, mgr, reg2.id, { courseTitle: 'Interior Design Pro', tools: ['SketchUp', 'V-Ray'] })
       check('the same words as the course are not stored as custom', r2.request.certCourseTitle === null && r2.request.certTools === null)
       throw new Rollback()

@@ -2,7 +2,7 @@
 // enquiry -> registration -> fees -> batch -> attendance -> capstone -> certificate -> public verify.
 import { eq, sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
-import { branches, departments, lookups, users } from '../lib/db/schema'
+import { branches, certificateRequests, courses, courseTopics, departments, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { addAssessment, addBatchMember, approveCapstone, batchRoster, createBatch, createSession, markAttendance } from '../modules/academics/service'
 import { approveCertificate, certificateOverview, clearCertificateFees, getEligibility, rejectCertificate, requestCertificate, revokeCertificate, verifyCertificateIn } from '../modules/certificates/service'
@@ -54,15 +54,13 @@ async function main() {
       check('starts NOT eligible with three exact blockers', !el.eligible && el.reasons.length === 3, el.reasons.join(' | '))
       check('fee blocker shows the amount', el.reasons.some((r) => /Fees: ₹10,000 pending/.test(r)))
 
-      await throws(tx, 'accounts cannot clear fees while money is due', async () => {
-        const { request } = await requestCertificate(tx, counselor, reg.id)
-        await clearCertificateFees(tx, acct, request.id)
-      }, /still due/)
+      // asked for only when everything is done
+      await throws(tx, 'cannot be requested while fees are due (or anything else is missing)', () => requestCertificate(tx, counselor, reg.id), /Not ready for the certificate yet: Fees: ₹10,000 pending/)
+      // a request from before the rule (or made by hand) is still checked again by accounts and on issue
+      const oldRequest = async () => (await tx.insert(certificateRequests).values({ branchId: a.id, registrationId: reg.id, requestedBy: uc.id, blockingReasons: [] }).returning())[0]
+      await throws(tx, 'accounts cannot clear fees while money is due', async () => clearCertificateFees(tx, acct, (await oldRequest()).id), /still due/)
       // the branch manager needs no accounts step, but still cannot issue while fees are due
-      await throws(tx, 'the branch manager skips accounts, but not unpaid fees', async () => {
-        const { request } = await requestCertificate(tx, counselor, reg.id)
-        await approveCertificate(tx, mgr, request.id)
-      }, /Fees: ₹10,000 pending/)
+      await throws(tx, 'the branch manager skips accounts, but not unpaid fees', async () => approveCertificate(tx, mgr, (await oldRequest()).id), /Fees: ₹10,000 pending/)
 
       // fees
       await recordPayment(tx, counselor, { registrationId: reg.id, amount: 1000000, modeId: cash.id })
@@ -180,9 +178,20 @@ async function main() {
       check('the student sees the new certificate', (await certificateOverview(tx, student)).find((o) => o.registrationId === reg.id)?.certNo === cert2.certNo)
       await tx.execute(sql`reset role`); await applyTenant(tx, mgr)
 
-      // rejection path on a second student
+      // two more gates: the course's time must be over, and its syllabus complete (ticked by trainer and student)
+      await tx.execute(sql`reset role`)
+      const [crs] = await tx.insert(courses).values({ departmentId: dept.id, title: `Cert rules ${Date.now()}`, durationWeeks: 4 }).returning()
+      await tx.insert(courseTopics).values([{ courseId: crs.id, title: 'Topic 1', sortOrder: 1 }, { courseId: crs.id, title: 'Topic 2', sortOrder: 2 }])
+      await applyTenant(tx, mgr)
+      const r4 = await createRegistration(tx, counselor, { person: { firstName: 'Rule', phone: '9866600004' }, departmentId: dept.id, courseId: crs.id, totalFee: 100, enrollmentDate: '2026-10-01', expectedEndDate: '2099-01-01' })
+      el = await getEligibility(tx, r4.id)
+      check('the course must be over', el.reasons.some((r) => /^Course duration: not over yet \(ends 1 Jan 2099\)$/.test(r)), el.reasons.join(' | '))
+      check('the syllabus must be complete', el.reasons.some((r) => /^Syllabus: 0 of 2 topics done/.test(r)), el.reasons.join(' | '))
+      await throws(tx, 'a student not ready cannot be requested', () => requestCertificate(tx, counselor, r4.id), /Not ready for the certificate yet: .*Course duration.*Syllabus/)
+
+      // rejection path on a second student (a request from before the rule)
       const r3 = await createRegistration(tx, counselor, { person: { firstName: 'Nope', phone: '9866600003' }, departmentId: dept.id, totalFee: 5000, enrollmentDate: '2026-10-01' })
-      const { request } = await requestCertificate(tx, counselor, r3.id)
+      const [request] = await tx.insert(certificateRequests).values({ branchId: a.id, registrationId: r3.id, requestedBy: uc.id, blockingReasons: [] }).returning()
       await rejectCertificate(tx, mgr, request.id, 'fees pending')
       const [rq] = (await tx.execute<{ status: string }>(sql`select status from certificate_requests where id = ${request.id}`)).rows
       check('manager can reject with a reason', rq.status === 'rejected')
