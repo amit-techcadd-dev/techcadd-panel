@@ -11,6 +11,8 @@ import { recordPayment } from '../modules/fees/service'
 import { getEligibility } from '../modules/certificates/service'
 import { createRegistration, listRegistrations } from '../modules/registrations/service'
 import { acceptShare, askShare, declineShare, listShares, placeShare } from '../modules/registrations/shares'
+import { sharedAccess, shareStaff } from '../modules/branches/service'
+import { readFileSync } from 'node:fs'
 
 class Rollback extends Error {}
 let failed = 0
@@ -110,6 +112,32 @@ async function main() {
       check('own work only: sees their own lead in Phagwara, not a colleague’s', seen.length === 1 && seen[0] === mine.id, JSON.stringify(seen))
       await as(tx, { ...inB, ownOnly: false })
       check('full access: sees every lead in Phagwara', (await n(tx, sql`select count(*)::int as n from enquiries where id in (${mine.id}, ${theirs.id})`)) === 2)
+
+      // ---- 3. an academic manager working in two branches sees the second branch's students
+      const phg = await createRegistration(tx, counselorB, { person: { firstName: 'Phagwara', lastName: 'Own', phone: '9822200020' }, departmentId: dept.id, totalFee: 100000, enrollmentDate: '2026-07-01' })
+      await tx.execute(sql`reset role`)
+      const acad = await mk('acad', a.id)
+      await tx.execute(sql`insert into user_roles (user_id, role) values (${acad.id}, 'academic_manager'), (${uc.id}, 'counselor')`)
+      await as(tx, { userId: ua.id, role: 'super_admin', branchId: null })
+      const shared = await shareStaff(tx, { userId: ua.id, role: 'super_admin', branchId: null }, b.id, acad.id)
+      check('an academic manager shared with a second branch gets full access there', shared.access === 'full')
+      const amIn: Actor = { userId: acad.id, role: 'academic_manager', roles: ['academic_manager'], branchId: b.id, ownOnly: false }
+      await as(tx, amIn)
+      check('... and sees that branch’s students in Registration', (await listRegistrations(tx, amIn, { limit: 100 })).rows.some((r) => r.id === phg.id))
+      await as(tx, { ...amIn, ownOnly: true })
+      check('(own work only would show none of them: none was admitted by them)', !(await listRegistrations(tx, { ...amIn, ownOnly: true }, { limit: 100 })).rows.some((r) => r.id === phg.id))
+      check('a counselor still gets own work only', sharedAccess(['counselor']) === 'own' && sharedAccess(['counselor', 'accountant']) === 'full')
+      // migration 0106 mends shares made before: own -> full for such roles, unless head office picked own by hand
+      await tx.execute(sql`reset role`)
+      const ub2 = await mk('acad2', a.id)
+      await tx.execute(sql`insert into user_roles (user_id, role) values (${ub2.id}, 'academic_manager')`)
+      await tx.execute(sql`update user_branches set access = 'own' where user_id = ${acad.id} and branch_id = ${b.id}`)
+      await tx.execute(sql`insert into user_branches (user_id, branch_id, access) values (${ub2.id}, ${b.id}, 'own')`)
+      await tx.execute(sql`insert into audit_logs (action, entity, entity_id, after) values ('set_staff_access', 'branch', ${b.id}, ${JSON.stringify({ userId: ub2.id, access: 'own' })}::jsonb)`)
+      await tx.execute(sql.raw(readFileSync('lib/db/migrations/0106_branch_wide_shared_staff.sql', 'utf8')))
+      const after = Object.fromEntries((await tx.execute<{ user_id: string; access: string }>(sql`select user_id, access from user_branches where branch_id = ${b.id}`)).rows.map((r) => [r.user_id, r.access]))
+      check('migration: the academic manager’s old share becomes full access', after[acad.id] === 'full')
+      check('migration: an own-work choice made by hand is kept; a counselor stays own', after[ub2.id] === 'own' && after[uc.id] === 'own', JSON.stringify(after))
       throw new Rollback()
     })
   } catch (e) {

@@ -210,7 +210,7 @@ function BranchesForm({ user, branches, onClose, notify, onChanged }: {
     if (!b) return
     const r = await shareStaffAction(b.id, user.id)
     if (!r.ok) return setError(r.error)
-    setAlso([...also, { ...b, access: 'own' as const }].sort((x, y) => x.code.localeCompare(y.code))); setPick(''); notify(`${user.name} now also works in ${b.name}`); onChanged()
+    setAlso([...also, { ...b, access: r.data!.access }].sort((x, y) => x.code.localeCompare(y.code))); setPick(''); notify(`${user.name} now also works in ${b.name}`); onChanged()
   })
   const remove = (b: { id: string; name: string }) => start(async () => {
     setError('')

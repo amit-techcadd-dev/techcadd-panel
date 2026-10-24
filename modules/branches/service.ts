@@ -225,6 +225,14 @@ export async function staffElsewhere(tx: Tx, actor: Actor, branchId: string, rol
   return rows.rows
 }
 
+/**
+ * Roles whose work is the whole branch, not records of their own: an academic manager batches every student, an
+ * accountant checks every fee. "Own work only" would show them nothing (no student is "theirs"), so they start with full access.
+ */
+export const BRANCH_WIDE_ROLES: readonly string[] = ['branch_manager', 'academic_manager', 'accountant', 'support', 'helpdesk', 'printing']
+/** What a person sees in a branch they are newly shared with: their own work, unless one of their roles covers the whole branch. */
+export const sharedAccess = (roles: readonly string[]): 'own' | 'full' => (roles.some((r) => BRANCH_WIDE_ROLES.includes(r)) ? 'full' : 'own')
+
 /** The person keeps their home branch and login, and also works in this branch. */
 export async function shareStaff(tx: Tx, actor: Actor, branchId: string, userId: string) {
   assertCan(actor, 'staff', 'branch')
@@ -233,9 +241,10 @@ export async function shareStaff(tx: Tx, actor: Actor, branchId: string, userId:
   if (u.branchId === branchId) throw new Error(`${u.name} already belongs to this branch`)
   const held = (await tx.select({ role: userRoles.role }).from(userRoles).where(eq(userRoles.userId, userId))).map((r) => r.role)
   if (held.includes('student')) throw new Error('A student login cannot be staff')
-  await tx.insert(userBranches).values({ userId, branchId }).onConflictDoNothing()
-  await audit(tx, actor, { action: 'share_staff', entity: 'branch', entityId: branchId, after: { userId, roles: held } })
-  return { name: u.name }
+  const access = sharedAccess(held)
+  await tx.insert(userBranches).values({ userId, branchId, access }).onConflictDoNothing()
+  await audit(tx, actor, { action: 'share_staff', entity: 'branch', entityId: branchId, after: { userId, roles: held, access } })
+  return { name: u.name, access }
 }
 
 /**
@@ -259,7 +268,7 @@ export async function setHomeBranch(tx: Tx, actor: Actor, userId: string, branch
   return { name: u.name, branch: b.name }
 }
 
-/** In a branch they are shared with, a person sees only their own work there ('own', the default) or all of it as their role allows ('full'). */
+/** In a branch they are shared with, a person sees only their own work there ('own'; the default, see sharedAccess) or all of it as their role allows ('full'). */
 export async function setStaffAccess(tx: Tx, actor: Actor, branchId: string, userId: string, access: 'own' | 'full') {
   assertCan(actor, 'staff', 'branch')
   if (access !== 'own' && access !== 'full') throw new Error('Choose own work or full access')

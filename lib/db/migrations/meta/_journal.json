@@ -743,6 +743,13 @@
       "when": 1793254400000,
       "tag": "0105_student_login_branch",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1793340800000,
+      "tag": "0106_branch_wide_shared_staff",
+      "breakpoints": true
     }
   ]
 }
