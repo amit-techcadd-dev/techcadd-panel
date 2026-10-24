@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto'
-import { eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, DEFAULT_ROLE, mayGrant } from '@/lib/auth/permissions'
@@ -160,8 +160,10 @@ export async function setUserRoles(tx: Tx, actor: Actor, userId: string, keys: s
   const granted = await assertMayGrant(tx, actor, wanted)
   if (actor.role !== 'super_admin') await assertMayGrant(tx, actor, before) // cannot strip roles you could not grant
   if (granted.some((r) => r.kind === 'super') !== !u.branchId) throw new Error(u.branchId ? 'A branch user cannot be made super admin here; create a head-office account instead' : 'A head-office account must keep the Super Admin role')
-  await tx.delete(userRoles).where(eq(userRoles.userId, userId))
-  await tx.insert(userRoles).values(wanted.map((role) => ({ userId, role })))
+  // only what changes is written: a role GIVEN re-decides what they see in their other branches (trigger, migration 0107)
+  const dropped = before.filter((r) => !wanted.includes(r)), added = wanted.filter((r) => !before.includes(r))
+  if (dropped.length) await tx.delete(userRoles).where(and(eq(userRoles.userId, userId), inArray(userRoles.role, dropped)))
+  if (added.length) await tx.insert(userRoles).values(added.map((role) => ({ userId, role })))
   await audit(tx, actor, { action: 'set_roles', entity: 'user', entityId: userId, before: { roles: before }, after: { roles: wanted } })
   return wanted
 }

@@ -228,10 +228,15 @@ export async function staffElsewhere(tx: Tx, actor: Actor, branchId: string, rol
 /**
  * Roles whose work is the whole branch, not records of their own: an academic manager batches every student, an
  * accountant checks every fee. "Own work only" would show them nothing (no student is "theirs"), so they start with full access.
+ * Not the branch manager: full access there runs that branch (its staff, roles, settings), which head office opens by hand.
+ * Same list as app_branch_wide_role() in migration 0107 (it re-decides when someone is given a role).
  */
-export const BRANCH_WIDE_ROLES: readonly string[] = ['branch_manager', 'academic_manager', 'accountant', 'support', 'helpdesk', 'printing']
-/** What a person sees in a branch they are newly shared with: their own work, unless one of their roles covers the whole branch. */
-export const sharedAccess = (roles: readonly string[]): 'own' | 'full' => (roles.some((r) => BRANCH_WIDE_ROLES.includes(r)) ? 'full' : 'own')
+export const BRANCH_WIDE_ROLES: readonly string[] = ['academic_manager', 'accountant', 'support', 'helpdesk', 'printing']
+/**
+ * What a person sees in a branch they are newly shared with: full only when EVERY role they hold is branch-wide (a
+ * counselor who is also accountant would otherwise see every lead there); else their own work.
+ */
+export const sharedAccess = (roles: readonly string[]): 'own' | 'full' => (roles.length && roles.every((r) => BRANCH_WIDE_ROLES.includes(r)) ? 'full' : 'own')
 
 /** The person keeps their home branch and login, and also works in this branch. */
 export async function shareStaff(tx: Tx, actor: Actor, branchId: string, userId: string) {
@@ -241,9 +246,10 @@ export async function shareStaff(tx: Tx, actor: Actor, branchId: string, userId:
   if (u.branchId === branchId) throw new Error(`${u.name} already belongs to this branch`)
   const held = (await tx.select({ role: userRoles.role }).from(userRoles).where(eq(userRoles.userId, userId))).map((r) => r.role)
   if (held.includes('student')) throw new Error('A student login cannot be staff')
-  const access = sharedAccess(held)
-  await tx.insert(userBranches).values({ userId, branchId, access }).onConflictDoNothing()
-  await audit(tx, actor, { action: 'share_staff', entity: 'branch', entityId: branchId, after: { userId, roles: held, access } })
+  const [made] = await tx.insert(userBranches).values({ userId, branchId, access: sharedAccess(held) }).onConflictDoNothing().returning({ access: userBranches.access })
+  // already shared: what they have there stays (and is what we report)
+  const access: 'own' | 'full' = (made ?? (await tx.select({ access: userBranches.access }).from(userBranches).where(and(eq(userBranches.userId, userId), eq(userBranches.branchId, branchId))))[0]).access === 'full' ? 'full' : 'own'
+  if (made) await audit(tx, actor, { action: 'share_staff', entity: 'branch', entityId: branchId, after: { userId, roles: held, access } })
   return { name: u.name, access }
 }
 
