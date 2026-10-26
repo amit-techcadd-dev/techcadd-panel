@@ -1,0 +1,32 @@
+import { browser, login, USERS, SHOT, openFees, tab, mainText } from './.qa-b-lib.mts'
+// usage: reg amount mode given [remark] [date] [proof|noproof] [dbl] [who]
+const [reg, amount, mode, given, remark = '', date = '', proof = 'proof', dbl = '', who = 'cou'] = process.argv.slice(2)
+const b = await browser()
+const { page, errs } = await login(b, USERS[who as 'cou'])
+await openFees(page, reg)
+await tab(page, 'Record payment')
+const f = page.locator('.pay-form')
+await f.locator('input[name=amount]').fill(amount)
+await f.locator('select[name=mode]').selectOption({ label: mode })
+if (date) await f.locator('input[name=paidOn]').fill(date)
+if (given) await f.locator('select[name=given]').selectOption(given)
+if (remark) await f.locator('textarea[name=remark]').fill(remark)
+const ref = f.locator('input[name=txnRef]'); if (await ref.count()) await ref.fill('TXN' + Date.now())
+if (proof === 'proof') {
+  const n = await f.locator('.pay-proof').count(); for (let i = 0; i < n; i++) { await f.locator('.pay-proof').nth(i).locator('input[type=file]').last().setInputFiles(SHOT + '/cou-payform.png'); await page.waitForTimeout(600) }
+}
+await page.waitForTimeout(500)
+console.log('SUMMARY:', await f.locator('.pay-summary').innerText().catch(() => ''))
+const btn = f.locator('button.primary')
+if (dbl) await btn.dblclick(); else await btn.click()
+await page.waitForTimeout(4000)
+const alert = await page.locator('[role=alert]').allInnerTexts()
+const toast = await page.locator('.toast').allInnerTexts()
+const done = await page.locator('.pay-done').innerText().catch(() => '')
+console.log('ALERT:', alert, '\nTOAST:', toast, '\nDONE:', done)
+await page.screenshot({ path: `${SHOT}/pay-${reg}-${amount}.png` })
+await page.reload({ waitUntil: 'networkidle' })
+const t = await mainText(page)
+console.log(t.slice(0, t.indexOf('Overview')))
+console.log(errs.filter(e => !e.includes('icon') && !e.includes('404 (Not Found)')))
+await b.close()

@@ -1,0 +1,38 @@
+import { launch, login, U, shot, BASE } from './.qa-c-lib.mts'
+const b = await launch()
+const { page, errs } = await login(b, U.am)
+await page.goto(BASE + '/students?tab=batches', { waitUntil: 'networkidle' })
+const lastToast = async () => { try { await page.locator('.toast').first().waitFor({ timeout: 6000 }); const t = await page.locator('.toast').first().innerText(); await page.locator('.toast').waitFor({ state: 'hidden', timeout: 6000 }).catch(() => {}); return t } catch { return '(no toast)' } }
+const sel = page.getByLabel('Batch', { exact: true })
+const pick = async (name: string) => { const v = await sel.locator('option', { hasText: name }).first().getAttribute('value'); await sel.selectOption(v!); await page.waitForTimeout(1200) }
+await pick('QA-C Evening')
+async function add(q: string) {
+  await page.getByLabel('Add student search').fill(q)
+  await page.waitForTimeout(1200)
+  const opts = await page.getByLabel('Add student', { exact: true }).locator('option').allInnerTexts()
+  const want = opts.find((o) => o.includes(q))
+  if (!want) return 'no option for ' + q + ' ' + JSON.stringify(opts)
+  await page.getByLabel('Add student', { exact: true }).selectOption({ label: want })
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  return await lastToast()
+}
+console.log('add Riya:', await add('Riya'))
+console.log('add Riya again (Add clicked twice):', await (async () => { await page.getByRole('button', { name: 'Add', exact: true }).click(); return lastToast() })())
+console.log('add Amit:', await add('Amit'))
+console.log('add Arjun:', await add('Arjun'))
+console.log('select label now:', await sel.locator('option:checked').innerText())
+console.log('roster:', await page.locator('table tbody tr').allInnerTexts())
+console.log('add Simran (4th, cap 3):', await add('Simran'))
+await shot(page, 'am3-members')
+await page.reload({ waitUntil: 'networkidle' }); await pick('QA-C Evening')
+console.log('after reload select label:', await sel.locator('option:checked').innerText())
+// trainer change on QA-C Next: set to no trainer, then a clash
+await pick('QA-C Next')
+const tr = page.getByLabel('Trainer of this batch')
+console.log('QA-C Next trainer now:', await tr.locator('option:checked').innerText())
+await tr.selectOption({ label: 'No trainer' }); console.log('remove trainer:', await lastToast())
+await page.waitForTimeout(1500)
+console.log('trainer shown after remove:', await tr.locator('option:checked').innerText())
+await tr.selectOption({ label: 'Check Trainer' }); console.log('re-assign:', await lastToast())
+console.log(errs.filter((e) => !e.includes('404')))
+await b.close()

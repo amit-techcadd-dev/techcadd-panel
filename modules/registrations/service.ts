@@ -62,6 +62,13 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
 
   const custom = input.customCourse ?? null
   if (custom) courseId = null // a customized course replaces the one from the list (also the enquiry's)
+  // the same student is not admitted twice to a course they are still on (a new course for them is an upgrade)
+  if (courseId && !opts.quiet) {
+    const [twice] = (await tx.execute<{ reg_no: string; status: string }>(sql`
+      select reg_no, status::text as status from registrations
+      where person_id = ${personId}::uuid and course_id = ${courseId}::uuid and status in ('active', 'on_hold') and deleted_at is null limit 1`)).rows
+    if (twice) throw new Error(`This student is already registered for this course (${twice.reg_no}, ${twice.status.replace('_', ' ')}). Open that registration instead; for another course choose Registration type "Upgrade".`)
+  }
   if (!departmentId) throw new Error('Department is required')
   if (!totalFee || totalFee <= 0) throw new Error('Total fee is required')
   // the offer fee (below the full fee) is up to whoever admits the student: no fixed discount limit
@@ -117,7 +124,7 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
   if (enquiryId) {
     await tx.update(enquiries).set({ actualFee: totalFee }).where(eq(enquiries.id, enquiryId))
     const [enq] = await tx.select({ status: enquiries.status }).from(enquiries).where(eq(enquiries.id, enquiryId))
-    if (enq.status !== 'joined') await transitionEnquiry(tx, actor, { enquiryId, to: 'joined', note: `Registered as ${regNo}` })
+    if (enq.status !== 'joined') await transitionEnquiry(tx, actor, { enquiryId, to: 'joined', note: `Registered as ${regNo}` }, { byRegistration: true })
   }
   await audit(tx, actor, { action: 'create', entity: 'registration', entityId: reg.id, after: { regNo, personId, totalFee, projectCertificate: input.projectCertificate ?? false } })
   await emitRegistration(tx, reg.id)

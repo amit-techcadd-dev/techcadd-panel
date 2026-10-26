@@ -1,0 +1,36 @@
+import { launch, login, BM, BASE, SHOTS, shot, bodyText, dump, sleep } from './.qa-d-lib.mts'
+import { readFileSync } from 'fs'
+const S = JSON.parse(readFileSync(`${SHOTS}/student.json`, 'utf8'))
+const TK = process.argv[2] ?? 'TKT-00222'
+const b = await launch()
+const { page: bm } = await login(b, BM.email, BM.pw)
+await bm.goto(`${BASE}/dashboard`, { waitUntil: 'networkidle' })
+console.log('BM tile:', /Tickets waiting for a reply \d+/.exec(await bodyText(bm))?.[0])
+await bm.goto(`${BASE}/help-desk`, { waitUntil: 'networkidle' }); await sleep(800)
+const item = bm.locator('button.hd-item', { hasText: TK })
+console.log('ticket in list?', await item.count(), (await bm.locator('[role=tab]').allInnerTexts()).join(' / '))
+if (!(await item.count())) { for (const t of await bm.locator('[role=tab]').all()) { await t.click(); await sleep(300); if (await item.count()) { console.log('found under tab', await t.innerText()); break } } }
+await item.first().click(); await sleep(1500)
+const th = bm.locator('.hd-thread')
+console.log('thread:', (await th.innerText()).replace(/\s+/g, ' ').slice(0, 600))
+await th.locator('textarea').first().fill('Hi, your receipt is under Fees in the portal. — QA-D')
+await th.getByRole('button', { name: /Send|Answer/ }).first().click(); await sleep(2500)
+console.log('after answer:', (await bm.locator('.toast').allInnerTexts()).join('|'), (await th.innerText()).replace(/\s+/g, ' ').slice(0, 200))
+await shot(bm, 'bm-helpdesk')
+// student side
+const ctx = await b.newContext({ viewport: { width: 390, height: 844 } }); const st = await ctx.newPage(); st.setDefaultTimeout(15000)
+await st.goto(BASE + '/login'); await st.getByLabel('Email').fill(S.email); await st.locator('input[name=password]').fill(S.pw); await st.getByRole('button', { name: 'Sign in' }).click(); await st.waitForURL((u) => !u.pathname.includes('login'))
+await st.goto(`${BASE}/?tab=help`, { waitUntil: 'networkidle' }); await sleep(1000)
+const l = st.getByRole('button', { name: 'Later' }); if (await l.isVisible().catch(() => false)) await l.click()
+console.log('student ticket:', (await st.locator('.pt-ticket').first().innerText()).replace(/\s+/g, ' ').slice(0, 300))
+await st.locator('.pt-compose textarea').fill('Thanks, found it.'); await st.getByRole('button', { name: 'Send', exact: true }).click(); await sleep(2000)
+await st.getByRole('button', { name: /close it/ }).click(); await sleep(2500)
+console.log('student after close:', (await st.locator('.pt-ticket').first().innerText()).replace(/\s+/g, ' ').slice(0, 300))
+await shot(st, 'qad-ticket-closed')
+// reopen by writing again
+const h = st.locator('.pt-ticket-h').first(); if ((await h.getAttribute('aria-expanded')) !== 'true') await h.click(); await sleep(800)
+await st.locator('.pt-compose textarea').fill('One more question please'); await st.getByRole('button', { name: 'Send', exact: true }).click(); await sleep(2500)
+console.log('student after reopen:', (await st.locator('.pt-ticket').first().innerText()).replace(/\s+/g, ' ').slice(0, 200))
+await bm.reload({ waitUntil: 'networkidle' }); await sleep(800)
+console.log('BM list after reopen:', (await bm.locator('button.hd-item', { hasText: TK }).first().innerText().catch(() => 'not in current tab')).replace(/\s+/g, ' '))
+await b.close(); dump()

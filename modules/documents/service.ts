@@ -56,15 +56,19 @@ export async function checkIdProof(tx: Tx, actor: Actor, registrationId: string,
 }
 
 export async function uploadDocument(tx: Tx, actor: Actor, raw: { registrationId: string; kind: string; fileName: string; bytes: Buffer; accept?: boolean }) {
-  assertCan(actor, 'create', 'document')
   const input = uploadInput.parse(raw)
+  // Who registers a student also saves the photo and Aadhaar card taken on the registration form (checked below),
+  // even without "Upload documents".
+  const withRegistration = !can(actor, 'create', 'document') && can(actor, 'create', 'registration') && (input.kind === 'photo' || input.kind === 'id_proof')
+  if (!withRegistration) assertCan(actor, 'create', 'document')
   const bytes = raw.bytes
   if (!bytes.length) throw new Error('The file is empty')
   if (bytes.length > MAX_DOC_BYTES) throw new Error('Files must be 5 MB or smaller')
   const mime = sniffMime(bytes)
   if (!mime) throw new Error('Only PDF, JPG, PNG or WebP files can be uploaded')
-  const [reg] = await tx.select({ id: registrations.id, branchId: registrations.branchId }).from(registrations).where(eq(registrations.id, input.registrationId))
+  const [reg] = await tx.select({ id: registrations.id, branchId: registrations.branchId, createdBy: registrations.createdBy, createdAt: registrations.createdAt }).from(registrations).where(eq(registrations.id, input.registrationId))
   if (!reg) throw new Error('Registration not found')
+  if (withRegistration && (reg.createdBy !== actor.userId || Date.now() - reg.createdAt.getTime() > 60 * 60 * 1000)) throw new Error('Forbidden: create document')
   const fileName = input.fileName.replace(/[\/\r\n"]/g, '_')
   const idCheck = input.kind === 'id_proof' ? await checkIdProof(tx, actor, reg.id, bytes, mime, raw.accept) : null
   const [doc] = await tx.insert(registrationDocuments).values({

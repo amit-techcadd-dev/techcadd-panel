@@ -1,0 +1,45 @@
+import { launch, login, BM, BASE, SHOTS, shot, bodyText, dump, sleep } from './.qa-d-lib.mts'
+const REG = process.argv[2] ?? 'REG-2026-DEMO-0008'
+const b = await launch()
+const { page } = await login(b, BM.email, BM.pw)
+await page.goto(`${BASE}/registrations?q=${REG}`, { waitUntil: 'networkidle' })
+const href = await page.getByRole('link', { name: `Fees of ${REG}` }).getAttribute('href')
+console.log('fees href', href)
+await page.goto(BASE + href, { waitUntil: 'networkidle' }); await sleep(800)
+console.log('fees page:', (await page.locator('main').innerText()).replace(/\s+/g, ' ').slice(0, 700))
+await page.getByText('Record payment', { exact: true }).first().click(); await sleep(800)
+// proof image
+await page.screenshot({ path: `${SHOTS}/proof.png`, clip: { x: 0, y: 0, width: 300, height: 200 } })
+const save = page.locator('form.pay-form button.button.primary').last()
+const alert = async () => (await page.locator('form.pay-form [role=alert]').innerText().catch(() => '')).replace(/\s+/g, ' ')
+await save.click(); await sleep(800); console.log('empty ->', await alert())
+const amt = page.locator('form.pay-form input[name=amount]')
+await amt.fill('0'); await save.click(); await sleep(800); console.log('0 ->', await alert())
+await amt.fill('99999999'); await sleep(200); console.log('big typed value', await amt.inputValue(), (await page.locator('.pay-summary').innerText()).replace(/\s+/g,' '))
+const modeSel = page.locator('form.pay-form select[name=mode]')
+const modes = await modeSel.locator('option').allInnerTexts(); console.log('modes', modes)
+await modeSel.selectOption({ label: modes.find((m) => /cash/i.test(m)) ?? modes[1] })
+await page.locator('form.pay-form select[name=given]').selectOption('online')
+await save.click(); await sleep(1000); console.log('too big ->', await alert())
+await amt.fill('300'); await save.click(); await sleep(1000); console.log('300 (below first min) ->', await alert())
+await amt.fill('5000'); await sleep(300)
+console.log('form now:', (await page.locator('form.pay-form').innerText()).replace(/\s+/g, ' ').slice(0, 900))
+await save.click(); await sleep(1200); console.log('5000 first try ->', await alert())
+// fill next installment if needed
+if (await page.locator('input[name=nextAmount]').count()) {
+  await page.locator('input[name=nextDate]').fill(new Date(Date.now() + 20 * 864e5).toISOString().slice(0, 10))
+  await page.locator('input[name=nextAmount]').fill('25000')
+}
+await page.locator('form.pay-form textarea[name=remark]').fill('QA: part payment, rest next month')
+await save.dblclick(); await sleep(4000)
+console.log('saved ->', await alert(), '| page:', (await page.locator('main').innerText()).replace(/\s+/g, ' ').slice(0, 500))
+await shot(page, 'fee-saved')
+const rcp = page.getByRole('link', { name: /receipt|slip/i }).first()
+const rh = await rcp.getAttribute('href').catch(() => null); console.log('receipt link', rh)
+if (rh) {
+  const r = await page.request.get(BASE + rh); console.log('receipt GET', r.status(), r.headers()['content-type'])
+  await page.goto(BASE + rh, { waitUntil: 'networkidle' }); await shot(page, 'fee-receipt'); console.log('receipt page:', (await bodyText(page)).slice(0, 500))
+}
+await page.goto(BASE + href, { waitUntil: 'networkidle' }); await sleep(800)
+console.log('fees page after:', (await page.locator('main').innerText()).replace(/\s+/g, ' ').slice(0, 900))
+await b.close(); dump()

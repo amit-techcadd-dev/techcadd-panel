@@ -1,0 +1,25 @@
+import { browser, login, USERS, SHOT, openFees, tab, mainText } from './.qa-b-lib.mts'
+// usage: reg  then pairs amount|reason ...
+const [reg, ...tries] = process.argv.slice(2)
+const b = await browser()
+const { page, errs } = await login(b, USERS.acc)
+await openFees(page, reg)
+await tab(page, 'Discount')
+for (const t of tries) {
+  const [amt, reason, dbl] = t.split('|')
+  const amtIn = page.locator('main input[name=amount]')
+  await amtIn.fill(''); await amtIn.pressSequentially(amt)
+  await page.locator('main textarea[name=reason]').fill(reason ?? '')
+  const btn = page.getByRole('button', { name: 'Apply discount' })
+  if (dbl) await btn.dblclick(); else await btn.click()
+  await page.waitForTimeout(2500)
+  const valid = await amtIn.evaluate((e: HTMLInputElement) => e.validationMessage).catch(() => '')
+  console.log(JSON.stringify(t), '| field', await amtIn.inputValue().catch(() => '?'), '| html5:', valid, '| alert', (await page.locator('main [role=alert]').allInnerTexts()).join(' / '), '| toast', (await page.locator('.toast').allInnerTexts()).join(' / '))
+}
+await page.reload({ waitUntil: 'networkidle' })
+const t = await mainText(page); console.log(t.slice(0, t.indexOf('Overview')))
+await tab(page, 'Receipts and history')
+const h = await page.locator('main').innerText(); console.log(h.slice(h.indexOf('Fee history'), h.indexOf('Fee history') + 1500))
+await page.screenshot({ path: `${SHOT}/disc-${reg}.png` })
+console.log(errs.filter(e => !e.includes('icon') && !e.includes('404 (Not Found)')))
+await b.close()

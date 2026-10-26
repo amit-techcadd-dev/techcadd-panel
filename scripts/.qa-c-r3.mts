@@ -1,0 +1,15 @@
+import { launch, login, U, shot, BASE } from './.qa-c-lib.mts'
+const b = await launch()
+const { page, errs } = await login(b, U.trainer)
+const lastToast = async () => { try { await page.locator('.toast').first().waitFor({ timeout: 8000 }); return await page.locator('.toast').first().innerText() } catch { return '(no toast)' } }
+await page.goto(BASE + '/my-classes', { waitUntil: 'networkidle' })
+await page.locator('.tp-batch', { hasText: 'QA-C Evening' }).click(); await page.waitForTimeout(1500)
+await page.locator('.tp-today input[type=date]').fill('2026-01-06'); await page.waitForTimeout(1500)
+console.log('roll before:', (await page.locator('.tp-today .tp-roll').innerText()).replace(/\n/g, ' '))
+await page.locator('.tp-today').getByRole('button', { name: 'Save class' }).click()
+console.log('trainer save 6 Jan 2026:', await lastToast())
+await page.waitForTimeout(1500)
+console.log('roll after:', (await page.locator('.tp-today .tp-roll').innerText()).replace(/\n/g, ' '))
+await shot(page, 'r3-trainer-oldclass')
+console.log(errs.filter((e) => !e.includes('404')))
+await b.close()

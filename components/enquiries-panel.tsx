@@ -11,7 +11,7 @@ import { ConfirmDelete, Modal, QuickDate } from '@/components/modal'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
 import type { Summaries } from '@/modules/reports/service'
-import { STATUS_LABEL, TRANSITIONS, type EnquiryStatus } from '@/modules/enquiries/status'
+import { manualNext, STATUS_LABEL, type EnquiryStatus } from '@/modules/enquiries/status'
 import type { Catalogs } from '@/modules/catalog/service'
 import type { VisitSummary } from '@/modules/enquiries/service'
 import { DateInput } from '@/components/date-input'
@@ -218,7 +218,7 @@ export function EnquiriesPanel({
                   <td>
                     <div className="row-actions">
                       <button className="filter-button icon-only" onClick={() => setViewing(r)} title="View" aria-label={`View ${r.name}`}><Eye size={15} /></button>
-                      {canUpdate && <button className="filter-button icon-only" onClick={() => setEdit({ row: r, tab: mode === 'update' && TRANSITIONS[r.status].length ? 'status' : 'details' })} title="Edit" aria-label={`Edit ${r.name}`}><Pencil size={15} /></button>}
+                      {canUpdate && <button className="filter-button icon-only" onClick={() => setEdit({ row: r, tab: mode === 'update' && manualNext(r.status).length ? 'status' : 'details' })} title="Edit" aria-label={`Edit ${r.name}`}><Pencil size={15} /></button>}
                       {mode === 'leads' && canDelete && <button className="filter-button icon-only danger" onClick={() => setDeleting(r)} title="Delete" aria-label={`Delete lead ${r.name}`}><Trash2 size={15} /></button>}
                     </div>
                   </td>
@@ -239,7 +239,7 @@ export function EnquiriesPanel({
       {deleting && <ConfirmDelete title={`Delete lead — ${deleting.enquiryNo}`} text={`${deleting.name} (${deleting.phone}) will be removed from every list and report.`} onClose={() => setDeleting(null)}
         onConfirm={async () => { const res = await deleteLeadAction(deleting.id); if (!res.ok) return res.error; setDeleting(null); notify(`Lead ${deleting.enquiryNo} deleted`) }} />}
       {edit && (() => {
-        const canStatus = TRANSITIONS[edit.row.status].length > 0
+        const canStatus = manualNext(edit.row.status).length > 0
         const tabs = canStatus && (
           <div className="seg" style={{ marginBottom: 16 }}>
             <button type="button" className={edit.tab === 'details' ? 'on' : ''} aria-pressed={edit.tab === 'details'} onClick={() => setEdit({ ...edit, tab: 'details' })}>Lead details</button>
@@ -405,7 +405,7 @@ function LeadView({ row, canUpdate, can, onClose, onEdit, onFollowUp, onStatus, 
       <div className="modal-actions">
         <button type="button" className="button secondary" onClick={onClose}>Close</button>
         {canUpdate && <button type="button" className="button secondary" onClick={onEdit}><Pencil size={14} /> Edit</button>}
-        {can.status && TRANSITIONS[row.status].length > 0 && <button type="button" className="button secondary" onClick={onStatus}>Change status</button>}
+        {can.status && manualNext(row.status).length > 0 && <button type="button" className="button secondary" onClick={onStatus}>Change status</button>}
         {canUpdate && !row.visited && <button type="button" className="button secondary" title="The person came to the office: make this a visited enquiry" onClick={onVisited}>Mark visited</button>}
         {can.register && !row.registeredAt && row.status !== 'dead' && <Link className="button secondary" href={`/registrations/new?enquiry=${row.id}`} prefetch={false} title="Open the registration page with this person's details filled in">Register</Link>}
         {can.followup && row.status !== 'joined' && <button type="button" className="button primary" onClick={onFollowUp}><PhoneCall size={14} /> Add follow-up</button>}
@@ -547,7 +547,7 @@ function EnquiryForm({ asLead, catalogs, onClose, onDone }: { asLead: boolean; c
 }
 
 function TransitionForm({ row, catalogs, tabs, onClose, onDone }: { row: EnquiryRow; catalogs: Catalogs; tabs?: React.ReactNode; onClose: () => void; onDone: (m: string) => void }) {
-  const options = TRANSITIONS[row.status]
+  const options = manualNext(row.status)
   const [to, setTo] = useState<EnquiryStatus>(options[0])
   const [error, setError] = useState('')
   const [pending, start] = useTransition()

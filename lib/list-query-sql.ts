@@ -41,3 +41,14 @@ export function orderFrom(map: Record<string, SQLWrapper>, sort: string, dir: 'a
   const d = sql.raw(known && dir === 'asc' ? 'asc' : 'desc')
   return sql`${col} ${d} nulls last, ${tiebreak} desc`
 }
+
+/**
+ * A phone column against a search (`like` = '%text%'): as typed, or digits against digits, so "+91 98125-21245",
+ * "098125 21245" and "9812521245" find each other (a +91 or 0 typed in the search is dropped).
+ */
+export function phoneMatch(col: SQLWrapper, like: string | null): SQL {
+  let d = (like ?? '').replace(/\D/g, '')
+  if (d.length === 12 && d.startsWith('91')) d = d.slice(2)
+  else if (d.length === 11 && d.startsWith('0')) d = d.slice(1)
+  return d.length >= 4 ? sql`(${col} ilike ${like} or regexp_replace(coalesce(${col}, ''), '\D', '', 'g') like ${`%${d}%`})` : sql`${col} ilike ${like}`
+}

@@ -12,6 +12,9 @@ export const TRANSITIONS: Record<EnquiryStatus, EnquiryStatus[]> = {
   dead: ['follow_up'],
 }
 
+/** The moves a person may pick by hand: "Joined" only comes from registering the student (it is final). */
+export const manualNext = (s: EnquiryStatus): EnquiryStatus[] => TRANSITIONS[s].filter((x) => x !== 'joined')
+
 export const STATUS_LABEL: Record<EnquiryStatus, string> = {
   new: 'New',
   contacted: 'Contacted',

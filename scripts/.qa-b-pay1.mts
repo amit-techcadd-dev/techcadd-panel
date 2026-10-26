@@ -1,0 +1,13 @@
+import { browser, login, USERS, SHOT, openFees, tab, mainText } from './.qa-b-lib.mts'
+const b = await browser()
+const { page, errs } = await login(b, USERS.cou)
+console.log(await openFees(page, 'REG-2026-DEMO-0005'))
+console.log(await mainText(page))
+await tab(page, 'Record payment')
+const f = page.locator('.pay-form')
+console.log(await f.innerText())
+const inputs = await f.locator('input, select, textarea').evaluateAll((xs) => xs.map((x: any) => `${x.tagName}[name=${x.name}][type=${x.type}] val=${x.value} opts=${x.tagName==='SELECT' ? [...x.options].map((o: any)=>o.value+':'+o.text).join(',') : ''}`))
+console.log(inputs.join('\n'))
+await page.screenshot({ path: SHOT + '/cou-payform.png', fullPage: false })
+console.log(errs.filter(e => !e.includes('icon')))
+await b.close()

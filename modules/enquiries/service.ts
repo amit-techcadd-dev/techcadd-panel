@@ -125,9 +125,11 @@ export async function createEnquiry(tx: Tx, actor: Actor, raw: CreateEnquiryInpu
   return { enquiry: enq, person, personWasExisting: !created }
 }
 
-export async function transitionEnquiry(tx: Tx, actor: Actor, raw: TransitionInput) {
-  assertCan(actor, 'status', 'enquiry')
+/** `byRegistration`: the move to Joined that registering the student makes (whoever may register may make it). */
+export async function transitionEnquiry(tx: Tx, actor: Actor, raw: TransitionInput, opts: { byRegistration?: boolean } = {}) {
+  if (!opts.byRegistration) assertCan(actor, 'status', 'enquiry')
   const input = transitionInput.parse(raw)
+  if (input.to === 'joined' && !opts.byRegistration) throw new Error('An enquiry becomes Joined when the student is registered: register them from Registration.')
   const [enq] = await tx.select().from(enquiries).where(eq(enquiries.id, input.enquiryId)).for('update')
   if (!enq) throw new Error('Enquiry not found')
   if (!TRANSITIONS[enq.status].includes(input.to)) throw new Error(`Illegal status change: ${enq.status} -> ${input.to}`)

@@ -1,0 +1,55 @@
+import { launch, login, U, shot, BASE, SHOT } from './.qa-c-lib.mts'
+const F = SHOT + 'files/'
+const b = await launch()
+const { page, errs } = await login(b, U.trainer)
+const lastToast = async () => { try { await page.locator('.toast').first().waitFor({ timeout: 8000 }); const t = await page.locator('.toast').first().innerText(); await page.locator('.toast').waitFor({ state: 'hidden', timeout: 6000 }).catch(() => {}); return t } catch { return '(no toast)' } }
+await page.goto(BASE + '/my-classes', { waitUntil: 'networkidle' })
+await page.locator('.tp-batch', { hasText: 'QA-C Evening' }).click(); await page.waitForTimeout(1500)
+await page.getByRole('tab', { name: 'Tests & marks' }).click(); await page.waitForTimeout(800)
+const m = page.locator('.modal-card')
+// 1. empty title / whitespace title
+await page.getByRole('button', { name: 'New test' }).click(); await m.waitFor()
+await m.locator('input[name=title]').fill('   ')
+await m.getByRole('button', { name: 'Add test' }).click(); await page.waitForTimeout(1500)
+console.log('whitespace title:', await m.innerText().then((t) => t.split('\n').filter((l) => /title|Too|least/i.test(l))))
+// 2. max 0 -> browser; max 2000 -> browser
+await m.locator('input[name=title]').fill('QA-C Unit 1 HTML')
+await m.locator('input[name=max]').fill('50')
+await m.locator('input[name=files]').setInputFiles([F + 'Unit 1 question paper.pdf', F + 'sheet.png'])
+await m.getByRole('button', { name: 'Add test' }).click()
+console.log('add test:', await lastToast())
+await page.waitForTimeout(1500)
+console.log('sheet:', await page.locator('.tp-sheet-head').innerText(), '| files:', await page.locator('.tp-test-file').allInnerTexts())
+// marks
+const mark = (n: string) => page.getByLabel(`Marks of ${n}`)
+await mark('Riya Sharma').fill('45'); await mark('Amit Kumar').fill('60')
+await page.getByRole('button', { name: 'Save marks' }).click(); await page.waitForTimeout(2000)
+console.log('over max:', await page.locator('.tp-sheet').innerText().then((t) => t.split('\n').filter((l) => /between|Marks must|saved/i.test(l))))
+await shot(page, 't3-overmax')
+await mark('Amit Kumar').fill('30')
+await page.getByRole('button', { name: 'Save marks' }).click()
+console.log('save marks:', await lastToast())
+await page.waitForTimeout(1000)
+console.log('sheet after:', await page.locator('.tp-sheet-head').innerText())
+console.log('values:', await mark('Riya Sharma').inputValue(), await mark('Amit Kumar').inputValue(), await mark('Arjun Kumar').inputValue())
+// answer sheet photo
+await page.locator('.tp-sheet tr', { hasText: 'Riya Sharma' }).locator('input[type=file]').setInputFiles(F + 'sheet.png')
+console.log('answer sheet:', await lastToast())
+await page.waitForTimeout(1000)
+console.log('values after upload:', await mark('Riya Sharma').inputValue(), await mark('Amit Kumar').inputValue())
+console.log('riya row:', await page.locator('.tp-sheet tr', { hasText: 'Riya Sharma' }).innerText())
+// download a test file
+const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }).catch(() => null), page.locator('.tp-test-file a').first().click()])
+console.log('download:', dl ? dl.suggestedFilename() : 'no download event; url=' + page.url())
+// add a .txt file to test
+await page.locator('.tp-test-files input[type=file]').setInputFiles(F + 'notes.txt'); await page.waitForTimeout(2500)
+console.log('txt file:', await page.locator('.tp-sheet').innerText().then((t) => t.split('\n').filter((l) => /notes.txt|PDF|picture/i.test(l))))
+// new test with txt file: is the error seen?
+await page.getByRole('button', { name: 'New test' }).click(); await m.waitFor()
+await m.locator('input[name=title]').fill('QA-C Unit 2 CSS')
+await m.locator('input[name=files]').setInputFiles([F + 'notes.txt'])
+await m.getByRole('button', { name: 'Add test' }).click(); await page.waitForTimeout(3000)
+console.log('new test w/ txt: modal open?', await m.isVisible(), 'toast/texts:', await page.locator('.toast').allInnerTexts(), await page.locator('.tp-sheet').innerText().then((t) => t.split('\n').filter((l) => /notes.txt|added|PDF/i.test(l))))
+await shot(page, 't3-newtest-txt')
+console.log(errs.filter((e) => !e.includes('404')))
+await b.close()

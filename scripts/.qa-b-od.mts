@@ -1,0 +1,10 @@
+import { browser, login, USERS, BASE, SHOT } from './.qa-b-lib.mts'
+const b = await browser()
+const { page } = await login(b, USERS[(process.argv[2] ?? 'acc') as 'acc'])
+await page.goto(BASE + '/overdues', { waitUntil: 'networkidle' })
+await page.locator('main button', { hasText: /Fees\s*\d/ }).first().click(); await page.waitForTimeout(1500)
+const x = await page.locator('main').innerText(); console.log(x.slice(x.indexOf('Leads\n'), x.indexOf('techcadd\nInstitute')).replace(/\n{2,}/g, '\n'))
+await page.screenshot({ path: SHOT + '/overdues-fees-' + (process.argv[2] ?? 'acc') + '.png' })
+const btns = await page.locator('main button:visible, main a:visible').evaluateAll((bs) => [...new Set(bs.map((x) => (x.textContent || x.getAttribute('aria-label') || '').trim()).filter(Boolean))])
+console.log(btns.join(' | '))
+await b.close()

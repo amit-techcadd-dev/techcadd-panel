@@ -1,0 +1,13 @@
+import { browser, login, USERS, SHOT, openFees, tab } from './.qa-b-lib.mts'
+const [reg, ...tries] = process.argv.slice(2)
+const b = await browser()
+const { page, errs } = await login(b, USERS.cou)
+await openFees(page, reg)
+await tab(page, 'Request fee update')
+const m = page.locator('main')
+const x = await m.innerText(); const i = x.indexOf('Request fee update', x.indexOf('Receipts and history'))
+console.log(x.slice(i, i + 800))
+const inputs = await page.locator('main input:visible, main select:visible, main textarea:visible').evaluateAll((xs) => xs.map((x: any) => `${x.tagName}[name=${x.name}][type=${x.type}] label=${x.labels?.[0]?.textContent?.trim()} opts=${x.tagName === 'SELECT' ? [...x.options].map((o: any) => o.value + ':' + o.text).join(',') : ''}`))
+console.log(inputs.join('\n'))
+await page.screenshot({ path: `${SHOT}/req-form.png` })
+await b.close()
