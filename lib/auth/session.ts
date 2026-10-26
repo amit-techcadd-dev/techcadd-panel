@@ -5,6 +5,8 @@ import { serverSecret } from './secret'
 
 export const SESSION_COOKIE = 'tc_session'
 const MAX_AGE_SECONDS = 60 * 60 * 12
+/** The mobile app stays signed in for 30 days; signing out, a password change or a deactivated login still end it at once. */
+export const APP_MAX_AGE_SECONDS = 60 * 60 * 24 * 30
 
 export type Session = {
   userId: string
@@ -17,6 +19,7 @@ export type Session = {
   personId?: string | null // students only
   pwv?: number // password version (ms of password_changed_at) this session was issued under
   sid?: string // this sign-in's own id: signing out puts it on the revoked list, so a copied cookie dies with it
+  app?: boolean // issued to the student mobile app: sent as `Authorization: Bearer <token>`, never as a cookie
 }
 
 /** 128 random bits, base64url (Web Crypto: also works in proxy.ts). */
@@ -43,7 +46,7 @@ export async function signSession(s: Session): Promise<string> {
   return new SignJWT({ ...s, sid: s.sid ?? newSid() })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
-    .setExpirationTime(`${MAX_AGE_SECONDS}s`)
+    .setExpirationTime(`${s.app ? APP_MAX_AGE_SECONDS : MAX_AGE_SECONDS}s`)
     .sign(key())
 }
 
@@ -55,4 +58,11 @@ export async function readSession(token: string | undefined): Promise<Session | 
   } catch {
     return null
   }
+}
+
+/** The app's token from an `Authorization: Bearer ...` header. Only tokens issued to the app count: a browser's cookie session is not accepted here. */
+export async function readBearer(authorization: string | null | undefined): Promise<Session | null> {
+  const m = authorization?.match(/^Bearer\s+(\S+)$/i)
+  const s = m ? await readSession(m[1]) : null
+  return s?.app ? s : null
 }

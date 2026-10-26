@@ -1,16 +1,17 @@
 import 'server-only'
-import { cookies } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { loadUserState, type WorkBranch } from '@/modules/auth/account'
 import type { Actor } from '../db/withTenant'
 import { actingBranch } from './acting'
-import { primaryRole, readSession, SESSION_COOKIE, type Session } from './session'
+import { primaryRole, readBearer, readSession, SESSION_COOKIE, type Session } from './session'
 import { sessionValidity } from './validity'
 
 export const ACTING_BRANCH_COOKIE = 'tc_branch'
 
+/** The browser's session cookie, or (student mobile app, app/api/app) a Bearer token issued to the app. */
 export async function getSession(): Promise<Session | null> {
-  return readSession((await cookies()).get(SESSION_COOKIE)?.value)
+  return (await readSession((await cookies()).get(SESSION_COOKIE)?.value)) ?? readBearer((await headers()).get('authorization'))
 }
 
 export async function requireSession(): Promise<Session> {

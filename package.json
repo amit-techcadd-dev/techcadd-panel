@@ -60,6 +60,7 @@
     "test:project": "dotenv -e .env.local -- tsx --conditions react-server scripts/project-test.ts",
     "test:events": "dotenv -e .env.local -- tsx --conditions react-server scripts/events-test.ts",
     "test:verify": "dotenv -e .env.local -- tsx --conditions react-server scripts/verify-test.ts",
+    "test:app": "dotenv -e .env.local -- tsx scripts/app-api-test.ts",
     "dev:db": "tsx scripts/dev-db.ts",
     "test:e2e": "dotenv -e .env.local -- tsx scripts/e2e.ts",
     "test:ui": "dotenv -e .env.local -- tsx scripts/ui-check.ts",

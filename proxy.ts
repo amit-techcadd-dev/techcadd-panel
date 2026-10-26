@@ -35,7 +35,7 @@ function withCsp(req: NextRequest, res?: (headers: Headers) => NextResponse) {
 
 // Route guard: everything except /login, /login/* (forgot / reset password), /support (public help page), /verify/* (public certificate check),
 // /e/* (public event sign-up and event certificates), /join/* (one-time registration links),
-// webhooks and static assets needs a valid session.
+// webhooks, the student app's API (app/api/app: Bearer tokens, checked by each route) and static assets needs a valid session.
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl
   if (pathname === '/verify' || pathname.startsWith('/verify/')) return withCsp(req) // public certificate and receipt checks, and the search
@@ -59,5 +59,5 @@ export async function proxy(req: NextRequest) {
 const UPLOADED_FILE = /^\/(documents\/[^/]+|receipts\/[^/]+\/slip\/[^/]+|api\/notes\/[^/]+|api\/syllabus\/[^/]+)\/?$/
 
 export const config = {
-  matcher: ['/((?!_next/|api/health|api/jobs/|api/webhooks/|api/v1/|favicon|icon|apple-icon|placeholder|.*\\.(?:png|jpg|svg|ico|webp)$).*)'],
+  matcher: ['/((?!_next/|api/health|api/jobs/|api/webhooks/|api/v1/|api/app/|favicon|icon|apple-icon|placeholder|.*\\.(?:png|jpg|svg|ico|webp)$).*)'],
 }
