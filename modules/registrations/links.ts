@@ -1,6 +1,6 @@
 // Registration links. The office makes a one-time link (reglink:create) and sends it to the student; the student opens
-// it (no sign-in) and fills in only their own details. The link works in the first browser that opens it (a key kept in a
-// cookie there) and closes once the details are sent, or after 7 days. The request then waits on the Registrations page
+// it (no sign-in) and fills in only their own details. The link can be opened any number of times, on any phone or
+// computer, and closes once the details are sent (one submission only), or after 7 days. The request then waits on the Registrations page
 // (reglink:read): the counselor opens it in the new-registration form, where the details are already filled in, adds the
 // course and the fees, and registers as usual; the link is then marked registered with that registration.
 import { createHash, randomBytes } from 'crypto'
@@ -99,44 +99,36 @@ export async function markRegLinkUsed(tx: Tx, rawId: string, registrationId: str
   if (!l) throw new Error('This registration request was already registered or taken back')
 }
 
-// ---- the student's side (no sign-in): every step checks the token, and the key of the browser that opened it
+// ---- the student's side (no sign-in): every step checks the token; the link stays open until the details are sent
 
-export type PublicLink = { ok: true; branch: string; occupationTypes: { id: string; value: string }[]; key: string } | { ok: false; why: string }
+export type PublicLink = { ok: true; branch: string; occupationTypes: { id: string; value: string }[] } | { ok: false; why: string }
 
-/** Opening the link: the first browser gets a key (the page keeps it, in that browser only); any other is turned away. */
-export async function openRegLink(token: string, key: string | null): Promise<PublicLink> {
+/** Opening the link: works on any phone or computer, as often as needed, until the details are sent. */
+export async function openRegLink(token: string): Promise<PublicLink> {
   if (!TOKEN.test(token)) return { ok: false, why: 'This link is not valid.' }
   return withSystem(async (tx) => {
-    const [l] = (await tx.execute<{ id: string; status: string; expired: boolean; open_key: string | null; branch: string }>(sql`
-      select l.id, l.status, l.expires_at < now() as expired, l.open_key, b.name as branch from registration_links l join branches b on b.id = l.branch_id
+    const [l] = (await tx.execute<{ id: string; status: string; expired: boolean; branch: string }>(sql`
+      select l.id, l.status, l.expires_at < now() as expired, b.name as branch from registration_links l join branches b on b.id = l.branch_id
       where l.token_hash = ${hash(token)} for update of l`)).rows
     if (!l || l.status === 'cancelled') return { ok: false, why: 'This link is not valid any more. Ask the institute for a new one.' }
     if (l.status !== 'open') return { ok: false, why: 'Your details were already sent with this link. Thank you! The institute will contact you.' }
     if (l.expired) return { ok: false, why: 'This link has expired. Ask the institute for a new one.' }
-    let own = key
-    if (!l.open_key) {
-      own = randomBytes(24).toString('base64url')
-      await tx.execute(sql`update registration_links set opened_at = now(), open_key = ${hash(own)} where id = ${l.id}`)
-    } else if (!key || hash(key) !== l.open_key) {
-      return { ok: false, why: 'This link was already opened on another phone or computer. It works only once: ask the institute for a new link.' }
-    }
+    await tx.execute(sql`update registration_links set opened_at = coalesce(opened_at, now()) where id = ${l.id}`)
     const occupationTypes = (await tx.execute<{ id: string; value: string }>(sql`select id, value from lookups where kind = 'occupation_type' and is_active order by sort_order, value`)).rows
-    return { ok: true, branch: l.branch, occupationTypes, key: own! }
+    return { ok: true, branch: l.branch, occupationTypes }
   })
 }
 
-/** The student sends their details: the link closes. */
-export async function submitRegLink(token: string, key: string | null, raw: unknown) {
+/** The student sends their details: the link closes (the row lock makes a second send see it closed). */
+export async function submitRegLink(token: string, raw: unknown) {
   if (!TOKEN.test(token)) throw new Error('This link is not valid.')
-  if (!key) throw new Error('This page lost its link: open the link again on this phone or computer.')
   const d = linkDetailsInput.parse(raw)
   return withSystem(async (tx) => {
-    const [l] = (await tx.execute<{ id: string; status: string; expired: boolean; open_key: string | null }>(sql`
-      select id, status, expires_at < now() as expired, open_key from registration_links where token_hash = ${hash(token)} for update`)).rows
+    const [l] = (await tx.execute<{ id: string; status: string; expired: boolean }>(sql`
+      select id, status, expires_at < now() as expired from registration_links where token_hash = ${hash(token)} for update`)).rows
     if (!l || l.status === 'cancelled') throw new Error('This link is not valid any more. Ask the institute for a new one.')
     if (l.status !== 'open') throw new Error('Your details were already sent with this link. Thank you!')
     if (l.expired) throw new Error('This link has expired. Ask the institute for a new one.')
-    if (!l.open_key || hash(key) !== l.open_key) throw new Error('This link was opened on another phone or computer: send your details from there, or ask the institute for a new link.')
     await tx.execute(sql`update registration_links set status = 'submitted', submitted_at = now(), details = ${JSON.stringify(d)}::jsonb where id = ${l.id}`)
   })
 }

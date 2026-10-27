@@ -27,21 +27,16 @@ async function main() {
     check('a link is made, valid 7 days', new Date(l.expiresAt).getTime() - Date.now() > 6.9 * 864e5)
     check('only the hash of the token is kept', (await pool.query('select 1 from registration_links where token_hash = $1', [l.token])).rowCount === 0)
 
-    const first = await openRegLink(l.token, null)
-    check('the first browser opens it and gets its key', first.ok && !!first.key)
-    const key = first.ok ? first.key! : ''
-    const other = await openRegLink(l.token, null)
-    check('another browser is turned away', !other.ok && /another phone or computer/.test(other.why))
-    check('the same browser opens it again (refresh)', (await openRegLink(l.token, key)).ok)
+    check('the link opens', (await openRegLink(l.token)).ok)
+    check('it opens again, on any browser, until the details are sent', (await openRegLink(l.token)).ok)
     const [occ] = (await pool.query(`select id from lookups where kind = 'occupation_type' limit 1`)).rows
     const full = { firstName: 'Link', lastName: 'Student', phone: '9876500011', dob: '2004-05-06', gender: 'male', email: 'link.student@example.com', address: '12 Model Town, Jalandhar',
       fatherName: 'Dad', motherName: 'Mom', guardianPhone: '9876500012', occupationTypeId: occ?.id, qualification: 'B.Tech', schoolOrCollege: 'LPU', aadhaarNo: null, altPhone: '' }
-    await fails('every required field is asked for (date of birth, gender, parents, address…)', () => submitRegLink(l.token, key, { firstName: 'Link', phone: '9876500011' }), /date of birth[\s\S]*gender[\s\S]*father/i)
-    await fails('sending from another browser is refused', () => submitRegLink(l.token, 'wrong-key', full), /another phone or computer/)
-    await fails('a page that lost its key is told to open the link again', () => submitRegLink(l.token, null, full), /open the link again/)
-    await submitRegLink(l.token, key, full)
-    const after = await openRegLink(l.token, key)
+    await fails('every required field is asked for (date of birth, gender, parents, address…)', () => submitRegLink(l.token, { firstName: 'Link', phone: '9876500011' }), /date of birth[\s\S]*gender[\s\S]*father/i)
+    await submitRegLink(l.token, full)
+    const after = await openRegLink(l.token)
     check('once sent, the link is closed', !after.ok && /already sent/.test(after.why))
+    await fails('it cannot be sent a second time', () => submitRegLink(l.token, full), /already sent/)
 
     const rows = await withTenant(counselor, (tx) => listRegLinks(tx, counselor))
     check('the request waits on the Registrations page', rows.some((r) => r.id === l.id && r.status === 'submitted' && r.name === 'Link Student' && r.phone === '9876500011'))
@@ -66,7 +61,7 @@ async function main() {
     } catch (e) { if (!(e instanceof Rollback)) throw e }
 
     await withTenant(counselor, (tx) => cancelRegLink(tx, counselor, l.id))
-    const gone = await openRegLink(l.token, key)
+    const gone = await openRegLink(l.token)
     check('taken back: the link stops working', !gone.ok && /not valid any more/.test(gone.why))
   } catch (e) { console.error(e); failed++ }
   if (made.length) await pool.query('delete from registration_links where id = any($1::uuid[])', [made])

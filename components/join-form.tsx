@@ -1,7 +1,7 @@
 'use client'
 // The student's page of a one-time registration link (/join/<token>): four short steps (about you, contact & parents,
 // education, check & send) with every required field marked; the institute adds the course and the fees afterwards.
-// The link belongs to the browser that opened it first: its key is kept by this page (in this browser's storage).
+// The link opens on any phone or computer, as often as needed, and closes once the details are sent.
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardCheck, Lock, Phone, ShieldCheck, User } from 'lucide-react'
 import { openRegLinkAction, submitRegLinkAction } from '@/app/join-actions'
@@ -36,7 +36,6 @@ function problems(f: F, keys: readonly string[]): Record<string, string> {
 
 export function JoinForm({ token }: { token: string }) {
   const [link, setLink] = useState<PublicLink | null>(null)
-  const [key, setKey] = useState<string | null>(null)
   const [f, setF] = useState<F>(EMPTY)
   const [step, setStep] = useState(0)
   const [errs, setErrs] = useState<Record<string, string>>({})
@@ -44,18 +43,12 @@ export function JoinForm({ token }: { token: string }) {
   const [sent, setSent] = useState(false)
   const [pending, start] = useTransition()
   const opened = useRef(false)
-  const store = `reglink:${token.slice(0, 16)}`
 
   useEffect(() => {
     if (opened.current) return // once, also when React runs effects twice
     opened.current = true
-    let saved: string | null = null
-    try { saved = localStorage.getItem(store) } catch { /* private window: kept in memory only */ }
-    void openRegLinkAction(token, saved).then((r) => {
-      if (r.ok) { setKey(r.key); try { localStorage.setItem(store, r.key) } catch { /* memory only */ } }
-      setLink(r)
-    }).catch(() => setLink({ ok: false, why: 'Could not open the link. Check your internet connection and try again.' }))
-  }, [token, store])
+    void openRegLinkAction(token).then(setLink).catch(() => setLink({ ok: false, why: 'Could not open the link. Check your internet connection and try again.' }))
+  }, [token])
 
   const set = (k: keyof F) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     setF({ ...f, [k]: e.target.value })
@@ -71,12 +64,11 @@ export function JoinForm({ token }: { token: string }) {
     setError('')
     const all = problems(f, STEPS.flatMap((s) => s.fields))
     if (Object.keys(all).length) { setErrs(all); setStep(STEPS.findIndex((s) => s.fields.some((k) => all[k]))); return setError('Some fields need your attention.') }
-    const r = await submitRegLinkAction(token, key, f)
+    const r = await submitRegLinkAction(token, f)
     if (!r.ok) {
       if (r.fields) { setErrs(r.fields); const at = STEPS.findIndex((s) => s.fields.some((k) => r.fields![k])); if (at >= 0) setStep(at) }
       return setError(r.error)
     }
-    try { localStorage.removeItem(store) } catch { /* nothing kept */ }
     setSent(true); window.scrollTo({ top: 0, behavior: 'smooth' })
   })
 
