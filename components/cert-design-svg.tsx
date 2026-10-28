@@ -68,7 +68,7 @@ export function ElDrawing({ e, values }: { e: DesignEl; values: Record<string, s
     }
     case 'line': return <line x1={e.x} y1={e.y} x2={e.x + e.w} y2={e.y + e.h} stroke={e.stroke} strokeWidth={e.sw} strokeLinecap="round" strokeDasharray={e.dash ? `${Math.max(1, e.sw * 4)} ${Math.max(1, e.sw * 4) * 0.8}` : undefined} opacity={op} />
     case 'image': return <image href={e.src} x={e.x} y={e.y} width={Math.max(0.1, e.w)} height={Math.max(0.1, e.h)} preserveAspectRatio={e.stretch ? 'none' : 'xMidYMax meet'} opacity={op} />
-    case 'qr': { const s = Math.min(e.w, e.h); return <path d={qrD('https://techcadd.com/e/c/sample-certificate', e.x, e.y, s)} fill={e.color} /> }
+    case 'qr': { const s = Math.min(e.w, e.h); return <path d={qrD('https://admission.techcadd.com/e/c/sample-certificate', e.x, e.y, s)} fill={e.color} /> }
     case 'text': {
       const content = values ? fillDesignText(e.text, values).trim() : e.text
       if (!content) return null
