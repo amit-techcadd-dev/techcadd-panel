@@ -12,6 +12,7 @@ import { authorisedSignatureInfo, getSignatureChoice, signatureImage } from '@/m
 import type { ListQuery } from '@/lib/list-query'
 import { cleanQuery, inRange } from '@/lib/list-query-sql'
 import { namedProject } from '@/lib/project-title'
+import { findLegacyCertificateIn, legacyHref } from './legacy'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 
@@ -344,7 +345,13 @@ export async function findCertificateByNumber(raw: string): Promise<{ href: stri
     const exact = (await pick(sql`upper(ce.cert_no) = ${q} or upper(replace(r.reg_no, ' ', '')) = ${q} or upper(replace(coalesce(r.legacy_reg_no, ''), ' ', '')) = ${q}`)).rows
     if (exact.length) return { href: `/verify/${exact[0].hash}` }
     const near = (await pick(sql`${loose(sql`ce.cert_no`)} = ${bare} or ${loose(sql`r.reg_no`)} = ${bare} or ${loose(sql`coalesce(r.legacy_reg_no, '')`)} = ${bare}`)).rows
-    return near.length && new Set(near.map((x) => x.reg)).size === 1 ? { href: `/verify/${near[0].hash}` } : null
+    if (near.length) return new Set(near.map((x) => x.reg)).size === 1 ? { href: `/verify/${near[0].hash}` } : null
+    // a certificate of the old system (no certificate row here): the old number, typed exactly or (one match only) loosely
+    if ((await findLegacyCertificateIn(tx, q)).found) return { href: legacyHref(q) }
+    const old = (await tx.execute<{ no: string }>(sql`
+      select distinct regexp_replace(upper(coalesce(legacy_reg_no, reg_no)), '-[0-9]+$', '') as no from registrations
+      where legacy_data is not null and deleted_at is null and ${loose(sql`coalesce(legacy_reg_no, reg_no)`)} = ${bare} limit 2`)).rows
+    return old.length === 1 && (await findLegacyCertificateIn(tx, old[0].no)).found ? { href: legacyHref(old[0].no) } : null
   })
 }
 

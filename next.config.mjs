@@ -27,6 +27,11 @@ const nextConfig = {
   // `next dev` refuses its scripts to any host but localhost, so a phone or tablet opening http://192.168.x.x:3000
   // got the page with no JavaScript (menu, pop-ups and buttons dead). Allow the private LAN ranges; dev only.
   allowedDevOrigins: ['192.168.*.*', '10.*.*.*', ...Array.from({ length: 16 }, (_, i) => `172.${16 + i}.*.*`), '*.local'],
+  // The QR code / link on a certificate of the OLD techcadd system: certificate.php?reg=TCD/4009/472&code=4009.
+  // The query string is carried over; /verify/legacy finds the old certificate (or its new one).
+  async redirects() {
+    return [{ source: '/certificate.php', destination: '/verify/legacy', permanent: true }]
+  },
   async headers() {
     return [
       {
