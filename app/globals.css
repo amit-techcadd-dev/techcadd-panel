@@ -1144,7 +1144,7 @@ html:has(.sp) { scroll-behavior: smooth; }
 .col-page .col-presets { gap: 7px; }
 .col-page .col-presets button { padding: 8px 13px; border-color: #e1e4f1; background: #fff; transition: .15s ease; }
 .col-page .col-presets button:hover { transform: translateY(-1px); box-shadow: 0 5px 12px -10px #10186a88; }
-.col-page .col-presets button.on { border-color: var(--navy); box-shadow: 0 7px 14px -10px #10186a88; }
+.col-page .col-presets button.on { border-color: var(--navy); background: var(--navy); color: #fff; box-shadow: 0 7px 14px -10px #10186a88; }
 .col-page .table-panel { border-color: #dfe3f2; }
 .col-page .table-panel > .panel-header { padding: 20px 24px !important; background: linear-gradient(135deg, #fff 0%, #f8f9ff 100%); }
 .col-page .table-panel > .panel-header h2 { font-size: 17px; }
