@@ -182,18 +182,21 @@ export function courseCertOps(v: CourseCertInput): CertOp[] {
   ops.push(line(fx + 2.6, 194.1, fx + 2.6, 197.1, INK, 0.2))
   T(fx + 5.2, 196.5, 'An ISO 9001:2015 Certified company', 'light', 2.94, INK)
 
-  // the side panel: the motto, the QR code, the certificate ID and the date of issue
+  // the side panel: the motto, the QR code, the certificate ID with the registration number under it, the date of issue
   for (const [i, s] of ['EMPOWERING', 'SKILLS FOR A', 'BETTER', 'TOMORROW'].entries()) centred(262, 33.8 + i * 6.2, s, 'regular', 4.5, INK, 0.147)
   ops.push({ k: 'path', d: rrect(255, 59, 14.3, 0.9, 0.45), fill: LOGO })
   ops.push({ k: 'qr', x: 248.4, y: 74.4, size: 27.4, text: v.verifyUrl, fill: '#0d1333' })
   centred(262, 111, 'Scan to Verify', 'medium', 3.5, NAVY)
   ops.push(line(255.5, 118.5, 268.5, 118.5, '#9fb1df', 0.25))
-  centred(262, 127.4, 'Certificate ID', 'light', 3.4, INK)
+  centred(262, 125.4, 'Certificate ID', 'light', 3.4, INK)
   const id = fit(v.certNo, 'semibold', 3.6, 52, 2.8)
-  centred(262, 134, id.s, 'semibold', id.size, NAVY)
-  ops.push(line(255.5, 140, 268.5, 140, '#9fb1df', 0.25))
-  centred(262, 149.1, 'Date of Issue', 'light', 3.4, INK)
-  centred(262, 155.7, fmtCertDate(v.issuedAt), 'semibold', 3.8, NAVY)
+  centred(262, 131.6, id.s, 'semibold', id.size, NAVY)
+  centred(262, 138.2, 'Reg No.', 'light', 3.4, INK)
+  const reg = fit(v.regNo, 'semibold', 3.6, 52, 2.8)
+  centred(262, 144.4, reg.s, 'semibold', reg.size, NAVY)
+  ops.push(line(255.5, 149.4, 268.5, 149.4, '#9fb1df', 0.25))
+  centred(262, 157, 'Date of Issue', 'light', 3.4, INK)
+  centred(262, 163.6, fmtCertDate(v.issuedAt), 'semibold', 3.8, NAVY)
   return ops
 }
 

@@ -174,7 +174,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
                       {r.stage === 'revoked' && (can.request
                         ? <button className="button primary small" disabled={pending || r.blockers.length > 0} title={r.blockers.length ? `Not yet: ${r.blockers.join(' · ')}` : 'Request a new certificate (a new number); then issue it as usual'} onClick={() => setAsking(r)}><RotateCcw size={14} /> Issue again</button>
                         : <small>The branch can request it again</small>)}
-                      {can.fix && r.stage !== 'issued' && r.blockers.length > 0 && <button className="button secondary small" disabled={pending} title="Head office: set the course end date, attendance and project yourself, then issue" onClick={() => setFixing(r)}><Wrench size={14} /> Complete &amp; issue</button>}
+                      {can.fix && r.stage !== 'issued' && <button className="button secondary small" disabled={pending} title="Head office: set what is missing (course end date, attendance, project), the course name and the issue date, then issue" onClick={() => setFixing(r)}><Wrench size={14} /> {r.blockers.length ? 'Complete & issue' : 'Issue (name / date)'}</button>}
                       {r.stage === 'issued' && can.revoke && <button className="filter-button" disabled={pending} title="Head office: the certificate stops being valid and the student no longer sees it" onClick={() => setRevoking(r)}><Ban size={14} /> Revoke</button>}
                       {r.verificationHash && <a className="filter-button" href={`/verify/${r.verificationHash}/certificate`} target="_blank" rel="noreferrer">{r.revoked ? 'View revoked' : 'Print / verify'}</a>}
                       {r.verificationHash && !r.revoked && r.projectCertificate && <a className="filter-button" href={`/verify/${r.verificationHash}/certificate?kind=project`} target="_blank" rel="noreferrer">Project certificate</a>}
@@ -206,7 +206,7 @@ function RevokeModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () =
     <Modal title={`Revoke certificate ${row.certNo} — ${row.name}`} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); start(async () => { const res = await revokeCertificateAction(row.certificateId!, reason); if (!res.ok) return setErr(res.error); notify(`Certificate ${row.certNo} revoked`); onDone() }) }}>
         <p className="section-hint">The certificate stops being valid: its verify link shows REVOKED with this reason, and the student no longer sees it. It stays on record. The branch can then request a new one and issue it again (with a new number).</p>
-        <label>Reason<span className="required-mark">*</span><textarea required minLength={3} value={reason} onChange={(e) => { setReason(e.target.value); setErr('') }} rows={3} placeholder="e.g. Wrong course name printed" /></label>
+        <label className="full-label">Reason<span className="required-mark">*</span><textarea required minLength={3} value={reason} onChange={(e) => { setReason(e.target.value); setErr('') }} rows={3} placeholder="e.g. Wrong course name printed" /></label>
         <Err msg={err} />
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Revoking…' : 'Revoke certificate'}</button></div>
       </form>
@@ -287,11 +287,12 @@ const needs = (r: CertDeskRow) => ({
   attendance: r.blockers.some((b) => b.startsWith('Attendance')),
   capstone: r.blockers.some((b) => b.startsWith('Capstone')),
 })
+const day_ = day
 const todayKey = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10) // the date in India
 
 /**
  * Head office completes what is missing for the certificate itself — the course end date, the attendance, the capstone
- * project — and issues it in one go. Fees, a registration on hold or an unfinished syllabus are not set here: they are
+ * project — and issues it in one go, with the course name to print and the issue date (today, the course end, or a day). Fees, a registration on hold or an unfinished syllabus are not set here: they are
  * listed, and the certificate is issued once they are sorted out.
  */
 function FixModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () => void; onDone: (m: string) => void }) {
@@ -303,8 +304,16 @@ function FixModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () => v
   const [title, setTitle] = useState('')
   const [tools, setTools] = useState('')
   const [issue, setIssue] = useState(true)
+  const [course, setCourse] = useState<string | null>(null) // the name to print; loaded from the course
+  const [defCourse, setDefCourse] = useState('')
+  const [dateMode, setDateMode] = useState<'today' | 'end' | 'day'>('today')
+  const [day, setDay] = useState(today)
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
+  useEffect(() => {
+    void certificateWordingAction(row.registrationId).then((r) => { const c = r.ok && r.data ? r.data.course : row.course; setDefCourse(c); setCourse(row.certCourseTitle ?? c) })
+  }, [row.registrationId, row.course, row.certCourseTitle])
+  const endShown = n.end ? end : row.expectedEnd
   const other = row.blockers.filter((b) => !/^(Course end date|Course runs till|Attendance|Capstone)/.test(b))
   const send = () => start(async () => {
     if (n.capstone && title.trim().length < 2) return setError('Write the capstone project title')
@@ -312,6 +321,8 @@ function FixModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () => v
       endDate: n.end ? end : null,
       attendance: n.attendance ? { classes: Number(classes), present: Number(present) } : null,
       capstone: n.capstone ? { title, tools } : null,
+      courseTitle: course && course.trim() !== defCourse ? course : null,
+      issueDate: dateMode === 'day' ? day : dateMode,
       issue,
     })
     if (!r.ok) return setError(r.error)
@@ -339,6 +350,21 @@ function FixModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () => v
             <strong style={{ fontSize: 13 }}>Capstone project (approved by head office)</strong>
             <label className="full-label">Project title<span className="required-mark">*</span><input value={title} maxLength={200} placeholder="e.g. Hospital management system" onChange={(e) => { setTitle(e.target.value); setError('') }} /></label>
             <label className="full-label">Tools used (comma separated)<input value={tools} maxLength={600} placeholder="e.g. React, Node.js, MongoDB" onChange={(e) => setTools(e.target.value)} /></label>
+          </div>
+        )}
+        {issue && (
+          <div>
+            <strong style={{ fontSize: 13 }}>On the certificate</strong>
+            <label className="full-label">Course name<input value={course ?? ''} disabled={course === null} maxLength={150} placeholder="Loading…" onChange={(e) => { setCourse(e.target.value); setError('') }} /><small>{course !== null && course.trim() !== defCourse ? `Changed from the course's own: ${defCourse}` : 'The course’s own name. Change it to print another.'}</small></label>
+            <div className="full-label">Issue date
+              <div className="col-presets" role="radiogroup" aria-label="Issue date" style={{ marginTop: 6 }}>
+                <button type="button" role="radio" aria-checked={dateMode === 'today'} className={dateMode === 'today' ? 'on' : ''} onClick={() => setDateMode('today')}>Today</button>
+                <button type="button" role="radio" aria-checked={dateMode === 'end'} className={dateMode === 'end' ? 'on' : ''} onClick={() => setDateMode('end')}>Course end date{endShown ? ` (${day_(endShown)})` : ''}</button>
+                <button type="button" role="radio" aria-checked={dateMode === 'day'} className={dateMode === 'day' ? 'on' : ''} onClick={() => setDateMode('day')}>Another date</button>
+              </div>
+              {dateMode === 'day' && <input type="date" max={today} value={day} onChange={(e) => { setDay(e.target.value); setError('') }} style={{ marginTop: 8 }} />}
+              {dateMode === 'end' && !endShown && <small>Worked out from the course&apos;s length.</small>}
+            </div>
           </div>
         )}
         {other.length > 0 && <p className="text-amber" style={{ margin: 0, fontSize: 13 }}>Not set here, still needed before issuing: {other.join(' · ')}</p>}

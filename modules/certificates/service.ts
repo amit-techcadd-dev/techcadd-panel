@@ -132,8 +132,9 @@ export async function clearCertificateFees(tx: Tx, actor: Actor, requestId: stri
  * Issue (counselor / manager). Needs the accounts clearance - except from head office or the branch manager, whose
  * issuing clears the fees too - and re-checks eligibility now: the request-time snapshot is not trusted.
  */
-export async function approveCertificate(tx: Tx, actor: Actor, requestId: string) {
+export async function approveCertificate(tx: Tx, actor: Actor, requestId: string, opts: { issuedAt?: Date } = {}) {
   assertCan(actor, 'approve', 'certificate')
+  // another issue date (e.g. the course's end): head office only, never in the future (override.ts checks both)
   const [req] = await tx.select().from(certificateRequests).where(eq(certificateRequests.id, requestId)).for('update')
   if (!req) throw new Error('Request not found')
   if (req.status !== 'pending') throw new Error(`Request is already ${req.status}`)
@@ -146,8 +147,8 @@ export async function approveCertificate(tx: Tx, actor: Actor, requestId: string
   }
 
   const [branch] = await tx.select().from(branches).where(eq(branches.id, req.branchId))
-  const certNo = await nextCertNo(tx, req.branchId, branch.certCode ?? branch.code) // the branch's certificate code (defaults to its branch code)
-  const issuedAt = new Date()
+  const issuedAt = opts.issuedAt ?? new Date()
+  const certNo = await nextCertNo(tx, req.branchId, branch.certCode ?? branch.code, issuedAt) // the branch's certificate code (defaults to its branch code)
   const [cert] = await tx
     .insert(certificates)
     .values({

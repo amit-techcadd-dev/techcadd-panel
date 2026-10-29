@@ -51,7 +51,11 @@ async function main() {
       const [r1] = await tx.select({ end: registrations.expectedEndDate }).from(registrations).where(eq(registrations.id, reg.id))
       check('end date saved', r1.end === today, String(r1.end))
 
-      const done = await fixAndIssueCertificate(tx, head, reg.id, { attendance: { classes: 30, present: 28 }, capstone: { title: 'Library system', tools: 'React, Node.js' }, issue: true })
+      await throws(tx, 'issue date in the future refused', () => fixAndIssueCertificate(tx, head, reg.id, { attendance: { classes: 30, present: 28 }, capstone: { title: 'X project', tools: '' }, issueDate: '2099-01-01', issue: true }), /Issue date: today or earlier/)
+      await tx.update(registrations).set({ expectedEndDate: '2026-10-20' }).where(eq(registrations.id, reg.id))
+      const done = await fixAndIssueCertificate(tx, head, reg.id, { attendance: { classes: 30, present: 28 }, capstone: { title: 'Library system', tools: 'React, Node.js' }, courseTitle: 'Advanced Web Development', issueDate: 'end', issue: true })
+      const [ce] = (await tx.execute<{ course_title: string; day: string }>(sql`select course_title, (issued_at at time zone 'Asia/Kolkata')::date::text as day from certificates where registration_id = ${reg.id}`)).rows
+      check('the course name asked for is printed, issued on the course end date', ce?.course_title === 'Advanced Web Development' && ce.day === '2026-10-20', JSON.stringify(ce))
       check('attendance and project set: the certificate is issued', !!done.certNo && !!done.requestId, JSON.stringify(done))
       const el = await getEligibility(tx, reg.id)
       check('attendance 93% from 28 of 30', el.attendancePct === 93 && el.sessionsTotal === 30, `${el.attendancePct}% of ${el.sessionsTotal}`)

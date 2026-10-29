@@ -2,6 +2,8 @@
 //   course end date   registrations.expected_end_date (today or earlier, so the course counts as over)
 //   attendance        classes held / attended added to the carried-in attendance (prior_sessions / prior_present)
 //   capstone project  an approved capstone (title and tools, printed on the project certificate), approved by head office
+//   course name       printed on the certificate instead of the course's own (null: the course's)
+//   issue date        today, the course end date, or another day (never in the future)
 // Then, when nothing else blocks (fees, on hold, syllabus), the request is made (or the open one used) and the
 // certificate issued, the usual way: the same checks run again in requestCertificate / approveCertificate.
 import { and, eq, sql } from 'drizzle-orm'
@@ -9,7 +11,7 @@ import { audit } from '@/lib/audit'
 import { assessments, certificateRequests, certificates, registrations } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/modules/fees/plan'
-import { approveCertificate, getEligibility, requestCertificate, splitTools } from './service'
+import { approveCertificate, certificateWording, getEligibility, requestCertificate, splitTools } from './service'
 
 export const isHeadOffice = (a: Actor) => a.role === 'super_admin' || !!a.roles?.includes('super_admin')
 
@@ -17,6 +19,9 @@ export type CertFixInput = {
   endDate?: string | null
   attendance?: { classes: number; present: number } | null
   capstone?: { title: string; tools?: string | null } | null
+  courseTitle?: string | null
+  /** 'today' (default), 'end' (the course end date) or a yyyy-mm-dd day */
+  issueDate?: string | null
   issue?: boolean
 }
 export type CertFixResult = { certNo: string | null; requestId: string | null; reasons: string[] }
@@ -50,8 +55,23 @@ export async function fixAndIssueCertificate(tx: Tx, actor: Actor, registrationI
 
   const el = await getEligibility(tx, registrationId)
   if (!input.issue || !el.eligible) return { certNo: null, requestId: null, reasons: el.reasons }
+
+  const today = todayIST()
+  const day = !input.issueDate || input.issueDate === 'today' ? today : input.issueDate === 'end' ? el.courseEnd : input.issueDate
+  if (!day) throw new Error('Issue date: this course has no end date: set it, or issue it today')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day))) throw new Error('Issue date: pick a date')
+  if (day > today) throw new Error('Issue date: today or earlier')
+  // the day in India: now when it is today, else midday that day
+  const issuedAt = day === today ? new Date() : new Date(`${day}T12:00:00+05:30`)
+
+  const title = input.courseTitle?.trim().replace(/\s+/g, ' ').slice(0, 150) || null
+  if (title !== null && title.length < 2) throw new Error('Course name: write the name to print')
+  const def = await certificateWording(tx, registrationId)
+  const certCourseTitle = title && title !== def?.course ? title : null
   const [open] = await tx.select({ id: certificateRequests.id }).from(certificateRequests).where(and(eq(certificateRequests.registrationId, registrationId), eq(certificateRequests.status, 'pending')))
-  const requestId = open?.id ?? (await requestCertificate(tx, actor, registrationId)).request.id
-  const cert = await approveCertificate(tx, actor, requestId)
+  if (open && title) await tx.update(certificateRequests).set({ certCourseTitle }).where(eq(certificateRequests.id, open.id))
+  const requestId = open?.id ?? (await requestCertificate(tx, actor, registrationId, title ? { courseTitle: title } : undefined)).request.id
+  const cert = await approveCertificate(tx, actor, requestId, { issuedAt })
+  if (title || day !== today) await audit(tx, actor, { action: 'cert_fix_wording', entity: 'certificate', entityId: cert.id, after: { courseTitle: certCourseTitle, issuedOn: day } })
   return { certNo: cert.certNo, requestId, reasons: [] }
 }
