@@ -1,13 +1,15 @@
 import 'server-only'
 // A verified certificate (modules/certificates/service verifyCertificate) as what the course completion and project
 // completion designs print.
-import { durationText } from '@/lib/cert-art'
+import { durationText, spanLength, studySpan } from '@/lib/cert-art'
 import type { CourseCertInput } from '@/lib/cert-course'
 import type { ProjectCertInput } from '@/lib/cert-project'
 import type { Verification } from '@/modules/certificates/service'
 
-/** "6 months" from the course length; without one, from the joining and end dates (whole months only). */
+/** "3 months" / "45 days" from the joining date to the issue date; without those, the course length or the end date. */
 function duration(v: Extract<Verification, { found: true }>) {
+  const span = studySpan(v.joined, v.issuedAt)
+  if (span) return spanLength(span)
   const weeks = v.durationWeeks
   if (weeks) return durationText(weeks, null)
   if (v.ended) {

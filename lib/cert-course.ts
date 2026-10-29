@@ -150,7 +150,7 @@ export function courseCertOps(v: CourseCertInput): CertOp[] {
   }
 
   // the facts row: duration, mode, registration number, each with its icon
-  const span = [fmtCertDate(v.joined), fmtCertDate(v.ended ?? v.issuedAt)].filter(Boolean).join(' to ')
+  const span = [fmtCertDate(v.joined), fmtCertDate(v.issuedAt)].filter(Boolean).join(' to ')
   const icon = (d: string) => ops.push({ k: 'path', d, stroke: NAVY, sw: 0.55, round: true })
   icon(`${rrect(21.4, 143.6, 8.4, 7.8, 0.9)} M21.4,146.4 H29.8 M23.8,142.4 V144.6 M27.4,142.4 V144.6`)
   for (const [cx, cy] of [[23.4, 148], [25.6, 148], [27.8, 148], [23.4, 150], [25.6, 150], [27.8, 150]]) ops.push({ k: 'path', d: rrect(cx - 0.45, cy - 0.4, 0.9, 0.8, 0.15), fill: NAVY })

@@ -44,3 +44,28 @@ export const durationText = (weeks: number | null, hours: number | null) => {
   const w = weeks ? (weeks % 4 === 0 && weeks >= 8 ? `${weeks / 4} months` : `${weeks} weeks`) : null
   return [w, hours ? `${hours} hours` : null].filter(Boolean).join(' · ')
 }
+
+/** Hours of class per class day (Monday to Saturday). */
+export const CLASS_HOURS_PER_DAY = 2
+/**
+ * How long the student studied, from the joining date to the day the certificate was issued (India time): the days,
+ * the months they come to (rounded), and the hours at two a class day (Sundays off). Null when the dates are missing
+ * or out of order.
+ */
+export function studySpan(joined: string | null, issuedAt: string | null): { days: number; months: number; hours: number } | null {
+  if (!joined || !issuedAt) return null
+  const day = (s: string) => Date.parse(`${s.slice(0, 10)}T00:00:00Z`)
+  const issued = new Date(issuedAt).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) // YYYY-MM-DD
+  const from = day(joined), to = day(issued)
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return null
+  const days = Math.round((to - from) / 86400000)
+  let classDays = 0
+  for (let t = from; t < to; t += 86400000) if (new Date(t).getUTCDay() !== 0) classDays++
+  return { days, months: Math.max(1, Math.round(days / 30.44)), hours: classDays * CLASS_HOURS_PER_DAY }
+}
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
+/** The certificate's short length: whole months from two months up ("3 months"), days below that ("45 days"). */
+export const spanLength = (s: { days: number; months: number }) => (s.days >= 60 ? plural(s.months, 'month') : plural(s.days, 'day'))
+/** The verify page's line: "≈ 3 months · 100 days · 172 hours". */
+export const spanText = (s: { days: number; months: number; hours: number }) =>
+  [s.days >= 60 ? `≈ ${plural(s.months, 'month')}` : null, plural(s.days, 'day'), plural(s.hours, 'hour')].filter(Boolean).join(' · ')

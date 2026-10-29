@@ -98,7 +98,7 @@ export function projectCertOps(v: ProjectCertInput): CertOp[] {
   icon('M207.4,150.8 h7.8 a1.2,1.2 0 0 1 1.2,1.2 v9.8 a1.2,1.2 0 0 1 -1.2,1.2 h-7.8 a1.2,1.2 0 0 1 -1.2,-1.2 v-9.8 a1.2,1.2 0 0 1 1.2,-1.2 Z M209.2,154 H210.2 M211.6,154 H214.4 M209.2,157 H210.2 M211.6,157 H214.4 M209.2,160 H210.2 M211.6,160 H214.4')
   line(111.2, RY, 111.2, 164.6, NAVY, 0.35)
   line(196, RY, 196, 164.6, NAVY, 0.35)
-  const span = [fmtCertDate(v.joined), fmtCertDate(v.ended ?? v.issuedAt)].filter(Boolean).join(' – ')
+  const span = [fmtCertDate(v.joined), fmtCertDate(v.issuedAt)].filter(Boolean).join(' – ')
   const fact = (x: number, label: string, value: string, max: number) => {
     T(x, 154, label, 'regular', 3.5, INK)
     const lines = wrap(value || '—', 'medium', 3.75, max)

@@ -1,6 +1,6 @@
 import { Award, BadgeCheck, BookOpen, Building2, CalendarDays, Clock, Download, FileText, Hash, MonitorSmartphone, ShieldAlert, ShieldX } from 'lucide-react'
 import { VerifyShell } from '@/components/verify-shell'
-import { durationText, fmtCertDate } from '@/lib/cert-art'
+import { durationText, fmtCertDate, spanText, studySpan } from '@/lib/cert-art'
 import { verifyCertificate } from '@/modules/certificates/service'
 import { verifyPageMode } from '@/modules/certificates/verify-page'
 
@@ -27,13 +27,14 @@ export default async function VerifyPage({ params }: { params: Promise<{ hash: s
 
   const initials = v.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()
   const rel = v.sheet.gender === 'male' ? 'Son of' : v.sheet.gender === 'female' ? 'Daughter of' : 'Son / Daughter of'
-  const span = [fmtCertDate(v.joined), fmtCertDate(v.ended)].filter(Boolean).join(' – ')
+  const span = [fmtCertDate(v.joined), fmtCertDate(v.issuedAt)].filter(Boolean).join(' – ')
+  const studied = studySpan(v.joined, v.issuedAt)
   const issuedOn = new Date(v.issuedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })
   const facts: [typeof Award, string, string | null][] = [
     [BookOpen, 'Course', v.course],
     [Building2, 'Department', v.department],
     [CalendarDays, 'Course period', span || null],
-    [Clock, 'Duration', durationText(v.durationWeeks, v.hours) || null],
+    [Clock, 'Duration', studied ? spanText(studied) : durationText(v.durationWeeks, v.hours) || null],
     [MonitorSmartphone, 'Mode', v.sheet.mode],
     [Building2, 'Branch', v.branch],
     [Award, 'Certificate no.', v.certNo],
