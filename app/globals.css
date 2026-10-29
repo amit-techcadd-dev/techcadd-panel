@@ -1123,6 +1123,56 @@ html:has(.sp) { scroll-behavior: smooth; }
 .cd-req { display: grid; gap: 2px; justify-items: start; }
 .cd-req .button:disabled { opacity: .45; cursor: not-allowed; }
 
+/* Certificate desk polish: keep the dense workflow scannable without changing its actions. */
+.col-page { padding-top: 24px; }
+.col-page .page-heading { position: relative; margin-bottom: 20px; padding: 24px 28px; border: 1px solid #dfe3fb; border-radius: 24px; background: radial-gradient(circle at 100% 0%, #e6e8ff 0, transparent 42%), linear-gradient(135deg, #fff 0%, #f8f9ff 100%); box-shadow: var(--shadow); overflow: hidden; }
+.col-page .page-heading::after { content: ''; position: absolute; right: 28px; bottom: -34px; width: 120px; height: 120px; border: 24px solid #4a4af41a; border-radius: 50%; pointer-events: none; }
+.col-page .page-heading > div { position: relative; z-index: 1; max-width: 900px; }
+.col-page .page-heading .eyebrow { margin-bottom: 10px; background: #e9ebff; }
+.col-page .page-heading .subheading { max-width: 780px; line-height: 1.6; }
+.col-page .table-summary { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; padding: 8px; border-color: #e0e3f5; }
+.col-page .table-summary > div { min-height: 74px; padding: 14px 16px; }
+.col-page .table-summary strong { font-size: 22px; }
+.col-page .table-summary span { line-height: 1.35; }
+.col-page .cd-steps { gap: 12px; }
+.col-page .cd-steps li { min-height: 78px; padding: 14px 16px; border-color: #e2e5f2; border-radius: 16px; box-shadow: 0 8px 20px -18px #10186a66; }
+.col-page .cd-steps li.on { border-color: #bfc5f5; background: linear-gradient(135deg, #fff 0%, #f5f6ff 100%); }
+.col-page .cd-steps li svg { color: var(--indigo); }
+.col-page .cd-steps li:not(.on) svg { color: var(--faint); }
+.col-page .cd-tabs { margin-top: 2px; }
+.col-page .col-filters { gap: 18px; padding: 18px 20px; border-color: #e0e3f5; background: linear-gradient(180deg, #fff 0%, #fafbff 100%); }
+.col-page .col-presets { gap: 7px; }
+.col-page .col-presets button { padding: 8px 13px; border-color: #e1e4f1; background: #fff; transition: .15s ease; }
+.col-page .col-presets button:hover { transform: translateY(-1px); box-shadow: 0 5px 12px -10px #10186a88; }
+.col-page .col-presets button.on { border-color: var(--navy); box-shadow: 0 7px 14px -10px #10186a88; }
+.col-page .table-panel { border-color: #dfe3f2; }
+.col-page .table-panel > .panel-header { padding: 20px 24px !important; background: linear-gradient(135deg, #fff 0%, #f8f9ff 100%); }
+.col-page .table-panel > .panel-header h2 { font-size: 17px; }
+.col-page .table-panel > .panel-header span { line-height: 1.5; }
+.col-page .table-scroll { scrollbar-color: #c6cbed transparent; scrollbar-width: thin; }
+.col-page table { min-width: 1180px; }
+.col-page th { padding-top: 13px; padding-bottom: 13px; background: #f7f8ff; color: #70799a; letter-spacing: .02em; text-transform: uppercase; font-size: 10.5px; }
+.col-page td { padding-top: 15px; padding-bottom: 15px; vertical-align: middle; }
+.col-page tbody tr:nth-child(even) td { background: #fcfcff; }
+.col-page tbody tr:hover td, .col-page tbody tr:hover td:last-child { background: #f2f4ff; }
+.col-page td:first-child strong { display: block; font-size: 13px; }
+.col-page td:first-child small { margin-top: 4px; color: #8a93ad; font-variant-numeric: tabular-nums; }
+.col-page .status-badge { padding: 5px 10px; font-size: 11px; }
+.col-page .row-actions { min-width: 170px; justify-content: flex-start; }
+.col-page .row-actions .button.small { min-height: 34px; height: auto; padding: 8px 12px; border-radius: 10px; white-space: normal; line-height: 1.25; text-align: left; }
+.col-page .row-actions .filter-button { background: #fff; }
+@media (max-width: 900px) {
+  .col-page .table-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .col-page { padding: 14px 14px 32px; }
+  .col-page .page-heading { padding: 20px; border-radius: 20px; }
+  .col-page .page-heading h1 { font-size: 26px; }
+  .col-page .table-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .col-page .table-summary > div { min-height: 68px; padding: 12px 14px; }
+  .col-page .col-filters { padding: 16px; }
+}
+
 /* Web Leads: website badge, icon actions and the view / edit windows */
 .wl-site { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid #c9d7f5; border-radius: 999px; background: #eef3ff; color: #1e3a8a; font-size: 12px; font-weight: 700; white-space: nowrap; cursor: help; }
 .wl-path { display: flex; align-items: center; gap: 3px; margin-top: 4px; color: var(--muted); font-size: 11px; }
