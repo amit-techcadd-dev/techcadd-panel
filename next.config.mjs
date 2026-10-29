@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+
 // The baseline policy for every response. Pages also get a stricter one per request from proxy.ts (scripts only with
 // that request's nonce); a browser enforces both, so on pages an inline script without the nonce is refused. This one
 // stays for what proxy.ts does not see. Dev mode (React refresh) additionally needs 'unsafe-eval' and a websocket.
@@ -16,8 +18,13 @@ const CSP = [
   "frame-ancestors 'none'",
 ].join('; ')
 
+// The id of this Docker build (the Dockerfile writes it; none in dev). With it, a page left open while a new version is
+// deployed reloads itself on its next click, instead of "This page couldn't load" (its old Server Actions are gone).
+const deploymentId = (() => { try { return readFileSync('.deployment-id', 'utf8').trim() || undefined } catch { return undefined } })()
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  deploymentId,
   // Type errors now fail the build (they used to be ignored). NEXT_DIST_DIR lets a build run beside a live dev server.
   distDir: process.env.NEXT_DIST_DIR || '.next',
   images: {

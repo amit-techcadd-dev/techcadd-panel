@@ -16,3 +16,4 @@ scripts/*-test.ts
 tsconfig.tsbuildinfo
 Dockerfile
 .dockerignore
+.deployment-id

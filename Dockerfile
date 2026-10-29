@@ -7,7 +7,8 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
 # The build needs no secrets: pages that read the database are rendered on request.
-RUN pnpm exec next build && pnpm prune --prod
+# One id per build (next.config.mjs reads it): a page left open across a deploy reloads instead of failing.
+RUN date +%s > .deployment-id && pnpm exec next build && pnpm prune --prod
 
 FROM node:22-alpine AS runtime
 RUN corepack enable && apk add --no-cache tini
@@ -18,6 +19,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/.next ./.next
 COPY --from=build /app/public ./public
 COPY --from=build /app/next.config.mjs ./next.config.mjs
+COPY --from=build /app/.deployment-id ./.deployment-id
 COPY --from=build /app/lib/db/migrations ./lib/db/migrations
 COPY --from=build /app/scripts/migrate-prod.mjs ./scripts/migrate-prod.mjs
 COPY --from=build /app/scripts/admin-reset.mjs ./scripts/admin-reset.mjs

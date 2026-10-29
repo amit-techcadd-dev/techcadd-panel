@@ -27,3 +27,4 @@ import-rejects-*.csv
 
 # files made by pnpm test:export
 /.export-test/
+.deployment-id
