@@ -21,6 +21,8 @@ export type CertDeskRow = {
   /** what the certificate will print instead of the course's own (asked for with the request); null = the course's */
   certCourseTitle: string | null; certTools: string[] | null
   certificateId: string | null; certNo: string | null; issuedAt: string | null; verificationHash: string | null
+  /** who issued the certificate (shown to staff on the desk) */
+  issuedBy: string | null
   /** the course certificate was downloaded to print (Print Certificates): the latest time */
   printedAt: string | null
   /** the latest certificate was revoked (by head office): why, when, by whom */
@@ -80,6 +82,7 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
     left join users cb on cb.id = rq.fee_cleared_by
     left join lateral (select x.* from certificates x where x.registration_id = r.id order by x.is_revoked, x.issued_at desc limit 1) ce on true
     left join users vb on vb.id = ce.revoked_by
+    left join users ib on ib.id = ce.issued_by
     left join lateral (select max(x.printed_at)::text as at from certificate_prints x where x.certificate_id = ce.id and x.kind = 'course') pr on true`
 
   const rows = (await tx.execute<Record<string, unknown>>(sql`
@@ -89,7 +92,7 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
       (r.expected_end_date - ${q.today}::date) as days_left,
       ${stageSql} as stage, rq.id as request_id, rq.requested_at::text as requested_at, rb.name as requested_by,
       rq.fee_cleared_at::text as cleared_at, cb.name as cleared_by, rq.rejection_reason, rq.cert_course_title, rq.cert_tools,
-      ce.id as certificate_id, ce.cert_no, ce.issued_at::text as issued_at, ce.verification_hash,
+      ce.id as certificate_id, ce.cert_no, ce.issued_at::text as issued_at, ce.verification_hash, ib.name as issued_by,
       ce.is_revoked, ce.revoked_reason, ce.revoked_at::text as revoked_at, vb.name as revoked_by, pr.at as printed_at,
       r.status::text as reg_status, el.sessions_total, el.attendance_pct, el.min_attendance_pct, el.capstone_ok, el.syllabus_done, el.syllabus_covered, el.syllabus_total
     ${FROM} where ${filtered}
@@ -135,6 +138,7 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
         clearedAt: (r.cleared_at as string) ?? null, clearedBy: (r.cleared_by as string) ?? null, rejectionReason: (r.rejection_reason as string) ?? null,
         certCourseTitle: (r.cert_course_title as string) ?? null, certTools: (r.cert_tools as string[]) ?? null,
         certificateId: (r.certificate_id as string) ?? null, certNo: (r.cert_no as string) ?? null, issuedAt: (r.issued_at as string) ?? null, verificationHash: (r.verification_hash as string) ?? null,
+        issuedBy: (r.issued_by as string) ?? null,
         printedAt: (r.printed_at as string) ?? null,
         revoked: r.is_revoked ? { reason: (r.revoked_reason as string) ?? null, at: (r.revoked_at as string) ?? null, by: (r.revoked_by as string) ?? null } : null,
         blockers,

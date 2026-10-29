@@ -6,8 +6,8 @@
 // Filters and search live in the address, so a view can be bookmarked.
 import { useEffect, useState, useTransition } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { Ban, CheckCircle2, FileBadge, RotateCcw, Search, Send, ShieldCheck, Wrench, X } from 'lucide-react'
-import { approveCertificateAction, certificateWordingAction, clearCertificateFeesAction, fixAndIssueCertificateAction, rejectCertificateAction, removeRecordAction, requestCertificateAction, revokeCertificateAction } from '@/app/actions'
+import { Ban, CheckCircle2, FileBadge, QrCode, RotateCcw, Search, Send, ShieldCheck, Wrench, X } from 'lucide-react'
+import { approveCertificateAction, bulkIssueCertificatesAction, certificateWordingAction, clearCertificateFeesAction, fixAndIssueCertificateAction, setVerifyPageModeAction, rejectCertificateAction, removeRecordAction, requestCertificateAction, revokeCertificateAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
@@ -25,7 +25,7 @@ const STAGE: Record<CertStage, { label: string; tone: string; what: string }> = 
   revoked: { label: 'Revoked', tone: 'red', what: 'Head office revoked the certificate. The student no longer sees it; it can be requested and issued again (a new number).' },
 }
 
-export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
+export function CertificateDesk({ list, data: d, filters, can, showBranch, scanPage }: {
   list: 'requests' | 'issue'
   data: CertDesk
   filters: { q: string; stage: string; fee: string; period: string }
@@ -33,6 +33,8 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
    *  (fix: sets the course end date, attendance and capstone project itself, and issues). */
   can: { request: boolean; clear: boolean; issue: boolean; reject?: boolean; skipAccounts: boolean; revoke?: boolean; fix?: boolean }
   showBranch: boolean
+  /** head office: what a scanned certificate QR code shows */
+  scanPage?: 'simple' | 'full'
 }) {
   const router = useRouter()
   // amounts only with "See their fees" (otherwise the row says only whether fees are due)
@@ -46,6 +48,11 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
   const [revoking, setRevoking] = useState<CertDeskRow | null>(null)
   const [asking, setAsking] = useState<CertDeskRow | null>(null) // the request form: the course name and tools to print
   const [fixing, setFixing] = useState<CertDeskRow | null>(null) // head office: complete what is missing and issue
+  const [picked, setPicked] = useState<Set<string>>(new Set()) // head office: students ticked for bulk issue
+  const [bulk, setBulk] = useState(false)
+  const pickable = can.fix ? d.rows.filter((r) => r.stage !== 'issued') : []
+  const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const allPicked = pickable.length > 0 && pickable.every((r) => picked.has(r.registrationId))
   const [q, setQ] = useState(filters.q)
   const go = (patch: Partial<typeof filters>) => {
     const next = { ...filters, ...patch }
@@ -115,16 +122,39 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
         </div>
       </div>
 
+      {can.fix && scanPage && (
+        <div className="panel" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', fontSize: 13 }}>
+            <QrCode size={16} />
+            <span>When a certificate&apos;s QR code is scanned, show</span>
+            <div className="col-presets" role="radiogroup" aria-label="Scanned certificate page">
+              {([['simple', 'Issued only (no view / download)'], ['full', 'Issued + view / download certificate']] as const).map(([v, l]) => (
+                <button key={v} type="button" role="radio" aria-checked={scanPage === v} className={scanPage === v ? 'on' : ''} disabled={pending}
+                  onClick={() => scanPage !== v && act('scan', () => setVerifyPageModeAction(v), v === 'simple' ? 'Scanning now shows only that the certificate is issued' : 'Scanning now also offers the certificate to view and download')}>{l}</button>
+              ))}
+            </div>
+          </div>
+          {picked.size > 0 && (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <strong>{picked.size} selected</strong>
+              <button type="button" className="button primary small" disabled={pending} onClick={() => setBulk(true)}><FileBadge size={14} /> Issue certificates</button>
+              <button type="button" className="filter-button" onClick={() => setPicked(new Set())}>Clear</button>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="panel table-panel">
         <div className="panel-header"><div><h2>{isIssue ? 'Certificates to issue and issued' : 'Students'}</h2><span>{d.rows.length < d.total ? `Showing ${d.rows.length} of ${d.total}. Search or filter to narrow.` : `${d.rows.length} student${d.rows.length === 1 ? '' : 's'}.`} Point at a status for what it means.</span></div></div>
         <div className="table-scroll"><table>
-          <thead><tr><th>Student</th><th>Course</th>{showBranch && <th>Branch</th>}<th>Joined</th><th>Course ends</th><th>Days remaining</th><th>Fees</th><th>Certificate</th><th>Next step</th></tr></thead>
+          <thead><tr>{can.fix && <th style={{ width: 34 }}><input type="checkbox" aria-label="Select all not issued" checked={allPicked} disabled={!pickable.length} onChange={() => setPicked(allPicked ? new Set() : new Set(pickable.map((r) => r.registrationId)))} style={{ width: 'auto' }} /></th>}<th>Student</th><th>Course</th>{showBranch && <th>Branch</th>}<th>Joined</th><th>Course ends</th><th>Days remaining</th><th>Fees</th><th>Certificate</th><th>Next step</th></tr></thead>
           <tbody>
             {d.rows.map((r) => {
               const s = STAGE[r.stage]
               const ready = r.stage === 'approved' && r.courseComplete
               return (
                 <tr key={r.registrationId}>
+                  {can.fix && <td>{r.stage !== 'issued' && <input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.has(r.registrationId)} onChange={() => toggle(r.registrationId)} style={{ width: 'auto' }} />}</td>}
                   <td><strong>{r.name}</strong><small>{r.regNo} · {r.phone}</small></td>
                   <td>{r.course}{r.projectCertificate && <small className="cd-proj">+ Project certificate</small>}</td>
                   {showBranch && <td>{r.branch}</td>}
@@ -143,6 +173,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
                     {r.stage === 'rejected' && r.rejectionReason && <small className="text-red">Reason: {r.rejectionReason}</small>}
                     {(r.certCourseTitle || r.certTools) && r.stage !== 'issued' && <small className="text-amber" title="Asked for with the request: printed instead of the course's own">Prints: {r.certCourseTitle ?? r.course}{r.certTools ? ` · ${r.certTools.join(', ')}` : ''}</small>}
                     {r.certNo && <small className={r.revoked ? 'text-red' : undefined}>{r.certNo} · {day(r.issuedAt)}{r.revoked ? ' · revoked' : ''}</small>}
+                    {r.certNo && r.issuedBy && <small>Issued by {r.issuedBy}</small>}
                     {r.stage === 'issued' && <small className={r.printedAt ? 'text-green' : 'text-amber'}>{r.printedAt ? `Printed ${day(r.printedAt)}` : 'Not printed yet'}</small>}
                     {r.revoked && <small className="text-red" title={r.revoked.reason ?? ''}>Revoked {day(r.revoked.at)}{r.revoked.by ? ` by ${r.revoked.by}` : ''}{r.revoked.reason ? `: ${r.revoked.reason}` : ''}</small>}
                   </td>
@@ -183,13 +214,14 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
                 </tr>
               )
             })}
-            {!d.rows.length && <tr><td colSpan={showBranch ? 9 : 8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{isIssue ? 'No certificate is ready to issue yet. Requests approved by accounts appear here once the course is complete.' : 'No students match.'}</td></tr>}
+            {!d.rows.length && <tr><td colSpan={(showBranch ? 9 : 8) + (can.fix ? 1 : 0)} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{isIssue ? 'No certificate is ready to issue yet. Requests approved by accounts appear here once the course is complete.' : 'No students match.'}</td></tr>}
           </tbody>
         </table></div>
       </div>
 
       {revoking && <RevokeModal row={revoking} onClose={() => setRevoking(null)} onDone={() => { setRevoking(null); router.refresh() }} />}
       {rejecting && <RejectModal row={rejecting} onClose={() => setRejecting(null)} onDone={() => { setRejecting(null); router.refresh() }} />}
+      {bulk && <BulkModal rows={d.rows.filter((r) => picked.has(r.registrationId))} onClose={() => setBulk(false)} onDone={(m) => { setBulk(false); setPicked(new Set()); notify(m); router.refresh() }} />}
       {fixing && <FixModal row={fixing} onClose={() => setFixing(null)} onDone={(m) => { setFixing(null); notify(m); router.refresh() }} />}
       {asking && <RequestModal row={asking} onClose={() => setAsking(null)} onDone={(m) => { setAsking(null); notify(m); router.refresh() }} />}
     </section>
@@ -372,6 +404,61 @@ function FixModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () => v
       </div>
       <Err msg={error} />
       <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button type="button" className="button primary" disabled={pending} onClick={send}>{pending ? 'Saving…' : issue ? 'Save & issue' : 'Save'}</button></div>
+    </Modal>
+  )
+}
+
+/**
+ * Head office issues the ticked students' certificates at once. Where something is missing it is filled in as set here
+ * (course end date: from the course's length, else today; the attendance; a capstone project named after the course).
+ * Whoever still cannot have one (fees due, on hold, syllabus) is left as they were, and listed with why.
+ */
+function BulkModal({ rows, onClose, onDone }: { rows: CertDeskRow[]; onClose: () => void; onDone: (m: string) => void }) {
+  const [classes, setClasses] = useState('30')
+  const [present, setPresent] = useState('30')
+  const [project, setProject] = useState('{course} project')
+  const [date, setDate] = useState<'today' | 'end'>('today')
+  const [error, setError] = useState('')
+  const [result, setResult] = useState<{ issued: { name: string; certNo: string }[]; notIssued: { name: string; reasons: string[] }[] } | null>(null)
+  const [pending, start] = useTransition()
+  const send = () => start(async () => {
+    const r = await bulkIssueCertificatesAction(rows.map((x) => x.registrationId), { attendance: { classes: Number(classes), present: Number(present) }, projectTitle: project, issueDate: date })
+    if (!r.ok) return setError(r.error)
+    if (r.data) setResult(r.data)
+  })
+  if (result) return (
+    <Modal title="Bulk issue: done" onClose={() => onDone(`${result.issued.length} certificate${result.issued.length === 1 ? '' : 's'} issued${result.notIssued.length ? `, ${result.notIssued.length} not` : ''}`)}>
+      <p className="section-hint" style={{ margin: '-8px 0 12px' }}><b className="text-green">{result.issued.length} issued</b>{result.notIssued.length > 0 && <> · <b className="text-amber">{result.notIssued.length} not issued</b> (left as they were)</>}</p>
+      <div style={{ display: 'grid', gap: 6, maxHeight: 340, overflow: 'auto' }}>
+        {result.issued.map((x) => <small key={x.certNo} className="text-green">✓ {x.name} — {x.certNo}</small>)}
+        {result.notIssued.map((x, i) => <small key={i} className="text-amber">✗ {x.name} — {x.reasons.join(' · ')}</small>)}
+      </div>
+      <div className="modal-actions"><button type="button" className="button primary" onClick={() => onDone(`${result.issued.length} certificate${result.issued.length === 1 ? '' : 's'} issued`)}>Close</button></div>
+    </Modal>
+  )
+  return (
+    <Modal title={`Issue ${rows.length} certificate${rows.length === 1 ? '' : 's'}`} onClose={onClose}>
+      <p className="section-hint" style={{ margin: '-8px 0 12px' }}>For each student, what is missing is filled in as below, then the certificate is issued with the course&apos;s own name. Students with fees due, on hold, or with syllabus left are not issued and stay as they are.</p>
+      <div style={{ display: 'grid', gap: 12 }}>
+        <div>
+          <strong style={{ fontSize: 13 }}>Attendance (only where none is recorded or it is too low)</strong>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <label className="full-label">Classes held<input type="number" min={1} max={1000} value={classes} onChange={(e) => setClasses(e.target.value)} /></label>
+            <label className="full-label">Classes attended<input type="number" min={0} max={1000} value={present} onChange={(e) => setPresent(e.target.value)} /></label>
+          </div>
+        </div>
+        <label className="full-label">Capstone project title (only where none is approved)<input value={project} maxLength={200} onChange={(e) => setProject(e.target.value)} /><small>{'{course}'} is replaced by each student&apos;s course.</small></label>
+        <div className="full-label">Issue date
+          <div className="col-presets" role="radiogroup" aria-label="Issue date" style={{ marginTop: 6 }}>
+            <button type="button" role="radio" aria-checked={date === 'today'} className={date === 'today' ? 'on' : ''} onClick={() => setDate('today')}>Today</button>
+            <button type="button" role="radio" aria-checked={date === 'end'} className={date === 'end' ? 'on' : ''} onClick={() => setDate('end')}>Each student&apos;s course end date</button>
+          </div>
+          <small>A course with no end date gets the one worked out from its length, or today.</small>
+        </div>
+        <small>{rows.slice(0, 8).map((r) => r.name).join(', ')}{rows.length > 8 ? ` and ${rows.length - 8} more` : ''}</small>
+      </div>
+      <Err msg={error} />
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button type="button" className="button primary" disabled={pending} onClick={send}>{pending ? `Issuing ${rows.length}…` : `Issue ${rows.length}`}</button></div>
     </Modal>
   )
 }

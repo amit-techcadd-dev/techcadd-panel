@@ -26,7 +26,8 @@ import { mailLogins, type Mailed } from '@/modules/branches/welcome'
 import { eq, sql, type SQL } from 'drizzle-orm'
 import { completeIfDone, completionStatus, markCompleted } from '@/modules/registrations/completion'
 import { certificateIssuedMail } from '@/modules/certificates/mail'
-import { fixAndIssueCertificate, type CertFixInput } from '@/modules/certificates/override'
+import { bulkFixAndIssue, fixAndIssueCertificate, type BulkCertInput, type CertFixInput } from '@/modules/certificates/override'
+import { setVerifyPageMode, type VerifyPageMode } from '@/modules/certificates/verify-page'
 import { announceCertificate } from '@/modules/notifications/whatsapp-events'
 import { broadcastFailures, listCampaigns, paramsFor, previewBroadcast, saveCampaign, sendBroadcast, type AudienceInput, type CampaignInput } from '@/modules/notifications/broadcasts'
 import { acceptTransfer, assertTransferBranch, cancelTransfer, placeTransfer, rejectTransfer, requestTransfer, transferPersonCheck } from '@/modules/registrations/transfer'
@@ -698,6 +699,24 @@ export async function fixAndIssueCertificateAction(registrationId: string, input
     if (res.data?.requestId) await afterCertificateIssued(actor, res.data.requestId)
     else revalidatePath('/', 'layout')
   }
+  return res
+}
+
+/** Head office: issues for many students at once (what is missing filled in as given); who could not, with why. */
+export async function bulkIssueCertificatesAction(registrationIds: string[], input: BulkCertInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
+  const { actor } = await getActor()
+  const ids = z.array(z.string().uuid()).max(200).parse(registrationIds)
+  const res = await run(() => withTenant(actor, (tx) => bulkFixAndIssue(tx, actor, ids, input)))
+  if (res.ok && res.data) for (const c of res.data.issued) await afterCertificateIssued(actor, c.requestId)
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+/** Head office: what a scanned certificate QR code shows (only that it is issued, or with view / download too). */
+export async function setVerifyPageModeAction(mode: VerifyPageMode) {
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => setVerifyPageMode(tx, actor, mode)))
+  if (res.ok) revalidatePath('/', 'layout')
   return res
 }
 

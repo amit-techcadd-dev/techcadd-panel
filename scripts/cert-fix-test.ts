@@ -4,7 +4,8 @@ import { eq, sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
 import { assessments, branches, departments, lookups, registrations, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
-import { fixAndIssueCertificate } from '../modules/certificates/override'
+import { bulkFixAndIssue, fixAndIssueCertificate } from '../modules/certificates/override'
+import { setVerifyPageMode, verifyPageModeIn } from '../modules/certificates/verify-page'
 import { getEligibility } from '../modules/certificates/service'
 import { certificateDesk } from '../modules/certificates/documents'
 import { createRegistration } from '../modules/registrations/service'
@@ -64,6 +65,29 @@ async function main() {
       const after = await row()
       check('desk shows it issued', after.stage === 'issued' && after.certNo === done.certNo, after.stage)
       await throws(tx, 'not issued twice', () => fixAndIssueCertificate(tx, head, reg.id, { issue: true }), /already been issued/)
+      // bulk: two students, one with fees due
+      await applyTenant(tx, mgr)
+      const mk = async (first: string, phone: string, pay: boolean) => {
+        const x = await createRegistration(tx, mgr, { person: { firstName: first, lastName: 'Bulk', phone }, departmentId: dept.id, totalFee: 300000, enrollmentDate: '2026-09-01' })
+        if (pay) await recordPayment(tx, mgr, { registrationId: x.id, amount: 300000, modeId: cash.id })
+        return x
+      }
+      const ok1 = await mk('Paid', '9866611002', true), due1 = await mk('Due', '9866611003', false)
+      await applyTenant(tx, head)
+      await throws(tx, 'bulk: only head office', () => bulkFixAndIssue(tx, mgr, [ok1.id], { attendance: { classes: 30, present: 30 }, projectTitle: '{course} project', issueDate: 'today' }), /Only head office/)
+      const bk = await bulkFixAndIssue(tx, head, [ok1.id, due1.id], { attendance: { classes: 30, present: 30 }, projectTitle: '{course} project', issueDate: 'today' })
+      check('bulk: the paid student issued, the one with fees due not (with why)', bk.issued.length === 1 && bk.issued[0].registrationId === ok1.id && bk.notIssued.length === 1 && bk.notIssued[0].reasons.some((r) => /Fees/.test(r)), JSON.stringify(bk))
+      const [dueReg] = await tx.select({ end: registrations.expectedEndDate, ps: registrations.priorSessions }).from(registrations).where(eq(registrations.id, due1.id))
+      const dueCaps = await tx.select().from(assessments).where(eq(assessments.registrationId, due1.id))
+      check('bulk: the student not issued is left exactly as they were', dueReg.end === null && dueReg.ps === 0 && dueCaps.length === 0, JSON.stringify(dueReg))
+      const [cp] = await tx.select({ title: assessments.title }).from(assessments).where(eq(assessments.registrationId, ok1.id))
+      check('bulk: the project is named after the course', !!cp && cp.title.endsWith(' project') && !cp.title.includes('{course}'), cp?.title)
+
+      // what a scanned QR shows
+      check('scan page: issued only by default', (await verifyPageModeIn(tx)) === 'simple')
+      await throws(tx, 'scan page: only head office changes it', () => setVerifyPageMode(tx, mgr, 'full'), /Only head office/)
+      await setVerifyPageMode(tx, head, 'full')
+      check('scan page: head office switches it to view / download', (await verifyPageModeIn(tx)) === 'full')
       throw new Rollback()
     })
   } catch (e) {

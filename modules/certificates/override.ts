@@ -75,3 +75,55 @@ export async function fixAndIssueCertificate(tx: Tx, actor: Actor, registrationI
   if (title || day !== today) await audit(tx, actor, { action: 'cert_fix_wording', entity: 'certificate', entityId: cert.id, after: { courseTitle: certCourseTitle, issuedOn: day } })
   return { certNo: cert.certNo, requestId, reasons: [] }
 }
+
+export type BulkCertInput = {
+  /** used only where it is missing: course end date today; this attendance; a project named after the course */
+  attendance: { classes: number; present: number }
+  projectTitle: string // {course} = the student's course
+  issueDate: 'today' | 'end'
+}
+export type BulkCertResult = { issued: { registrationId: string; name: string; certNo: string; requestId: string }[]; notIssued: { registrationId: string; name: string; reasons: string[] }[] }
+
+/**
+ * Head office issues many at once: for each student, what is missing (course end date, attendance, capstone project) is
+ * filled in as given, and the certificate issued. A student who still cannot have one (fees due, on hold, syllabus,
+ * already issued) is left exactly as they were, with the reasons.
+ */
+export async function bulkFixAndIssue(tx: Tx, actor: Actor, registrationIds: string[], input: BulkCertInput): Promise<BulkCertResult> {
+  if (!isHeadOffice(actor)) throw new Error('Only head office (super admin) can issue in bulk')
+  const ids = [...new Set(registrationIds)]
+  if (!ids.length) throw new Error('Pick the students first')
+  if (ids.length > 200) throw new Error('At most 200 students at a time')
+  const out: BulkCertResult = { issued: [], notIssued: [] }
+  const today = todayIST()
+  for (const id of ids) {
+    const [r] = (await tx.execute<{ name: string; course: string; end: string | null }>(sql`
+      select trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, coalesce(c.title, r.custom_course_title, d.name) as course, r.expected_end_date::text as "end"
+      from registrations r join persons p on p.id = r.person_id join departments d on d.id = r.department_id left join courses c on c.id = r.course_id
+      where r.id = ${id}`)).rows
+    if (!r) { out.notIssued.push({ registrationId: id, name: '—', reasons: ['Registration not found'] }); continue }
+    await tx.execute(sql`savepoint bulk_cert`)
+    try {
+      const el = await getEligibility(tx, id)
+      const res = await fixAndIssueCertificate(tx, actor, id, {
+        // no end date: the one worked out from the course's length when it has passed, else today
+        endDate: r.end && r.end <= today ? null : el.courseEnd && el.courseEnd <= today ? el.courseEnd : today,
+        attendance: el.sessionsTotal === 0 || el.attendancePct < el.minAttendancePct ? input.attendance : null,
+        capstone: el.capstoneOk ? null : { title: input.projectTitle.replace(/\{course\}/g, r.course) },
+        issueDate: input.issueDate,
+        issue: true,
+      })
+      if (res.certNo && res.requestId) {
+        await tx.execute(sql`release savepoint bulk_cert`)
+        out.issued.push({ registrationId: id, name: r.name, certNo: res.certNo, requestId: res.requestId })
+      } else {
+        await tx.execute(sql`rollback to savepoint bulk_cert`)
+        out.notIssued.push({ registrationId: id, name: r.name, reasons: res.reasons })
+      }
+    } catch (e) {
+      await tx.execute(sql`rollback to savepoint bulk_cert`)
+      out.notIssued.push({ registrationId: id, name: r.name, reasons: [e instanceof Error ? e.message : 'Could not issue'] })
+    }
+  }
+  return out
+}
