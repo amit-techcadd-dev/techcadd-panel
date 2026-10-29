@@ -4,6 +4,7 @@ import { requirePage } from '@/lib/panel/base'
 import { withTenant } from '@/lib/db/withTenant'
 import { certificateDesk } from '@/modules/certificates/documents'
 import { mayRevokeCertificate, skipsAccounts } from '@/modules/certificates/service'
+import { isHeadOffice } from '@/modules/certificates/override'
 import { todayIST } from '@/modules/fees/plan'
 
 // Documents / Certificate Requests. Filters in the address: ?q=&stage=&fee=
@@ -14,6 +15,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
   const data = await withTenant(actor, (tx) => certificateDesk(tx, actor, { list: 'requests', ...filters, today: todayIST(), branchId: actor.branchId }))
   return (
     <CertificateDesk list="requests" data={data} filters={filters} showBranch={isSuper && !actor.branchId}
-      can={{ request: ok('create', 'certificate'), clear: ok('clear', 'certificate'), issue: ok('approve', 'certificate'), reject: ok('reject', 'certificate'), skipAccounts: ok('approve', 'certificate') && skipsAccounts(actor), revoke: mayRevokeCertificate(actor) }} />
+      can={{ request: ok('create', 'certificate'), clear: ok('clear', 'certificate'), issue: ok('approve', 'certificate'), reject: ok('reject', 'certificate'), skipAccounts: ok('approve', 'certificate') && skipsAccounts(actor), revoke: mayRevokeCertificate(actor), fix: isHeadOffice(actor) }} />
   )
 }

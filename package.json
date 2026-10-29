@@ -20,6 +20,7 @@
     "test:registration": "dotenv -e .env.local -- tsx scripts/registration-test.ts",
     "test:fees": "dotenv -e .env.local -- tsx scripts/fees-test.ts",
     "test:certificate": "dotenv -e .env.local -- tsx --conditions react-server scripts/certificate-test.ts",
+    "test:cert-fix": "dotenv -e .env.local -- tsx --conditions react-server scripts/cert-fix-test.ts",
     "test:certificate-wording": "dotenv -e .env.local -- tsx --conditions react-server scripts/certificate-wording-test.ts",
     "test:completion": "dotenv -e .env.local -- tsx scripts/completion-test.ts",
     "test:transfer": "dotenv -e .env.local -- tsx --conditions react-server scripts/transfer-test.ts",

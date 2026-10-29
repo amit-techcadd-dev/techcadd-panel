@@ -1,0 +1,72 @@
+// Head office completes what is missing (course end date, attendance, capstone) and issues, from the certificate desk.
+// Against the real DB in ONE rolled-back transaction.
+import { eq, sql } from 'drizzle-orm'
+import { db, pool } from '../lib/db/client'
+import { assessments, branches, departments, lookups, registrations, users } from '../lib/db/schema'
+import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
+import { fixAndIssueCertificate } from '../modules/certificates/override'
+import { getEligibility } from '../modules/certificates/service'
+import { certificateDesk } from '../modules/certificates/documents'
+import { createRegistration } from '../modules/registrations/service'
+import { todayIST } from '../modules/fees/plan'
+import { recordPayment } from '../modules/fees/service'
+
+class Rollback extends Error {}
+let failed = 0
+const check = (n: string, ok: boolean, x = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? ' - ' + x : ''}`); if (!ok) failed++ }
+async function throws(tx: Tx, name: string, fn: () => Promise<unknown>, match: RegExp) {
+  await tx.execute(sql`savepoint sp`)
+  try { await fn(); check(name, false, 'expected error') }
+  catch (e) { await tx.execute(sql`rollback to savepoint sp`); check(name, match.test(String(e)), String(e).slice(0, 110)) }
+}
+
+async function main() {
+  try {
+    await db.transaction(async (tx) => {
+      const [b] = await tx.insert(branches).values({ code: 'FX1', name: 'Fix A' }).returning()
+      const [um] = await tx.insert(users).values({ branchId: b.id, name: 'm', email: 'm@fix.test.invalid', passwordHash: 'x' }).returning()
+      const [us] = await tx.insert(users).values({ branchId: null, name: 's', email: 's@fix.test.invalid', passwordHash: 'x' }).returning()
+      const mgr: Actor = { userId: um.id, role: 'branch_manager', branchId: b.id }
+      const head: Actor = { userId: us.id, role: 'super_admin', branchId: null }
+      const [dept] = await tx.select().from(departments).limit(1)
+      await applyTenant(tx, mgr)
+      const reg = await createRegistration(tx, mgr, { person: { firstName: 'Fix', lastName: 'Me', phone: '9866611001' }, departmentId: dept.id, totalFee: 500000, enrollmentDate: '2026-10-01' })
+      const [cash] = await tx.select().from(lookups).where(eq(lookups.value, 'Cash'))
+      await recordPayment(tx, mgr, { registrationId: reg.id, amount: 500000, modeId: cash.id })
+      const today = todayIST()
+
+      const row = async () => (await certificateDesk(tx, head, { list: 'requests', q: 'Fix Me', today, branchId: null })).rows[0]
+      await applyTenant(tx, head)
+      const before = await row()
+      check('desk: end date, attendance and capstone block it', ['Course end date not set', 'Attendance: no classes recorded', 'Capstone project not approved by the trainer'].every((x) => before.blockers.includes(x)), before.blockers.join(' | '))
+
+      await applyTenant(tx, mgr)
+      await throws(tx, 'only head office completes them', () => fixAndIssueCertificate(tx, mgr, reg.id, { endDate: today, issue: true }), /Only head office/)
+      await applyTenant(tx, head)
+      await throws(tx, 'end date in the future refused', () => fixAndIssueCertificate(tx, head, reg.id, { endDate: '2099-01-01' }), /today or earlier/)
+      await throws(tx, 'attended more than held refused', () => fixAndIssueCertificate(tx, head, reg.id, { attendance: { classes: 5, present: 6 } }), /no more than held/)
+
+      const part = await fixAndIssueCertificate(tx, head, reg.id, { endDate: today, issue: true })
+      check('only the end date: saved, not issued, the rest still listed', !part.certNo && part.reasons.some((r) => r.startsWith('Attendance')) && part.reasons.some((r) => r.startsWith('Capstone')), part.reasons.join(' | '))
+      const [r1] = await tx.select({ end: registrations.expectedEndDate }).from(registrations).where(eq(registrations.id, reg.id))
+      check('end date saved', r1.end === today, String(r1.end))
+
+      const done = await fixAndIssueCertificate(tx, head, reg.id, { attendance: { classes: 30, present: 28 }, capstone: { title: 'Library system', tools: 'React, Node.js' }, issue: true })
+      check('attendance and project set: the certificate is issued', !!done.certNo && !!done.requestId, JSON.stringify(done))
+      const el = await getEligibility(tx, reg.id)
+      check('attendance 93% from 28 of 30', el.attendancePct === 93 && el.sessionsTotal === 30, `${el.attendancePct}% of ${el.sessionsTotal}`)
+      const [cap] = await tx.select().from(assessments).where(eq(assessments.registrationId, reg.id))
+      check('capstone recorded as approved by head office, with its tools', cap?.kind === 'capstone' && cap.approvedBy === us.id && cap.tools === 'React, Node.js')
+      const after = await row()
+      check('desk shows it issued', after.stage === 'issued' && after.certNo === done.certNo, after.stage)
+      await throws(tx, 'not issued twice', () => fixAndIssueCertificate(tx, head, reg.id, { issue: true }), /already been issued/)
+      throw new Rollback()
+    })
+  } catch (e) {
+    if (!(e instanceof Rollback)) { console.error(e); failed++ }
+  }
+  await pool.end()
+  console.log(failed ? `\n${failed} FAILED` : '\nall checks passed (rolled back, DB untouched)')
+  process.exitCode = failed ? 1 : 0
+}
+main()

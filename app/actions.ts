@@ -26,6 +26,7 @@ import { mailLogins, type Mailed } from '@/modules/branches/welcome'
 import { eq, sql, type SQL } from 'drizzle-orm'
 import { completeIfDone, completionStatus, markCompleted } from '@/modules/registrations/completion'
 import { certificateIssuedMail } from '@/modules/certificates/mail'
+import { fixAndIssueCertificate, type CertFixInput } from '@/modules/certificates/override'
 import { announceCertificate } from '@/modules/notifications/whatsapp-events'
 import { broadcastFailures, listCampaigns, paramsFor, previewBroadcast, saveCampaign, sendBroadcast, type AudienceInput, type CampaignInput } from '@/modules/notifications/broadcasts'
 import { acceptTransfer, assertTransferBranch, cancelTransfer, placeTransfer, rejectTransfer, requestTransfer, transferPersonCheck } from '@/modules/registrations/transfer'
@@ -670,19 +671,32 @@ export async function approveCertificateAction(requestId: string) {
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
   const res = await run(() => withTenant(actor, async (tx) => (await approveCertificate(tx, actor, requestId)).certNo))
+  if (res.ok) await afterCertificateIssued(actor, requestId)
+  return res
+}
+/** After a certificate is issued: the course marked complete, and the student told (e-mail, WhatsApp) after the response. */
+async function afterCertificateIssued(actor: Actor, requestId: string) {
+  await completeCoursesOf(actor, sql`select registration_id as id from certificate_requests where id = ${requestId}::uuid`)
+  revalidatePath('/', 'layout')
+  // the student is told by e-mail, after the response (best effort: the portal shows it anyway)
+  const origin = await appOrigin()
+  after(async () => {
+    try {
+      const m = await certificateIssuedMail(requestId, origin)
+      const mail = m ? await providerFor('email', m.branchId) : null
+      if (m && mail) { const r = await mail.send({ channel: 'email', to: m.to, template: 'certificate_issued', subject: m.subject, body: m.body }); if (!r.ok) log.warn('certificate.mail_failed', { requestId, error: r.error }) }
+    } catch (e) { log.warn('certificate.mail_failed', { requestId, error: e instanceof Error ? e.message : String(e) }) }
+    await withSystem((tx) => announceCertificate(tx, requestId, origin)).catch((e) => log.warn('certificate.whatsapp_failed', { requestId, error: String(e) }))
+  })
+}
+/** Head office: sets what is missing (course end date, attendance, capstone project) and, when nothing else blocks, issues. */
+export async function fixAndIssueCertificateAction(registrationId: string, input: CertFixInput) {
+  const gate = await branchEmailGate(); if (gate) return gate
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => fixAndIssueCertificate(tx, actor, z.string().uuid().parse(registrationId), input)))
   if (res.ok) {
-    await completeCoursesOf(actor, sql`select registration_id as id from certificate_requests where id = ${requestId}::uuid`)
-    revalidatePath('/', 'layout')
-    // the student is told by e-mail, after the response (best effort: the portal shows it anyway)
-    const origin = await appOrigin()
-    after(async () => {
-      try {
-        const m = await certificateIssuedMail(requestId, origin)
-        const mail = m ? await providerFor('email', m.branchId) : null
-        if (m && mail) { const r = await mail.send({ channel: 'email', to: m.to, template: 'certificate_issued', subject: m.subject, body: m.body }); if (!r.ok) log.warn('certificate.mail_failed', { requestId, error: r.error }) }
-      } catch (e) { log.warn('certificate.mail_failed', { requestId, error: e instanceof Error ? e.message : String(e) }) }
-      await withSystem((tx) => announceCertificate(tx, requestId, origin)).catch((e) => log.warn('certificate.whatsapp_failed', { requestId, error: String(e) }))
-    })
+    if (res.data?.requestId) await afterCertificateIssued(actor, res.data.requestId)
+    else revalidatePath('/', 'layout')
   }
   return res
 }

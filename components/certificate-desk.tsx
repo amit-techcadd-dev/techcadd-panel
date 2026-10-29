@@ -6,8 +6,8 @@
 // Filters and search live in the address, so a view can be bookmarked.
 import { useEffect, useState, useTransition } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
-import { Ban, CheckCircle2, FileBadge, RotateCcw, Search, Send, ShieldCheck, X } from 'lucide-react'
-import { approveCertificateAction, certificateWordingAction, clearCertificateFeesAction, rejectCertificateAction, removeRecordAction, requestCertificateAction, revokeCertificateAction } from '@/app/actions'
+import { Ban, CheckCircle2, FileBadge, RotateCcw, Search, Send, ShieldCheck, Wrench, X } from 'lucide-react'
+import { approveCertificateAction, certificateWordingAction, clearCertificateFeesAction, fixAndIssueCertificateAction, rejectCertificateAction, removeRecordAction, requestCertificateAction, revokeCertificateAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
@@ -29,8 +29,9 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
   list: 'requests' | 'issue'
   data: CertDesk
   filters: { q: string; stage: string; fee: string; period: string }
-  /** skipAccounts: head office / branch manager, who issue without waiting for accounts. revoke: head office only. */
-  can: { request: boolean; clear: boolean; issue: boolean; reject?: boolean; skipAccounts: boolean; revoke?: boolean }
+  /** skipAccounts: head office / branch manager, who issue without waiting for accounts. revoke, fix: head office only
+   *  (fix: sets the course end date, attendance and capstone project itself, and issues). */
+  can: { request: boolean; clear: boolean; issue: boolean; reject?: boolean; skipAccounts: boolean; revoke?: boolean; fix?: boolean }
   showBranch: boolean
 }) {
   const router = useRouter()
@@ -44,6 +45,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
   const [rejecting, setRejecting] = useState<CertDeskRow | null>(null)
   const [revoking, setRevoking] = useState<CertDeskRow | null>(null)
   const [asking, setAsking] = useState<CertDeskRow | null>(null) // the request form: the course name and tools to print
+  const [fixing, setFixing] = useState<CertDeskRow | null>(null) // head office: complete what is missing and issue
   const [q, setQ] = useState(filters.q)
   const go = (patch: Partial<typeof filters>) => {
     const next = { ...filters, ...patch }
@@ -172,6 +174,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
                       {r.stage === 'revoked' && (can.request
                         ? <button className="button primary small" disabled={pending || r.blockers.length > 0} title={r.blockers.length ? `Not yet: ${r.blockers.join(' · ')}` : 'Request a new certificate (a new number); then issue it as usual'} onClick={() => setAsking(r)}><RotateCcw size={14} /> Issue again</button>
                         : <small>The branch can request it again</small>)}
+                      {can.fix && r.stage !== 'issued' && r.blockers.length > 0 && <button className="button secondary small" disabled={pending} title="Head office: set the course end date, attendance and project yourself, then issue" onClick={() => setFixing(r)}><Wrench size={14} /> Complete &amp; issue</button>}
                       {r.stage === 'issued' && can.revoke && <button className="filter-button" disabled={pending} title="Head office: the certificate stops being valid and the student no longer sees it" onClick={() => setRevoking(r)}><Ban size={14} /> Revoke</button>}
                       {r.verificationHash && <a className="filter-button" href={`/verify/${r.verificationHash}/certificate`} target="_blank" rel="noreferrer">{r.revoked ? 'View revoked' : 'Print / verify'}</a>}
                       {r.verificationHash && !r.revoked && r.projectCertificate && <a className="filter-button" href={`/verify/${r.verificationHash}/certificate?kind=project`} target="_blank" rel="noreferrer">Project certificate</a>}
@@ -187,6 +190,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch }: {
 
       {revoking && <RevokeModal row={revoking} onClose={() => setRevoking(null)} onDone={() => { setRevoking(null); router.refresh() }} />}
       {rejecting && <RejectModal row={rejecting} onClose={() => setRejecting(null)} onDone={() => { setRejecting(null); router.refresh() }} />}
+      {fixing && <FixModal row={fixing} onClose={() => setFixing(null)} onDone={(m) => { setFixing(null); notify(m); router.refresh() }} />}
       {asking && <RequestModal row={asking} onClose={() => setAsking(null)} onDone={(m) => { setAsking(null); notify(m); router.refresh() }} />}
     </section>
   )
@@ -273,6 +277,75 @@ function RequestModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () 
           <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button type="button" className="button primary" disabled={pending} onClick={send}>{pending ? 'Requesting…' : 'Request certificate'}</button></div>
         </>
       )}
+    </Modal>
+  )
+}
+
+/** What blocks a row, by the desk's own wording (documents.ts). */
+const needs = (r: CertDeskRow) => ({
+  end: r.blockers.some((b) => b.startsWith('Course end date') || b.startsWith('Course runs till')),
+  attendance: r.blockers.some((b) => b.startsWith('Attendance')),
+  capstone: r.blockers.some((b) => b.startsWith('Capstone')),
+})
+const todayKey = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10) // the date in India
+
+/**
+ * Head office completes what is missing for the certificate itself — the course end date, the attendance, the capstone
+ * project — and issues it in one go. Fees, a registration on hold or an unfinished syllabus are not set here: they are
+ * listed, and the certificate is issued once they are sorted out.
+ */
+function FixModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () => void; onDone: (m: string) => void }) {
+  const n = needs(row)
+  const today = todayKey()
+  const [end, setEnd] = useState(row.expectedEnd && row.expectedEnd <= today ? row.expectedEnd : today)
+  const [classes, setClasses] = useState('30')
+  const [present, setPresent] = useState('30')
+  const [title, setTitle] = useState('')
+  const [tools, setTools] = useState('')
+  const [issue, setIssue] = useState(true)
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  const other = row.blockers.filter((b) => !/^(Course end date|Course runs till|Attendance|Capstone)/.test(b))
+  const send = () => start(async () => {
+    if (n.capstone && title.trim().length < 2) return setError('Write the capstone project title')
+    const r = await fixAndIssueCertificateAction(row.registrationId, {
+      endDate: n.end ? end : null,
+      attendance: n.attendance ? { classes: Number(classes), present: Number(present) } : null,
+      capstone: n.capstone ? { title, tools } : null,
+      issue,
+    })
+    if (!r.ok) return setError(r.error)
+    const d = r.data ?? { certNo: null, reasons: [] }
+    if (d.certNo) return onDone(`Certificate ${d.certNo} issued to ${row.name}`)
+    onDone(d.reasons.length ? `Saved. Still needed for ${row.name}: ${d.reasons.join(' · ')}` : `Saved for ${row.name}: ready to issue`)
+  })
+  return (
+    <Modal title={`Complete & issue — ${row.name}`} onClose={onClose}>
+      <p className="section-hint" style={{ margin: '-8px 0 12px' }}>{row.regNo} · {row.course}. Head office sets what is missing here; every change is recorded in the audit log.</p>
+      <div style={{ display: 'grid', gap: 12 }}>
+        {n.end && <label className="full-label">Course end date<span className="required-mark">*</span><input type="date" required max={today} value={end} onChange={(e) => { setEnd(e.target.value); setError('') }} /><small>Today or earlier: the course then counts as complete.</small></label>}
+        {n.attendance && (
+          <div>
+            <strong style={{ fontSize: 13 }}>Attendance</strong>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <label>Classes held<input type="number" min={1} max={1000} required value={classes} onChange={(e) => { setClasses(e.target.value); setError('') }} /></label>
+              <label>Classes attended<input type="number" min={0} max={1000} required value={present} onChange={(e) => { setPresent(e.target.value); setError('') }} /></label>
+            </div>
+            <small>Added to the student&apos;s attendance. Now: {row.blockers.find((b) => b.startsWith('Attendance'))}.</small>
+          </div>
+        )}
+        {n.capstone && (
+          <div>
+            <strong style={{ fontSize: 13 }}>Capstone project (approved by head office)</strong>
+            <label className="full-label">Project title<span className="required-mark">*</span><input value={title} maxLength={200} placeholder="e.g. Hospital management system" onChange={(e) => { setTitle(e.target.value); setError('') }} /></label>
+            <label className="full-label">Tools used (comma separated)<input value={tools} maxLength={600} placeholder="e.g. React, Node.js, MongoDB" onChange={(e) => setTools(e.target.value)} /></label>
+          </div>
+        )}
+        {other.length > 0 && <p className="text-amber" style={{ margin: 0, fontSize: 13 }}>Not set here, still needed before issuing: {other.join(' · ')}</p>}
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={issue} onChange={(e) => setIssue(e.target.checked)} style={{ width: 'auto' }} /> Issue the certificate now (when nothing else is missing)</label>
+      </div>
+      <Err msg={error} />
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button type="button" className="button primary" disabled={pending} onClick={send}>{pending ? 'Saving…' : issue ? 'Save & issue' : 'Save'}</button></div>
     </Modal>
   )
 }
