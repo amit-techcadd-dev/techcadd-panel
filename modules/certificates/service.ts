@@ -3,7 +3,7 @@ import { emitCertificate } from '@/modules/integrations/webhooks'
 import { and, eq, sql, type SQL } from 'drizzle-orm'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
-import { certHash, hashMatches } from '@/lib/certificate-hash'
+import { certHash, certificateSigned, hashMatches } from '@/lib/certificate-hash'
 import { branches, certificateRequests, certificates, courses, departments, lookups, persons, registrations } from '@/lib/db/schema'
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
 import { withHashJoins } from '@/lib/db/hash-joins'
@@ -364,7 +364,7 @@ export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verific
   if (!/^[0-9a-f]{64}$/.test(hash)) return { found: false }
   {
     const [c] = await tx.select().from(certificates).where(eq(certificates.verificationHash, hash))
-    if (!c || !hashMatches(certHash(c.certNo, c.registrationId, c.issuedAt), hash)) return { found: false } as const
+    if (!c || !hashMatches(c.verificationHash, hash) || !certificateSigned(c)) return { found: false } as const
     const [row] = await tx
       .select({
         first: persons.firstName, last: persons.lastName, course: sql<string | null>`coalesce(${courses.title}, ${registrations.customCourseTitle})`, dept: departments.name, branch: branches.name,

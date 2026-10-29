@@ -125,6 +125,7 @@ export const certificates = pgTable(
     issuedAt: ts('issued_at').notNull().defaultNow(),
     issuedBy: uuid('issued_by').references(() => users.id),
     verificationHash: text('verification_hash').notNull().unique(),
+    verificationSig: text('verification_sig'), // head office adopted a link this server did not make (lib/certificate-hash.ts)
     isRevoked: boolean('is_revoked').notNull().default(false),
     revokedReason: text('revoked_reason'),
     revokedAt: ts('revoked_at'), // revoking: head office only

@@ -6,6 +6,8 @@ import { assessments, branches, departments, lookups, registrations, users } fro
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { bulkFixAndIssue, fixAndIssueCertificate } from '../modules/certificates/override'
 import { setVerifyPageMode, verifyPageModeIn } from '../modules/certificates/verify-page'
+import { adoptUnsignedCertificates } from '../modules/certificates/adopt'
+import { certificates } from '../lib/db/schema'
 import { getEligibility, verifyCertificateIn } from '../modules/certificates/service'
 import { certificateDesk } from '../modules/certificates/documents'
 import { createRegistration } from '../modules/registrations/service'
@@ -90,6 +92,25 @@ async function main() {
       await throws(tx, 'scan page: only head office changes it', () => setVerifyPageMode(tx, mgr, 'full'), /Only head office/)
       await setVerifyPageMode(tx, head, 'full')
       check('scan page: head office switches it to view / download', (await verifyPageModeIn(tx)) === 'full')
+      // a certificate put straight into the database (an import): its link fails until head office adopts it
+      const imp = await mk('Imported', '9866611004', true)
+      const link = 'a'.repeat(63) + '1'
+      await tx.execute(sql`reset role`)
+      await tx.insert(certificates).values({ certNo: '2021409251', branchId: b.id, registrationId: imp.id, verificationHash: link })
+      await applyTenant(tx, head)
+      check('an imported certificate does not verify yet', !(await verifyCertificateIn(tx, link)).found)
+      await throws(tx, 'only head office adopts', () => adoptUnsignedCertificates(tx, mgr), /Only head office/)
+      const dry = await adoptUnsignedCertificates(tx, head, { dryRun: true })
+      check('the count first: one link does not verify, nothing changed', dry.unsigned === 1 && dry.adopted === 0 && !(await verifyCertificateIn(tx, link)).found, JSON.stringify(dry))
+      const ad = await adoptUnsignedCertificates(tx, head)
+      check('adopted: its existing link now verifies', ad.adopted === 1 && (await verifyCertificateIn(tx, link)).found, JSON.stringify(ad))
+      check('certificates made here are left alone', (await adoptUnsignedCertificates(tx, head, { dryRun: true })).unsigned === 0)
+      await tx.execute(sql`reset role`)
+      await tx.execute(sql`alter table certificates disable trigger user`)
+      await tx.execute(sql`update certificates set cert_no = '2021409252' where verification_hash = ${link}`)
+      await tx.execute(sql`alter table certificates enable trigger user`)
+      await applyTenant(tx, head)
+      check('a later change to an adopted certificate fails the check again', !(await verifyCertificateIn(tx, link)).found)
       throw new Rollback()
     })
   } catch (e) {
