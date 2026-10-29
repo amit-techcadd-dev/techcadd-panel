@@ -328,8 +328,8 @@ function FixModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () => v
           <div>
             <strong style={{ fontSize: 13 }}>Attendance</strong>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <label>Classes held<input type="number" min={1} max={1000} required value={classes} onChange={(e) => { setClasses(e.target.value); setError('') }} /></label>
-              <label>Classes attended<input type="number" min={0} max={1000} required value={present} onChange={(e) => { setPresent(e.target.value); setError('') }} /></label>
+              <label className="full-label">Classes held<input type="number" min={1} max={1000} required value={classes} onChange={(e) => { setClasses(e.target.value); setError('') }} /></label>
+              <label className="full-label">Classes attended<input type="number" min={0} max={1000} required value={present} onChange={(e) => { setPresent(e.target.value); setError('') }} /></label>
             </div>
             <small>Added to the student&apos;s attendance. Now: {row.blockers.find((b) => b.startsWith('Attendance'))}.</small>
           </div>
