@@ -36,9 +36,7 @@ export async function GET(req: Request) {
         const res = await exec(q)
         if (performance.now() - t > 1000 && plans.length < 3) {
           const p = await exec(sql`explain (analyze, timing off, buffers off) ${q}`)
-          plans.push(`${Math.round(performance.now() - t)} ms
-` + (p.rows as { 'QUERY PLAN': string }[]).map((r) => r['QUERY PLAN']).join('
-').slice(0, 12000))
+          plans.push(`${Math.round(performance.now() - t)} ms\n` + (p.rows as { 'QUERY PLAN': string }[]).map((r) => r['QUERY PLAN']).join('\n').slice(0, 12000))
         }
         return res
       }) as typeof tx.execute
