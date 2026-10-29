@@ -6,7 +6,7 @@ import { assessments, branches, departments, lookups, registrations, users } fro
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { bulkFixAndIssue, fixAndIssueCertificate } from '../modules/certificates/override'
 import { setVerifyPageMode, verifyPageModeIn } from '../modules/certificates/verify-page'
-import { getEligibility } from '../modules/certificates/service'
+import { getEligibility, verifyCertificateIn } from '../modules/certificates/service'
 import { certificateDesk } from '../modules/certificates/documents'
 import { createRegistration } from '../modules/registrations/service'
 import { todayIST } from '../modules/fees/plan'
@@ -56,6 +56,8 @@ async function main() {
       await tx.update(registrations).set({ expectedEndDate: '2026-10-20' }).where(eq(registrations.id, reg.id))
       const done = await fixAndIssueCertificate(tx, head, reg.id, { attendance: { classes: 30, present: 28 }, capstone: { title: 'Library system', tools: 'React, Node.js' }, courseTitle: 'Advanced Web Development', issueDate: 'end', issue: true })
       const [ce] = (await tx.execute<{ course_title: string; day: string }>(sql`select course_title, (issued_at at time zone 'Asia/Kolkata')::date::text as day from certificates where registration_id = ${reg.id}`)).rows
+      const [hc] = (await tx.execute<{ h: string }>(sql`select verification_hash as h from certificates where registration_id = ${reg.id}`)).rows
+      check('a certificate issued on an earlier date still verifies', (await verifyCertificateIn(tx, hc.h)).found)
       check('the course name asked for is printed, issued on the course end date', ce?.course_title === 'Advanced Web Development' && ce.day === '2026-10-20', JSON.stringify(ce))
       check('attendance and project set: the certificate is issued', !!done.certNo && !!done.requestId, JSON.stringify(done))
       const el = await getEligibility(tx, reg.id)
