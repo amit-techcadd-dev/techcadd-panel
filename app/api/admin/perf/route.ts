@@ -58,6 +58,14 @@ export async function GET(req: Request) {
     await time('listCallsPage', () => listCallsPage(tx, actor, { limit: 25 }))
     await time('listEnquiries', () => listEnquiries(tx, actor, { limit: 25, visited: false }))
     await time('listRegistrations', () => listRegistrations(tx, actor, { limit: 25 }))
+    // the database's settings, and the slow ones again with JIT compilation off
+    const show = async (k: string) => (await tx.execute<Record<string, string>>(sql.raw(`show ${k}`))).rows[0]?.[k]
+    out.settings = { version: await show('server_version'), jit: await show('jit'), jit_above_cost: await show('jit_above_cost'), work_mem: await show('work_mem'), shared_buffers: await show('shared_buffers'), max_parallel_workers_per_gather: await show('max_parallel_workers_per_gather') }
+    await tx.execute(sql`set local jit = off`)
+    await time('nojit_summaries', () => summaries(tx, actor))
+    await time('nojit_certificateDesk_requests', () => certificateDesk(tx, actor, { list: 'requests', today, branchId: actor.branchId }))
+    await time('nojit_certificatePage', () => certificatePage(tx, actor, { limit: 25 }))
+    await time('nojit_listFeesPage', () => listFeesPage(tx, actor, { limit: 25 }))
   })
   out.total = Math.round(performance.now() - t0)
   return Response.json(out, { headers: { 'cache-control': 'no-store' } })
