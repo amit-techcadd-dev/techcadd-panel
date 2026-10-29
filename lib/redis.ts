@@ -24,8 +24,12 @@ function memIncr(key: string, windowSec: number): number {
 /** Fixed-window counter. Returns true while the caller is still under `limit`. Uses Redis, falling back to memory. */
 export async function underLimit(key: string, limit: number, windowSec: number): Promise<boolean> {
   try {
-    const n = await redis.incr(key)
-    if (n === 1) await redis.expire(key, windowSec)
+    // The count and its time left in one round trip. A key with no expiry (its EXPIRE was lost, e.g. a timeout right
+    // after INCR) would otherwise count for ever and lock the caller out for good; give it its window again.
+    const res = await redis.multi().incr(key).ttl(key).exec()
+    const n = Number(res?.[0]?.[1]), ttl = Number(res?.[1]?.[1])
+    if (!Number.isFinite(n)) throw new Error('redis')
+    if (ttl < 0) await redis.expire(key, windowSec)
     return n <= limit
   } catch {
     return memIncr(key, windowSec) <= limit
