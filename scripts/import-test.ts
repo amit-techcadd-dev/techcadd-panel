@@ -8,6 +8,7 @@ import { importEnquiries, importRegistrations, parseCsv, parseDate, parseRupees 
 import { importOldFees, importOldRegistrations } from '../modules/import/oldsystem'
 import { setRegNumbering } from '../modules/branches/service'
 import { reconcile } from '../modules/ops/reconcile'
+import { findLegacyCertificateIn } from '../modules/certificates/legacy'
 
 class Rollback extends Error {}
 let failed = 0
@@ -140,6 +141,12 @@ async function main() {
       const o2 = await importOldRegistrations(tx, ha, parseCsv(OLD_REG))
       check('re-running adds nothing twice', f2.created === 0 && o2.created === 0 && o2.skipped === 5 && (await getBalance(tx, (await old('TCD/4002/2')).id)).balance === 650000)
       check('no new receipts were minted for old payments', Number((await tx.execute(sql`select count(*)::int as n from receipts where branch_id = ${hb.id}`)).rows[0].n) === 0)
+      const scan = (reg: string, code?: string) => findLegacyCertificateIn(tx, reg, code)
+      check('old QR: an old student is shown as issued by techcadd, delivered or not', (await scan('TCD/4002/1', '4002')).found && (await scan('TCD/4002/2', '4002')).found)
+      check('old QR: the number used twice shows both students', ((v) => v.found && v.redirect === null && v.certificates.length === 2)(await scan('TCD/4002/2577', '4002')))
+      check('old QR: another centre code, or a number never used, is not found', !(await scan('TCD/4002/1', '4009')).found && !(await scan('TCD/4002/999999', '4002')).found)
+      await tx.execute(sql`update registrations set legacy_data = null, legacy_reg_no = null where id = ${d1.id}`)
+      check('old QR: a student registered in the panel (no old record) is not shown as an old certificate', !(await scan('TCD/4002/1', '4002')).found)
       check('the branch reconciles cleanly', (await reconcile(tx)).problems.filter((p) => p.branch === 'HSP').length === 0, JSON.stringify((await reconcile(tx)).problems.filter((p) => p.branch === 'HSP')))
       throw new Rollback()
     })

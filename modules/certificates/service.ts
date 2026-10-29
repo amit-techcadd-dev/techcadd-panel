@@ -350,7 +350,7 @@ export async function findCertificateByNumber(raw: string): Promise<{ href: stri
     if ((await findLegacyCertificateIn(tx, q)).found) return { href: legacyHref(q) }
     const old = (await tx.execute<{ no: string }>(sql`
       select distinct regexp_replace(upper(coalesce(legacy_reg_no, reg_no)), '-[0-9]+$', '') as no from registrations
-      where legacy_data is not null and deleted_at is null and ${loose(sql`coalesce(legacy_reg_no, reg_no)`)} = ${bare} limit 2`)).rows
+      where (legacy_data is not null or legacy_reg_no is not null) and deleted_at is null and ${loose(sql`coalesce(legacy_reg_no, reg_no)`)} = ${bare} limit 2`)).rows
     return old.length === 1 && (await findLegacyCertificateIn(tx, old[0].no)).found ? { href: legacyHref(old[0].no) } : null
   })
 }
