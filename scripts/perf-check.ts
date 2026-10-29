@@ -65,9 +65,20 @@ async function main() {
       await tx.execute(sql`alter table calls disable trigger user`)
       await clone(tx, 'calls', TIMES * 5, { enquiry_id: 'null' })
       await tx.execute(sql`alter table calls enable trigger user`)
+      // as live: most students have their certificate (request approved, certificate issued)
+      await tx.execute(sql`alter table certificate_requests disable trigger user`)
+      await tx.execute(sql`alter table certificates disable trigger user`)
+      await tx.execute(sql`insert into certificate_requests (id, branch_id, registration_id, status, requested_at, fee_cleared_at, decided_at)
+        select gen_random_uuid(), r.branch_id, r.id, 'approved', now(), now(), now() from registrations r
+        where random() < 0.8 and not exists (select 1 from certificate_requests q where q.registration_id = r.id)`)
+      await tx.execute(sql`insert into certificates (id, cert_no, branch_id, registration_id, request_id, issued_at, verification_hash)
+        select gen_random_uuid(), 'PERF-' || q.id, q.branch_id, q.registration_id, q.id, now(), md5(q.id::text) || md5(q.registration_id::text)
+        from certificate_requests q where q.status = 'approved' and not exists (select 1 from certificates c where c.registration_id = q.registration_id)`)
+      await tx.execute(sql`alter table certificate_requests enable trigger user`)
+      await tx.execute(sql`alter table certificates enable trigger user`)
       await tx.execute(sql`analyze`)
       const n = async (t: string) => (await tx.execute<{ n: number }>(sql.raw(`select count(*)::int as n from ${t}`))).rows[0].n
-      console.log(`rows: persons ${await n('persons')}, registrations ${await n('registrations')}, fee_ledger ${await n('fee_ledger')}, enquiries ${await n('enquiries')}, calls ${await n('calls')}, attendance ${await n('attendance')}\n`)
+      console.log(`rows: persons ${await n('persons')}, registrations ${await n('registrations')}, fee_ledger ${await n('fee_ledger')}, enquiries ${await n('enquiries')}, calls ${await n('calls')}, attendance ${await n('attendance')}, certificates ${await n('certificates')}\n`)
 
       // head office acting in the branch with the most students
       const [b] = (await tx.execute<{ id: string }>(sql`select branch_id as id from registrations group by branch_id order by count(*) desc limit 1`)).rows
@@ -80,7 +91,7 @@ async function main() {
           const res = await exec(q)
           const ms = performance.now() - t
           if (ms > 300) {
-            const plan = await exec(sql`explain (analyze, buffers off, timing off) ${q}`)
+            const plan = await exec(sql`explain (analyze, buffers off) ${q}`)
             console.log(`\n### ${Math.round(ms)} ms\n` + (plan.rows as { 'QUERY PLAN': string }[]).map((r) => r['QUERY PLAN']).join('\n').slice(0, 6000))
           }
           return res
