@@ -3,11 +3,12 @@
 // got a certificate, and whether it is taking sign-ups now. Opens the event; New makes one.
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+
 import { Award, CalendarDays, Plus, Radio, Search, Users } from 'lucide-react'
 import { removeRecordAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
 import type { EventRow } from '@/modules/events/service'
+import { useNavRouter } from '@/components/nav-progress'
 
 const KIND: Record<string, string> = { seminar: 'Seminar', workshop: 'Workshop', webinar: 'Webinar', bootcamp: 'Bootcamp', competition: 'Competition', other: 'Event' }
 export const fmtWhen = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
@@ -15,7 +16,7 @@ export const fmtWhen = (iso: string) => new Date(iso).toLocaleString('en-IN', { 
 export const isLive = (e: Pick<EventRow, 'isOpen' | 'closesAt'>) => e.isOpen && (!e.closesAt || new Date(e.closesAt) > new Date())
 
 export function EventsPanel({ events, canCreate, canEdit, showBranch }: { events: EventRow[]; canCreate: boolean; canEdit: boolean; showBranch: boolean }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const [q, setQ] = useState('')
   const [kind, setKind] = useState('')
   const list = useMemo(() => events.filter((e) => (!kind || e.kind === kind) && (!q || `${e.title} ${e.speaker ?? ''} ${e.venue ?? ''}`.toLowerCase().includes(q.toLowerCase()))), [events, q, kind])

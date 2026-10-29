@@ -4,7 +4,7 @@
 // tickets given to me, and "Raise a ticket". Each has a priority with its SLA timer, an assignee, escalation (by the
 // clock: to the branch manager when overdue, to head office a day later; or by hand) and, once answered, a rating.
 import { useEffect, useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+
 import { AlertTriangle, CheckCircle2, Clock, LifeBuoy, Plus, Send, Star, UserRound } from 'lucide-react'
 import { Rate, Stars } from '@/components/ticket-rating'
 import { DeleteButton } from '@/components/delete-button'
@@ -13,6 +13,7 @@ import { Err, Modal } from '@/components/modal'
 import { ExportButton } from '@/components/export-button'
 import { useNotify } from '@/components/panel-shell'
 import type { TicketMessage, TicketRow } from '@/modules/support/service'
+import { useNavRouter } from '@/components/nav-progress'
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 export const TICKET_STATUS: Record<TicketRow['status'], { label: string; tone: string }> = {
@@ -38,7 +39,7 @@ export function HelpDesk({ rows, categories, internalCategories = [], priorities
   internalCategories?: { key: string; label: string }[]; priorities?: { key: string; label: string; hours: number }[]
   mode?: 'desk' | 'mine'; meId?: string
 }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const notify = useNotify()
   const [filter, setFilter] = useState<Filter>('open')
   const [openId, setOpenId] = useState<string | null>(null)

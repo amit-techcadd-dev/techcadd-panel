@@ -3,7 +3,7 @@
 import { Modal } from '@/components/modal'
 import { AddButton } from '@/components/branch-gate'
 import { useEffect, useRef, useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+
 import { deleteRegistrationAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
 import { ArrowRightLeft, CalendarClock, Share2, Pencil, Eye, FolderOpen, IdCard, IndianRupee, Plus, RefreshCw, X } from 'lucide-react'
@@ -21,6 +21,7 @@ import type { Summaries } from '@/modules/reports/service'
 import { REG_STATUS_LABEL, REG_TRANSITIONS, type RegistrationStatus } from '@/modules/registrations/status'
 import type { Catalogs } from '@/modules/catalog/service'
 import type { EnquiryRow } from '@/components/enquiries-panel'
+import { useNavRouter } from '@/components/nav-progress'
 
 export type RegistrationRow = {
   id: string
@@ -49,7 +50,6 @@ const inr = (paise: number | null) => (paise == null ? '—' : '₹' + (paise / 
 const fmt = (d: string) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 const val = (fd: FormData, k: string) => { const v = fd.get(k); return typeof v === 'string' && v.trim() !== '' ? v.trim() : null }
 
-
 export function RegistrationsPanel({
   rows, total, summary, catalogs, canCreate, canUpdate, canReactivate, canDelete = false, canSeeFees = false, docs = { read: false, idproof: false, upload: false, delete: false }, canStatus = false, canBackdate = false, canComplete = false, transferBranches = [], shareBranches = [], needsBranch, mode, notify,
 }: {
@@ -77,7 +77,7 @@ export function RegistrationsPanel({
   const list = usePagedList({ rows, total }, queryRegistrationsAction)
   const [moving, setMoving] = useState<RegistrationRow | null>(null)
   const [sharing, setSharing] = useState<RegistrationRow | null>(null)
-  const router = useRouter() // New registration is its own page
+  const router = useNavRouter() // New registration is its own page
   const [editing, setEditing] = useState<RegistrationRow | null>(null)
   const [docsFor, setDocsFor] = useState<RegistrationRow | null>(null)
   const [viewing, setViewing] = useState<RegistrationRow | null>(null)

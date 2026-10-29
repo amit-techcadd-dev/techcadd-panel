@@ -5,13 +5,14 @@
 //   issue:    students whose course is complete and whose request accounts approved -> Issue; and the issued ones.
 // Filters and search live in the address, so a view can be bookmarked.
 import { useEffect, useState, useTransition } from 'react'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { Ban, CheckCircle2, FileBadge, QrCode, RotateCcw, Search, Send, ShieldCheck, Wrench, X } from 'lucide-react'
 import { approveCertificateAction, bulkIssueCertificatesAction, certificateWordingAction, clearCertificateFeesAction, fixAndIssueCertificateAction, setVerifyPageModeAction, rejectCertificateAction, removeRecordAction, requestCertificateAction, revokeCertificateAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { CertDesk, CertDeskRow, CertStage } from '@/modules/certificates/documents'
+import { useNavRouter } from '@/components/nav-progress'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const day = (k: string | null) => (k ? new Date(k.length > 10 ? k : `${k}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -36,7 +37,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
   /** head office: what a scanned certificate QR code shows */
   scanPage?: 'simple' | 'full'
 }) {
-  const router = useRouter()
+  const router = useNavRouter()
   // amounts only with "See their fees" (otherwise the row says only whether fees are due)
   const hidden = d.feesHidden
   const due = (n: number) => (hidden ? 'Fees are' : `Fees of ${inr(n)} are`)

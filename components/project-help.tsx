@@ -2,13 +2,14 @@
 // Project Help (trainers of every branch): students ask for help with a project, a topic or their career. Any
 // trainer offers; the student picks one; the chosen trainer then sees the student's contact and marks it done.
 import { useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+
 import { Check, HandHelping, Mail, Send, X } from 'lucide-react'
 import { closeHelpAction, offerHelpAction, removeRecordAction, withdrawOfferAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
 import { Err } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { HelpRequest } from '@/modules/teaching/service'
+import { useNavRouter } from '@/components/nav-progress'
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 const STATUS: Record<HelpRequest['status'], [string, string]> = { open: ['Looking for a trainer', 'amber'], assigned: ['Trainer chosen', 'blue'], done: ['Done', 'green'], cancelled: ['Cancelled', 'slate'] }
@@ -33,7 +34,7 @@ export function ProjectHelp({ rows, kinds, canDelete = false }: { rows: HelpRequ
 }
 
 function Request({ r, kinds, canDelete }: { r: HelpRequest; kinds: Record<string, string>; canDelete: boolean }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const notify = useNotify()
   const [msg, setMsg] = useState('')
   const [offering, setOffering] = useState(false)

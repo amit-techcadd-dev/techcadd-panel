@@ -2,7 +2,7 @@
 // The panel frame: sidebar (one link per page the person may open), top bar, and the shared toast.
 // Each page is its own URL and loads its own data; this frame stays the same between them.
 import { ExportsContext } from '@/components/export-button'
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, Suspense, useContext, useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -12,6 +12,7 @@ import {
 import { setActingBranchAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
 import { TooltipLayer } from '@/components/tooltip-layer'
+import { NavProgress } from '@/components/nav-progress'
 import { PageSkeleton } from '@/components/page-skeleton'
 import { GlobalSearch, NotificationBell, ProfileMenu } from '@/components/topbar'
 import { ABOUT, labelOf, MODULES, moduleForPath, type ModuleKey } from '@/lib/panel/modules'
@@ -77,6 +78,7 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, e
     <ToastContext.Provider value={notify}>
     <ExportsContext.Provider value={exports}>
       <TooltipLayer />
+      <Suspense fallback={null}><NavProgress /></Suspense>
       <div className="app-shell">
         {sidebarOpen && <button type="button" className="sidebar-scrim" onClick={() => setSidebarOpen(false)} aria-label="Close navigation" tabIndex={-1} />}
         <aside id="panel-sidebar" className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>

@@ -7,7 +7,7 @@ import { useEffect, useState, useTransition } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { BranchMatches, EmailInUse } from '@/components/branch-matches'
-import { useRouter } from 'next/navigation'
+
 import { IdCard as IdCardIcon } from 'lucide-react'
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, ListPlus, Plus, Trash2, UserRound, X } from 'lucide-react'
 import { callForRegistrationAction, enquiryForRegistrationAction, findRegistrationSourcesAction, findRegistrationsToUpgradeAction, registerStudentAction, registrationForUpgradeAction } from '@/app/actions'
@@ -23,6 +23,7 @@ import type { Catalogs } from '@/modules/catalog/service'
 import { formatAadhaar, isValidAadhaar } from '@/modules/people/aadhaar'
 import type { CallForRegistration, EnquiryForRegistration, RegistrationForUpgrade, SourceFilter, StudentPrefill } from '@/modules/registrations/service'
 import type { LinkDetails } from '@/modules/registrations/links'
+import { useNavRouter } from '@/components/nav-progress'
 
 const money = (paise: number) => (paise ? `₹${(paise / 100).toLocaleString('en-IN')}` : '₹0')
 const inr = (paise: number | null) => (paise ? `₹${(paise / 100).toLocaleString('en-IN')}` : '—')
@@ -109,7 +110,7 @@ const STEPS = [
 ] as const
 
 export function RegistrationNew({ catalogs, enquiry, regNo, branchName, templates, request = null }: { catalogs: Catalogs; enquiry: EnquiryForRegistration | null; regNo: string | null; branchName: string | null; templates: TemplateRef[]; request?: { id: string; details: LinkDetails } | null }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const [done, setDone] = useState<{ id: string; regNo: string; name: string; note: string } | null>(null)
   const [plan, setPlan] = useState<PlanState>(() => newPlanState(today())) // how the fee is paid
   const [enq, setEnq] = useState<EnquiryForRegistration | null>(enquiry)

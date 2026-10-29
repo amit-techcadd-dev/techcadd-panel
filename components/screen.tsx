@@ -2,7 +2,7 @@
 // Bridges a server page (which loads only its own data) to its client screen, wiring the shared toast and
 // page-to-page navigation. Props are plain data: the server page decides what each screen receives.
 import dynamic from 'next/dynamic'
-import { useRouter } from 'next/navigation'
+
 import type { BranchAdmin } from '@/components/branch-admin'
 import type { CallsPanel } from '@/components/calls-panel'
 import type { CoursesPanel } from '@/components/courses-panel'
@@ -22,6 +22,7 @@ import type { LogsPanel } from '@/components/logs-panel'
 import type { WebLeadsPanel } from '@/components/web-leads-panel'
 import { useNotify } from '@/components/panel-shell'
 import { PATH, type ModuleKey } from '@/lib/panel/modules'
+import { useNavRouter } from '@/components/nav-progress'
 
 // Each screen is its own download: a page fetches only the code of the screen it shows (still rendered on the server).
 const BranchAdminLazy = dynamic(() => import('@/components/branch-admin').then((m) => m.BranchAdmin))
@@ -65,7 +66,7 @@ export type ScreenProps =
 
 export function Screen(s: ScreenProps) {
   const notify = useNotify()
-  const router = useRouter()
+  const router = useNavRouter()
   const go = (m: string) => { const p = PATH[m as ModuleKey]; if (p) router.push(p) }
   switch (s.name) {
     // My day sits inside the dashboard, under the greeting and the period's numbers

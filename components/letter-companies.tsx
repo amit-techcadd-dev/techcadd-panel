@@ -4,13 +4,14 @@
 // A4 page image the letter is printed on) and a stamp / signature under "Regards,". Without a letterhead a plain one
 // with the name is used; techcadd keeps its own letterhead and stamp until others are uploaded.
 import { useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+
 import { Pencil, Plus } from 'lucide-react'
 import { saveLetterCompanyAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import { shrinkImage } from '@/lib/signature-file'
 import type { LetterCompany } from '@/modules/letters/service'
+import { useNavRouter } from '@/components/nav-progress'
 
 const On = ({ on }: { on: boolean }) => <span className={`status-badge ${on ? 'status-green' : 'status-slate'}`}><span className="status-dot" />{on ? 'On' : 'Off'}</span>
 
@@ -45,7 +46,7 @@ export function LetterCompanies({ companies, onClose }: { companies: LetterCompa
 }
 
 function CompanyForm({ c, onClose }: { c: LetterCompany | null; onClose: () => void }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const notify = useNotify()
   const [pending, start] = useTransition()
   const [err, setErr] = useState('')

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import type { ActionResult } from '@/app/actions'
+import { useNavPending } from '@/components/nav-progress'
 import { isEmptyQuery, type ListQuery } from '@/lib/list-query'
 
 export const PAGE_SIZE = 25
@@ -21,6 +22,7 @@ export function usePagedList<T>(initial: { rows: T[]; total: number }, fetcher: 
   const [error, setError] = useState('')
   const seq = useRef(0)
   const typed = useRef(false) // only typing in the search box is debounced; picking a filter fetches at once
+  useNavPending(loading)
 
   const run = (query: ListQuery, p: number, delay: number) => {
     const my = ++seq.current

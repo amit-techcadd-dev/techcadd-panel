@@ -3,7 +3,7 @@
 // Integrations (webhooks for n8n / Zapier / Make) · API access (keys for Power BI, Excel, n8n). The tab sits in the
 // address (?tab=). Head office only, except Business rules and Certificates. Your own password is under My account.
 import { useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+
 import { BadgeCheck, BellRing, Check, Clock3, Copy, KeyRound, Mail, Megaphone, MessageCircle, Plug, Plus, Send, SlidersHorizontal, Smartphone, Trash2, Webhook, X } from 'lucide-react'
 import {
   createApiKeyAction, createWebhookAction, deleteWebhookAction, revokeApiKeyAction, runJobNowAction, saveBranchEmailAction, saveEmailSettingsAction, saveJobsAction, saveRemindersAction,
@@ -22,6 +22,7 @@ import type { DeliveryRow, WebhookRow } from '@/modules/integrations/webhooks'
 import type { IntegrationsData } from '@/modules/reports/integrations'
 import type { RuleRow } from '@/modules/settings/service'
 import { PasswordInput } from '@/components/password-input'
+import { useNavRouter } from '@/components/nav-progress'
 
 export type SettingsData = {
   rules: RuleRow[]; canEdit: boolean; integrations: IntegrationsData | null
@@ -168,7 +169,7 @@ const PRESETS: { name: string; host: string; port: number; security: EmailConfig
 /** The central mail server, or (with `branch`) that branch's own: then its students' and staff's mail goes out from it. */
 function EmailTab({ d, branch }: { d: NonNullable<SettingsData['admin']>['email']; branch?: string }) {
   const notify = useNotify()
-  const router = useRouter()
+  const router = useNavRouter()
   const [c, setC] = useState<EmailConfig>(d.config)
   const [password, setPassword] = useState('')
   const [to, setTo] = useState(d.config.alertEmail || '')
@@ -213,7 +214,7 @@ function EmailTab({ d, branch }: { d: NonNullable<SettingsData['admin']>['email'
 
 function MessagingTab({ wa, sms }: { wa: NonNullable<SettingsData['admin']>['whatsapp']; sms: NonNullable<SettingsData['admin']>['sms'] }) {
   const notify = useNotify()
-  const router = useRouter()
+  const router = useNavRouter()
   const [w, setW] = useState<WhatsAppConfig>(wa.config)
   const [token, setToken] = useState('')
   const [apiKey, setApiKey] = useState('')
@@ -314,7 +315,7 @@ function DayChips({ values, set, tone, unit }: { values: number[]; set: (v: numb
 
 function RemindersTab({ cfg, ready, goJobs, goChannels }: { cfg: RemindersConfig; ready: Record<string, boolean>; goJobs: () => void; goChannels: () => void }) {
   const notify = useNotify()
-  const router = useRouter()
+  const router = useNavRouter()
   const [c, setC] = useState(cfg)
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
@@ -411,7 +412,7 @@ function RemindersTab({ cfg, ready, goJobs, goChannels }: { cfg: RemindersConfig
 
 function JobsTab({ cfg, info, runs, cronSecretSet, origin }: { cfg: JobsConfig; info: Record<string, { label: string; what: string }>; runs: NonNullable<SettingsData['admin']>['runs']; cronSecretSet: boolean; origin: string }) {
   const notify = useNotify()
-  const router = useRouter()
+  const router = useNavRouter()
   const [c, setC] = useState<JobsConfig>({ ...cfg, purge: cfg.purge ?? { enabled: true, time: '03:00' } })
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
@@ -465,7 +466,7 @@ function JobsTab({ cfg, info, runs, cronSecretSet, origin }: { cfg: JobsConfig; 
 
 function IntegrationsTab({ status, hooks, events }: { status: IntegrationsData | null; hooks: WebhookRow[]; events: { key: string; label: string; what: string }[] }) {
   const notify = useNotify()
-  const router = useRouter()
+  const router = useNavRouter()
   const [editing, setEditing] = useState<WebhookRow | 'new' | null>(null)
   const [log, setLog] = useState<{ hook: WebhookRow; rows: DeliveryRow[] } | null>(null)
   const [secret, setSecret] = useState<{ name: string; value: string } | null>(null)
@@ -574,7 +575,7 @@ function WebhookForm({ hook, events, onClose, onDone }: { hook: WebhookRow | nul
 
 function ApiTab({ keys, datasets, branches, origin }: { keys: ApiKeyRow[]; datasets: NonNullable<SettingsData['admin']>['datasets']; branches: { id: string; name: string; code: string }[]; origin: string }) {
   const notify = useNotify()
-  const router = useRouter()
+  const router = useNavRouter()
   const [making, setMaking] = useState(false)
   const [made, setMade] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<string | null>(null)

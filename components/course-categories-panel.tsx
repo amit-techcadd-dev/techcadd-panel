@@ -3,7 +3,7 @@
 // goes on certificates) and that signature. Head office adds approved categories; a branch admin asks for one and it
 // waits for head office. Only approved categories appear when adding courses and registrations.
 import { useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+
 import { CheckCircle2, Pencil, Plus, Signature, X } from 'lucide-react'
 import { createCategoryAction, decideCategoryAction, removeRecordAction, updateCategoryAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
@@ -11,6 +11,7 @@ import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { CategoryRow } from '@/modules/catalog/categories'
 import { MAX_SIGNATURE_MB, shrinkSignature } from '@/lib/signature-file'
+import { useNavRouter } from '@/components/nav-progress'
 
 const STATUS = {
   approved: { label: 'Approved', tone: 'green' },
@@ -19,7 +20,7 @@ const STATUS = {
 } as const
 
 export function CourseCategoriesPanel({ rows, isSuper, canAdd }: { rows: CategoryRow[]; isSuper: boolean; canAdd: boolean }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const notify = useNotify()
   const [pending, start] = useTransition()
   const [editing, setEditing] = useState<{ row: CategoryRow | null } | null>(null)

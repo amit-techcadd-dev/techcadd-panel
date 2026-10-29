@@ -3,7 +3,7 @@
 // Below, the sends so far with how many went out. The campaigns come from Settings → WhatsApp campaigns.
 import { useMemo, useState, useTransition } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+
 import { AlertTriangle, Eye, Send, Users } from 'lucide-react'
 import { broadcastFailuresAction, previewBroadcastAction, sendBroadcastAction, testWaCampaignAction } from '@/app/actions'
 import { Modal } from '@/components/modal'
@@ -11,6 +11,7 @@ import { useNotify } from '@/components/panel-shell'
 import { DateInput } from '@/components/date-input'
 import { WA_AUDIENCES, WA_FIELDS } from '@/lib/notify/whatsapp'
 import type { AudienceInput, AudiencePreview, BroadcastRow, CampaignRow } from '@/modules/notifications/broadcasts'
+import { useNavRouter } from '@/components/nav-progress'
 
 type Opt = { id: string; name: string }
 type Props = {
@@ -25,7 +26,7 @@ const fmt = (d: string) => new Date(d).toLocaleString('en-IN', { day: 'numeric',
 const flip = <T,>(xs: T[], x: T) => (xs.includes(x) ? xs.filter((y) => y !== x) : [...xs, x])
 
 export function BulkWhatsApp(p: Props) {
-  const router = useRouter()
+  const router = useNavRouter()
   const notify = useNotify()
   const [pending, start] = useTransition()
   const [error, setError] = useState('')

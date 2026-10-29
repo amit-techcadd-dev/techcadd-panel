@@ -2,12 +2,13 @@
 // Student portal: what the institute still needs from the student (shown on top until it is given), and their
 // photo, which they can retake or replace themselves.
 import { useEffect, useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+
 import { ArrowLeft, BellRing, Check, IdCard, ScanFace, UserRound } from 'lucide-react'
 import { setMyAadhaarAction } from '@/app/actions'
 import { PhotoCapture } from '@/components/photo-capture'
 import { formatAadhaar, isValidAadhaar } from '@/modules/people/aadhaar'
 import type { MyProfile } from '@/modules/portal/service'
+import { useNavRouter } from '@/components/nav-progress'
 
 const LABEL = { photo: 'Your photo (for the ID card)', aadhaarNo: 'Your Aadhaar number', aadhaarCard: 'A picture of your Aadhaar card' } as const
 /** The pop-up asks for one thing at a time: a short name for the step bar, and a line saying what is wanted. */
@@ -26,7 +27,7 @@ async function upload(kind: 'photo' | 'id_proof', file: File): Promise<string> {
 
 /** `onLater` turns it into the step-by-step pop-up: only what is still missing, one thing per step. */
 export function PortalProfile({ name, profile, card, onMsg, onLater }: { name: string; profile: MyProfile; card: React.CSSProperties; onMsg: (m: string) => void; onLater?: () => void }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const [aadhaar, setAadhaar] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)

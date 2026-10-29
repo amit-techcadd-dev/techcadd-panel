@@ -3,11 +3,12 @@
 // details, save, and "back to default". Below, the ready-made announcements to start a new announcement from.
 import { DeleteButton } from '@/components/delete-button'
 import { useRef, useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+
 import { Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { deleteAnnouncementTemplateAction, resetTemplateAction, saveAnnouncementTemplateAction, saveTemplateAction } from '@/app/actions'
 import { Modal } from '@/components/modal'
 import type { AnnouncementTemplate, TemplateView } from '@/modules/templates/service'
+import { useNavRouter } from '@/components/nav-progress'
 
 const SAMPLE: Record<string, string> = {
   first_name: 'Asha', name: 'Asha Gill', branch: 'Techcadd Mohali', age: '21', ticket_no: 'TKT-00042', reply: 'Your certificate is ready — collect it from the front desk.',
@@ -29,7 +30,7 @@ export function MessageTemplatesPanel({ data, branchName, isSuper }: {
   data: { scope: 'branch' | 'default'; templates: TemplateView[]; announcements: AnnouncementTemplate[] }; branchName: string; isSuper: boolean
 }) {
   const [msg, setMsg] = useState('')
-  const router = useRouter()
+  const router = useNavRouter()
   const done = (m: string) => { setMsg(m); router.refresh() }
   return (
     <section className="page-container table-page">

@@ -3,13 +3,14 @@
 import { useState, useTransition } from 'react'
 import { Building2, KeyRound, Plus, Power, PowerOff, ShieldCheck, X } from 'lucide-react'
 import { createUserAction, deleteUserAction, resetUserPasswordAction, setHomeBranchAction, setStaffAccessAction, setUserActiveAction, setUserRolesAction, shareStaffAction, unshareStaffAction, type NewMember } from '@/app/actions'
-import { useRouter } from 'next/navigation'
+
 import { DeleteButton } from '@/components/delete-button'
 import { Err, Modal } from '@/components/modal'
 import { ListToolbar, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { useLocalList } from '@/components/use-local-list'
 import type { StaffRow } from '@/modules/users/service'
+import { useNavRouter } from '@/components/nav-progress'
 
 /** A role this viewer may hand out (computed on the server: no privilege escalation). */
 export type RoleOpt = { key: string; name: string; kind: string; description: string | null; grantable: boolean }
@@ -22,7 +23,7 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
   canBranches: boolean
   currentUserId: string; actingBranchId: string | null; notify: (m: string) => void
 }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<StaffRow | null>(null)
   const [branching, setBranching] = useState<StaffRow | null>(null)

@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+
 import { CalendarCheck, CalendarDays, Eye, GraduationCap, HandHelping, KeyRound, Power } from 'lucide-react'
 import { AttendancePanel } from '@/components/attendance-panel'
 import { AttendanceCalendar } from '@/components/attendance-calendar'
@@ -14,6 +14,7 @@ import type { Summaries } from '@/modules/reports/service'
 import { Err, Modal } from '@/components/modal'
 import type { CertOverviewRow } from '@/modules/certificates/service'
 import type { StudentHelpRow } from '@/modules/teaching/service'
+import { useNavRouter } from '@/components/nav-progress'
 
 const day = (d: string | null) => (d ? new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 
@@ -131,7 +132,7 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canRe
 
 /** A student's portal login: a new one-time password (shown once; they choose their own at sign-in), or turned off / on. */
 function ManageLoginModal({ row, mode, onClose, onDone }: { row: CertOverviewRow; mode: 'reset' | 'toggle'; onClose: () => void; onDone: (m: string) => void }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const [error, setError] = useState('')
   const [shown, setShown] = useState<{ email: string; tempPassword: string } | null>(null)
   const [pending, start] = useTransition()

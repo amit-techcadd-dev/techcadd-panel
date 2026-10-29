@@ -2,13 +2,14 @@
 // The search of the public verification page: the number on the certificate (or the registration number) and the
 // drawn sum. A right answer and a match open that certificate's verification page.
 import { useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+
 import { RefreshCw, Search, ShieldCheck } from 'lucide-react'
 import { findCertificateAction, newPuzzleAction } from '@/app/verify/actions'
 import type { Puzzle } from '@/lib/verify-puzzle'
+import { useNavRouter } from '@/components/nav-progress'
 
 export function VerifyForm({ first }: { first: Puzzle }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const [puzzle, setPuzzle] = useState(first)
   const [number, setNumber] = useState('')
   const [answer, setAnswer] = useState('')

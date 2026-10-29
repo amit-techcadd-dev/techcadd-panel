@@ -3,7 +3,7 @@
 // whether everyone gets one or only those who pass). Saved events get a sign-up link and QR code at once.
 import { useState, useTransition } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+
 import { CheckCircle2, Circle, Plus, Save, Trash2 } from 'lucide-react'
 import { saveEventAction } from '@/app/event-actions'
 import { DesignSvg } from '@/components/cert-design-svg'
@@ -11,6 +11,7 @@ import { useNotify } from '@/components/panel-shell'
 import { SAMPLE_VALUES, type Design } from '@/lib/cert-design'
 import type { EventKind, QuizQuestion } from '@/lib/db/schema'
 import type { EventFull, EventInput } from '@/modules/events/service'
+import { useNavRouter } from '@/components/nav-progress'
 
 const KINDS: [EventKind, string][] = [['seminar', 'Seminar'], ['workshop', 'Workshop'], ['webinar', 'Webinar'], ['bootcamp', 'Bootcamp'], ['competition', 'Competition'], ['other', 'Other']]
 /** An ISO time as the value of a datetime-local input, in India time. */
@@ -22,7 +23,7 @@ const blankQ = (): QuizQuestion => ({ q: '', options: ['', '', '', ''], answer: 
 type DesignOpt = { id: string; name: string; branch: string | null; design: Design }
 
 export function EventForm({ event, designs, canDesign }: { event: EventFull | null; designs: DesignOpt[]; canDesign: boolean }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const notify = useNotify()
   const [pending, start] = useTransition()
   const [error, setError] = useState('')

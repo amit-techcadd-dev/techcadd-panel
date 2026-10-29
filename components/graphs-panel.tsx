@@ -2,9 +2,10 @@
 // Graphs of the admissions work over a period: the daily (or monthly) activity, the money, the funnel from lead to
 // registration, where leads come from, what they ask for, and who did the work. The period lives in the address.
 import { useState } from 'react'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { DateInput } from '@/components/date-input'
 import type { Graphs } from '@/modules/reports/graphs'
+import { useNavRouter } from '@/components/nav-progress'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const short = (paise: number) => { const r = paise / 100; return r >= 1e7 ? `₹${+(r / 1e7).toFixed(1)}Cr` : r >= 1e5 ? `₹${+(r / 1e5).toFixed(1)}L` : r >= 1000 ? `₹${+(r / 1000).toFixed(1)}K` : `₹${r}` }
@@ -45,7 +46,7 @@ const HOLD_LINES = [
 export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Graphs; today: string; showBranches: boolean; scope: string }) {
   // money only with Reports → "See money" (the server sends 0 otherwise): money charts are left out, money cells show "—"
   const rs = (paise: number) => (g.money ? inr(paise) : '—')
-  const router = useRouter()
+  const router = useNavRouter()
   const path = usePathname()
   const go = (from: string, to: string) => router.push(`${path}?${new URLSearchParams({ from, to })}`)
   const t = new Date(`${today}T00:00:00Z`)

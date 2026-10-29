@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from 'react'
 import { BookOpen, Check, Pencil, Plus, X } from 'lucide-react'
-import { useRouter } from 'next/navigation'
+
 import { deleteCourseAction } from '@/app/actions'
 import { ChipInput, splitChips } from '@/components/chip-input'
 import { DeleteButton } from '@/components/delete-button'
@@ -14,6 +14,7 @@ import { ListToolbar, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { useLocalList } from '@/components/use-local-list'
 import type { Catalogs } from '@/modules/catalog/service'
+import { useNavRouter } from '@/components/nav-progress'
 
 export type CourseRow = {
   id: string; title: string; department: string; baseFee: number; durationWeeks: number | null; skills?: string | null
@@ -35,7 +36,7 @@ export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, canS
   })
   const waiting = rows.filter((c) => c.status === 'pending').length
   const [adding, setAdding] = useState(false)
-  const router = useRouter()
+  const router = useNavRouter()
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   const list = useLocalList(rows, {

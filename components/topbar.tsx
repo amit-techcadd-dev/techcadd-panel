@@ -2,12 +2,13 @@
 // The top bar's three tools: search everything, the bell (what is waiting for me), and the profile menu.
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { Bell, CheckCircle2, ChevronRight, LayoutGrid, LogOut, Search, ShieldCheck, UserRound, X } from 'lucide-react'
 import { globalSearchAction, myAlertsAction, type SearchHit } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
 import { labelOf, MODULES, PATH, type ModuleKey } from '@/lib/panel/modules'
 import type { Alert } from '@/modules/home/service'
+import { useNavRouter } from '@/components/nav-progress'
 
 /** Closes a dropdown on a click or tap outside it, or on Escape. Pointer events cover mouse, touch and pen alike. */
 function useDismiss(open: boolean, close: () => void) {
@@ -29,7 +30,7 @@ type Item = { key: string; group: string; title: string; sub: string; href: stri
 
 /** Pages by name (instant), then people and records by name / phone / number (from the server, as you type). */
 export function GlobalSearch({ modules }: { modules: ModuleKey[] }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
   const [hits, setHits] = useState<SearchHit[]>([])

@@ -3,12 +3,13 @@
 // authorised signatory's own signature. The project certificate always shows the category head's signature
 // (set on each category in Course Categories).
 import { useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+
 import { setSignatureChoiceAction } from '@/app/actions'
 import { Err } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { SignatureChoice } from '@/modules/catalog/categories'
 import { MAX_SIGNATURE_MB, shrinkSignature } from '@/lib/signature-file'
+import { useNavRouter } from '@/components/nav-progress'
 
 const CHOICES: [SignatureChoice, string, string][] = [
   ['both', 'Both signatures', 'The authorised signatory and the instructor (the category head of the course).'],
@@ -19,7 +20,7 @@ const CHOICES: [SignatureChoice, string, string][] = [
 export function CertificateSignatures({ choice, signer, image, canEdit }: {
   choice: SignatureChoice; signer: { name: string | null; title: string | null } | null; image: string | null; canEdit: boolean
 }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const notify = useNotify()
   const [pending, start] = useTransition()
   const [name, setName] = useState(signer?.name ?? '')

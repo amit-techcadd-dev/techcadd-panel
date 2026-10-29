@@ -2,10 +2,11 @@
 // Fee collection: totals, a chart of the money received per day or month, where it came from (mode, course,
 // branch) and the list of payments. The period and filters are kept in the address.
 import { useState } from 'react'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { DateInput } from '@/components/date-input'
 import { paymentChannel } from '@/modules/fees/plan'
 import type { CollectionReport } from '@/modules/fees/collection'
+import { useNavRouter } from '@/components/nav-progress'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 /** ₹1.2L / ₹45K: short amounts for axis ticks. */
@@ -47,7 +48,7 @@ export function CollectionPanel({ report: r, today, branchId, modeId, paymentMod
   /** Head office only: the branches to narrow to. Empty for branch staff. */
   branches: { id: string; name: string }[]
 }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const path = usePathname()
   const go = (patch: Partial<{ from: string; to: string; branch: string; mode: string }>) => {
     const q = { from: r.from, to: r.to, branch: branchId, mode: modeId, ...patch }

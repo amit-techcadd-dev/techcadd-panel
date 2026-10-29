@@ -6,6 +6,7 @@ import { assertCan, can } from '@/lib/auth/permissions'
 import { certHash, hashMatches } from '@/lib/certificate-hash'
 import { branches, certificateRequests, certificates, courses, departments, lookups, persons, registrations } from '@/lib/db/schema'
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
+import { withHashJoins } from '@/lib/db/hash-joins'
 import { nextCertNo } from '@/lib/numbering'
 import { cleanSignature } from '@/lib/signature-clean'
 import { authorisedSignatureInfo, getSignatureChoice, signatureImage } from '@/modules/catalog/categories'
@@ -247,7 +248,7 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
   if (range) parts.push(range)
   const where = sql.join(parts, sql` and `)
   const order = sql.raw(Object.hasOwn(CERT_SORTS, c.sort) ? `${CERT_SORTS[c.sort]} ${c.dir} nulls last, r.id` : 'r.created_at desc, r.id')
-  const res = await tx.execute<EligibilityRow & {
+  const res = await withHashJoins(tx, () => tx.execute<EligibilityRow & {
     id: string; reg_no: string; name: string; course: string; req_id: string | null; req_status: string | null; req_cleared: boolean | null
     cert_id: string | null; cert_no: string | null; hash: string | null; revoked: boolean | null; user_id: string | null; login_active: boolean | null; email: string | null
     joined: string; ends: string | null; project_certificate: boolean; internship_offer: boolean; internship_completion: boolean
@@ -263,12 +264,12 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
     ${CERT_FROM}
     where ${where}
     order by ${order}
-    limit ${opts.limit ?? 25} offset ${opts.offset ?? 0}`)
+    limit ${opts.limit ?? 25} offset ${opts.offset ?? 0}`))
   // The count only needs the eligibility/request/certificate joins when a filter looks at them.
   const light = !cert && !c.like
-  const [{ n }] = (await tx.execute<{ n: number }>(light
+  const [{ n }] = (await withHashJoins(tx, () => tx.execute<{ n: number }>(light
     ? sql`select count(*)::int as n from registrations r join persons p on p.id = r.person_id where ${where}`
-    : sql`select count(*)::int as n ${CERT_FROM} where ${where}`)).rows
+    : sql`select count(*)::int as n ${CERT_FROM} where ${where}`))).rows
   return {
     total: n,
     rows: res.rows.map((r) => ({

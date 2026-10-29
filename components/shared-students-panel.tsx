@@ -5,13 +5,14 @@
 // (Student Requests); someone who does both picks the batch as they accept. Either side ends an accepted share. The host sees
 // only that student in its batch; the fees, certificate and records stay at home, where the classes there count.
 import { useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+
 import { ArrowRight } from 'lucide-react'
 import { acceptShareAction, declineShareAction, endShareAction, removeRecordAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
 import { Modal } from '@/components/modal'
 import { NewMoveButton } from '@/components/student-move'
 import type { HostBatch, ShareRow } from '@/modules/registrations/shares'
+import { useNavRouter } from '@/components/nav-progress'
 
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const STATUS: Record<ShareRow['status'], [string, string]> = {
@@ -21,7 +22,7 @@ type Deciding = { row: ShareRow; kind: 'accept' | 'decline' | 'cancel' | 'end' }
 const TITLE: Record<Deciding['kind'], string> = { accept: 'Accept', decline: 'Turn down', cancel: 'Cancel request', end: 'End classes' }
 
 export function SharedStudentsPanel({ rows, batches, canHost, canPlace, canAsk, canDelete = false, newBranches, scope }: { rows: ShareRow[]; batches: HostBatch[]; canHost: boolean; canPlace: boolean; canAsk: boolean; canDelete?: boolean; newBranches: { id: string; name: string }[]; scope: string }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const [view, setView] = useState<'all' | 'in' | 'out' | 'pending' | 'accepted'>(rows.some((r) => r.status === 'pending') ? 'pending' : 'accepted')
   const [deciding, setDeciding] = useState<Deciding | null>(null)
   const [batchId, setBatchId] = useState('')

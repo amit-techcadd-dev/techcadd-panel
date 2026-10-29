@@ -2,11 +2,12 @@
 // Leaderboards over a period: telecallers / counselors by conversion, trainers by their index, students by ranking.
 // The period (and the students' batch) live in the address; each person's own row is picked out.
 import { useState } from 'react'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { DateInput } from '@/components/date-input'
 import { ExportButton } from '@/components/export-button'
 import type { Leaderboards } from '@/modules/reports/leaderboards'
 import { MIN_LEADS } from '@/modules/reports/leaderboard-rules'
+import { useNavRouter } from '@/components/nav-progress'
 
 const long = (k: string) => new Date(`${k}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 const shiftDays = (k: string, n: number) => new Date(Date.parse(`${k}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
@@ -37,7 +38,7 @@ function Pct({ v, sub }: { v: number | null; sub?: string }) {
 export function LeaderboardsPanel({ data, from, to, today, batch, me, scope, showBranch }: {
   data: Leaderboards; from: string; to: string; today: string; batch: string | null; me: string; scope: string; showBranch: boolean
 }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const path = usePathname()
   const go = (f: string, t: string, b: string | null = batch) => router.push(`${path}?${new URLSearchParams({ from: f, to: t, ...(b ? { batch: b } : {}) })}`)
   const tabs = ([['admissions', 'Telecallers & counselors', data.admissions], ['trainers', 'Trainers', data.trainers], ['students', 'Students', data.students]] as const).filter((t) => t[2] != null)

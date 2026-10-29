@@ -4,18 +4,19 @@
 // refreshes itself every 15 seconds.
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+
 import { Award, Copy, Download, ExternalLink, Mail, Pencil, Printer, Radio, Search, Square } from 'lucide-react'
 import { resendEventCertificateAction, setEventOpenAction } from '@/app/event-actions'
 import { ExportButton } from '@/components/export-button'
 import { useNotify } from '@/components/panel-shell'
 import { fmtWhen, isLive } from '@/components/events-panel'
 import type { EventFull, ParticipantRow } from '@/modules/events/service'
+import { useNavRouter } from '@/components/nav-progress'
 
 const KIND: Record<string, string> = { seminar: 'Seminar', workshop: 'Workshop', webinar: 'Webinar', bootcamp: 'Bootcamp', competition: 'Competition', other: 'Event' }
 
 export function EventDetail({ event: e, participants, link, qr, canUpdate }: { event: EventFull; participants: ParticipantRow[]; link: string; qr: string; canUpdate: boolean }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const notify = useNotify()
   const [pending, start] = useTransition()
   const [error, setError] = useState('')
@@ -50,7 +51,6 @@ export function EventDetail({ event: e, participants, link, qr, canUpdate }: { e
     }
     img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr.replace('<svg', '<svg width="896" height="896"'))}`
   }
-
 
   return (
     <section className="page-container table-page">

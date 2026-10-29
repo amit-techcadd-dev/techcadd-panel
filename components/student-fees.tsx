@@ -3,7 +3,7 @@
 // history, and everything that can be done about them. Whoever collects fees works them here; accounts checks them
 // and raises remarks for them to fix.
 import { useState, useTransition } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
 import { ArrowLeft, Banknote, CalendarRange, CircleDollarSign, FilePenLine, History, IdCard, LayoutList, MessageSquareWarning, Paperclip, Percent, ReceiptText, Send, SlidersHorizontal, Undo2, FileImage, Printer, X } from 'lucide-react'
 import { decideFeeChangeAction, requestFeeChangeAction, reversePaymentAction } from '@/app/actions'
 import { Err, Modal, OnPage } from '@/components/modal'
@@ -13,6 +13,7 @@ import { DiscountForm, PlanForm, TotalForm } from '@/components/fees-panel'
 import { PaymentForm } from '@/components/payment-form'
 import { MIN_FIRST_PAYMENT, paymentChannel, planLabel, planLimits } from '@/modules/fees/plan'
 import type { StudentFees } from '@/modules/fees/service'
+import { useNavRouter } from '@/components/nav-progress'
 
 const inr = (paise: number | null) => (paise == null ? '—' : '₹' + (paise / 100).toLocaleString('en-IN'))
 const fmt = (d: string | null) => (d ? new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -71,7 +72,7 @@ export function StudentFeesPage({ d, paymentModes, canCollect, canEdit = canColl
   const pending = d.requests.find((q) => q.status === 'pending')
   const openRemarks = d.remarks.filter((q) => q.status === 'open')
   const inactive = r.status === 'active' && total - r.balance < MIN_FIRST_PAYMENT
-  const router = useRouter()
+  const router = useNavRouter()
   // after any save the page reloads its figures (balance, plan, history) at once: no manual refresh
   const done = (m: string) => { setVer((v) => v + 1); notify(m); router.refresh() }
   const paid = (m: string) => { notify(m); router.refresh() } // the payment form keeps its "received" screen with the receipt

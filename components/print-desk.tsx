@@ -3,10 +3,11 @@
 // Download button fetches its PDF and, as the download goes out, the server marks it printed (when, by whom). A student
 // with a project certificate has two to print, each marked on its own. Filters and search live in the address.
 import { useState } from 'react'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { CheckCircle2, Download, Eye, Printer, Search } from 'lucide-react'
 import { useNotify } from '@/components/panel-shell'
 import type { PrintKind, PrintMark, PrintQueue, PrintRow } from '@/modules/certificates/printing'
+import { useNavRouter } from '@/components/nav-progress'
 
 const day = (k: string) => new Date(k).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
 const when = (k: string) => new Date(k).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
@@ -17,7 +18,7 @@ export function PrintDesk({ data: d, filters, canPrint, showBranch }: {
   canPrint: boolean
   showBranch: boolean
 }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const path = usePathname()
   const notify = useNotify()
   const [busy, setBusy] = useState<string | null>(null)

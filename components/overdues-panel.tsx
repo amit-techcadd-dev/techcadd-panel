@@ -4,9 +4,10 @@
 // (a new date) or taking the payment clears it. Filters live in the address, so a view can be bookmarked.
 import { useState } from 'react'
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { AlarmClock, IndianRupee, PhoneCall, Search } from 'lucide-react'
 import type { Level, Overdues } from '@/modules/overdues/service'
+import { useNavRouter } from '@/components/nav-progress'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const day = (k: string) => new Date(`${k}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -18,7 +19,7 @@ const LEVEL: Record<Level, { label: string; tone: string }> = {
 type Filters = { tab: string; level: string; age: string; kind: string; mine: string; branch: string; q: string }
 
 export function OverduesPanel({ data: d, filters, branches, showBranch, role }: { data: Overdues; filters: Filters; branches: { id: string; name: string }[]; showBranch: boolean; role: 'headOffice' | 'manager' | null }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const path = usePathname()
   const [q, setQ] = useState(filters.q)
   const go = (patch: Partial<Filters>) => {

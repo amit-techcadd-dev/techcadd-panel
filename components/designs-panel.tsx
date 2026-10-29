@@ -3,16 +3,17 @@
 // far as small previews, each opening on the canvas. Head office's designs are offered to every branch.
 import { useState, useTransition } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+
 import { Eye, Pencil, Plus, Trash2 } from 'lucide-react'
 import { archiveDesignAction } from '@/app/event-actions'
 import { DesignSvg } from '@/components/cert-design-svg'
 import { useNotify } from '@/components/panel-shell'
 import { PRESETS, SAMPLE_VALUES } from '@/lib/cert-design'
 import type { DesignRow } from '@/modules/events/service'
+import { useNavRouter } from '@/components/nav-progress'
 
 export function DesignsPanel({ designs, canEdit, branchName, isHeadOffice }: { designs: DesignRow[]; canEdit: boolean; branchName: string; isHeadOffice: boolean }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const notify = useNotify()
   const [pending, start] = useTransition()
   const [error, setError] = useState('')

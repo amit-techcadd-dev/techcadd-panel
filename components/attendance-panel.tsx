@@ -2,7 +2,7 @@
 
 import { AddButton } from '@/components/branch-gate'
 import { useEffect, useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+
 import { ArrowLeftRight, Plus, UserCog, UserMinus } from 'lucide-react'
 import { DayPicks } from '@/components/timetable'
 import { DeleteButton } from '@/components/delete-button'
@@ -16,6 +16,7 @@ import type { Catalogs } from '@/modules/catalog/service'
 import type { IncomingTrainerRequest, OutgoingTrainerRequest, TrainerOption } from '@/modules/academics/trainer-requests'
 import { DateInput } from '@/components/date-input'
 import { todayIST } from '@/lib/ist'
+import { useNavRouter } from '@/components/nav-progress'
 
 export type BatchRow = { id: string; name: string; department: string; course: string | null; trainer: string | null; trainerId?: string | null; timing: string | null; capacity: number | null; members: number
   /** A batch of another branch that this trainer teaches (that branch's name). */
@@ -47,7 +48,7 @@ export function AttendancePanel({
   const [project, setProject] = useState<RosterRow | null>(null)
   const [pending, start] = useTransition()
   const [asking, setAsking] = useState(false)
-  const router = useRouter()
+  const router = useNavRouter()
   const batch = batches.find((b) => b.id === batchId)
   const waiting = requestsOut.find((r) => r.batchId === batchId)
   const decide = (id: string, accept: boolean) => start(async () => {

@@ -2,13 +2,14 @@
 // Administration / Sign-in Security: the sign-in log (who, when, from which IP, place and device, what happened),
 // accounts and IPs locked right now, and IPs blocked (by the ladder or by hand) or trusted (a branch office).
 import { useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+
 import { Ban, CircleCheck, Globe, LockOpen, MapPin, Monitor, Search, ShieldCheck, Smartphone, Unlock } from 'lucide-react'
 import { clearLockAction, loginLogAction, removeIpRuleAction, setIpRuleAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import { DateInput } from '@/components/date-input'
 import type { AttemptResult, IpRuleRow, LockRow, LoginLogRow, LoginStats } from '@/modules/auth/guard'
+import { useNavRouter } from '@/components/nav-progress'
 
 type Log = { rows: LoginLogRow[]; total: number; pages: number }
 type Filter = { q: string; result: '' | 'success' | 'failed' | 'locked' | 'blocked_ip' | 'two_factor'; from: string; to: string; page: number }
@@ -39,7 +40,7 @@ export function LoginSecurityPanel({ initial, rules, locks, stats, ladder }: {
   const [ruleFor, setRuleFor] = useState<{ ip: string; kind: 'block' | 'allow' } | null>(null)
   const [pending, start] = useTransition()
   const notify = useNotify()
-  const router = useRouter()
+  const router = useNavRouter()
   const blocked = rules.filter((r) => r.kind === 'block'), trusted = rules.filter((r) => r.kind === 'allow')
 
   const load = async (next: Filter) => {

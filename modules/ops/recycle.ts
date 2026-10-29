@@ -16,6 +16,7 @@ import type { Actor, Tx } from '@/lib/db/withTenant'
 import { log } from '@/lib/log'
 import { ARCHIVE_LABEL, listArchived, purgeArchived, purgeExpiredArchive, restoreArchived } from '@/modules/ops/archive'
 import { assertBranchMayChange } from '@/modules/users/service'
+import { dropCache } from '@/lib/cache'
 
 export const KEEP_DAYS = 30
 export const KINDS = {
@@ -241,6 +242,7 @@ export async function purgeItem(actor: Actor, kind: Kind | 'archive', rawId: str
   const id = uuid.parse(rawId)
   await assertMayTouch(actor, kind, id)
   const why = await purgeOne(kind, id)
+  dropCache() // the server's own connection skips withTenant, which empties the cache after other writes
   if (why) throw new Error(`Could not delete for good: ${why}`)
   await db.transaction(async (tx) => { await tx.execute(sql`insert into audit_logs (user_id, action, entity, entity_id) values (${actor.userId}, 'purge', ${kind}, ${id})`) })
 }
@@ -263,5 +265,6 @@ export async function purgeExpired() {
     const why = await purgeOne(d.kind, d.id)
     if (why) { kept.push(`${d.kind} ${d.id.slice(0, 8)}: ${why}`); log.warn('recycle.purge_skipped', { ...d, why }) } else removed++
   }
+  if (removed) dropCache()
   return { ok: true, summary: { due: due.length, removed, kept: kept.length, notes: kept.slice(0, 20).join('; ') || null } }
 }

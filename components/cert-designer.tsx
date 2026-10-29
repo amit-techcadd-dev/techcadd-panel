@@ -5,7 +5,7 @@
 // and the layers. Ctrl+Z / Ctrl+Y undo and redo, Ctrl+D duplicates, Delete removes. Saved designs are used by events.
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+
 import {
   AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, ChevronsDown, ChevronsUp, Circle, Copy, Eye, EyeOff, Hexagon, Image as ImageIcon, Link2, Lock,
   Minus, QrCode, Redo2, Save, Square, Trash2, Triangle, Type, Undo2, Unlock, Upload, X,
@@ -13,6 +13,7 @@ import {
 import { fetchDesignImageAction } from '@/app/event-actions'
 import { useNotify } from '@/components/panel-shell'
 import { DESIGN_FONT_CSS, DesignSvg, ElDrawing, measure, useDesignFonts } from '@/components/cert-design-svg'
+import { useNavRouter } from '@/components/nav-progress'
 import {
   DESIGN_FIELDS, FONT_KEYS, FONT_LABEL, PRESETS, SAMPLE_VALUES, fillDesignText, layoutText, newElId, pageSize, presetDesign,
   type Align, type Design, type DesignEl, type DesignField,
@@ -49,7 +50,7 @@ async function printable(dataUrl: string): Promise<{ src: string; ratio: number 
 const readFile = (f: File) => new Promise<string>((ok, fail) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => fail(r.error); r.readAsDataURL(f) })
 
 export function CertDesigner({ id, initialName, initial, readOnly }: { id: string | null; initialName: string; initial: Design; readOnly?: boolean }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const notify = useNotify()
   const fonts = useDesignFonts()
   const [name, setName] = useState(initialName)

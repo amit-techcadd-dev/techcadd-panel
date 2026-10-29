@@ -3,18 +3,19 @@
 // what they deleted; head office sees every branch's. Restore brings it back where it was; Delete for good (head office
 // only) removes it now. After 30 days the daily purge job removes it by itself.
 import { useMemo, useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+
 import { RotateCcw, Search, Trash2 } from 'lucide-react'
 import { purgeItemAction, restoreItemAction } from '@/app/actions'
 import { ConfirmDelete } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { BinRow } from '@/modules/ops/recycle'
+import { useNavRouter } from '@/components/nav-progress'
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })
 
 export function RecycleBin({ rows, days, canRestore, canPurge, scope }: { rows: BinRow[]; days: number; canRestore: boolean; canPurge: boolean; scope: 'all' | 'branch' | 'mine' }) {
   const notify = useNotify()
-  const router = useRouter()
+  const router = useNavRouter()
   const [kind, setKind] = useState('')
   const [q, setQ] = useState('')
   const [confirm, setConfirm] = useState<BinRow | null>(null)

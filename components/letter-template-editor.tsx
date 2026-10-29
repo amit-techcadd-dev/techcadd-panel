@@ -5,7 +5,7 @@
 // sample details. Issued letters keep the wording they had; a change applies to letters issued after it.
 import { DeleteButton } from '@/components/delete-button'
 import { useMemo, useRef, useState, useTransition } from 'react'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { Bold, Building2, Heading1, Heading2, List, ListOrdered, Plus, RotateCcw, Save, Trash2 } from 'lucide-react'
 import { createLetterTemplateAction, deleteLetterTemplateAction, resetLetterTemplateAction, saveLetterTemplateAction } from '@/app/actions'
 import { LetterSheet } from '@/components/letter-body'
@@ -14,6 +14,7 @@ import { fill } from '@/lib/letters/render'
 import { LETTER_TITLE, SAMPLE, VARIABLES, type LetterKind } from '@/lib/letters/standard'
 import type { LetterCompany, TemplateRef } from '@/modules/letters/service'
 import { LetterCompanies } from '@/components/letter-companies'
+import { useNavRouter } from '@/components/nav-progress'
 
 const KNOWN = new Set(VARIABLES.map((v) => v.key))
 
@@ -23,7 +24,7 @@ export function LetterTemplateEditor({ kind, template, templates, companies, com
 }) {
   const { body, edited, updatedAt } = template
   const isStd = template.id === null
-  const router = useRouter()
+  const router = useNavRouter()
   const path = usePathname()
   const notify = useNotify()
   const [text, setText] = useState(body)

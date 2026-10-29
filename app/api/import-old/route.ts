@@ -7,6 +7,7 @@ import { applyTenant, type Actor } from '@/lib/db/withTenant'
 import { userMessage } from '@/lib/errors'
 import { DEFAULT_DEPT_MAP, importOldFees, importOldRegistrations, type OldReport } from '@/modules/import/oldsystem'
 import { parseCsv } from '@/modules/import/legacy'
+import { dropCache } from '@/lib/cache'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
@@ -53,7 +54,7 @@ export async function POST(req: Request) {
     } catch (e) {
       if (!(e instanceof DryRun)) throw e
     }
-    if (commit) revalidatePath('/', 'layout')
+    if (commit) { dropCache(); revalidatePath('/', 'layout') } // this transaction skips withTenant, which empties the cache after a write
     return Response.json({ ok: true, commit, reports })
   } catch (e) {
     return Response.json({ ok: false, error: userMessage(e, 'The import could not run') }, { status: 400 })

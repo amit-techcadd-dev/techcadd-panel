@@ -3,13 +3,14 @@
 // headline numbers against the period before, "My day" (the person's own work, by role), then the trend, follow-ups,
 // where enquiries came from, fee collection, students by department and the latest activity.
 import { useState } from 'react'
-import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import { usePathname, useSearchParams } from 'next/navigation'
 import { ArrowDownRight, ArrowUpRight, Building2, CalendarDays, CalendarRange, ChevronRight, CircleDollarSign, Clock3, FileText, Plus, Sparkles, Target } from 'lucide-react'
 import { DateInput } from '@/components/date-input'
 import { RoleHome } from '@/components/role-home'
 import type { Dashboard as Data } from '@/modules/reports/service'
 import type { HomeSection } from '@/modules/home/service'
 import type { SystemAlert } from '@/modules/ops/status'
+import { useNavRouter } from '@/components/nav-progress'
 
 const inr = (paise: number) => {
   const r = paise / 100
@@ -41,7 +42,7 @@ const fmtDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-
 const rangeText = (from: string, to: string) => (from === to ? fmtDay(from) : `${fmtDay(from)} – ${fmtDay(to)}`)
 
 function PeriodBar({ range }: { range: Data['range'] | null }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const path = usePathname()
   const params = useSearchParams()
   const list = presets()

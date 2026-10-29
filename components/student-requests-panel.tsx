@@ -3,7 +3,7 @@
 // (transfers) and students coming for some classes (shared); accepted or turned down. 2. To put in a batch (the academic
 // manager): each accepted student joins one of this branch's batches, and so its trainer.
 import { useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+
 import { ArrowRight } from 'lucide-react'
 import { acceptShareAction, declineShareAction, placeIncomingAction, removeRecordAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
@@ -11,6 +11,7 @@ import { Modal } from '@/components/modal'
 import { TransferDecision } from '@/components/transfer-decision'
 import type { HostBatch, ShareRow } from '@/modules/registrations/shares'
 import type { TransferRow } from '@/modules/registrations/transfer'
+import { useNavRouter } from '@/components/nav-progress'
 
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 type Item = { kind: 'transfer'; row: TransferRow } | { kind: 'share'; row: ShareRow }
@@ -21,7 +22,7 @@ export function StudentRequestsPanel({ acceptTransfers, acceptShares, placeTrans
   acceptTransfers: TransferRow[]; acceptShares: ShareRow[]; placeTransfers: TransferRow[]; placeShares: ShareRow[]
   canAccept: boolean; canPlace: boolean; canDeleteTransfer?: boolean; canDeleteShare?: boolean; batches: HostBatch[]; scope: string
 }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const toAccept: Item[] = [...acceptTransfers.map((row) => ({ kind: 'transfer' as const, row })), ...acceptShares.map((row) => ({ kind: 'share' as const, row }))]
     .sort((a, b) => a.row.requestedAt.localeCompare(b.row.requestedAt))
   const toPlace: Item[] = [...placeTransfers.map((row) => ({ kind: 'transfer' as const, row })), ...placeShares.map((row) => ({ kind: 'share' as const, row }))]

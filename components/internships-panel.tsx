@@ -5,13 +5,14 @@
 // Every letter is made from its template (Letter Templates) with the intern's details filled in.
 import { useState, useTransition } from 'react'
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { Ban, FileBadge, FileText, Pencil, Plus, Search, Send } from 'lucide-react'
 import { cancelInternshipAction, createInternshipAction, issueCompletionAction, issueOfferAction, removeRecordAction, requestCompletionAction, updateInternshipAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { InternInput, InternListRow, LetterCompany, RegistrationLetterRow, TemplateRef } from '@/modules/letters/service'
+import { useNavRouter } from '@/components/nav-progress'
 
 const day = (k: string | null) => (k ? new Date(k.length > 10 ? k : `${k}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const inr = (paise: number | null) => (paise == null ? '—' : '₹' + (paise / 100).toLocaleString('en-IN'))
@@ -35,7 +36,7 @@ export function InternshipsPanel({ page, data, fromReg, templates, companies, fi
   showBranch: boolean
   needsBranch: boolean
 }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const path = usePathname()
   const notify = useNotify()
   const [pending, start] = useTransition()

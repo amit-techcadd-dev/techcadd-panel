@@ -3,18 +3,19 @@
 // send to a student; they fill in only their own details. What they send waits here as a registration request: Register
 // opens the new-registration form with their details filled in, where the course and the fees are added as usual.
 import { useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+
 import { Copy, ExternalLink, Link2, MessageCircle, UserPlus, X } from 'lucide-react'
 import { cancelRegLinkAction, createRegLinkAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { RegLinkRow } from '@/modules/registrations/links'
+import { useNavRouter } from '@/components/nav-progress'
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '—')
 
 export function RegLinksPanel({ rows, canMake, canRegister }: { rows: RegLinkRow[]; canMake: boolean; canRegister: boolean }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const notify = useNotify()
   const [asking, setAsking] = useState(false)
   const [made, setMade] = useState<{ url: string; expiresAt: string } | null>(null)

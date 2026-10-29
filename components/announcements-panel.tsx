@@ -2,7 +2,7 @@
 // Announcements: the notice board students see on their portal home. Head office posts to every branch or to one;
 // a branch manager to their own branch. Pinned ones stay on top; an end date takes one down by itself.
 import { useRef, useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+
 import { Megaphone, Pin, PinOff, Plus } from 'lucide-react'
 import { pinAnnouncementAction, postAnnouncementAction, removeAnnouncementAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
@@ -10,6 +10,7 @@ import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { Announcement } from '@/modules/support/service'
 import { todayIST } from '@/lib/ist'
+import { useNavRouter } from '@/components/nav-progress'
 
 const day = (d: string) => new Date(d.length > 10 ? d : `${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 
@@ -18,7 +19,7 @@ export function AnnouncementsPanel({ rows, canPost, canRemove = canPost, isSuper
   /** ready-made announcements (Message templates) to start from */
   templates?: { title: string; body: string }[]
 }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const notify = useNotify()
   const [adding, setAdding] = useState(false)
   const [pending, start] = useTransition()

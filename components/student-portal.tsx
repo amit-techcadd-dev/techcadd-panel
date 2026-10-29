@@ -8,7 +8,7 @@ import Image from 'next/image'
 import { BirthdayCelebration } from '@/components/birthday-celebration'
 import { Rate } from '@/components/ticket-rating'
 import { InterviewPrep } from '@/components/interview-prep'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
 import {
   ArrowRight, Award, BadgeCheck, BookMarked, BookOpen, Briefcase, ExternalLink, HandHelping, Link2, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock,
   FileText, GraduationCap, Home, IdCard, LifeBuoy, LogOut, Mail, MapPin, Megaphone, MoreHorizontal, Phone, Pin, Printer, Receipt,
@@ -25,6 +25,7 @@ import type { Study } from '@/modules/portal/study'
 import { namedProject } from '@/lib/project-title'
 import type { Announcement, TicketMessage, TicketRow } from '@/modules/support/service'
 import type { HelpRequest, NoteRow } from '@/modules/teaching/service'
+import { useNavRouter } from '@/components/nav-progress'
 
 const inr = (paise: number) => '₹' + Math.round(paise / 100).toLocaleString('en-IN')
 const fmt = (d: string | null) => (d ? new Date(d.length > 10 ? d : `${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -53,7 +54,7 @@ type Props = {
 }
 
 export function StudentPortal(p: Props) {
-  const router = useRouter()
+  const router = useNavRouter()
   const asked = useSearchParams().get('tab')
   const [tab, setTab] = useState<Tab>((TABS.find((t) => t[0] === asked)?.[0] ?? 'home') as Tab)
   const [regId, setRegId] = useState(p.study[0]?.registrationId ?? p.items[0]?.fee.registrationId ?? '')
@@ -827,7 +828,7 @@ function AccountTab({ p, s, avatar }: { p: Props; s: Study; avatar: React.ReactN
 
 // A topic is complete when the trainer ticked it for the batch AND the student ticked it here; then it is locked.
 function LearnTab({ s, notes }: { s: Study; notes: NoteRow[] }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const [pending, start] = useTransition()
   const [err, setErr] = useState('')
   const mark = (ids: string[], done: boolean) => start(async () => { setErr(''); const r = await markMyTopicsAction(s.registrationId, ids, done); if (!r.ok) return setErr(r.error); router.refresh() })

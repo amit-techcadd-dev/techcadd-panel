@@ -3,13 +3,14 @@
 // {{n}} of the template (lib/notify/whatsapp.ts WA_FIELDS). Head office only.
 import { useState, useTransition } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { saveWaCampaignAction } from '@/app/actions'
 import { Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import { WA_AUDIENCES, WA_FIELD_KEYS, WA_FIELDS, type WaAudience, type WaCampaignParam } from '@/lib/notify/whatsapp'
 import type { CampaignRow } from '@/modules/notifications/broadcasts'
+import { useNavRouter } from '@/components/nav-progress'
 
 const Badge = ({ on }: { on: boolean }) => <span className={`status-badge ${on ? 'status-green' : 'status-slate'}`}><span className="status-dot" />{on ? 'On' : 'Off'}</span>
 export const paramWords = (ps: WaCampaignParam[]) => ps.map((p, i) => `{{${i + 1}}} ${p.field === 'text' ? `typed: ${p.label}` : WA_FIELDS[p.field].label}`).join(' · ')
@@ -46,7 +47,7 @@ export function WaCampaignsTab({ list, whatsappOn }: { list: CampaignRow[]; what
 }
 
 function CampaignForm({ c, onClose }: { c: CampaignRow | null; onClose: () => void }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const notify = useNotify()
   const [pending, start] = useTransition()
   const [error, setError] = useState('')

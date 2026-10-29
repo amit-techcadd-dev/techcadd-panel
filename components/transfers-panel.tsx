@@ -3,7 +3,7 @@
 // it waits). In: asked by another branch, accepted or turned down here. Accepting moves the student, the course, what
 // is still to pay and the coming installments; until then the branch they leave keeps everything.
 import { useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
+
 import { ArrowRight } from 'lucide-react'
 import { cancelTransferAction, removeRecordAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
@@ -11,6 +11,7 @@ import { TransferDecision } from '@/components/transfer-decision'
 import { ExportButton } from '@/components/export-button'
 import { NewMoveButton } from '@/components/student-move'
 import type { TransferRow } from '@/modules/registrations/transfer'
+import { useNavRouter } from '@/components/nav-progress'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -19,7 +20,7 @@ const STATUS: Record<TransferRow['status'], [string, string]> = {
 }
 
 export function TransfersPanel({ rows, canAccept, canCancel, canDelete = false, newBranches, scope }: { rows: TransferRow[]; canAccept: boolean; canCancel: boolean; canDelete?: boolean; newBranches: { id: string; name: string }[]; scope: string }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const [view, setView] = useState<'all' | 'in' | 'out' | 'pending'>(rows.some((r) => r.status === 'pending') ? 'pending' : 'all')
   const [deciding, setDeciding] = useState<{ row: TransferRow; accept: boolean } | null>(null)
   const [msg, setMsg] = useState('')

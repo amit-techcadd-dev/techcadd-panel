@@ -2,7 +2,7 @@
 // My account: the signed-in person's own details (Profile) and how they sign in (Security).
 import { useState, useTransition } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+
 import { KeyRound, MailCheck, ShieldCheck, UserRound } from 'lucide-react'
 import { confirmTwoFactorAction, disableTwoFactorAction, startTwoFactorAction, updateProfileAction } from '@/app/actions'
 import { ChangePasswordForm } from '@/components/change-password'
@@ -10,6 +10,7 @@ import { Err } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { Profile } from '@/modules/auth/account'
 import { PasswordInput } from '@/components/password-input'
+import { useNavRouter } from '@/components/nav-progress'
 
 const day = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const dayTime = (d: string | null) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Never')
@@ -29,7 +30,7 @@ export function AccountPanel({ profile, tab, initials, roleLabel, branch }: { pr
 
 function ProfileTab({ profile, initials, roleLabel, branch }: { profile: Profile; initials: string; roleLabel: string; branch: string }) {
   const notify = useNotify()
-  const router = useRouter()
+  const router = useNavRouter()
   const [name, setName] = useState(profile.name)
   const [phone, setPhone] = useState(profile.phone ?? '')
   const [error, setError] = useState('')
@@ -90,7 +91,7 @@ function SecurityTab({ profile }: { profile: Profile }) {
 /** Two-step sign-in by e-mail. Turning it on needs a code from the mailbox first; turning it off needs the password. */
 function TwoFactorCard({ email, on }: { email: string; on: boolean }) {
   const notify = useNotify()
-  const router = useRouter()
+  const router = useNavRouter()
   const [step, setStep] = useState<'idle' | 'code' | 'off'>('idle')
   const [value, setValue] = useState('')
   const [error, setError] = useState('')

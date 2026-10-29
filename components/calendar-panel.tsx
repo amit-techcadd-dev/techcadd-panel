@@ -2,10 +2,11 @@
 // The work calendar (a month, a week or a range of days): every day shows how much happened (calls, leads, visits, registrations,
 // money) and what is due (follow-ups, promised visits). Clicking a day lists everything behind those numbers.
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { DateInput } from '@/components/date-input'
 import type { CalendarData, DayCounts } from '@/modules/reports/calendar'
+import { useNavRouter } from '@/components/nav-progress'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const time = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
@@ -34,7 +35,7 @@ const KINDS: { key: keyof DayCounts; label: string; tone: string; what: string; 
 ]
 
 export function CalendarPanel({ data: c, scope }: { data: CalendarData; scope: string }) {
-  const router = useRouter()
+  const router = useNavRouter()
   const path = usePathname()
   const go = (q: Record<string, string>) => router.push(`${path}?${new URLSearchParams(q)}`)
   // follow-ups due can come from leads or calls, so show it when either is readable
