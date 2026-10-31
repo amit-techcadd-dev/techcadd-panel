@@ -24,6 +24,7 @@ const LINES = [
   { key: 'leads', label: 'Leads', color: '#8b5cf6' },
   { key: 'visits', label: 'Visits', color: '#f59e0b' },
   { key: 'registrations', label: 'Registrations', color: '#10b981' },
+  { key: 'completed', label: 'Completed', color: '#0ea5e9' },
   { key: 'discontinued', label: 'Discontinued', color: '#ef4444' },
 ] as const
 /** What a money chart can show: the money collected, or the students who stopped and the fees they leave unpaid. */
@@ -88,6 +89,7 @@ export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Gra
         <div><strong>{g.totals.leads.toLocaleString('en-IN')}</strong><span>New leads</span></div>
         <div><strong>{g.totals.visits.toLocaleString('en-IN')}</strong><span>Visits</span></div>
         <div><strong>{g.totals.registrations.toLocaleString('en-IN')}</strong><span>Registrations</span></div>
+        <div><strong className="text-blue">{g.totals.completed.toLocaleString('en-IN')}</strong><span>Courses completed</span></div>
         <div><strong className={g.totals.discontinued ? 'text-red' : ''}>{g.totals.discontinued.toLocaleString('en-IN')}</strong><span>Discontinued</span></div>
         <div><strong>{rs(g.totals.collected)}</strong><span>Collected</span></div>
         {g.money && g.profit && <div><strong className="text-red">{inr(g.profit.spent)}</strong><span>Expenses</span></div>}

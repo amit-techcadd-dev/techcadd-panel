@@ -20,6 +20,8 @@ export type Dashboard = {
   enquiries: Delta & { total: number }
   registrations: Delta & { total: number }
   students: number
+  /** courses completed: in the period (and the change against the one before, from the status history), and every one so far */
+  completed: Delta & { total: number }
   followUpsDue: number
   feesCollected: Delta & { total: number } // paise
   pendingDues: number // paise
@@ -58,7 +60,7 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
   const within = (col: SQL, f: string, t: string) => sql`${day(col)} between ${f}::date and ${t}::date`
 
   const [counts] = await one<{
-    enq_total: number; enq_cur: number; enq_prev: number; reg_total: number; reg_cur: number; reg_prev: number; students: number; due: number
+    enq_total: number; enq_cur: number; enq_prev: number; reg_total: number; reg_cur: number; reg_prev: number; students: number; due: number; done_total: number; done_cur: number; done_prev: number
   }>(sql`
     select
       (select count(*)::int from enquiries where ${inBranch()}) as enq_total,
@@ -68,6 +70,11 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
       (select count(*)::int from registrations r where ${within(sql`created_at`, from, to)} and ${inBranch()} and ${NOT_TRANSFERRED_IN}) as reg_cur,
       (select count(*)::int from registrations r where ${within(sql`created_at`, prevFrom, prevTo)} and ${inBranch()} and ${NOT_TRANSFERRED_IN}) as reg_prev,
       (select count(*)::int from registrations where status = 'active' and ${inBranch()}) as students,
+      (select count(*)::int from registrations where status = 'completed' and ${inBranch()}) as done_total,
+      (select count(distinct ev.registration_id)::int from registration_events ev join registrations r on r.id = ev.registration_id
+        where ev.to_status = 'completed' and ev.from_status is distinct from ev.to_status and ${within(sql`ev.at`, from, to)} and ${inBranch(sql`r.branch_id`)}) as done_cur,
+      (select count(distinct ev.registration_id)::int from registration_events ev join registrations r on r.id = ev.registration_id
+        where ev.to_status = 'completed' and ev.from_status is distinct from ev.to_status and ${within(sql`ev.at`, prevFrom, prevTo)} and ${inBranch(sql`r.branch_id`)}) as done_prev,
       (select count(*)::int from enquiries where next_follow_up <= current_date and status not in ('joined', 'dead') and ${inBranch()}) as due`)
 
   // collected = payments that stand (a reversed one is not money in), on the day they were PAID (India time)
@@ -135,6 +142,7 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
     enquiries: { total: n(counts.enq_total), value: n(counts.enq_cur), changePct: pct(n(counts.enq_cur), n(counts.enq_prev)) },
     registrations: { total: n(counts.reg_total), value: n(counts.reg_cur), changePct: pct(n(counts.reg_cur), n(counts.reg_prev)) },
     students: n(counts.students),
+    completed: { total: n(counts.done_total), value: n(counts.done_cur), changePct: pct(n(counts.done_cur), n(counts.done_prev)) },
     followUpsDue: n(counts.due),
     feesCollected: { total: n(money.total), value: n(money.cur), changePct: pct(n(money.cur), n(money.prev)) },
     pendingDues: n(money.pending),
@@ -152,7 +160,7 @@ export type Reports = {
   money: boolean
   dues: { bucket: string; count: number; amount: number }[] // paise
   funnel: { enquiries: number; demo: number; joined: number; registered: number; dead: number }
-  branches: { code: string; name: string; enquiries: number; registrations: number; collected: number; pending: number; onHold: number; discontinued: number; lost: number }[]
+  branches: { code: string; name: string; enquiries: number; registrations: number; collected: number; pending: number; onHold: number; discontinued: number; lost: number; completed: number }[]
   sources: { source: string; enquiries: number; joined: number }[]
   /** every student by their status today, with course fees, collected and still due (paise) */
   statuses: StatusMoney[]
@@ -197,7 +205,7 @@ export async function reports(tx: Tx, actor: Actor, branchId: string | null): Pr
     dues: order.map((k) => { const r = dues.find((d) => d.bucket === k); return { bucket: k, count: n(r?.count), amount: n(r?.amount) } }),
     funnel: { enquiries: n(f.enquiries), demo: n(f.demo), joined: n(f.joined), registered: n(f.registered), dead: n(f.dead) },
     branches: branches.map((r) => ({ code: r.code, name: r.name, enquiries: n(r.enquiries), registrations: n(r.registrations), collected: n(r.collected), pending: n(r.pending),
-      onHold: holds.get(r.id)?.onHold ?? 0, discontinued: holds.get(r.id)?.discontinued ?? 0, lost: holds.get(r.id)?.lost ?? 0 })),
+      onHold: holds.get(r.id)?.onHold ?? 0, discontinued: holds.get(r.id)?.discontinued ?? 0, lost: holds.get(r.id)?.lost ?? 0, completed: holds.get(r.id)?.completed ?? 0 })),
     statuses,
     sources: sources.map((s) => ({ source: s.source, enquiries: n(s.enquiries), joined: n(s.joined) })),
   })

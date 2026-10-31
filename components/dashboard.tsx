@@ -4,7 +4,7 @@
 // where enquiries came from, fee collection, students by department and the latest activity.
 import { useState } from 'react'
 import { usePathname, useSearchParams } from 'next/navigation'
-import { ArrowDownRight, ArrowUpRight, Building2, CalendarDays, CalendarRange, ChevronRight, CircleDollarSign, Clock3, FileText, Plus, Sparkles, Target } from 'lucide-react'
+import { ArrowDownRight, ArrowUpRight, Building2, CalendarDays, CalendarRange, ChevronRight, CircleDollarSign, Clock3, FileText, GraduationCap, Plus, Sparkles, Target } from 'lucide-react'
 import { DateInput } from '@/components/date-input'
 import { RoleHome } from '@/components/role-home'
 import type { Dashboard as Data } from '@/modules/reports/service'
@@ -174,6 +174,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
     { label: 'New enquiries', value: data.enquiries.value.toLocaleString('en-IN'), change: data.enquiries.changePct as number | null | undefined, note: vs, icon: Sparkles, go: 'Enquiry' },
     { label: 'Registrations', value: data.registrations.value.toLocaleString('en-IN'), change: data.registrations.changePct, note: conv === null ? vs : `${conv}% of the enquiries · ${vs}`, icon: FileText, go: 'Registration' },
     ...(data.money ? [{ label: 'Fees collected', value: inr(data.feesCollected.value), change: data.feesCollected.changePct, note: vs, icon: CircleDollarSign, go: 'Collection' }] : []),
+    { label: 'Courses completed', value: data.completed.value.toLocaleString('en-IN'), change: data.completed.changePct, note: `${data.completed.total.toLocaleString('en-IN')} completed in all · ${vs}`, icon: GraduationCap, go: 'Students' },
     { label: 'Follow-ups due', value: String(data.followUpsDue), change: undefined, note: 'today or overdue', icon: Clock3, go: 'Enquiry' },
   ]
   const totalDept = data.byDepartment.reduce((n, d) => n + d.count, 0)
@@ -232,6 +233,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
             <div className="db-strip">
               <div className="navy"><strong>{data.registrations.total.toLocaleString('en-IN')}</strong><span>Total registrations</span></div>
               <div className="green"><strong>{data.students.toLocaleString('en-IN')}</strong><span>Active students</span></div>
+              <div className="navy"><strong>{data.completed.total.toLocaleString('en-IN')}</strong><span>Courses completed</span></div>
               {data.money && <div className="amber"><strong>{inr(data.pendingDues)}</strong><span>Pending dues</span></div>}
             </div>
           </div>

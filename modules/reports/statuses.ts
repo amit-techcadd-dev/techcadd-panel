@@ -31,13 +31,13 @@ export async function studentsByStatus(tx: Tx, b: string | null, where: SQL = sq
 }
 
 /** Per branch: how many on hold / discontinued, and the fees left unpaid by those discontinued (Reports, head office). */
-export async function branchHolds(tx: Tx, b: string | null): Promise<Map<string, { onHold: number; discontinued: number; lost: number }>> {
+export async function branchHolds(tx: Tx, b: string | null): Promise<Map<string, { onHold: number; discontinued: number; lost: number; completed: number }>> {
   const rows = (await tx.execute<Record<string, unknown>>(sql`
-    select r.branch_id, count(*) filter (where r.status = 'on_hold')::int as on_hold, count(*) filter (where r.status = 'discontinued')::int as discontinued,
+    select r.branch_id, count(*) filter (where r.status = 'on_hold')::int as on_hold, count(*) filter (where r.status = 'discontinued')::int as discontinued, count(*) filter (where r.status = 'completed')::int as completed,
       coalesce(sum(greatest(fb.balance, 0)) filter (where r.status = 'discontinued'), 0)::bigint as lost
     from registrations r left join v_fee_balance fb on fb.registration_id = r.id
-    where r.status in ('on_hold', 'discontinued') and ${inBranch(b, 'r.branch_id')} group by 1`)).rows
-  return new Map(rows.map((r) => [String(r.branch_id), { onHold: n(r.on_hold), discontinued: n(r.discontinued), lost: n(r.lost) }]))
+    where r.status in ('on_hold', 'discontinued', 'completed') and ${inBranch(b, 'r.branch_id')} group by 1`)).rows
+  return new Map(rows.map((r) => [String(r.branch_id), { onHold: n(r.on_hold), discontinued: n(r.discontinued), lost: n(r.lost), completed: n(r.completed) }]))
 }
 
 /** Per day / month: students put on hold, discontinued and resumed, and the fees the first two still leave unpaid. */

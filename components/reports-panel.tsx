@@ -77,8 +77,8 @@ export function ReportsPanel({ data, showBranches, log }: { data: Reports | null
       {showBranches && (
         <div className="panel table-panel">
           <div className="panel-header" style={{ padding: '16px 16px 0' }}><div><h2>Branch summary</h2><span>Cross-branch comparison</span></div></div>
-          <div className="table-scroll"><table><thead><tr><th>Branch</th><th>Enquiries</th><th>Registrations</th><th>Collected</th><th>Pending</th><th>On hold</th><th>Discontinued</th><th>Revenue lost</th></tr></thead>
-            <tbody>{data.branches.map((b) => <tr key={b.code}><td><strong className="id-text">{b.code}</strong> {b.name}</td><td>{b.enquiries}</td><td>{b.registrations}</td><td>{inr(b.collected)}</td><td>{inr(b.pending)}</td><td>{b.onHold}</td><td>{b.discontinued}</td><td className={b.lost ? 'text-red' : ''}>{inr(b.lost)}</td></tr>)}
+          <div className="table-scroll"><table><thead><tr><th>Branch</th><th>Enquiries</th><th>Registrations</th><th>Completed</th><th>Collected</th><th>Pending</th><th>On hold</th><th>Discontinued</th><th>Revenue lost</th></tr></thead>
+            <tbody>{data.branches.map((b) => <tr key={b.code}><td><strong className="id-text">{b.code}</strong> {b.name}</td><td>{b.enquiries}</td><td>{b.registrations}</td><td className="text-blue">{b.completed}</td><td>{inr(b.collected)}</td><td>{inr(b.pending)}</td><td>{b.onHold}</td><td>{b.discontinued}</td><td className={b.lost ? 'text-red' : ''}>{inr(b.lost)}</td></tr>)}
               {!data.branches.length && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 24, color: '#8b98aa' }}>No branches yet.</td></tr>}</tbody></table></div>
         </div>
       )}

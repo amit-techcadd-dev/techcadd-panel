@@ -12,6 +12,8 @@ import { holdGraphs, type HoldGraphs } from '@/modules/reports/statuses'
 export type GraphPoint = { key: string; calls: number; leads: number; visits: number; registrations: number; collected: number
   /** students discontinued that day / month (from the status history, as in the Hold and discontinued section) */
   discontinued: number
+  /** courses completed that day / month (from the status history) */
+  completed: number
 }
 export type Ranked = { name: string; count: number; extra?: number }
 export type Graphs = {
@@ -56,6 +58,8 @@ export async function graphs(tx: Tx, actor: Actor, q: { from: string; to: string
   const visits = await rows<{ k: string; n: number }>(sql`select ${bucket(ist(visitAt))} as k, count(*)::int as n from enquiries e where ${inBranch('e.branch_id')} and e.visited and ${between(ist(visitAt))} group by 1`)
   const regs = await rows<{ k: string; n: number }>(sql`select ${bucket(sql`r.enrollment_date`)} as k, count(*)::int as n from registrations r where ${inBranch('r.branch_id')} and ${between(sql`r.enrollment_date`)} and ${NOT_TRANSFERRED_IN} group by 1`)
   const money = await rows<{ k: string; n: number }>(sql`select ${bucket(ist('p.paid_at'))} as k, sum(p.amount)::bigint as n from v_live_payments p where ${inBranch('p.branch_id')} and ${between(ist('p.paid_at'))} group by 1`)
+  const done = await rows<{ k: string; n: number }>(sql`select ${bucket(ist('ev.at'))} as k, count(distinct ev.registration_id)::int as n from registration_events ev join registrations r on r.id = ev.registration_id
+    where ev.to_status = 'completed' and ev.from_status is distinct from ev.to_status and ${inBranch('r.branch_id')} and ${between(ist('ev.at'))} group by 1`)
 
   // every day/month of the period, zero-filled, so the lines do not skip quiet days
   const keys: string[] = []
@@ -66,9 +70,9 @@ export async function graphs(tx: Tx, actor: Actor, q: { from: string; to: string
     if (by === 'day') cur.setUTCDate(cur.getUTCDate() + 1); else cur.setUTCMonth(cur.getUTCMonth() + 1)
   }
   const map = (list: { k: string; n: number }[]) => new Map(list.map((r) => [r.k, n(r.n)]))
-  const [mc, ml, mv, mr, mm] = [map(calls), map(leads), map(visits), map(regs), map(money)]
-  const series = keys.map((k) => ({ key: k, calls: mc.get(k) ?? 0, leads: ml.get(k) ?? 0, visits: mv.get(k) ?? 0, registrations: mr.get(k) ?? 0, collected: mm.get(k) ?? 0, discontinued: 0 }))
-  const totals = series.reduce((t, s) => ({ calls: t.calls + s.calls, leads: t.leads + s.leads, visits: t.visits + s.visits, registrations: t.registrations + s.registrations, collected: t.collected + s.collected, discontinued: 0 }), { calls: 0, leads: 0, visits: 0, registrations: 0, collected: 0, discontinued: 0 })
+  const [mc, ml, mv, mr, mm, md] = [map(calls), map(leads), map(visits), map(regs), map(money), map(done)]
+  const series = keys.map((k) => ({ key: k, calls: mc.get(k) ?? 0, leads: ml.get(k) ?? 0, visits: mv.get(k) ?? 0, registrations: mr.get(k) ?? 0, collected: mm.get(k) ?? 0, discontinued: 0, completed: md.get(k) ?? 0 }))
+  const totals = series.reduce((t, s) => ({ calls: t.calls + s.calls, leads: t.leads + s.leads, visits: t.visits + s.visits, registrations: t.registrations + s.registrations, collected: t.collected + s.collected, discontinued: 0, completed: t.completed + s.completed }), { calls: 0, leads: 0, visits: 0, registrations: 0, collected: 0, discontinued: 0, completed: 0 })
 
   // the leads that came in during the period, and how far each one got (to today)
   const [f] = await rows<{ leads: number; visited: number; demo: number; registered: number; dead: number }>(sql`
