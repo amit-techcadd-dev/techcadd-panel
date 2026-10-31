@@ -12,6 +12,7 @@ import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
 import { sniffMime } from '@/modules/documents/service'
 import { archiveRow } from '@/modules/ops/archive'
+import { budgetOf, type BudgetRow } from './budgets'
 
 export const MAX_EXPENSE_FILE_BYTES = 5 * 1024 * 1024
 export const MAX_EXPENSE_FILES = 10
@@ -111,7 +112,7 @@ export async function createExpense(tx: Tx, actor: Actor, raw: ExpenseInput) {
   await checkCategory(tx, v)
   const [e] = await tx.insert(expenses).values({ ...v, createdBy: actor.userId, updatedBy: actor.userId }).returning({ id: expenses.id })
   await audit(tx, actor, { action: 'create', entity: 'expense', entityId: e.id, after: v })
-  return e
+  return { id: e.id, budget: await budgetAfter(tx, actor, v) }
 }
 
 export async function updateExpense(tx: Tx, actor: Actor, id: string, raw: ExpenseInput) {
@@ -125,6 +126,14 @@ export async function updateExpense(tx: Tx, actor: Actor, id: string, raw: Expen
   // the proof follows the expense's branch
   if (v.branchId !== before.branchId) await tx.update(expenseFiles).set({ branchId: v.branchId }).where(eq(expenseFiles.expenseId, before.id))
   await audit(tx, actor, { action: 'update', entity: 'expense', entityId: before.id, before: { ...before, createdAt: undefined, updatedAt: undefined }, after: v })
+  return { budget: await budgetAfter(tx, actor, v) }
+}
+
+/** The category's budget this month once the expense is in, when it is near or past it (for a warning); else null. */
+async function budgetAfter(tx: Tx, actor: Actor, v: { branchId: string | null; categoryId: string; spentOn: string }): Promise<BudgetRow | null> {
+  if (v.spentOn.slice(0, 7) !== todayIST().slice(0, 7)) return null
+  const b = await budgetOf(tx, actor, v.branchId, v.categoryId)
+  return b && b.state !== 'ok' ? b : null
 }
 
 export async function deleteExpense(tx: Tx, actor: Actor, id: string) {

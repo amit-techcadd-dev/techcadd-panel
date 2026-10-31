@@ -6,6 +6,10 @@ import { branches, expenseCategories, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { todayIST } from '../lib/ist'
 import { arrangeNav, cleanLayout } from '../lib/panel/nav-layout'
+import { budgetStatus, saveBudgets } from '../modules/expenses/budgets'
+import { compareData, deleteChart, listCharts, mayUse, saveChart } from '../modules/reports/compare'
+import { cleanSpec, resolvePeriod } from '../lib/panel/compare-spec'
+import { myHome } from '../modules/home/service'
 import { getNavLayout, saveNavLayout } from '../modules/users/nav'
 import {
   createExpense, deleteExpense, deleteExpenseFile, expenseReport, getExpenseFile, saveExpenseCategory, setExpenseCategoryActive, updateExpense, uploadExpenseFile,
@@ -114,6 +118,57 @@ async function main() {
       check('the manager deletes the expense', (await expenseReport(tx, mgrA, period)).count === 0)
       const bin = await tx.execute(sql`select kind from recycle_archive where entity_id = ${e1.id}`)
       check('it waits in the Recycle Bin', bin.rows.length === 1 && bin.rows[0].kind === 'expense')
+      // ---- monthly budgets and their alerts ---------------------------------------------------------------------------
+      await as(tx, acc)
+      await throws(tx, 'the accountant cannot set budgets (no tick by default)', () => saveBudgets(tx, acc, { branchId: null, amounts: { [rent.id]: 1000 } }), /Forbidden/)
+      await as(tx, mgrA)
+      await saveBudgets(tx, mgrA, { branchId: b.id, amounts: { [rent.id]: 1000 } }) // a branch: always its own, whatever is sent
+      let st = await budgetStatus(tx, mgrA)
+      check('the manager sets the branch budget (in its own branch)', st.length === 1 && st[0].branchId === a.id && st[0].budget === 100000, JSON.stringify(st))
+      const ex = await createExpense(tx, mgrA, { categoryId: rent.id, amount: 850, spentOn: today, remark: 'part of the rent' })
+      check('at 85%: "near", and the save says so', ex.budget?.state === 'near' && ex.budget.pct === 85, JSON.stringify(ex.budget))
+      const ex2 = await createExpense(tx, mgrA, { categoryId: rent.id, amount: 300, spentOn: today, remark: 'rest of the rent' })
+      check('past it: "over"', ex2.budget?.state === 'over' && ex2.budget.spent === 115000)
+      const home = (await myHome(tx, mgrA)).find((x) => x.title === 'Expense budgets')
+      check('"My day" and the bell warn about it', home?.tiles[0].value === '1', JSON.stringify(home))
+      await as(tx, mgrB)
+      check('another branch sees none of it', (await budgetStatus(tx, mgrB)).length === 0)
+      await as(tx, trainer)
+      check('without Expenses → See: no budgets, no warning', (await budgetStatus(tx, trainer)).length === 0 && !(await myHome(tx, trainer)).some((x) => x.title === 'Expense budgets'))
+      await as(tx, mgrA)
+      await saveBudgets(tx, mgrA, { branchId: null, amounts: { [rent.id]: 0 } })
+      check('an empty budget takes it away', (await budgetStatus(tx, mgrA)).length === 0)
+      await as(tx, head)
+      await saveBudgets(tx, head, { branchId: null, amounts: { [rent.id]: 50 } })
+      st = await budgetStatus(tx, head, { branchId: '' })
+      check('head office sets its own budget', st.length === 1 && st[0].branchId === null && st[0].branch === 'Head office')
+
+      // ---- compare -------------------------------------------------------------------------------------------------
+      const r = resolvePeriod({ rel: 'same_month_last_year' }, '2026-10-31')
+      check('periods in words: same month last year', r.from === '2025-10-01' && r.to === '2025-10-31', JSON.stringify(r))
+      check('this year runs April to today', JSON.stringify(resolvePeriod({ rel: 'this_year' }, '2026-02-10')) === JSON.stringify({ from: '2025-04-01', to: '2026-02-10', label: 'FY 2025-26' }))
+      await throws(tx, 'one period is not a comparison', async () => cleanSpec({ metric: 'collected', mode: 'periods', periods: [{ rel: 'this_month' }] }), /2 to 8/)
+      await throws(tx, 'categories only for expenses', async () => cleanSpec({ metric: 'collected', mode: 'categories', range: { rel: 'this_month' } }), /expenses/)
+      check('the academic manager may compare counts, not money', mayUse({ ...trainer, role: 'academic_manager' }, 'registrations') && !mayUse({ ...trainer, role: 'academic_manager' }, 'collected'))
+      await as(tx, mgrA)
+      const months = await compareData(tx, mgrA, { metric: 'expenses', mode: 'periods', by: 'day', cumulative: true, periods: [{ rel: 'this_month' }, { rel: 'last_month' }] }, [])
+      check('this month vs last month: one line each, running total ends at the month total', months.series.length === 2 && months.series[0].values.at(-1) === months.series[0].total && months.series[0].total === 115000, JSON.stringify(months.series.map((x) => x.total)))
+      const cats = await compareData(tx, mgrA, { metric: 'expenses', mode: 'categories', by: 'month', range: { rel: 'this_month' } }, [])
+      check('expense categories side by side', cats.series.some((x) => x.name === rent.name && x.total === 115000))
+      await as(tx, head)
+      const brs = await compareData(tx, head, { metric: 'expenses', mode: 'branches', by: 'month', range: { rel: 'this_month' }, branches: [a.id, b.id, 'head'] }, [{ id: a.id, name: 'Exp A' }, { id: b.id, name: 'Exp B' }])
+      check('head office: branches side by side', brs.series.find((x) => x.name === 'Exp A')?.total === 115000 && brs.series.find((x) => x.name === 'Exp B')?.total === 50000 && brs.series.some((x) => x.name.startsWith('Head office')), JSON.stringify(brs.series.map((x) => [x.name, x.total])))
+      await as(tx, mgrA)
+      const ch = await saveChart(tx, mgrA, null, { title: 'Mine', metric: 'expenses', mode: 'periods', periods: [{ rel: 'this_month' }, { rel: 'last_month' }] })
+      check('a saved chart comes back', (await listCharts(tx, mgrA)).length === 1)
+      await as(tx, mgrB)
+      check('nobody else sees it', (await listCharts(tx, mgrB)).length === 0)
+      await deleteChart(tx, mgrB, ch.id)
+      await as(tx, mgrA)
+      check('nobody else can remove it', (await listCharts(tx, mgrA)).length === 1)
+      await as(tx, trainer)
+      await throws(tx, 'a measure one cannot see is refused', () => saveChart(tx, trainer, null, { metric: 'expenses', mode: 'periods', periods: [{ rel: 'this_month' }, { rel: 'last_month' }] }), /cannot see/)
+
       // ---- each person's own menu ----------------------------------------------------------------------------------
       await as(tx, acc)
       check('no layout saved: the standard menu', (await getNavLayout(tx, acc)) === null)

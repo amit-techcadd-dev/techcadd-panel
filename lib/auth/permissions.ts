@@ -13,7 +13,7 @@ export type Resource = (typeof RESOURCES)[number]
 export const ACTIONS = [
   'read', 'pii', 'money', 'idproof', 'all', 'create', 'update', 'followup', 'fee', 'status', 'backdate', 'members', 'trainer', 'plan', 'discount', 'request',
   'approve', 'reject', 'complete', 'clear', 'assign', 'activate', 'staff', 'roles', 'password', 'numbering', 'refund', 'cancel', 'print', 'campaigns',
-  'security', 'integrations', 'letters', 'categories', 'export', 'restore', 'delete',
+  'security', 'integrations', 'letters', 'categories', 'budget', 'export', 'restore', 'delete',
 ] as const
 export type Action = (typeof ACTIONS)[number]
 export type Perm = `${Resource}:${Action}`
@@ -195,6 +195,7 @@ const SPEC: Record<Resource, Spec> = {
     update: ['Edit', 'Change an expense and add or remove its proof.'],
     delete: ['Delete', 'Delete an expense entered by mistake (it waits 30 days in the Recycle Bin).'],
     export: ['Download', 'Download the expenses (Excel / CSV).'],
+    budget: ['Set budgets', 'Set the monthly budget of each expense category (a branch: its own; head office: every branch). Everyone who sees expenses is warned at 80% and when a budget is passed.'],
     categories: ['Categories', 'Keep the list of expense categories every branch picks from (head office).'],
   } },
   report: { label: 'Dashboard & reports', about: 'The dashboard numbers, the reports and the graphs.', actions: {

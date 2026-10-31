@@ -7,6 +7,7 @@ import { canAnswerTickets, escalateOverdue } from '@/modules/support/service'
 import { escalatedToMe } from '@/modules/overdues/service'
 import { NOT_TRANSFERRED_IN } from '@/lib/report-filters'
 import { waitingToPrint } from '@/modules/certificates/printing'
+import { budgetStatus } from '@/modules/expenses/budgets'
 
 export type HomeTile = { label: string; value: string; tone: 'blue' | 'amber' | 'green' | 'violet' | 'red'; goTo: string }
 export type HomeSection = { title: string; tiles: HomeTile[] }
@@ -67,6 +68,16 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
     if (n(r.mine) || n(r.answered)) out.push({ title: 'My tickets', tiles: [
       { label: 'Given to me, waiting for my reply', value: String(n(r.mine)), tone: n(r.mine) ? 'red' : 'green', goTo: 'My Tickets' },
       { label: 'My tickets answered', value: String(n(r.answered)), tone: 'blue', goTo: 'My Tickets' },
+    ] })
+  }
+
+  // expense budgets this month: categories past their budget, or at 80% and more (whoever sees expenses)
+  if (actor.role !== 'student' && can(actor, 'read', 'expense')) {
+    const b = await budgetStatus(tx, actor, { branchId: actor.role === 'super_admin' && actor.branchId ? actor.branchId : undefined })
+    const over = b.filter((x) => x.state === 'over').length, near = b.filter((x) => x.state === 'near').length
+    if (over || near) out.push({ title: 'Expense budgets', tiles: [
+      { label: 'Categories over budget this month', value: String(over), tone: over ? 'red' : 'green', goTo: 'Expenses' },
+      { label: 'Categories at 80% of budget or more', value: String(near), tone: near ? 'amber' : 'green', goTo: 'Expenses' },
     ] })
   }
 

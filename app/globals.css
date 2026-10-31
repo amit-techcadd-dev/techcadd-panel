@@ -40,6 +40,23 @@ a, button, select, label, [role="button"], [role="option"] { touch-action: manip
 .branch-select select option { color: var(--ink); }
 .branch-select svg { margin-left: auto; color: #ffffff8c; }
 .nav-group { margin-bottom: 18px; }
+.cmp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr)); gap: 16px; }
+.cmp-card .panel-header .row-actions { flex-wrap: nowrap; }
+.cmp-starters { display: flex; flex-wrap: wrap; gap: 8px; }
+.cmp-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; vertical-align: middle; flex: none; }
+.cmp-period { display: flex; gap: 8px; align-items: center; flex: 1; flex-wrap: wrap; }
+.cmp-period select { flex: 1; min-width: 180px; margin-top: 0 !important; }
+.cmp-period .date-field { margin-top: 0 !important; width: 170px; }
+.cmp-branches { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; }
+.cmp-branches label { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+.cmp-branches input { width: auto !important; margin: 0 !important; }
+.cmp-preview { margin-top: 14px; padding: 12px; border: 1px solid #e8eaf6; border-radius: 12px; background: #fafbff; max-height: 46vh; overflow: auto; }
+.col-tip .cmp-dot { width: 8px; height: 8px; margin-right: 6px; }
+.budget-alert { display: flex; gap: 12px; align-items: flex-start; padding: 14px 18px; border: 1px solid; margin-bottom: 16px; }
+.budget-alert div { display: grid; gap: 3px; } .budget-alert span { font-size: 13px; opacity: .85; }
+.budget-alert.over { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+.budget-alert.near { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+.budget-list strong small, .budget-list span small { font-weight: 500; color: #8b98aa; }
 .nav-customise { opacity: .7; font-size: 12.5px; cursor: pointer; } .nav-customise:hover { opacity: 1; }
 .nav-ed { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; max-height: 58vh; overflow: auto; padding: 2px; }
 .nav-ed-group { border: 1px solid #e3e6f5; border-radius: 12px; padding: 10px; background: #fafbff; align-self: start; }

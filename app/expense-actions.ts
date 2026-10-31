@@ -8,6 +8,7 @@ import { userMessage } from '@/lib/errors'
 import {
   createExpense, deleteExpense, deleteExpenseFile, saveExpenseCategory, setExpenseCategoryActive, updateExpense, type ExpenseInput,
 } from '@/modules/expenses/service'
+import { saveBudgets } from '@/modules/expenses/budgets'
 
 type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
@@ -60,5 +61,12 @@ export async function setExpenseCategoryActiveAction(id: string, active: boolean
   const { actor } = await getActor()
   const r = await run(() => withTenant(actor, (tx) => setExpenseCategoryActive(tx, actor, id, active)))
   if (r.ok) revalidatePath('/expenses')
+  return r
+}
+
+export async function saveBudgetsAction(input: { branchId: string | null; amounts: Record<string, number> }) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => saveBudgets(tx, actor, input)))
+  if (r.ok) fresh()
   return r
 }

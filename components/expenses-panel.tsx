@@ -3,10 +3,11 @@
 // next to the fees collected in the same period, the net profit. The period and filters are kept in the address.
 import { useRef, useState, useTransition } from 'react'
 import { usePathname } from 'next/navigation'
-import { FileText, ImageIcon, Paperclip, Pencil, Plus, Settings2, Trash2, X } from 'lucide-react'
+import { AlertTriangle, FileText, ImageIcon, Paperclip, Pencil, Plus, Settings2, Target, Trash2, X } from 'lucide-react'
 import {
-  createExpenseAction, deleteExpenseAction, deleteExpenseFileAction, saveExpenseCategoryAction, setExpenseCategoryActiveAction, updateExpenseAction,
+  createExpenseAction, deleteExpenseAction, deleteExpenseFileAction, saveBudgetsAction, saveExpenseCategoryAction, setExpenseCategoryActiveAction, updateExpenseAction,
 } from '@/app/expense-actions'
+import type { BudgetRow } from '@/modules/expenses/budgets'
 import { DateInput } from '@/components/date-input'
 import { DeleteButton } from '@/components/delete-button'
 import { ExportButton } from '@/components/export-button'
@@ -31,11 +32,13 @@ function presets(today: string): [string, string, string][] {
   ]
 }
 
-type Can = { create: boolean; update: boolean; delete: boolean; categories: boolean; collection: boolean }
+type Can = { create: boolean; update: boolean; delete: boolean; categories: boolean; budget: boolean; collection: boolean }
 type Opt = { id: string; name: string }
 
-export function ExpensesPanel({ report: r, today, branchId, categoryId, q, categories, paymentModes, branches, isSuper, me, actingBranchId, can }: {
+export function ExpensesPanel({ report: r, budgets, allBudgets, month, today, branchId, categoryId, q, categories, paymentModes, branches, isSuper, me, actingBranchId, can }: {
   report: ExpenseReport; today: string; branchId: string; categoryId: string; q: string
+  /** this month's budgets in scope, and what was spent against them */
+  budgets: BudgetRow[]; allBudgets: BudgetRow[]; month: string
   categories: ExpenseCategory[]; paymentModes: { id: string; value: string }[]
   /** head office only: the branches to narrow to and to enter expenses for. Empty for branch staff. */
   branches: Opt[]; isSuper: boolean; me: string; actingBranchId: string | null; can: Can
@@ -50,6 +53,10 @@ export function ExpensesPanel({ report: r, today, branchId, categoryId, q, categ
   const [search, setSearch] = useState(q)
   const [editing, setEditing] = useState<{ row: ExpenseRow | null } | null>(null)
   const [cats, setCats] = useState(false)
+  const [setting, setSetting] = useState(false)
+  const over = budgets.filter((b) => b.state === 'over'), near = budgets.filter((b) => b.state === 'near')
+  const monthName = new Date(`${month}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+  const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`
   const ps = presets(today)
   const active = ps.find(([, f, t]) => f === r.from && t === r.to)?.[0]
   const single = r.from === r.to
@@ -68,10 +75,22 @@ export function ExpensesPanel({ report: r, today, branchId, categoryId, q, categ
         </div>
         <div className="row-actions">
           {can.categories && <button type="button" className="filter-button" onClick={() => setCats(true)}><Settings2 size={15} /> Categories</button>}
+          {can.budget && <button type="button" className="filter-button" onClick={() => setSetting(true)}><Target size={15} /> Budgets</button>}
           <ExportButton list="expenses" query={{ from: r.from, to: r.to, q, f: { branch: branchId, category: categoryId } }} />
           {can.create && <button type="button" className="button primary" onClick={() => setEditing({ row: null })}><Plus size={16} /> Add expense</button>}
         </div>
       </div>
+
+      {/* budget alerts: past the monthly budget, or at 80% of it */}
+      {(over.length > 0 || near.length > 0) && (
+        <div className={`panel budget-alert ${over.length ? 'over' : 'near'}`} role="alert">
+          <AlertTriangle size={18} />
+          <div>
+            <strong>{over.length ? `${many(over.length, 'category is', 'categories are')} over budget in ${monthName}` : `${many(near.length, 'category is', 'categories are')} close to budget in ${monthName}`}{over.length && near.length ? ` · ${near.length} more close to it` : ''}</strong>
+            <span>{[...over, ...near].slice(0, 6).map((b) => `${b.category}${isSuper ? ` (${b.branch})` : ''}: ${inr(b.spent)} of ${inr(b.budget)} · ${b.pct}%`).join(' · ')}</span>
+          </div>
+        </div>
+      )}
 
       <div className="panel col-filters">
         <div className="col-presets" role="group" aria-label="Period">
@@ -98,6 +117,22 @@ export function ExpensesPanel({ report: r, today, branchId, categoryId, q, categ
         <div className="panel">
           <div className="panel-header"><div><h2>{can.collection ? 'Collected against expenses' : 'Expenses'} per {r.by}</h2><span>{r.by === 'day' ? 'Each pair of bars is one day.' : 'Each pair of bars is one month.'} Point at a bar for the net profit.</span></div>{can.collection && <ProfitLegend />}</div>
           <ProfitBars series={r.series.map((s) => ({ key: s.key, collected: can.collection ? s.collected : 0, spent: s.spent }))} />
+        </div>
+      )}
+
+      {(budgets.length > 0 || can.budget) && (
+        <div className="panel">
+          <div className="panel-header"><div><h2>Monthly budgets — {monthName}</h2><span>{budgets.length ? 'Spent this month against each category’s budget. Amber from 80%, red once passed.' : 'No budgets yet. Set a monthly amount per category to be warned before it is all spent.'}</span></div>
+            {can.budget && <button type="button" className="filter-button" onClick={() => setSetting(true)}><Target size={14} /> Set budgets</button>}</div>
+          {budgets.length > 0 && <ul className="col-rank budget-list">
+            {budgets.map((b) => (
+              <li key={`${b.branchId}-${b.categoryId}`}>
+                <div><span>{b.category}{isSuper && !branchId ? <small> · {b.branch}</small> : null}</span><strong className={b.state === 'over' ? 'text-red' : b.state === 'near' ? 'text-amber' : ''}>{inr(b.spent)} <small>of {inr(b.budget)}</small></strong></div>
+                <div className="track"><i style={{ width: `${Math.min(100, Math.max(1.5, b.pct))}%`, background: b.state === 'over' ? '#ef4444' : b.state === 'near' ? '#f59e0b' : '#10b981' }} /></div>
+                <small>{b.pct}% used · {b.state === 'over' ? `over by ${inr(b.spent - b.budget)}` : `${inr(b.budget - b.spent)} left`}</small>
+              </li>
+            ))}
+          </ul>}
         </div>
       )}
 
@@ -151,6 +186,8 @@ export function ExpensesPanel({ report: r, today, branchId, categoryId, q, categ
       {editing && <ExpenseForm row={editing.row} categories={categories} paymentModes={paymentModes} branches={branches} isSuper={isSuper} today={today}
         defaultBranch={branchId || actingBranchId || ''} editFields={!editing.row || can.update} onClose={() => setEditing(null)}
         onDone={(m) => { setEditing(null); notify(m); router.refresh() }} />}
+      {setting && <BudgetsForm categories={categories} budgets={allBudgets} branches={branches} isSuper={isSuper} branchId={branchId || actingBranchId || ''}
+        onClose={() => setSetting(false)} onDone={(m) => { setSetting(false); notify(m); router.refresh() }} />}
       {cats && <CategoriesForm categories={categories} onClose={() => setCats(false)} onChanged={() => router.refresh()} />}
     </section>
   )
@@ -227,17 +264,20 @@ function ExpenseForm({ row, categories, paymentModes, branches, isSuper, today, 
     setErr('')
     const data = { ...f, branchId: isSuper ? f.branchId || null : undefined, modeId: f.modeId || null, paidTo: f.paidTo || null, otherLabel: other ? f.otherLabel : null }
     let id = row?.id
+    let budget: BudgetRow | null = null
     if (!row) {
       const res = await createExpenseAction(data)
       if (!res.ok) return setErr(res.error)
-      id = res.data!.id
+      id = res.data!.id; budget = res.data!.budget
     } else if (editFields) {
       const res = await updateExpenseAction(row.id, data)
       if (!res.ok) return setErr(res.error)
+      budget = res.data?.budget ?? null
     }
     const errors = picked.length ? await uploadAll(id!, picked) : []
     if (errors.length) { setPicked([]); return setErr(`Saved, but some proof was not uploaded — ${errors.join('; ')}. Open the expense again to retry.`) }
-    onDone(row ? 'Expense saved' : 'Expense added')
+    const warn = budget ? ` — ${budget.category} is ${budget.state === 'over' ? `over its budget by ${inr(budget.spent - budget.budget)}` : `at ${budget.pct}% of its budget`} this month` : ''
+    onDone(`${row ? 'Expense saved' : 'Expense added'}${warn}`)
   })
   const dis = !editFields
   return (
@@ -326,6 +366,42 @@ function CategoriesForm({ categories, onClose, onChanged }: { categories: Expens
       </table></div>
       <Err msg={err} />
       <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Done</button></div>
+    </Modal>
+  )
+}
+
+/** The monthly budget of each category, for one branch (head office: any branch, or its own). Empty = no budget. */
+function BudgetsForm({ categories, budgets, branches, isSuper, branchId: initialBranch, onClose, onDone }: {
+  categories: ExpenseCategory[]; budgets: BudgetRow[]; branches: Opt[]; isSuper: boolean; branchId: string; onClose: () => void; onDone: (m: string) => void
+}) {
+  const [branchId, setBranchId] = useState(initialBranch)
+  const current = (b: string) => Object.fromEntries(budgets.filter((x) => (x.branchId ?? '') === b).map((x) => [x.categoryId, String(x.budget / 100)]))
+  const [amounts, setAmounts] = useState<Record<string, string>>(() => current(initialBranch))
+  const [touched, setTouched] = useState<Set<string>>(new Set()) // only what was changed is saved
+  const [err, setErr] = useState('')
+  const [pending, start] = useTransition()
+  const list = categories.filter((c) => c.isActive || amounts[c.id])
+  const total = list.reduce((n, c) => n + (Number(amounts[c.id]) || 0), 0)
+  return (
+    <Modal title="Monthly budgets" onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); start(async () => {
+        const res = await saveBudgetsAction({ branchId: isSuper ? branchId || null : null, amounts: Object.fromEntries([...touched].map((id) => [id, Number(amounts[id]) || 0])) })
+        if (!res.ok) return setErr(res.error)
+        onDone('Budgets saved')
+      }) }}>
+        <p className="section-hint" style={{ marginTop: 0 }}>The amount each category may spend every month. Everyone who sees expenses is warned at 80% and once it is passed. Leave empty for no budget.</p>
+        {isSuper && <div className="wl-form" style={{ marginBottom: 12 }}><label className="wide">Branch<select value={branchId} onChange={(e) => { setBranchId(e.target.value); setAmounts(current(e.target.value)); setTouched(new Set()) }}><option value="">Head office (its own expenses)</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label></div>}
+        <div className="table-scroll" style={{ maxHeight: 380 }}><table style={{ minWidth: 0 }}>
+          <thead><tr><th>Category</th><th style={{ textAlign: 'right' }}>Budget a month (₹)</th></tr></thead>
+          <tbody>{list.map((c) => (
+            <tr key={c.id}><td><strong>{c.name}</strong></td>
+              <td style={{ textAlign: 'right' }}><input type="number" min="0" step="1" inputMode="numeric" aria-label={`Budget for ${c.name}`} value={amounts[c.id] ?? ''} placeholder="No budget" onChange={(e) => { setAmounts({ ...amounts, [c.id]: e.target.value }); setTouched(new Set(touched).add(c.id)) }} style={{ width: 150, padding: '7px 10px', border: '1px solid #dcdff0', borderRadius: 8, textAlign: 'right' }} /></td></tr>
+          ))}</tbody>
+          <tfoot><tr><td style={{ fontWeight: 700 }}>Total a month</td><td style={{ textAlign: 'right', fontWeight: 800 }}>{inr(Math.round(total * 100))}</td></tr></tfoot>
+        </table></div>
+        <Err msg={err} />
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending || !touched.size}>{pending ? 'Saving…' : 'Save budgets'}</button></div>
+      </form>
     </Modal>
   )
 }

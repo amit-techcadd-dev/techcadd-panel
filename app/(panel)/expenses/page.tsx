@@ -5,6 +5,7 @@ import { withTenant } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
 import { cachedCatalogs } from '@/modules/catalog/service'
 import { expenseReport, listExpenseCategories } from '@/modules/expenses/service'
+import { budgetStatus } from '@/modules/expenses/budgets'
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 
@@ -22,13 +23,18 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
     report: await expenseReport(tx, actor, { from, to, branchId, categoryId: sp.category || null, q: sp.q || null }),
     categories: await listExpenseCategories(tx, actor),
     catalogs: await cachedCatalogs(tx),
+    // this month's budgets: one branch picked (head office) or the person's branch; head office over all: every one
+    budgets: await budgetStatus(tx, actor, { branchId: isSuper ? sp.branch || undefined : undefined }),
+    // the "Set budgets" form: head office may pick any branch, so it gets every branch's budgets
+    allBudgets: isSuper && sp.branch ? await budgetStatus(tx, actor) : null,
   }))
   return (
     <ExpensesPanel
       report={d.report} today={t} branchId={branchId ?? ''} categoryId={sp.category ?? ''} q={sp.q ?? ''}
+      budgets={d.budgets} allBudgets={d.allBudgets ?? d.budgets} month={t.slice(0, 7)}
       categories={d.categories} paymentModes={d.catalogs.paymentModes} isSuper={isSuper} me={actor.userId}
       branches={isSuper ? branches.map((b) => ({ id: b.id, name: b.name })) : []} actingBranchId={actor.branchId}
-      can={{ create: ok('create', 'expense'), update: ok('update', 'expense'), delete: ok('delete', 'expense'), categories: isSuper && ok('categories', 'expense'), collection: ok('read', 'fee') || ok('money', 'report') }}
+      can={{ create: ok('create', 'expense'), update: ok('update', 'expense'), delete: ok('delete', 'expense'), categories: isSuper && ok('categories', 'expense'), budget: ok('budget', 'expense'), collection: ok('read', 'fee') || ok('money', 'report') }}
     />
   )
 }

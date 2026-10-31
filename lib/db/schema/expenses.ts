@@ -43,3 +43,13 @@ export const expenseFiles = pgTable('expense_files', {
   uploadedBy: uuid('uploaded_by').references(() => users.id),
   uploadedAt: timestamp('uploaded_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('expense_files_expense_idx').on(t.expenseId)])
+
+// Monthly budget per category (migration 0112): a branch's (none: head office's own) standing amount for every month.
+export const expenseBudgets = pgTable('expense_budgets', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  branchId: uuid('branch_id').references(() => branches.id, { onDelete: 'cascade' }),
+  categoryId: uuid('category_id').notNull().references(() => expenseCategories.id),
+  amount: bigint('amount', { mode: 'number' }).notNull(), // paise a month
+  updatedBy: uuid('updated_by').references(() => users.id),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('expense_budgets_uq').on(sql`coalesce(branch_id, '00000000-0000-0000-0000-000000000000'::uuid)`, t.categoryId)])
