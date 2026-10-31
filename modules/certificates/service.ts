@@ -194,6 +194,8 @@ export async function revokeCertificate(tx: Tx, actor: Actor, certificateId: str
 
 export type CertOverviewRow = {
   registrationId: string; regNo: string; name: string; course: string
+  /** the registration's status: active, on hold, discontinued, completed, transferred */
+  status: string
   eligibility: Eligibility
   requestId: string | null; requestStatus: string | null; feeCleared: boolean
   certificateId: string | null; certNo: string | null; verificationHash: string | null; revoked: boolean
@@ -273,7 +275,7 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
   return {
     total: n,
     rows: res.rows.map((r) => ({
-      registrationId: r.id, regNo: r.reg_no, name: r.name, course: r.course,
+      registrationId: r.id, regNo: r.reg_no, name: r.name, course: r.course, status: r.registration_status,
       // the fee amount only with "See their fees": otherwise 1 when something is due (the reasons just say "Fees pending")
       eligibility: money ? eligibilityFrom(r.id, r) : { ...eligibilityFrom(r.id, { ...r, fee_balance: r.fee_balance > 0 ? 1 : 0 }), reasons: eligibilityFrom(r.id, r).reasons.map((x) => (x.startsWith('Fees:') ? 'Fees pending' : x)) },
       requestId: r.req_id, requestStatus: r.req_status, feeCleared: !!r.req_cleared, certificateId: r.cert_id, certNo: r.cert_no, verificationHash: r.hash, revoked: r.revoked ?? false,

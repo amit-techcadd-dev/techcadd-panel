@@ -2,10 +2,11 @@
 
 import { useEffect, useState, useTransition } from 'react'
 
-import { CalendarCheck, CalendarDays, Eye, GraduationCap, HandHelping, KeyRound, Power } from 'lucide-react'
+import { BadgeCheck, CalendarCheck, CalendarDays, Eye, GraduationCap, HandHelping, KeyRound, Power } from 'lucide-react'
 import { AttendancePanel } from '@/components/attendance-panel'
 import { AttendanceCalendar } from '@/components/attendance-calendar'
-import { createStudentLoginAction, queryStudentsAction, resetUserPasswordAction, setUserActiveAction, studentHelpAction } from '@/app/actions'
+import { completionStatusAction, createStudentLoginAction, markCompletedAction, queryStudentsAction, resetUserPasswordAction, setUserActiveAction, studentHelpAction } from '@/app/actions'
+import type { Completion } from '@/modules/registrations/completion'
 import { DetailsModal, Modal as WideModal } from '@/components/registration-modals'
 import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
@@ -35,7 +36,7 @@ function Documents({ r }: { r: CertOverviewRow }) {
 }
 
 type BatchesView = Omit<React.ComponentProps<typeof AttendancePanel>, 'notify' | 'top'>
-type ListProps = { rows: CertOverviewRow[]; total: number; summary: Summaries['students']; departments: { id: string; name: string }[]; canCreateLogin: boolean; canResetLogin?: boolean; canToggleLogin?: boolean; canSeeAttendance: boolean }
+type ListProps = { rows: CertOverviewRow[]; total: number; summary: Summaries['students']; departments: { id: string; name: string }[]; canCreateLogin: boolean; canResetLogin?: boolean; canToggleLogin?: boolean; canSeeAttendance: boolean; /** Admissions → Mark completed */ canComplete?: boolean }
 
 /**
  * Students, with a second tab for Batches & attendance (the academic manager puts students in a batch with a
@@ -57,11 +58,13 @@ export function StudentsPanel({ list, batchesView, initialTab, notify }: { list:
   return list ? <StudentsList {...list} notify={notify} top={top} /> : null
 }
 
-function StudentsList({ rows, total, summary, departments, canCreateLogin, canResetLogin, canToggleLogin, canSeeAttendance, notify, top }: ListProps & { notify?: (m: string) => void; top?: React.ReactNode }) {
+function StudentsList({ rows, total, summary, departments, canCreateLogin, canResetLogin, canToggleLogin, canSeeAttendance, canComplete, notify, top }: ListProps & { notify?: (m: string) => void; top?: React.ReactNode }) {
   const list = usePagedList({ rows, total }, queryStudentsAction)
   const [loginFor, setLoginFor] = useState<CertOverviewRow | null>(null)
   // a student's portal login: reset its password, or turn it off / on (looked after here, not under Users & Staff)
   const [manage, setManage] = useState<{ row: CertOverviewRow; mode: 'reset' | 'toggle' } | null>(null)
+  const [completing, setCompleting] = useState<CertOverviewRow | null>(null)
+  const refresher = useNavRouter()
   const [viewing, setViewing] = useState<CertOverviewRow | null>(null)
   const [attendanceFor, setAttendanceFor] = useState<CertOverviewRow | null>(null)
   const [helpFor, setHelpFor] = useState<CertOverviewRow | null>(null)
@@ -108,6 +111,9 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canRe
                             {r.login && canToggleLogin && <button type="button" className="filter-button icon-only" title={r.login.active ? 'Turn the portal login off' : 'Turn the portal login back on'} aria-label={`${r.login.active ? 'Turn off' : 'Turn on'} the portal login of ${r.name}`} onClick={() => setManage({ row: r, mode: 'toggle' })}><Power size={15} /></button>}
                           </>
                         : canCreateLogin && <button className="filter-button" onClick={() => setLoginFor(r)}>Portal login</button>}
+                      {r.status === 'completed'
+                        ? <span className="status-badge status-blue" title="The course is completed"><span className="status-dot" />Completed</span>
+                        : canComplete && (r.status === 'active' || r.status === 'on_hold') && <button type="button" className="filter-button" title="Mark the course completed" onClick={() => setCompleting(r)}><BadgeCheck size={14} /> Mark completed</button>}
                       {canSeeAttendance && <button type="button" className="filter-button icon-only" title="Attendance: the calendar marked by the trainer" aria-label={`Attendance of ${r.name}`} onClick={() => setAttendanceFor(r)}><CalendarCheck size={15} /></button>}
                       <button type="button" className="filter-button icon-only" title="Project help: what the student asked and the trainer who helped" aria-label={`Help requests of ${r.name}`} onClick={() => setHelpFor(r)}><HandHelping size={15} /></button>
                       <button type="button" className="filter-button icon-only" title="View the full profile" aria-label={`View ${r.name}`} onClick={() => setViewing(r)}><Eye size={15} /></button>
@@ -125,6 +131,7 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canRe
       {manage && <ManageLoginModal row={manage.row} mode={manage.mode} onClose={() => setManage(null)} onDone={(m) => { setManage(null); notify?.(m) }} />}
       {attendanceFor && <AttendanceCalendar registrationId={attendanceFor.registrationId} title={`${attendanceFor.name} (${attendanceFor.regNo})`} onClose={() => setAttendanceFor(null)} />}
       {helpFor && <HelpModal row={helpFor} onClose={() => setHelpFor(null)} />}
+      {completing && <CompleteForm row={completing} onClose={() => setCompleting(null)} onDone={(m) => { setCompleting(null); notify?.(m); refresher.refresh() }} />}
       {viewing && <DetailsModal row={{ id: viewing.registrationId, regNo: viewing.regNo, name: viewing.name }} onClose={() => setViewing(null)} />}
     </section>
   )
@@ -238,5 +245,39 @@ function HelpModal({ row, onClose }: { row: CertOverviewRow; onClose: () => void
       )}
       <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button></div>
     </WideModal>
+  )
+}
+
+/** Marks a course completed by hand (Admissions → Mark completed): what is done and still missing first, then a reason. */
+function CompleteForm({ row, onClose, onDone }: { row: CertOverviewRow; onClose: () => void; onDone: (m: string) => void }) {
+  const [check, setCheck] = useState<Completion | null>(null)
+  const [note, setNote] = useState('')
+  const [err, setErr] = useState('')
+  const [pending, start] = useTransition()
+  useEffect(() => { void completionStatusAction(row.registrationId).then((r) => (r.ok ? setCheck(r.data ?? null) : setErr(r.error))) }, [row.registrationId])
+  const tick = (ok: boolean, text: string) => <li className={ok ? 'text-green' : 'text-amber'}>{ok ? '✓' : '•'} {text}</li>
+  return (
+    <Modal title={`Mark ${row.name}’s course completed`} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); start(async () => {
+        const r = await markCompletedAction({ registrationId: row.registrationId, note })
+        if (!r.ok) return setErr(r.error)
+        onDone(`${row.regNo} → Completed`)
+      }) }}>
+        <p className="section-hint" style={{ marginTop: 0 }}>{row.regNo} · {row.course}. A course also completes on its own once the syllabus is covered and the certificates are issued; marking it by hand keeps what was still missing with the reason.</p>
+        <div className="fee-note">
+          {!check ? 'Checking the syllabus and certificates…' : (
+            <ul style={{ margin: 0, paddingLeft: 4, listStyle: 'none', display: 'grid', gap: 4 }}>
+              {tick(check.syllabus.done, check.syllabus.total ? `Syllabus: ${check.syllabus.covered} of ${check.syllabus.total} topics complete` : 'No syllabus for this course in the panel')}
+              {tick(check.certificate.done, check.certificate.project ? 'Course and project certificate issued' : 'Course certificate issued')}
+              {check.internship.needs !== 'none' && tick(check.internship.done, check.internship.needs === 'completion' ? 'Internship completion certificate issued' : 'Internship selection letter issued')}
+            </ul>
+          )}
+          {check && (check.ready ? <p className="text-green" style={{ margin: '8px 0 0', fontWeight: 600 }}>Everything is done.</p> : <p style={{ margin: '8px 0 0' }}>It can be marked completed anyway, with a reason.</p>)}
+        </div>
+        <label className="full-label">Reason / note<span className="required-mark">*</span><textarea required minLength={3} rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Course finished, certificate given on paper" /></label>
+        <Err msg={err} />
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending || !check}><BadgeCheck size={15} /> {pending ? 'Saving…' : 'Mark completed'}</button></div>
+      </form>
+    </Modal>
   )
 }

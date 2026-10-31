@@ -33,7 +33,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
     initialTab,
     list: d.certs && d.sums ? {
       rows: d.certs.rows, total: d.certs.total, summary: d.sums.students, departments: d.catalogs.departments,
-      canCreateLogin: ok('create', 'user'), canResetLogin: ok('password', 'user'), canToggleLogin: ok('status', 'user'), canSeeAttendance: ok('read', 'attendance'),
+      canCreateLogin: ok('create', 'user'), canResetLogin: ok('password', 'user'), canToggleLogin: ok('status', 'user'), canSeeAttendance: ok('read', 'attendance'), canComplete: ok('complete', 'registration'),
     } : null,
     batchesView: d.batches ? {
       batches: d.batches, catalogs: d.catalogs, trainers: d.trainers, canCreateBatch: ok('create', 'batch'), canDeleteBatch: ok('delete', 'batch'), canAddMember: ok('members', 'batch') || ok('update', 'registration'), canTakeOut: ok('members', 'batch'), canSetTrainer: ok('trainer', 'batch'), canMark: ok('create', 'attendance'), canGrade: ok('create', 'assessment'), canApproveCapstone: ok('approve', 'assessment'), needsBranch,
