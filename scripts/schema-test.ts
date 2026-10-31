@@ -7,7 +7,7 @@ import * as schema from '../lib/db/schema'
 
 let failed = 0
 const check = (n: string, ok: boolean, x = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? ' - ' + x : ''}`); if (!ok) failed++ }
-const norm = (t: string) => t.toLowerCase().replace(/"/g, '').replace('timestamp with time zone', 'timestamptz').replace('time without time zone', 'time')
+const norm = (t: string) => t.toLowerCase().replace(/"/g, '').replace(/,\s+/g, ',').replace('timestamp with time zone', 'timestamptz').replace('time without time zone', 'time')
   .replace('character varying', 'varchar').replace(/^(big)?serial$/, (_m, b) => (b ? 'bigint' : 'integer'))
 
 async function main() {

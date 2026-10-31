@@ -14,6 +14,7 @@ export const dynamic = 'force-dynamic'
 export default async function Home() {
   const { session: s, actor, mustChange } = await getActor({ allowMustChange: true })
   if (mustChange) return <ForcedChangeScreen name={s.name} />
+  if (s.role === 'b2b_partner') redirect('/partner')
   if (s.role !== 'student') redirect('/dashboard')
   // The database only returns this student's rows (student RLS), whatever this code asks for.
   const d = await withTenant(actor, async (tx) => ({

@@ -49,6 +49,7 @@ export type PanelBase = Awaited<ReturnType<typeof loadPanelBase>>
 /** For a page: the signed-in staff member, or a redirect when this page is not theirs. */
 export async function requirePage(key: ModuleKey) {
   const b = await loadPanelBase()
+  if (b.session.role === 'b2b_partner') redirect('/partner')
   if (b.mustChange || b.session.role === 'student') redirect('/')
   if (!b.modules.includes(key)) redirect('/dashboard')
   return b

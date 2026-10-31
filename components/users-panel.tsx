@@ -31,7 +31,7 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
   const [pending, start] = useTransition()
   const [resetInfo, setResetInfo] = useState<{ email: string; tempPassword: string } | null>(null)
   const label = (k: string) => roles.find((r) => r.key === k)?.name ?? k
-  const grantable = roles.filter((r) => r.grantable && r.kind !== 'student')
+  const grantable = roles.filter((r) => r.grantable && r.kind !== 'student' && r.kind !== 'partner')
   const branchOf = (u: StaffRow) => (u.branchCode ? `${u.branchCode} — ${u.branchName}` : 'Head office')
   // a branch changes only the logins made in the branch; head office's own (and those it made for the branch) stay locked
   const mayChange = (u: StaffRow) => isSuper || u.branchMade

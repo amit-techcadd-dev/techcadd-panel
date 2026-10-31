@@ -1,11 +1,12 @@
 'use client'
 import { saveMaintenanceAction } from '@/app/maintenance-actions'
+import { saveB2bDefaultPctAction } from '@/app/b2b-actions'
 // Settings, one topic per tab: Business rules · Certificates · Branch e-mail (the branch's own mail server) · E-mail · WhatsApp & SMS · WhatsApp campaigns (Bulk WhatsApp) · Reminders · Scheduled jobs ·
 // Integrations (webhooks for n8n / Zapier / Make) · API access (keys for Power BI, Excel, n8n). The tab sits in the
 // address (?tab=). Head office only, except Business rules and Certificates. Your own password is under My account.
 import { useState, useTransition } from 'react'
 
-import { BadgeCheck, BellRing, Check, Clock3, Copy, KeyRound, Mail, Megaphone, MessageCircle, Plug, Plus, Send, SlidersHorizontal, Smartphone, Trash2, Webhook, X, Wrench, Power } from 'lucide-react'
+import { BadgeCheck, BellRing, Check, Clock3, Copy, KeyRound, Mail, Megaphone, MessageCircle, Plug, Plus, Send, SlidersHorizontal, Smartphone, Trash2, Webhook, X, Wrench, Power, Handshake } from 'lucide-react'
 import {
   createApiKeyAction, createWebhookAction, deleteWebhookAction, revokeApiKeyAction, runJobNowAction, saveBranchEmailAction, saveEmailSettingsAction, saveJobsAction, saveRemindersAction,
   saveSmsSettingsAction, saveWhatsappSettingsAction, testBranchEmailAction, testEmailAction, testMessageAction, testWebhookAction, updateRuleAction, updateWebhookAction, webhookDeliveriesAction, webhookSecretAction,
@@ -30,6 +31,8 @@ export type SettingsData = {
   /** The acting branch's own mail server, for whoever may set it (branch manager, or head office inside a branch). */
   /** head office with the tick: maintenance mode */
   maintenance: null | MaintenanceConfig
+  /** whoever sets the B2B commission */
+  b2b: null | { defaultPct: number }
   branchEmail: null | { branchName: string; config: EmailConfig; hasPassword: boolean; saved: boolean; updatedAt: string | null }
   admin: null | {
     email: { config: EmailConfig; hasPassword: boolean; saved: boolean; updatedAt: string | null }
@@ -61,6 +64,7 @@ const TABS = [
   { key: 'jobs', label: 'Scheduled jobs', icon: Clock3, admin: true },
   { key: 'integrations', label: 'Integrations', icon: Plug, admin: true },
   { key: 'api', label: 'API access', icon: KeyRound, admin: true },
+  { key: 'b2b', label: 'B2B commission', icon: Handshake, admin: false },
   { key: 'maintenance', label: 'Maintenance', icon: Wrench, admin: false },
 ] as const
 type TabKey = (typeof TABS)[number]['key']
@@ -108,7 +112,7 @@ function Section({ title, about, children, actions }: { title: string; about?: R
 }
 
 export function SettingsTabs({ tab, data, signatures }: { tab: string; data: SettingsData; signatures: React.ReactNode }) {
-  const tabs = TABS.filter((t) => (!t.admin || data.admin) && (t.key !== 'certificates' || signatures) && (t.key !== 'branch-email' || data.branchEmail) && (t.key !== 'maintenance' || data.maintenance))
+  const tabs = TABS.filter((t) => (!t.admin || data.admin) && (t.key !== 'certificates' || signatures) && (t.key !== 'branch-email' || data.branchEmail) && (t.key !== 'maintenance' || data.maintenance) && (t.key !== 'b2b' || data.b2b))
   const [current, setCurrent] = useState<TabKey>((tabs.find((t) => t.key === tab)?.key ?? 'rules') as TabKey)
   const go = (k: TabKey) => {
     setCurrent(k)
@@ -132,6 +136,7 @@ export function SettingsTabs({ tab, data, signatures }: { tab: string; data: Set
         {current === 'jobs' && data.admin && <JobsTab cfg={data.admin.jobs} info={data.admin.jobInfo} runs={data.admin.runs} cronSecretSet={data.admin.cronSecretSet} origin={data.admin.origin} />}
         {current === 'integrations' && data.admin && <IntegrationsTab status={data.integrations} hooks={data.admin.webhooks} events={data.admin.events} />}
         {current === 'maintenance' && data.maintenance && <MaintenanceTab cfg={data.maintenance} />}
+        {current === 'b2b' && data.b2b && <B2bTab pct={data.b2b.defaultPct} />}
         {current === 'api' && data.admin && <ApiTab keys={data.admin.keys} datasets={data.admin.datasets} branches={data.admin.branches} origin={data.admin.origin} />}
       </div>
     </section>
@@ -728,6 +733,29 @@ function MaintenanceTab({ cfg }: { cfg: MaintenanceConfig }) {
         </> : <button type="button" className="button primary wl-danger-fill" disabled={pending} onClick={() => save(true)}><Wrench size={15} /> Turn maintenance on</button>}
         <a className="filter-button" href="/maintenance" target="_blank" rel="noreferrer">See the page</a>
       </div>
+    </div>
+  )
+}
+
+// ---- B2B commission
+
+function B2bTab({ pct }: { pct: number }) {
+  const notify = useNotify()
+  const router = useNavRouter()
+  const [v, setV] = useState(String(pct))
+  const [err, setErr] = useState('')
+  const [pending, start] = useTransition()
+  const example = Math.round(1000 * (Number(v) || 0)) / 100
+  return (
+    <div className="panel" style={{ padding: 20, display: 'grid', gap: 14, maxWidth: 680 }}>
+      <p className="section-hint" style={{ margin: 0 }}>
+        B2B partners earn this % of every rupee their students pay (each installment as it is paid). A partner can have their own % (B2B Partners → Edit).
+        The % of a lead is fixed when the partner sends it, so a change here applies to leads sent from now on; what partners earned before stays as it was.
+      </p>
+      <label className="full-label">Default commission %<input type="number" min="0" max="100" step="0.5" value={v} onChange={(e) => setV(e.target.value)} style={{ maxWidth: 160 }} /></label>
+      <p className="section-hint" style={{ margin: 0 }}>Example: a student pays ₹1,000 of a ₹10,000 course → the partner earns ₹{example.toLocaleString('en-IN')}; on the remaining ₹9,000 they can expect ₹{(example * 9).toLocaleString('en-IN')} more.</p>
+      <Err msg={err} />
+      <div className="row-actions"><button type="button" className="button primary" disabled={pending} onClick={() => start(async () => { const r = await saveB2bDefaultPctAction(Number(v)); if (!r.ok) return setErr(r.error); setErr(''); notify('Commission % saved'); router.refresh() })}>{pending ? 'Saving…' : 'Save'}</button></div>
     </div>
   )
 }

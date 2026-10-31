@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
-import { boolean, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+import { type AnyPgColumn, boolean, date, index, integer, jsonb, numeric, pgEnum, pgTable, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { branches, courses, departments, leadCategories, lookups, users } from './core'
+import { b2bPartners } from './b2b'
 
 const id = () => uuid('id').primaryKey().defaultRandom()
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
@@ -144,6 +145,8 @@ export const enquiries = pgTable(
     categoryId: uuid('category_id').references(() => leadCategories.id), // lead category
     deletedAt: timestamp('deleted_at', { withTimezone: true }), // deleted leads are hidden by the database (policy not_deleted)
     deletedBy: uuid('deleted_by').references(() => users.id),
+    b2bPartnerId: uuid('b2b_partner_id').references((): AnyPgColumn => b2bPartners.id), // a lead sent by a B2B partner (migration 0116)
+    b2bPct: numeric('b2b_pct', { precision: 5, scale: 2 }), // the partner's commission %, fixed when the lead arrived
     legacyRef: text('legacy_ref'), // key from the old records, set only by the importer (insti.md §11)
     sourceUrl: text('source_url'), // a website lead: the page its form was sent from
     createdBy: uuid('created_by').references(() => users.id),
@@ -154,6 +157,7 @@ export const enquiries = pgTable(
     unique('enquiries_no_uq').on(t.enquiryNo),
     unique('enquiries_legacy_uq').on(t.branchId, t.legacyRef),
     index('enquiries_branch_status_idx').on(t.branchId, t.status),
+    index('enquiries_b2b_idx').on(t.b2bPartnerId).where(sql`b2b_partner_id IS NOT NULL`),
     index('enquiries_person_idx').on(t.personId),
     index('enquiries_assigned_idx').on(t.assignedTo, t.status),
     index('enquiries_created_idx').on(t.branchId, t.createdAt.desc()),

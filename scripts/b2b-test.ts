@@ -1,0 +1,124 @@
+// B2B partners against the real DB, in ONE rolled-back transaction: onboarding with a login, the partner's leads (form
+// and duplicates), the B2B inbox (to a branch; someone already a lead earns nothing), commission on what students pay
+// (fixed % per lead), expected income, payouts bringing the due to 0 and the next installment raising it again, and
+// that nobody sees what is not theirs.
+import { sql } from 'drizzle-orm'
+import { db, pool } from '../lib/db/client'
+import { branches, departments, lookups, users } from '../lib/db/schema'
+import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
+import { eq } from 'drizzle-orm'
+import { verifyPassword } from '../lib/auth/password'
+import { addPartnerLead, createPartner, listPartners, partnerFigures, partnerOf, partnerPortal, placeB2bLead, recordPayout, rejectB2bLead, updatePartner } from '../modules/b2b/service'
+import { createEnquiry } from '../modules/enquiries/service'
+import { createRegistration } from '../modules/registrations/service'
+import { recordPayment } from '../modules/fees/service'
+
+class Rollback extends Error {}
+let failed = 0
+const check = (n: string, ok: boolean, x = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? ' - ' + x : ''}`); if (!ok) failed++ }
+async function throws(tx: Tx, name: string, fn: () => Promise<unknown>, match?: RegExp) {
+  await tx.execute(sql`savepoint sp`)
+  try { await fn(); check(name, false, 'expected error') }
+  catch (e) { await tx.execute(sql`rollback to savepoint sp`); const msg = String(e) + ' ' + String((e as { cause?: unknown }).cause ?? ''); check(name, !match || match.test(msg), match ? msg.slice(0, 120) : '') }
+}
+const as = async (tx: Tx, a: Actor) => { await tx.execute(sql`reset role`); await applyTenant(tx, a) }
+/** As the server's own connection (withSystem): the app role, head office context. */
+const owner = async (tx: Tx) => { await tx.execute(sql`reset role`); await tx.execute(sql`set local role techcadd_app`); await tx.execute(sql`select set_config('app.is_super', 'true', true), set_config('app.role', 'system', true)`) }
+
+async function main() {
+  try {
+    await db.transaction(async (tx) => {
+      const [a] = await tx.insert(branches).values({ code: 'BB1', name: 'B2B Branch A', status: 'active' }).returning()
+      const mk = async (email: string, branchId: string | null) => (await tx.insert(users).values({ branchId, name: email, email, passwordHash: 'x' }).returning())[0]
+      const head: Actor = { userId: (await mk('b2b-head@test.invalid', null)).id, role: 'super_admin', branchId: null }
+      const counselor: Actor = { userId: (await mk('b2b-c@test.invalid', a.id)).id, role: 'counselor', branchId: a.id }
+      const mgr: Actor = { userId: (await mk('b2b-m@test.invalid', a.id)).id, role: 'branch_manager', branchId: a.id }
+      const [dept] = await tx.select().from(departments).limit(1)
+      const [cash] = await tx.select().from(lookups).where(sql`kind = 'payment_mode' and value ilike 'cash%'`).limit(1)
+      await tx.execute(sql`insert into app_config (key, config) values ('b2b', '{"defaultPct": 20}'::jsonb) on conflict (key) do update set config = excluded.config`)
+      await owner(tx) // the services run on the server's own connection
+
+      // ---- onboarding
+      const made = await createPartner(head, { businessName: 'Bright Future Coaching', contactPerson: 'Anil Kumar', phone: '9811100001', email: 'Bright@Test.invalid', city: 'Ludhiana', commissionPct: '' }, tx)
+      const [login] = await tx.select().from(users).where(eq(users.email, 'bright@test.invalid'))
+      const roles = (await tx.execute<{ role: string }>(sql`select role from user_roles where user_id = ${login.id}`)).rows.map((r) => r.role)
+      check('onboarded: a login (e-mail lower-cased, no branch, must change password) with the partner role; the password shown works', !!login && login.branchId === null && login.mustChangePassword && roles.join() === 'b2b_partner' && await verifyPassword(login.passwordHash, made.password))
+      await throws(tx, 'the same e-mail twice is refused', () => createPartner(head, { businessName: 'XYZ Co', contactPerson: 'Y Z', phone: '9811100002', email: 'bright@test.invalid', commissionPct: '' }, tx), /already has a login/)
+      await throws(tx, 'a branch manager cannot onboard partners (head office’s by default)', () => createPartner(mgr, { businessName: 'X', contactPerson: 'Y Z', phone: '9811100002', email: 'x@test.invalid', commissionPct: '' }, tx), /Forbidden/)
+      const partner = (await partnerOf(login.id, tx))!
+      const other = await createPartner(head, { businessName: 'Other Agency', contactPerson: 'Other Person', phone: '9811100003', email: 'other@test.invalid', commissionPct: 10 }, tx)
+
+      // ---- leads from the partner
+      check('a lead from the form, at the default 20%', await addPartnerLead(tx, partner, { name: 'Riya Sharma', phone: '+91 98222 00001', course: 'AutoCAD', location: 'Ludhiana' }) === 'created')
+      check('the same phone again: skipped', await addPartnerLead(tx, partner, { name: 'Riya S', phone: '9822200001' }) === 'skipped')
+      await throws(tx, 'a bad phone is refused', () => addPartnerLead(tx, partner, { name: 'Bad Number', phone: '12345' }), /10-digit/)
+      await addPartnerLead(tx, partner, { name: 'Aman Verma', phone: '9822200002' })
+      await addPartnerLead(tx, partner, { name: 'Spam Lead', phone: '9822200003' })
+      // the % is fixed when the lead arrives: a later change does not touch it
+      await updatePartner(head, partner.id, { businessName: partner.businessName, contactPerson: partner.contactPerson, phone: partner.phone, email: partner.email, commissionPct: 25 }, tx)
+      await addPartnerLead(tx, (await partnerOf(login.id, tx))!, { name: 'Late Lead', phone: '9822200004' })
+      const pcts = (await tx.execute<{ name: string; pct: string }>(sql`select name, commission_pct::text as pct from b2b_leads where partner_id = ${partner.id} order by created_at`)).rows
+      check('each lead keeps the % of the day it came (20, 20, 20, then 25)', pcts.map((r) => Number(r.pct)).join() === '20,20,20,25', JSON.stringify(pcts))
+
+      // ---- someone the branch already had: linked, no commission
+      await as(tx, counselor)
+      await createEnquiry(tx, counselor, { person: { firstName: 'Aman', lastName: 'Verma', phone: '9822200002' }, departmentId: dept.id }, { quiet: true })
+      await owner(tx)
+      const leads = (await tx.execute<{ id: string; name: string }>(sql`select id, name from b2b_leads where partner_id = ${partner.id}`)).rows
+      const idOf = (n: string) => leads.find((l) => l.name === n)!.id
+      const placed = await placeB2bLead(head, idOf('Riya Sharma'), a.id, tx)
+      const enq = await tx.execute<{ id: string; partner: string; pct: string; source: string }>(sql`select e.id, e.b2b_partner_id as partner, e.b2b_pct::text as pct, l.value as source from enquiries e left join lookups l on l.id = e.source_id where e.enquiry_no = ${placed.enquiryNo}`)
+      const e1 = enq.rows[0]
+      check('sent to a branch: a lead there with source B2B, the partner and the 20%', !placed.existing && e1.partner === partner.id && Number(e1.pct) === 20 && e1.source === 'B2B', JSON.stringify(e1))
+      await throws(tx, 'the same lead cannot be sent twice', () => placeB2bLead(head, idOf('Riya Sharma'), a.id, tx), /already sent/)
+      const ex = await placeB2bLead(head, idOf('Aman Verma'), a.id, tx)
+      const aman = (await tx.execute<{ partner: string | null; why: string | null }>(sql`select e.b2b_partner_id as partner, l.rejected_reason as why from b2b_leads l join enquiries e on e.id = l.enquiry_id where l.id = ${idOf('Aman Verma')}`)).rows[0]
+      check('already a lead of the branch: linked, marked, and no commission', ex.existing && aman.partner === null && /no commission/.test(aman.why ?? ''), JSON.stringify(aman))
+      await rejectB2bLead(head, idOf('Spam Lead'), 'Wrong number', tx)
+
+      // ---- the student registers and pays: commission on what is paid
+      await as(tx, counselor)
+      const reg = await createRegistration(tx, counselor, { enquiryId: e1.id, departmentId: dept.id, totalFee: 1000000, enrollmentDate: '2026-10-01' } as never, { quiet: true })
+      await recordPayment(tx, counselor, { registrationId: reg.id, amount: 100000, modeId: cash.id, nextInstallmentDate: '2026-12-01', nextInstallmentAmount: 900000 })
+      await owner(tx)
+      let f = (await partnerFigures(tx, partner.id)).get(partner.id)!
+      check('₹1,000 paid of ₹10,000 at 20%: earned ₹200, expected ₹1,800, due ₹200', f.registered === 1 && f.collected === 100000 && f.earned === 20000 && f.expected === 180000 && f.due === 20000 && f.fees === 1000000, JSON.stringify(f))
+      check('the counts: 4 leads, 2 not taken (turned down, already a lead), 1 registered, 1 waiting', f.leads === 4 && f.lost === 2 && f.registered === 1 && f.waiting === 1, JSON.stringify(f))
+
+      // ---- payout: due to 0; the next installment raises it again
+      await throws(tx, 'a branch manager cannot record payouts', () => recordPayout(mgr, { partnerId: partner.id, amount: 200, forMonth: '2026-10', paidOn: '2026-10-31' }, null, tx), /Forbidden/)
+      await recordPayout(head, { partnerId: partner.id, amount: 200, forMonth: '2026-10', paidOn: '2026-10-31', mode: 'UPI', txnRef: 'UTR123' }, { fileName: 'slip.pdf', mime: 'application/pdf', bytes: Buffer.from('%PDF-1.4 test') }, tx)
+      f = (await partnerFigures(tx, partner.id)).get(partner.id)!
+      check('after the payout: paid out ₹200, due ₹0', f.paidOut === 20000 && f.due === 0, JSON.stringify(f))
+      await as(tx, counselor)
+      await recordPayment(tx, counselor, { registrationId: reg.id, amount: 200000, modeId: cash.id, nextInstallmentDate: '2026-12-15', nextInstallmentAmount: 700000 })
+      await owner(tx)
+      f = (await partnerFigures(tx, partner.id)).get(partner.id)!
+      check('the next installment (₹2,000): earned ₹600, due ₹400, expected ₹1,400', f.earned === 60000 && f.due === 40000 && f.expected === 140000, JSON.stringify(f))
+
+      // ---- the portal: only their own
+      const mine = (await partnerPortal(login.id, tx))!
+      check('the partner portal: their leads, students (fees and income) and payouts', mine.leads.length === 4 && mine.students.length === 1 && mine.students[0].earned === 60000 && mine.students[0].pending === 700000 && mine.payouts.length === 1 && mine.months.some((m) => m.earned === 60000))
+      const otherLogin = (await tx.select().from(users).where(eq(users.email, 'other@test.invalid')))[0]
+      const theirs = (await partnerPortal(otherLogin.id, tx))!
+      check('another partner sees none of it', theirs.leads.length === 0 && theirs.students.length === 0 && theirs.payouts.length === 0 && theirs.partner.pct === 10)
+      // ---- staff: only with the B2B ticks
+      await as(tx, counselor)
+      check('staff without the B2B ticks see no partners (database)', (await tx.execute(sql`select 1 from b2b_partners`)).rows.length === 0)
+      await as(tx, head)
+      const list = await listPartners(tx, head, tx)
+      check('head office sees the partners with their figures', list.find((p) => p.id === partner.id)?.figures.due === 40000 && list.some((p) => p.id === other.id))
+      // switching a partner off closes their login
+      await owner(tx)
+      await updatePartner(head, partner.id, { businessName: partner.businessName, contactPerson: partner.contactPerson, phone: partner.phone, email: partner.email, commissionPct: 25, isActive: false }, tx)
+      check('a partner switched off: their login is off and the portal is closed', !(await tx.select().from(users).where(eq(users.id, login.id)))[0].isActive && (await partnerOf(login.id, tx)) === null)
+      throw new Rollback()
+    })
+  } catch (e) {
+    if (!(e instanceof Rollback)) { console.error(e); failed++ }
+  }
+  await pool.end()
+  console.log(failed ? `${failed} FAILED` : 'all checks passed (transaction rolled back, DB untouched)')
+  process.exit(failed ? 1 : 0)
+}
+main()

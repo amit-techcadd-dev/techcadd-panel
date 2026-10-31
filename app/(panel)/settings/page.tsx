@@ -69,11 +69,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
 
   // maintenance mode: head office with its tick
   const maintenance = b.isSuper && b.ok('maintenance', 'setting') ? (await getConfig('maintenance')).config : null
+  // B2B: the default commission % (whoever holds the tick)
+  const b2b = b.ok('commission', 'b2b') ? (await getConfig('b2b')).config : null
 
   return (
     <SettingsTabs
       tab={tab ?? 'rules'}
-      data={{ rules: base.rules, canEdit, integrations: base.integrations, branchEmail, admin, maintenance }}
+      data={{ rules: base.rules, canEdit, integrations: base.integrations, branchEmail, admin, maintenance, b2b }}
       signatures={canLetters ? <CertificateSignatures key="signatures" choice={base.choice} signer={base.signer} image={base.image} canEdit={canLetters} /> : null}
     />
   )

@@ -27,7 +27,7 @@ const newSid = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint
 
 // The primary role only decides the database context: super_admin (all branches), student (portal), else staff.
 // What a person may DO comes from the union of all their roles' permissions (see getActor).
-const ROLE_PRIORITY: Role[] = ['super_admin', 'student', 'branch_manager', 'academic_manager', 'accountant', 'counselor', 'telecaller', 'trainer', 'helpdesk', 'support', 'front_desk']
+const ROLE_PRIORITY: Role[] = ['super_admin', 'student', 'b2b_partner', 'branch_manager', 'academic_manager', 'accountant', 'counselor', 'telecaller', 'trainer', 'helpdesk', 'support', 'front_desk']
 export const primaryRole = (roles: Role[]): Role => ROLE_PRIORITY.find((r) => roles.includes(r)) ?? [...roles].sort()[0]
 
 const key = () => {

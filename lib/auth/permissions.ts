@@ -6,14 +6,14 @@ export const RESOURCES = [
   'branch', 'user', 'role', 'catalog', 'setting',
   'call', 'enquiry', 'lead', 'weblead', 'registration', 'document', 'reglink', 'transfer', 'share', 'fee', 'receipt',
   'batch', 'attendance', 'assessment', 'teaching', 'certificate', 'internship', 'report', 'audit',
-  'expense', 'helpdesk', 'announcement', 'template', 'overdue', 'branchmail', 'recycle', 'broadcast', 'event', 'certdesign', 'printing',
+  'expense', 'b2b', 'helpdesk', 'announcement', 'template', 'overdue', 'branchmail', 'recycle', 'broadcast', 'event', 'certdesign', 'printing',
 ] as const
 export type Resource = (typeof RESOURCES)[number]
 /** Every kind of tick. Each area offers only the ones that make sense for it (SPEC below). */
 export const ACTIONS = [
   'read', 'pii', 'money', 'idproof', 'all', 'create', 'update', 'followup', 'fee', 'status', 'backdate', 'members', 'trainer', 'plan', 'discount', 'request',
   'approve', 'reject', 'complete', 'clear', 'assign', 'activate', 'staff', 'roles', 'password', 'numbering', 'refund', 'cancel', 'print', 'campaigns',
-  'security', 'integrations', 'letters', 'categories', 'budget', 'import', 'maintenance', 'export', 'restore', 'delete',
+  'security', 'integrations', 'letters', 'categories', 'budget', 'import', 'maintenance', 'payout', 'commission', 'export', 'restore', 'delete',
 ] as const
 export type Action = (typeof ACTIONS)[number]
 export type Perm = `${Resource}:${Action}`
@@ -200,6 +200,14 @@ const SPEC: Record<Resource, Spec> = {
     cancel: ['Cancel', 'Cancel an internship.'],
     delete: ['Delete', 'Delete an internship with no letter issued (it waits 30 days in the Recycle Bin).'],
   } },
+  b2b: { label: 'B2B partners', about: 'Businesses that send leads for a commission: their logins, their leads (sent to a branch from the B2B inbox), their students and their payouts. Every branch’s.', actions: {
+    read: ['See', 'Open B2B Partners: the partners, their leads, students, earnings and payouts.'],
+    create: ['Onboard partners', 'Add a business partner and give them their login (the password is shown once).'],
+    update: ['Edit partners', 'Change a partner’s details and commission %, reset their password, switch them off.'],
+    assign: ['Send leads to a branch', 'Send a partner’s lead from the B2B inbox to a branch (it becomes a lead there, source B2B), or turn it down.'],
+    payout: ['Record payouts', 'Record what is paid to a partner, with its proof (the amount due goes down).'],
+    commission: ['Commission %', 'Set the default commission % partners earn on what their students pay (Settings → B2B).'],
+  } },
   expense: { label: 'Expenses', about: 'Money going out of the branch (rent, salaries, bills…), with its proof. Collections minus expenses = net profit.', actions: {
     read: ['See', 'Open Expenses: each expense, its category, amount, remark and proof; and the net profit next to the collection (dashboard, Collections, Graphs; with Reports → “See money”).'],
     create: ['Add', 'Add an expense and upload its proof (bill, receipt).'],
@@ -276,7 +284,7 @@ export const ALL_PERMS: Perm[] = RESOURCES.flatMap((r) => (ACTIONS.filter((a) =>
 // How Roles & Permissions groups the areas. Every resource must sit in exactly one group (pnpm test:unit checks it),
 // or it could not be ticked.
 export const PERM_GROUPS: { title: string; hint: string; areas: Resource[] }[] = [
-  { title: 'Leads & admissions', hint: 'From the first call to an admitted student', areas: ['call', 'enquiry', 'lead', 'weblead', 'registration', 'document', 'reglink', 'transfer', 'share'] },
+  { title: 'Leads & admissions', hint: 'From the first call to an admitted student', areas: ['call', 'enquiry', 'lead', 'weblead', 'b2b', 'registration', 'document', 'reglink', 'transfer', 'share'] },
   { title: 'Fees & expenses', hint: 'Money coming in and going out', areas: ['fee', 'receipt', 'expense'] },
   { title: 'Academics', hint: 'Classes, teaching, grades and certificates', areas: ['batch', 'attendance', 'assessment', 'teaching', 'certificate', 'printing', 'internship'] },
   { title: 'Students & messages', hint: 'Help desk, notices, e-mail wording, the branch mailbox and bulk WhatsApp', areas: ['helpdesk', 'announcement', 'template', 'branchmail', 'broadcast'] },
@@ -294,14 +302,14 @@ export function withRequired(perms: readonly string[]): string[] {
 }
 
 /** super = every permission, all branches. student = the student portal only. staff = what the role lists, in their branch. */
-export type RoleKind = 'super' | 'staff' | 'student'
+export type RoleKind = 'super' | 'staff' | 'student' | 'partner'
 export type RoleDef = { key: string; name: string; description: string; kind: RoleKind; locked: boolean; perms: Perm[] }
 
 const p = (r: Resource, ...a: Action[]) => a.map((x) => `${r}:${x}` as Perm)
 /** Shared by every branch (the branch list, roles, courses, global rules and connections), so only head office holds these. */
 const HEAD_OFFICE: Perm[] = [...p('branch', 'read', 'create', 'update', 'activate', 'staff', 'numbering', 'delete'), ...p('role', 'read', 'update'), ...p('catalog', 'update', 'approve', 'delete'),
   ...p('setting', 'update', 'security', 'integrations', 'letters', 'maintenance'), ...p('weblead', 'assign', 'import'), ...p('broadcast', 'campaigns'),
-  ...p('teaching', 'approve'), ...p('certificate', 'delete'), ...p('expense', 'categories'), ...p('recycle', 'read', 'update', 'delete')]
+  ...p('teaching', 'approve'), ...p('certificate', 'delete'), ...p('expense', 'categories'), ...p('b2b', 'read', 'create', 'update', 'assign', 'payout', 'commission'), ...p('recycle', 'read', 'update', 'delete')]
 /** A branch manager runs the branch but does not teach (is not listed as a trainer). */
 const NOT_MANAGER: Perm[] = [...HEAD_OFFICE, ...p('teaching', 'read')]
 export const DEFAULT_ROLES: RoleDef[] = [
@@ -339,6 +347,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
     ...p('certificate', 'read', 'create', 'export'), ...p('internship', 'read', 'create', 'update'), ...p('announcement', 'read')] },
   { key: 'front_desk', name: 'Front Desk', kind: 'staff', locked: false, description: 'Walk-ins: logs calls and enquiries.', perms: [
     ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export')] },
+  { key: 'b2b_partner', name: 'B2B Partner', kind: 'partner', locked: true, description: 'A business partner: sends leads and sees their own leads, students, fees and income in the partner portal.', perms: [] },
   { key: 'student', name: 'Student', kind: 'student', locked: true, description: 'Student portal: own fees, receipts, classes and certificate.', perms: [
     ...p('fee', 'read'), ...p('receipt', 'read', 'print'), ...p('attendance', 'read'), ...p('certificate', 'read', 'create')] },
 ]
@@ -381,7 +390,7 @@ export const isManagementPerm = (perm: string) => {
  * Day-to-day permissions (e.g. marking attendance) do not count, so a branch head can still add trainers.
  */
 export function mayGrant(granter: { isSuper: boolean; perms: readonly string[] }, role: { kind: string; permissions: readonly string[] }): boolean {
-  if (granter.isSuper) return role.kind !== 'student'
+  if (granter.isSuper) return role.kind !== 'student' && role.kind !== 'partner'
   if (role.kind !== 'staff' || role.permissions.includes('user:create')) return false
   const own = new Set(granter.perms)
   return role.permissions.filter(isManagementPerm).every((p) => own.has(p))

@@ -29,6 +29,7 @@ async function assertMayGrant(tx: Tx, actor: Actor, keys: string[]) {
   const missing = keys.filter((k) => !rows.some((r) => r.key === k))
   if (missing.length) throw new Error(`Unknown role: ${missing.join(', ')}`)
   if (rows.some((r) => r.kind === 'student')) throw new Error('Student logins are created from the Students screen')
+  if (rows.some((r) => r.kind === 'partner')) throw new Error('Partner logins are made on the B2B Partners page')
   const granter = { isSuper: actor.role === 'super_admin', perms: actor.perms ?? (actor.roles ?? [actor.role]).flatMap((k) => DEFAULT_ROLE[k]?.perms ?? []) }
   const tooBig = rows.filter((r) => !mayGrant(granter, r))
   if (tooBig.length) throw new Error(`Forbidden: you cannot create this role (${tooBig.map((r) => r.name).join(', ')})`)
@@ -64,7 +65,7 @@ export async function listUsers(tx: Tx, actor: Actor): Promise<StaffRow[]> {
     from users u left join branches b on b.id = u.branch_id
     where u.deleted_at is null
       -- staff only: a student's portal login is looked after on the Students screen
-      and not exists (select 1 from user_roles ur join roles ro on ro.key = ur.role where ur.user_id = u.id and ro.kind = 'student')
+      and not exists (select 1 from user_roles ur join roles ro on ro.key = ur.role where ur.user_id = u.id and ro.kind in ('student', 'partner')) -- partners: on B2B Partners
     order by u.created_at desc`)
   return res.rows.map((r) => ({
     id: r.id, name: r.name, email: r.email, phone: r.phone, roles: r.roles, branchCode: r.code, branchName: r.bname, isActive: r.is_active,
