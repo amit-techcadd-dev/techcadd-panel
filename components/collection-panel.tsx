@@ -7,6 +7,7 @@ import { DateInput } from '@/components/date-input'
 import { paymentChannel } from '@/modules/fees/plan'
 import type { CollectionReport } from '@/modules/fees/collection'
 import { useNavRouter } from '@/components/nav-progress'
+import { ProfitBars, ProfitLegend } from '@/components/profit-bars'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 /** ₹1.2L / ₹45K: short amounts for axis ticks. */
@@ -98,6 +99,20 @@ export function CollectionPanel({ report: r, today, branchId, modeId, paymentMod
         <div><strong>{inr(online)}</strong><span>Online ({r.total ? Math.round(online * 100 / r.total) : 0}%)</span></div>
         <div><strong>{inr(r.total - online)}</strong><span>Offline: cash and cheques ({r.total ? 100 - Math.round(online * 100 / r.total) : 0}%)</span></div>
       </div>
+
+      {/* money out and what is left: with Expenses → See */}
+      {r.expenses && (
+        <div className="panel col-business">
+          <div className="panel-header"><div><h2>Net profit</h2><span>Fees collected minus the expenses entered for {single ? 'this day' : 'this period'}{branches.length ? (branchId ? ' in this branch' : ' in every branch and head office') : ' in this branch'}{modeId ? ' (collection of this mode only; expenses of every mode)' : ''}. <a href={`/expenses?${new URLSearchParams(Object.entries({ from: r.from, to: r.to, branch: branchId }).filter(([, v]) => v))}`}>See the expenses</a></span></div></div>
+          <div className="table-summary">
+            <div><strong className="text-green">{inr(r.total)}</strong><span>Collected</span></div>
+            <div><strong className="text-red">{inr(r.expenses.total)}</strong><span>Expenses</span></div>
+            <div><strong className={r.expenses.net < 0 ? 'text-red' : 'text-green'}>{r.expenses.net < 0 ? '−' : ''}{inr(Math.abs(r.expenses.net))}</strong><span>Net profit{r.total ? ` · ${Math.round((r.expenses.net * 100) / r.total)}% margin` : ''}</span></div>
+          </div>
+          {!single && <><div className="panel-header" style={{ marginTop: 8 }}><div><span>Collected against expenses per {r.by}.</span></div><ProfitLegend /></div>
+            <ProfitBars series={r.series.map((s, i) => ({ key: s.key, collected: s.total, spent: r.expenses!.series[i] ?? 0 }))} height={220} /></>}
+        </div>
+      )}
 
       {/* the business of the period's admissions: what they agreed to pay, what came in, and where the rest stands */}
       <div className="panel col-business">

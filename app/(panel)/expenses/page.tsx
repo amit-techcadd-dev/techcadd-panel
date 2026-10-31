@@ -1,0 +1,34 @@
+export const dynamic = 'force-dynamic'
+import { ExpensesPanel } from '@/components/expenses-panel'
+import { requirePage } from '@/lib/panel/base'
+import { withTenant } from '@/lib/db/withTenant'
+import { todayIST } from '@/lib/ist'
+import { cachedCatalogs } from '@/modules/catalog/service'
+import { expenseReport, listExpenseCategories } from '@/modules/expenses/service'
+
+const ISO = /^\d{4}-\d{2}-\d{2}$/
+
+// Expenses: money going out (this month unless another period is picked), by category and branch, with the proof; and
+// the net profit (fees collected - expenses). Period and filters live in the address, as on Collections.
+export default async function Page({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; branch?: string; category?: string; q?: string }> }) {
+  const { actor, isSuper, branches, ok } = await requirePage('Expenses')
+  const sp = await searchParams
+  const t = todayIST()
+  const from = sp.from && ISO.test(sp.from) && sp.from <= t ? sp.from : `${t.slice(0, 8)}01`
+  const to = sp.to && ISO.test(sp.to) && sp.to >= from && sp.to <= t ? sp.to : t
+  // head office: every branch (and its own expenses) or one; branch staff: their own branch
+  const branchId = isSuper ? sp.branch || null : null
+  const d = await withTenant(actor, async (tx) => ({
+    report: await expenseReport(tx, actor, { from, to, branchId, categoryId: sp.category || null, q: sp.q || null }),
+    categories: await listExpenseCategories(tx, actor),
+    catalogs: await cachedCatalogs(tx),
+  }))
+  return (
+    <ExpensesPanel
+      report={d.report} today={t} branchId={branchId ?? ''} categoryId={sp.category ?? ''} q={sp.q ?? ''}
+      categories={d.categories} paymentModes={d.catalogs.paymentModes} isSuper={isSuper} me={actor.userId}
+      branches={isSuper ? branches.map((b) => ({ id: b.id, name: b.name })) : []} actingBranchId={actor.branchId}
+      can={{ create: ok('create', 'expense'), update: ok('update', 'expense'), delete: ok('delete', 'expense'), categories: isSuper && ok('categories', 'expense'), collection: ok('read', 'fee') || ok('money', 'report') }}
+    />
+  )
+}

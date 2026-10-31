@@ -10,7 +10,7 @@ import { ownerDb as db } from '@/lib/db/client' // owner: TRUNCATE / purge (see 
 import { dropCache } from '@/lib/cache'
 import { log } from '@/lib/log'
 
-const KEEP = ['users', 'user_roles', 'roles', 'settings', 'app_config', 'letter_templates', 'signature_images', 'lookups', 'lead_categories', 'departments', 'api_keys', 'webhooks', 'web_leads']
+const KEEP = ['users', 'user_roles', 'roles', 'settings', 'app_config', 'letter_templates', 'signature_images', 'lookups', 'lead_categories', 'expense_categories', 'departments', 'api_keys', 'webhooks', 'web_leads']
 const LAST = ['users', 'branches'] // emptied by DELETE at the end (other kept tables point at them)
 export const RESET_PHRASE = 'DELETE ALL DATA'
 
@@ -23,7 +23,7 @@ export type ResetPreview = { remove: { table: string; rows: number }[]; keep: { 
 const LABEL: Record<string, string> = {
   branches: 'Branches', courses: 'Courses', persons: 'People (students and lead contacts)', registrations: 'Registrations', enquiries: 'Leads (made in the panel or placed from websites)',
   calls: 'Random calls', payments: 'Payments', receipts: 'Receipts', installments: 'Installments', fee_ledger: 'Fee records', batches: 'Batches', attendance: 'Attendance marks',
-  certificates: 'Certificates', certificate_requests: 'Certificate requests', internships: 'Internships', registration_documents: 'Documents', notifications: 'Messages (reminders)', audit_logs: 'Activity log',
+  certificates: 'Certificates', certificate_requests: 'Certificate requests', internships: 'Internships', registration_documents: 'Documents', expenses: 'Expenses', expense_files: 'Expense proof files', notifications: 'Messages (reminders)', audit_logs: 'Activity log',
 }
 export const tableLabel = (t: string) => LABEL[t] ?? t.replace(/_/g, ' ')
 

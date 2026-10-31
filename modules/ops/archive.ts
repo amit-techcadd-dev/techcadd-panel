@@ -11,7 +11,7 @@ import type { Actor, Tx } from '@/lib/db/withTenant'
 export const ARCHIVE_LABEL: Record<string, string> = {
   transfer: 'Transfer request', share: 'Class request', ticket: 'Ticket', cert_request: 'Certificate request', internship: 'Internship',
   event: 'Event', department: 'Course category', lead_category: 'Lead category', help_request: 'Help request', branch: 'Branch',
-  test: 'Test', document: 'Document', letter_template: 'Letter template', announcement_template: 'Ready-made announcement',
+  test: 'Test', document: 'Document', letter_template: 'Letter template', announcement_template: 'Ready-made announcement', expense: 'Expense',
 }
 const uuid = z.string().uuid()
 const TABLE = /^[a-z_]+$/

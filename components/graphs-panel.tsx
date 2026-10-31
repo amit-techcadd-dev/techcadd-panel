@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation'
 import { DateInput } from '@/components/date-input'
 import type { Graphs } from '@/modules/reports/graphs'
 import { useNavRouter } from '@/components/nav-progress'
+import { inr as signed, ProfitBars, ProfitLegend } from '@/components/profit-bars'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const short = (paise: number) => { const r = paise / 100; return r >= 1e7 ? `₹${+(r / 1e7).toFixed(1)}Cr` : r >= 1e5 ? `₹${+(r / 1e5).toFixed(1)}L` : r >= 1000 ? `₹${+(r / 1000).toFixed(1)}K` : `₹${r}` }
@@ -89,6 +90,8 @@ export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Gra
         <div><strong>{g.totals.registrations.toLocaleString('en-IN')}</strong><span>Registrations</span></div>
         <div><strong className={g.totals.discontinued ? 'text-red' : ''}>{g.totals.discontinued.toLocaleString('en-IN')}</strong><span>Discontinued</span></div>
         <div><strong>{rs(g.totals.collected)}</strong><span>Collected</span></div>
+        {g.money && g.profit && <div><strong className="text-red">{inr(g.profit.spent)}</strong><span>Expenses</span></div>}
+        {g.money && g.profit && <div><strong className={g.profit.netProfit < 0 ? 'text-red' : 'text-green'}>{signed(g.profit.netProfit)}</strong><span>Net profit</span></div>}
       </div>
 
       <h2 className="gr-section">Over time</h2>
@@ -158,6 +161,16 @@ export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Gra
           <Donut items={g.modes.map((x) => ({ name: x.name, value: x.total }))} money unit="" />
         </div>
       </div>}
+      {g.money && g.profit && <>
+        <div className="panel">
+          <div className="panel-header"><div><h2>Collected against expenses per {g.by}</h2><span>Money in (green) and money out (red). Net profit in the period: <strong className={g.profit.netProfit < 0 ? 'text-red' : 'text-green'}>{signed(g.profit.netProfit)}</strong>. Point at a pair for its net profit.</span></div><ProfitLegend /></div>
+          <ProfitBars series={g.series.map((s, i) => ({ key: s.key, collected: s.collected, spent: g.profit!.series[i] ?? 0 }))} />
+        </div>
+        <div className="panel">
+          <div className="panel-header"><div><h2>Net profit per month — last 12 months</h2><span>Fees collected against expenses each month, up to {mon(g.to.slice(0, 7))}.</span></div><ProfitLegend /></div>
+          <ProfitBars series={g.months.map((m, i) => ({ key: m.key, collected: m.collected, spent: g.profit!.months[i] ?? 0 }))} height={220} />
+        </div>
+      </>}
 
       <h2 className="gr-section">Hold and discontinued</h2>
       <div className="table-summary">
@@ -250,8 +263,10 @@ export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Gra
         <div className="panel table-panel">
           <div className="panel-header"><div><h2>Branches side by side</h2><span>Leads, registrations and money per branch in this period. Conversion = registrations ÷ leads.</span></div></div>
           <div className="table-scroll"><table>
-            <thead><tr><th>Branch</th><th>Leads</th><th>Registrations</th><th>Conversion</th><th>Collected</th></tr></thead>
-            <tbody>{g.branches.map((b) => <tr key={b.name}><td><strong>{b.name}</strong></td><td><Cell v={b.leads} max={Math.max(...g.branches.map((x) => x.leads), 1)} /></td><td><Cell v={b.registrations} max={Math.max(...g.branches.map((x) => x.registrations), 1)} /></td><td>{pct(b.registrations, b.leads)}%</td><td>{rs(b.collected)}</td></tr>)}</tbody>
+            <thead><tr><th>Branch</th><th>Leads</th><th>Registrations</th><th>Conversion</th><th>Collected</th>{g.money && g.profit && <><th>Expenses</th><th>Net profit</th></>}</tr></thead>
+            <tbody>{g.branches.map((b, i) => <tr key={b.name}><td><strong>{b.name}</strong></td><td><Cell v={b.leads} max={Math.max(...g.branches.map((x) => x.leads), 1)} /></td><td><Cell v={b.registrations} max={Math.max(...g.branches.map((x) => x.registrations), 1)} /></td><td>{pct(b.registrations, b.leads)}%</td><td>{rs(b.collected)}</td>
+              {g.money && g.profit && <><td>{inr(g.profit.branches[i] ?? 0)}</td><td className={b.collected - (g.profit.branches[i] ?? 0) < 0 ? 'text-red' : 'text-green'}>{signed(b.collected - (g.profit.branches[i] ?? 0))}</td></>}</tr>)}
+              {g.money && g.profit && g.profit.headOffice > 0 && <tr><td><strong>Head office</strong><small>its own expenses</small></td><td /><td /><td /><td>—</td><td>{inr(g.profit.headOffice)}</td><td className="text-red">{signed(-g.profit.headOffice)}</td></tr>}</tbody>
           </table></div>
         </div>
       </>)}

@@ -56,7 +56,7 @@ export async function proxy(req: NextRequest) {
   }
   return withCsp(req)
 }
-const UPLOADED_FILE = /^\/(documents\/[^/]+|receipts\/[^/]+\/slip\/[^/]+|api\/notes\/[^/]+|api\/syllabus\/[^/]+)\/?$/
+const UPLOADED_FILE = /^\/(documents\/[^/]+|expense-files\/[^/]+|receipts\/[^/]+\/slip\/[^/]+|api\/notes\/[^/]+|api\/syllabus\/[^/]+)\/?$/
 
 export const config = {
   matcher: ['/((?!_next/|api/health|api/jobs/|api/webhooks/|api/v1/|api/app/|favicon|icon|apple-icon|placeholder|.*\\.(?:png|jpg|svg|ico|webp)$).*)'],

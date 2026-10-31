@@ -6,6 +6,7 @@ import { sql, type SQL } from 'drizzle-orm'
 import { assertCan } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { NOT_TRANSFERRED_IN } from '@/lib/report-filters'
+import { expenseByBranch, expenseSeries, seesExpenses } from '@/modules/expenses/service'
 import { holdGraphs, type HoldGraphs } from '@/modules/reports/statuses'
 
 export type GraphPoint = { key: string; calls: number; leads: number; visits: number; registrations: number; collected: number
@@ -30,6 +31,8 @@ export type Graphs = {
   statuses: { name: string; count: number }[] // the period's leads by where they stand now
   modes: { name: string; count: number; total: number }[] // money by mode of payment
   holds: HoldGraphs // students put on hold / discontinued / resumed, and the money behind them
+  /** with Expenses → See: money out next to money in, per point of `series`, per month of `months` and per branch */
+  profit: { spent: number; netProfit: number; series: number[]; months: number[]; branches: number[]; headOffice: number } | null
 }
 
 export async function graphs(tx: Tx, actor: Actor, q: { from: string; to: string; branchId: string | null }): Promise<Graphs> {
@@ -123,7 +126,24 @@ export async function graphs(tx: Tx, actor: Actor, q: { from: string; to: string
   series.forEach((s, i) => { s.discontinued = holds.series[i]?.discontinued ?? 0 })
   totals.discontinued = holds.totals.discontinued
 
+  // money out: expenses per point, per month (the 12 months) and per branch; net profit = collected - expenses
+  let profit: Graphs['profit'] = null
+  if (seesExpenses(actor)) {
+    const sp = await expenseSeries(tx, actor, { from: q.from, to: q.to, branchId: b, by })
+    const mFrom = months[0]?.k ? `${months[0].k}-01` : q.from
+    const sm = await expenseSeries(tx, actor, { from: mFrom, to: q.to, branchId: b, by: 'month' })
+    const sb = await expenseByBranch(tx, actor, { from: q.from, to: q.to, branchId: b })
+    const brIds = (await rows<{ id: string; name: string }>(sql`select id, name from branches where is_active and (${b}::uuid is null or id = ${b}::uuid) order by name`))
+    const spentSeries = keys.map((k) => sp.get(k) ?? 0)
+    const spent = spentSeries.reduce((a, c) => a + c, 0)
+    profit = {
+      spent, netProfit: totals.collected - spent, series: spentSeries, months: months.map((m) => sm.get(m.k) ?? 0),
+      branches: brIds.map((x) => sb.get(x.id) ?? 0), headOffice: b ? 0 : sb.get('head-office') ?? 0,
+    }
+  }
+
   return withMoney(actor, {
+    profit,
     from: q.from, to: q.to, by, series, totals, holds,
     months: months.map((m) => ({ key: m.k, leads: n(m.leads), registrations: n(m.registrations), collected: n(m.collected) })),
     regCourses: regCourses.map((r) => ({ name: r.name, count: n(r.count), fee: n(r.fee) })),

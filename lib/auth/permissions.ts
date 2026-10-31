@@ -6,14 +6,14 @@ export const RESOURCES = [
   'branch', 'user', 'role', 'catalog', 'setting',
   'call', 'enquiry', 'lead', 'weblead', 'registration', 'document', 'reglink', 'transfer', 'share', 'fee', 'receipt',
   'batch', 'attendance', 'assessment', 'teaching', 'certificate', 'internship', 'report', 'audit',
-  'helpdesk', 'announcement', 'template', 'overdue', 'branchmail', 'recycle', 'broadcast', 'event', 'certdesign', 'printing',
+  'expense', 'helpdesk', 'announcement', 'template', 'overdue', 'branchmail', 'recycle', 'broadcast', 'event', 'certdesign', 'printing',
 ] as const
 export type Resource = (typeof RESOURCES)[number]
 /** Every kind of tick. Each area offers only the ones that make sense for it (SPEC below). */
 export const ACTIONS = [
   'read', 'pii', 'money', 'idproof', 'all', 'create', 'update', 'followup', 'fee', 'status', 'backdate', 'members', 'trainer', 'plan', 'discount', 'request',
   'approve', 'reject', 'complete', 'clear', 'assign', 'activate', 'staff', 'roles', 'password', 'numbering', 'refund', 'cancel', 'print', 'campaigns',
-  'security', 'integrations', 'letters', 'export', 'restore', 'delete',
+  'security', 'integrations', 'letters', 'categories', 'export', 'restore', 'delete',
 ] as const
 export type Action = (typeof ACTIONS)[number]
 export type Perm = `${Resource}:${Action}`
@@ -189,6 +189,14 @@ const SPEC: Record<Resource, Spec> = {
     cancel: ['Cancel', 'Cancel an internship.'],
     delete: ['Delete', 'Delete an internship with no letter issued (it waits 30 days in the Recycle Bin).'],
   } },
+  expense: { label: 'Expenses', about: 'Money going out of the branch (rent, salaries, bills…), with its proof. Collections minus expenses = net profit.', actions: {
+    read: ['See', 'Open Expenses: each expense, its category, amount, remark and proof; and the net profit next to the collection (dashboard, Collections, Graphs; with Reports → “See money”).'],
+    create: ['Add', 'Add an expense and upload its proof (bill, receipt).'],
+    update: ['Edit', 'Change an expense and add or remove its proof.'],
+    delete: ['Delete', 'Delete an expense entered by mistake (it waits 30 days in the Recycle Bin).'],
+    export: ['Download', 'Download the expenses (Excel / CSV).'],
+    categories: ['Categories', 'Keep the list of expense categories every branch picks from (head office).'],
+  } },
   report: { label: 'Dashboard & reports', about: 'The dashboard numbers, the reports and the graphs.', actions: {
     read: ['See', 'See the dashboard, reports and graphs: leads, admissions, students (money only with “See money”).'],
     money: ['See money', 'See fees collected, dues and money by branch, course and payment mode.'],
@@ -256,7 +264,7 @@ export const ALL_PERMS: Perm[] = RESOURCES.flatMap((r) => (ACTIONS.filter((a) =>
 // or it could not be ticked.
 export const PERM_GROUPS: { title: string; hint: string; areas: Resource[] }[] = [
   { title: 'Leads & admissions', hint: 'From the first call to an admitted student', areas: ['call', 'enquiry', 'lead', 'weblead', 'registration', 'document', 'reglink', 'transfer', 'share'] },
-  { title: 'Fees', hint: 'Money coming in', areas: ['fee', 'receipt'] },
+  { title: 'Fees & expenses', hint: 'Money coming in and going out', areas: ['fee', 'receipt', 'expense'] },
   { title: 'Academics', hint: 'Classes, teaching, grades and certificates', areas: ['batch', 'attendance', 'assessment', 'teaching', 'certificate', 'printing', 'internship'] },
   { title: 'Students & messages', hint: 'Help desk, notices, e-mail wording, the branch mailbox and bulk WhatsApp', areas: ['helpdesk', 'announcement', 'template', 'branchmail', 'broadcast'] },
   { title: 'Events', hint: 'Seminars, workshops and webinars: sign-up link, quiz and e-mailed certificates', areas: ['event', 'certdesign'] },
@@ -280,7 +288,7 @@ const p = (r: Resource, ...a: Action[]) => a.map((x) => `${r}:${x}` as Perm)
 /** Shared by every branch (the branch list, roles, courses, global rules and connections), so only head office holds these. */
 const HEAD_OFFICE: Perm[] = [...p('branch', 'read', 'create', 'update', 'activate', 'staff', 'numbering', 'delete'), ...p('role', 'read', 'update'), ...p('catalog', 'update', 'approve', 'delete'),
   ...p('setting', 'update', 'security', 'integrations', 'letters'), ...p('weblead', 'assign'), ...p('broadcast', 'campaigns'),
-  ...p('teaching', 'approve'), ...p('certificate', 'delete'), ...p('recycle', 'read', 'update', 'delete')]
+  ...p('teaching', 'approve'), ...p('certificate', 'delete'), ...p('expense', 'categories'), ...p('recycle', 'read', 'update', 'delete')]
 /** A branch manager runs the branch but does not teach (is not listed as a trainer). */
 const NOT_MANAGER: Perm[] = [...HEAD_OFFICE, ...p('teaching', 'read')]
 export const DEFAULT_ROLES: RoleDef[] = [
@@ -302,7 +310,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'accountant', name: 'Accountant', kind: 'staff', locked: false, description: 'Checks the fees admissions collects (remarks to fix), approves fee changes and discounts; clears fees and issues course and project certificates.', perms: [
     ...p('catalog', 'read'), ...p('enquiry', 'read', 'export'), ...p('registration', 'read', 'money', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'),
     ...p('fee', 'read', 'discount', 'plan', 'update', 'clear', 'export'), ...p('announcement', 'read'), ...p('receipt', 'read', 'print'),
-    ...p('certificate', 'read', 'clear', 'approve', 'reject', 'export'), ...p('report', 'read', 'money', 'export')] },
+    ...p('certificate', 'read', 'clear', 'approve', 'reject', 'export'), ...p('report', 'read', 'money', 'export'), ...p('expense', 'read', 'create', 'update', 'export')] },
   { key: 'hr', name: 'HR', kind: 'staff', locked: false, description: 'Interns: adds them and issues internship selection letters and completion certificates.', perms: [
     ...p('catalog', 'read'), ...p('registration', 'read', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'), ...p('internship', 'read', 'create', 'update', 'approve', 'cancel', 'delete'), ...p('announcement', 'read')] },
   { key: 'printing', name: 'Printing', kind: 'staff', locked: false, description: 'Prints the certificates: each one issued shows up in their queue; downloading it marks it printed.', perms: [

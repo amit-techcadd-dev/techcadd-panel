@@ -21,6 +21,7 @@ import { leaderboards } from '@/modules/reports/leaderboards'
 import { listWebLeads } from '@/modules/web-leads/service'
 import { getEvent } from '@/modules/events/service'
 import { todayIST } from '@/lib/ist'
+import { expenseExportRows } from '@/modules/expenses/service'
 
 export const MAX_ROWS = 10000
 type Def = { title: string; module: ModuleKey; perm: [Action, Resource]; columns: Column[]; rows: (tx: Tx, actor: Actor, q: ListQuery) => Promise<Cell[][]> }
@@ -107,6 +108,17 @@ export const EXPORTS: Record<string, Def> = {
       const ev = /^[0-9a-f-]{36}$/i.test(q.f?.event ?? '') ? await getEvent(tx, actor, q.f!.event!) : null
       if (!ev) return []
       return ev.participants.map((p) => [p.name, p.email, p.mobile, p.organisation, p.score, p.total, p.passed == null ? '' : yes(p.passed), p.certNo, p.mailedAt, p.mailError, p.createdAt])
+    },
+  },
+  // the screen's period (from / to, this month when none), branch (f.branch, head office), category (f.category) and search
+  expenses: {
+    title: 'Expenses', module: 'Expenses', perm: ['export', 'expense'],
+    columns: [D('Date'), T('Category'), T('Branch'), M('Amount'), T('Paid to'), T('Mode'), T('Remark', 40), N('Proof files'), T('Added by'), DT('Added')],
+    rows: async (tx, actor, q) => {
+      const t = todayIST()
+      const from = q.from || `${t.slice(0, 8)}01`, to = q.to || t
+      return (await expenseExportRows(tx, actor, { from, to: to < from ? from : to, branchId: actor.role === 'super_admin' ? q.f?.branch || null : null, categoryId: q.f?.category || null, q: q.q }, MAX_ROWS)).map((r) => [
+        r.spentOn, r.category, r.branch ?? 'Head office', r.amount, r.paidTo, r.mode, r.remark, r.files.length, r.createdBy, r.createdAt])
     },
   },
   tickets: {

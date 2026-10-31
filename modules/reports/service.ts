@@ -6,6 +6,7 @@ import { sql, type SQL } from 'drizzle-orm'
 import { assertCan, can } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { NOT_TRANSFERRED_IN } from '@/lib/report-filters'
+import { expenseSeries, periodKeys, seesExpenses } from '@/modules/expenses/service'
 import { branchHolds, studentsByStatus, type StatusMoney } from '@/modules/reports/statuses'
 
 export type Delta = { value: number; changePct: number | null } // changePct vs the period before, null when no baseline
@@ -29,6 +30,8 @@ export type Dashboard = {
   sources: { source: string; enquiries: number; joined: number }[] // in the range
   todaysFollowUps: { enquiryNo: string; name: string; course: string | null; dueDate: string; overdue: boolean }[]
   recentActivity: { who: string; what: string; at: string }[] // in the range
+  /** with Expenses → See (and Reports → See money): money in against money out, over the same span as `series` */
+  profit: { spent: Delta; netProfit: number; by: 'day' | 'month'; series: { key: string; collected: number; spent: number }[] } | null
 }
 
 const pct = (cur: number, prev: number): number | null => (prev > 0 ? Math.round(((cur - prev) / prev) * 1000) / 10 : null)
@@ -109,7 +112,25 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
     where a.action <> 'login' and (${b}::uuid is null or a.branch_id = ${b}) and ${within(sql`a.at`, from, to)} order by a.at desc limit 8`)
 
   const n = (v: unknown) => Number(v ?? 0)
+  // money out: the expenses of the period (and the period before), and per day / month next to the money collected
+  let profit: Dashboard['profit'] = null
+  if (seesExpenses(actor)) {
+    const sp = await expenseSeries(tx, actor, { from: prevFrom, to, branchId: b, by: 'day' })
+    const sum = (f: string, t: string) => [...sp].filter(([k]) => k >= f && k <= t).reduce((a, [, v]) => a + v, 0)
+    const cur = sum(from, to), prev = sum(prevFrom, prevTo)
+    const bySpent = await expenseSeries(tx, actor, { from: sFrom, to: sTo, branchId: b, by: seriesBy })
+    const fmt = seriesBy === 'day' ? 'YYYY-MM-DD' : 'YYYY-MM'
+    const col = await one<{ k: string; n: number }>(sql`
+      select to_char(${day(sql`paid_at`)}, ${fmt}) as k, sum(amount)::bigint as n from v_live_payments
+      where ${within(sql`paid_at`, sFrom, sTo)} and ${inBranch()} group by 1`)
+    const colMap = new Map(col.map((c) => [c.k, n(c.n)]))
+    profit = {
+      spent: { value: cur, changePct: pct(cur, prev) }, netProfit: n(money.cur) - cur, by: seriesBy,
+      series: periodKeys(sFrom, sTo, seriesBy).map((k) => ({ key: k, collected: colMap.get(k) ?? 0, spent: bySpent.get(k) ?? 0 })),
+    }
+  }
   return withMoney(actor, {
+    profit,
     range: { from, to, days, prevFrom, prevTo, picked: !!picked },
     enquiries: { total: n(counts.enq_total), value: n(counts.enq_cur), changePct: pct(n(counts.enq_cur), n(counts.enq_prev)) },
     registrations: { total: n(counts.reg_total), value: n(counts.reg_cur), changePct: pct(n(counts.reg_cur), n(counts.reg_prev)) },

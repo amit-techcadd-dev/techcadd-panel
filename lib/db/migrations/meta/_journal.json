@@ -771,6 +771,13 @@
       "when": 1793600000000,
       "tag": "0109_certificate_signature",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1793686400000,
+      "tag": "0110_expenses",
+      "breakpoints": true
     }
   ]
 }

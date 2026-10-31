@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm'
 import { assertCan } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { NOT_TRANSFERRED_IN } from '@/lib/report-filters'
+import { expenseSeries, seesExpenses } from '@/modules/expenses/service'
 import { stopSeries, studentsByStatus, type StatusMoney, type StopPoint } from '@/modules/reports/statuses'
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/
@@ -31,6 +32,8 @@ export type CollectionReport = {
   byCourse: { name: string; total: number; count: number }[]
   byBranch: { name: string; total: number; count: number }[]
   rows: CollectionRow[]
+  /** with Expenses → See: the money spent in the same period and branch (per bucket of `series`), and the net profit */
+  expenses: { total: number; net: number; series: number[] } | null
 }
 
 /** Payments received from `from` to `to` (dates in India), optionally of one branch or one mode of payment. */
@@ -79,9 +82,13 @@ export async function collectionReport(tx: Tx, actor: Actor, q: CollectionQuery)
 
   const business = await studentsByStatus(tx, branchId, sql`r.enrollment_date between ${q.from}::date and ${q.to}::date and ${NOT_TRANSFERRED_IN}`)
   const stops = await stopSeries(tx, { from: q.from, to: q.to, branchId, by, keys: filled.map((f) => f.key) })
+  const spent = seesExpenses(actor) ? await expenseSeries(tx, actor, { from: q.from, to: q.to, branchId, by }) : null
+  const spentSeries = spent ? filled.map((f) => spent.get(f.key) ?? 0) : []
+  const spentTotal = spentSeries.reduce((a, b) => a + b, 0)
 
   return {
     stops, business,
+    expenses: spent ? { total: spentTotal, net: Number(tot.total) - spentTotal, series: spentSeries } : null,
     from: q.from, to: q.to, total: Number(tot.total), count: Number(tot.count), students: Number(tot.students), by, series: filled, byMode, byCourse: top, byBranch,
     rows: rows.map((r) => ({
       receiptNo: r.receipt_no, registrationId: r.registration_id, paidAt: new Date(r.paid_at).toISOString(), amount: r.amount, mode: r.mode, txnRef: r.txn_ref, paperSlip: !!r.manual_slip_no,

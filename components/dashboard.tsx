@@ -11,6 +11,7 @@ import type { Dashboard as Data } from '@/modules/reports/service'
 import type { HomeSection } from '@/modules/home/service'
 import type { SystemAlert } from '@/modules/ops/status'
 import { useNavRouter } from '@/components/nav-progress'
+import { ProfitBars, ProfitLegend } from '@/components/profit-bars'
 
 const inr = (paise: number) => {
   const r = paise / 100
@@ -200,6 +201,21 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
           </button>
         ))}
       </div>
+
+      {/* money in, money out and what is left (Expenses → See, with Reports → See money) */}
+      {data.money && data.profit && (
+        <div className="panel" style={{ marginBottom: 16 }}>
+          <div className="panel-header"><div><h2>Net profit</h2><span>Fees collected minus expenses · {rangeText(r.from, r.to)}</span></div>
+            <button className="text-button" onClick={() => onNavigate('Expenses')}>Expenses <ChevronRight size={14} /></button></div>
+          <div className="table-summary" style={{ marginBottom: 8 }}>
+            <div><strong className="text-green">{inr(data.feesCollected.value)}</strong><span>Collected</span></div>
+            <div><strong className="text-red">{inr(data.profit.spent.value)}</strong><span>Expenses{data.profit.spent.changePct != null ? ` · ${data.profit.spent.changePct > 0 ? '+' : ''}${data.profit.spent.changePct}% ${vs}` : ''}</span></div>
+            <div><strong className={data.profit.netProfit < 0 ? 'text-red' : 'text-green'}>{data.profit.netProfit < 0 ? '−' : ''}{inr(Math.abs(data.profit.netProfit))}</strong><span>Net profit{data.feesCollected.value ? ` · ${Math.round((data.profit.netProfit * 100) / data.feesCollected.value)}% margin` : ''}</span></div>
+          </div>
+          <div className="panel-header"><div><span>{trendSpan}{data.profit.by === 'day' ? ', day by day' : ', month by month'}</span></div><ProfitLegend /></div>
+          <ProfitBars series={data.profit.series} height={210} />
+        </div>
+      )}
 
       {myDay && <div className="db-myday">{myDay}</div>}
 
