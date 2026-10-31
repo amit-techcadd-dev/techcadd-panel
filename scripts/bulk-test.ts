@@ -37,7 +37,7 @@ async function main() {
       const sentBefore = Number((await one<{ n: number }>(tx, sql`select count(*)::int as n from notifications`)).n)
       await as(tx, mgr)
 
-      check('the branch manager may upload every kind but website leads (head office’s); a counselor none (no tick by default)', (Object.keys(KINDS) as Kind[]).every((k) => mayUpload(mgr, k) === (k !== 'web_leads')) && !mayUpload(counselor, 'leads'))
+      check('the branch manager may upload every kind but website and B2B leads (head office’s); a counselor none (no tick by default)', (Object.keys(KINDS) as Kind[]).every((k) => mayUpload(mgr, k) === (k !== 'web_leads' && k !== 'b2b_leads')) && !mayUpload(counselor, 'leads'))
       const book = await sampleBook(tx, mgr, 'leads', ['source', 'status'], 2)
       check('the sample carries drop-down lists and instructions', book.lists['Lead statuses']?.includes('not_joined') && !!book.lists['Sources'] && !book.lists['Yes / No'] && book.notes.length > 3 && book.columns.some((c) => c.label === 'Follow-up 2 date'))
 
