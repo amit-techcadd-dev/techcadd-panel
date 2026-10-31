@@ -17,6 +17,7 @@ import { createCategory } from '@/modules/catalog/categories'
 import { createUser } from '@/modules/users/service'
 import { addBatchMember, createBatch, createSession, markAttendance } from '@/modules/academics/service'
 import { ingestWebLead } from '@/modules/web-leads/service'
+import { addPartnerLead } from '@/modules/b2b/service'
 import { assertTransferBranch, requestTransfer } from '@/modules/registrations/transfer'
 import { createRegistration, transitionRegistration } from '@/modules/registrations/service'
 
@@ -35,7 +36,7 @@ export const mayUpload = (actor: Actor, kind: Kind) => {
 export const uploadKinds = (actor: Actor) => (Object.keys(KINDS) as Kind[]).filter((k) => mayUpload(actor, k))
 
 // ---- the lists (drop-downs in the sample, and names -> ids when uploading) ------------------------------------------
-type Lists = Record<ListName, { id: string; name: string; extra?: string }[]>
+type Lists = Record<ListName, { id: string; name: string; extra?: string; pct?: string | null }[]>
 
 async function loadLists(tx: Tx, branchId: string | null): Promise<Lists> {
   const q = async <T extends Record<string, unknown>>(s: ReturnType<typeof sql>) => (await tx.execute<T>(s)).rows
@@ -61,6 +62,8 @@ async function loadLists(tx: Tx, branchId: string | null): Promise<Lists> {
     Batches: await q<{ id: string; name: string }>(sql`select id, name from batches where is_active and (${branchId}::uuid is null or branch_id = ${branchId}::uuid) order by name`),
     Genders: ['male', 'female', 'other'].map((g) => ({ id: g, name: g })),
     Branches: await q<{ id: string; name: string; extra: string }>(sql`select id, name, code as extra from branch_options()`),
+    // B2B partners (only for whoever sees them: RLS): extra = their login e-mail, pct = their own commission %
+    'B2B partners': await q<{ id: string; name: string; extra: string; pct: string | null }>(sql`select id, business_name as name, email as extra, commission_pct::text as pct from b2b_partners where is_active order by business_name`),
     Days: ['Mon-Sat', 'Mon-Fri', 'Sat-Sun', 'Mon, Wed, Fri', 'Tue, Thu, Sat'].map((g) => ({ id: g, name: g })),
   }
 }
@@ -149,7 +152,7 @@ export async function uploadRows(tx: Tx, actor: Actor, kind: Kind, sheet: string
   const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')
   const find = (list: ListName, v: string, lbl: string) => {
     const s = norm(v)
-    const hit = lists[list].find((x) => norm(x.name) === s || ((list === 'Staff' || list === 'Trainers' || list === 'Branches') && norm(x.extra ?? '') === s) || (list === 'Roles' && norm(x.id) === s))
+    const hit = lists[list].find((x) => norm(x.name) === s || ((list === 'Staff' || list === 'Trainers' || list === 'Branches' || list === 'B2B partners') && norm(x.extra ?? '') === s) || (list === 'Roles' && norm(x.id) === s))
     if (!hit) throw new Error(`${lbl}: “${v}” is not in the list (${list}). Pick it from the drop-down or fix the spelling`)
     return hit
   }
@@ -193,7 +196,7 @@ export async function uploadRows(tx: Tx, actor: Actor, kind: Kind, sheet: string
 
 type Ctx = {
   tx: Tx; actor: Actor; r: Row; need: (k: string) => string; opt: (k: string) => string | null
-  find: (list: ListName, v: string, lbl: string) => { id: string; name: string; extra?: string }
+  find: (list: ListName, v: string, lbl: string) => { id: string; name: string; extra?: string; pct?: string | null }
   staffOf: (v: string | undefined, lbl: string) => string | null; lbl: (k: string) => string; onFollowUp: () => void
 }
 type Done = 'created' | 'skipped'
@@ -395,6 +398,15 @@ const ROW: Record<Kind, (c: Ctx) => Promise<Done>> = {
       course: c.opt('course'), location: c.opt('location'), message: c.opt('message'), submittedAt: at(day),
     }, { quiet: true, branchId, byUser: actor.userId })
     return res.status === 'duplicate' ? 'skipped' : 'created'
+  },
+
+  // ---- B2B leads for a partner: into the B2B inbox in their name, with their % of today
+  async b2b_leads(c) {
+    const { tx, r } = c
+    const p = c.find('B2B partners', c.need('partner'), c.lbl('partner'))
+    return addPartnerLead(tx, { id: p.id, commissionPct: p.pct ?? null }, {
+      name: c.need('name'), phone: c.need('phone'), email: c.opt('email'), course: c.opt('course'), qualification: c.opt('qualification'), location: c.opt('location'), remarks: r.remarks || null,
+    })
   },
 
   // ---- transfer requests (the other branch accepts or turns each down)

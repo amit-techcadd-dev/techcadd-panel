@@ -15,6 +15,8 @@ const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).slice(0, 2).join
 
 export const loadPanelBase = cache(async () => {
   const { session: s, actor, mustChange, myBranches } = await getActor({ allowMustChange: true })
+  // a B2B partner has no branch and no staff pages: their portal, before anything of the panel loads
+  if (s.role === 'b2b_partner') redirect('/partner')
   const isSuper = s.role === 'super_admin'
   const ok = (a: Action, r: Resource) => can(actor, a, r)
   // Kept in the shared cache (lib/cache.ts): each key holds everything that decides what the database shows for it.

@@ -207,6 +207,8 @@ const SPEC: Record<Resource, Spec> = {
     assign: ['Send leads to a branch', 'Send a partner’s lead from the B2B inbox to a branch (it becomes a lead there, source B2B), or turn it down.'],
     payout: ['Record payouts', 'Record what is paid to a partner, with its proof (the amount due goes down).'],
     commission: ['Commission %', 'Set the default commission % partners earn on what their students pay (Settings → B2B).'],
+    import: ['Bulk upload', 'Upload many leads at once for a partner from an Excel / CSV sheet (they arrive in the B2B inbox with the partner’s %).'],
+    export: ['Download', 'Download the B2B leads, the partners with their figures and the payouts (Excel / CSV / PDF).'],
   } },
   expense: { label: 'Expenses', about: 'Money going out of the branch (rent, salaries, bills…), with its proof. Collections minus expenses = net profit.', actions: {
     read: ['See', 'Open Expenses: each expense, its category, amount, remark and proof; and the net profit next to the collection (dashboard, Collections, Graphs; with Reports → “See money”).'],
@@ -309,7 +311,7 @@ const p = (r: Resource, ...a: Action[]) => a.map((x) => `${r}:${x}` as Perm)
 /** Shared by every branch (the branch list, roles, courses, global rules and connections), so only head office holds these. */
 const HEAD_OFFICE: Perm[] = [...p('branch', 'read', 'create', 'update', 'activate', 'staff', 'numbering', 'delete'), ...p('role', 'read', 'update'), ...p('catalog', 'update', 'approve', 'delete'),
   ...p('setting', 'update', 'security', 'integrations', 'letters', 'maintenance'), ...p('weblead', 'assign', 'import'), ...p('broadcast', 'campaigns'),
-  ...p('teaching', 'approve'), ...p('certificate', 'delete'), ...p('expense', 'categories'), ...p('b2b', 'read', 'create', 'update', 'assign', 'payout', 'commission'), ...p('recycle', 'read', 'update', 'delete')]
+  ...p('teaching', 'approve'), ...p('certificate', 'delete'), ...p('expense', 'categories'), ...p('b2b', 'read', 'create', 'update', 'assign', 'payout', 'commission', 'import', 'export'), ...p('recycle', 'read', 'update', 'delete')]
 /** A branch manager runs the branch but does not teach (is not listed as a trainer). */
 const NOT_MANAGER: Perm[] = [...HEAD_OFFICE, ...p('teaching', 'read')]
 export const DEFAULT_ROLES: RoleDef[] = [

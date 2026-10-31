@@ -70,7 +70,7 @@ export function PartnerPortal({ partner, figures: f, leads, students, months, pa
         {tab === 'leads' && (
           <div className="panel table-panel">
             <div className="panel-header" style={{ padding: 16 }}><div><h2>My leads</h2><span>Every person you sent and where they stand. The institute sends each to a branch and follows it up.</span></div>
-              <div className="row-actions"><button type="button" className="filter-button" onClick={() => setUploading(true)}><FileUp size={14} /> Upload a sheet</button><button type="button" className="button primary" onClick={() => setAdding(true)}><Plus size={15} /> Add a lead</button></div></div>
+              <div className="row-actions"><Downloads list="leads" /><button type="button" className="filter-button" onClick={() => setUploading(true)}><FileUp size={14} /> Upload a sheet</button><button type="button" className="button primary" onClick={() => setAdding(true)}><Plus size={15} /> Add a lead</button></div></div>
             <div className="table-scroll"><table>
               <thead><tr><th>Sent</th><th>Person</th><th>Course</th><th>Where it stands</th><th>Next follow-up</th><th /></tr></thead>
               <tbody>{leads.map((l) => { const st = leadState(l); return (
@@ -86,7 +86,7 @@ export function PartnerPortal({ partner, figures: f, leads, students, months, pa
 
         {tab === 'students' && (
           <div className="panel table-panel">
-            <div className="panel-header" style={{ padding: 16 }}><div><h2>Your registered students</h2><span>Their fees and your income on each: {partner.pct}% of every rupee they pay (the % of a lead is the one when you sent it).</span></div></div>
+            <div className="panel-header" style={{ padding: 16 }}><div><h2>Your registered students</h2><span>Their fees and your income on each: {partner.pct}% of every rupee they pay (the % of a lead is the one when you sent it).</span></div><Downloads list="students" /></div>
             <div className="table-scroll"><table>
               <thead><tr><th>Student</th><th>Course</th><th>Joined</th><th style={{ textAlign: 'right' }}>Fee</th><th style={{ textAlign: 'right' }}>Paid</th><th style={{ textAlign: 'right' }}>Pending</th><th style={{ textAlign: 'right' }}>Your income</th><th style={{ textAlign: 'right' }}>Expected</th></tr></thead>
               <tbody>{students.map((s) => <tr key={s.registrationId}><td><strong>{s.name}</strong><small>{s.regNo} · {s.branch}{s.status !== 'active' ? ` · ${s.status.replace('_', ' ')}` : ''}</small></td><td>{s.course}</td><td>{day(s.enrolled)}</td>
@@ -100,7 +100,7 @@ export function PartnerPortal({ partner, figures: f, leads, students, months, pa
 
         {tab === 'payouts' && (
           <div className="panel" style={{ padding: 18 }}>
-            <div className="panel-header"><div><h2>Payouts</h2><span>What the institute paid you, with the proof. Due now: <strong>{inr(f.due)}</strong> (earned {inr(f.earned)} − paid {inr(f.paidOut)}).</span></div></div>
+            <div className="panel-header"><div><h2>Payouts</h2><span>What the institute paid you, with the proof. Due now: <strong>{inr(f.due)}</strong> (earned {inr(f.earned)} − paid {inr(f.paidOut)}).</span></div><Downloads list="payouts" /></div>
             <PayoutList payouts={payouts} />
           </div>
         )}
@@ -187,5 +187,15 @@ function LeadHistory({ lead, onClose }: { lead: B2bLeadRow; onClose: () => void 
       )}
       <div className="modal-actions"><button type="button" className="button primary" onClick={onClose}>Close</button></div>
     </Modal>
+  )
+}
+
+/** Download one of the partner's own lists (Excel, CSV or PDF). */
+function Downloads({ list }: { list: 'leads' | 'students' | 'payouts' }) {
+  return (
+    <div className="pp-dl" role="group" aria-label="Download">
+      <Download size={14} />
+      {(['xlsx', 'csv', 'pdf'] as const).map((f) => <a key={f} href={`/api/partner/export?list=${list}&format=${f}`} download>{f === 'xlsx' ? 'Excel' : f.toUpperCase()}</a>)}
+    </div>
   )
 }

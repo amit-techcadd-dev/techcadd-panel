@@ -12,6 +12,9 @@ import { addPartnerLead, createPartner, listPartners, partnerFigures, partnerOf,
 import { createEnquiry } from '../modules/enquiries/service'
 import { createRegistration } from '../modules/registrations/service'
 import { recordPayment } from '../modules/fees/service'
+import { uploadRows } from '../modules/import/bulk'
+import { readCsv } from '../lib/import/workbook'
+import { EXPORTS } from '../modules/exports/lists'
 
 class Rollback extends Error {}
 let failed = 0
@@ -108,6 +111,32 @@ async function main() {
       await as(tx, head)
       const list = await listPartners(tx, head, tx)
       check('head office sees the partners with their figures', list.find((p) => p.id === partner.id)?.figures.due === 40000 && list.some((p) => p.id === other.id))
+      // ---- staff upload leads for a partner, and the downloads
+      const sheet = readCsv([
+        'Partner *,Name *,Phone *,Course interested in',
+        'Bright Future Coaching,Neha Gupta,9822200010,AutoCAD',
+        'bright@test.invalid,Karan Mehta,9822200011,',
+        'No Such Partner,X Y,9822200012,',
+        'Bright Future Coaching,Riya again,9822200001,',
+      ].join('\n'))
+      await as(tx, head)
+      const up = await uploadRows(tx, head, 'b2b_leads', sheet, false)
+      check('bulk upload of B2B leads: by business name or login e-mail, a repeat phone skipped, an unknown partner reported', up.created === 2 && up.skipped === 1 && up.rejects.length === 1 && /No Such Partner/.test(up.rejects[0].reason), JSON.stringify(up))
+      // someone holding only the B2B ticks (not head office) may upload too
+      const b2bMgr: Actor = { userId: mgr.userId, role: 'branch_manager', branchId: a.id, perms: ['b2b:read', 'b2b:import', 'b2b:export'] }
+      await owner(tx)
+      await tx.execute(sql`insert into roles (key, name, kind, permissions) values ('b2b_test_mgr', 'B2B test manager', 'staff', array['b2b:read', 'b2b:import', 'b2b:export']) on conflict (key) do nothing`)
+      await tx.execute(sql`insert into user_roles (user_id, role) values (${mgr.userId}, 'b2b_test_mgr') on conflict do nothing`)
+      await as(tx, b2bMgr)
+      const up2 = await uploadRows(tx, b2bMgr, 'b2b_leads', readCsv(['Partner,Name,Phone', 'Bright Future Coaching,Ishaan Rao,9822200013'].join('\n')), false)
+      check('a B2B manager (only the B2B ticks) uploads too (database lets them in)', up2.created === 1, JSON.stringify(up2))
+      await as(tx, head)
+      const xl = await EXPORTS['b2b-leads'].rows(tx, head, { f: { state: 'all' } })
+      const xp = await EXPORTS['b2b-partners'].rows(tx, head, {})
+      const xo = await EXPORTS['b2b-payouts'].rows(tx, head, {})
+      check('downloads: the leads (16 columns each), the partners, the payouts', xl.every((r) => r.length === 16) && xp.some((r) => r[0] === 'Bright Future Coaching' && r[3] === 'bright@test.invalid') /* figures: on the server's own connection, which does not see this test's rows */ && xo.length === 1 && xo[0][3] === 20000, JSON.stringify([xl.length, xo[0]]))
+      await owner(tx)
+
       // switching a partner off closes their login
       await owner(tx)
       await updatePartner(head, partner.id, { businessName: partner.businessName, contactPerson: partner.contactPerson, phone: partner.phone, email: partner.email, commissionPct: 25, isActive: false }, tx)

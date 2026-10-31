@@ -9,6 +9,8 @@ import { DateInput } from '@/components/date-input'
 import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
 import { useNotify } from '@/components/panel-shell'
+import { ExportButton } from '@/components/export-button'
+import { UploadButton } from '@/components/upload-button'
 import type { B2bLeadRow, PartnerFigures, PartnerRow, PartnerStudent, PayoutRow } from '@/modules/b2b/service'
 
 const inr = (p: number) => (p < 0 ? '−' : '') + '₹' + Math.round(Math.abs(p) / 100).toLocaleString('en-IN')
@@ -38,7 +40,11 @@ export function B2bPanel({ tab, state, q, partners, leads, branches, defaultPct,
           <h1>B2B partners</h1>
           <p className="subheading">Businesses that send leads for a commission. Their leads wait here until you send each to a branch, where it is followed up as any lead (source B2B). They earn their % of every rupee their students pay (default {defaultPct}%, Settings → B2B).</p>
         </div>
-        {can.create && <div className="row-actions"><button type="button" className="button primary" onClick={() => setEditing({ row: null })}><Plus size={16} /> Onboard a partner</button></div>}
+        <div className="row-actions">
+          <UploadButton kinds={['b2b_leads']} label="Upload leads" />
+          {tab === 'inbox' ? <ExportButton list="b2b-leads" query={{ q, f: { state } }} /> : <><ExportButton list="b2b-partners" label="Export partners" /><ExportButton list="b2b-payouts" label="Export payouts" /></>}
+          {can.create && <button type="button" className="button primary" onClick={() => setEditing({ row: null })}><Plus size={16} /> Onboard a partner</button>}
+        </div>
       </div>
 
       <div className="table-summary">

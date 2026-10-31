@@ -5,11 +5,11 @@
 export type FieldType = 'text' | 'phone' | 'email' | 'date' | 'money' | 'pct' | 'yesno'
 export type Field = { key: string; label: string; required?: boolean; group: string; hint: string; example: string; type?: FieldType; list?: ListName }
 export type ListName = 'Courses' | 'Course categories' | 'Sources' | 'Class modes' | 'Payment modes' | 'Call statuses' | 'Lead statuses' | 'Admission statuses'
-  | 'Not-joined reasons' | 'Lead categories' | 'Expense categories' | 'Staff' | 'Yes / No' | 'Roles' | 'Trainers' | 'Batches' | 'Genders' | 'Days' | 'Branches'
-export type Kind = 'calls' | 'leads' | 'web_leads' | 'transfers' | 'registrations' | 'student_details' | 'payments' | 'discounts' | 'expenses' | 'courses' | 'course_categories' | 'staff' | 'batches' | 'batch_members' | 'attendance'
+  | 'Not-joined reasons' | 'Lead categories' | 'Expense categories' | 'Staff' | 'Yes / No' | 'Roles' | 'Trainers' | 'Batches' | 'Genders' | 'Days' | 'Branches' | 'B2B partners'
+export type Kind = 'calls' | 'leads' | 'web_leads' | 'b2b_leads' | 'transfers' | 'registrations' | 'student_details' | 'payments' | 'discounts' | 'expenses' | 'courses' | 'course_categories' | 'staff' | 'batches' | 'batch_members' | 'attendance'
 /** `area`: where its "Bulk upload" tick sits; `needs`: the other ticks uploading it takes (what adding one by hand takes);
  *  `anyBranch`: rows say (or find) their own branch, so head office does not pick one to upload into. */
-export type KindDef = { label: string; about: string; area: 'call' | 'enquiry' | 'weblead' | 'registration' | 'transfer' | 'fee' | 'expense' | 'catalog' | 'user' | 'batch' | 'attendance'; needs: [string, string][]; fields: Field[]; followUps?: Field[]; dedupe: string; anyBranch?: boolean }
+export type KindDef = { label: string; about: string; area: 'call' | 'enquiry' | 'weblead' | 'b2b' | 'registration' | 'transfer' | 'fee' | 'expense' | 'catalog' | 'user' | 'batch' | 'attendance'; needs: [string, string][]; fields: Field[]; followUps?: Field[]; dedupe: string; anyBranch?: boolean }
 
 export const MAX_FOLLOW_UPS = 10
 export const CALL_STATUSES = ['Will visit', 'In process', 'No plan', 'Visited', 'Dead lead']
@@ -108,6 +108,21 @@ export const KINDS: Record<Kind, KindDef> = {
       { key: 'page', label: 'Page link', group: 'Website', hint: 'The page the form was on (https://…).', example: '' },
       { key: 'external_id', label: 'Website lead id', group: 'Website', hint: 'The form’s own id, if the website gives one: makes uploading again safe.', example: '' },
       { key: 'branch', label: 'Send to branch', group: 'Website', list: 'Branches', hint: 'Empty = the branch of the website / location (unmatched ones wait in Web Leads).', example: '' },
+    ],
+  },
+  b2b_leads: {
+    needs: [['read', 'b2b']], area: 'b2b', anyBranch: true,
+    label: 'B2B leads', about: 'Leads a B2B partner sent you (by e-mail, on paper…): they arrive in the B2B inbox in the partner’s name, with their commission %.',
+    dedupe: 'A phone number the same partner already sent is skipped.',
+    fields: [
+      { key: 'partner', label: 'Partner', required: true, group: 'Partner', list: 'B2B partners', hint: 'The partner’s business name (or login e-mail), as on B2B Partners.', example: 'Bright Future Coaching' },
+      { key: 'name', label: 'Name', required: true, group: 'Person', hint: 'Full name.', example: 'Riya Sharma' },
+      { key: 'phone', label: 'Phone', required: true, group: 'Person', type: 'phone', hint: '10-digit mobile number.', example: '9876500001' },
+      { key: 'email', label: 'E-mail', group: 'Person', type: 'email', hint: '', example: 'riya@example.com' },
+      { key: 'course', label: 'Course interested in', group: 'Interest', list: 'Courses', hint: 'As on the Courses page (or written as the partner wrote it).', example: 'AutoCAD' },
+      { key: 'qualification', label: 'Qualification', group: 'Interest', hint: 'e.g. 12th, B.Tech.', example: '12th' },
+      { key: 'location', label: 'Location', group: 'Interest', hint: 'City or area.', example: 'Ludhiana' },
+      { key: 'remarks', label: 'Remarks', group: 'Interest', hint: '', example: '' },
     ],
   },
   registrations: {

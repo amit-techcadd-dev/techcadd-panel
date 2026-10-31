@@ -22,6 +22,7 @@ import { listWebLeads } from '@/modules/web-leads/service'
 import { getEvent } from '@/modules/events/service'
 import { todayIST } from '@/lib/ist'
 import { expenseExportRows } from '@/modules/expenses/service'
+import { allPayouts, listB2bLeads, listPartners } from '@/modules/b2b/service'
 
 export const MAX_ROWS = 10000
 type Def = { title: string; module: ModuleKey; perm: [Action, Resource]; columns: Column[]; rows: (tx: Tx, actor: Actor, q: ListQuery) => Promise<Cell[][]> }
@@ -120,6 +121,25 @@ export const EXPORTS: Record<string, Def> = {
       return (await expenseExportRows(tx, actor, { from, to: to < from ? from : to, branchId: actor.role === 'super_admin' ? q.f?.branch || null : null, categoryId: q.f?.category || null, q: q.q }, MAX_ROWS)).map((r) => [
         r.spentOn, r.category, r.branch ?? 'Head office', r.amount, r.paidTo, r.mode, r.remark, r.files.length, r.createdBy, r.createdAt])
     },
+  },
+  // B2B: the leads (the inbox's state filter f.state and search), the partners with their figures, every payout
+  'b2b-leads': {
+    title: 'B2B leads', module: 'B2B Partners', perm: ['export', 'b2b'],
+    columns: [DT('Received'), T('Partner'), T('Name'), T('Phone'), T('E-mail'), T('Course'), T('Qualification'), T('Location'), T('Remarks', 30), N('Commission %'), T('Branch'), T('Lead no.'), T('Status'), D('Next follow-up'), T('Registration no.'), T('Turned down / note')],
+    rows: async (tx, actor, q) => (await listB2bLeads(tx, actor, { state: q.f?.state || 'all', q: q.q })).map((r) => [
+      r.createdAt, r.partner, r.name, r.phone, r.email, r.course, r.qualification, r.location, r.remarks, r.pct, r.branch ?? (r.rejected ? '' : 'Waiting for a branch'), r.enquiryNo, word(r.status), r.nextFollowUp, r.regNo, r.rejected]),
+  },
+  'b2b-partners': {
+    title: 'B2B partners', module: 'B2B Partners', perm: ['export', 'b2b'],
+    columns: [T('Business'), T('Contact person'), T('Phone'), T('E-mail'), T('City'), T('State'), T('GST no.'), N('Commission %'), T('Active'), N('Leads'), N('Waiting'), N('Registered'), M('Fees'), M('Fees paid'), M('Fees pending'), M('Earned'), M('Expected'), M('Paid out'), M('Due now'), DT('Last sign-in')],
+    rows: async (tx, actor) => (await listPartners(tx, actor)).map((p) => [
+      p.businessName, p.contactPerson, p.phone, p.email, p.city, p.state, p.gstNo, p.commissionPct ?? null, yes(p.isActive), p.figures.leads, p.figures.waiting, p.figures.registered,
+      p.figures.fees, p.figures.collected, p.figures.pending, p.figures.earned, p.figures.expected, p.figures.paidOut, p.figures.due, p.lastLoginAt]),
+  },
+  'b2b-payouts': {
+    title: 'B2B payouts', module: 'B2B Partners', perm: ['export', 'b2b'],
+    columns: [D('Paid on'), T('For month'), T('Partner'), M('Amount'), T('How'), T('Transaction no.'), T('Note'), T('Proof'), T('Recorded by'), DT('Recorded')],
+    rows: async (tx, actor) => (await allPayouts(tx, actor)).map((o) => [o.paid_on, o.for_month, o.partner, Number(o.amount), o.mode, o.txn_ref, o.note, o.proof_name ? 'Yes' : 'No', o.by, new Date(o.created_at).toISOString()]),
   },
   tickets: {
     title: 'Help desk tickets', module: 'Help Desk', perm: ['export', 'helpdesk'],

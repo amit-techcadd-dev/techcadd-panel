@@ -2337,3 +2337,5 @@ html.dark-ui .main-content :is(.button.primary, .table-summary > div:first-child
 .pp-timeline li { display: flex; gap: 10px; } .pp-timeline li > svg { margin-top: 3px; color: var(--indigo); flex: none; }
 .pp-timeline div { display: grid; gap: 2px; } .pp-timeline span { color: var(--muted); font-size: 12px; } .pp-timeline p { margin: 2px 0 0; color: var(--text); white-space: pre-wrap; }
 @media (max-width: 640px) { .pp-top { flex-wrap: wrap; padding: 12px 16px; } }
+.pp-dl { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px 0 10px; height: 34px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--navy); font-size: 12px; font-weight: 600; }
+.pp-dl a { padding: 4px 8px; border-radius: 999px; color: var(--navy); text-decoration: none; } .pp-dl a:hover { background: var(--navy); color: #fff; }

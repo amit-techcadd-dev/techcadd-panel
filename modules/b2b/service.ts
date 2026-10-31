@@ -125,6 +125,7 @@ export async function partnerFigures(tx: Tx, partnerId?: string): Promise<Map<st
   }]))
 }
 
+const NO_FIGURES: PartnerFigures = { leads: 0, waiting: 0, inFollowUp: 0, registered: 0, lost: 0, fees: 0, collected: 0, pending: 0, earned: 0, expected: 0, paidOut: 0, due: 0 }
 export type PartnerRow = { id: string; businessName: string; contactPerson: string; phone: string; email: string; address: string | null; city: string | null; state: string | null; gstNo: string | null; notes: string | null
   commissionPct: number | null; isActive: boolean; createdAt: string; lastLoginAt: string | null; figures: PartnerFigures }
 
@@ -136,7 +137,7 @@ export async function listPartners(tx: Tx, actor: Actor, on?: Tx): Promise<Partn
   return rows.map((r) => ({
     id: r.id, businessName: r.business_name, contactPerson: r.contact_person, phone: r.phone, email: r.email, address: r.address, city: r.city, state: r.state, gstNo: r.gst_no, notes: r.notes,
     commissionPct: r.commission_pct == null ? null : Number(r.commission_pct), isActive: r.is_active, createdAt: new Date(r.created_at).toISOString(),
-    lastLoginAt: r.last_login_at ? new Date(r.last_login_at).toISOString() : null, figures: figs.get(r.id)!,
+    lastLoginAt: r.last_login_at ? new Date(r.last_login_at).toISOString() : null, figures: figs.get(r.id) ?? NO_FIGURES,
   }))
 }
 
@@ -308,6 +309,13 @@ export async function recordPayout(actor: Actor, raw: PayoutInput, proof: { file
     await audit(tx, actor, { action: 'b2b_payout', entity: 'b2b_partner', entityId: p.id, after: { payoutId: row.id, amount, forMonth: v.forMonth, proof: !!proof } })
     return row
   })
+}
+
+/** Every payout to every partner (newest first), for the download. */
+export async function allPayouts(tx: Tx, actor: Actor) {
+  assertCan(actor, 'read', 'b2b')
+  return (await tx.execute<Record<string, never>>(sql`select o.paid_on::text as paid_on, o.for_month, p.business_name as partner, o.amount, o.mode, o.txn_ref, o.note, o.proof_name, u.name as by, o.created_at
+    from b2b_payouts o join b2b_partners p on p.id = o.partner_id left join users u on u.id = o.created_by order by o.paid_on desc, o.created_at desc`)).rows
 }
 
 /** A payout's proof file: staff with the B2B tick, or the partner it was paid to. */

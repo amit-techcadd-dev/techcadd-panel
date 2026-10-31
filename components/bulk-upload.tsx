@@ -4,7 +4,7 @@
 // (Excel with drop-down lists, or CSV), 3) upload the filled file: "Check file" lists every problem by line without
 // saving anything, then "Upload" saves the good rows. Problems can be downloaded to fix and upload again.
 import { useMemo, useState } from 'react'
-import { ArrowLeft, ArrowRight, ArrowRightLeft, Globe, BadgePercent, BookOpen, CalendarCheck, CheckCircle2, Download, FileSpreadsheet, FileUp, Layers, PhoneCall, ReceiptIndianRupee, School, Sheet, UserCog, UserPen, UserPlus, Users, UsersRound, WalletCards } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowRightLeft, Globe, Handshake, BadgePercent, BookOpen, CalendarCheck, CheckCircle2, Download, FileSpreadsheet, FileUp, Layers, PhoneCall, ReceiptIndianRupee, School, Sheet, UserCog, UserPen, UserPlus, Users, UsersRound, WalletCards } from 'lucide-react'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import { useNavRouter } from '@/components/nav-progress'
@@ -12,7 +12,7 @@ import { fuLabel, KINDS, MAX_FOLLOW_UPS, sampleColumns, type Kind } from '@/lib/
 import type { UploadReport } from '@/modules/import/bulk'
 
 const ICON: Record<Kind, typeof PhoneCall> = {
-  calls: PhoneCall, leads: Users, web_leads: Globe, transfers: ArrowRightLeft, registrations: UserPlus, student_details: UserPen, payments: WalletCards, discounts: BadgePercent, expenses: ReceiptIndianRupee,
+  calls: PhoneCall, leads: Users, web_leads: Globe, b2b_leads: Handshake, transfers: ArrowRightLeft, registrations: UserPlus, student_details: UserPen, payments: WalletCards, discounts: BadgePercent, expenses: ReceiptIndianRupee,
   courses: BookOpen, course_categories: Layers, staff: UserCog, batches: School, batch_members: UsersRound, attendance: CalendarCheck,
 }
 

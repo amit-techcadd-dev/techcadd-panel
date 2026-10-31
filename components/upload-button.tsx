@@ -13,7 +13,7 @@ export const UploadsContext = createContext<UploadsInfo | null>(null)
 export const UPLOADS_FOR_LIST: Record<string, Kind[]> = {
   calls: ['calls'], enquiries: ['leads'], leads: ['leads'], 'my-leads': ['leads'], 'enquiry-update': ['leads'],
   registrations: ['registrations', 'student_details'], fees: ['payments', 'discounts'], courses: ['courses', 'course_categories'],
-  staff: ['staff'], 'web-leads': ['web_leads'], transfers: ['transfers'], students: ['student_details', 'batch_members', 'attendance'], expenses: ['expenses'],
+  staff: ['staff'], 'web-leads': ['web_leads'], 'b2b-leads': ['b2b_leads'], transfers: ['transfers'], students: ['student_details', 'batch_members', 'attendance'], expenses: ['expenses'],
 }
 
 export function UploadButton({ kinds, label = 'Upload' }: { kinds: Kind[]; label?: string }) {
