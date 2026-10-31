@@ -13,7 +13,7 @@ export type Resource = (typeof RESOURCES)[number]
 export const ACTIONS = [
   'read', 'pii', 'money', 'idproof', 'all', 'create', 'update', 'followup', 'fee', 'status', 'backdate', 'members', 'trainer', 'plan', 'discount', 'request',
   'approve', 'reject', 'complete', 'clear', 'assign', 'activate', 'staff', 'roles', 'password', 'numbering', 'refund', 'cancel', 'print', 'campaigns',
-  'security', 'integrations', 'letters', 'categories', 'budget', 'export', 'restore', 'delete',
+  'security', 'integrations', 'letters', 'categories', 'budget', 'import', 'export', 'restore', 'delete',
 ] as const
 export type Action = (typeof ACTIONS)[number]
 export type Perm = `${Resource}:${Action}`
@@ -66,6 +66,7 @@ const SPEC: Record<Resource, Spec> = {
     update: ['Edit', 'Edit a logged call.'],
     followup: ['Follow up', 'Record follow-up calls and the next follow-up date.'],
     export: ['Download list', 'Download the call log (Excel / CSV).'],
+    import: ['Bulk upload', 'Upload many random calls at once from an Excel / CSV sheet, with their follow-ups (Bulk Upload). Also needs “Add” (and “Follow up” for follow-ups).'],
     restore: ['Restore', 'Bring back a deleted call (Logs).'],
     delete: ['Delete', 'Delete a call logged by mistake (it waits 30 days in the Recycle Bin).'],
   } },
@@ -77,6 +78,7 @@ const SPEC: Record<Resource, Spec> = {
     followup: ['Follow up', 'Record follow-ups and the next follow-up date.'],
     status: ['Change status', 'Move a lead on: contacted, demo, joined, not joined or dead.'],
     export: ['Download list', 'Download leads and enquiries (Excel / CSV).'],
+    import: ['Bulk upload', 'Upload many leads and enquiries at once from an Excel / CSV sheet, with their follow-ups and status (Bulk Upload). Nothing is sent to them.'],
     restore: ['Restore', 'Bring back a deleted lead (Logs).'],
     delete: ['Delete', 'Delete a lead that has not visited (it waits 30 days in the Recycle Bin).'],
   } },
@@ -102,6 +104,7 @@ const SPEC: Record<Resource, Spec> = {
     approve: ['Re-activate', 'Make a discontinued student active again.'],
     complete: ['Mark completed', 'Mark a course completed by hand, with a reason.'],
     export: ['Download list', 'Download the student list (Excel / CSV; fees only with “See their fees”).'],
+    import: ['Bulk upload', 'Upload many admissions at once from an Excel / CSV sheet, with the fees already paid (Bulk Upload).'],
     delete: ['Delete', 'Delete a registration with no payment (it waits 30 days in the Recycle Bin).'],
   } },
   document: { label: 'Student documents', about: 'Files kept with a registration: photo, marksheets, ID proof, payment proofs.', actions: {
@@ -141,6 +144,7 @@ const SPEC: Record<Resource, Spec> = {
     approve: ['Reverse wrong entries', 'Reverse a payment entered by mistake.'],
     refund: ['Refunds', 'Record money given back to a student.'],
     export: ['Download list', 'Download the fees list (Excel / CSV).'],
+    import: ['Bulk upload', 'Upload many fee payments at once from an Excel / CSV sheet (Bulk Upload): receipts are made, no proof files are asked for.'],
   } },
   receipt: { label: 'Receipts', about: 'Payment receipts.', actions: {
     read: ['See', 'See the receipts of a payment.'],
@@ -195,6 +199,7 @@ const SPEC: Record<Resource, Spec> = {
     update: ['Edit', 'Change an expense and add or remove its proof.'],
     delete: ['Delete', 'Delete an expense entered by mistake (it waits 30 days in the Recycle Bin).'],
     export: ['Download', 'Download the expenses (Excel / CSV).'],
+    import: ['Bulk upload', 'Upload many expenses at once from an Excel / CSV sheet (Bulk Upload); proof can be added to each afterwards.'],
     budget: ['Set budgets', 'Set the monthly budget of each expense category (a branch: its own; head office: every branch). Everyone who sees expenses is warned at 80% and when a budget is passed.'],
     categories: ['Categories', 'Keep the list of expense categories every branch picks from (head office).'],
   } },

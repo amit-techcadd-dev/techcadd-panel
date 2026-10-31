@@ -120,7 +120,8 @@ export async function createEnquiry(tx: Tx, actor: Actor, raw: CreateEnquiryInpu
     followUpDate: input.followUpDate, note: input.remarks,
   })
   await audit(tx, actor, { action: 'create', entity: 'enquiry', entityId: enq.id, after: { enquiryNo, personId: person.id } })
-  await emitLead(tx, enq.id, 'panel')
+  // quiet (bulk imports): no thank-you message and no "new lead" webhook for each row
+  if (!opts.quiet) await emitLead(tx, enq.id, 'panel')
   if (!opts.quiet) await (enq.visited ? thankForVisit : thankForEnquiry)(tx, branchId, person.id)
   return { enquiry: enq, person, personWasExisting: !created }
 }
@@ -187,7 +188,8 @@ export async function updateLead(tx: Tx, actor: Actor, raw: UpdateLeadInput) {
 }
 
 /** A follow-up call on a lead: kept in the enquiry history; the lead takes the new call details and the next follow-up date. */
-export async function followUpLead(tx: Tx, actor: Actor, raw: FollowUpLeadInput) {
+/** `byUser`: who made the call when it is not the person recording it (bulk upload); the log still names the recorder. */
+export async function followUpLead(tx: Tx, actor: Actor, raw: FollowUpLeadInput, opts: { byUser?: string | null } = {}) {
   assertCan(actor, 'followup', 'enquiry')
   const input = followUpLeadInput.parse(raw)
   const [enq] = await tx.select().from(enquiries).where(eq(enquiries.id, input.enquiryId)).for('update')
@@ -195,7 +197,7 @@ export async function followUpLead(tx: Tx, actor: Actor, raw: FollowUpLeadInput)
   if (enq.status === 'joined') throw new Error('This person has already joined')
   const calledAt = input.calledAt ? new Date(input.calledAt) : new Date()
   await tx.insert(enquiryEvents).values({
-    enquiryId: enq.id, branchId: enq.branchId, byUser: actor.userId, at: calledAt,
+    enquiryId: enq.id, branchId: enq.branchId, byUser: opts.byUser ?? actor.userId, at: calledAt,
     fromStatus: enq.status, toStatus: 'follow_up', followUpDate: input.nextFollowUp, note: input.callRemark ?? null,
   })
   await tx.update(enquiries).set({
@@ -310,7 +312,8 @@ function callLeadColumns(i: { status?: string | null; callRemark?: string | null
 }
 
 /** A follow-up call: kept in the history, and the call itself takes the new status, remarks and next follow-up date. */
-export async function followUpCall(tx: Tx, actor: Actor, raw: FollowUpCallInput) {
+/** `byUser`: who made the call when it is not the person recording it (bulk upload); the log still names the recorder. */
+export async function followUpCall(tx: Tx, actor: Actor, raw: FollowUpCallInput, opts: { byUser?: string | null } = {}) {
   assertCan(actor, 'followup', 'call')
   const input = followUpCallInput.parse(raw)
   const [call] = await tx.select().from(calls).where(eq(calls.id, input.callId)).for('update')
@@ -319,7 +322,7 @@ export async function followUpCall(tx: Tx, actor: Actor, raw: FollowUpCallInput)
   const lead = callLeadColumns(input, input.nextFollowUp)
   if (!lead.followUpDate && !['Dead lead', 'Visited'].includes(input.status)) throw new Error('Set the next follow-up date')
   await tx.insert(callFollowups).values({
-    callId: call.id, branchId: call.branchId, byUser: actor.userId, calledAt: input.calledAt ? new Date(input.calledAt) : new Date(),
+    callId: call.id, branchId: call.branchId, byUser: opts.byUser ?? actor.userId, calledAt: input.calledAt ? new Date(input.calledAt) : new Date(),
     status: lead.status, callRemark: lead.callRemark, remarks: input.remarks ?? null, interested: lead.interested, interestPct: lead.interestPct,
     nextFollowUp: lead.followUpDate, expectedVisitDate: lead.expectedVisitDate, deadReason: lead.deadReason,
   })
@@ -339,7 +342,7 @@ export async function callFollowUps(tx: Tx, actor: Actor, callId: string) {
     .where(eq(callFollowups.callId, callId)).orderBy(desc(callFollowups.calledAt))
 }
 
-export async function logCall(tx: Tx, actor: Actor, raw: LogCallInput) {
+export async function logCall(tx: Tx, actor: Actor, raw: LogCallInput, opts: { quiet?: boolean } = {}) {
   assertCan(actor, 'create', 'call')
   const input = logCallInput.parse(raw)
   const branchId = needBranch(actor)
@@ -358,7 +361,7 @@ export async function logCall(tx: Tx, actor: Actor, raw: LogCallInput) {
     })
     .returning()
   await audit(tx, actor, { action: 'create', entity: 'call', entityId: call.id })
-  await thankForEnquiry(tx, branchId, person.id)
+  if (!opts.quiet) await thankForEnquiry(tx, branchId, person.id) // quiet: a bulk upload sends nothing
   return { call, person }
 }
 
