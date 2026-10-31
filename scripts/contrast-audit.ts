@@ -52,7 +52,7 @@ async function audit(page: Page, path: string, hits: Hit[]) {
 async function main() {
   const browser = await chromium.launch({ channel: 'chrome', headless: true })
   const ctx = await browser.newContext({ bypassCSP: true, viewport: { width: 1440, height: 1000 }, colorScheme: THEME === 'dark' ? 'dark' : 'light' })
-  await ctx.addCookies([{ name: 'theme', value: THEME, url: BASE }])
+  await ctx.addCookies([{ name: 'ui_theme', value: THEME, url: BASE }])
   const page = await ctx.newPage()
   await page.goto(`${BASE}/login`, { timeout: 400000 })
   await page.fill('input[type=email], input[name=email]', process.env.UI_EMAIL!)

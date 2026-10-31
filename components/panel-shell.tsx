@@ -19,6 +19,8 @@ import { ABOUT, labelOf, MODULES, moduleForPath, type ModuleKey } from '@/lib/pa
 import { arrangeNav, type NavLayout } from '@/lib/panel/nav-layout'
 import { NavEditor } from '@/components/nav-editor'
 import { UploadsContext, type UploadsInfo } from '@/components/upload-button'
+import { DisplayEffects, DisplayMenu, LiveClock } from '@/components/display'
+import type { Display } from '@/lib/display'
 
 const ICON: Record<ModuleKey, typeof Phone> = {
   Dashboard: LayoutDashboard, 'My Classes': Presentation, 'Project Help': HandHelping, 'Random Call': Phone, Leads: Inbox, 'Web Leads': Globe, 'Lead Categories': Tags, 'My Leads': Phone, 'Lead Distribution': Users, Enquiry: ClipboardList,
@@ -36,12 +38,14 @@ const ToastContext = createContext<(m: string) => void>(() => {})
 /** Show a short confirmation at the bottom of the screen (any page). */
 export const useNotify = () => useContext(ToastContext)
 
-export function PanelShell({ user, modules, navLayout = null, maintenanceOn = false, uploads = null, branches, isSuper, actingBranchId, exports = null, children }: {
+export function PanelShell({ user, modules, navLayout = null, maintenanceOn = false, display = { theme: 'light', lang: 'en', currency: 'INR' }, uploads = null, branches, isSuper, actingBranchId, exports = null, children }: {
   user: ShellUser; modules: ModuleKey[]; branches: { id: string; code: string; name: string }[]
   /** how this person arranged their menu (null: the standard one) */
   navLayout?: NavLayout | null
   /** head office, while maintenance mode is on: a reminder above every page */
   maintenanceOn?: boolean
+  /** the person's theme, language and currency (cookies) */
+  display?: Display
   /** what this person may bulk-upload (the Upload buttons hide otherwise) */
   uploads?: UploadsInfo | null
   isSuper: boolean; actingBranchId: string | null; /** the lists this person may download (Export buttons hide otherwise) */
@@ -91,6 +95,7 @@ export function PanelShell({ user, modules, navLayout = null, maintenanceOn = fa
     <ExportsContext.Provider value={exports}>
     <UploadsContext.Provider value={uploads}>
       <TooltipLayer />
+      <DisplayEffects display={display} />
       <Suspense fallback={null}><NavProgress /></Suspense>
       <div className="app-shell">
         {sidebarOpen && <button type="button" className="sidebar-scrim" onClick={() => setSidebarOpen(false)} aria-label="Close navigation" tabIndex={-1} />}
@@ -151,6 +156,8 @@ export function PanelShell({ user, modules, navLayout = null, maintenanceOn = fa
             <GlobalSearch modules={modules} />
             <div className="top-actions">
               <div className="breadcrumb"><span>Workspace</span><strong>{active ? labelOf(active) : 'My account'}</strong></div>
+              <LiveClock />
+              <DisplayMenu display={display} />
               <NotificationBell />
               <ProfileMenu user={user} />
             </div>

@@ -2268,3 +2268,43 @@ button.db-stat { width: 100%; text-align: left; cursor: pointer; font: inherit; 
 .mt-card small { color: var(--muted); } .mt-card small a { color: var(--indigo); font-weight: 600; }
 .mt-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 14px; padding: 10px 16px; border-radius: 14px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 13px; }
 .mt-banner a { margin-left: auto; color: #92400e; font-weight: 700; }
+
+/* ---- Live clock and the Display menu (components/display.tsx) */
+.live-clock { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: var(--tint-2); color: var(--navy); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.live-clock span { display: grid; line-height: 1.15; } .live-clock strong { font-size: 13px; } .live-clock small { color: var(--muted); font-size: 10.5px; }
+.display-btn { position: relative; } .cur-chip { position: absolute; right: -4px; bottom: -4px; padding: 0 4px; border-radius: 6px; background: var(--indigo); color: #fff; font-size: 9px; line-height: 14px; }
+.display-pop { width: 310px; max-height: calc(100vh - 96px); max-height: calc(100dvh - 96px); overflow-y: auto; padding: 12px; display: grid; gap: 6px; }
+.dp-head { margin: 6px 2px 0; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.dp-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.dp-seg button { display: grid; justify-items: center; gap: 4px; padding: 9px 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--tint-2); color: var(--text); font-size: 11.5px; font-weight: 600; }
+.dp-seg button.on { border-color: var(--indigo); background: var(--tint); color: var(--indigo); }
+.dp-list { display: grid; gap: 4px; } .dp-list.two { grid-template-columns: 1fr 1fr; }
+.dp-list button { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); font-size: 13px; font-weight: 600; text-align: left; }
+.dp-list button small { color: var(--muted); font-weight: 500; } .dp-list button svg { margin-left: auto; color: var(--indigo); }
+.dp-list button[aria-checked='true'] { border-color: var(--indigo); background: var(--tint); }
+.dp-list button:hover { border-color: #c3c8e6; }
+.dp-note { margin: 4px 2px 0; color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+@media (max-width: 1100px) { .live-clock small { display: none; } }
+@media (max-width: 760px) { .live-clock { display: none; } }
+
+/* ---- Dark theme. The light workspace and the pop-ups that open over it are turned dark with one colour inversion that
+   keeps every hue (blue stays blue, red stays red), so every page, table, chart and inline colour follows; photos,
+   pictures and logos are inverted back. The navy frame and sidebar are already dark and stay as they are. */
+html.dark-ui { color-scheme: dark; }
+html.dark-ui .main-content,
+html.dark-ui .modal-backdrop > .modal-card, html.dark-ui .modal-backdrop > div:not(.modal-card),
+html.dark-ui .cal, html.dark-ui .sp-pop { filter: invert(1) hue-rotate(180deg); }
+html.dark-ui .main-content :is(img, video, canvas, picture, iframe, object, embed),
+html.dark-ui .modal-backdrop :is(img, video, canvas, picture, iframe) { filter: invert(1) hue-rotate(180deg); }
+/* shadows would turn into light glows: none in the dark; the backdrop stays a dark veil */
+html.dark-ui .main-content *, html.dark-ui .modal-card, html.dark-ui .modal-card * { box-shadow: none !important; }
+html.dark-ui .main-content { box-shadow: none; }
+html.dark-ui .modal-backdrop { background: #000000a6; }
+/* the brand's navy surfaces (main buttons, chosen tabs and periods, the dashboard welcome, the first total) keep their own
+   look: navy with white text reads well on the dark workspace, so they are inverted back */
+html.dark-ui .main-content :is(.button.primary, .table-summary > div:first-child, .db-head, .col-presets button.on, .seg button.on, .reg-seg button.on,
+  .fee-tabs button.on, .set-tabs button.on, .db-period-chips button.on, .bin-kinds button.on, .acct-tabs a.on, .quick-picks button.on, .page-btn.on,
+  .filter-button:hover:not(:disabled):not(.danger), .rp-savebar, .reg-total .sum, .te-templates > button.on, .cd-tabs button.on b),
+html.dark-ui .modal-card :is(.button.primary) { filter: invert(1) hue-rotate(180deg); }
+/* (an image inside one of them is then the right way round already) */
+html.dark-ui .main-content :is(.button.primary, .table-summary > div:first-child, .db-head) :is(img, video, canvas) { filter: none; }

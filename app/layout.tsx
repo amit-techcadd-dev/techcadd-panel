@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from 'next'
 import { Plus_Jakarta_Sans } from 'next/font/google'
 import './globals.css'
 import { connection } from 'next/server'
+import { cookies } from 'next/headers'
+import { asLang, asTheme, LANG_COOKIE, THEME_COOKIE } from '@/lib/display'
 import { SelectPopups } from '@/components/select-popup'
 
 const sans = Plus_Jakarta_Sans({ subsets: ['latin'], variable: '--font-sans', display: 'swap' })
@@ -44,8 +46,11 @@ export default async function RootLayout({
 }>) {
   // every page is rendered per request, so Next.js can put this request's CSP nonce (proxy.ts) on its scripts
   await connection()
+  // the person's theme, drawn by the server so a dark page never flashes white ("same as computer" is settled in the browser)
+  const jar = await cookies()
+  const theme = asTheme(jar.get(THEME_COOKIE)?.value)
   return (
-    <html lang="en" className={sans.variable}>
+    <html lang={asLang(jar.get(LANG_COOKIE)?.value)} className={`${sans.variable}${theme === 'dark' ? ' dark-ui' : ''}`} data-theme={theme}>
       <body className="antialiased">
         {children}
         <SelectPopups />

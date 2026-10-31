@@ -13,6 +13,8 @@ import { EXPORTS } from '@/modules/exports/lists'
 import { getNavLayout } from '@/modules/users/nav'
 import { uploadKinds } from '@/modules/import/bulk'
 import { maintenance } from '@/lib/maintenance'
+import { cookies } from 'next/headers'
+import { asCurrency, asLang, asTheme, CURRENCY_COOKIE, LANG_COOKIE, THEME_COOKIE } from '@/lib/display'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,6 +24,8 @@ export default async function PanelLayout({ children }: { children: React.ReactN
   if (b.mustChange) return <ForcedChangeScreen name={b.session.name} />
   if (b.session.role === 'student') redirect('/') // students have their own portal
   const a = b.actor, today = todayIST()
+  const jar = await cookies()
+  const display = { theme: asTheme(jar.get(THEME_COOKIE)?.value), lang: asLang(jar.get(LANG_COOKIE)?.value), currency: asCurrency(jar.get(CURRENCY_COOKIE)?.value) }
   const [askEmail, birthdays, navLayout, mt] = await Promise.all([
     // a branch with no mail server of its own works only once it is set up: its staff are told on every page
     needsBranchEmail(a),
@@ -35,7 +39,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     maintenance(),
   ])
   return (
-    <PanelShell user={b.user} modules={b.modules} navLayout={navLayout} maintenanceOn={mt.on && b.isSuper}
+    <PanelShell user={b.user} modules={b.modules} navLayout={navLayout} maintenanceOn={mt.on && b.isSuper} display={display}
       uploads={{ kinds: uploadKinds(a), isSuper: b.isSuper, branches: b.isSuper ? b.branches.map((x) => ({ id: x.id, name: x.name })) : [], actingBranchId: a.branchId, followUps: { calls: b.ok('followup', 'call'), leads: b.ok('followup', 'enquiry') } }} branches={b.switchBranches} isSuper={b.isSuper} actingBranchId={b.actor.branchId}
       exports={Object.entries(EXPORTS).filter(([, d]) => b.modules.includes(d.module) && b.ok(d.perm[0], d.perm[1])).map(([k]) => k)}>
       {children}
