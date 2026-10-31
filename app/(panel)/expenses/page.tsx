@@ -6,12 +6,14 @@ import { todayIST } from '@/lib/ist'
 import { cachedCatalogs } from '@/modules/catalog/service'
 import { expenseReport, listExpenseCategories } from '@/modules/expenses/service'
 import { budgetStatus } from '@/modules/expenses/budgets'
+import { cookies } from 'next/headers'
+import { pageSize, ROWS_COOKIE } from '@/lib/list-query'
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 
 // Expenses: money going out (this month unless another period is picked), by category and branch, with the proof; and
 // the net profit (fees collected - expenses). Period and filters live in the address, as on Collections.
-export default async function Page({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; branch?: string; category?: string; q?: string }> }) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; branch?: string; category?: string; q?: string; page?: string; size?: string }> }) {
   const { actor, isSuper, branches, ok } = await requirePage('Expenses')
   const sp = await searchParams
   const t = todayIST()
@@ -19,8 +21,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const to = sp.to && ISO.test(sp.to) && sp.to >= from && sp.to <= t ? sp.to : t
   // head office: every branch (and its own expenses) or one; branch staff: their own branch
   const branchId = isSuper ? sp.branch || null : null
+  // rows per page: the address, else the browser's choice (cookie), else 25
+  const size = pageSize({ size: Number(sp.size ?? (await cookies()).get(ROWS_COOKIE)?.value ?? 25) })
   const d = await withTenant(actor, async (tx) => ({
-    report: await expenseReport(tx, actor, { from, to, branchId, categoryId: sp.category || null, q: sp.q || null }),
+    report: await expenseReport(tx, actor, { from, to, branchId, categoryId: sp.category || null, q: sp.q || null, page: Math.max(0, Number(sp.page ?? 1) - 1) }, size),
     categories: await listExpenseCategories(tx, actor),
     catalogs: await cachedCatalogs(tx),
     // this month's budgets: one branch picked (head office) or the person's branch; head office over all: every one

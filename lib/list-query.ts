@@ -11,6 +11,8 @@ export type ListQuery = {
 
 /** How many rows a page may show; anything else is 25. */
 export const PAGE_SIZES = [25, 50, 75, 100] as const
+/** The rows cookie (the browser's choice, components/use-paged-list.ts) for pages paged on the server. */
+export const ROWS_COOKIE = 'ui_rows'
 export const pageSize = (lq: ListQuery | undefined) => (PAGE_SIZES as readonly number[]).includes(Number(lq?.size)) ? Number(lq!.size) : 25
 
 export const isEmptyQuery = (lq: ListQuery) =>

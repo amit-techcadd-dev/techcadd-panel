@@ -2313,3 +2313,6 @@ html.dark-ui .main-content :is(.button.primary, .table-summary > div:first-child
 .pager-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .pager-size { display: inline-flex; align-items: center; gap: 6px; margin-right: 10px; font-size: 11.5px; color: var(--muted); font-weight: 600; }
 .pager-size select { height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); font-size: 12px; font-weight: 600; }
+/* page headings with several buttons: the buttons wrap onto a second line instead of running off the card */
+.page-heading > div:first-child { min-width: 0; flex: 1 1 320px; }
+.page-heading > .row-actions, .page-heading > .heading-actions { flex-wrap: wrap; justify-content: flex-end; min-width: 0; }

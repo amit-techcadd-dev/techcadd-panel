@@ -3,13 +3,16 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import type { ActionResult } from '@/app/actions'
 import { useNavPending } from '@/components/nav-progress'
-import { isEmptyQuery, pageSize, type ListQuery } from '@/lib/list-query'
+import { isEmptyQuery, pageSize, ROWS_COOKIE, type ListQuery } from '@/lib/list-query'
 
 export const PAGE_SIZE = 25
 const SIZE_KEY = 'list-page-size'
 /** The rows-per-page this person picked last (kept in the browser; every list starts with it). */
 export function storedSize() { try { return pageSize({ size: Number(localStorage.getItem(SIZE_KEY)) }) } catch { return 25 } }
-export function storeSize(n: number) { try { localStorage.setItem(SIZE_KEY, String(n)) } catch { /* private mode */ } }
+export function storeSize(n: number) {
+  try { localStorage.setItem(SIZE_KEY, String(n)) } catch { /* private mode */ }
+  document.cookie = `${ROWS_COOKIE}=${n}; path=/; max-age=31536000; samesite=lax`
+}
 
 /**
  * A list that searches, filters, sorts and pages on the SERVER, so it works the same with 30 rows or 30,000.

@@ -7,6 +7,8 @@ import { DateInput } from '@/components/date-input'
 import { paymentChannel } from '@/modules/fees/plan'
 import type { CollectionReport } from '@/modules/fees/collection'
 import { useNavRouter } from '@/components/nav-progress'
+import { Pager } from '@/components/pager'
+import { storeSize } from '@/components/use-paged-list'
 import { ProfitBars, ProfitLegend } from '@/components/profit-bars'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
@@ -51,8 +53,9 @@ export function CollectionPanel({ report: r, today, branchId, modeId, paymentMod
 }) {
   const router = useNavRouter()
   const path = usePathname()
-  const go = (patch: Partial<{ from: string; to: string; branch: string; mode: string }>) => {
-    const q = { from: r.from, to: r.to, branch: branchId, mode: modeId, ...patch }
+  const go = (patch: Partial<{ from: string; to: string; branch: string; mode: string; page: string; size: string }>) => {
+    // a new period or filter starts at the first page; the rows per page stay
+    const q = { from: r.from, to: r.to, branch: branchId, mode: modeId, size: String(r.size), ...('page' in patch ? {} : { page: '' }), ...patch }
     const sp = new URLSearchParams(Object.entries(q).filter(([, v]) => v))
     router.push(`${path}?${sp}`)
   }
@@ -149,7 +152,7 @@ export function CollectionPanel({ report: r, today, branchId, modeId, paymentMod
       </div>
 
       <div className="panel table-panel">
-        <div className="panel-header"><div><h2>Payments</h2><span>{r.count > r.rows.length ? `The latest ${r.rows.length} of ${r.count.toLocaleString('en-IN')}. Narrow the period to see the rest.` : `${r.count.toLocaleString('en-IN')} payment${r.count === 1 ? '' : 's'}, newest first.`}</span></div></div>
+        <div className="panel-header"><div><h2>Payments</h2><span>{`${r.count.toLocaleString('en-IN')} payment${r.count === 1 ? '' : 's'}, newest first.`}</span></div></div>
         <div className="table-scroll">
           <table>
             <thead><tr><th>Received</th><th>Receipt</th><th>Student</th><th>Course</th>{branches.length > 0 && <th>Branch</th>}<th>Mode</th><th>Received by</th><th style={{ textAlign: 'right' }}>Amount</th><th /></tr></thead>
@@ -169,9 +172,11 @@ export function CollectionPanel({ report: r, today, branchId, modeId, paymentMod
               ))}
               {!r.rows.length && <tr><td colSpan={branches.length ? 9 : 8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>Nothing was collected in this period.</td></tr>}
             </tbody>
-            {r.rows.length > 0 && <tfoot><tr><td colSpan={branches.length ? 7 : 6} style={{ textAlign: 'right', fontWeight: 700 }}>Total collected</td><td style={{ textAlign: 'right', fontWeight: 800 }}>{inr(r.total)}</td><td /></tr></tfoot>}
+            {r.rows.length > 0 && <tfoot><tr><td colSpan={branches.length ? 7 : 6} style={{ textAlign: 'right', fontWeight: 700 }}>{r.count > r.rows.length ? 'Total of the period (every page)' : 'Total collected'}</td><td style={{ textAlign: 'right', fontWeight: 800 }}>{inr(r.total)}</td><td /></tr></tfoot>}
           </table>
         </div>
+        <Pager page={r.page} pages={Math.max(1, Math.ceil(r.count / r.size))} total={r.count} shown={r.rows.length} loading={false} noun="payments"
+          setPage={(p) => go({ page: p ? String(p + 1) : '' })} size={r.size} setSize={(n) => { storeSize(n); go({ size: String(n) }) }} />
       </div>
     </section>
   )

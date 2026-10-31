@@ -14,6 +14,8 @@ import { ExportButton } from '@/components/export-button'
 import { UploadButton } from '@/components/upload-button'
 import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
+import { Pager } from '@/components/pager'
+import { storeSize } from '@/components/use-paged-list'
 import { useNotify } from '@/components/panel-shell'
 import { inr, ProfitBars, ProfitLegend } from '@/components/profit-bars'
 import type { ExpenseCategory, ExpenseReport, ExpenseRow } from '@/modules/expenses/service'
@@ -47,8 +49,9 @@ export function ExpensesPanel({ report: r, budgets, allBudgets, month, today, br
   const router = useNavRouter()
   const notify = useNotify()
   const path = usePathname()
-  const go = (patch: Partial<{ from: string; to: string; branch: string; category: string; q: string }>) => {
-    const v = { from: r.from, to: r.to, branch: branchId, category: categoryId, q, ...patch }
+  const go = (patch: Partial<{ from: string; to: string; branch: string; category: string; q: string; page: string; size: string }>) => {
+    // a new period, filter or search starts at the first page; the rows per page stay
+    const v = { from: r.from, to: r.to, branch: branchId, category: categoryId, q, size: String(r.size), ...('page' in patch ? {} : { page: '' }), ...patch }
     router.push(`${path}?${new URLSearchParams(Object.entries(v).filter(([, x]) => x))}`)
   }
   const [search, setSearch] = useState(q)
@@ -155,7 +158,7 @@ export function ExpensesPanel({ report: r, budgets, allBudgets, month, today, br
       </div>
 
       <div className="panel table-panel">
-        <div className="panel-header"><div><h2>Expenses</h2><span>{r.count > r.rows.length ? `The latest ${r.rows.length} of ${r.count}. Narrow the period to see the rest.` : `${r.count} entr${r.count === 1 ? 'y' : 'ies'}, newest first.`}</span></div></div>
+        <div className="panel-header"><div><h2>Expenses</h2><span>{`${r.count} entr${r.count === 1 ? 'y' : 'ies'}, newest first.`}</span></div></div>
         <div className="table-scroll">
           <table>
             <thead><tr><th>Date</th><th>Category</th>{isSuper && <th>Branch</th>}<th>Remark</th><th>Paid to</th><th>Proof</th><th>Added by</th><th style={{ textAlign: 'right' }}>Amount</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
@@ -180,9 +183,11 @@ export function ExpensesPanel({ report: r, budgets, allBudgets, month, today, br
               ))}
               {!r.rows.length && <tr><td colSpan={isSuper ? 9 : 8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>No expenses in this period.{can.create ? ' Use “Add expense” to enter one.' : ''}</td></tr>}
             </tbody>
-            {r.rows.length > 0 && <tfoot><tr><td colSpan={isSuper ? 7 : 6} style={{ textAlign: 'right', fontWeight: 700 }}>Total expenses</td><td style={{ textAlign: 'right', fontWeight: 800 }}>{inr(r.total)}</td><td /></tr></tfoot>}
+            {r.rows.length > 0 && <tfoot><tr><td colSpan={isSuper ? 7 : 6} style={{ textAlign: 'right', fontWeight: 700 }}>{r.count > r.rows.length ? 'Total of the period (every page)' : 'Total expenses'}</td><td style={{ textAlign: 'right', fontWeight: 800 }}>{inr(r.total)}</td><td /></tr></tfoot>}
           </table>
         </div>
+        <Pager page={r.page} pages={Math.max(1, Math.ceil(r.count / r.size))} total={r.count} shown={r.rows.length} loading={false} noun="expenses"
+          setPage={(p) => go({ page: p ? String(p + 1) : '' })} size={r.size} setSize={(n) => { storeSize(n); go({ size: String(n) }) }} />
       </div>
 
       {editing && <ExpenseForm row={editing.row} categories={categories} paymentModes={paymentModes} branches={branches} isSuper={isSuper} today={today}

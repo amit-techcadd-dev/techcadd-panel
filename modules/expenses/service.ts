@@ -192,7 +192,7 @@ export async function getExpenseFile(tx: Tx, actor: Actor, id: string) {
 }
 
 // ---- the list and its totals --------------------------------------------------------------------------------------
-export type ExpenseQuery = { from: string; to: string; branchId?: string | null; categoryId?: string | null; q?: string | null }
+export type ExpenseQuery = { from: string; to: string; branchId?: string | null; categoryId?: string | null; q?: string | null; /** the page of rows (0 = first) */ page?: number }
 export type ExpenseRow = {
   id: string; spentOn: string; amount: number; category: string; categoryId: string; otherLabel: string | null; branch: string | null; branchId: string | null
   paidTo: string | null; mode: string | null; modeId: string | null; remark: string; createdBy: string | null; createdById: string | null; createdAt: string
@@ -207,6 +207,8 @@ export type ExpenseReport = {
   byCategory: { name: string; total: number; count: number }[]
   byBranch: { name: string; total: number; count: number; collected: number }[]
   rows: ExpenseRow[]
+  /** the page of `rows` (0 = first) and rows per page */
+  page: number; size: number
 }
 
 /** The scope of a query: head office all branches (and its own expenses) or one; branch staff their branch (RLS). */
@@ -253,6 +255,7 @@ export async function expenseByBranch(tx: Tx, actor: Actor, q: { from: string; t
 }
 
 export async function expenseReport(tx: Tx, actor: Actor, raw: ExpenseQuery, limit = EXPENSE_ROWS): Promise<ExpenseReport> {
+  const page = Math.max(0, Math.floor(Number(raw.page) || 0))
   assertCan(actor, 'read', 'expense')
   if (!ISO.test(raw.from) || !ISO.test(raw.to) || raw.from > raw.to) throw new Error('Choose a valid period')
   const branchId = uuidOrNull(raw.branchId), categoryId = uuidOrNull(raw.categoryId)
@@ -292,12 +295,12 @@ export async function expenseReport(tx: Tx, actor: Actor, raw: ExpenseQuery, lim
       e.remark, u.name as created_by, e.created_by as created_by_id, e.created_at,
       coalesce((select json_agg(json_build_object('id', f.id, 'fileName', f.file_name, 'mime', f.mime, 'sizeBytes', f.size_bytes) order by f.uploaded_at)
         from expense_files f where f.expense_id = e.id), '[]'::json) as files
-    ${from} where ${where} order by e.spent_on desc, e.created_at desc limit ${limit}`)).rows
+    ${from} where ${where} order by e.spent_on desc, e.created_at desc limit ${limit} offset ${page * limit}`)).rows
 
   const spentMap = new Map(spent.map((s) => [s.k, Number(s.n)]))
   const total = Number(tot.total)
   return {
-    from: raw.from, to: raw.to, total, count: Number(tot.count), collected, net: collected - total, by,
+    from: raw.from, to: raw.to, total, count: Number(tot.count), collected, net: collected - total, by, page, size: limit,
     series: periodKeys(raw.from, raw.to, by).map((k) => ({ key: k, spent: spentMap.get(k) ?? 0, collected: colByKey.get(k) ?? 0 })),
     byCategory: byCategory.map((r) => ({ name: r.name, total: Number(r.total), count: Number(r.count) })),
     byBranch: byBranch.map((r) => ({ name: r.name, total: Number(r.total), count: Number(r.count), collected: r.id ? colByBranch.get(r.id) ?? 0 : 0 })),

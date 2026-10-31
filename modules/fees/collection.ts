@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm'
 import { assertCan } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { NOT_TRANSFERRED_IN } from '@/lib/report-filters'
+import { pageSize } from '@/lib/list-query'
 import { expenseSeries, seesExpenses } from '@/modules/expenses/service'
 import { stopSeries, studentsByStatus, type StatusMoney, type StopPoint } from '@/modules/reports/statuses'
 
@@ -12,7 +13,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const IST = sql`'Asia/Kolkata'`
 export const COLLECTION_ROWS = 500
 
-export type CollectionQuery = { from: string; to: string; branchId?: string | null; modeId?: string | null }
+export type CollectionQuery = { from: string; to: string; branchId?: string | null; modeId?: string | null; /** the page of payments (0 = first) and its size */ page?: number; size?: number }
 export type CollectionRow = {
   receiptNo: string; registrationId: string; paidAt: string; amount: number; mode: string; txnRef: string | null; paperSlip: boolean
   student: string; phone: string; regNo: string; course: string; department: string | null; branch: string; receivedBy: string | null
@@ -32,6 +33,8 @@ export type CollectionReport = {
   byCourse: { name: string; total: number; count: number }[]
   byBranch: { name: string; total: number; count: number }[]
   rows: CollectionRow[]
+  /** the page of `rows` (0 = first) and rows per page */
+  page: number; size: number
   /** with Expenses → See: the money spent in the same period and branch (per bucket of `series`), and the net profit */
   expenses: { total: number; net: number; series: number[] } | null
 }
@@ -42,6 +45,7 @@ export async function collectionReport(tx: Tx, actor: Actor, q: CollectionQuery)
   if (!ISO.test(q.from) || !ISO.test(q.to) || q.from > q.to) throw new Error('Choose a valid period')
   const branchId = q.branchId && UUID.test(q.branchId) ? q.branchId : null
   const modeId = q.modeId && UUID.test(q.modeId) ? q.modeId : null
+  const size = pageSize({ size: q.size }), page = Math.max(0, Math.floor(Number(q.page) || 0))
   const day = sql`(pay.paid_at at time zone ${IST})::date`
   const where = sql`${day} between ${q.from}::date and ${q.to}::date
     and (${branchId}::uuid is null or pay.branch_id = ${branchId}::uuid) and (${modeId}::uuid is null or pay.mode_id = ${modeId}::uuid)`
@@ -63,7 +67,7 @@ export async function collectionReport(tx: Tx, actor: Actor, q: CollectionQuery)
   const rows = (await tx.execute<Record<string, never>>(sql`
     select rc.receipt_no, r.id as registration_id, pay.paid_at, pay.amount, m.value as mode, pay.txn_ref, pay.manual_slip_no,
       trim(p.first_name || ' ' || coalesce(p.last_name, '')) as student, p.phone, r.reg_no, ${course} as course, d.name as department, br.name as branch, u.name as received_by
-    ${from} where ${where} order by pay.paid_at desc, rc.receipt_no desc limit ${COLLECTION_ROWS}`)).rows
+    ${from} where ${where} order by pay.paid_at desc, rc.receipt_no desc limit ${size} offset ${page * size}`)).rows
 
   // every day (or month) of the period appears, also those with nothing collected
   const filled: CollectionReport['series'] = []
@@ -87,7 +91,7 @@ export async function collectionReport(tx: Tx, actor: Actor, q: CollectionQuery)
   const spentTotal = spentSeries.reduce((a, b) => a + b, 0)
 
   return {
-    stops, business,
+    stops, business, page, size,
     expenses: spent ? { total: spentTotal, net: Number(tot.total) - spentTotal, series: spentSeries } : null,
     from: q.from, to: q.to, total: Number(tot.total), count: Number(tot.count), students: Number(tot.students), by, series: filled, byMode, byCourse: top, byBranch,
     rows: rows.map((r) => ({
