@@ -4,13 +4,17 @@
 // (Excel with drop-down lists, or CSV), 3) upload the filled file: "Check file" lists every problem by line without
 // saving anything, then "Upload" saves the good rows. Problems can be downloaded to fix and upload again.
 import { useMemo, useState } from 'react'
-import { ArrowLeft, ArrowRight, CheckCircle2, Download, FileSpreadsheet, FileUp, PhoneCall, ReceiptIndianRupee, Sheet, UserPlus, Users, WalletCards } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BadgePercent, BookOpen, CalendarCheck, CheckCircle2, Download, FileSpreadsheet, FileUp, Layers, PhoneCall, ReceiptIndianRupee, School, Sheet, UserCog, UserPen, UserPlus, Users, UsersRound, WalletCards } from 'lucide-react'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
+import { useNavRouter } from '@/components/nav-progress'
 import { fuLabel, KINDS, MAX_FOLLOW_UPS, sampleColumns, type Kind } from '@/lib/import/bulk-spec'
 import type { UploadReport } from '@/modules/import/bulk'
 
-const ICON: Record<Kind, typeof PhoneCall> = { calls: PhoneCall, leads: Users, registrations: UserPlus, payments: WalletCards, expenses: ReceiptIndianRupee }
+const ICON: Record<Kind, typeof PhoneCall> = {
+  calls: PhoneCall, leads: Users, registrations: UserPlus, student_details: UserPen, payments: WalletCards, discounts: BadgePercent, expenses: ReceiptIndianRupee,
+  courses: BookOpen, course_categories: Layers, staff: UserCog, batches: School, batch_members: UsersRound, attendance: CalendarCheck,
+}
 
 export function BulkUpload({ kinds, isSuper, branches, actingBranchId, canFollowUp }: {
   kinds: Kind[]; isSuper: boolean; branches: { id: string; name: string }[]; actingBranchId: string | null; canFollowUp: { calls: boolean; leads: boolean }
@@ -44,10 +48,11 @@ export function BulkUpload({ kinds, isSuper, branches, actingBranchId, canFollow
   )
 }
 
-function Wizard({ kind, isSuper, branches, actingBranchId, followUpsAllowed, onClose }: {
+export function Wizard({ kind, isSuper, branches, actingBranchId, followUpsAllowed, onClose }: {
   kind: Kind; isSuper: boolean; branches: { id: string; name: string }[]; actingBranchId: string | null; followUpsAllowed: boolean; onClose: () => void
 }) {
   const notify = useNotify()
+  const router = useNavRouter()
   const d = KINDS[kind]
   const [step, setStep] = useState(1)
   const [branch, setBranch] = useState(actingBranchId ?? '')
@@ -72,6 +77,7 @@ function Wizard({ kind, isSuper, branches, actingBranchId, followUpsAllowed, onC
     setBusy(null)
     if (!r.ok) { setReport(null); return setErr(r.error) }
     setReport(r.report)
+    if (!check && r.report.created) router.refresh()
     if (!check) notify(`${r.report.created} uploaded${r.report.skipped ? `, ${r.report.skipped} already there` : ''}${r.report.rejects.length ? `, ${r.report.rejects.length} with problems` : ''}`)
   }
   const problemsCsv = () => {

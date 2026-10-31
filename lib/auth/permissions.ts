@@ -40,6 +40,7 @@ const SPEC: Record<Resource, Spec> = {
     password: ['Reset passwords', 'Send a staff member a new password.'],
     status: ['Switch logins off / on', 'Stop a staff login working (and switch it back on).'],
     export: ['Download list', 'Download the staff list (Excel / CSV).'],
+    import: ['Bulk upload', 'Add many staff logins at once from an Excel / CSV sheet (Bulk Upload); nothing is e-mailed, send each their password with “Reset passwords”.'],
     delete: ['Delete', 'Delete a staff login (it waits 30 days in the Recycle Bin).'],
   } },
   role: { label: 'Roles & permissions', about: 'This screen: the roles and what each one may do.', actions: {
@@ -52,6 +53,7 @@ const SPEC: Record<Resource, Spec> = {
     update: ['Edit', 'Edit courses, their skills and the lead categories.'],
     approve: ['Approve', 'Approve or reject the courses and categories branches ask for.'],
     export: ['Download list', 'Download the course list (Excel / CSV).'],
+    import: ['Bulk upload', 'Add many courses and course categories at once from an Excel / CSV sheet (Bulk Upload); a branch’s wait for head office.'],
     delete: ['Delete', 'Delete a course, or a course or lead category nothing uses (they wait 30 days in the Recycle Bin).'],
   } },
   setting: { label: 'Settings & rules', about: 'How the panel works for every branch.', actions: {
@@ -158,11 +160,13 @@ const SPEC: Record<Resource, Spec> = {
     members: ['Add / remove students', 'Put students in a batch or take them out.'],
     trainer: ['Set the trainer', 'Choose a batch’s trainer, or ask another branch for one.'],
     delete: ['Delete', 'Delete a batch (it waits 30 days in the Recycle Bin; attendance stays).'],
+    import: ['Bulk upload', 'Add many batches, and put many students into batches, from an Excel / CSV sheet (Bulk Upload).'],
   } },
   attendance: { label: 'Attendance', about: 'Daily student attendance.', actions: {
     read: ['See', 'See attendance.'],
     create: ['Mark', 'Mark attendance (today, or a day not marked yet; the same day it can be corrected).'],
     update: ['Change earlier days', 'Change attendance already marked on an earlier day.'],
+    import: ['Bulk upload', 'Mark the attendance of many students and days at once from an Excel / CSV sheet (Bulk Upload).'],
   } },
   assessment: { label: 'Tests, marks & capstone', about: 'Grades, tests with marks, and the capstone project.', actions: {
     read: ['See', 'See grades and marks.'],

@@ -5,9 +5,10 @@
 export type FieldType = 'text' | 'phone' | 'email' | 'date' | 'money' | 'pct' | 'yesno'
 export type Field = { key: string; label: string; required?: boolean; group: string; hint: string; example: string; type?: FieldType; list?: ListName }
 export type ListName = 'Courses' | 'Course categories' | 'Sources' | 'Class modes' | 'Payment modes' | 'Call statuses' | 'Lead statuses' | 'Admission statuses'
-  | 'Not-joined reasons' | 'Lead categories' | 'Expense categories' | 'Staff' | 'Yes / No'
-export type Kind = 'calls' | 'leads' | 'registrations' | 'payments' | 'expenses'
-export type KindDef = { label: string; about: string; area: 'call' | 'enquiry' | 'registration' | 'fee' | 'expense'; fields: Field[]; followUps?: Field[]; dedupe: string }
+  | 'Not-joined reasons' | 'Lead categories' | 'Expense categories' | 'Staff' | 'Yes / No' | 'Roles' | 'Trainers' | 'Batches' | 'Genders' | 'Days'
+export type Kind = 'calls' | 'leads' | 'registrations' | 'student_details' | 'payments' | 'discounts' | 'expenses' | 'courses' | 'course_categories' | 'staff' | 'batches' | 'batch_members' | 'attendance'
+/** `area`: where its "Bulk upload" tick sits; `needs`: the other ticks uploading it takes (what adding one by hand takes). */
+export type KindDef = { label: string; about: string; area: 'call' | 'enquiry' | 'registration' | 'fee' | 'expense' | 'catalog' | 'user' | 'batch' | 'attendance'; needs: [string, string][]; fields: Field[]; followUps?: Field[]; dedupe: string }
 
 export const MAX_FOLLOW_UPS = 10
 export const CALL_STATUSES = ['Will visit', 'In process', 'No plan', 'Visited', 'Dead lead']
@@ -28,6 +29,7 @@ const course: Field[] = [
 
 export const KINDS: Record<Kind, KindDef> = {
   calls: {
+    needs: [['create', 'call']],
     label: 'Random calls', area: 'call', about: 'Phone calls from people who have not visited yet, with their follow-up calls.',
     dedupe: 'A call from the same phone number on the same day is skipped, so the same file can be uploaded again safely.',
     fields: [
@@ -57,6 +59,7 @@ export const KINDS: Record<Kind, KindDef> = {
     ],
   },
   leads: {
+    needs: [['create', 'enquiry']],
     label: 'Leads & enquiries', area: 'enquiry', about: 'Leads (not visited yet) and visited enquiries, with their status and follow-up calls.',
     dedupe: 'A row with a reference number already uploaded is skipped; without one, the same phone on the same date is skipped.',
     fields: [
@@ -89,7 +92,8 @@ export const KINDS: Record<Kind, KindDef> = {
     ],
   },
   registrations: {
-    label: 'Registrations (admissions)', area: 'registration', about: 'Admitted students with their course, fees and what they have paid so far.',
+    needs: [['create', 'registration']],
+    label: 'Students (registrations)', area: 'registration', about: 'Admitted students with their course, fees and what they have paid so far.',
     dedupe: 'A row with an old registration number already uploaded is skipped.',
     fields: [
       { key: 'legacy_reg_no', label: 'Old registration no.', required: true, group: 'Admission', hint: 'The registration number from your old records (each student once). A new number is given too.', example: 'TC/2026/0101' },
@@ -109,7 +113,24 @@ export const KINDS: Record<Kind, KindDef> = {
       { key: 'remarks', label: 'Remarks', group: 'Admission', hint: '', example: '' },
     ],
   },
+  student_details: {
+    needs: [['update', 'registration'], ['pii', 'registration']], area: 'registration',
+    label: 'Student details (update)', about: 'Fill in or correct the details of students already registered: e-mail, date of birth, parents, address…',
+    dedupe: 'Only the columns that are filled in change; empty cells keep what is there. A student is found by registration no.',
+    fields: [
+      { key: 'reg_no', label: 'Registration no.', required: true, group: 'Student', hint: 'The student’s registration number (new, or the old one uploaded).', example: 'TC/2026/0101' },
+      { key: 'email', label: 'E-mail', group: 'Details', type: 'email', hint: 'Their portal login and where receipts go: one student per e-mail.', example: 'karan@example.com' },
+      { key: 'alt_phone', label: 'Alternate phone', group: 'Details', type: 'phone', hint: '', example: '' },
+      { key: 'guardian_phone', label: 'Guardian phone', group: 'Details', type: 'phone', hint: '', example: '9876500004' },
+      { key: 'father_name', label: 'Father’s name', group: 'Details', hint: '', example: 'Rajesh Mehta' },
+      { key: 'mother_name', label: 'Mother’s name', group: 'Details', hint: '', example: '' },
+      { key: 'gender', label: 'Gender', group: 'Details', list: 'Genders', hint: 'male, female or other.', example: 'male' },
+      { key: 'dob', label: 'Date of birth', group: 'Details', type: 'date', hint: 'DD-MM-YYYY.', example: '12-03-2004' },
+      { key: 'address', label: 'Address', group: 'Details', hint: '', example: '12 Model Town, Ludhiana' },
+    ],
+  },
   payments: {
+    needs: [['create', 'fee']],
     label: 'Fee payments', area: 'fee', about: 'Payments received from registered students: a receipt is made for each.',
     dedupe: 'A payment of the same amount from the same student on the same day (and the same transaction no.) is skipped.',
     fields: [
@@ -123,7 +144,18 @@ export const KINDS: Record<Kind, KindDef> = {
       { key: 'next_amount', label: 'Next installment amount', group: 'Payment', type: 'money', hint: 'In rupees.', example: '5000' },
     ],
   },
+  discounts: {
+    needs: [['discount', 'fee']], area: 'fee',
+    label: 'Fee discounts', about: 'Discounts given to registered students, each with its reason.',
+    dedupe: 'A discount of the same amount and reason already given to the student is skipped.',
+    fields: [
+      { key: 'reg_no', label: 'Registration no.', required: true, group: 'Discount', hint: 'The student’s registration number.', example: 'TC/2026/0101' },
+      { key: 'amount', label: 'Discount', required: true, group: 'Discount', type: 'money', hint: 'In rupees (not more than what is left to pay).', example: '2000' },
+      { key: 'reason', label: 'Reason', required: true, group: 'Discount', hint: 'Why (at least 3 letters).', example: 'Sibling discount' },
+    ],
+  },
   expenses: {
+    needs: [['create', 'expense']],
     label: 'Expenses', area: 'expense', about: 'Money spent (rent, salaries, bills…); proof can be added to each afterwards.',
     dedupe: 'An expense with the same date, category, amount and remark is skipped.',
     fields: [
@@ -134,6 +166,78 @@ export const KINDS: Record<Kind, KindDef> = {
       { key: 'remark', label: 'Remark', required: true, group: 'Expense', hint: 'What the money was for.', example: 'October rent' },
       { key: 'paid_to', label: 'Paid to', group: 'Expense', hint: 'Landlord, vendor…', example: 'Landlord' },
       { key: 'mode', label: 'Mode of payment', group: 'Expense', list: 'Payment modes', hint: 'Cash, UPI…', example: 'Bank transfer' },
+    ],
+  },
+  courses: {
+    needs: [['create', 'catalog']], area: 'catalog',
+    label: 'Courses', about: 'The course list every enquiry, registration and batch picks from (a branch’s courses wait for head office).',
+    dedupe: 'A course already in the category (same name, any capitals) is skipped.',
+    fields: [
+      { key: 'department', label: 'Course category', required: true, group: 'Course', list: 'Course categories', hint: 'As on the Course Categories page (upload new categories first).', example: 'CAD/CAM' },
+      { key: 'title', label: 'Course name', required: true, group: 'Course', hint: 'The course’s name.', example: 'AutoCAD' },
+      { key: 'fee', label: 'Fee', required: true, group: 'Course', type: 'money', hint: 'The course fee, in rupees.', example: '18000' },
+      { key: 'weeks', label: 'Duration (weeks)', group: 'Course', hint: 'A whole number.', example: '12' },
+      { key: 'skills', label: 'Skills / tools taught', group: 'Course', hint: 'Shown in internship letters.', example: 'AutoCAD 2D, 3D modelling' },
+    ],
+  },
+  course_categories: {
+    needs: [['create', 'catalog']], area: 'catalog',
+    label: 'Course categories', about: 'The groups courses belong to (a branch’s categories wait for head office).',
+    dedupe: 'A category with the same name (any capitals) is skipped.',
+    fields: [
+      { key: 'name', label: 'Category name', required: true, group: 'Category', hint: '', example: 'Civil CAD' },
+      { key: 'remark', label: 'Remark', group: 'Category', hint: '', example: '' },
+      { key: 'head', label: 'Category head', group: 'Category', hint: 'The instructor whose signature goes on its certificates (upload the signature on the page).', example: 'Er. Sandeep Singh' },
+    ],
+  },
+  staff: {
+    needs: [['create', 'user']], area: 'user',
+    label: 'Staff', about: 'Staff logins with their roles. Nothing is e-mailed: send each their password from Users & Staff (Reset password).',
+    dedupe: 'An e-mail that already has a login is skipped.',
+    fields: [
+      { key: 'name', label: 'Name', required: true, group: 'Staff', hint: 'Full name.', example: 'Simran Kaur' },
+      { key: 'email', label: 'E-mail', required: true, group: 'Staff', type: 'email', hint: 'Their sign-in.', example: 'simran@example.com' },
+      { key: 'phone', label: 'Phone', group: 'Staff', type: 'phone', hint: '10-digit mobile.', example: '9876500009' },
+      { key: 'roles', label: 'Roles', required: true, group: 'Staff', list: 'Roles', hint: 'One role, or several separated by commas (e.g. Counselor, Telecaller). Never more than you hold yourself.', example: 'Counselor' },
+    ],
+  },
+  batches: {
+    needs: [['create', 'batch']], area: 'batch',
+    label: 'Batches', about: 'Batches with their course, trainer, timings and (optionally) their students.',
+    dedupe: 'A batch with the same name in the branch is skipped (its students are still added).',
+    fields: [
+      { key: 'name', label: 'Batch name', required: true, group: 'Batch', hint: 'e.g. AutoCAD Morning Nov.', example: 'AutoCAD Morning' },
+      { key: 'department', label: 'Course category', group: 'Batch', list: 'Course categories', hint: 'Needed when no course is given.', example: 'CAD/CAM' },
+      { key: 'course', label: 'Course', group: 'Batch', list: 'Courses', hint: 'As on the Courses page.', example: 'AutoCAD' },
+      { key: 'trainer', label: 'Trainer', group: 'Batch', list: 'Trainers', hint: 'Name or e-mail.', example: '' },
+      { key: 'start_date', label: 'Start date', group: 'Batch', type: 'date', hint: 'DD-MM-YYYY.', example: '01-11-2026' },
+      { key: 'days', label: 'Days', group: 'Schedule', list: 'Days', hint: 'Mon-Sat, Mon-Fri, or days separated by commas (Mon, Wed, Fri).', example: 'Mon-Fri' },
+      { key: 'start_time', label: 'Start time', group: 'Schedule', hint: '24-hour, e.g. 09:30.', example: '09:30' },
+      { key: 'end_time', label: 'End time', group: 'Schedule', hint: '24-hour, e.g. 11:00.', example: '11:00' },
+      { key: 'room', label: 'Room', group: 'Schedule', hint: '', example: 'Lab 2' },
+      { key: 'capacity', label: 'Seats', group: 'Batch', hint: 'A whole number.', example: '20' },
+      { key: 'students', label: 'Students (registration nos.)', group: 'Students', hint: 'Registration numbers separated by commas; each is put in the batch.', example: 'TC/2026/0101, TC/2026/0102' },
+    ],
+  },
+  batch_members: {
+    needs: [['members', 'batch']], area: 'batch',
+    label: 'Students into batches', about: 'Put students into batches that already exist: one row per student.',
+    dedupe: 'A student already in the batch is skipped.',
+    fields: [
+      { key: 'batch', label: 'Batch', required: true, group: 'Batch', list: 'Batches', hint: 'The batch name, as on the Students page.', example: 'AutoCAD Morning' },
+      { key: 'reg_no', label: 'Registration no.', required: true, group: 'Batch', hint: 'The student’s registration number.', example: 'TC/2026/0101' },
+    ],
+  },
+  attendance: {
+    needs: [['create', 'attendance']], area: 'attendance',
+    label: 'Attendance', about: 'Who came to which class: one row per student per day (earlier days need “Change attendance” to correct).',
+    dedupe: 'A mark already the same is left as it is.',
+    fields: [
+      { key: 'batch', label: 'Batch', required: true, group: 'Class', list: 'Batches', hint: 'The batch name.', example: 'AutoCAD Morning' },
+      { key: 'date', label: 'Date', required: true, group: 'Class', type: 'date', hint: 'DD-MM-YYYY (not in the future).', example: '03-11-2026' },
+      { key: 'reg_no', label: 'Registration no.', required: true, group: 'Class', hint: 'A student of that batch.', example: 'TC/2026/0101' },
+      { key: 'present', label: 'Present?', required: true, group: 'Class', type: 'yesno', list: 'Yes / No', hint: 'Yes or No (P / A also work).', example: 'Yes' },
+      { key: 'topic', label: 'Topic', group: 'Class', hint: 'What was taught that day.', example: 'Layers and blocks' },
     ],
   },
 }

@@ -2,6 +2,7 @@
 // One toolbar for every list screen: search, screen-specific filters, a date range (presets or custom) and sort.
 import { useState } from 'react'
 import { ExportButton } from '@/components/export-button'
+import { UploadButton, UPLOADS_FOR_LIST } from '@/components/upload-button'
 import { ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, Search, X } from 'lucide-react'
 import type { ListQuery } from '@/lib/list-query'
 import { DateInput } from '@/components/date-input'
@@ -109,6 +110,7 @@ export function ListToolbar({ list, placeholder, autoFocus, filters = [], dateLa
           </label>
         )}
         {(list.filtered || sortValue) && <button type="button" className="filter-button" onClick={() => { setCustom(false); list.reset() }}><X size={13} /> Clear</button>}
+        {exportList && UPLOADS_FOR_LIST[exportList] && <UploadButton kinds={UPLOADS_FOR_LIST[exportList]} />}
         {exportList && <ExportButton list={exportList} query={list.query} />}
       </div>
     </div>

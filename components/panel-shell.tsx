@@ -18,6 +18,7 @@ import { GlobalSearch, NotificationBell, ProfileMenu } from '@/components/topbar
 import { ABOUT, labelOf, MODULES, moduleForPath, type ModuleKey } from '@/lib/panel/modules'
 import { arrangeNav, type NavLayout } from '@/lib/panel/nav-layout'
 import { NavEditor } from '@/components/nav-editor'
+import { UploadsContext, type UploadsInfo } from '@/components/upload-button'
 
 const ICON: Record<ModuleKey, typeof Phone> = {
   Dashboard: LayoutDashboard, 'My Classes': Presentation, 'Project Help': HandHelping, 'Random Call': Phone, Leads: Inbox, 'Web Leads': Globe, 'Lead Categories': Tags, 'My Leads': Phone, 'Lead Distribution': Users, Enquiry: ClipboardList,
@@ -35,10 +36,12 @@ const ToastContext = createContext<(m: string) => void>(() => {})
 /** Show a short confirmation at the bottom of the screen (any page). */
 export const useNotify = () => useContext(ToastContext)
 
-export function PanelShell({ user, modules, navLayout = null, branches, isSuper, actingBranchId, exports = null, children }: {
+export function PanelShell({ user, modules, navLayout = null, uploads = null, branches, isSuper, actingBranchId, exports = null, children }: {
   user: ShellUser; modules: ModuleKey[]; branches: { id: string; code: string; name: string }[]
   /** how this person arranged their menu (null: the standard one) */
   navLayout?: NavLayout | null
+  /** what this person may bulk-upload (the Upload buttons hide otherwise) */
+  uploads?: UploadsInfo | null
   isSuper: boolean; actingBranchId: string | null; /** the lists this person may download (Export buttons hide otherwise) */
   exports?: string[] | null
   children: React.ReactNode
@@ -84,6 +87,7 @@ export function PanelShell({ user, modules, navLayout = null, branches, isSuper,
   return (
     <ToastContext.Provider value={notify}>
     <ExportsContext.Provider value={exports}>
+    <UploadsContext.Provider value={uploads}>
       <TooltipLayer />
       <Suspense fallback={null}><NavProgress /></Suspense>
       <div className="app-shell">
@@ -164,6 +168,7 @@ export function PanelShell({ user, modules, navLayout = null, branches, isSuper,
         {editingNav && <NavEditor groups={nav.groups} hidden={nav.hidden} iconOf={(k) => ICON[k]} onClose={() => setEditingNav(false)} onSaved={(m) => { setEditingNav(false); notify(m) }} />}
         {toast && <div className="toast"><div className="toast-check"><Check size={15} /></div>{toast}</div>}
       </div>
+    </UploadsContext.Provider>
     </ExportsContext.Provider>
     </ToastContext.Provider>
   )

@@ -12,6 +12,7 @@ import { useNotify } from '@/components/panel-shell'
 import type { CategoryRow } from '@/modules/catalog/categories'
 import { MAX_SIGNATURE_MB, shrinkSignature } from '@/lib/signature-file'
 import { useNavRouter } from '@/components/nav-progress'
+import { UploadButton } from '@/components/upload-button'
 
 const STATUS = {
   approved: { label: 'Approved', tone: 'green' },
@@ -38,7 +39,7 @@ export function CourseCategoriesPanel({ rows, isSuper, canAdd }: { rows: Categor
           <h1>Course categories</h1>
           <p className="subheading">Every course belongs to a category. Each category has a head — the instructor whose signature can go on the certificates of its courses.{isSuper ? ' Categories asked for by a branch wait here for your approval.' : ' A category you add waits for head office to approve it before courses can use it.'}</p>
         </div>
-        {canAdd && <button type="button" className="button primary" onClick={() => setEditing({ row: null })}><Plus size={16} /> {isSuper ? 'Add category' : 'Ask for a category'}</button>}
+        <div className="row-actions"><UploadButton kinds={['course_categories']} />{canAdd && <button type="button" className="button primary" onClick={() => setEditing({ row: null })}><Plus size={16} /> {isSuper ? 'Add category' : 'Ask for a category'}</button>}</div>
       </div>
 
       <div className="cd-tabs" role="tablist">

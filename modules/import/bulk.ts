@@ -3,15 +3,19 @@
 // people uploaded and no webhooks fire. Each row runs in its own savepoint, so a bad row is reported with its line and
 // reason and the rest carry on. "Check" runs everything and then rolls it all back; "Import" keeps it.
 import { and, eq, sql } from 'drizzle-orm'
-import { can } from '@/lib/auth/permissions'
-import { calls, enquiries, registrationEvents, registrations } from '@/lib/db/schema'
+import { can, type Action, type Resource } from '@/lib/auth/permissions'
+import { batches, batchMembers, calls, courses, departments, enquiries, persons, registrationEvents, registrations, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
 import { ADMISSION_STATUSES, CALL_STATUSES, headerKey, KINDS, LEAD_STATUSES, MAX_FOLLOW_UPS, sampleColumns, type Kind, type ListName } from '@/lib/import/bulk-spec'
 import type { SampleBook } from '@/lib/import/workbook'
 import { createEnquiry, followUpCall, followUpLead, logCall, transitionEnquiry } from '@/modules/enquiries/service'
 import { createExpense } from '@/modules/expenses/service'
-import { postOpeningBalance, recordPayment } from '@/modules/fees/service'
+import { applyDiscount, postOpeningBalance, recordPayment } from '@/modules/fees/service'
+import { createCourse } from '@/modules/catalog/service'
+import { createCategory } from '@/modules/catalog/categories'
+import { createUser } from '@/modules/users/service'
+import { addBatchMember, createBatch, createSession, markAttendance } from '@/modules/academics/service'
 import { createRegistration, transitionRegistration } from '@/modules/registrations/service'
 
 export type Reject = { line: number; name: string; reason: string }
@@ -21,10 +25,10 @@ export type UploadReport = {
   /** follow-ups saved (calls, leads) */ followUps: number
 }
 
-/** Whether this person may bulk-upload this kind: the "Bulk upload" tick and adding one by hand. */
+/** Whether this person may bulk-upload this kind: its "Bulk upload" tick and what adding one by hand takes. */
 export const mayUpload = (actor: Actor, kind: Kind) => {
-  const area = KINDS[kind].area
-  return actor.role !== 'student' && can(actor, 'import', area) && can(actor, 'create', area)
+  const d = KINDS[kind]
+  return actor.role !== 'student' && can(actor, 'import', d.area) && d.needs.every(([a, r]) => can(actor, a as Action, r as Resource))
 }
 export const uploadKinds = (actor: Actor) => (Object.keys(KINDS) as Kind[]).filter((k) => mayUpload(actor, k))
 
@@ -49,6 +53,12 @@ async function loadLists(tx: Tx, branchId: string | null): Promise<Lists> {
     'Lead statuses': LEAD_STATUSES.map((s) => ({ id: s, name: s })),
     'Admission statuses': ADMISSION_STATUSES.map((s) => ({ id: s, name: s })),
     'Yes / No': [{ id: 'yes', name: 'Yes' }, { id: 'no', name: 'No' }],
+    Roles: await q<{ id: string; name: string }>(sql`select key as id, name from roles where kind = 'staff' order by name`),
+    Trainers: await q<{ id: string; name: string; extra: string }>(sql`select u.id, u.name, u.email as extra from users u where u.is_active and u.deleted_at is null
+      and exists (select 1 from user_roles ur join roles ro on ro.key = ur.role where ur.user_id = u.id and 'teaching:read' = any(ro.permissions)) order by u.name`),
+    Batches: await q<{ id: string; name: string }>(sql`select id, name from batches where is_active and (${branchId}::uuid is null or branch_id = ${branchId}::uuid) order by name`),
+    Genders: ['male', 'female', 'other'].map((g) => ({ id: g, name: g })),
+    Days: ['Mon-Sat', 'Mon-Fri', 'Sat-Sun', 'Mon, Wed, Fri', 'Tue, Thu, Sat'].map((g) => ({ id: g, name: g })),
   }
 }
 
@@ -130,13 +140,13 @@ export async function uploadRows(tx: Tx, actor: Actor, kind: Kind, sheet: string
   const missing = d.fields.filter((f) => f.required && !keys.includes(f.key)).map((f) => f.label)
   if (missing.length) throw new Error(`The file has no column for: ${missing.join(', ')}. Download the sample again and keep its headers.`)
   const usesFollowUps = keys.some((k) => k?.startsWith('fu'))
-  if (usesFollowUps && !can(actor, 'followup', d.area)) throw new Error('Follow-up columns need “Follow up” in this area')
+  if (usesFollowUps && !can(actor, 'followup', d.area as Resource)) throw new Error('Follow-up columns need “Follow up” in this area')
 
   const lists = await loadLists(tx, actor.branchId)
   const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')
   const find = (list: ListName, v: string, lbl: string) => {
     const s = norm(v)
-    const hit = lists[list].find((x) => norm(x.name) === s || (list === 'Staff' && norm(x.extra ?? '') === s))
+    const hit = lists[list].find((x) => norm(x.name) === s || ((list === 'Staff' || list === 'Trainers') && norm(x.extra ?? '') === s) || (list === 'Roles' && norm(x.id) === s))
     if (!hit) throw new Error(`${lbl}: “${v}” is not in the list (${list}). Pick it from the drop-down or fix the spelling`)
     return hit
   }
@@ -155,7 +165,7 @@ export async function uploadRows(tx: Tx, actor: Actor, kind: Kind, sheet: string
       if (filled.length && filled.every((v) => /^e\.g\./i.test(v))) continue
       rep.total++
       const line = i + 2
-      const name = [r.first_name, r.last_name].filter(Boolean).join(' ') || r.reg_no || r.legacy_reg_no || r.remark || r.phone || ''
+      const name = [r.first_name, r.last_name].filter(Boolean).join(' ') || r.name || r.title || r.reg_no || r.legacy_reg_no || r.remark || r.phone || r.email || ''
       const need = (k: string) => { if (!r[k]) throw new Error(`${label(kind, k)} is required`); return r[k] }
       const opt = (k: string) => r[k] || null
       await tx.execute(sql`savepoint bulk_row`)
@@ -197,6 +207,35 @@ function followUpsOf(r: Row) {
     }
   }
   return out.sort((a, b) => a.date.localeCompare(b.date))
+}
+
+/** A student of this branch by registration no., new or old (as uploaded). */
+async function studentOf(c: Ctx, key = 'reg_no') {
+  const no = c.need(key)
+  const [reg] = (await c.tx.execute<{ id: string; person_id: string; status: string }>(sql`select id, person_id, status from registrations where branch_id = ${c.actor.branchId}
+    and (lower(reg_no) = lower(${no}) or lower(legacy_reg_no) = lower(${no})) and deleted_at is null order by created_at desc limit 1`)).rows
+  if (!reg) throw new Error(`No student with registration no. “${no}” in this branch`)
+  return reg
+}
+const DAY = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
+/** "Mon-Fri", "Mon, Wed, Fri", "1,3,5" -> ISO weekdays (1 = Monday). */
+function toDays(v: string, label: string): number[] {
+  const idx = (x: string) => { const n = /^[1-7]$/.test(x) ? Number(x) - 1 : DAY.indexOf(x.slice(0, 3)); if (n < 0) throw new Error(`${label}: “${v}” — write days like Mon-Fri or Mon, Wed, Fri`); return n }
+  const out = new Set<number>()
+  for (const part of v.toLowerCase().replace(/\s*(-|to)\s*/g, '-').split(/[,/\s&]+/).filter(Boolean)) {
+    const [a, b] = part.split('-')
+    if (b === undefined) { out.add(idx(a) + 1); continue }
+    for (let d = idx(a), end = idx(b), n = 0; n < 7; d = (d + 1) % 7, n++) { out.add(d + 1); if (d === end) break }
+  }
+  return [...out].sort((x, y) => x - y)
+}
+const toTime = (v: string, label: string) => {
+  const m = v.trim().match(/^(\d{1,2})[:.](\d{2})(?::\d{2})?\s*(am|pm)?$/i)
+  if (!m) { const f = Number(v); if (f > 0 && f < 1) { const mins = Math.round(f * 1440); return `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}` } throw new Error(`${label}: “${v}” — write a time like 09:30`) }
+  let h = Number(m[1]); const pm = m[3]?.toLowerCase() === 'pm'
+  if (m[3]) h = (h % 12) + (pm ? 12 : 0)
+  if (h > 23) throw new Error(`${label}: “${v}” is not a time`)
+  return `${String(h).padStart(2, '0')}:${m[2]}`
 }
 
 const courseOf = (c: Ctx) => {
@@ -353,6 +392,134 @@ const ROW: Record<Kind, (c: Ctx) => Promise<Done>> = {
       remark: c.opt('remark'), nextInstallmentDate: c.opt('next_date') ? toDate(r.next_date, c.lbl('next_date')) : null,
       nextInstallmentAmount: c.opt('next_amount') ? toPaise(r.next_amount, c.lbl('next_amount')) : null,
     })
+    return 'created'
+  },
+
+  // ---- student details: only the filled-in cells change
+  async student_details(c) {
+    const { tx, actor, r } = c
+    const reg = await studentOf(c)
+    const patch: Record<string, string | null> = {}
+    if (c.opt('email')) {
+      const email = r.email.trim().toLowerCase()
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error(`E-mail: “${r.email}” is not an e-mail address`)
+      const [taken] = (await tx.execute<{ name: string }>(sql`select trim(first_name || ' ' || coalesce(last_name, '')) as name from persons
+        where branch_id = ${actor.branchId} and id <> ${reg.person_id} and deleted_at is null and lower(email) = ${email} limit 1`)).rows
+      if (taken) throw new Error(`E-mail ${email} is already used by ${taken.name}`)
+      patch.email = email
+    }
+    for (const k of ['alt_phone', 'guardian_phone'] as const) if (c.opt(k)) { const ph = toPhone(r[k]); if (!/^\d{10}$/.test(ph)) throw new Error(`${c.lbl(k)}: enter a 10-digit number`); patch[k === 'alt_phone' ? 'altPhone' : 'guardianPhone'] = ph }
+    if (c.opt('father_name')) patch.fatherName = r.father_name.slice(0, 100)
+    if (c.opt('mother_name')) patch.motherName = r.mother_name.slice(0, 100)
+    if (c.opt('gender')) patch.gender = c.find('Genders', r.gender, c.lbl('gender')).id
+    if (c.opt('dob')) { const d = toDate(r.dob, c.lbl('dob')); if (d > todayIST() || d < '1940-01-01') throw new Error('Date of birth: not a likely date'); patch.dob = d }
+    if (c.opt('address')) patch.address = r.address.slice(0, 500)
+    if (!Object.keys(patch).length) return 'skipped'
+    const [before] = await tx.select().from(persons).where(eq(persons.id, reg.person_id))
+    if (Object.entries(patch).every(([k, v]) => String((before as Record<string, unknown>)[k] ?? '') === String(v))) return 'skipped'
+    await tx.update(persons).set(patch).where(eq(persons.id, reg.person_id))
+    const { audit } = await import('@/lib/audit')
+    await audit(tx, actor, { action: 'update', entity: 'person', entityId: reg.person_id, after: { fields: Object.keys(patch), via: 'bulk upload' } })
+    return 'created'
+  },
+
+  // ---- fee discounts
+  async discounts(c) {
+    const { tx, actor } = c
+    const reg = await studentOf(c)
+    const amount = toPaise(c.need('amount'), c.lbl('amount'))
+    const reason = c.need('reason')
+    const [dup] = (await tx.execute(sql`select 1 from fee_ledger where registration_id = ${reg.id} and entry_type = 'discount' and amount = ${-amount} and note = ${reason} limit 1`)).rows
+    if (dup) return 'skipped'
+    await applyDiscount(tx, actor, { registrationId: reg.id, amount, reason })
+    return 'created'
+  },
+
+  // ---- courses and course categories
+  async courses(c) {
+    const { tx, actor, r } = c
+    const dept = c.find('Course categories', c.need('department'), c.lbl('department'))
+    const title = c.need('title')
+    const [dup] = await tx.select({ id: courses.id }).from(courses).where(and(eq(courses.departmentId, dept.id), sql`lower(${courses.title}) = lower(${title})`))
+    if (dup) return 'skipped'
+    const weeks = c.opt('weeks') ? Number(r.weeks) : null
+    if (weeks != null && (!Number.isInteger(weeks) || weeks <= 0)) throw new Error(`${c.lbl('weeks')}: write a whole number of weeks`)
+    await createCourse(tx, actor, { departmentId: dept.id, title, baseFee: toPaise(c.need('fee'), c.lbl('fee')), durationWeeks: weeks, skills: c.opt('skills') })
+    return 'created'
+  },
+  async course_categories(c) {
+    const { tx, actor } = c
+    const name = c.need('name')
+    const [dup] = await tx.select({ id: departments.id }).from(departments).where(sql`lower(${departments.name}) = lower(${name})`)
+    if (dup) return 'skipped'
+    await createCategory(tx, actor, { name, remark: c.opt('remark'), headName: c.opt('head') })
+    return 'created'
+  },
+
+  // ---- staff logins (nothing e-mailed)
+  async staff(c) {
+    const { tx, actor, r } = c
+    const email = c.need('email').trim().toLowerCase()
+    const [dup] = await tx.select({ id: users.id }).from(users).where(sql`lower(${users.email}) = ${email}`)
+    if (dup) return 'skipped'
+    const roles = c.need('roles').split(/[,;]+/).map((x) => x.trim()).filter(Boolean).map((x) => c.find('Roles', x, c.lbl('roles')).id)
+    await createUser(tx, actor, { name: c.need('name'), email, phone: c.opt('phone') ? r.phone : null, roles, branchId: actor.branchId })
+    return 'created'
+  },
+
+  // ---- batches (and their students), students into batches, attendance
+  async batches(c) {
+    const { tx, actor, r } = c
+    const name = c.need('name')
+    let [b] = await tx.select({ id: batches.id }).from(batches).where(and(eq(batches.branchId, actor.branchId!), sql`lower(${batches.name}) = lower(${name})`))
+    let made = false
+    if (!b) {
+      const days = c.opt('days') ? toDays(r.days, c.lbl('days')) : null
+      const capacity = c.opt('capacity') ? Number(r.capacity) : null
+      if (capacity != null && (!Number.isInteger(capacity) || capacity <= 0)) throw new Error(`${c.lbl('capacity')}: write a whole number`)
+      const { courseId, departmentId } = courseOf(c)
+      if (!departmentId) throw new Error('Course category is required (or give the course)')
+      b = await createBatch(tx, actor, {
+        name, departmentId, courseId,
+        trainerId: c.opt('trainer') ? c.find('Trainers', r.trainer, c.lbl('trainer')).id : null,
+        startDate: c.opt('start_date') ? toDate(r.start_date, c.lbl('start_date')) : null, capacity, days,
+        startTime: c.opt('start_time') ? toTime(r.start_time, c.lbl('start_time')) : null, endTime: c.opt('end_time') ? toTime(r.end_time, c.lbl('end_time')) : null,
+        room: c.opt('room'),
+      })
+      made = true
+    }
+    let added = 0
+    for (const no of (c.opt('students') ?? '').split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean)) {
+      const reg = await studentOf({ ...c, r: { ...r, _s: no }, need: () => no }, '_s')
+      const [already] = await tx.select({ id: batchMembers.registrationId }).from(batchMembers).where(and(eq(batchMembers.batchId, b.id), eq(batchMembers.registrationId, reg.id)))
+      if (already) continue
+      await addBatchMember(tx, actor, b.id, reg.id); added++
+    }
+    return made || added ? 'created' : 'skipped'
+  },
+  async batch_members(c) {
+    const { tx, actor } = c
+    const batch = c.find('Batches', c.need('batch'), c.lbl('batch'))
+    const reg = await studentOf(c)
+    const [already] = await tx.select({ id: batchMembers.registrationId }).from(batchMembers).where(and(eq(batchMembers.batchId, batch.id), eq(batchMembers.registrationId, reg.id)))
+    if (already) return 'skipped'
+    await addBatchMember(tx, actor, batch.id, reg.id)
+    return 'created'
+  },
+  async attendance(c) {
+    const { tx, actor, r } = c
+    const batch = c.find('Batches', c.need('batch'), c.lbl('batch'))
+    const day = toDate(c.need('date'), c.lbl('date'))
+    if (day > todayIST()) throw new Error('Attendance cannot be for a future day')
+    const p = c.need('present').trim().toLowerCase()
+    const present = p === 'p' ? true : p === 'a' ? false : toYes(p, c.lbl('present'))
+    const reg = await studentOf(c)
+    const [before] = (await tx.execute<{ present: boolean }>(sql`select a.present from attendance a join class_sessions s on s.id = a.session_id
+      where s.batch_id = ${batch.id} and s.session_date = ${day}::date and a.registration_id = ${reg.id} limit 1`)).rows
+    if (before && before.present === present) return 'skipped'
+    const [existing] = (await tx.execute<{ id: string; topic: string | null }>(sql`select id, topic from class_sessions where batch_id = ${batch.id} and session_date = ${day}::date`)).rows
+    const s = existing && !c.opt('topic') ? existing : await createSession(tx, actor, { batchId: batch.id, sessionDate: day, topic: c.opt('topic') ?? existing?.topic ?? null })
+    await markAttendance(tx, actor, s.id, [{ registrationId: reg.id, present }])
     return 'created'
   },
 

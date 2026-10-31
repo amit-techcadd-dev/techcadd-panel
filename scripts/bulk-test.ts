@@ -109,6 +109,38 @@ async function main() {
       let refused = false
       try { await uploadRows(tx, counselor, 'leads', leadSheet, true) } catch (e) { refused = /Forbidden/.test(String(e)) }
       check('without the "Bulk upload" tick: refused', refused)
+      // ---- the newer kinds -----------------------------------------------------------------------------------------------
+      await as(tx, mgr)
+      const det = await uploadRows(tx, mgr, 'student_details', csv([
+        ['Registration no.', 'E-mail', 'Father’s name', 'Gender', 'Date of birth', 'Address'],
+        ['OLD-1', 'gagan@example.com', 'Harpal Singh', 'Male', '12/03/2004', 'Model Town'],
+        ['OLD-1', '', '', '', '', ''],
+        ['NOPE-1', 'x@example.com', '', '', '', ''],
+      ]), false)
+      const gp = await one<{ email: string; father: string; gender: string; dob: string }>(tx, sql`select p.email, p.father_name as father, p.gender, p.dob::text as dob from persons p join registrations r on r.person_id = p.id where r.legacy_reg_no = 'OLD-1'`)
+      check('student details: filled cells change, an empty row changes nothing, an unknown student reported', det.created === 1 && det.skipped === 1 && det.rejects.length === 1 && gp.email === 'gagan@example.com' && gp.father === 'Harpal Singh' && gp.gender === 'male' && gp.dob === '2004-03-12', JSON.stringify([det, gp]))
+      const disc = await uploadRows(tx, mgr, 'discounts', csv([['Registration no.', 'Discount', 'Reason'], ['OLD-1', '1000', 'Sibling discount'], ['OLD-1', '1000', 'Sibling discount']]), false)
+      check('discounts: given once, the same row again skipped', disc.created === 1 && disc.skipped === 1, JSON.stringify(disc))
+
+      const cats = await uploadRows(tx, mgr, 'course_categories', csv([['Category name', 'Category head'], ['Bulk Test Cat', 'Er. Test'], [dept.name, '']]), false)
+      check('course categories: a new one added (waiting for head office from a branch), an existing one skipped', cats.created === 1 && cats.skipped === 1, JSON.stringify(cats))
+      const crs = await uploadRows(tx, mgr, 'courses', csv([['Course category', 'Course name', 'Fee', 'Duration (weeks)'], [dept.name, 'Bulk Test Course', '18,000', '12'], [dept.name, 'Bulk Bad Weeks', '100', 'twelve']]), false)
+      const cr = await one<{ status: string; fee: number }>(tx, sql`select status, base_fee as fee from courses where title = 'Bulk Test Course'`)
+      check('courses: added with its fee (a branch’s waits for approval); bad weeks reported', crs.created === 1 && crs.rejects.length === 1 && cr.status === 'pending' && Number(cr.fee) === 1800000, JSON.stringify([crs, cr]))
+
+      const st = await uploadRows(tx, mgr, 'staff', csv([['Name', 'E-mail', 'Roles'], ['New Telecaller', 'bu-new@test.invalid', 'Telecaller, Front Desk'], ['Too Big', 'bu-big@test.invalid', 'Super Admin'], ['Again', 'bu-s@test.invalid', 'Counselor']]), false)
+      const roles = (await tx.execute<{ role: string }>(sql`select ur.role from user_roles ur join users u on u.id = ur.user_id where u.email = 'bu-new@test.invalid' order by 1`)).rows.map((x) => x.role)
+      check('staff: a login with two roles; a role above one’s own refused; an e-mail already there skipped', st.created === 1 && st.skipped === 1 && st.rejects.length === 1 && roles.join() === 'front_desk,telecaller', JSON.stringify([st, roles]))
+
+      const bt = await uploadRows(tx, mgr, 'batches', csv([['Batch name', 'Course category', 'Days', 'Start time', 'End time', 'Students (registration nos.)'], ['Bulk Morning', dept.name, 'Mon-Fri', '9:30', '11:00 am', 'OLD-1'], ['Bulk Morning', dept.name, '', '', '', 'OLD-1']]), false)
+      const bm = await one<{ days: number[]; start: string; members: number }>(tx, sql`select b.days, b.start_time::text as start, (select count(*)::int from batch_members m where m.batch_id = b.id) as members from batches b where b.name = 'Bulk Morning'`)
+      check('batches: made with its schedule and students; the same batch again skipped', bt.created === 1 && bt.skipped === 1 && JSON.stringify(bm.days) === '[1,2,3,4,5]' && bm.start.startsWith('09:30') && bm.members === 1, JSON.stringify([bt, bm]))
+      const att = await uploadRows(tx, mgr, 'attendance', csv([['Batch', 'Date', 'Registration no.', 'Present?'], ['Bulk Morning', '30-10-2026', 'OLD-1', 'P'], ['Bulk Morning', '30-10-2026', 'OLD-1', 'Yes'], ['Bulk Morning', '01-01-2999', 'OLD-1', 'A']]), false)
+      check('attendance: marked, the same mark again skipped, a future day reported', att.created === 1 && att.skipped === 1 && att.rejects.length === 1, JSON.stringify(att))
+      const bmem = await uploadRows(tx, mgr, 'batch_members', csv([['Batch', 'Registration no.'], ['Bulk Morning', 'OLD-1'], ['No Batch', 'OLD-1']]), false)
+      check('students into batches: already in skipped, an unknown batch reported', bmem.skipped === 1 && bmem.rejects.length === 1, JSON.stringify(bmem))
+      check('every kind maps back from its sample headers (new kinds too)', (['student_details', 'discounts', 'courses', 'course_categories', 'staff', 'batches', 'batch_members', 'attendance'] as Kind[]).every((k) => KINDS[k].fields.every((f) => headerKey(k, f.label) === f.key)))
+
       throw new Rollback()
     })
   } catch (e) {

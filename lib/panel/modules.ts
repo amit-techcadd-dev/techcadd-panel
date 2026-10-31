@@ -75,7 +75,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Recycle Bin', path: '/recycle-bin', group: 'Administration', allowed: () => true },
   // head office: a branch's students and payments from the old techcadd system (phpMyAdmin CSV), re-runnable to sync
   // many calls, leads, admissions, payments or expenses at once from a sample sheet (each kind its own "Bulk upload" tick)
-  { key: 'Bulk Upload', path: '/bulk-upload', group: 'Administration', allowed: (ok) => (['call', 'enquiry', 'registration', 'fee', 'expense'] as const).some((r) => ok('import', r) && ok('create', r)) },
+  { key: 'Bulk Upload', path: '/bulk-upload', group: 'Administration', allowed: (ok) => (['call', 'enquiry', 'registration', 'fee', 'expense', 'catalog', 'user', 'batch', 'attendance'] as const).some((r) => ok('import', r)) },
   { key: 'Old System Import', path: '/import-old', group: 'Administration', allowed: (ok) => ok('create', 'branch') },
   { key: 'Settings', path: '/settings', group: 'Administration', allowed: () => true },
 ]
@@ -131,7 +131,7 @@ export const ABOUT: Record<ModuleKey, string> = {
   Logs: 'Who did what and when, across the panel.',
   'Sign-in Security': 'Sign-in history, locked accounts and allowed IP addresses.',
   'Recycle Bin': 'What you deleted, kept 30 days before it is removed for good.',
-  'Bulk Upload': 'Upload many random calls, leads, admissions, payments or expenses at once: pick the columns, download the sample, fill it, upload.',
+  'Bulk Upload': 'Upload many calls, leads, students, payments, discounts, expenses, courses, staff, batches or attendance at once: pick the columns, download the sample, fill it, upload.',
   'Old System Import': 'Bring a branch’s students and payments over from the old techcadd system; run again to sync.',
   Settings: 'How the panel works for every branch: e-mail, messages, reminders and more.',
 }

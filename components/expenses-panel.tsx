@@ -11,6 +11,7 @@ import type { BudgetRow } from '@/modules/expenses/budgets'
 import { DateInput } from '@/components/date-input'
 import { DeleteButton } from '@/components/delete-button'
 import { ExportButton } from '@/components/export-button'
+import { UploadButton } from '@/components/upload-button'
 import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
 import { useNotify } from '@/components/panel-shell'
@@ -76,6 +77,7 @@ export function ExpensesPanel({ report: r, budgets, allBudgets, month, today, br
         <div className="row-actions">
           {can.categories && <button type="button" className="filter-button" onClick={() => setCats(true)}><Settings2 size={15} /> Categories</button>}
           {can.budget && <button type="button" className="filter-button" onClick={() => setSetting(true)}><Target size={15} /> Budgets</button>}
+          <UploadButton kinds={['expenses']} />
           <ExportButton list="expenses" query={{ from: r.from, to: r.to, q, f: { branch: branchId, category: categoryId } }} />
           {can.create && <button type="button" className="button primary" onClick={() => setEditing({ row: null })}><Plus size={16} /> Add expense</button>}
         </div>

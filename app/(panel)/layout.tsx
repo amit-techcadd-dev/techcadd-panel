@@ -11,6 +11,7 @@ import { todaysBirthdays } from '@/modules/notifications/birthday'
 import { BirthdayToast } from '@/components/birthday-toast'
 import { EXPORTS } from '@/modules/exports/lists'
 import { getNavLayout } from '@/modules/users/nav'
+import { uploadKinds } from '@/modules/import/bulk'
 
 export const dynamic = 'force-dynamic'
 
@@ -32,7 +33,8 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     cached(`nav:${a.userId}`, () => withTenant(a, (tx) => getNavLayout(tx, a)), 10 * 60_000).catch(() => null),
   ])
   return (
-    <PanelShell user={b.user} modules={b.modules} navLayout={navLayout} branches={b.switchBranches} isSuper={b.isSuper} actingBranchId={b.actor.branchId}
+    <PanelShell user={b.user} modules={b.modules} navLayout={navLayout}
+      uploads={{ kinds: uploadKinds(a), isSuper: b.isSuper, branches: b.isSuper ? b.branches.map((x) => ({ id: x.id, name: x.name })) : [], actingBranchId: a.branchId, followUps: { calls: b.ok('followup', 'call'), leads: b.ok('followup', 'enquiry') } }} branches={b.switchBranches} isSuper={b.isSuper} actingBranchId={b.actor.branchId}
       exports={Object.entries(EXPORTS).filter(([, d]) => b.modules.includes(d.module) && b.ok(d.perm[0], d.perm[1])).map(([k]) => k)}>
       {children}
       {birthdays.length > 0 && <BirthdayToast people={birthdays} today={today} showBranch={b.isSuper && !b.actor.branchId} />}
