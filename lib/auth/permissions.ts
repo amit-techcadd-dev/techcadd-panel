@@ -93,6 +93,7 @@ const SPEC: Record<Resource, Spec> = {
     update: ['Edit', 'Correct a website lead’s details.'],
     assign: ['Send to a branch', 'Send a website lead that has no branch yet to a branch.'],
     export: ['Download list', 'Download the website leads (Excel / CSV).'],
+    import: ['Bulk upload', 'Upload many website leads at once from an Excel / CSV sheet (head office, Bulk Upload): each goes to its branch as if it came from the website; nothing is sent.'],
     delete: ['Delete', 'Delete a spam or duplicate website lead.'],
   } },
   registration: { label: 'Admissions', about: 'Admitted students and their admission records.', actions: {
@@ -125,6 +126,7 @@ const SPEC: Record<Resource, Spec> = {
     approve: ['Accept / turn down', 'Accept or turn down a student another branch is moving here (their fees and login come with them).'],
     assign: ['Assign a trainer', 'Put a student who came in by transfer into a batch, and so with its trainer.'],
     export: ['Download list', 'Download the transfers (Excel / CSV).'],
+    import: ['Bulk upload', 'Ask to transfer many students at once from an Excel / CSV sheet (Bulk Upload); the other branch still accepts each one.'],
     delete: ['Delete', 'Delete a transfer request that was not accepted (it waits 30 days in the Recycle Bin).'],
   } },
   share: { label: 'Class requests', about: 'Request Class: a student of one branch taking some classes in another (their registration number and fees do not change).', actions: {
@@ -297,7 +299,7 @@ export type RoleDef = { key: string; name: string; description: string; kind: Ro
 const p = (r: Resource, ...a: Action[]) => a.map((x) => `${r}:${x}` as Perm)
 /** Shared by every branch (the branch list, roles, courses, global rules and connections), so only head office holds these. */
 const HEAD_OFFICE: Perm[] = [...p('branch', 'read', 'create', 'update', 'activate', 'staff', 'numbering', 'delete'), ...p('role', 'read', 'update'), ...p('catalog', 'update', 'approve', 'delete'),
-  ...p('setting', 'update', 'security', 'integrations', 'letters'), ...p('weblead', 'assign'), ...p('broadcast', 'campaigns'),
+  ...p('setting', 'update', 'security', 'integrations', 'letters'), ...p('weblead', 'assign', 'import'), ...p('broadcast', 'campaigns'),
   ...p('teaching', 'approve'), ...p('certificate', 'delete'), ...p('expense', 'categories'), ...p('recycle', 'read', 'update', 'delete')]
 /** A branch manager runs the branch but does not teach (is not listed as a trainer). */
 const NOT_MANAGER: Perm[] = [...HEAD_OFFICE, ...p('teaching', 'read')]

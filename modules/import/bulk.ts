@@ -16,6 +16,8 @@ import { createCourse } from '@/modules/catalog/service'
 import { createCategory } from '@/modules/catalog/categories'
 import { createUser } from '@/modules/users/service'
 import { addBatchMember, createBatch, createSession, markAttendance } from '@/modules/academics/service'
+import { ingestWebLead } from '@/modules/web-leads/service'
+import { assertTransferBranch, requestTransfer } from '@/modules/registrations/transfer'
 import { createRegistration, transitionRegistration } from '@/modules/registrations/service'
 
 export type Reject = { line: number; name: string; reason: string }
@@ -58,6 +60,7 @@ async function loadLists(tx: Tx, branchId: string | null): Promise<Lists> {
       and exists (select 1 from user_roles ur join roles ro on ro.key = ur.role where ur.user_id = u.id and 'teaching:read' = any(ro.permissions)) order by u.name`),
     Batches: await q<{ id: string; name: string }>(sql`select id, name from batches where is_active and (${branchId}::uuid is null or branch_id = ${branchId}::uuid) order by name`),
     Genders: ['male', 'female', 'other'].map((g) => ({ id: g, name: g })),
+    Branches: await q<{ id: string; name: string; extra: string }>(sql`select id, name, code as extra from branch_options()`),
     Days: ['Mon-Sat', 'Mon-Fri', 'Sat-Sun', 'Mon, Wed, Fri', 'Tue, Thu, Sat'].map((g) => ({ id: g, name: g })),
   }
 }
@@ -132,7 +135,7 @@ class CheckOnly extends Error {}
  */
 export async function uploadRows(tx: Tx, actor: Actor, kind: Kind, sheet: string[][], checkOnly: boolean): Promise<UploadReport> {
   if (!mayUpload(actor, kind)) throw new Error('Forbidden: bulk upload')
-  if (!actor.branchId) throw new Error('Pick the branch to upload into')
+  if (!actor.branchId && !KINDS[kind].anyBranch) throw new Error('Pick the branch to upload into')
   const d = KINDS[kind]
   const head = sheet[0] ?? []
   const keys = head.map((h) => headerKey(kind, h))
@@ -146,7 +149,7 @@ export async function uploadRows(tx: Tx, actor: Actor, kind: Kind, sheet: string
   const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')
   const find = (list: ListName, v: string, lbl: string) => {
     const s = norm(v)
-    const hit = lists[list].find((x) => norm(x.name) === s || ((list === 'Staff' || list === 'Trainers') && norm(x.extra ?? '') === s) || (list === 'Roles' && norm(x.id) === s))
+    const hit = lists[list].find((x) => norm(x.name) === s || ((list === 'Staff' || list === 'Trainers' || list === 'Branches') && norm(x.extra ?? '') === s) || (list === 'Roles' && norm(x.id) === s))
     if (!hit) throw new Error(`${lbl}: “${v}” is not in the list (${list}). Pick it from the drop-down or fix the spelling`)
     return hit
   }
@@ -372,6 +375,37 @@ const ROW: Record<Kind, (c: Ctx) => Promise<Done>> = {
       await tx.update(registrations).set({ status: 'completed' }).where(eq(registrations.id, reg.id))
       await tx.insert(registrationEvents).values({ registrationId: reg.id, branchId: actor.branchId!, byUser: actor.userId, fromStatus: 'active', toStatus: 'completed', note })
     }
+    return 'created'
+  },
+
+  // ---- website leads (head office): routed as if they came from the website, quietly
+  async web_leads(c) {
+    const { tx, actor, r } = c
+    const site = c.need('website').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')
+    const day = c.opt('date') ? toDate(r.date, c.lbl('date')) : todayIST()
+    const ph = c.opt('phone') ? toPhone(r.phone) : null
+    if (!c.opt('external_id') && ph) {
+      const [dup] = (await tx.execute(sql`select 1 from web_leads where site_host = ${site} and phone_norm = ${ph.slice(-10)}
+        and (submitted_at at time zone 'Asia/Kolkata')::date = ${day}::date limit 1`)).rows
+      if (dup) return 'skipped'
+    }
+    const branchId = c.opt('branch') ? c.find('Branches', r.branch, c.lbl('branch')).id : null
+    const res = await ingestWebLead(tx, {
+      site, sourceUrl: c.opt('page'), externalId: c.opt('external_id'), name: c.need('name'), phone: ph, email: c.opt('email'),
+      course: c.opt('course'), location: c.opt('location'), message: c.opt('message'), submittedAt: at(day),
+    }, { quiet: true, branchId, byUser: actor.userId })
+    return res.status === 'duplicate' ? 'skipped' : 'created'
+  },
+
+  // ---- transfer requests (the other branch accepts or turns each down)
+  async transfers(c) {
+    const { tx, actor } = c
+    const reg = await studentOf(c)
+    const to = c.find('Branches', c.need('to_branch'), c.lbl('to_branch'))
+    const [open] = (await tx.execute(sql`select 1 from registration_transfers where from_registration_id = ${reg.id} and status = 'pending'`)).rows
+    if (open) return 'skipped'
+    await assertTransferBranch(to.id)
+    await requestTransfer(tx, actor, { registrationId: reg.id, toBranchId: to.id, reason: c.need('reason') })
     return 'created'
   },
 

@@ -45,7 +45,8 @@ export type WebEnquiry = { name: string; phone: string; email?: string | null; c
  * (A finished one, joined / not joined / dead, is left as it is: the new form is a new lead.)
  * Called by modules/web-leads only (on arrival, or when head office sends it to a branch).
  */
-export async function placeWebEnquiry(tx: Tx, branchId: string, w: WebEnquiry, byUser: string | null) {
+/** `quiet` (bulk upload): no "new lead" webhook and no thank-you message. */
+export async function placeWebEnquiry(tx: Tx, branchId: string, w: WebEnquiry, byUser: string | null, quiet = false) {
   const [branch] = await tx.select().from(branches).where(eq(branches.id, branchId))
   if (!branch) throw new Error('Branch not found')
   // One at a time per phone number and branch: the same form arriving twice at once must not make two leads.
@@ -73,9 +74,9 @@ export async function placeWebEnquiry(tx: Tx, branchId: string, w: WebEnquiry, b
   }).returning()
   await tx.insert(enquiryEvents).values({ enquiryId: enq.id, branchId, byUser, fromStatus: null, toStatus: 'new', note })
   await tx.insert(auditLogs).values({ userId: byUser, branchId, action: 'create', entity: 'enquiry', entityId: enq.id, after: { enquiryNo, personId: person.id, source: 'website', site: w.siteHost } as never })
-  await emitLead(tx, enq.id, 'website')
+  if (!quiet) await emitLead(tx, enq.id, 'website')
   // a form that arrives now is thanked; one brought in from the past (submitted days ago) is not
-  if (!w.submittedAt || Date.now() - new Date(w.submittedAt).getTime() < 48 * 3600_000) await thankForEnquiry(tx, branchId, person.id)
+  if (!quiet && (!w.submittedAt || Date.now() - new Date(w.submittedAt).getTime() < 48 * 3600_000)) await thankForEnquiry(tx, branchId, person.id)
   return { enquiryId: enq.id, existing: false }
 }
 

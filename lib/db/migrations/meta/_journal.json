@@ -806,6 +806,13 @@
       "when": 1794032000000,
       "tag": "0114_bulk_upload_more",
       "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "7",
+      "when": 1794118400000,
+      "tag": "0115_bulk_upload_transfers",
+      "breakpoints": true
     }
   ]
 }

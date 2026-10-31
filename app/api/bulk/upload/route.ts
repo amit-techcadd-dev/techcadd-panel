@@ -26,8 +26,8 @@ export async function POST(req: Request) {
     const file = fd.get('file')
     if (!(file instanceof File) || !file.size) return Response.json({ ok: false, error: 'Choose the filled-in file' }, { status: 400 })
     const branch = String(fd.get('branch') ?? '')
-    if (me.role === 'super_admin' && !UUID.test(branch)) return Response.json({ ok: false, error: 'Pick the branch to upload into' }, { status: 400 })
-    const actor = me.role === 'super_admin' ? { ...me, branchId: branch } : me
+    if (me.role === 'super_admin' && !UUID.test(branch) && !KINDS[kind].anyBranch) return Response.json({ ok: false, error: 'Pick the branch to upload into' }, { status: 400 })
+    const actor = me.role === 'super_admin' ? { ...me, branchId: UUID.test(branch) ? branch : null } : me
     const sheet = readSheet(Buffer.from(await file.arrayBuffer()))
     if (sheet.length < 2) return Response.json({ ok: false, error: 'The file has no rows under the headers' }, { status: 400 })
     const check = fd.get('check') === '1'

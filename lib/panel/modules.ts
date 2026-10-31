@@ -75,7 +75,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Recycle Bin', path: '/recycle-bin', group: 'Administration', allowed: () => true },
   // head office: a branch's students and payments from the old techcadd system (phpMyAdmin CSV), re-runnable to sync
   // many calls, leads, admissions, payments or expenses at once from a sample sheet (each kind its own "Bulk upload" tick)
-  { key: 'Bulk Upload', path: '/bulk-upload', group: 'Administration', allowed: (ok) => (['call', 'enquiry', 'registration', 'fee', 'expense', 'catalog', 'user', 'batch', 'attendance'] as const).some((r) => ok('import', r)) },
+  { key: 'Bulk Upload', path: '/bulk-upload', group: 'Administration', allowed: (ok) => (['call', 'enquiry', 'weblead', 'registration', 'transfer', 'fee', 'expense', 'catalog', 'user', 'batch', 'attendance'] as const).some((r) => ok('import', r)) },
   { key: 'Old System Import', path: '/import-old', group: 'Administration', allowed: (ok) => ok('create', 'branch') },
   { key: 'Settings', path: '/settings', group: 'Administration', allowed: () => true },
 ]

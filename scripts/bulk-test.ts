@@ -37,7 +37,7 @@ async function main() {
       const sentBefore = Number((await one<{ n: number }>(tx, sql`select count(*)::int as n from notifications`)).n)
       await as(tx, mgr)
 
-      check('the branch manager may upload every kind; a counselor none (no tick by default)', (Object.keys(KINDS) as Kind[]).every((k) => mayUpload(mgr, k)) && !mayUpload(counselor, 'leads'))
+      check('the branch manager may upload every kind but website leads (head office’s); a counselor none (no tick by default)', (Object.keys(KINDS) as Kind[]).every((k) => mayUpload(mgr, k) === (k !== 'web_leads')) && !mayUpload(counselor, 'leads'))
       const book = await sampleBook(tx, mgr, 'leads', ['source', 'status'], 2)
       check('the sample carries drop-down lists and instructions', book.lists['Lead statuses']?.includes('not_joined') && !!book.lists['Sources'] && !book.lists['Yes / No'] && book.notes.length > 3 && book.columns.some((c) => c.label === 'Follow-up 2 date'))
 
@@ -140,6 +140,31 @@ async function main() {
       const bmem = await uploadRows(tx, mgr, 'batch_members', csv([['Batch', 'Registration no.'], ['Bulk Morning', 'OLD-1'], ['No Batch', 'OLD-1']]), false)
       check('students into batches: already in skipped, an unknown batch reported', bmem.skipped === 1 && bmem.rejects.length === 1, JSON.stringify(bmem))
       check('every kind maps back from its sample headers (new kinds too)', (['student_details', 'discounts', 'courses', 'course_categories', 'staff', 'batches', 'batch_members', 'attendance'] as Kind[]).every((k) => KINDS[k].fields.every((f) => headerKey(k, f.label) === f.key)))
+
+      // ---- transfers and website leads ------------------------------------------------------------------------------------
+      await tx.execute(sql`reset role`)
+      await tx.insert(branches).values({ code: 'BU2', name: 'Bulk B', city: 'Bulkpur', websiteHost: 'bulkb.example.com' }).returning()
+      // the branch moved to must be open (checked on the server's own connection): one already in the database
+      const open = await one<{ code: string; name: string } | undefined>(tx, sql`select code, name from branches where status = 'active' and is_active and id <> ${a.id} order by created_at limit 1`)
+      const headUser = (await tx.insert(users).values({ branchId: null, name: 'Bulk Head', email: 'bu-h@test.invalid', passwordHash: 'x' }).returning())[0]
+      await as(tx, mgr)
+      if (open) {
+        const tr = await uploadRows(tx, mgr, 'transfers', csv([['Registration no.', 'To branch', 'Reason'], ['OLD-1', open.code, 'Family moved there'], ['OLD-1', open.name, 'Again'], ['NOPE-2', open.code, 'Unknown student']]), false)
+        check('transfers: asked once (branch by code or name), already waiting skipped, unknown student reported', tr.created === 1 && tr.skipped === 1 && tr.rejects.length === 1, JSON.stringify(tr))
+      } else console.log('SKIP  transfers: no open branch in this database to move to')
+      check('a branch manager cannot upload website leads (head office’s)', !mayUpload(mgr, 'web_leads'))
+      const head: Actor = { userId: headUser.id, role: 'super_admin', branchId: null }
+      await as(tx, head)
+      const wl = await uploadRows(tx, head, 'web_leads', csv([
+        ['Website', 'Name', 'Phone', 'Location', 'Received on', 'Send to branch'],
+        ['https://bulkb.example.com/contact', 'Web One', '9888000031', '', '20-10-2026', ''],
+        ['unknown-site.example.org', 'Web Two', '9888000032', 'Nowhere', '20-10-2026', ''],
+        ['unknown-site.example.org', 'Web Three', '9888000033', '', '20-10-2026', 'Bulk A'],
+        ['bulkb.example.com', 'Web One', '9888000031', '', '20-10-2026', ''],
+      ]), false)
+      const placed = (await tx.execute<{ name: string; branch: string | null; lead: boolean }>(sql`select w.name, b.code as branch, w.enquiry_id is not null as lead from web_leads w left join branches b on b.id = w.branch_id where w.name like 'Web %' order by w.name`)).rows
+      check('web leads: by website to its branch, unmatched kept waiting, a named branch used, a repeat skipped', wl.created === 3 && wl.skipped === 1
+        && JSON.stringify(placed) === JSON.stringify([{ name: 'Web One', branch: 'BU2', lead: true }, { name: 'Web Three', branch: 'BU1', lead: true }, { name: 'Web Two', branch: null, lead: false }]), JSON.stringify([wl, placed]))
 
       throw new Rollback()
     })

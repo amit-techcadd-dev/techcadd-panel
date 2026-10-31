@@ -2,6 +2,7 @@
 // Students moving between branches. Out: asked by this branch, waiting for the other to accept (and cancellable while
 // it waits). In: asked by another branch, accepted or turned down here. Accepting moves the student, the course, what
 // is still to pay and the coming installments; until then the branch they leave keeps everything.
+import { UploadButton } from '@/components/upload-button'
 import { useState, useTransition } from 'react'
 
 import { ArrowRight } from 'lucide-react'
@@ -44,7 +45,7 @@ export function TransfersPanel({ rows, canAccept, canCancel, canDelete = false, 
           <h1>Transfer requests</h1>
           <p className="subheading">Students moving between branches{scope ? ` · ${scope}` : ''}. The branch a student leaves sends a request (Request Transfer, or Registrations → transfer icon); the counselor of the branch they go to accepts here or in Student Requests. Nothing moves until then: on acceptance the registration, fees still due, installments, documents and login move.</p>
         </div>
-        <div className="heading-actions"><ExportButton list="transfers" />{newBranches.length > 0 && <NewMoveButton kind="transfer" branches={newBranches} onDone={() => router.refresh()} />}</div>
+        <div className="heading-actions"><UploadButton kinds={['transfers']} /><ExportButton list="transfers" />{newBranches.length > 0 && <NewMoveButton kind="transfer" branches={newBranches} onDone={() => router.refresh()} />}</div>
       </div>
       <div className="table-summary">
         <div><strong className="text-amber">{count((r) => r.status === 'pending')}</strong><span>Waiting</span></div>

@@ -69,12 +69,12 @@ export const NO_MOBILE = 'No valid mobile number, so it could not be made a lead
  * Makes the stored website lead a Lead of `branchId`, or records why it cannot be one. Making the lead runs in its own
  * savepoint: if it fails, the website lead is still kept (with the reason) and head office can send it again.
  */
-async function placeIn(tx: Tx, lead: LeadRow, branchId: string, by: 'website' | 'location' | 'manual', byUser: string | null) {
+async function placeIn(tx: Tx, lead: LeadRow, branchId: string, by: 'website' | 'location' | 'manual', byUser: string | null, quiet = false) {
   let placed: Awaited<ReturnType<typeof placeWebEnquiry>> | null = null
   let problem: string | null = isMobile(lead.phone) ? null : NO_MOBILE
   if (!problem) {
     try {
-      placed = await tx.transaction((sp) => placeWebEnquiry(sp as Tx, branchId, { name: lead.name, phone: lead.phone!, email: lead.email, course: lead.course, location: lead.location, message: lead.message, sourceUrl: lead.sourceUrl, siteHost: lead.siteHost, submittedAt: lead.submittedAt }, byUser))
+      placed = await tx.transaction((sp) => placeWebEnquiry(sp as Tx, branchId, { name: lead.name, phone: lead.phone!, email: lead.email, course: lead.course, location: lead.location, message: lead.message, sourceUrl: lead.sourceUrl, siteHost: lead.siteHost, submittedAt: lead.submittedAt }, byUser, quiet))
     } catch (e) {
       log.error('weblead.place_failed', { id: lead.id, error: e })
       problem = 'It could not be made a lead (a server error). Head office can send it again.'
@@ -88,7 +88,8 @@ async function placeIn(tx: Tx, lead: LeadRow, branchId: string, by: 'website' | 
  * One website lead arriving (webhook or import). Runs as the system (withSystem). Safe to send twice: with the
  * website's own id (externalId) the second copy is ignored.
  */
-export async function ingestWebLead(tx: Tx, raw: WebLeadInput) {
+/** `opts` (bulk upload): quiet (nothing sent, no webhook), the branch named in the sheet, and who uploaded it. */
+export async function ingestWebLead(tx: Tx, raw: WebLeadInput, opts: { quiet?: boolean; branchId?: string | null; byUser?: string | null } = {}) {
   const input = webLeadInput.parse(raw)
   const host = siteHostOf(input.site) ?? siteHostOf(input.sourceUrl)
   if (!host) throw new Error('site (the website address) or sourceUrl is required')
@@ -102,9 +103,9 @@ export async function ingestWebLead(tx: Tx, raw: WebLeadInput) {
     ...(submittedAt && !Number.isNaN(submittedAt.getTime()) ? { submittedAt } : {}),
   }).onConflictDoNothing().returning()
   if (!lead) return { status: 'duplicate' as const, site: host }
-  const match = await matchBranch(tx, host, lead.location)
+  const match = opts.branchId ? { branchId: opts.branchId, by: 'manual' as const } : await matchBranch(tx, host, lead.location)
   if (!match) return { status: 'waiting' as const, id: lead.id, site: host }
-  const { placed, problem } = await placeIn(tx, lead, match.branchId, match.by, null)
+  const { placed, problem } = await placeIn(tx, lead, match.branchId, match.by, opts.byUser ?? null, !!opts.quiet)
   const status = placed ? (placed.existing ? 'added_to_existing' as const : 'placed' as const) : problem === NO_MOBILE ? 'invalid_phone' as const : 'not_placed' as const
   return { status, id: lead.id, site: host, branchId: match.branchId, matchedBy: match.by }
 }

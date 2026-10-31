@@ -4,7 +4,7 @@
 // (Excel with drop-down lists, or CSV), 3) upload the filled file: "Check file" lists every problem by line without
 // saving anything, then "Upload" saves the good rows. Problems can be downloaded to fix and upload again.
 import { useMemo, useState } from 'react'
-import { ArrowLeft, ArrowRight, BadgePercent, BookOpen, CalendarCheck, CheckCircle2, Download, FileSpreadsheet, FileUp, Layers, PhoneCall, ReceiptIndianRupee, School, Sheet, UserCog, UserPen, UserPlus, Users, UsersRound, WalletCards } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowRightLeft, Globe, BadgePercent, BookOpen, CalendarCheck, CheckCircle2, Download, FileSpreadsheet, FileUp, Layers, PhoneCall, ReceiptIndianRupee, School, Sheet, UserCog, UserPen, UserPlus, Users, UsersRound, WalletCards } from 'lucide-react'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import { useNavRouter } from '@/components/nav-progress'
@@ -12,7 +12,7 @@ import { fuLabel, KINDS, MAX_FOLLOW_UPS, sampleColumns, type Kind } from '@/lib/
 import type { UploadReport } from '@/modules/import/bulk'
 
 const ICON: Record<Kind, typeof PhoneCall> = {
-  calls: PhoneCall, leads: Users, registrations: UserPlus, student_details: UserPen, payments: WalletCards, discounts: BadgePercent, expenses: ReceiptIndianRupee,
+  calls: PhoneCall, leads: Users, web_leads: Globe, transfers: ArrowRightLeft, registrations: UserPlus, student_details: UserPen, payments: WalletCards, discounts: BadgePercent, expenses: ReceiptIndianRupee,
   courses: BookOpen, course_categories: Layers, staff: UserCog, batches: School, batch_members: UsersRound, attendance: CalendarCheck,
 }
 
@@ -70,9 +70,9 @@ export function Wizard({ kind, isSuper, branches, actingBranchId, followUpsAllow
 
   const send = async (check: boolean) => {
     if (!file) return setErr('Choose the filled-in file')
-    if (isSuper && !branch) return setErr('Pick the branch to upload into')
+    if (isSuper && !branch && !d.anyBranch) return setErr('Pick the branch to upload into')
     setErr(''); setBusy(check ? 'check' : 'upload')
-    const fd = new FormData(); fd.set('kind', kind); fd.set('file', file); if (check) fd.set('check', '1'); if (isSuper) fd.set('branch', branch)
+    const fd = new FormData(); fd.set('kind', kind); fd.set('file', file); if (check) fd.set('check', '1'); if (isSuper && !d.anyBranch) fd.set('branch', branch)
     const r = await fetch('/api/bulk/upload', { method: 'POST', body: fd }).then((x) => x.json()).catch(() => ({ ok: false, error: 'Upload failed: check your connection and try again' }))
     setBusy(null)
     if (!r.ok) { setReport(null); return setErr(r.error) }
@@ -93,7 +93,7 @@ export function Wizard({ kind, isSuper, branches, actingBranchId, followUpsAllow
     <Modal title={`Bulk upload — ${d.label}`} onClose={onClose} wide>
       <ol className="bu-steps">{['Columns', 'Sample sheet', 'Upload'].map((s, i) => <li key={s} className={step === i + 1 ? 'on' : step > i + 1 ? 'done' : ''}><b>{step > i + 1 ? <CheckCircle2 size={14} /> : i + 1}</b>{s}</li>)}</ol>
 
-      {isSuper && (
+      {isSuper && !d.anyBranch && (
         <div className="wl-form" style={{ marginBottom: 12 }}><label className="wide">Branch to upload into<span className="required-mark">*</span>
           <select value={branch} onChange={(e) => setBranch(e.target.value)}><option value="">Choose…</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label></div>
       )}

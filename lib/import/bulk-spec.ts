@@ -5,10 +5,11 @@
 export type FieldType = 'text' | 'phone' | 'email' | 'date' | 'money' | 'pct' | 'yesno'
 export type Field = { key: string; label: string; required?: boolean; group: string; hint: string; example: string; type?: FieldType; list?: ListName }
 export type ListName = 'Courses' | 'Course categories' | 'Sources' | 'Class modes' | 'Payment modes' | 'Call statuses' | 'Lead statuses' | 'Admission statuses'
-  | 'Not-joined reasons' | 'Lead categories' | 'Expense categories' | 'Staff' | 'Yes / No' | 'Roles' | 'Trainers' | 'Batches' | 'Genders' | 'Days'
-export type Kind = 'calls' | 'leads' | 'registrations' | 'student_details' | 'payments' | 'discounts' | 'expenses' | 'courses' | 'course_categories' | 'staff' | 'batches' | 'batch_members' | 'attendance'
-/** `area`: where its "Bulk upload" tick sits; `needs`: the other ticks uploading it takes (what adding one by hand takes). */
-export type KindDef = { label: string; about: string; area: 'call' | 'enquiry' | 'registration' | 'fee' | 'expense' | 'catalog' | 'user' | 'batch' | 'attendance'; needs: [string, string][]; fields: Field[]; followUps?: Field[]; dedupe: string }
+  | 'Not-joined reasons' | 'Lead categories' | 'Expense categories' | 'Staff' | 'Yes / No' | 'Roles' | 'Trainers' | 'Batches' | 'Genders' | 'Days' | 'Branches'
+export type Kind = 'calls' | 'leads' | 'web_leads' | 'transfers' | 'registrations' | 'student_details' | 'payments' | 'discounts' | 'expenses' | 'courses' | 'course_categories' | 'staff' | 'batches' | 'batch_members' | 'attendance'
+/** `area`: where its "Bulk upload" tick sits; `needs`: the other ticks uploading it takes (what adding one by hand takes);
+ *  `anyBranch`: rows say (or find) their own branch, so head office does not pick one to upload into. */
+export type KindDef = { label: string; about: string; area: 'call' | 'enquiry' | 'weblead' | 'registration' | 'transfer' | 'fee' | 'expense' | 'catalog' | 'user' | 'batch' | 'attendance'; needs: [string, string][]; fields: Field[]; followUps?: Field[]; dedupe: string; anyBranch?: boolean }
 
 export const MAX_FOLLOW_UPS = 10
 export const CALL_STATUSES = ['Will visit', 'In process', 'No plan', 'Visited', 'Dead lead']
@@ -91,6 +92,24 @@ export const KINDS: Record<Kind, KindDef> = {
       { key: 'staff', label: 'by', group: 'Follow-ups', list: 'Staff', hint: 'Who made this call (name or e-mail). Empty = you.', example: '' },
     ],
   },
+  web_leads: {
+    needs: [['assign', 'weblead']], area: 'weblead', anyBranch: true,
+    label: 'Web leads', about: 'Website form leads (head office): each goes to its branch as if it came from the website, or to the branch named.',
+    dedupe: 'A lead with the same website lead id, or the same phone from the same website on the same day, is skipped.',
+    fields: [
+      { key: 'website', label: 'Website', required: true, group: 'Website', hint: 'The website it came from (e.g. techcaddludhiana.com): it decides the branch.', example: 'techcaddludhiana.com' },
+      { key: 'name', label: 'Name', required: true, group: 'Person', hint: 'As filled in the form.', example: 'Riya Sharma' },
+      { key: 'phone', label: 'Phone', group: 'Person', type: 'phone', hint: '10-digit mobile: without it, it cannot be made a lead (kept in Web Leads).', example: '9876500001' },
+      { key: 'email', label: 'E-mail', group: 'Person', type: 'email', hint: '', example: 'riya@example.com' },
+      { key: 'course', label: 'Course', group: 'Form', hint: 'As written on the form (matched to a course by its name).', example: 'AutoCAD' },
+      { key: 'location', label: 'Location', group: 'Form', hint: 'City or area: also used to find the branch.', example: 'Ludhiana' },
+      { key: 'message', label: 'Message', group: 'Form', hint: '', example: 'Please call after 5 pm' },
+      { key: 'date', label: 'Received on', group: 'Form', type: 'date', hint: 'DD-MM-YYYY (empty = today).', example: '15-10-2026' },
+      { key: 'page', label: 'Page link', group: 'Website', hint: 'The page the form was on (https://…).', example: '' },
+      { key: 'external_id', label: 'Website lead id', group: 'Website', hint: 'The form’s own id, if the website gives one: makes uploading again safe.', example: '' },
+      { key: 'branch', label: 'Send to branch', group: 'Website', list: 'Branches', hint: 'Empty = the branch of the website / location (unmatched ones wait in Web Leads).', example: '' },
+    ],
+  },
   registrations: {
     needs: [['create', 'registration']],
     label: 'Students (registrations)', area: 'registration', about: 'Admitted students with their course, fees and what they have paid so far.',
@@ -127,6 +146,16 @@ export const KINDS: Record<Kind, KindDef> = {
       { key: 'gender', label: 'Gender', group: 'Details', list: 'Genders', hint: 'male, female or other.', example: 'male' },
       { key: 'dob', label: 'Date of birth', group: 'Details', type: 'date', hint: 'DD-MM-YYYY.', example: '12-03-2004' },
       { key: 'address', label: 'Address', group: 'Details', hint: '', example: '12 Model Town, Ludhiana' },
+    ],
+  },
+  transfers: {
+    needs: [['create', 'transfer']], area: 'transfer',
+    label: 'Transfer requests', about: 'Ask to move students of this branch to another branch for good; the other branch accepts or turns each down.',
+    dedupe: 'A student with a transfer already waiting is skipped.',
+    fields: [
+      { key: 'reg_no', label: 'Registration no.', required: true, group: 'Transfer', hint: 'The student’s registration number (active or on hold).', example: 'TC/2026/0101' },
+      { key: 'to_branch', label: 'To branch', required: true, group: 'Transfer', list: 'Branches', hint: 'The branch the student moves to.', example: 'Techcadd Jalandhar' },
+      { key: 'reason', label: 'Reason', required: true, group: 'Transfer', hint: 'Why the student is moving (a few words).', example: 'Family moved to Jalandhar' },
     ],
   },
   payments: {
