@@ -5,6 +5,8 @@ import { db, pool } from '../lib/db/client'
 import { branches, expenseCategories, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { todayIST } from '../lib/ist'
+import { arrangeNav, cleanLayout } from '../lib/panel/nav-layout'
+import { getNavLayout, saveNavLayout } from '../modules/users/nav'
 import {
   createExpense, deleteExpense, deleteExpenseFile, expenseReport, getExpenseFile, saveExpenseCategory, setExpenseCategoryActive, updateExpense, uploadExpenseFile,
 } from '../modules/expenses/service'
@@ -52,6 +54,17 @@ async function main() {
       await throws(tx, 'a remark is required', () => createExpense(tx, acc, { categoryId: rent.id, amount: 10, spentOn: today, remark: '' }), /remark/)
       await throws(tx, 'no future dates', () => createExpense(tx, acc, { categoryId: rent.id, amount: 10, spentOn: '2999-01-01', remark: 'later' }), /future/)
       await throws(tx, 'no zero amounts', () => createExpense(tx, acc, { categoryId: rent.id, amount: 0, spentOn: today, remark: 'nothing' }))
+
+      // ---- "Other" says what it was ----------------------------------------------------------------------------------
+      const [other] = await tx.select().from(expenseCategories).where(sql`lower(name) = 'other'`)
+      await throws(tx, '"Other" without saying what it was is refused', () => createExpense(tx, acc, { categoryId: other.id, amount: 50, spentOn: today, remark: 'misc thing' }), /Other/)
+      const eo = await createExpense(tx, acc, { categoryId: other.id, amount: 50, spentOn: today, remark: 'for the office', otherLabel: 'Diwali decoration' })
+      const ro = (await expenseReport(tx, acc, period)).rows.find((x) => x.id === eo.id)
+      check('"Other" shows as "Other: <what>" and is searchable', ro?.category === 'Other: Diwali decoration' && (await expenseReport(tx, acc, { ...period, q: 'diwali' })).rows.length === 1, ro?.category)
+      await createExpense(tx, acc, { categoryId: rent.id, amount: 1, spentOn: today, remark: 'rent bit', otherLabel: 'ignored' }).then(async (x) => {
+        check('any other category keeps no "Other" text', (await expenseReport(tx, acc, period)).rows.find((y) => y.id === x.id)?.otherLabel === null)
+        await tx.execute(sql`reset role`); await tx.execute(sql`delete from expenses where id in (${x.id}, ${eo.id})`); await as(tx, acc)
+      })
 
       // ---- proof ---------------------------------------------------------------------------------------------------
       const f1 = await uploadExpenseFile(tx, acc, { expenseId: e1.id, fileName: 'bill"1.pdf', bytes: PDF })
@@ -101,6 +114,21 @@ async function main() {
       check('the manager deletes the expense', (await expenseReport(tx, mgrA, period)).count === 0)
       const bin = await tx.execute(sql`select kind from recycle_archive where entity_id = ${e1.id}`)
       check('it waits in the Recycle Bin', bin.rows.length === 1 && bin.rows[0].kind === 'expense')
+      // ---- each person's own menu ----------------------------------------------------------------------------------
+      await as(tx, acc)
+      check('no layout saved: the standard menu', (await getNavLayout(tx, acc)) === null)
+      await saveNavLayout(tx, acc, { groups: [{ title: '  Money  ', items: ['Expenses', 'Collection', 'Expenses', 'NotAPage'] }], hidden: ['Leads', 'Dashboard'] })
+      const saved = await getNavLayout(tx, acc)
+      check('saved: titles trimmed, unknown and repeated pages dropped, the dashboard never hidden', JSON.stringify(saved) === JSON.stringify({ groups: [{ title: 'Money', items: ['Expenses', 'Collection'] }], hidden: ['Leads'] }), JSON.stringify(saved))
+      await as(tx, mgrA)
+      check('another person never reads it', (await getNavLayout(tx, mgrA)) === null && (await tx.execute(sql`select 1 from user_nav_layouts`)).rows.length === 0)
+      await as(tx, acc)
+      await saveNavLayout(tx, acc, null)
+      check('back to the standard menu', (await getNavLayout(tx, acc)) === null)
+      const nav = arrangeNav(['Dashboard', 'Expenses', 'Collection', 'Leads'], { groups: [{ title: 'Money', items: ['Expenses', 'Fees'] }], hidden: ['Leads', 'Fees'] })
+      check('arranged: own group first, pages without permission dropped, the rest in their usual groups', JSON.stringify(nav) === JSON.stringify({ groups: [{ title: 'Money', items: ['Expenses'] }, { title: 'Overview', items: ['Dashboard', 'Leads'] }, { title: 'Reports', items: ['Collection'] }], hidden: ['Leads'] }), JSON.stringify(nav))
+      await throws(tx, 'a group needs a name', async () => cleanLayout({ groups: [{ title: ' ', items: [] }], hidden: [] }), /name/)
+
       throw new Rollback()
     })
   } catch (e) {

@@ -74,6 +74,8 @@ const expenseInput = z.object({
   amount: z.coerce.number().positive('Enter the amount').max(1e9, 'That amount is too large'), // rupees
   spentOn: z.string().regex(ISO, 'Choose the date'),
   paidTo: z.string().trim().max(120).optional().nullable(),
+  /** the "Other" category: what it was (required there, ignored elsewhere) */
+  otherLabel: z.string().trim().max(80).optional().nullable(),
   modeId: z.string().uuid().nullable().optional(),
   remark: z.string().trim().min(3, 'Write a remark: what the money was for').max(1000),
 })
@@ -87,20 +89,26 @@ function clean(actor: Actor, raw: ExpenseInput) {
   if (!isSuper(actor) && !branchId) throw new Error('Pick your branch first')
   return {
     branchId, categoryId: input.categoryId, amount: Math.round(input.amount * 100), spentOn: input.spentOn,
-    paidTo: input.paidTo?.trim() || null, modeId: input.modeId ?? null, remark: input.remark,
+    paidTo: input.paidTo?.trim() || null, modeId: input.modeId ?? null, remark: input.remark, otherLabel: input.otherLabel?.trim() || null,
   }
 }
 
-async function assertActiveCategory(tx: Tx, id: string, allowId?: string) {
-  const [c] = await tx.select({ id: expenseCategories.id, active: expenseCategories.isActive }).from(expenseCategories).where(eq(expenseCategories.id, id))
+/** "Other" must say what it was; any other category keeps no such text. */
+const isOther = (name: string) => /^others?$/i.test(name.trim())
+
+
+async function checkCategory(tx: Tx, v: { categoryId: string; otherLabel: string | null }, allowId?: string) {
+  const [c] = await tx.select({ id: expenseCategories.id, name: expenseCategories.name, active: expenseCategories.isActive }).from(expenseCategories).where(eq(expenseCategories.id, v.categoryId))
   if (!c) throw new Error('Choose a category')
   if (!c.active && c.id !== allowId) throw new Error('This category is switched off: choose another')
+  if (!isOther(c.name)) v.otherLabel = null
+  else if (!v.otherLabel || v.otherLabel.length < 2) throw new Error('For “Other”, write what the expense was for')
 }
 
 export async function createExpense(tx: Tx, actor: Actor, raw: ExpenseInput) {
   assertCan(actor, 'create', 'expense')
   const v = clean(actor, raw)
-  await assertActiveCategory(tx, v.categoryId)
+  await checkCategory(tx, v)
   const [e] = await tx.insert(expenses).values({ ...v, createdBy: actor.userId, updatedBy: actor.userId }).returning({ id: expenses.id })
   await audit(tx, actor, { action: 'create', entity: 'expense', entityId: e.id, after: v })
   return e
@@ -112,7 +120,7 @@ export async function updateExpense(tx: Tx, actor: Actor, id: string, raw: Expen
   if (!before) throw new Error('Expense not found')
   const v = clean(actor, raw)
   if (!isSuper(actor)) v.branchId = before.branchId // a branch never moves an expense
-  await assertActiveCategory(tx, v.categoryId, before.categoryId)
+  await checkCategory(tx, v, before.categoryId)
   await tx.update(expenses).set({ ...v, updatedBy: actor.userId, updatedAt: new Date() }).where(eq(expenses.id, before.id))
   // the proof follows the expense's branch
   if (v.branchId !== before.branchId) await tx.update(expenseFiles).set({ branchId: v.branchId }).where(eq(expenseFiles.expenseId, before.id))
@@ -122,7 +130,7 @@ export async function updateExpense(tx: Tx, actor: Actor, id: string, raw: Expen
 export async function deleteExpense(tx: Tx, actor: Actor, id: string) {
   assertCan(actor, 'delete', 'expense')
   const [e] = (await tx.execute<{ id: string; amount: number; spent_on: string; category: string; remark: string; branch_id: string | null }>(sql`
-    select e.id, e.amount, e.spent_on::text, c.name as category, e.remark, e.branch_id from expenses e join expense_categories c on c.id = e.category_id
+    select e.id, e.amount, e.spent_on::text, case when e.other_label is not null then c.name || ': ' || e.other_label else c.name end as category, e.remark, e.branch_id from expenses e join expense_categories c on c.id = e.category_id
     where e.id = ${z.string().uuid().parse(id)}`)).rows
   if (!e) throw new Error('Expense not found')
   await archiveRow(tx, actor, {
@@ -177,7 +185,7 @@ export async function getExpenseFile(tx: Tx, actor: Actor, id: string) {
 // ---- the list and its totals --------------------------------------------------------------------------------------
 export type ExpenseQuery = { from: string; to: string; branchId?: string | null; categoryId?: string | null; q?: string | null }
 export type ExpenseRow = {
-  id: string; spentOn: string; amount: number; category: string; categoryId: string; branch: string | null; branchId: string | null
+  id: string; spentOn: string; amount: number; category: string; categoryId: string; otherLabel: string | null; branch: string | null; branchId: string | null
   paidTo: string | null; mode: string | null; modeId: string | null; remark: string; createdBy: string | null; createdById: string | null; createdAt: string
   files: { id: string; fileName: string; mime: string; sizeBytes: number }[]
 }
@@ -243,7 +251,9 @@ export async function expenseReport(tx: Tx, actor: Actor, raw: ExpenseQuery, lim
   const like = text ? `%${text.replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null
   const where = sql`e.spent_on between ${raw.from}::date and ${raw.to}::date and ${scope(branchId)}
     and (${categoryId}::uuid is null or e.category_id = ${categoryId}::uuid)
-    and (${like}::text is null or e.remark ilike ${like} or e.paid_to ilike ${like} or c.name ilike ${like})`
+    and (${like}::text is null or e.remark ilike ${like} or e.paid_to ilike ${like} or c.name ilike ${like} or e.other_label ilike ${like})`
+  // "Other" shows what it was: "Other: Diwali decoration"
+  const catName = sql`case when e.other_label is not null then c.name || ': ' || e.other_label else c.name end`
   const from = sql`from expenses e join expense_categories c on c.id = e.category_id left join branches br on br.id = e.branch_id
     left join lookups m on m.id = e.mode_id left join users u on u.id = e.created_by`
 
@@ -253,7 +263,7 @@ export async function expenseReport(tx: Tx, actor: Actor, raw: ExpenseQuery, lim
 
   const [tot] = (await tx.execute<{ total: string; count: string }>(sql`select coalesce(sum(e.amount), 0)::bigint as total, count(*)::int as count ${from} where ${where}`)).rows
   const spent = (await tx.execute<{ k: string; n: string }>(sql`select to_char(e.spent_on, ${fmt}) as k, sum(e.amount)::bigint as n ${from} where ${where} group by 1`)).rows
-  const byCategory = (await tx.execute<{ name: string; total: string; count: string }>(sql`select c.name, sum(e.amount)::bigint as total, count(*)::int as count ${from} where ${where} group by 1 order by 2 desc`)).rows
+  const byCategory = (await tx.execute<{ name: string; total: string; count: string }>(sql`select ${catName} as name, sum(e.amount)::bigint as total, count(*)::int as count ${from} where ${where} group by 1 order by 2 desc`)).rows
   const byBranch = (await tx.execute<{ id: string | null; name: string; total: string; count: string }>(sql`
     select e.branch_id as id, coalesce(br.name, 'Head office') as name, sum(e.amount)::bigint as total, count(*)::int as count ${from} where ${where} group by 1, 2 order by 3 desc`)).rows
 
@@ -269,7 +279,7 @@ export async function expenseReport(tx: Tx, actor: Actor, raw: ExpenseQuery, lim
   const collected = [...colByKey.values()].reduce((a, b) => a + b, 0)
 
   const rows = (await tx.execute<Record<string, never>>(sql`
-    select e.id, e.spent_on::text as spent_on, e.amount, c.name as category, e.category_id, br.name as branch, e.branch_id, e.paid_to, m.value as mode, e.mode_id,
+    select e.id, e.spent_on::text as spent_on, e.amount, ${catName} as category, e.category_id, e.other_label, br.name as branch, e.branch_id, e.paid_to, m.value as mode, e.mode_id,
       e.remark, u.name as created_by, e.created_by as created_by_id, e.created_at,
       coalesce((select json_agg(json_build_object('id', f.id, 'fileName', f.file_name, 'mime', f.mime, 'sizeBytes', f.size_bytes) order by f.uploaded_at)
         from expense_files f where f.expense_id = e.id), '[]'::json) as files
@@ -283,7 +293,7 @@ export async function expenseReport(tx: Tx, actor: Actor, raw: ExpenseQuery, lim
     byCategory: byCategory.map((r) => ({ name: r.name, total: Number(r.total), count: Number(r.count) })),
     byBranch: byBranch.map((r) => ({ name: r.name, total: Number(r.total), count: Number(r.count), collected: r.id ? colByBranch.get(r.id) ?? 0 : 0 })),
     rows: rows.map((r) => ({
-      id: r.id, spentOn: r.spent_on, amount: Number(r.amount), category: r.category, categoryId: r.category_id, branch: r.branch, branchId: r.branch_id,
+      id: r.id, spentOn: r.spent_on, amount: Number(r.amount), category: r.category, categoryId: r.category_id, otherLabel: r.other_label, branch: r.branch, branchId: r.branch_id,
       paidTo: r.paid_to, mode: r.mode, modeId: r.mode_id, remark: r.remark, createdBy: r.created_by, createdById: r.created_by_id,
       createdAt: new Date(r.created_at).toISOString(), files: r.files ?? [],
     })),

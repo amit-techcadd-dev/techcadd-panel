@@ -8,7 +8,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
   Activity, BookOpen, Building2, Check, ChevronDown, ClipboardList, FileText, GraduationCap, LayoutDashboard,
-  Globe, Inbox, Palette, Mic, DatabaseZap, LogOut, Menu, Phone, ScrollText, Settings, ShieldCheck, Tags, Target, Users, WalletCards, X, Trash2, ChartColumn, ChartLine, Trophy, ArrowRightLeft, Share2, AlarmClock, MessageSquareText, Ticket, CalendarRange, FileCheck2, FileBadge, BriefcaseBusiness, Medal, FilePenLine, Layers, LifeBuoy, Megaphone, Presentation, HandHelping, ShieldAlert, Send, Printer, UserPlus, School, ReceiptIndianRupee } from 'lucide-react'
+  Globe, Inbox, Palette, Mic, DatabaseZap, LogOut, Menu, Phone, ScrollText, Settings, ShieldCheck, Tags, Target, Users, WalletCards, X, Trash2, ChartColumn, ChartLine, Trophy, ArrowRightLeft, Share2, AlarmClock, MessageSquareText, Ticket, CalendarRange, FileCheck2, FileBadge, BriefcaseBusiness, Medal, FilePenLine, Layers, LifeBuoy, Megaphone, Presentation, HandHelping, ShieldAlert, Send, Printer, UserPlus, School, ReceiptIndianRupee, SlidersHorizontal } from 'lucide-react'
 import { setActingBranchAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
 import { TooltipLayer } from '@/components/tooltip-layer'
@@ -16,6 +16,8 @@ import { NavProgress } from '@/components/nav-progress'
 import { PageSkeleton } from '@/components/page-skeleton'
 import { GlobalSearch, NotificationBell, ProfileMenu } from '@/components/topbar'
 import { ABOUT, labelOf, MODULES, moduleForPath, type ModuleKey } from '@/lib/panel/modules'
+import { arrangeNav, type NavLayout } from '@/lib/panel/nav-layout'
+import { NavEditor } from '@/components/nav-editor'
 
 const ICON: Record<ModuleKey, typeof Phone> = {
   Dashboard: LayoutDashboard, 'My Classes': Presentation, 'Project Help': HandHelping, 'Random Call': Phone, Leads: Inbox, 'Web Leads': Globe, 'Lead Categories': Tags, 'My Leads': Phone, 'Lead Distribution': Users, Enquiry: ClipboardList,
@@ -23,7 +25,6 @@ const ICON: Record<ModuleKey, typeof Phone> = {
   Students: GraduationCap, Courses: BookOpen, Reports: Target, Graphs: ChartLine, Leaderboards: Trophy, Transfers: ArrowRightLeft, 'Shared Students': Share2, 'Class Management': School, 'Student Requests': UserPlus, Overdues: AlarmClock, Calendar: CalendarRange, 'Certificate Requests': FileCheck2, 'Issue Certificate': FileBadge, 'Print Certificates': Printer, 'Internship Requests': BriefcaseBusiness, 'Internship Complete': Medal, 'Letter Templates': FilePenLine, 'Course Categories': Layers, 'Help Desk': LifeBuoy, 'My Tickets': Ticket, Announcements: Megaphone, 'Message Templates': MessageSquareText, 'Bulk WhatsApp': Send, 'Seminars & Workshops': Mic, 'Certificate Designs': Palette,
   'Users & Staff': Users, 'Roles & Permissions': ShieldCheck, Branches: Building2, Logs: ScrollText, 'Sign-in Security': ShieldAlert, 'Recycle Bin': Trash2, 'Old System Import': DatabaseZap, Settings,
 }
-const GROUPS = ['Overview', 'Admissions', 'Documents', 'Events', 'Reports', 'Management', 'Administration']
 
 export type ShellUser = {
   id: string; name: string; email: string; initials: string; roleLabel: string
@@ -34,8 +35,10 @@ const ToastContext = createContext<(m: string) => void>(() => {})
 /** Show a short confirmation at the bottom of the screen (any page). */
 export const useNotify = () => useContext(ToastContext)
 
-export function PanelShell({ user, modules, branches, isSuper, actingBranchId, exports = null, children }: {
+export function PanelShell({ user, modules, navLayout = null, branches, isSuper, actingBranchId, exports = null, children }: {
   user: ShellUser; modules: ModuleKey[]; branches: { id: string; code: string; name: string }[]
+  /** how this person arranged their menu (null: the standard one) */
+  navLayout?: NavLayout | null
   isSuper: boolean; actingBranchId: string | null; /** the lists this person may download (Export buttons hide otherwise) */
   exports?: string[] | null
   children: React.ReactNode
@@ -44,6 +47,10 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, e
   const onAccount = pathname.startsWith('/account') // My account is reached from the profile menu, not the sidebar
   const active = onAccount ? null : moduleForPath(pathname) ?? 'Dashboard'
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [editingNav, setEditingNav] = useState(false)
+  const nav = arrangeNav(modules, navLayout)
+  const hiddenNav = new Set(nav.hidden)
+  const PATHS = Object.fromEntries(MODULES.map((m) => [m.key, m.path])) as Record<ModuleKey, string>
   // Phones and tablets show the sidebar as a drawer: it closes on a new page, on Escape, and on a tap outside it (the scrim).
   useEffect(() => { setSidebarOpen(false) }, [pathname])
   // A menu click shows the page's skeleton at once (the page itself stays mounted, hidden, in case the move is cancelled).
@@ -102,12 +109,13 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, e
             {!isSuper && branches.length <= 1 && <ChevronDown size={15} />}
           </div>
           <nav className="nav-list">
-            {GROUPS.map((group) => {
-              const items = MODULES.filter((m) => m.group === group && modules.includes(m.key))
+            {nav.groups.map(({ title, items: keys }, gi) => {
+              // the page open now always shows, even when hidden from the menu
+              const items = keys.filter((k) => !hiddenNav.has(k) || k === active).map((key) => ({ key, path: PATHS[key] }))
               if (!items.length) return null
               return (
-                <div className="nav-group" key={group}>
-                  <p className="nav-label">{group}</p>
+                <div className="nav-group" key={`${gi}-${title}`}>
+                  <p className="nav-label">{title}</p>
                   {items.map(({ key, path }) => {
                     const Icon = ICON[key]
                     return (
@@ -119,6 +127,9 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, e
                 </div>
               )
             })}
+            <button type="button" className="nav-item nav-customise" onClick={() => setEditingNav(true)} data-tip="Hide pages, change their order or groups: your own menu" data-tip-side="right">
+              <SlidersHorizontal size={16} /><span>Customise menu</span>
+            </button>
           </nav>
           <div className="sidebar-bottom">
             <div className="user-card">
@@ -150,6 +161,7 @@ export function PanelShell({ user, modules, branches, isSuper, actingBranchId, e
             <span className="pf-copy">© {new Date().getFullYear()} techcadd Computer Education. All rights reserved.</span>
           </footer>
         </main>
+        {editingNav && <NavEditor groups={nav.groups} hidden={nav.hidden} iconOf={(k) => ICON[k]} onClose={() => setEditingNav(false)} onSaved={(m) => { setEditingNav(false); notify(m) }} />}
         {toast && <div className="toast"><div className="toast-check"><Check size={15} /></div>{toast}</div>}
       </div>
     </ExportsContext.Provider>

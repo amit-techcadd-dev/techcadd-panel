@@ -10,6 +10,7 @@ import { todayIST } from '@/lib/ist'
 import { todaysBirthdays } from '@/modules/notifications/birthday'
 import { BirthdayToast } from '@/components/birthday-toast'
 import { EXPORTS } from '@/modules/exports/lists'
+import { getNavLayout } from '@/modules/users/nav'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,7 +20,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
   if (b.mustChange) return <ForcedChangeScreen name={b.session.name} />
   if (b.session.role === 'student') redirect('/') // students have their own portal
   const a = b.actor, today = todayIST()
-  const [askEmail, birthdays] = await Promise.all([
+  const [askEmail, birthdays, navLayout] = await Promise.all([
     // a branch with no mail server of its own works only once it is set up: its staff are told on every page
     needsBranchEmail(a),
     // students whose birthday it is today, shown bottom-right to the staff who look after them (who sees whom depends
@@ -27,9 +28,11 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     b.ok('read', 'registration')
       ? cached(`birthdays:${today}:${a.userId}:${a.role}:${a.branchId}:${!!a.ownOnly}`, () => withTenant(a, (tx) => todaysBirthdays(tx, today)), 10 * 60_000).catch(() => [])
       : [],
+    // how this person arranged their menu (null: the standard one)
+    cached(`nav:${a.userId}`, () => withTenant(a, (tx) => getNavLayout(tx, a)), 10 * 60_000).catch(() => null),
   ])
   return (
-    <PanelShell user={b.user} modules={b.modules} branches={b.switchBranches} isSuper={b.isSuper} actingBranchId={b.actor.branchId}
+    <PanelShell user={b.user} modules={b.modules} navLayout={navLayout} branches={b.switchBranches} isSuper={b.isSuper} actingBranchId={b.actor.branchId}
       exports={Object.entries(EXPORTS).filter(([, d]) => b.modules.includes(d.module) && b.ok(d.perm[0], d.perm[1])).map(([k]) => k)}>
       {children}
       {birthdays.length > 0 && <BirthdayToast people={birthdays} today={today} showBranch={b.isSuper && !b.actor.branchId} />}

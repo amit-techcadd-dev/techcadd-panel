@@ -22,6 +22,7 @@ export const expenses = pgTable('expenses', {
   spentOn: date('spent_on').notNull(),
   paidTo: text('paid_to'),
   modeId: uuid('mode_id').references(() => lookups.id), // a payment mode (cash, UPI…)
+  otherLabel: text('other_label'), // the "Other" category: what it was (migration 0111)
   remark: text('remark').notNull(),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

@@ -202,8 +202,9 @@ function ExpenseForm({ row, categories, paymentModes, branches, isSuper, today, 
 }) {
   const [f, setF] = useState({
     branchId: row ? row.branchId ?? '' : defaultBranch, categoryId: row?.categoryId ?? '', amount: row ? String(row.amount / 100) : '', spentOn: row?.spentOn ?? today,
-    paidTo: row?.paidTo ?? '', modeId: row?.modeId ?? '', remark: row?.remark ?? '',
+    paidTo: row?.paidTo ?? '', modeId: row?.modeId ?? '', remark: row?.remark ?? '', otherLabel: row?.otherLabel ?? '',
   })
+  const other = /^others?$/i.test(categories.find((c) => c.id === f.categoryId)?.name.trim() ?? '')
   const [kept, setKept] = useState(row?.files ?? [])
   const [picked, setPicked] = useState<File[]>([])
   const [err, setErr] = useState('')
@@ -224,7 +225,7 @@ function ExpenseForm({ row, categories, paymentModes, branches, isSuper, today, 
   })
   const submit = () => start(async () => {
     setErr('')
-    const data = { ...f, branchId: isSuper ? f.branchId || null : undefined, modeId: f.modeId || null, paidTo: f.paidTo || null }
+    const data = { ...f, branchId: isSuper ? f.branchId || null : undefined, modeId: f.modeId || null, paidTo: f.paidTo || null, otherLabel: other ? f.otherLabel : null }
     let id = row?.id
     if (!row) {
       const res = await createExpenseAction(data)
@@ -246,6 +247,8 @@ function ExpenseForm({ row, categories, paymentModes, branches, isSuper, today, 
           {isSuper && <label className="wide">Branch<select value={f.branchId} disabled={dis} onChange={(e) => setF({ ...f, branchId: e.target.value })}><option value="">Head office (its own expense)</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
           <label>Category<span className="required-mark">*</span><select required value={f.categoryId} disabled={dis} onChange={(e) => setF({ ...f, categoryId: e.target.value })}><option value="">Choose…</option>{offered.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
           <label>Amount (₹)<span className="required-mark">*</span><input required type="number" min="0.01" step="0.01" inputMode="decimal" value={f.amount} disabled={dis} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
+          {other && <label className="wide">What was it?<span className="required-mark">*</span><input required autoFocus minLength={2} maxLength={80} value={f.otherLabel} placeholder="e.g. Diwali decoration, courier, plumber" disabled={dis} onChange={(e) => setF({ ...f, otherLabel: e.target.value })} />
+            <small className="reg-note">Shown as “{categories.find((c) => c.id === f.categoryId)?.name}: {f.otherLabel || '…'}” in the list, the totals and the download.</small></label>}
           <label>Date<span className="required-mark">*</span><DateInput type="date" required value={f.spentOn} max={today} disabled={dis} onChange={(e) => setF({ ...f, spentOn: e.target.value })} /></label>
           <label>Mode of payment<select value={f.modeId} disabled={dis} onChange={(e) => setF({ ...f, modeId: e.target.value })}><option value="">Not recorded</option>{paymentModes.map((m) => <option key={m.id} value={m.id}>{m.value}</option>)}</select></label>
           <label className="wide">Paid to<input value={f.paidTo} maxLength={120} placeholder="Landlord, vendor, staff member…" disabled={dis} onChange={(e) => setF({ ...f, paidTo: e.target.value })} /></label>
