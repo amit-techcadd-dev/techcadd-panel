@@ -79,7 +79,8 @@ export async function todaysBirthdays(tx: Tx, today = todayIST()): Promise<Today
   const feb28 = md === '02-28' && !leap(Number(today.slice(0, 4)))
   const rows = (await tx.execute<{ id: string; reg_no: string; first_name: string; last_name: string | null; phone: string; course: string | null; branch: string; dob: string }>(sql`
     select distinct on (p.id) r.id, r.reg_no, p.first_name, p.last_name, p.phone, coalesce(c.title, r.custom_course_title) as course, b.name as branch, p.dob::text as dob
-    from persons p join registrations r on r.person_id = p.id and r.status in ('active', 'on_hold') and r.deleted_at is null
+    -- only students on a running course: not those who completed it, are on hold or discontinued
+    from persons p join registrations r on r.person_id = p.id and r.status = 'active' and r.deleted_at is null
       join branches b on b.id = r.branch_id left join courses c on c.id = r.course_id
     where p.deleted_at is null and p.dob is not null and (to_char(p.dob, 'MM-DD') = ${md} ${feb28 ? sql`or to_char(p.dob, 'MM-DD') = '02-29'` : sql``})
     order by p.id, r.created_at desc limit 50`)).rows
