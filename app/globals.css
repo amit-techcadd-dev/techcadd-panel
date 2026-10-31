@@ -2308,3 +2308,8 @@ html.dark-ui .main-content :is(.button.primary, .table-summary > div:first-child
 html.dark-ui .modal-card :is(.button.primary) { filter: invert(1) hue-rotate(180deg); }
 /* (an image inside one of them is then the right way round already) */
 html.dark-ui .main-content :is(.button.primary, .table-summary > div:first-child, .db-head) :is(img, video, canvas) { filter: none; }
+
+/* Rows per page, next to the pages (components/pager.tsx) */
+.pager-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.pager-size { display: inline-flex; align-items: center; gap: 6px; margin-right: 10px; font-size: 11.5px; color: var(--muted); font-weight: 600; }
+.pager-size select { height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); font-size: 12px; font-weight: 600; }

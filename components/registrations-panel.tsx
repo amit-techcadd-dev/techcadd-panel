@@ -162,7 +162,7 @@ export function RegistrationsPanel({
             </tbody>
           </table>
         </div>
-        <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="registrations" />
+        <Pager size={list.size} setSize={list.setSize} page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="registrations" />
       </div>
       {docsFor && <DocumentsModal row={docsFor} can={docs} onClose={() => setDocsFor(null)} />}
       {viewing && <DetailsModal row={viewing} onClose={() => setViewing(null)} actions={<>

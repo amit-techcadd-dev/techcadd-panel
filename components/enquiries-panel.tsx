@@ -228,7 +228,7 @@ export function EnquiriesPanel({
             </tbody>
           </table>
         </div>
-        <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="enquiries" />
+        <Pager size={list.size} setSize={list.setSize} page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="enquiries" />
       </div>
 
       {adding && <EnquiryForm asLead={mode === 'leads'} catalogs={catalogs} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}

@@ -8,7 +8,7 @@ import { callFollowUpsAction, deleteCallAction, followUpCallAction, logCallActio
 import { fmtDateTime, heat, Interest, localInput } from '@/components/enquiries-panel'
 import { FOLLOW, ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
-import { PAGE_SIZE, usePagedList } from '@/components/use-paged-list'
+import { usePagedList } from '@/components/use-paged-list'
 import type { Summaries } from '@/modules/reports/service'
 import { ConfirmDelete, Err, Modal, QuickDate } from '@/components/modal'
 import type { Catalogs } from '@/modules/catalog/service'
@@ -157,7 +157,7 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
             <tbody>
               {list.rows.map((r, i) => (
                 <tr key={r.id}>
-                  <td>{list.page * PAGE_SIZE + i + 1}</td>
+                  <td>{list.page * list.size + i + 1}</td>
                   {showBranch && <td title={r.branchName ?? ''}><strong className="id-text">{r.branchCode ?? '—'}</strong></td>}
                   <td>{fmt(r.calledAt)}</td>
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span></div></td>
@@ -179,7 +179,7 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
             </tbody>
           </table>
         </div>
-        <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="calls" />
+        <Pager size={list.size} setSize={list.setSize} page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="calls" />
       </div>
       {adding && <CallForm catalogs={catalogs} onClose={() => setAdding(false)} onDone={(m, visit) => { setAdding(false); notify(m); if (visit && canPromote) setPromoting(visit) }} />}
       {viewing && <CallView row={viewing} canEdit={canEdit} canFollowUp={canFollowUp} canPromote={canPromote} onEdit={() => { setEditing(viewing); setViewing(null) }}

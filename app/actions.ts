@@ -993,9 +993,8 @@ import { certificatePage } from '@/modules/certificates/service'
 import { listFeesPage } from '@/modules/fees/service'
 import { listCallsPage, listEnquiries, searchConvertibleEnquiries } from '@/modules/enquiries/service'
 import { listRegistrations, searchActiveRegistrations } from '@/modules/registrations/service'
-import type { ListQuery } from '@/lib/list-query'
+import { pageSize, type ListQuery } from '@/lib/list-query'
 
-const PAGE = 25
 
 // Each list action takes the screen's ListQuery (search, filters, date range, sort); the services whitelist every part of it.
 
@@ -1003,7 +1002,7 @@ const PAGE = 25
 async function enquiryPage(scope: 'visited' | 'leads' | 'all', query: ListQuery, page: number) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => {
-    const r = await listEnquiries(tx, actor, { query, visited: scope === 'all' ? undefined : scope === 'visited', limit: PAGE, offset: page * PAGE })
+    const r = await listEnquiries(tx, actor, { query, visited: scope === 'all' ? undefined : scope === 'visited', limit: pageSize(query), offset: page * pageSize(query) })
     return { total: r.total, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null, callAt: x.callAt?.toISOString() ?? null })) }
   }))
 }
@@ -1013,7 +1012,7 @@ export const queryAllEnquiriesAction = async (query: ListQuery, page: number) =>
 export async function queryEnquiriesAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => {
-    const r = await listEnquiries(tx, actor, { query, visited: true, limit: PAGE, offset: page * PAGE })
+    const r = await listEnquiries(tx, actor, { query, visited: true, limit: pageSize(query), offset: page * pageSize(query) })
     return { total: r.total, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null, callAt: x.callAt?.toISOString() ?? null })) }
   }))
 }
@@ -1021,19 +1020,19 @@ export async function queryEnquiriesAction(query: ListQuery, page: number) {
 export async function queryRegistrationsAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => {
-    const r = await listRegistrations(tx, actor, { query, limit: PAGE, offset: page * PAGE })
+    const r = await listRegistrations(tx, actor, { query, limit: pageSize(query), offset: page * pageSize(query) })
     return { total: r.total, rows: r.rows.map((x) => ({ ...x, enrollmentDate: String(x.enrollmentDate) })) }
   }))
 }
 
 export async function queryFeesAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
-  return run(() => withTenant(actor, (tx) => listFeesPage(tx, actor, { query, limit: PAGE, offset: page * PAGE })))
+  return run(() => withTenant(actor, (tx) => listFeesPage(tx, actor, { query, limit: pageSize(query), offset: page * pageSize(query) })))
 }
 
 export async function queryStudentsAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
-  return run(() => withTenant(actor, (tx) => certificatePage(tx, actor, { query, limit: PAGE, offset: page * PAGE })))
+  return run(() => withTenant(actor, (tx) => certificatePage(tx, actor, { query, limit: pageSize(query), offset: page * pageSize(query) })))
 }
 
 export async function restoreDeletedAction(kind: 'call' | 'lead', id: string) {
@@ -1046,13 +1045,13 @@ export async function restoreDeletedAction(kind: 'call' | 'lead', id: string) {
 
 export async function queryLogsAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
-  return run(() => withTenant(actor, (tx) => listLogs(tx, actor, { query, limit: PAGE, offset: page * PAGE })))
+  return run(() => withTenant(actor, (tx) => listLogs(tx, actor, { query, limit: pageSize(query), offset: page * pageSize(query) })))
 }
 
 export async function queryCallsAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => {
-    const r = await listCallsPage(tx, actor, { query, limit: PAGE, offset: page * PAGE })
+    const r = await listCallsPage(tx, actor, { query, limit: pageSize(query), offset: page * pageSize(query) })
     return { total: r.total, rows: r.rows.map((x) => ({ ...x, calledAt: x.calledAt.toISOString(), followUpDate: x.followUpDate ?? null })) }
   }))
 }
@@ -1135,7 +1134,7 @@ export async function distributeLeadsAction(input: DistributeInput) {
 export async function queryMyLeadsAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => {
-    const r = await listEnquiries(tx, actor, { query, mine: true, limit: PAGE, offset: page * PAGE })
+    const r = await listEnquiries(tx, actor, { query, mine: true, limit: pageSize(query), offset: page * pageSize(query) })
     return { total: r.total, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null, callAt: x.callAt?.toISOString() ?? null })) }
   }))
 }
@@ -1157,9 +1156,9 @@ export async function setMyAadhaarAction(aadhaar: string) {
 }
 
 // ---- Website leads (forms from the institute websites) ----
-export async function listWebLeadsAction(opts: { site?: string; state?: string; q?: string; offset?: number }) {
+export async function listWebLeadsAction(opts: { site?: string; state?: string; q?: string; offset?: number; size?: number }) {
   const { actor } = await getActor()
-  return run(() => withTenant(actor, (tx) => listWebLeads(tx, actor, { ...opts, limit: 50 })))
+  return run(() => withTenant(actor, (tx) => listWebLeads(tx, actor, { ...opts, limit: pageSize({ size: opts.size }) })))
 }
 
 export async function editWebLeadAction(input: { id: string; name: string; phone?: string | null; email?: string | null; course?: string | null; location?: string | null; message?: string | null }) {

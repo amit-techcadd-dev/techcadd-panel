@@ -74,7 +74,7 @@ export function BranchAdmin({ branches, roles, canAdd = true, canDelete = false,
             </tbody>
           </table>
         </div>
-        <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={false} setPage={list.setPage} noun="branches" />
+        <Pager size={list.size} setSize={list.setSize} page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={false} setPage={list.setPage} noun="branches" />
       </div>
     </section>
   )

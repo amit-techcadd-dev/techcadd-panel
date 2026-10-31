@@ -1,6 +1,8 @@
 'use client'
 // Website leads: every form sent on the institute websites, by website. A website set on a branch sends its leads
 // straight to that branch as Leads; the rest wait here until head office sends them to a branch.
+import { storedSize, storeSize } from '@/components/use-paged-list'
+import { PAGE_SIZES } from '@/lib/list-query'
 import { UploadButton } from '@/components/upload-button'
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { ExportButton } from '@/components/export-button'
@@ -41,10 +43,12 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canEdit
   const seq = useRef(0)
 
   /** Fetches the list for the current filters (from `offset` = Show more). A dropped connection is told, not thrown. */
-  const load = (offset = 0) => startLoad(async () => {
+  const [size, setSize] = useState(25)
+  useEffect(() => { setSize(storedSize()) }, [])
+  const load = (offset = 0, n = size) => startLoad(async () => {
     const my = ++seq.current
     try {
-      const r = await listWebLeadsAction({ site: site || undefined, state: state || undefined, q: q.trim() || undefined, offset })
+      const r = await listWebLeadsAction({ site: site || undefined, state: state || undefined, q: q.trim() || undefined, offset, size: n })
       if (my !== seq.current) return // a newer search superseded this one
       if (!r.ok) return notify(r.error)
       // Show more: new arrivals shift the pages, so a lead already on screen is not added twice.
@@ -161,7 +165,8 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canEdit
           </table>
         </div>
         {data.rows.length < data.total && (
-          <div style={{ display: 'flex', justifyContent: 'center', padding: 14 }}>
+          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, padding: 14 }}>
+            <label className="pager-size">Rows<select value={size} aria-label="Rows to show at a time" onChange={(e) => { const n = Number(e.target.value); setSize(n); storeSize(n) }}>{PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
             <button type="button" className="button secondary" disabled={loading} onClick={() => load(data.rows.length)}>{loading ? 'Loading…' : `Show more (${data.total - data.rows.length} left)`}</button>
           </div>
         )}

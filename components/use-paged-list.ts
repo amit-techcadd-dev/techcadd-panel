@@ -3,9 +3,13 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import type { ActionResult } from '@/app/actions'
 import { useNavPending } from '@/components/nav-progress'
-import { isEmptyQuery, type ListQuery } from '@/lib/list-query'
+import { isEmptyQuery, pageSize, type ListQuery } from '@/lib/list-query'
 
 export const PAGE_SIZE = 25
+const SIZE_KEY = 'list-page-size'
+/** The rows-per-page this person picked last (kept in the browser; every list starts with it). */
+export function storedSize() { try { return pageSize({ size: Number(localStorage.getItem(SIZE_KEY)) }) } catch { return 25 } }
+export function storeSize(n: number) { try { localStorage.setItem(SIZE_KEY, String(n)) } catch { /* private mode */ } }
 
 /**
  * A list that searches, filters, sorts and pages on the SERVER, so it works the same with 30 rows or 30,000.
@@ -36,12 +40,17 @@ export function usePagedList<T>(initial: { rows: T[]; total: number }, fetcher: 
     return () => clearTimeout(t)
   }
 
+  // the server's first page is 25 rows: a person who picked another size gets theirs once the page is up
+  useEffect(() => { const s = storedSize(); if (s !== 25) setLq((cur) => ({ ...cur, size: s })) }, [])
+  /** Nothing searched, filtered, sorted or resized: what the server sent first. */
+  const plain = (q: ListQuery) => isEmptyQuery(q) && pageSize(q) === 25
+
   const first = useRef(true)
   useEffect(() => {
-    if (first.current) { first.current = false; if (isEmptyQuery(lq)) return }
+    if (first.current) { first.current = false; if (plain(lq)) return }
     const delay = typed.current ? 250 : 0
     typed.current = false
-    if (isEmptyQuery(lq) && page === 0) { seq.current++; setLoading(false); setData(initial); return }
+    if (plain(lq) && page === 0) { seq.current++; setLoading(false); setData(initial); return }
     return run(lq, page, delay)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lq, page])
@@ -51,7 +60,7 @@ export function usePagedList<T>(initial: { rows: T[]; total: number }, fetcher: 
   useEffect(() => {
     if (lastRows.current === initial.rows) return
     lastRows.current = initial.rows
-    if (isEmptyQuery(lq) && page === 0) setData({ rows: initial.rows, total: initial.total })
+    if (plain(lq) && page === 0) setData({ rows: initial.rows, total: initial.total })
     else return run(lq, page, 0)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initial.rows])
@@ -66,9 +75,12 @@ export function usePagedList<T>(initial: { rows: T[]; total: number }, fetcher: 
     update({ q: urlQ })
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlQ])
-  const pages = Math.max(1, Math.ceil(data.total / PAGE_SIZE))
+  const size = pageSize(lq)
+  const pages = Math.max(1, Math.ceil(data.total / size))
   return {
-    rows: data.rows, total: data.total, page, setPage, pages, loading, error,
+    rows: data.rows, total: data.total, page, setPage, pages, loading, error, size,
+    /** Rows per page (25, 50, 75, 100): back to the first page, and remembered for every list. */
+    setSize: (n: number) => { storeSize(n); update({ size: n }) },
     query: lq,
     q: lq.q ?? '',
     setQ: (v: string) => { typed.current = true; update({ q: v }) },
@@ -79,8 +91,8 @@ export function usePagedList<T>(initial: { rows: T[]; total: number }, fetcher: 
     /** Header click: first click sorts this column (descending for dates/amounts, else ascending), next click flips. */
     toggleSort: (key: string, firstDir: 'asc' | 'desc' = 'asc') =>
       update(lq.sort === key ? { dir: lq.dir === 'asc' ? 'desc' : 'asc' } : { sort: key, dir: firstDir }),
-    reset: () => update({ q: '', from: undefined, to: undefined, sort: undefined, dir: undefined, f: {} }),
-    filtered: !isEmptyQuery({ ...lq, sort: undefined }),
+    reset: () => update({ q: '', from: undefined, to: undefined, sort: undefined, dir: undefined, f: {} }), // the page size stays
+    filtered: !isEmptyQuery({ ...lq, sort: undefined, size: undefined }),
   }
 }
 

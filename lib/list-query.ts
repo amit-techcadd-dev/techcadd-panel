@@ -6,7 +6,12 @@ export type ListQuery = {
   sort?: string
   dir?: 'asc' | 'desc'
   f?: Record<string, string> // screen-specific filters (status, department, ...); '' = any
+  size?: number // rows per page (25, 50, 75 or 100)
 }
+
+/** How many rows a page may show; anything else is 25. */
+export const PAGE_SIZES = [25, 50, 75, 100] as const
+export const pageSize = (lq: ListQuery | undefined) => (PAGE_SIZES as readonly number[]).includes(Number(lq?.size)) ? Number(lq!.size) : 25
 
 export const isEmptyQuery = (lq: ListQuery) =>
   !lq.q?.trim() && !lq.from && !lq.to && !lq.sort && !Object.values(lq.f ?? {}).some(Boolean)

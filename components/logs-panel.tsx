@@ -5,7 +5,7 @@ import { RotateCcw } from 'lucide-react'
 import { queryLogsAction, restoreDeletedAction } from '@/app/actions'
 import { ListToolbar, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
-import { PAGE_SIZE, usePagedList } from '@/components/use-paged-list'
+import { usePagedList } from '@/components/use-paged-list'
 import type { LogRow } from '@/modules/audit/service'
 import type { DeletedRow } from '@/modules/enquiries/service'
 
@@ -78,7 +78,7 @@ export function LogsPanel({ rows, total, filters, branches, deleted, canRestore,
             <tbody>
               {list.rows.map((r, i) => (
                 <tr key={r.id}>
-                  <td>{list.page * PAGE_SIZE + i + 1}</td>
+                  <td>{list.page * list.size + i + 1}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>{fmtTime(r.at)}</td>
                   <td><strong>{r.by ?? 'System'}</strong></td>
                   {showBranch && <td><strong className="id-text">{r.branch ?? '—'}</strong></td>}
@@ -92,7 +92,7 @@ export function LogsPanel({ rows, total, filters, branches, deleted, canRestore,
             </tbody>
           </table>
         </div>
-        <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="log entries" />
+        <Pager size={list.size} setSize={list.setSize} page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="log entries" />
       </div>
     </section>
   )

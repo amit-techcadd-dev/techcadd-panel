@@ -119,7 +119,7 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canRe
             </tbody>
           </table>
         </div>
-        <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="students" />
+        <Pager size={list.size} setSize={list.setSize} page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="students" />
       </div>
       {loginFor && <LoginModal row={loginFor} onClose={() => setLoginFor(null)} onDone={(m) => { setLoginFor(null); notify?.(m) }} />}
       {manage && <ManageLoginModal row={manage.row} mode={manage.mode} onClose={() => setManage(null)} onDone={(m) => { setManage(null); notify?.(m) }} />}

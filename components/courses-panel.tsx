@@ -108,7 +108,7 @@ export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, canS
             </tbody>
           </table>
         </div>
-        <Pager page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={false} setPage={list.setPage} noun="courses" />
+        <Pager size={list.size} setSize={list.setSize} page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={false} setPage={list.setPage} noun="courses" />
       </div>
       {skillsFor && (
         <Modal title={`Skills / tools — ${skillsFor.title}`} onClose={() => setSkillsFor(null)}>

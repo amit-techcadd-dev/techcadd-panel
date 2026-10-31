@@ -2,7 +2,8 @@
 // The same controls as usePagedList, for short lists the server sends whole (e.g. staff): filtered, sorted and paged in the browser.
 import { useMemo, useState } from 'react'
 import { isEmptyQuery, type ListQuery } from '@/lib/list-query'
-import { PAGE_SIZE } from '@/components/use-paged-list'
+import { storedSize, storeSize } from '@/components/use-paged-list'
+import { useEffect } from 'react'
 
 type Val = string | number | null | undefined
 
@@ -19,6 +20,8 @@ export function useLocalList<T>(all: T[], cfg: {
 }) {
   const [lq, setLq] = useState<ListQuery>({})
   const [page, setPage] = useState(0)
+  const [size, setSizeState] = useState(25)
+  useEffect(() => { setSizeState(storedSize()) }, [])
   const update = (patch: Partial<ListQuery>) => { setPage(0); setLq((cur) => ({ ...cur, ...patch })) }
 
   const rows = useMemo(() => {
@@ -48,10 +51,11 @@ export function useLocalList<T>(all: T[], cfg: {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all, lq])
 
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
+  const pages = Math.max(1, Math.ceil(rows.length / size))
   const p = Math.min(page, pages - 1)
   return {
-    rows: rows.slice(p * PAGE_SIZE, (p + 1) * PAGE_SIZE), total: rows.length, page: p, setPage, pages, loading: false,
+    rows: rows.slice(p * size, (p + 1) * size), total: rows.length, page: p, setPage, pages, loading: false, size,
+    setSize: (n: number) => { storeSize(n); setPage(0); setSizeState(n) },
     query: lq,
     q: lq.q ?? '',
     setQ: (v: string) => update({ q: v }),
