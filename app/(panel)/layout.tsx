@@ -12,6 +12,7 @@ import { BirthdayToast } from '@/components/birthday-toast'
 import { EXPORTS } from '@/modules/exports/lists'
 import { getNavLayout } from '@/modules/users/nav'
 import { uploadKinds } from '@/modules/import/bulk'
+import { maintenance } from '@/lib/maintenance'
 
 export const dynamic = 'force-dynamic'
 
@@ -21,7 +22,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
   if (b.mustChange) return <ForcedChangeScreen name={b.session.name} />
   if (b.session.role === 'student') redirect('/') // students have their own portal
   const a = b.actor, today = todayIST()
-  const [askEmail, birthdays, navLayout] = await Promise.all([
+  const [askEmail, birthdays, navLayout, mt] = await Promise.all([
     // a branch with no mail server of its own works only once it is set up: its staff are told on every page
     needsBranchEmail(a),
     // students whose birthday it is today, shown bottom-right to the staff who look after them (who sees whom depends
@@ -31,9 +32,10 @@ export default async function PanelLayout({ children }: { children: React.ReactN
       : [],
     // how this person arranged their menu (null: the standard one)
     cached(`nav:${a.userId}`, () => withTenant(a, (tx) => getNavLayout(tx, a)), 10 * 60_000).catch(() => null),
+    maintenance(),
   ])
   return (
-    <PanelShell user={b.user} modules={b.modules} navLayout={navLayout}
+    <PanelShell user={b.user} modules={b.modules} navLayout={navLayout} maintenanceOn={mt.on && b.isSuper}
       uploads={{ kinds: uploadKinds(a), isSuper: b.isSuper, branches: b.isSuper ? b.branches.map((x) => ({ id: x.id, name: x.name })) : [], actingBranchId: a.branchId, followUps: { calls: b.ok('followup', 'call'), leads: b.ok('followup', 'enquiry') } }} branches={b.switchBranches} isSuper={b.isSuper} actingBranchId={b.actor.branchId}
       exports={Object.entries(EXPORTS).filter(([, d]) => b.modules.includes(d.module) && b.ok(d.perm[0], d.perm[1])).map(([k]) => k)}>
       {children}

@@ -1,10 +1,11 @@
 'use client'
+import { saveMaintenanceAction } from '@/app/maintenance-actions'
 // Settings, one topic per tab: Business rules · Certificates · Branch e-mail (the branch's own mail server) · E-mail · WhatsApp & SMS · WhatsApp campaigns (Bulk WhatsApp) · Reminders · Scheduled jobs ·
 // Integrations (webhooks for n8n / Zapier / Make) · API access (keys for Power BI, Excel, n8n). The tab sits in the
 // address (?tab=). Head office only, except Business rules and Certificates. Your own password is under My account.
 import { useState, useTransition } from 'react'
 
-import { BadgeCheck, BellRing, Check, Clock3, Copy, KeyRound, Mail, Megaphone, MessageCircle, Plug, Plus, Send, SlidersHorizontal, Smartphone, Trash2, Webhook, X } from 'lucide-react'
+import { BadgeCheck, BellRing, Check, Clock3, Copy, KeyRound, Mail, Megaphone, MessageCircle, Plug, Plus, Send, SlidersHorizontal, Smartphone, Trash2, Webhook, X, Wrench, Power } from 'lucide-react'
 import {
   createApiKeyAction, createWebhookAction, deleteWebhookAction, revokeApiKeyAction, runJobNowAction, saveBranchEmailAction, saveEmailSettingsAction, saveJobsAction, saveRemindersAction,
   saveSmsSettingsAction, saveWhatsappSettingsAction, testBranchEmailAction, testEmailAction, testMessageAction, testWebhookAction, updateRuleAction, updateWebhookAction, webhookDeliveriesAction, webhookSecretAction,
@@ -14,7 +15,7 @@ import { WaCampaignsTab } from '@/components/wa-campaigns'
 import type { CampaignRow } from '@/modules/notifications/broadcasts'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
-import type { EmailConfig, JobsConfig, RemindersConfig, SmsConfig, WhatsAppConfig } from '@/lib/config/store'
+import type { EmailConfig, JobsConfig, RemindersConfig, SmsConfig, WhatsAppConfig, MaintenanceConfig } from '@/lib/config/store'
 import { WA_EVENT_KEYS, WA_KEYS, WA_MESSAGES } from '@/lib/notify/whatsapp'
 import { DIAL_CODES } from '@/lib/countries'
 import type { ApiKeyRow } from '@/modules/integrations/api'
@@ -27,6 +28,8 @@ import { useNavRouter } from '@/components/nav-progress'
 export type SettingsData = {
   rules: RuleRow[]; canEdit: boolean; integrations: IntegrationsData | null
   /** The acting branch's own mail server, for whoever may set it (branch manager, or head office inside a branch). */
+  /** head office with the tick: maintenance mode */
+  maintenance: null | MaintenanceConfig
   branchEmail: null | { branchName: string; config: EmailConfig; hasPassword: boolean; saved: boolean; updatedAt: string | null }
   admin: null | {
     email: { config: EmailConfig; hasPassword: boolean; saved: boolean; updatedAt: string | null }
@@ -58,6 +61,7 @@ const TABS = [
   { key: 'jobs', label: 'Scheduled jobs', icon: Clock3, admin: true },
   { key: 'integrations', label: 'Integrations', icon: Plug, admin: true },
   { key: 'api', label: 'API access', icon: KeyRound, admin: true },
+  { key: 'maintenance', label: 'Maintenance', icon: Wrench, admin: false },
 ] as const
 type TabKey = (typeof TABS)[number]['key']
 
@@ -104,7 +108,7 @@ function Section({ title, about, children, actions }: { title: string; about?: R
 }
 
 export function SettingsTabs({ tab, data, signatures }: { tab: string; data: SettingsData; signatures: React.ReactNode }) {
-  const tabs = TABS.filter((t) => (!t.admin || data.admin) && (t.key !== 'certificates' || signatures) && (t.key !== 'branch-email' || data.branchEmail))
+  const tabs = TABS.filter((t) => (!t.admin || data.admin) && (t.key !== 'certificates' || signatures) && (t.key !== 'branch-email' || data.branchEmail) && (t.key !== 'maintenance' || data.maintenance))
   const [current, setCurrent] = useState<TabKey>((tabs.find((t) => t.key === tab)?.key ?? 'rules') as TabKey)
   const go = (k: TabKey) => {
     setCurrent(k)
@@ -127,6 +131,7 @@ export function SettingsTabs({ tab, data, signatures }: { tab: string; data: Set
         {current === 'reminders' && data.admin && <RemindersTab cfg={data.admin.reminders} ready={{ email: data.admin.email.config.enabled, whatsapp: data.admin.whatsapp.config.enabled, sms: data.admin.sms.config.enabled }} goJobs={() => go('jobs')} goChannels={() => go('messaging')} />}
         {current === 'jobs' && data.admin && <JobsTab cfg={data.admin.jobs} info={data.admin.jobInfo} runs={data.admin.runs} cronSecretSet={data.admin.cronSecretSet} origin={data.admin.origin} />}
         {current === 'integrations' && data.admin && <IntegrationsTab status={data.integrations} hooks={data.admin.webhooks} events={data.admin.events} />}
+        {current === 'maintenance' && data.maintenance && <MaintenanceTab cfg={data.maintenance} />}
         {current === 'api' && data.admin && <ApiTab keys={data.admin.keys} datasets={data.admin.datasets} branches={data.admin.branches} origin={data.admin.origin} />}
       </div>
     </section>
@@ -679,5 +684,50 @@ function ApiKeyForm({ datasets, branches, onClose, onDone }: { datasets: NonNull
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Making…' : 'Make key'}</button></div>
       </form>
     </Modal>
+  )
+}
+
+// ---- Maintenance mode (head office)
+
+/** A date-time for the picker (India time, YYYY-MM-DDTHH:mm) and back to an ISO time. */
+const toLocal = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() + 5.5 * 3600000).toISOString().slice(0, 16) : '')
+const fromLocal = (v: string) => (v ? new Date(`${v}:00+05:30`).toISOString() : null)
+
+function MaintenanceTab({ cfg }: { cfg: MaintenanceConfig }) {
+  const notify = useNotify()
+  const router = useNavRouter()
+  const [message, setMessage] = useState(cfg.message)
+  const [until, setUntil] = useState(toLocal(cfg.until))
+  const [err, setErr] = useState('')
+  const [pending, start] = useTransition()
+  const save = (on: boolean) => start(async () => {
+    setErr('')
+    const r = await saveMaintenanceAction({ on, message, until: fromLocal(until) })
+    if (!r.ok) return setErr(r.error)
+    notify(on ? (cfg.on ? 'Maintenance message saved' : 'Maintenance mode is ON') : 'Maintenance mode is OFF: the panel is open again')
+    router.refresh()
+  })
+  return (
+    <div className="panel" style={{ padding: 20, display: 'grid', gap: 14, maxWidth: 760 }}>
+      <div className={`mt-banner`} style={cfg.on ? {} : { background: '#f0fdf4', borderColor: '#bbf7d0', color: '#166534' }}>
+        <Power size={16} />
+        <strong>{cfg.on ? 'Maintenance mode is ON' : 'Maintenance mode is off'}</strong>
+        <span>{cfg.on ? `since ${cfg.startedAt ? new Date(cfg.startedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : '—'}${cfg.startedBy ? ` by ${cfg.startedBy}` : ''}` : 'The panel is open to everyone.'}</span>
+      </div>
+      <p className="section-hint" style={{ margin: 0 }}>
+        While it is on, everyone except head office — branch staff, trainers, counselors and students (panel and app) — sees the maintenance page instead of the panel.
+        Certificate verification by link or QR code keeps working, and head office can still sign in and use everything. It reaches every server within a few seconds.
+      </p>
+      <label className="full-label">Message on the maintenance page<textarea rows={3} maxLength={500} value={message} onChange={(e) => setMessage(e.target.value)} /></label>
+      <label className="full-label">Expected back by (optional, India time)<input type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} /></label>
+      <Err msg={err} />
+      <div className="row-actions">
+        {cfg.on ? <>
+          <button type="button" className="button secondary" disabled={pending} onClick={() => save(true)}>Save message</button>
+          <button type="button" className="button primary" disabled={pending} onClick={() => save(false)}><Power size={15} /> Turn maintenance off</button>
+        </> : <button type="button" className="button primary wl-danger-fill" disabled={pending} onClick={() => save(true)}><Wrench size={15} /> Turn maintenance on</button>}
+        <a className="filter-button" href="/maintenance" target="_blank" rel="noreferrer">See the page</a>
+      </div>
+    </div>
   )
 }

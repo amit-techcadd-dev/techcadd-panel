@@ -35,6 +35,8 @@ export type RemindersConfig = {
   overdueDays: number[]
   texts: { soon: string; today: string; overdue: string }
 }
+/** Maintenance mode (head office): everyone but head office sees the maintenance page; certificate checks keep working. */
+export type MaintenanceConfig = { on: boolean; message: string; until: string | null; startedAt: string | null; startedBy: string | null }
 export type JobKey = 'reminders' | 'reconcile' | 'purge' | 'escalations'
 export type JobsConfig = Record<JobKey, { enabled: boolean; time: string }> & { scheduler: 'panel' | 'external' }
 
@@ -44,6 +46,7 @@ export type ConfigMap = {
   sms: { config: SmsConfig; secrets: SmsSecrets }
   reminders: { config: RemindersConfig; secrets: Record<string, never> }
   jobs: { config: JobsConfig; secrets: Record<string, never> }
+  maintenance: { config: MaintenanceConfig; secrets: Record<string, never> }
 }
 export type ConfigKey = keyof ConfigMap
 
@@ -70,13 +73,14 @@ export const DEFAULTS: { [K in ConfigKey]: ConfigMap[K]['config'] } = {
       overdue: 'Dear {{first_name}}, your {{amount}} installment for {{reg_no}} was due on {{due_date}} and is overdue. Please pay at the earliest. - techcadd {{branch}}',
     },
   },
+  maintenance: { on: false, message: 'The panel is being updated. It will be back shortly.', until: null, startedAt: null, startedBy: null },
   jobs: { scheduler: 'panel', reminders: { enabled: true, time: '09:00' }, reconcile: { enabled: true, time: '02:00' }, purge: { enabled: true, time: '03:00' }, escalations: { enabled: true, time: '10:00' } },
 }
 const ENV_SECRETS: { [K in ConfigKey]: ConfigMap[K]['secrets'] } = {
   email: env.EMAIL_PASS ? { password: env.EMAIL_PASS } : {},
   whatsapp: { ...(env.WHATSAPP_TOKEN ? { token: env.WHATSAPP_TOKEN } : {}), ...(env.AISENSY_API_KEY ? { apiKey: env.AISENSY_API_KEY } : {}) },
   sms: env.MSG91_AUTH_KEY ? { authKey: env.MSG91_AUTH_KEY } : {},
-  reminders: {}, jobs: {},
+  reminders: {}, jobs: {}, maintenance: {},
 }
 
 export type Loaded<K extends ConfigKey> = ConfigMap[K] & { saved: boolean; updatedAt: string | null }

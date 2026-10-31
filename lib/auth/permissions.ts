@@ -13,7 +13,7 @@ export type Resource = (typeof RESOURCES)[number]
 export const ACTIONS = [
   'read', 'pii', 'money', 'idproof', 'all', 'create', 'update', 'followup', 'fee', 'status', 'backdate', 'members', 'trainer', 'plan', 'discount', 'request',
   'approve', 'reject', 'complete', 'clear', 'assign', 'activate', 'staff', 'roles', 'password', 'numbering', 'refund', 'cancel', 'print', 'campaigns',
-  'security', 'integrations', 'letters', 'categories', 'budget', 'import', 'export', 'restore', 'delete',
+  'security', 'integrations', 'letters', 'categories', 'budget', 'import', 'maintenance', 'export', 'restore', 'delete',
 ] as const
 export type Action = (typeof ACTIONS)[number]
 export type Perm = `${Resource}:${Action}`
@@ -61,6 +61,7 @@ const SPEC: Record<Resource, Spec> = {
     security: ['Sign-in security', 'See the sign-in history, block or trust addresses and unlock locked accounts.'],
     integrations: ['E-mail, WhatsApp & connections', 'Set up the e-mail, WhatsApp and SMS senders, scheduled jobs, webhooks and API keys.'],
     letters: ['Letters & signatures', 'Edit the wording of certificates and letters, the letter companies and the signatures printed on them.'],
+    maintenance: ['Maintenance mode', 'Switch the whole panel to maintenance (head office): everyone else, staff, trainers and students, sees the maintenance page; certificate verification (link or QR) keeps working.'],
   } },
   call: { label: 'Random calls', about: 'Phone calls from people who are not yet an enquiry.', actions: {
     read: ['See', 'See the call log.'],
@@ -299,7 +300,7 @@ export type RoleDef = { key: string; name: string; description: string; kind: Ro
 const p = (r: Resource, ...a: Action[]) => a.map((x) => `${r}:${x}` as Perm)
 /** Shared by every branch (the branch list, roles, courses, global rules and connections), so only head office holds these. */
 const HEAD_OFFICE: Perm[] = [...p('branch', 'read', 'create', 'update', 'activate', 'staff', 'numbering', 'delete'), ...p('role', 'read', 'update'), ...p('catalog', 'update', 'approve', 'delete'),
-  ...p('setting', 'update', 'security', 'integrations', 'letters'), ...p('weblead', 'assign', 'import'), ...p('broadcast', 'campaigns'),
+  ...p('setting', 'update', 'security', 'integrations', 'letters', 'maintenance'), ...p('weblead', 'assign', 'import'), ...p('broadcast', 'campaigns'),
   ...p('teaching', 'approve'), ...p('certificate', 'delete'), ...p('expense', 'categories'), ...p('recycle', 'read', 'update', 'delete')]
 /** A branch manager runs the branch but does not teach (is not listed as a trainer). */
 const NOT_MANAGER: Perm[] = [...HEAD_OFFICE, ...p('teaching', 'read')]

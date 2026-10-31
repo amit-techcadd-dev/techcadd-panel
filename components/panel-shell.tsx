@@ -36,10 +36,12 @@ const ToastContext = createContext<(m: string) => void>(() => {})
 /** Show a short confirmation at the bottom of the screen (any page). */
 export const useNotify = () => useContext(ToastContext)
 
-export function PanelShell({ user, modules, navLayout = null, uploads = null, branches, isSuper, actingBranchId, exports = null, children }: {
+export function PanelShell({ user, modules, navLayout = null, maintenanceOn = false, uploads = null, branches, isSuper, actingBranchId, exports = null, children }: {
   user: ShellUser; modules: ModuleKey[]; branches: { id: string; code: string; name: string }[]
   /** how this person arranged their menu (null: the standard one) */
   navLayout?: NavLayout | null
+  /** head office, while maintenance mode is on: a reminder above every page */
+  maintenanceOn?: boolean
   /** what this person may bulk-upload (the Upload buttons hide otherwise) */
   uploads?: UploadsInfo | null
   isSuper: boolean; actingBranchId: string | null; /** the lists this person may download (Export buttons hide otherwise) */
@@ -153,6 +155,7 @@ export function PanelShell({ user, modules, navLayout = null, uploads = null, br
               <ProfileMenu user={user} />
             </div>
           </header>
+          {maintenanceOn && <div className="mt-banner" role="status"><strong>Maintenance mode is on.</strong> Everyone else sees the maintenance page; certificate checks still work.<Link href="/settings?tab=maintenance">Turn it off</Link></div>}
           {goingTo && <PageSkeleton />}
           <div className="page-slot" hidden={!!goingTo}>{children}</div>
           <footer className="panel-footer">

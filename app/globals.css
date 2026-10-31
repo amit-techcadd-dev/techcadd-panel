@@ -247,7 +247,10 @@ button.top-avatar:hover { transform: scale(1.05); }
 .table-search { width: 300px; height: 40px; display: flex; align-items: center; gap: 9px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--tint-2); color: var(--faint); font-size: 13px; transition: border-color .15s, box-shadow .15s, background .15s; }
 .table-search:focus-within { background: #fff; border-color: var(--indigo); box-shadow: 0 0 0 4px #4a4af41f; }
 .filter-button { height: 34px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--navy); font-size: 12px; font-weight: 600; white-space: nowrap; transition: background .15s, border-color .15s, color .15s; }
-.filter-button:hover:not(:disabled) { background: var(--navy); border-color: var(--navy); color: #fff; }
+/* the hover always wins: a place that sets a white background for its buttons (a card, a table) must not leave white
+   text on white (contrast audit: scripts/contrast-audit.ts) */
+.filter-button:hover:not(:disabled):not(.danger), a.filter-button:hover:not(.danger) { background: var(--navy) !important; border-color: var(--navy) !important; color: #fff !important; }
+.filter-button:hover:not(:disabled) span { background: #ffffff26; color: #fff; }
 .filter-button span { padding: 1px 6px; border-radius: 8px; background: var(--tint); color: var(--navy); }
 /* List toolbar: search + filters + date range + sort (wraps on narrow screens). */
 .list-toolbar { flex-wrap: wrap; align-items: center; }
@@ -2254,3 +2257,14 @@ button.db-stat { width: 100%; text-align: left; cursor: pointer; font: inherit; 
 .tp-test-files { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 12px; }
 .tp-test-file { display: inline-flex; align-items: center; gap: 4px; padding: 4px 4px 4px 10px; border: 1px solid #e3e6f3; border-radius: 10px; font-size: 12.5px; }
 .tp-test-file a { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); text-decoration: none; }
+
+/* ---- Maintenance page (app/maintenance) and the head-office banner while it is on */
+.mt-page { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; background: radial-gradient(60% 40% at 0% 0%, #2a2fb8 0%, transparent 70%), linear-gradient(180deg, var(--navy-900), var(--navy-950)); }
+.mt-card { width: min(520px, 100%); display: grid; justify-items: center; gap: 12px; padding: 36px 28px; border-radius: 24px; background: #fff; color: var(--ink); text-align: center; box-shadow: 0 30px 60px -30px #000a; }
+.mt-logo { width: 150px; height: auto; } .mt-card h1 { margin: 4px 0 0; font-size: 24px; } .mt-card p { margin: 0; color: var(--text); line-height: 1.6; }
+.mt-ico { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 18px; background: var(--tint); color: var(--indigo); }
+.mt-until { padding: 8px 14px; border-radius: 12px; background: #fffbeb; color: #92400e !important; }
+.mt-verify { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px; border-radius: 12px; background: var(--grad); color: #fff; font-weight: 700; text-decoration: none; }
+.mt-card small { color: var(--muted); } .mt-card small a { color: var(--indigo); font-weight: 600; }
+.mt-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 14px; padding: 10px 16px; border-radius: 14px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 13px; }
+.mt-banner a { margin-left: auto; color: #92400e; font-weight: 700; }

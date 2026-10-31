@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { readSession, SESSION_COOKIE } from '@/lib/auth/session'
+import { maintenance, OPEN_IN_MAINTENANCE } from '@/lib/maintenance'
 
 // Content Security Policy, fresh for every page: only scripts carrying this request's nonce run (Next.js puts it on its
 // own scripts), so a script slipped into a page by an attacker would not. Inline style attributes stay allowed (the UI
@@ -39,6 +40,18 @@ function withCsp(req: NextRequest, res?: (headers: Headers) => NextResponse) {
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl
   if (pathname === '/verify' || pathname.startsWith('/verify/')) return withCsp(req) // public certificate and receipt checks, and the search
+  // Maintenance mode (Settings → Maintenance): everyone but head office sees the maintenance page, the student app gets
+  // "under maintenance"; certificate checks (above), signing in and the page itself keep working.
+  const m = await maintenance()
+  if (m.on && !OPEN_IN_MAINTENANCE(pathname)) {
+    const who = await readSession(req.cookies.get(SESSION_COOKIE)?.value)
+    if (who?.role !== 'super_admin') {
+      if (pathname.startsWith('/api/')) return NextResponse.json({ ok: false, error: 'The panel is under maintenance. Please try again later.', maintenance: true, until: m.until }, { status: 503, headers: { 'Retry-After': '600' } })
+      return withCsp(req, (headers) => NextResponse.rewrite(new URL('/maintenance', req.url), { request: { headers }, status: 503 }))
+    }
+  }
+  if (pathname === '/maintenance') return withCsp(req) // public: what everyone sees during maintenance (it sends them home when off)
+  if (pathname.startsWith('/api/app/')) return NextResponse.next() // the student app's API: its own Bearer tokens, checked by each route
   if (pathname.startsWith('/e/')) return withCsp(req) // public event sign-up (seminars, workshops) and event certificates
   if (pathname.startsWith('/join/')) return withCsp(req) // a one-time registration link: the student fills in their details
   const session = await readSession(req.cookies.get(SESSION_COOKIE)?.value)
@@ -59,5 +72,5 @@ export async function proxy(req: NextRequest) {
 const UPLOADED_FILE = /^\/(documents\/[^/]+|expense-files\/[^/]+|receipts\/[^/]+\/slip\/[^/]+|api\/notes\/[^/]+|api\/syllabus\/[^/]+)\/?$/
 
 export const config = {
-  matcher: ['/((?!_next/|api/health|api/jobs/|api/webhooks/|api/v1/|api/app/|favicon|icon|apple-icon|placeholder|.*\\.(?:png|jpg|svg|ico|webp)$).*)'],
+  matcher: ['/((?!_next/|api/health|api/jobs/|api/webhooks/|api/v1/|favicon|icon|apple-icon|placeholder|.*\\.(?:png|jpg|svg|ico|webp)$).*)'],
 }
