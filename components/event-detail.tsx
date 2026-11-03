@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, useTransition } from 'react'
 import Link from 'next/link'
 
 import { Award, Copy, Download, ExternalLink, Mail, Pencil, Printer, Radio, Search, Square } from 'lucide-react'
+import { collegeLeadsFromEventAction } from '@/app/campus-actions'
 import { resendEventCertificateAction, setEventOpenAction } from '@/app/event-actions'
 import { ExportButton } from '@/components/export-button'
 import { useNotify } from '@/components/panel-shell'
@@ -15,7 +16,7 @@ import { useNavRouter } from '@/components/nav-progress'
 
 const KIND: Record<string, string> = { seminar: 'Seminar', workshop: 'Workshop', webinar: 'Webinar', bootcamp: 'Bootcamp', competition: 'Competition', other: 'Event' }
 
-export function EventDetail({ event: e, participants, link, qr, canUpdate }: { event: EventFull; participants: ParticipantRow[]; link: string; qr: string; canUpdate: boolean }) {
+export function EventDetail({ event: e, participants, link, qr, canUpdate, canMakeLeads = false }: { event: EventFull; participants: ParticipantRow[]; link: string; qr: string; canUpdate: boolean; canMakeLeads?: boolean }) {
   const router = useNavRouter()
   const notify = useNotify()
   const [pending, start] = useTransition()
@@ -39,6 +40,11 @@ export function EventDetail({ event: e, participants, link, qr, canUpdate }: { e
     const r = await resendEventCertificateAction(p.id)
     if (!r.ok) return setError(r.error)
     setError(''); notify(`Certificate e-mail on its way to ${p.email}`); setTimeout(() => router.refresh(), 2500)
+  })
+  const makeLeads = () => start(async () => {
+    const r = await collegeLeadsFromEventAction(e.id)
+    if (!r.ok) return setError(r.error)
+    setError(''); notify(`${r.data!.added} ${r.data!.added === 1 ? 'person is' : 'people are'} now in College Leads`); router.refresh()
   })
   const copy = async () => { try { await navigator.clipboard.writeText(link); notify('Link copied') } catch { setError('Copy the link by hand: ' + link) } }
   const downloadQr = () => {
@@ -87,6 +93,7 @@ export function EventDetail({ event: e, participants, link, qr, canUpdate }: { e
         <div className="ed-stats">
           <div className="panel"><span>Signed up</span><b>{e.joined}</b></div>
           {e.hasQuiz && <div className="panel"><span>Passed ({e.passPercent}%+)</span><b>{e.passed}</b><small>{e.joined ? Math.round((e.passed * 100) / e.joined) : 0}% · {e.questions} questions{e.quizMinutes ? ` · ${e.quizMinutes} min` : ''}</small></div>}
+          <div className="panel"><span>College leads</span><b>{e.leads}</b><small>{e.college ? `${e.college} · ` : ''}{e.collegeLeads ? 'new sign-ups come in by themselves' : 'not switched on'}</small>{canMakeLeads && e.joined > e.leads && <button type="button" className="button secondary" style={{ marginTop: 8 }} disabled={pending} onClick={makeLeads}>Add {e.joined - e.leads} who signed up</button>}</div>
           <div className="panel"><span>Certificates</span><b>{e.certified}</b><small>{e.certificate ? `${e.design ?? 'no design'} · ${e.hasQuiz && e.certFor === 'passed' ? 'pass only' : 'everyone'}` : 'none given'}</small></div>
         </div>
       </div>

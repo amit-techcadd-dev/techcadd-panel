@@ -6,7 +6,7 @@ export const RESOURCES = [
   'branch', 'user', 'role', 'catalog', 'setting',
   'call', 'enquiry', 'lead', 'weblead', 'registration', 'document', 'reglink', 'transfer', 'share', 'fee', 'receipt',
   'batch', 'attendance', 'assessment', 'teaching', 'certificate', 'internship', 'report', 'audit',
-  'expense', 'b2b', 'helpdesk', 'announcement', 'template', 'overdue', 'branchmail', 'recycle', 'broadcast', 'event', 'certdesign', 'printing',
+  'expense', 'b2b', 'helpdesk', 'announcement', 'template', 'overdue', 'branchmail', 'recycle', 'broadcast', 'event', 'certdesign', 'printing', 'campus', 'collegelead',
 ] as const
 export type Resource = (typeof RESOURCES)[number]
 /** Every kind of tick. Each area offers only the ones that make sense for it (SPEC below). */
@@ -272,6 +272,26 @@ const SPEC: Record<Resource, Spec> = {
     read: ['See', 'See the designs and preview them.'],
     update: ['Design', 'Create and edit designs on the canvas (a branch: its own; head office: every one).'],
   } },
+  campus: { label: 'Campus Connect', about: 'The colleges’ portal: their accounts, activity bookings, the calendar, placement drives, the catalogue and reports. Every branch’s.', actions: {
+    read: ['See', 'Open Campus Connect: colleges, their contacts, bookings, the calendar, feedback and reports.'],
+    staff: ['Accounts', 'Verify, turn down or block people who signed up on the open link, make TPO / college staff logins and reset their passwords.'],
+    approve: ['Approve bookings', 'Approve, confirm, reject or reschedule a college’s booking request.'],
+    assign: ['Assign the team', 'Choose the branch and the trainer or coordinator for a booking.'],
+    complete: ['Mark completed', 'Mark a confirmed activity as done and record how many students attended.'],
+    update: ['Colleges', 'Add and edit colleges, approve changes to their profile, choose their relationship manager and answer their messages.'],
+    create: ['Publish', 'Publish placement drives, catalogue programmes, documents and notices to colleges.'],
+    plan: ['Calendar', 'Close dates (holidays, trainers away) and set how many activities can run in a day.'],
+    export: ['Download', 'Download the colleges and the bookings (Excel / CSV / PDF).'],
+  } },
+  collegelead: { label: 'College leads', about: 'People from colleges: quiz and seminar sign-ups, open-link sign-ups and leads added by hand, each with its college and site.', actions: {
+    read: ['See', 'Open College Leads: the branch’s (head office: every one), with their college, site and quiz result.'],
+    create: ['Add', 'Add a college lead or a college site by hand.'],
+    update: ['Edit', 'Correct a college lead as it arrived, and change a site’s details.'],
+    assign: ['Send to a branch', 'Send a waiting college lead to a branch, where it becomes a Lead (head office).'],
+    import: ['Bulk upload', 'Upload many college leads at once from an Excel / CSV sheet (head office).'],
+    delete: ['Delete', 'Delete a college lead that is spam or a duplicate, while it is not a Lead yet.'],
+    export: ['Download', 'Download the college leads (Excel / CSV / PDF).'],
+  } },
   printing: { label: 'Certificate printing', about: 'Print Certificates: every certificate issued, waiting to be printed.', actions: {
     read: ['See the queue', 'See what is waiting to be printed and what was printed (when, by whom).'],
     update: ['Download to print', 'Download a certificate to print; the download marks it printed.'],
@@ -290,7 +310,7 @@ export const PERM_GROUPS: { title: string; hint: string; areas: Resource[] }[] =
   { title: 'Fees & expenses', hint: 'Money coming in and going out', areas: ['fee', 'receipt', 'expense'] },
   { title: 'Academics', hint: 'Classes, teaching, grades and certificates', areas: ['batch', 'attendance', 'assessment', 'teaching', 'certificate', 'printing', 'internship'] },
   { title: 'Students & messages', hint: 'Help desk, notices, e-mail wording, the branch mailbox and bulk WhatsApp', areas: ['helpdesk', 'announcement', 'template', 'branchmail', 'broadcast'] },
-  { title: 'Events', hint: 'Seminars, workshops and webinars: sign-up link, quiz and e-mailed certificates', areas: ['event', 'certdesign'] },
+  { title: 'Events & colleges', hint: 'Seminars, workshops and webinars; the colleges’ portal and the leads that come from them', areas: ['event', 'certdesign', 'campus', 'collegelead'] },
   { title: 'Administration', hint: 'People, branches and how the panel is set up', areas: ['branch', 'user', 'role', 'catalog', 'setting', 'recycle'] },
   { title: 'Oversight', hint: 'Numbers, escalations and history', areas: ['report', 'overdue', 'audit'] },
 ]
@@ -311,7 +331,8 @@ const p = (r: Resource, ...a: Action[]) => a.map((x) => `${r}:${x}` as Perm)
 /** Shared by every branch (the branch list, roles, courses, global rules and connections), so only head office holds these. */
 const HEAD_OFFICE: Perm[] = [...p('branch', 'read', 'create', 'update', 'activate', 'staff', 'numbering', 'delete'), ...p('role', 'read', 'update'), ...p('catalog', 'update', 'approve', 'delete'),
   ...p('setting', 'update', 'security', 'integrations', 'letters', 'maintenance'), ...p('weblead', 'assign', 'import'), ...p('broadcast', 'campaigns'),
-  ...p('teaching', 'approve'), ...p('certificate', 'delete'), ...p('expense', 'categories'), ...p('b2b', 'read', 'create', 'update', 'assign', 'payout', 'commission', 'import', 'export'), ...p('recycle', 'read', 'update', 'delete')]
+  ...p('teaching', 'approve'), ...p('certificate', 'delete'), ...p('expense', 'categories'), ...p('b2b', 'read', 'create', 'update', 'assign', 'payout', 'commission', 'import', 'export'), ...p('recycle', 'read', 'update', 'delete'),
+  ...p('campus', 'read', 'staff', 'approve', 'assign', 'complete', 'update', 'create', 'plan', 'export'), ...p('collegelead', 'assign', 'import')]
 /** A branch manager runs the branch but does not teach (is not listed as a trainer). */
 const NOT_MANAGER: Perm[] = [...HEAD_OFFICE, ...p('teaching', 'read')]
 export const DEFAULT_ROLES: RoleDef[] = [
@@ -350,6 +371,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'front_desk', name: 'Front Desk', kind: 'staff', locked: false, description: 'Walk-ins: logs calls and enquiries.', perms: [
     ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export')] },
   { key: 'b2b_partner', name: 'B2B Partner', kind: 'partner', locked: true, description: 'A business partner: sends leads and sees their own leads, students, fees and income in the partner portal.', perms: [] },
+  { key: 'campus_contact', name: 'Campus Contact', kind: 'partner', locked: true, description: 'A college’s TPO, staff member or other contact: books activities and sees their own college in the Campus Connect portal.', perms: [] },
   { key: 'student', name: 'Student', kind: 'student', locked: true, description: 'Student portal: own fees, receipts, classes and certificate.', perms: [
     ...p('fee', 'read'), ...p('receipt', 'read', 'print'), ...p('attendance', 'read'), ...p('certificate', 'read', 'create')] },
 ]

@@ -149,6 +149,7 @@ export const enquiries = pgTable(
     b2bPct: numeric('b2b_pct', { precision: 5, scale: 2 }), // the partner's commission %, fixed when the lead arrived
     legacyRef: text('legacy_ref'), // key from the old records, set only by the importer (insti.md §11)
     sourceUrl: text('source_url'), // a website lead: the page its form was sent from
+    collegeName: text('college_name'), // a college lead: the college (migration 0118)
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: createdAt(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

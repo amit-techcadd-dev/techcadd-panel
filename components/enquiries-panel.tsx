@@ -35,6 +35,7 @@ export type EnquiryRow = {
   department: string | null
   source: string | null
   sourceUrl?: string | null // a website lead: the page its form was on
+  collegeName?: string | null // a college lead: the college
   staff: string | null
   fee: number | null // paise: agreed fee, else the proposed fee
   courseFee: number | null // paise: the course's actual (full) fee
@@ -209,7 +210,7 @@ export function EnquiriesPanel({
                     : <strong className="id-text" title={r.enquiryNo}>{r.enquiryNo.slice(-4)}</strong>}<small>{fmtDateTime(r.createdAt)}</small></td>
                   <td><div><Link href={`/lead-cycle/${r.id}`} className="lead-name-link" title="Open the lead cycle: everything that happened, start to end"><strong>{r.name}</strong></Link><span style={{ display: 'block' }}>{r.phone}</span>{r.location && <small className="lead-loc"><MapPin size={11} /> {r.location}</small>}</div></td>
                   <td>{r.course ?? r.department ?? '—'}</td>
-                  <td>{r.source ?? '—'}{r.sourceUrl && <SiteChip url={r.sourceUrl} />}</td>
+                  <td>{r.source ?? '—'}{r.collegeName && <small style={{ display: 'block' }}>{r.collegeName}</small>}{r.sourceUrl && <SiteChip url={r.sourceUrl} />}</td>
                   <td><Interest r={r} />{r.category && <small><strong>{r.category}</strong></small>}{r.interestedBranch && <small>Wants {r.interestedBranch}</small>}</td>
                   <td><span className={`status-badge ${r.callDone ? 'status-green' : 'status-amber'}`}><PhoneCall size={11} /> {r.callDone ? 'Done' : 'Pending'}</span>{r.callAt && <small>{fmtDateTime(r.callAt)}</small>}{r.callRemark && <small className="lead-remark" title={r.callRemark}>{r.callRemark}</small>}</td>
                   <td>{r.staff ?? '—'}</td>
@@ -325,7 +326,7 @@ export function LeadForm({ row, catalogs, tabs, onClose, onDone }: { row: Enquir
   const pick = (label: string, value: string, set: (v: string) => void, opts: { id: string; value: string }[]) => (
     <label>{label}<select value={value} onChange={(e) => set(e.target.value)}><option value="">—</option>{opts.map((o) => <option key={o.id} value={o.id}>{o.value}</option>)}</select></label>
   )
-  const fromWebsite = !!row.sourceUrl || catalogs.sources.find((o) => o.id === row.sourceId)?.value === 'Website'
+  const fromWebsite = !!row.sourceUrl || !!row.collegeName || catalogs.sources.find((o) => o.id === row.sourceId)?.value === 'Website'
   return (
     <Modal title={`Edit — ${row.enquiryNo}`} onClose={onClose}>
       <form onSubmit={save}>
@@ -381,7 +382,7 @@ function LeadView({ row, canUpdate, can, onClose, onEdit, onFollowUp, onStatus, 
   }, [row.id])
   const items: [string, React.ReactNode][] = [
     ['Name', row.name], ['Contact no.', row.phone], [row.visited ? 'Enquiry no.' : 'Lead no.', row.enquiryNo],
-    ['Added on', fmtDateTime(row.createdAt)], ['Came from', row.sourceUrl ? <span key="src">{row.source ?? 'Website'}<SiteChip url={row.sourceUrl} /></span> : row.source ?? '—'], ['Assigned to', row.staff ?? '—'],
+    ['Added on', fmtDateTime(row.createdAt)], ['Came from', row.sourceUrl ? <span key="src">{row.source ?? 'Website'}{row.collegeName ? ` · ${row.collegeName}` : ''}<SiteChip url={row.sourceUrl} /></span> : row.collegeName ? `${row.source ?? 'College'} · ${row.collegeName}` : row.source ?? '—'], ['Assigned to', row.staff ?? '—'],
     ['Course', row.course ?? row.department ?? '—'], ['Actual fee', money(row.courseFee)], ['Discounted / proposed fee', money(row.proposedFee)],
     ['Status', <Badge key="s" status={row.status} />],
     ['Interest', <Interest key="i" r={row} />], ['Last call', row.callDone ? fmtDateTime(row.callAt) : 'Not called yet'], ['Next follow-up', fmtDate(row.nextFollowUp)],

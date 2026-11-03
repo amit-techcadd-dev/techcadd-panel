@@ -39,6 +39,8 @@ export type RemindersConfig = {
 export type MaintenanceConfig = { on: boolean; message: string; until: string | null; startedAt: string | null; startedBy: string | null }
 /** B2B partners: the commission % they earn on what their students pay (a partner may have their own). */
 export type B2bConfig = { defaultPct: number }
+/** Campus Connect: how many college activities can run on one day. */
+export type CampusConfig = { dailyCapacity: number }
 export type JobKey = 'reminders' | 'reconcile' | 'purge' | 'escalations'
 export type JobsConfig = Record<JobKey, { enabled: boolean; time: string }> & { scheduler: 'panel' | 'external' }
 
@@ -50,6 +52,7 @@ export type ConfigMap = {
   jobs: { config: JobsConfig; secrets: Record<string, never> }
   maintenance: { config: MaintenanceConfig; secrets: Record<string, never> }
   b2b: { config: B2bConfig; secrets: Record<string, never> }
+  campus: { config: CampusConfig; secrets: Record<string, never> }
 }
 export type ConfigKey = keyof ConfigMap
 
@@ -77,6 +80,7 @@ export const DEFAULTS: { [K in ConfigKey]: ConfigMap[K]['config'] } = {
     },
   },
   b2b: { defaultPct: 20 },
+  campus: { dailyCapacity: 3 },
   maintenance: { on: false, message: 'The panel is being updated. It will be back shortly.', until: null, startedAt: null, startedBy: null },
   jobs: { scheduler: 'panel', reminders: { enabled: true, time: '09:00' }, reconcile: { enabled: true, time: '02:00' }, purge: { enabled: true, time: '03:00' }, escalations: { enabled: true, time: '10:00' } },
 }
@@ -84,7 +88,7 @@ const ENV_SECRETS: { [K in ConfigKey]: ConfigMap[K]['secrets'] } = {
   email: env.EMAIL_PASS ? { password: env.EMAIL_PASS } : {},
   whatsapp: { ...(env.WHATSAPP_TOKEN ? { token: env.WHATSAPP_TOKEN } : {}), ...(env.AISENSY_API_KEY ? { apiKey: env.AISENSY_API_KEY } : {}) },
   sms: env.MSG91_AUTH_KEY ? { authKey: env.MSG91_AUTH_KEY } : {},
-  reminders: {}, jobs: {}, maintenance: {}, b2b: {},
+  reminders: {}, jobs: {}, maintenance: {}, b2b: {}, campus: {},
 }
 
 export type Loaded<K extends ConfigKey> = ConfigMap[K] & { saved: boolean; updatedAt: string | null }

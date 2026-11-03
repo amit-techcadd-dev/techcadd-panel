@@ -14,5 +14,5 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const d = await withTenant(b.actor, (tx) => getEvent(tx, b.actor, id))
   if (!d) notFound()
   const link = `${await appOrigin()}/e/${d.event.token}`
-  return <EventDetail event={d.event} participants={d.participants} link={link} qr={await qrSvg(link, '#0f1437')} canUpdate={b.ok('update', 'event')} />
+  return <EventDetail event={d.event} participants={d.participants} link={link} qr={await qrSvg(link, '#0f1437')} canUpdate={b.ok('update', 'event')} canMakeLeads={b.ok('create', 'collegelead')} />
 }

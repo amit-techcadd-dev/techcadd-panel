@@ -54,6 +54,7 @@ const GUIDES = [
   { title: 'Collect a fee', menu: 'Fees', steps: ['Open Fees and find the student', 'Record payment: amount, mode and proof', 'Print or share the receipt that is created'] },
   { title: 'Mark today’s class', menu: 'My Classes', steps: ['Open My Classes and choose the batch', 'Tick the topics taught and who was present', 'Save the class'] },
   { title: 'Issue a certificate', menu: 'Certificate Requests', steps: ['Request it once the course is complete', 'Accounts confirms the fees are cleared', 'Issue it: it is e-mailed with its verification link'] },
+  { title: 'Work with colleges', menu: 'Campus Connect', steps: ['Share the open sign-up link with TPOs and college staff, and verify them under Accounts', 'Approve their booking requests on the calendar', 'Run a booking as a seminar: its sign-ups and quiz results arrive in College Leads'] },
   { title: 'Run a seminar or workshop', menu: 'Seminars & Workshops', steps: ['Create the event, add a quiz if you want one', 'Pick the certificate design', 'Share the link or print the QR poster'] },
 ]
 

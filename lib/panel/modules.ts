@@ -4,7 +4,7 @@ import type { Action, Resource } from '@/lib/auth/permissions'
 type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
   | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Class Management' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'B2B Partners' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students' | 'Student Requests'
-  | 'Fees' | 'Collection' | 'Expenses' | 'Students' | 'Courses' | 'Reports' | 'Graphs' | 'Compare' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Print Certificates' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Seminars & Workshops' | 'Certificate Designs' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Bulk WhatsApp' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Old System Import' | 'Bulk Upload' | 'Settings'
+  | 'Fees' | 'Collection' | 'Expenses' | 'Students' | 'Courses' | 'Reports' | 'Graphs' | 'Compare' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Print Certificates' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Seminars & Workshops' | 'Campus Connect' | 'College Leads' | 'Certificate Designs' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Bulk WhatsApp' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Old System Import' | 'Bulk Upload' | 'Settings'
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
   { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
@@ -46,6 +46,9 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Letter Templates', path: '/letter-templates', group: 'Documents', allowed: (ok) => ok('letters', 'setting') },
   // Events: seminars, workshops and webinars with a sign-up link / QR code, an optional quiz and e-mailed certificates
   { key: 'Seminars & Workshops', path: '/events', group: 'Events', allowed: (ok) => ok('read', 'event') },
+  // the colleges' portal (accounts, bookings, calendar, placement, catalogue, reports) and the leads that come from colleges
+  { key: 'Campus Connect', path: '/campus-connect', group: 'Events', allowed: (ok) => ok('read', 'campus') },
+  { key: 'College Leads', path: '/college-leads', group: 'Events', allowed: (ok) => ok('read', 'collegelead') },
   { key: 'Certificate Designs', path: '/certificate-designs', group: 'Events', allowed: (ok) => ok('read', 'certdesign') },
   // Reports: the numbers, charts and the day-by-day calendar of the admissions work.
   { key: 'Collection', path: '/collection', group: 'Reports', allowed: (ok) => ok('read', 'fee') },
@@ -77,7 +80,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Recycle Bin', path: '/recycle-bin', group: 'Administration', allowed: () => true },
   // head office: a branch's students and payments from the old techcadd system (phpMyAdmin CSV), re-runnable to sync
   // many calls, leads, admissions, payments or expenses at once from a sample sheet (each kind its own "Bulk upload" tick)
-  { key: 'Bulk Upload', path: '/bulk-upload', group: 'Administration', allowed: (ok) => (['call', 'enquiry', 'weblead', 'b2b', 'registration', 'transfer', 'fee', 'expense', 'catalog', 'user', 'batch', 'attendance'] as const).some((r) => ok('import', r)) },
+  { key: 'Bulk Upload', path: '/bulk-upload', group: 'Administration', allowed: (ok) => (['call', 'enquiry', 'weblead', 'collegelead', 'b2b', 'registration', 'transfer', 'fee', 'expense', 'catalog', 'user', 'batch', 'attendance'] as const).some((r) => ok('import', r)) },
   { key: 'Old System Import', path: '/import-old', group: 'Administration', allowed: (ok) => ok('create', 'branch') },
   { key: 'Settings', path: '/settings', group: 'Administration', allowed: () => true },
 ]
@@ -113,6 +116,8 @@ export const ABOUT: Record<ModuleKey, string> = {
   'Internship Complete': 'Internship letters for students who finished their internship.',
   'Letter Templates': 'The wording of certificates and letters that get printed.',
   'Seminars & Workshops': 'Seminars, workshops and webinars: a sign-up link and QR code, an optional quiz, and certificates by e-mail.',
+  'Campus Connect': 'The colleges’ portal: TPO and staff accounts, activity bookings to approve, the calendar, placement drives, the catalogue, feedback and reports.',
+  'College Leads': 'People from colleges: quiz and seminar sign-ups, open-link sign-ups and leads added by hand, by college and site. Each also becomes a Lead.',
   'Certificate Designs': 'Design certificates on a canvas: start from a template, a blank page or a picture.',
   Collection: 'Fee money collected: by day, mode and counselor.',
   Expenses: 'Money going out (rent, salaries, bills…) by branch and category, with the proof; and the net profit.',

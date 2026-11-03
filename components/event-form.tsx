@@ -22,7 +22,7 @@ const blankQ = (): QuizQuestion => ({ q: '', options: ['', '', '', ''], answer: 
 
 type DesignOpt = { id: string; name: string; branch: string | null; design: Design }
 
-export function EventForm({ event, designs, canDesign }: { event: EventFull | null; designs: DesignOpt[]; canDesign: boolean }) {
+export function EventForm({ event, designs, canDesign, colleges = [] }: { event: EventFull | null; designs: DesignOpt[]; canDesign: boolean; colleges?: { id: string; name: string; siteHost: string | null }[] }) {
   const router = useNavRouter()
   const notify = useNotify()
   const [pending, start] = useTransition()
@@ -34,6 +34,7 @@ export function EventForm({ event, designs, canDesign }: { event: EventFull | nu
     venue: event?.venue ?? '', speaker: event?.speaker ?? '', askMobile: event?.askMobile ?? true, askOrg: event?.askOrg ?? true,
     hasQuiz: event?.hasQuiz ?? false, quiz: event?.quiz?.length ? event.quiz : [blankQ()], passPercent: event?.passPercent ?? 60, quizMinutes: event?.quizMinutes ?? null as number | null,
     certificate: event?.certificate ?? true, certFor: event?.certFor ?? 'passed' as 'all' | 'passed', designId: event?.designId ?? designs[0]?.id ?? '', closesAt: local(event?.closesAt ?? null),
+    collegeId: event?.collegeId ?? '', collegeLeads: event?.collegeLeads ?? true,
   }))
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }))
   const setQ = (i: number, q: Partial<QuizQuestion>) => set('quiz', f.quiz.map((x, j) => (j === i ? { ...x, ...q } : x)))
@@ -88,7 +89,9 @@ export function EventForm({ event, designs, canDesign }: { event: EventFull | nu
         <div className="set-checks">
           <label className={`set-check${f.askMobile ? ' on' : ''}`}><input type="checkbox" checked={f.askMobile} onChange={() => set('askMobile', !f.askMobile)} /><span><b>Mobile number</b><small>Required when ticked</small></span></label>
           <label className={`set-check${f.askOrg ? ' on' : ''}`}><input type="checkbox" checked={f.askOrg} onChange={() => set('askOrg', !f.askOrg)} /><span><b>College / company</b><small>Optional for them; can print on the certificate</small></span></label>
+          <label className={`set-check${f.collegeLeads ? ' on' : ''}`}><input type="checkbox" checked={f.collegeLeads} onChange={() => set('collegeLeads', !f.collegeLeads)} /><span><b>Make them College Leads</b><small>Each person, with their {f.hasQuiz ? 'quiz score and ' : ''}college, goes to College Leads and on to Leads</small></span></label>
         </div>
+        {colleges.length > 0 && <div className="wl-form" style={{ marginTop: 12 }}><label className="wide">For a college<select value={f.collegeId} onChange={(e) => set('collegeId', e.target.value)}><option value="">No one college: use what each person writes</option>{colleges.map((c) => <option key={c.id} value={c.id}>{c.name}{c.siteHost ? ` (${c.siteHost})` : ''}</option>)}</select><small className="section-hint">Its leads then carry this college and its site.</small></label></div>}
       </div>
 
       <div className="panel" style={{ marginBottom: 16 }}>

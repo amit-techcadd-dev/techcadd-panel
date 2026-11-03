@@ -13,7 +13,7 @@ const D: Record<string, [string, string]> = {
   Registration: ['पंजीकरण', 'ਰਜਿਸਟ੍ਰੇਸ਼ਨ'], 'Enquiry Update': ['पूछताछ अपडेट', 'ਪੁੱਛਗਿੱਛ ਅੱਪਡੇਟ'], 'Transfer Requests': ['ट्रांसफर अनुरोध', 'ਤਬਾਦਲਾ ਬੇਨਤੀਆਂ'],
   'Class Requests': ['कक्षा अनुरोध', 'ਕਲਾਸ ਬੇਨਤੀਆਂ'], 'Student Requests': ['छात्र अनुरोध', 'ਵਿਦਿਆਰਥੀ ਬੇਨਤੀਆਂ'], 'Certificate Requests': ['प्रमाणपत्र अनुरोध', 'ਸਰਟੀਫਿਕੇਟ ਬੇਨਤੀਆਂ'],
   'Issue Certificate': ['प्रमाणपत्र जारी करें', 'ਸਰਟੀਫਿਕੇਟ ਜਾਰੀ ਕਰੋ'], 'Print Certificates': ['प्रमाणपत्र प्रिंट', 'ਸਰਟੀਫਿਕੇਟ ਪ੍ਰਿੰਟ'], 'Internship Requests': ['इंटर्नशिप अनुरोध', 'ਇੰਟਰਨਸ਼ਿਪ ਬੇਨਤੀਆਂ'],
-  'Internship Complete': ['इंटर्नशिप पूर्ण', 'ਇੰਟਰਨਸ਼ਿਪ ਪੂਰੀ'], 'Letter Templates': ['पत्र टेम्पलेट', 'ਪੱਤਰ ਟੈਂਪਲੇਟ'], 'Seminars & Workshops': ['सेमिनार और कार्यशालाएँ', 'ਸੈਮੀਨਾਰ ਤੇ ਵਰਕਸ਼ਾਪਾਂ'],
+  'Internship Complete': ['इंटर्नशिप पूर्ण', 'ਇੰਟਰਨਸ਼ਿਪ ਪੂਰੀ'], 'Letter Templates': ['पत्र टेम्पलेट', 'ਪੱਤਰ ਟੈਂਪਲੇਟ'], 'Seminars & Workshops': ['सेमिनार और कार्यशालाएँ', 'ਸੈਮੀਨਾਰ ਤੇ ਵਰਕਸ਼ਾਪਾਂ'], 'Campus Connect': ['कैंपस कनेक्ट', 'ਕੈਂਪਸ ਕਨੈਕਟ'], 'College Leads': ['कॉलेज लीड्स', 'ਕਾਲਜ ਲੀਡਜ਼'],
   'Certificate Designs': ['प्रमाणपत्र डिज़ाइन', 'ਸਰਟੀਫਿਕੇਟ ਡਿਜ਼ਾਈਨ'], Collections: ['वसूली', 'ਉਗਰਾਹੀ'], Expenses: ['खर्चे', 'ਖਰਚੇ'], Graphs: ['ग्राफ़', 'ਗ੍ਰਾਫ਼'],
   Compare: ['तुलना', 'ਤੁਲਨਾ'], Leaderboards: ['लीडरबोर्ड', 'ਲੀਡਰਬੋਰਡ'], Calendar: ['कैलेंडर', 'ਕੈਲੰਡਰ'], Fees: ['फीस', 'ਫੀਸ'], Students: ['छात्र', 'ਵਿਦਿਆਰਥੀ'],
   Courses: ['कोर्स', 'ਕੋਰਸ'], 'Course Categories': ['कोर्स श्रेणियाँ', 'ਕੋਰਸ ਸ਼੍ਰੇਣੀਆਂ'], Announcements: ['घोषणाएँ', 'ਐਲਾਨ'], 'Message Templates': ['संदेश टेम्पलेट', 'ਸੁਨੇਹਾ ਟੈਂਪਲੇਟ'],

@@ -16,6 +16,7 @@ import { createCourse } from '@/modules/catalog/service'
 import { createCategory } from '@/modules/catalog/categories'
 import { createUser } from '@/modules/users/service'
 import { addBatchMember, createBatch, createSession, markAttendance } from '@/modules/academics/service'
+import { findCollege, ingestCollegeLead } from '@/modules/college-leads/service'
 import { ingestWebLead } from '@/modules/web-leads/service'
 import { addPartnerLead } from '@/modules/b2b/service'
 import { assertTransferBranch, requestTransfer } from '@/modules/registrations/transfer'
@@ -382,6 +383,19 @@ const ROW: Record<Kind, (c: Ctx) => Promise<Done>> = {
   },
 
   // ---- website leads (head office): routed as if they came from the website, quietly
+  async college_leads(c) {
+    const { tx, actor, r } = c
+    const collegeName = c.need('college').trim()
+    const ph = c.opt('phone') ? toPhone(r.phone) : null
+    const college = await findCollege(tx, { name: collegeName })
+    if (ph) {
+      const [dup] = (await tx.execute(sql`select 1 from college_leads where phone_norm = ${ph.slice(-10)} and (college_id = ${college?.id ?? null}::uuid or lower(college_name) = lower(${college?.name ?? collegeName})) limit 1`)).rows
+      if (dup) return 'skipped'
+    }
+    const branchId = c.opt('branch') ? c.find('Branches', r.branch, c.lbl('branch')).id : null
+    const res = await ingestCollegeLead(tx, { source: 'upload', name: c.need('name'), phone: ph, email: c.opt('email'), course: c.opt('course'), department: c.opt('department'), yearOfStudy: c.opt('year'), location: c.opt('location'), message: c.opt('message'), college, collegeName }, { branchId, by: 'manual', byUser: actor.userId, quiet: true })
+    return res.status === 'duplicate' ? 'skipped' : 'created'
+  },
   async web_leads(c) {
     const { tx, actor, r } = c
     const site = c.need('website').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')

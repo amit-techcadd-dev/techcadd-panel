@@ -37,7 +37,9 @@ const leadColumns = (l: z.infer<typeof leadInput>, visitedAt: Date | null = null
 /** A website form, as a Lead of a branch. `byUser` = who sent it there (null: placed on arrival, by the website's address). */
 export type WebEnquiry = { name: string; phone: string; email?: string | null; course?: string | null; location?: string | null; message?: string | null; sourceUrl?: string | null; siteHost: string
   /** When the form was sent on the website: the lead is dated by it, so Leads lists it in the same order as Web Leads. */
-  submittedAt?: Date | null }
+  submittedAt?: Date | null
+  /** A college lead: its source is College, this college shows on Leads, and nobody is sent the website's thank-you. */
+  college?: { name: string | null } | null }
 
 /**
  * A website lead in this branch: a new Lead (source Website, the page it came from), or, when this phone number already
@@ -53,30 +55,30 @@ export async function placeWebEnquiry(tx: Tx, branchId: string, w: WebEnquiry, b
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`weblead:${branchId}:${normalizePhone(w.phone)}`}))`)
   const [first, ...rest] = w.name.trim().split(/\s+/)
   const { person } = await upsertPerson(tx, branchId, { firstName: first.slice(0, 100), lastName: rest.join(' ').slice(0, 100) || null, phone: w.phone, email: w.email ?? null })
-  const note = [`Website form: ${w.siteHost}`, w.course && `Course: ${w.course}`, w.message && `Message: ${w.message}`, w.sourceUrl && `Page: ${w.sourceUrl}`].filter(Boolean).join('\n')
+  const note = [w.college ? `College lead: ${w.college.name ?? w.siteHost}` : `Website form: ${w.siteHost}`, w.college && w.siteHost !== w.college.name && `Site: ${w.siteHost}`, w.course && `Course: ${w.course}`, w.message && `Message: ${w.message}`, w.sourceUrl && `Page: ${w.sourceUrl}`].filter(Boolean).join('\n')
 
   const [open] = await tx.select({ id: enquiries.id, status: enquiries.status }).from(enquiries)
     .where(and(eq(enquiries.branchId, branchId), eq(enquiries.personId, person.id), sql`${enquiries.status} not in ('joined', 'not_joined', 'dead')`)).orderBy(desc(enquiries.createdAt)).limit(1)
   if (open) {
-    await tx.insert(enquiryEvents).values({ enquiryId: open.id, branchId, byUser, fromStatus: open.status, toStatus: open.status, note: `Sent a website form again.\n${note}` })
+    await tx.insert(enquiryEvents).values({ enquiryId: open.id, branchId, byUser, fromStatus: open.status, toStatus: open.status, note: `${w.college ? 'Came again as a college lead' : 'Sent a website form again'}.\n${note}` })
     return { enquiryId: open.id, existing: true }
   }
 
-  const [source] = await tx.select({ id: lookups.id }).from(lookups).where(and(eq(lookups.kind, 'enquiry_source'), eq(lookups.value, 'Website')))
+  const [source] = await tx.select({ id: lookups.id }).from(lookups).where(and(eq(lookups.kind, 'enquiry_source'), eq(lookups.value, w.college ? 'College' : 'Website')))
   // The course they picked on the website, when it is one of ours by name.
   const [course] = w.course ? await tx.select({ id: courses.id, departmentId: courses.departmentId }).from(courses).where(and(sql`lower(${courses.title}) = lower(${w.course.trim()})`, eq(courses.isActive, true), eq(courses.status, 'approved'))).limit(1) : []
   const enquiryNo = await nextEnquiryNo(tx, branchId, branch.code)
   const [enq] = await tx.insert(enquiries).values({
-    enquiryNo, branchId, personId: person.id, sourceId: source?.id ?? null, sourceUrl: w.sourceUrl ?? null,
+    enquiryNo, branchId, personId: person.id, sourceId: source?.id ?? null, sourceUrl: w.sourceUrl ?? null, collegeName: w.college?.name ?? null,
     courseId: course?.id ?? null, departmentId: course?.departmentId ?? null,
     location: w.location?.slice(0, 200) || null, visited: false, createdBy: byUser,
     ...(w.submittedAt ? { createdAt: new Date(w.submittedAt) } : {}),
   }).returning()
   await tx.insert(enquiryEvents).values({ enquiryId: enq.id, branchId, byUser, fromStatus: null, toStatus: 'new', note })
-  await tx.insert(auditLogs).values({ userId: byUser, branchId, action: 'create', entity: 'enquiry', entityId: enq.id, after: { enquiryNo, personId: person.id, source: 'website', site: w.siteHost } as never })
-  if (!quiet) await emitLead(tx, enq.id, 'website')
+  await tx.insert(auditLogs).values({ userId: byUser, branchId, action: 'create', entity: 'enquiry', entityId: enq.id, after: { enquiryNo, personId: person.id, source: w.college ? 'college' : 'website', site: w.siteHost } as never })
+  if (!quiet) await emitLead(tx, enq.id, w.college ? 'college' : 'website')
   // a form that arrives now is thanked; one brought in from the past (submitted days ago) is not
-  if (!quiet && (!w.submittedAt || Date.now() - new Date(w.submittedAt).getTime() < 48 * 3600_000)) await thankForEnquiry(tx, branchId, person.id)
+  if (!quiet && !w.college && (!w.submittedAt || Date.now() - new Date(w.submittedAt).getTime() < 48 * 3600_000)) await thankForEnquiry(tx, branchId, person.id)
   return { enquiryId: enq.id, existing: false }
 }
 
@@ -173,8 +175,8 @@ export async function updateLead(tx: Tx, actor: Actor, raw: UpdateLeadInput) {
     if (other) throw new Error('Another student in this branch already has this phone number')
     await tx.update(persons).set({ firstName: b.person.firstName, lastName: b.person.lastName || null, phone: b.person.phone, phoneNorm: norm, altPhone: b.person.altPhone || null }).where(eq(persons.id, enq.personId))
   }
-  // A lead the website sent keeps its source (Website): it is a fact about where it came from, not a choice.
-  const fromWebsite = !!enq.sourceUrl || Number((await tx.execute<{ n: number }>(sql`select count(*)::int as n from web_leads where enquiry_id = ${enq.id}`)).rows[0]?.n ?? 0) > 0
+  // A lead the website or a college sent keeps its source: it is a fact about where it came from, not a choice.
+  const fromWebsite = !!enq.sourceUrl || !!enq.collegeName || Number((await tx.execute<{ n: number }>(sql`select count(*)::int as n from web_leads where enquiry_id = ${enq.id}`)).rows[0]?.n ?? 0) > 0
   await tx.update(enquiries).set({
     ...after,
     ...(b && { sourceId: fromWebsite ? enq.sourceId : b.sourceId ?? null, departmentId: b.departmentId ?? null, courseId: b.courseId ?? null, classModeId: b.classModeId ?? null, courseFee: b.courseFee ?? null, proposedFee: b.proposedFee ?? null }),
@@ -456,7 +458,7 @@ export async function listEnquiries(
       course: courses.title,
       department: departments.name,
       source: src.value,
-      sourceUrl: enquiries.sourceUrl,
+      sourceUrl: enquiries.sourceUrl, collegeName: enquiries.collegeName,
       staff: users.name,
       visited: enquiries.visited, interested: enquiries.interested, interestPct: enquiries.interestPct, callDone: enquiries.callDone, callAt: enquiries.callAt, callRemark: enquiries.callRemark,
       location: enquiries.location, interestedBranchId: enquiries.interestedBranchId,

@@ -24,6 +24,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
   if (b.mustChange) return <ForcedChangeScreen name={b.session.name} />
   if (b.session.role === 'student') redirect('/') // students have their own portal
   if (b.session.role === 'b2b_partner') redirect('/partner') // and B2B partners theirs
+  if (b.session.role === 'campus_contact') redirect('/campus') // and college contacts theirs
   const a = b.actor, today = todayIST()
   const jar = await cookies()
   const display = { theme: asTheme(jar.get(THEME_COOKIE)?.value), lang: asLang(jar.get(LANG_COOKIE)?.value), currency: asCurrency(jar.get(CURRENCY_COOKIE)?.value) }

@@ -12,7 +12,7 @@ import { fuLabel, KINDS, MAX_FOLLOW_UPS, sampleColumns, type Kind } from '@/lib/
 import type { UploadReport } from '@/modules/import/bulk'
 
 const ICON: Record<Kind, typeof PhoneCall> = {
-  calls: PhoneCall, leads: Users, web_leads: Globe, b2b_leads: Handshake, transfers: ArrowRightLeft, registrations: UserPlus, student_details: UserPen, payments: WalletCards, discounts: BadgePercent, expenses: ReceiptIndianRupee,
+  calls: PhoneCall, leads: Users, web_leads: Globe, college_leads: School, b2b_leads: Handshake, transfers: ArrowRightLeft, registrations: UserPlus, student_details: UserPen, payments: WalletCards, discounts: BadgePercent, expenses: ReceiptIndianRupee,
   courses: BookOpen, course_categories: Layers, staff: UserCog, batches: School, batch_members: UsersRound, attendance: CalendarCheck,
 }
 

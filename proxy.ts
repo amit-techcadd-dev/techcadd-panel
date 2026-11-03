@@ -54,6 +54,7 @@ export async function proxy(req: NextRequest) {
   if (pathname.startsWith('/api/app/')) return NextResponse.next() // the student app's API: its own Bearer tokens, checked by each route
   if (pathname.startsWith('/e/')) return withCsp(req) // public event sign-up (seminars, workshops) and event certificates
   if (pathname.startsWith('/join/')) return withCsp(req) // a one-time registration link: the student fills in their details
+  if (pathname === '/campus/signup') return withCsp(req) // the open sign-up link of college TPOs and staff (head office verifies them)
   const session = await readSession(req.cookies.get(SESSION_COOKIE)?.value)
   if (pathname === '/login') return session ? NextResponse.redirect(new URL('/', req.url)) : withCsp(req)
   if (pathname.startsWith('/login/') || pathname === '/support') return withCsp(req)
@@ -69,7 +70,7 @@ export async function proxy(req: NextRequest) {
   }
   return withCsp(req)
 }
-const UPLOADED_FILE = /^\/(documents\/[^/]+|expense-files\/[^/]+|b2b-files\/payout\/[^/]+|receipts\/[^/]+\/slip\/[^/]+|api\/notes\/[^/]+|api\/syllabus\/[^/]+)\/?$/
+const UPLOADED_FILE = /^\/(documents\/[^/]+|expense-files\/[^/]+|b2b-files\/payout\/[^/]+|campus-files\/[^/]+|receipts\/[^/]+\/slip\/[^/]+|api\/notes\/[^/]+|api\/syllabus\/[^/]+)\/?$/
 
 export const config = {
   matcher: ['/((?!_next/|api/health|api/jobs/|api/webhooks/|api/v1/|favicon|icon|apple-icon|placeholder|.*\\.(?:png|jpg|svg|ico|webp)$).*)'],

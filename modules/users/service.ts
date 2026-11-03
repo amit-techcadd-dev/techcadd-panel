@@ -29,7 +29,7 @@ async function assertMayGrant(tx: Tx, actor: Actor, keys: string[]) {
   const missing = keys.filter((k) => !rows.some((r) => r.key === k))
   if (missing.length) throw new Error(`Unknown role: ${missing.join(', ')}`)
   if (rows.some((r) => r.kind === 'student')) throw new Error('Student logins are created from the Students screen')
-  if (rows.some((r) => r.kind === 'partner')) throw new Error('Partner logins are made on the B2B Partners page')
+  if (rows.some((r) => r.kind === 'partner')) throw new Error('Partner and college logins are made on the B2B Partners and Campus Connect pages')
   const granter = { isSuper: actor.role === 'super_admin', perms: actor.perms ?? (actor.roles ?? [actor.role]).flatMap((k) => DEFAULT_ROLE[k]?.perms ?? []) }
   const tooBig = rows.filter((r) => !mayGrant(granter, r))
   if (tooBig.length) throw new Error(`Forbidden: you cannot create this role (${tooBig.map((r) => r.name).join(', ')})`)

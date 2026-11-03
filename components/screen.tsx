@@ -20,6 +20,7 @@ import type { StudentsPanel } from '@/components/students-panel'
 import type { UsersPanel } from '@/components/users-panel'
 import type { LogsPanel } from '@/components/logs-panel'
 import type { WebLeadsPanel } from '@/components/web-leads-panel'
+import type { CollegeLeadsPanel } from '@/components/college-leads-panel'
 import { useNotify } from '@/components/panel-shell'
 import { PATH, type ModuleKey } from '@/lib/panel/modules'
 import { useNavRouter } from '@/components/nav-progress'
@@ -42,6 +43,7 @@ const StudentsPanelLazy = dynamic(() => import('@/components/students-panel').th
 const UsersPanelLazy = dynamic(() => import('@/components/users-panel').then((m) => m.UsersPanel))
 const LogsPanelLazy = dynamic(() => import('@/components/logs-panel').then((m) => m.LogsPanel))
 const WebLeadsPanelLazy = dynamic(() => import('@/components/web-leads-panel').then((m) => m.WebLeadsPanel))
+const CollegeLeadsPanelLazy = dynamic(() => import('@/components/college-leads-panel').then((m) => m.CollegeLeadsPanel))
 
 type P<C> = C extends (props: infer X) => unknown ? Omit<X, 'notify' | 'onNavigate'> : never
 
@@ -63,6 +65,7 @@ export type ScreenProps =
   | { name: 'leadCategory'; props: P<typeof LeadCategoryView> }
   | { name: 'logs'; props: P<typeof LogsPanel> }
   | { name: 'webLeads'; props: P<typeof WebLeadsPanel> }
+  | { name: 'collegeLeads'; props: P<typeof CollegeLeadsPanel> }
 
 export function Screen(s: ScreenProps) {
   const notify = useNotify()
@@ -87,5 +90,6 @@ export function Screen(s: ScreenProps) {
     case 'leadCategory': return <LeadCategoryViewLazy {...s.props} />
     case 'logs': return <LogsPanelLazy {...s.props} notify={notify} />
     case 'webLeads': return <WebLeadsPanelLazy {...s.props} notify={notify} />
+    case 'collegeLeads': return <CollegeLeadsPanelLazy {...s.props} notify={notify} />
   }
 }

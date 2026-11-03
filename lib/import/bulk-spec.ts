@@ -6,10 +6,10 @@ export type FieldType = 'text' | 'phone' | 'email' | 'date' | 'money' | 'pct' | 
 export type Field = { key: string; label: string; required?: boolean; group: string; hint: string; example: string; type?: FieldType; list?: ListName }
 export type ListName = 'Courses' | 'Course categories' | 'Sources' | 'Class modes' | 'Payment modes' | 'Call statuses' | 'Lead statuses' | 'Admission statuses'
   | 'Not-joined reasons' | 'Lead categories' | 'Expense categories' | 'Staff' | 'Yes / No' | 'Roles' | 'Trainers' | 'Batches' | 'Genders' | 'Days' | 'Branches' | 'B2B partners'
-export type Kind = 'calls' | 'leads' | 'web_leads' | 'b2b_leads' | 'transfers' | 'registrations' | 'student_details' | 'payments' | 'discounts' | 'expenses' | 'courses' | 'course_categories' | 'staff' | 'batches' | 'batch_members' | 'attendance'
+export type Kind = 'calls' | 'leads' | 'web_leads' | 'college_leads' | 'b2b_leads' | 'transfers' | 'registrations' | 'student_details' | 'payments' | 'discounts' | 'expenses' | 'courses' | 'course_categories' | 'staff' | 'batches' | 'batch_members' | 'attendance'
 /** `area`: where its "Bulk upload" tick sits; `needs`: the other ticks uploading it takes (what adding one by hand takes);
  *  `anyBranch`: rows say (or find) their own branch, so head office does not pick one to upload into. */
-export type KindDef = { label: string; about: string; area: 'call' | 'enquiry' | 'weblead' | 'b2b' | 'registration' | 'transfer' | 'fee' | 'expense' | 'catalog' | 'user' | 'batch' | 'attendance'; needs: [string, string][]; fields: Field[]; followUps?: Field[]; dedupe: string; anyBranch?: boolean }
+export type KindDef = { label: string; about: string; area: 'call' | 'enquiry' | 'weblead' | 'collegelead' | 'b2b' | 'registration' | 'transfer' | 'fee' | 'expense' | 'catalog' | 'user' | 'batch' | 'attendance'; needs: [string, string][]; fields: Field[]; followUps?: Field[]; dedupe: string; anyBranch?: boolean }
 
 export const MAX_FOLLOW_UPS = 10
 export const CALL_STATUSES = ['Will visit', 'In process', 'No plan', 'Visited', 'Dead lead']
@@ -108,6 +108,23 @@ export const KINDS: Record<Kind, KindDef> = {
       { key: 'page', label: 'Page link', group: 'Website', hint: 'The page the form was on (https://…).', example: '' },
       { key: 'external_id', label: 'Website lead id', group: 'Website', hint: 'The form’s own id, if the website gives one: makes uploading again safe.', example: '' },
       { key: 'branch', label: 'Send to branch', group: 'Website', list: 'Branches', hint: 'Empty = the branch of the website / location (unmatched ones wait in Web Leads).', example: '' },
+    ],
+  },
+  college_leads: {
+    needs: [['import', 'collegelead']], area: 'collegelead', anyBranch: true,
+    label: 'College leads', about: 'People from colleges: each goes to the branch you name, the branch of its college, or waits in College Leads for head office.',
+    dedupe: 'A phone number this college already has is skipped.',
+    fields: [
+      { key: 'college', label: 'College', required: true, group: 'College', hint: 'The college’s name, as on College Leads. A new name is kept with the lead: add its site afterwards.', example: 'ABC College of Engineering' },
+      { key: 'name', label: 'Name', required: true, group: 'Person', hint: '', example: 'Riya Sharma' },
+      { key: 'phone', label: 'Phone', group: 'Person', type: 'phone', hint: '10-digit mobile: without it, it cannot be made a lead (kept in College Leads).', example: '9876500001' },
+      { key: 'email', label: 'E-mail', group: 'Person', type: 'email', hint: '', example: 'riya@example.com' },
+      { key: 'course', label: 'Course', group: 'Details', hint: 'What they are interested in.', example: 'AutoCAD' },
+      { key: 'department', label: 'Department', group: 'Details', hint: '', example: 'Mechanical' },
+      { key: 'year', label: 'Year / semester', group: 'Details', hint: '', example: '3rd year' },
+      { key: 'location', label: 'Location', group: 'Details', hint: 'City or area: also used to find the branch.', example: 'Ludhiana' },
+      { key: 'message', label: 'Remarks', group: 'Details', hint: '', example: '' },
+      { key: 'branch', label: 'Send to branch', group: 'College', list: 'Branches', hint: 'Empty = the branch of the college / location (unmatched ones wait in College Leads).', example: '' },
     ],
   },
   b2b_leads: {

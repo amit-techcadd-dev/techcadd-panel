@@ -10,7 +10,7 @@ import type { Actor, Tx } from '@/lib/db/withTenant'
 import { can } from '@/lib/auth/permissions'
 import { plainText } from '@/lib/notify/layout'
 
-export type TemplateKey = 'birthday_email' | 'birthday_card' | 'certificate_email' | 'ticket_reply_email' | 'help_request_email' | 'help_chosen_email' | 'event_certificate_email'
+export type TemplateKey = 'birthday_email' | 'birthday_card' | 'certificate_email' | 'ticket_reply_email' | 'help_request_email' | 'help_chosen_email' | 'event_certificate_email' | 'campus_account_email' | 'campus_notice_email'
 type Def = { label: string; about: string; subjectLabel: string; bodyLabel: string; vars: Record<string, string>; subject: string; body: string }
 
 export const TEMPLATES: Record<TemplateKey, Def> = {
@@ -102,6 +102,34 @@ Their e-mail is in Project Help:
 Mark it done there once you have helped.
 
 - techcadd`,
+  },
+  campus_account_email: {
+    label: 'Campus Connect account e-mail', about: 'Sent to a college TPO or staff member when head office verifies, or turns down, the account they asked for on the open link.',
+    subjectLabel: 'Subject', bodyLabel: 'Message',
+    vars: { first_name: 'First name', name: 'Full name', status_line: 'Whether it was verified or not, in one sentence', login_link: 'Button to sign in (empty when turned down)' },
+    subject: 'Your techcadd Campus Connect account',
+    body: `Dear {{first_name}},
+
+{{status_line}}
+
+{{login_link}}
+
+- techcadd`,
+  },
+  campus_notice_email: {
+    label: 'Campus Connect update e-mail', about: 'Sent to a college’s contacts when their booking moves on, a message is answered, or a notice is posted with “also e-mail”.',
+    subjectLabel: 'Subject', bodyLabel: 'Message',
+    vars: { first_name: 'First name', name: 'Full name', college: 'College name', title: 'What happened', details: 'The details', portal_link: 'Button to open the portal' },
+    subject: '{{title}}',
+    body: `Dear {{first_name}},
+
+{{title}}
+
+{{details}}
+
+{{portal_link}}
+
+- techcadd Campus Connect`,
   },
   event_certificate_email: {
     label: 'Seminar / workshop certificate e-mail', about: 'Sent to each participant of a seminar, workshop or other event as soon as their certificate is ready (after the quiz, when the event has one).',

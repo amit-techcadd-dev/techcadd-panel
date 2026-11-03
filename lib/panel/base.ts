@@ -17,6 +17,7 @@ export const loadPanelBase = cache(async () => {
   const { session: s, actor, mustChange, myBranches } = await getActor({ allowMustChange: true })
   // a B2B partner has no branch and no staff pages: their portal, before anything of the panel loads
   if (s.role === 'b2b_partner') redirect('/partner')
+  if (s.role === 'campus_contact') redirect('/campus')
   const isSuper = s.role === 'super_admin'
   const ok = (a: Action, r: Resource) => can(actor, a, r)
   // Kept in the shared cache (lib/cache.ts): each key holds everything that decides what the database shows for it.
@@ -52,6 +53,7 @@ export type PanelBase = Awaited<ReturnType<typeof loadPanelBase>>
 export async function requirePage(key: ModuleKey) {
   const b = await loadPanelBase()
   if (b.session.role === 'b2b_partner') redirect('/partner')
+  if (b.session.role === 'campus_contact') redirect('/campus')
   if (b.mustChange || b.session.role === 'student') redirect('/')
   if (!b.modules.includes(key)) redirect('/dashboard')
   return b

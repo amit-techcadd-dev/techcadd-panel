@@ -47,6 +47,11 @@ export async function leadCycle(tx: Tx, actor: Actor, rawId: string): Promise<Le
     push(w.submitted_at, 'web', `Website form filled on ${w.site_host}`, [w.course && `Course: ${w.course}`, w.message, w.source_url && `Page: ${w.source_url}`].filter(Boolean).join('\n'))
   }
 
+  // the college lead(s) that brought it: its college, site and quiz result
+  for (const w of await rows<Record<string, unknown>>(sql`select created_at, college_name, site_host, source, quiz_score, quiz_total, message from college_leads where enquiry_id = ${id}`)) {
+    push(w.created_at, 'web', `College lead: ${w.college_name ?? w.site_host ?? 'college'}`, [w.site_host && `Site: ${w.site_host}`, w.quiz_total != null && `Quiz: ${w.quiz_score} / ${w.quiz_total}`, w.message].filter(Boolean).join('\n'))
+  }
+
   // random calls of this person (before or for this lead) and every follow-up call on them
   let callIds: string[] = []
   if (can(actor, 'read', 'call')) {

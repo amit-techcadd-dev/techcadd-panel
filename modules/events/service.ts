@@ -17,6 +17,7 @@ import { certificateDesigns, eventParticipants, events, type EventKind, type Qui
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
 import { publicGet } from '@/lib/net-guard'
 import { mailButton } from '@/lib/notify/layout'
+import { leadFromParticipant } from '@/modules/college-leads/service'
 import { fillTemplate, resolveTemplate } from '@/modules/templates/service'
 
 export const EVENT_KINDS: Record<EventKind, string> = { seminar: 'Seminar', workshop: 'Workshop', webinar: 'Webinar', bootcamp: 'Bootcamp', competition: 'Competition', other: 'Event' }
@@ -138,6 +139,9 @@ export const eventInput = z.object({
   certFor: z.enum(['all', 'passed']),
   designId: z.string().uuid().nullish(),
   closesAt: when.nullish().or(z.literal('')).transform((v) => v || null),
+  // a seminar for a college, and whether the people who sign up become College Leads
+  collegeId: z.preprocess((v) => v || null, z.string().uuid().nullable()).optional(),
+  collegeLeads: z.boolean().optional(),
 }).refine((e) => !e.hasQuiz || e.quiz.length > 0, { message: 'Add at least one question, or switch the quiz off', path: ['quiz'] })
   .refine((e) => !e.certificate || !!e.designId, { message: 'Pick the certificate design (make one in Certificate Designs)', path: ['designId'] })
   .refine((e) => !e.endsAt || Date.parse(e.endsAt) >= Date.parse(e.startsAt), { message: 'The event cannot end before it starts', path: ['endsAt'] })
@@ -146,7 +150,7 @@ export type EventInput = z.input<typeof eventInput>
 export type EventRow = {
   id: string; kind: EventKind; title: string; startsAt: string; endsAt: string | null; mode: keyof typeof EVENT_MODES; venue: string | null; speaker: string | null
   token: string; hasQuiz: boolean; questions: number; certificate: boolean; certFor: 'all' | 'passed'; designId: string | null; design: string | null
-  isOpen: boolean; closesAt: string | null; branch: string | null; joined: number; certified: number; passed: number
+  isOpen: boolean; closesAt: string | null; branch: string | null; joined: number; certified: number; passed: number; collegeId: string | null; college: string | null; collegeLeads: boolean; leads: number
 }
 export type EventFull = EventRow & { description: string | null; askMobile: boolean; askOrg: boolean; quiz: QuizQuestion[]; passPercent: number; quizMinutes: number | null }
 export type ParticipantRow = {
@@ -158,20 +162,21 @@ const iso = (d: Date | string | null) => (d ? new Date(d).toISOString() : null)
 type EvSql = {
   id: string; kind: EventKind; title: string; description: string | null; starts_at: Date; ends_at: Date | null; mode: keyof typeof EVENT_MODES; venue: string | null; speaker: string | null
   token: string; ask_mobile: boolean; ask_org: boolean; has_quiz: boolean; quiz: QuizQuestion[]; pass_percent: number; quiz_minutes: number | null; certificate: boolean; cert_for: 'all' | 'passed'
-  design_id: string | null; design: string | null; is_open: boolean; closes_at: Date | null; branch: string | null; joined: number; certified: number; passed: number
+  design_id: string | null; design: string | null; is_open: boolean; closes_at: Date | null; branch: string | null; joined: number; certified: number; passed: number; college_id: string | null; college: string | null; college_leads: boolean; leads: number
 }
 const eventSql = (where: ReturnType<typeof sql>) => sql`
-  select e.*, d.name as design, b.name as branch,
+  select e.*, d.name as design, b.name as branch, co.name as college,
+    (select count(*)::int from college_leads l where l.event_id = e.id) as leads,
     (select count(*)::int from event_participants p where p.event_id = e.id) as joined,
     (select count(*)::int from event_participants p where p.event_id = e.id and p.cert_no is not null) as certified,
     (select count(*)::int from event_participants p where p.event_id = e.id and p.passed) as passed
-  from events e left join certificate_designs d on d.id = e.design_id left join branches b on b.id = e.branch_id
+  from events e left join certificate_designs d on d.id = e.design_id left join branches b on b.id = e.branch_id left join colleges co on co.id = e.college_id
   where ${where}`
 const toFull = (r: EvSql): EventFull => ({
   id: r.id, kind: r.kind, title: r.title, description: r.description, startsAt: iso(r.starts_at)!, endsAt: iso(r.ends_at), mode: r.mode, venue: r.venue, speaker: r.speaker,
   token: r.token, askMobile: r.ask_mobile, askOrg: r.ask_org, hasQuiz: r.has_quiz, quiz: r.quiz, questions: r.quiz.length, passPercent: r.pass_percent, quizMinutes: r.quiz_minutes,
   certificate: r.certificate, certFor: r.cert_for, designId: r.design_id, design: r.design, isOpen: r.is_open, closesAt: iso(r.closes_at), branch: r.branch,
-  joined: r.joined, certified: r.certified, passed: r.passed,
+  joined: r.joined, certified: r.certified, passed: r.passed, collegeId: r.college_id, college: r.college, collegeLeads: r.college_leads, leads: r.leads,
 })
 
 export async function listEvents(tx: Tx, actor: Actor): Promise<EventRow[]> {
@@ -203,13 +208,15 @@ const values = (v: z.output<typeof eventInput>) => ({
   kind: v.kind, title: v.title, description: v.description, startsAt: new Date(v.startsAt), endsAt: v.endsAt ? new Date(v.endsAt) : null, mode: v.mode, venue: v.venue, speaker: v.speaker,
   askMobile: v.askMobile, askOrg: v.askOrg, hasQuiz: v.hasQuiz, quiz: v.hasQuiz ? v.quiz : [], passPercent: v.passPercent, quizMinutes: v.hasQuiz ? v.quizMinutes ?? null : null,
   certificate: v.certificate, certFor: v.hasQuiz ? v.certFor : 'all' as const, designId: v.certificate ? v.designId ?? null : null, closesAt: v.closesAt ? new Date(v.closesAt) : null,
+  collegeId: v.collegeId ?? null, collegeLeads: v.collegeLeads ?? false,
 })
 
-export async function createEvent(tx: Tx, actor: Actor, input: EventInput) {
+/** `opts.branchId`: the event is that branch's rather than the one being worked in (a college's seminar, by its branch). */
+export async function createEvent(tx: Tx, actor: Actor, input: EventInput, opts: { branchId?: string | null } = {}) {
   assertCan(actor, 'create', 'event')
   const v = eventInput.parse(input)
   await assertDesign(tx, v.designId)
-  const [row] = await tx.insert(events).values({ ...values(v), branchId: actor.branchId, token: newToken(), createdBy: actor.userId }).returning({ id: events.id })
+  const [row] = await tx.insert(events).values({ ...values(v), branchId: opts.branchId !== undefined ? opts.branchId : actor.branchId, token: newToken(), createdBy: actor.userId }).returning({ id: events.id })
   await audit(tx, actor, { action: 'create', entity: 'event', entityId: row.id, after: { title: v.title, kind: v.kind } })
   return row.id
 }
@@ -340,6 +347,7 @@ export async function joinEventIn(tx: Tx, token: string, input: JoinInput, ip: s
     eventId: e.id, branchId: e.branchId, name: v.name, email: v.email, mobile: v.mobile, organisation: e.askOrg ? v.organisation : null,
     answers: e.hasQuiz ? e.quiz.map((_, i) => v.answers[i] ?? -1) : null, score, total, passed, certNo, hash: randomBytes(16).toString('hex'), ip,
   }).returning()
+  if (e.collegeLeads) await leadFromParticipant(tx, e, row)
   return { participantId: row.id, hash: row.hash, name: row.name, score, total, passed, certNo, already: false, mail: !!certNo }
 }
 

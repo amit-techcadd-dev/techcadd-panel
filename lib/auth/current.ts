@@ -39,7 +39,7 @@ export async function getActor(opts: { allowMustChange?: boolean } = {}): Promis
   const role = primaryRole(roles) // from the LIVE roles: granting or removing super admin applies at once
   // the branch from the LIVE state: a move by head office applies at once, not when the session runs out
   const { branchId, ownOnly } = actingBranch(state!, role, (await cookies()).get(ACTING_BRANCH_COOKIE)?.value)
-  if (role !== 'super_admin' && role !== 'b2b_partner' && !branchId) redirect('/api/logout') // a staff role needs a home branch (a B2B partner has none)
+  if (role !== 'super_admin' && role !== 'b2b_partner' && role !== 'campus_contact' && !branchId) redirect('/api/logout') // a staff role needs a home branch (a partner or a college contact has none)
   // the session's own branch fields are as old as the sign-in: hand on the live ones
   const live = { branchId: role === 'super_admin' ? session.branchId : state!.homeBranchId, branchName: role === 'super_admin' ? session.branchName : state!.branches.find((b) => b.id === state!.homeBranchId)?.name ?? null }
   return { session: { ...session, ...live, role, roles }, mustChange, myBranches: state!.branches, actor: { userId: session.userId, role, roles, perms: state!.perms, branchId, personId: session.personId ?? null, ownOnly } }

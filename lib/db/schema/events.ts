@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
-import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+import { type AnyPgColumn, boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import type { Design } from '@/lib/cert-design'
+import { colleges } from './campus'
 import { branches, users } from './core'
 
 // Certificate designs made on the canvas (Certificate Designs page, lib/cert-design.ts). No branch: head office's,
@@ -44,6 +45,8 @@ export const events = pgTable('events', {
   certFor: text('cert_for').$type<'all' | 'passed'>().notNull().default('passed'), // with a quiz: everyone, or those who pass
   designId: uuid('design_id').references(() => certificateDesigns.id),
   isOpen: boolean('is_open').notNull().default(true), // taking sign-ups (live)
+  collegeId: uuid('college_id').references((): AnyPgColumn => colleges.id), // a seminar for a college (migration 0118)
+  collegeLeads: boolean('college_leads').notNull().default(false), // the people who sign up become College Leads
   closesAt: timestamp('closes_at', { withTimezone: true }),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

@@ -23,6 +23,8 @@ import { getEvent } from '@/modules/events/service'
 import { todayIST } from '@/lib/ist'
 import { expenseExportRows } from '@/modules/expenses/service'
 import { allPayouts, listB2bLeads, listPartners } from '@/modules/b2b/service'
+import { LEAD_SOURCES, listCollegeLeads } from '@/modules/college-leads/service'
+import { BOOKING_STATUS, ACTIVITIES, listBookings, listColleges } from '@/modules/campus/service'
 
 export const MAX_ROWS = 10000
 type Def = { title: string; module: ModuleKey; perm: [Action, Resource]; columns: Column[]; rows: (tx: Tx, actor: Actor, q: ListQuery) => Promise<Cell[][]> }
@@ -100,6 +102,23 @@ export const EXPORTS: Record<string, Def> = {
     columns: [DT('Received'), T('Name'), T('Phone'), T('E-mail'), T('Course'), T('Location'), T('Message', 40), T('Website'), T('Page'), T('Branch'), T('Sent to the branch'), T('Lead no.'), T('Not made a lead because')],
     rows: async (tx, actor, q) => (await listWebLeads(tx, actor, { site: q.f?.site || undefined, state: q.f?.state || undefined, q: q.q, limit: MAX_ROWS, max: MAX_ROWS })).rows.map((r) => [
       r.submittedAt, r.name, r.phone, r.email, r.course, r.location, r.message, r.siteHost, r.sourceUrl, r.branchName, r.matchedBy === 'location' ? 'By place' : r.matchedBy === 'manual' ? 'By head office' : r.matchedBy ? 'By its website' : '', r.enquiryNo, r.problem]),
+  },
+  // the screen's college (f.college), source, quiz result, state and search
+  'college-leads': {
+    title: 'College leads', module: 'College Leads', perm: ['export', 'collegelead'],
+    columns: [DT('Received'), T('Name'), T('Phone'), T('E-mail'), T('College'), T('Site'), T('Came from'), T('Event'), N('Quiz score'), N('Out of'), T('Passed'), T('Course'), T('Department'), T('Year'), T('Location'), T('Branch'), T('Lead no.'), T('Not made a lead because')],
+    rows: async (tx, actor, q) => (await listCollegeLeads(tx, actor, { college: q.f?.college || undefined, source: q.f?.source || undefined, quiz: q.f?.quiz || undefined, state: q.f?.state || undefined, q: q.q, limit: MAX_ROWS, max: MAX_ROWS })).rows.map((r) => [
+      r.createdAt, r.name, r.phone, r.email, r.collegeName, r.siteHost, LEAD_SOURCES[r.source], r.eventTitle, r.quizScore, r.quizTotal, r.quizPassed == null ? '' : yes(r.quizPassed), r.course, r.department, r.yearOfStudy, r.location, r.branchName, r.enquiryNo, r.problem]),
+  },
+  'campus-bookings': {
+    title: 'Campus bookings', module: 'Campus Connect', perm: ['export', 'campus'],
+    columns: [T('Booking no.'), T('College'), T('Contact'), T('Phone'), T('Activity'), T('Topic'), T('Status'), D('Preferred date'), D('Confirmed date'), T('Branch'), T('Team'), N('Expected'), N('Attended'), N('Rating')],
+    rows: async (_tx, actor, q) => (await listBookings(actor, { status: q.f?.status })).map((b) => [b.bookingNo, b.college, b.contact, b.contactPhone, ACTIVITIES[b.activity].label, b.topic ?? b.programme, BOOKING_STATUS[b.status], b.preferredDate, b.confirmedDate, b.branch, b.assigned, b.expectedStrength, b.studentsAttended, b.rating]),
+  },
+  'campus-colleges': {
+    title: 'Colleges', module: 'Campus Connect', perm: ['export', 'campus'],
+    columns: [T('College'), T('Site'), T('City'), T('University'), T('Status'), T('Branch'), T('Relationship manager'), N('Contacts'), N('Bookings'), N('Completed'), N('Students reached'), N('Rating'), N('College leads'), N('Score'), T('Tier')],
+    rows: async (_tx, actor) => (await listColleges(actor)).map((c) => [c.name, c.siteHost, c.city, c.university, c.status, c.branch, c.manager, c.contacts, c.bookings, c.completed, c.students, c.rating, c.leads, c.score, c.tier]),
   },
   // one event's participants (f.event)
   'event-participants': {
