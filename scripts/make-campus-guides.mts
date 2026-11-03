@@ -76,12 +76,11 @@ try {
   await staff.goto(`${BASE}/campus-connect?tab=accounts`, { waitUntil: 'networkidle' })
   await keep(staff.locator('.cc-share'), 'share')
   await staff.goto(`${BASE}/campus-connect`, { waitUntil: 'networkidle' })
-  await staff.locator('.notification-button').click()
+  await staff.locator('.college-bell em').waitFor()
+  await staff.locator('.college-bell').click()
   await staff.locator('.pop-row', { hasText: 'College sign-ups' }).waitFor()
-  await staff.evaluate(() => document.querySelectorAll('.notif-pop .pop-row').forEach((r) => { if (!r.textContent?.includes('College')) r.remove() }))
-  await staff.evaluate(() => { const s = document.querySelector('.notif-pop .pop-head span'); if (s) s.textContent = '' })
   await keep(staff.locator('.notif-pop'), 'bell')
-  await staff.locator('.notification-button').click()
+  await staff.locator('.college-bell').click()
   await onlySample(staff)
   await keep(staff.locator('.cx-requests'), 'accounts')
   await staff.reload({ waitUntil: 'networkidle' })
@@ -294,8 +293,8 @@ const staffGuide = page([
   chapter(1, 'How it all fits together', 'Colleges work in their portal; you work in the panel under Events.', [
     steps('A college signs up on the open link. <b>You approve</b> the login, and they get a success e-mail with their guide.', 'They request an activity. <b>You confirm</b> it with a date, branch and trainer.', 'You <b>run it as a seminar</b>: QR sign-up, quiz and certificates.', 'Everyone who joins becomes a <b>College Lead</b> and a <b>Lead</b> in the branch.', 'After the day you <b>mark it completed</b>, and the college gives feedback.'),
     '<h3>Where to look each day</h3>',
-    '<p>The <b>bell</b> at the top of the panel lists what is waiting. Press a line to go straight there. You are also e-mailed.</p>',
-    pic('bell', 'The bell', true),
+    '<p>The <b>college icon</b> (a graduation cap) at the top of the panel shows a number when something is waiting. Press it, then press a line to go straight there. You are also e-mailed.</p>',
+    pic('bell', 'The college icon’s list', true),
   ].join('')),
   chapter(2, 'Sharing the sign-up link', 'One link for TPOs, college staff and everyone else.', [
     pic('share', 'Campus Connect → Accounts'),
@@ -369,12 +368,12 @@ const staffGuide = page([
   ].join('')),
   chapter(9, 'E-mails, reminders and who can do what', 'What goes out by itself, so you do not have to.', [
     table(['When', 'College gets', 'Staff get'], [
-      ['Someone signs up', '“Request received”', 'Alert and bell'],
+      ['Someone signs up', '“Request received”', 'Alert and college icon'],
       ['You verify', 'Success e-mail with guide', 'On-screen confirmation'],
       ['You turn down', 'E-mail with your reason', '–'],
-      ['Booking requested', 'Acknowledgement', 'Alert and bell'],
+      ['Booking requested', 'Acknowledgement', 'Alert and college icon'],
       ['You approve or confirm', 'E-mail with date, venue and team', '–'],
-      ['College asks for a new date or cancels', 'Acknowledgement', 'Alert (the bell also shows new-date requests)'],
+      ['College asks for a new date or cancels', 'Acknowledgement', 'Alert (the college icon also counts new-date requests)'],
       ['The day before', 'Reminder', 'The assigned trainer is reminded'],
       ['2 days after completion, no feedback', 'Asked once for feedback', '–'],
     ]),

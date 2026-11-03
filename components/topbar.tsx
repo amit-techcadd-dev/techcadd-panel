@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Bell, CheckCircle2, ChevronRight, LayoutGrid, LogOut, Search, ShieldCheck, UserRound, X } from 'lucide-react'
+import { Bell, CheckCircle2, ChevronRight, GraduationCap, LayoutGrid, LogOut, Search, ShieldCheck, UserRound, X } from 'lucide-react'
 import { globalSearchAction, myAlertsAction, type SearchHit } from '@/app/actions'
+import { myCollegeAlertsAction } from '@/app/campus-actions'
 import { logoutAction } from '@/app/login/actions'
 import { labelOf, MODULES, PATH, type ModuleKey } from '@/lib/panel/modules'
 import type { Alert } from '@/modules/home/service'
@@ -139,13 +140,50 @@ export function NotificationBell() {
           <div className="pop-head"><strong>Notifications</strong>{!!alerts?.length && <span>{alerts.length} waiting</span>}</div>
           {alerts === null && <p className="pop-empty">Loading…</p>}
           {alerts?.map((a) => (
-            <Link key={a.label} href={a.href ?? PATH[a.goTo as ModuleKey] ?? '/dashboard'} className="pop-row" onClick={() => setOpen(false)}>
+            <Link key={a.label} href={PATH[a.goTo as ModuleKey] ?? '/dashboard'} className="pop-row" onClick={() => setOpen(false)}>
               <span className={`pop-count ${a.tone}`}>{a.count > 99 ? '99+' : a.count}</span>
               <span className="pop-text"><strong>{a.label}</strong><small>Open {labelOf(a.goTo as ModuleKey)}</small></span>
               <ChevronRight size={15} />
             </Link>
           ))}
           {alerts?.length === 0 && <div className="pop-empty"><CheckCircle2 size={22} /><span>You are all caught up. Nothing is waiting for you.</span></div>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+type CollegeAlert = NonNullable<Awaited<ReturnType<typeof myCollegeAlertsAction>>>[number]
+/** The college icon, for those with Campus Connect: how many college items wait for them, and a link straight to each. */
+export function CollegeBell() {
+  const pathname = usePathname()
+  const [open, setOpen] = useState(false)
+  const [alerts, setAlerts] = useState<CollegeAlert[] | null>(null)
+  const ref = useDismiss(open, () => setOpen(false))
+  useEffect(() => {
+    let live = true
+    const load = () => { void myCollegeAlertsAction().then((a) => { if (live) setAlerts(a) }) }
+    load()
+    const t = window.setInterval(load, 60_000)
+    return () => { live = false; window.clearInterval(t) }
+  }, [pathname])
+  if (!alerts) return null
+  const total = alerts.reduce((n, a) => n + a.count, 0)
+  return (
+    <div className="top-menu" ref={ref}>
+      <button type="button" className="icon-button college-bell" onClick={() => setOpen((v) => !v)} title="College notifications" aria-label={total ? `College notifications, ${total} waiting` : 'College notifications'} aria-haspopup="true" aria-expanded={open}><GraduationCap size={18} />{total > 0 && <em>{total > 99 ? '99+' : total}</em>}</button>
+      {open && (
+        <div className="top-pop notif-pop">
+          <div className="pop-head"><strong>College notifications</strong>{total > 0 && <span>{total} waiting</span>}</div>
+          {alerts.map((a) => (
+            <Link key={a.label} href={a.href} className="pop-row" onClick={() => setOpen(false)}>
+              <span className={`pop-count ${a.tone}`}>{a.count > 99 ? '99+' : a.count}</span>
+              <span className="pop-text"><strong>{a.label}</strong><small>Open Campus Connect</small></span>
+              <ChevronRight size={15} />
+            </Link>
+          ))}
+          {!alerts.length && <div className="pop-empty"><CheckCircle2 size={22} /><span>Nothing is waiting from colleges.</span></div>}
+          <Link href="/campus-connect" className="pop-all" onClick={() => setOpen(false)}>Open Campus Connect</Link>
         </div>
       )}
     </div>

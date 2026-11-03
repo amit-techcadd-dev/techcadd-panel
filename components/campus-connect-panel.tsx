@@ -94,7 +94,7 @@ function Requests(p: Props) {
             {p.can.staff && <button type="button" className="filter-button" disabled={pending} onClick={() => setTurnDown(c)}><X size={13} /> Turn down</button>}
             <Link className="filter-button" href={open(c.collegeId)}>View</Link>
           </div></td>
-        </tr>)}{!waiting.length && <Empty cols={5} text="No requests waiting. New ones appear here, and in the bell." />}</tbody>
+        </tr>)}{!waiting.length && <Empty cols={5} text="No requests waiting. New ones appear here, and on the college icon at the top." />}</tbody>
       </table></div>
     </div>
     <div className="panel table-panel">

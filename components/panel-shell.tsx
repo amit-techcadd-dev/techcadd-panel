@@ -14,7 +14,7 @@ import { logoutAction } from '@/app/login/actions'
 import { TooltipLayer } from '@/components/tooltip-layer'
 import { NavProgress } from '@/components/nav-progress'
 import { PageSkeleton } from '@/components/page-skeleton'
-import { GlobalSearch, NotificationBell, ProfileMenu } from '@/components/topbar'
+import { CollegeBell, GlobalSearch, NotificationBell, ProfileMenu } from '@/components/topbar'
 import { ABOUT, labelOf, MODULES, moduleForPath, type ModuleKey } from '@/lib/panel/modules'
 import { arrangeNav, type NavLayout } from '@/lib/panel/nav-layout'
 import { NavEditor } from '@/components/nav-editor'
@@ -158,6 +158,7 @@ export function PanelShell({ user, modules, navLayout = null, maintenanceOn = fa
               <div className="breadcrumb"><span>Workspace</span><strong>{active ? labelOf(active) : 'My account'}</strong></div>
               <LiveClock />
               <DisplayMenu display={display} />
+              <CollegeBell />
               <NotificationBell />
               <ProfileMenu user={user} />
             </div>

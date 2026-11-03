@@ -3,7 +3,8 @@
 // Placement & Recruitment, Training & Technology Catalogue, My College Profile, My Bookings & Activity History,
 // Certificates & Documents, Feedback & Suggestions, Notifications & Announcements, Help & Support, and the account.
 import { useEffect, useState, useTransition } from 'react'
-import { Bell, BookOpen, BriefcaseBusiness, Building2, CalendarDays, CalendarPlus, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Download, ExternalLink, FileText, FolderOpen, GraduationCap, Headset, LayoutDashboard, LogOut, Mail, Menu, MessageSquare, Phone, Repeat, Star, UserCircle, X } from 'lucide-react'
+import Image from 'next/image'
+import { Bell, BookOpen, BriefcaseBusiness, Building2, CalendarDays, CalendarPlus, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Download, ExternalLink, FileText, FolderOpen, Clock, Headset, LayoutDashboard, LogOut, Mail, Menu, MessageSquare, Phone, Repeat, Star, UserCircle, X } from 'lucide-react'
 import { portalCalendarAction, portalCancelBookingAction, portalFeedbackAction, portalMessageAction, portalNoticesSeenAction, portalProfileAction, portalRescheduleAction, portalSaveBookingAction } from '@/app/campus-actions'
 import { ChangePasswordForm } from '@/components/change-password'
 import { logoutAction } from '@/app/login/actions'
@@ -37,11 +38,10 @@ export function CampusPortal(d: PortalData) {
     <div className="cc-shell">
       <aside className={`cc-side${navOpen ? ' open' : ''}`}>
         <div className="cc-brand">
-          <span className="cc-mark"><GraduationCap size={22} aria-hidden /></span>
-          <div><strong>TECHCADD</strong><small>CAMPUS CONNECT | TPO PORTAL</small></div>
+          <Image src="/tce.webp" alt="techcadd" width={940} height={270} className="cc-logo" priority />
+          <div className="cc-brand-tag"><small>CAMPUS CONNECT | TPO PORTAL</small><span className="cc-online"><span className="cc-dot" />Online</span></div>
           <button type="button" className="cc-close" aria-label="Close menu" onClick={() => setNavOpen(false)}><X size={18} /></button>
         </div>
-        <span className="cc-online"><span className="cc-dot" />Online</span>
         <nav aria-label="Campus Connect">
           {NAV.map(([k, label, Icon]) => <button key={k} type="button" className={section === k ? 'on' : ''} aria-current={section === k ? 'page' : undefined} onClick={() => { if (k === 'book') setDraft(null); go(k) }}><Icon size={17} aria-hidden /><span>{label}</span>{k === 'notices' && unread > 0 && <em>{unread}</em>}</button>)}
         </nav>
@@ -54,7 +54,11 @@ export function CampusPortal(d: PortalData) {
       <div className="cc-body">
         <header className="cc-top">
           <button type="button" className="cc-burger" aria-label="Open menu" onClick={() => setNavOpen(true)}><Menu size={20} /></button>
-          <div><h1>{title}</h1><span>{d.college.name}</span></div>
+          <div className="cc-top-title"><h1>{title}</h1><span>{d.college.name}</span></div>
+          <div className="cc-top-tools">
+            {section !== 'dashboard' && section !== 'book' && <button type="button" className="button primary" onClick={() => { setDraft(null); go('book') }}><CalendarPlus size={15} aria-hidden /> Book an activity</button>}
+            <button type="button" className="cc-bell" aria-label={unread ? `Notifications, ${unread} new` : 'Notifications'} onClick={() => go('notices')}><Bell size={18} aria-hidden />{unread > 0 && <em>{unread}</em>}</button>
+          </div>
         </header>
         <main className="cc-main">
           {flash && <p className="cc-flash" role="status"><CheckCircle2 size={17} aria-hidden /><span>{flash}</span><button type="button" aria-label="Dismiss" onClick={() => setFlash('')}><X size={15} /></button></p>}
@@ -94,11 +98,11 @@ function Dashboard({ d, go, book, unread }: { d: PortalData; go: (s: Section) =>
       <ol>{steps.map((s) => <li key={s.title} className={s.done ? 'done' : ''}><i>{s.done && <Check size={14} aria-hidden />}</i><div><strong>{s.title}</strong><small>{s.about}</small></div>{!s.done && s.action && <button type="button" className="filter-button" onClick={s.to}>{s.action}</button>}</li>)}</ol>
     </section>}
     <div className="pp-cards cc-cards-5">
-      <button type="button" className="pp-card cc-link" onClick={() => go('bookings')}><span>Activities booked</span><strong>{d.bookings.filter((b) => b.status !== 'draft').length}</strong><small>{count('draft')} draft{count('draft') === 1 ? '' : 's'}</small></button>
-      <button type="button" className="pp-card cc-link" onClick={() => go('bookings')}><span>Upcoming</span><strong className="text-green">{upcoming.length}</strong><small>approved or confirmed</small></button>
-      <button type="button" className="pp-card cc-link" onClick={() => go('bookings')}><span>Waiting for approval</span><strong className="text-amber">{count('submitted', 'under_review', 'reschedule_requested')}</strong><small>with the institute</small></button>
-      <button type="button" className="pp-card cc-link" onClick={() => go('bookings')}><span>Completed</span><strong>{count('completed')}</strong><small>{d.college.students.toLocaleString('en-IN')} students reached</small></button>
-      <button type="button" className="pp-card cc-link" onClick={() => go('notices')}><span>New notifications</span><strong>{unread}</strong><small>{d.notices.length} in all</small></button>
+      <button type="button" className="pp-card cc-link" onClick={() => go('bookings')}><i className="cc-card-ico"><ClipboardList size={17} aria-hidden /></i><span>Activities booked</span><strong>{d.bookings.filter((b) => b.status !== 'draft').length}</strong><small>{count('draft')} draft{count('draft') === 1 ? '' : 's'}</small></button>
+      <button type="button" className="pp-card cc-link" onClick={() => go('bookings')}><i className="cc-card-ico green"><CalendarDays size={17} aria-hidden /></i><span>Upcoming</span><strong className="text-green">{upcoming.length}</strong><small>approved or confirmed</small></button>
+      <button type="button" className="pp-card cc-link" onClick={() => go('bookings')}><i className="cc-card-ico amber"><Clock size={17} aria-hidden /></i><span>Waiting for approval</span><strong className="text-amber">{count('submitted', 'under_review', 'reschedule_requested')}</strong><small>with the institute</small></button>
+      <button type="button" className="pp-card cc-link" onClick={() => go('bookings')}><i className="cc-card-ico"><CheckCircle2 size={17} aria-hidden /></i><span>Completed</span><strong>{count('completed')}</strong><small>{d.college.students.toLocaleString('en-IN')} students reached</small></button>
+      <button type="button" className="pp-card cc-link" onClick={() => go('notices')}><i className="cc-card-ico"><Bell size={17} aria-hidden /></i><span>New notifications</span><strong>{unread}</strong><small>{d.notices.length} in all</small></button>
     </div>
     {due.length > 0 && <div className="fee-note" role="status">{due.length} completed activit{due.length === 1 ? 'y is' : 'ies are'} waiting for your feedback. <button type="button" className="cc-inline" onClick={() => go('feedback')}>Give feedback</button></div>}
     <div className="cc-grid">

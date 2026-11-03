@@ -6,7 +6,7 @@ import { headers } from 'next/headers'
 import { after } from 'next/server'
 import { appOrigin } from '@/lib/app-url'
 import { getActor } from '@/lib/auth/current'
-import { assertCan } from '@/lib/auth/permissions'
+import { assertCan, can } from '@/lib/auth/permissions'
 import { clientIpFrom } from '@/lib/client-ip'
 import { getConfig, saveConfig } from '@/lib/config/store'
 import { withSystem, withTenant } from '@/lib/db/withTenant'
@@ -14,7 +14,7 @@ import { audit } from '@/lib/audit'
 import { userMessage } from '@/lib/errors'
 import { underLimit } from '@/lib/redis'
 import {
-  campusSignup, cancelBooking, collegeCalendar, contactOf, createContact, decideBooking, decideCollegeChanges, decideContact, deleteDocument, deleteNotice, driveRegistrationLink, markNoticesSeen, masterCalendar, postNotice, replyMessage, requestReschedule, resetContactPassword, runAsSeminar, saveBooking, saveCollege, saveDrive, saveProgramme, sendMessage, setBlockedDate, setCollegeBlocked, submitFeedback, updateProfile,
+  campusAlerts, campusSignup, cancelBooking, collegeCalendar, contactOf, createContact, decideBooking, decideCollegeChanges, decideContact, deleteDocument, deleteNotice, driveRegistrationLink, markNoticesSeen, masterCalendar, postNotice, replyMessage, requestReschedule, resetContactPassword, runAsSeminar, saveBooking, saveCollege, saveDrive, saveProgramme, sendMessage, setBlockedDate, setCollegeBlocked, submitFeedback, updateProfile,
   type BookingInput, type CollegeInput, type ContactInput, type DriveInput, type FeedbackInput, type ProgrammeInput, type SignupExisting, type SignupInput,
 } from '@/modules/campus/service'
 import { mailAccountNow, mailApprovedNow, mailCollegeNow, mailStaffNow, type StaffTab } from '@/modules/campus/notify'
@@ -43,6 +43,16 @@ async function mailStaff(line: { title: string; details: string }, tab: StaffTab
 /** Tells someone their account was turned down. */
 async function mailAccount(c: { name: string; email: string }, _ready: false, reason?: string | null) {
   after(() => mailAccountNow(c, `We could not verify your Campus Connect account${reason ? `: ${reason}` : '.'}`))
+}
+
+/** The college icon in the panel's header: null for those without Campus Connect, who do not see it. */
+export async function myCollegeAlertsAction() {
+  try {
+    const { actor } = await getActor()
+    return can(actor, 'read', 'campus') ? await campusAlerts(actor) : null
+  } catch {
+    return null
+  }
 }
 
 // ---- the open sign-up link -------------------------------------------------------------------------------------------
