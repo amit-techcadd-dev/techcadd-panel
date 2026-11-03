@@ -282,6 +282,7 @@ const SPEC: Record<Resource, Spec> = {
     create: ['Publish', 'Publish placement drives, catalogue programmes, documents and notices to colleges.'],
     plan: ['Calendar', 'Close dates (holidays, trainers away) and set how many activities can run in a day.'],
     export: ['Download', 'Download the colleges and the bookings (Excel / CSV / PDF).'],
+    delete: ['Delete colleges', 'Permanently delete a college that never really started, such as a test or a mistake. One with active logins, live or completed bookings or placement drives cannot be deleted.'],
   } },
   collegelead: { label: 'College leads', about: 'People from colleges: quiz and seminar sign-ups, open-link sign-ups and leads added by hand, each with its college and site.', actions: {
     read: ['See', 'Open College Leads: the branch’s (head office: every one), with their college, site and quiz result.'],
@@ -332,7 +333,7 @@ const p = (r: Resource, ...a: Action[]) => a.map((x) => `${r}:${x}` as Perm)
 const HEAD_OFFICE: Perm[] = [...p('branch', 'read', 'create', 'update', 'activate', 'staff', 'numbering', 'delete'), ...p('role', 'read', 'update'), ...p('catalog', 'update', 'approve', 'delete'),
   ...p('setting', 'update', 'security', 'integrations', 'letters', 'maintenance'), ...p('weblead', 'assign', 'import'), ...p('broadcast', 'campaigns'),
   ...p('teaching', 'approve'), ...p('certificate', 'delete'), ...p('expense', 'categories'), ...p('b2b', 'read', 'create', 'update', 'assign', 'payout', 'commission', 'import', 'export'), ...p('recycle', 'read', 'update', 'delete'),
-  ...p('campus', 'read', 'staff', 'approve', 'assign', 'complete', 'update', 'create', 'plan', 'export'), ...p('collegelead', 'assign', 'import')]
+  ...p('campus', 'read', 'staff', 'approve', 'assign', 'complete', 'update', 'create', 'plan', 'export', 'delete'), ...p('collegelead', 'assign', 'import')]
 /** A branch manager runs the branch but does not teach (is not listed as a trainer). */
 const NOT_MANAGER: Perm[] = [...HEAD_OFFICE, ...p('teaching', 'read')]
 export const DEFAULT_ROLES: RoleDef[] = [

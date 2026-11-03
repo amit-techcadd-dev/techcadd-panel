@@ -241,11 +241,11 @@ const college = page([
   chapter(5, 'The calendar', 'See which days are open, then press a day to start a request for it.', [
     pic('calendar', 'Booking Calendar'),
     table(['Colour', 'What it means'], [
-      [`${dot('#86efac')}Green`, 'Available: you can ask for this date.'],
+      [`${dot('#22c55e')}Green dot`, 'Available: you can ask for this date.'],
       [`${dot('#fde047')}Yellow`, 'You have a request waiting for this date.'],
       [`${dot('#fca5a5')}Red`, 'Not available: fully booked or closed.'],
-      [`${dot('#93c5fd')}Blue`, 'Your booking: this date is held for you.'],
-      [`${dot('#cbd5e1')}Grey`, 'The date has passed.'],
+      [`${dot('#10186a')}Navy`, 'Your booking: this date is held for you.'],
+      [`${dot('#e6e8f2')}Grey`, 'The date has passed.'],
     ]),
   ].join('')),
   chapter(6, 'Changing or cancelling a booking', 'Plans change. Both are in My Bookings & Activity History.', [
@@ -347,6 +347,7 @@ const staffGuide = page([
   ].join('')),
   chapter(7, 'Colleges, catalogue, placement and documents', 'The other tabs of Campus Connect.', [
     table(['Tab', 'What to do there'], [
+      ['Delete (bin icon)', 'Under Requests and Colleges. Permanently deletes a college that never really started. One with active logins, live or completed bookings or placement drives is refused, and the page says why.'],
       ['Colleges', 'Add colleges, press a name to open its page, and <b>assign a relationship manager</b> so TPOs see who to contact. Accept or refuse profile changes a college asks for.'],
       ['Placement', 'Add drives for one college or all, publish them, and make a student registration link.'],
       ['Catalogue', 'Add descriptions, duration and audience to programmes. Colleges see these.'],

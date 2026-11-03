@@ -14,7 +14,7 @@ import { smtp } from '../lib/notify/providers'
 import { campusLoginMessage } from '../modules/auth/login'
 import { approvedMail } from '../modules/campus/notify'
 import { signupProblems } from '../modules/campus/signup-rules'
-import { attendanceSheet, collegeDetail, campusAlerts, campusRemindersDue, campusReports, campusSignup, cancelBooking, collegeCalendar, contactOf, createContact, decideBooking, decideCollegeChanges, decideContact, documentFile, addDocument, listBookings, listColleges, masterCalendar, portalData, requestReschedule, runAsSeminar, saveBooking, sendMessage, replyMessage, setBlockedDate, submitFeedback, updateProfile, driveRegistrationLink, saveDrive } from '../modules/campus/service'
+import { attendanceSheet, collegeDetail, deleteCollege, campusAlerts, campusRemindersDue, campusReports, campusSignup, cancelBooking, collegeCalendar, contactOf, createContact, decideBooking, decideCollegeChanges, decideContact, documentFile, addDocument, listBookings, listColleges, masterCalendar, portalData, requestReschedule, runAsSeminar, saveBooking, sendMessage, replyMessage, setBlockedDate, submitFeedback, updateProfile, driveRegistrationLink, saveDrive } from '../modules/campus/service'
 import { addCollegeLead, assignCollegeLead, collegeLeadsFromEvent, deleteCollegeLead, listCollegeLeads, saveCollegeSite } from '../modules/college-leads/service'
 import { createEvent, joinEventIn } from '../modules/events/service'
 import { listEnquiries } from '../modules/enquiries/service'
@@ -323,6 +323,26 @@ async function main() {
 
       await decideContact(ho, ashaC.id, 'block', 'Left the college', tx)
       check('blocked: login off and the portal closed', !(await tx.select().from(users).where(eq(users.id, asha.id)))[0].isActive && (await portalData(asha.id, tx)) === null)
+
+      // ---- deleting a college ---------------------------------------------------------------------------------------------------
+      await campusSignup(signup('spam@spamtest.example', { collegeName: 'Spam Test College', website: 'spamtest.example' }) as never, tx)
+      const [spamU] = await tx.select().from(users).where(eq(users.email, 'spam@spamtest.example'))
+      const spamC = (await contactOf(spamU.id, tx))!
+      await throws(tx, 'without its tick nobody deletes a college', () => deleteCollege(mgrA, spamC.collegeId, tx), /Forbidden/)
+      await throws(tx, 'one with completed activities is refused, with what to do', () => deleteCollege(ho, alpha.id, tx), /completed activities.*block it/)
+      await decideContact(ho, spamC.id, 'approve', null, tx)
+      await throws(tx, 'one with an active login is refused', () => deleteCollege(ho, spamC.collegeId, tx), /active login/)
+      await decideContact(ho, spamC.id, 'reject', 'Spam', tx)
+      await as(tx, ho)
+      const kept = await tx.select({ n: sql<number>`count(*)::int` }).from(collegeLeads).where(eq(collegeLeads.collegeId, spamC.collegeId))
+      check('there is a lead from its sign-up', kept[0].n === 1)
+      const removed = await deleteCollege(ho, spamC.collegeId, tx)
+      const [spamGone] = await tx.select().from(colleges).where(eq(colleges.id, spamC.collegeId))
+      const [spamUser] = await tx.select().from(users).where(eq(users.id, spamU.id))
+      check('deleted: the college, its login off, its sign-up lead gone', removed.name === 'Spam Test College' && !spamGone && !!spamUser.deletedAt && !spamUser.isActive && (await tx.select().from(collegeLeads).where(eq(collegeLeads.email, 'spam@spamtest.example'))).length === 0)
+      await owner(tx)
+      await campusSignup(signup('spam@spamtest.example', { collegeName: 'Spam Test College', website: 'spamtest.example' }) as never, tx)
+      check('and that e-mail can sign up again', (await tx.select().from(users).where(and(eq(users.email, 'spam@spamtest.example'), eq(users.isActive, false)))).length === 1)
 
       // ---- the database itself ------------------------------------------------------------------------------------------------
       await as(tx, nobody)

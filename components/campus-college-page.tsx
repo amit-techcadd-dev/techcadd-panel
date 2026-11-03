@@ -3,10 +3,11 @@
 // documents, feedback and messages. Opened from Requests (Approve or View), Colleges and Bookings.
 import { useState, useTransition } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Download, ExternalLink, Globe, Mail, MapPin, Pencil, Phone, Radio, UserCircle, X } from 'lucide-react'
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Download, ExternalLink, Globe, Mail, MapPin, Pencil, Phone, Radio, Trash2, UserCircle, X } from 'lucide-react'
 import { decideContactAction } from '@/app/campus-actions'
 import { ACTIVITY, DOC_LABEL, SLOT, STATUS, statusTone } from '@/components/campus-labels'
-import { Badge, BookingModal, CalendarLegend, CollegeModal, TurnDown, fmtDay, fmtWhen, type Can, type College, type Opt } from '@/components/campus-connect-panel'
+import { Badge, BookingModal, CalendarLegend, CollegeModal, DeleteCollege, TurnDown, fmtDay, fmtWhen, type Can, type College, type Opt } from '@/components/campus-connect-panel'
+import { EmptyState } from '@/components/campus-ui'
 import { Err } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
 import type { BookingRow, CollegeDetail, ContactRow } from '@/modules/campus/service'
@@ -16,13 +17,15 @@ const VIEWS = ['overview', 'bookings', 'seminars', 'calendar', 'placement', 'doc
 type View = (typeof VIEWS)[number]
 const CONTACT_STATUS: Record<string, [string, string]> = { pending: ['Waiting to be verified', 'amber'], active: ['Active', 'green'], rejected: ['Turned down', 'red'], blocked: ['Blocked', 'red'] }
 const COLLEGE_STATUS: Record<string, [string, string]> = { pending: ['Waiting to be verified', 'amber'], verified: ['Approved', 'green'], blocked: ['Blocked', 'red'] }
-const Empty = ({ cols, text }: { cols: number; text: string }) => <tr><td colSpan={cols} className="cc-empty">{text}</td></tr>
+const Empty = ({ cols, text }: { cols: number; text: string }) => <tr><td colSpan={cols}><EmptyState text={text} /></td></tr>
 
 export function CollegePage({ d, can, staff, branches, mail, leadsOpen }: Props) {
   const c = d.college
   const [view, setView] = useState<View>('overview')
   const [open, setOpen] = useState<BookingRow | null>(null)
   const [editing, setEditing] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const router = useNavRouter()
   const [status, tone] = COLLEGE_STATUS[c.status] ?? [c.status, 'slate']
   const waiting = d.bookings.filter((b) => ['submitted', 'under_review', 'reschedule_requested'].includes(b.status)).length
   const labels: Record<View, string> = { overview: 'Overview', bookings: `Bookings${d.bookings.length ? ` (${d.bookings.length})` : ''}`, seminars: `Seminars${d.seminars.length ? ` (${d.seminars.length})` : ''}`, calendar: 'Calendar', placement: `Placement${d.drives.length ? ` (${d.drives.length})` : ''}`, documents: `Documents${d.documents.length ? ` (${d.documents.length})` : ''}`, feedback: `Feedback & messages${d.feedback.length + d.messages.length ? ` (${d.feedback.length + d.messages.length})` : ''}` }
@@ -42,7 +45,10 @@ export function CollegePage({ d, can, staff, branches, mail, leadsOpen }: Props)
             <span>{c.tier} · Score {c.score}</span>
           </p>
         </div>
-        {can.update && <button type="button" className="button secondary" onClick={() => setEditing(true)}><Pencil size={14} /> Edit college</button>}
+        <div className="row-actions">
+          {can.update && <button type="button" className="button secondary" onClick={() => setEditing(true)}><Pencil size={14} /> Edit college</button>}
+          {can.del && <button type="button" className="button secondary wl-danger" onClick={() => setDeleting(true)}><Trash2 size={14} /> Delete</button>}
+        </div>
       </header>
       <div className="pp-cards cx-cards">
         <button type="button" className="pp-card cc-link" onClick={() => setView('bookings')}><span>Waiting for an answer</span><strong className={waiting ? 'text-amber' : ''}>{waiting}</strong><small>{d.bookings.length} booking{d.bookings.length === 1 ? '' : 's'} in all</small></button>
@@ -63,6 +69,7 @@ export function CollegePage({ d, can, staff, branches, mail, leadsOpen }: Props)
       {view === 'feedback' && <Feedback d={d} />}
       {open && <BookingModal b={open} can={can} branches={branches} staff={staff} onClose={() => setOpen(null)} />}
       {editing && <CollegeModal c={c} branches={branches} staff={staff} onClose={() => setEditing(false)} />}
+      {deleting && <DeleteCollege c={c} onClose={() => setDeleting(false)} onDone={() => router.push('/campus-connect')} />}
     </section>
   )
 }

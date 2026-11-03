@@ -14,6 +14,7 @@ import type { ActivityKind, BookingStatus } from '@/lib/db/schema'
 import type { PortalData } from '@/modules/campus/service'
 import { ACTIVITY, DOC_LABEL, STATUS, SLOT, statusTone } from '@/components/campus-labels'
 import { BookingTrack } from '@/components/campus-track'
+import { ACTIVITY_ICON, EmptyState } from '@/components/campus-ui'
 
 type Section = 'dashboard' | 'book' | 'calendar' | 'placement' | 'catalogue' | 'profile' | 'bookings' | 'documents' | 'feedback' | 'notices' | 'help' | 'account'
 type Booking = PortalData['bookings'][number]
@@ -149,20 +150,21 @@ function BookForm({ d, draft, done }: { d: PortalData; draft: { id: string | nul
   return <>
     {!f.activity && <p className="section-hint" style={{ margin: 0 }}>Choose what you would like to organise. We will review your request and confirm the date with you.</p>}
     <div className="cc-activities">
-      {(Object.entries(ACTIVITY) as [ActivityKind, { label: string; about: string }][]).map(([k, a]) => <button key={k} type="button" aria-pressed={f.activity === k} className={f.activity === k ? 'on' : ''} onClick={() => setF({ ...f, activity: k })}><strong>{a.label}</strong><small>{a.about}</small></button>)}
+      {(Object.entries(ACTIVITY) as [ActivityKind, { label: string; about: string }][]).map(([k, a]) => { const Icon = ACTIVITY_ICON[k]; return <button key={k} type="button" aria-pressed={f.activity === k} className={f.activity === k ? 'on' : ''} onClick={() => setF({ ...f, activity: k })}><i><Icon size={20} aria-hidden /></i><strong>{a.label}</strong><small>{a.about}</small></button> })}
     </div>
     {f.activity && <form className="panel" style={{ padding: 18 }} onSubmit={(e) => { e.preventDefault(); send(false) }}>
-      <div className="panel-header"><div><h2>{ACTIVITY[f.activity].label}</h2><span>Your college and contact details are filled in from your profile.</span></div></div>
+      <div className="panel-header"><div><h2>{ACTIVITY[f.activity].label}</h2><span>Tell us what you would like and when. We review it and confirm the date with you.</span></div></div>
+      <p className="cc-who"><UserCircle size={17} aria-hidden /><span><b>{d.contact.name}</b>, {d.college.name} · {d.contact.phone} · {d.contact.email}</span></p>
+      <h3 className="cc-h3">What and when</h3>
       <div className="wl-form">
-        <label>College<input value={d.college.name} readOnly disabled /></label>
-        <label>Your name<input value={d.contact.name} readOnly disabled /></label>
-        <label>Contact number<input value={d.contact.phone} readOnly disabled /></label>
-        <label>E-mail<input value={d.contact.email} readOnly disabled /></label>
         <label>Programme<select value={f.programmeId} onChange={set('programmeId')}><option value="">Not from the catalogue</option>{domains.map((dm) => <optgroup key={dm} label={dm}>{d.programmes.filter((p) => p.domain === dm).map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}</optgroup>)}</select></label>
         <label>Topic<input maxLength={200} value={f.topic} onChange={set('topic')} placeholder="What it should cover" /></label>
         <label>Preferred date<span className="required-mark">*</span><input type="date" required min={today()} value={f.preferredDate} onChange={set('preferredDate')} /></label>
         <label>Alternate date<input type="date" min={today()} value={f.alternateDate} onChange={set('alternateDate')} /></label>
         <label>Preferred time<select value={f.preferredTime} onChange={set('preferredTime')}><option value="morning">Morning</option><option value="afternoon">Afternoon</option><option value="full_day">Full day</option></select></label>
+      </div>
+      <h3 className="cc-h3">Who and where</h3>
+      <div className="wl-form">
         <label>Department<input maxLength={150} value={f.department} onChange={set('department')} placeholder="CSE, IT, Mechanical, Civil…" /></label>
         <label>Target students<input maxLength={150} value={f.targetStudents} onChange={set('targetStudents')} placeholder="B.Tech, BCA, MCA, MBA…" /></label>
         <label>Expected strength<input type="number" min={0} value={f.expectedStrength} onChange={set('expectedStrength')} placeholder="Number of students" /></label>
@@ -176,7 +178,7 @@ function BookForm({ d, draft, done }: { d: PortalData; draft: { id: string | nul
   </>
 }
 
-const STATE: Record<string, [string, string]> = { available: ['Available', 'green'], pending: ['Request submitted / pending', 'amber'], full: ['Fully booked', 'red'], mine: ['Your confirmed booking', 'blue'] }
+const STATE: Record<string, [string, string]> = { available: ['Available', 'green'], pending: ['Your request is waiting', 'amber'], full: ['Full or closed', 'red'], mine: ['Your booking', 'blue'] }
 function CalendarView({ initial, onPick }: { initial: PortalData['calendar']; onPick: (date: string) => void }) {
   const [month, setMonth] = useState(today().slice(0, 7))
   const [days, setDays] = useState(initial)
@@ -193,17 +195,17 @@ function CalendarView({ initial, onPick }: { initial: PortalData['calendar']; on
       {Array.from({ length: lead }, (_, i) => <span key={`x${i}`} />)}
       {Array.from({ length: total }, (_, i) => {
         const date = `${month}-${String(i + 1).padStart(2, '0')}`, s = days[date]?.state ?? 'available', past = date < now
-        return <button key={date} type="button" className={`cc-day ${past ? 'past' : s}`} disabled={past || s === 'full'} title={past ? 'Passed' : STATE[s][0]} aria-label={`${date}: ${past ? 'passed' : STATE[s][0]}`} onClick={() => onPick(date)}><span>{i + 1}</span>{days[date]?.label && !past && <small>{days[date].label}</small>}</button>
+        return <button key={date} type="button" className={`cc-day ${past ? 'past' : s}${date === now ? ' today' : ''}`} disabled={past || s === 'full'} title={past ? 'Passed' : STATE[s][0]} aria-label={`${date}: ${past ? 'passed' : STATE[s][0]}`} onClick={() => onPick(date)}><span>{i + 1}</span>{days[date]?.label && !past && <small>{days[date].label}</small>}</button>
       })}
     </div>
-    <div className="cc-legend">{Object.entries(STATE).map(([k, [label]]) => <span key={k}><i className={`cc-day ${k}`} />{label}</span>)}</div>
+    <div className="cc-legend">{Object.entries(STATE).map(([k, [label]]) => <span key={k}><i className={`cc-day ${k}`} />{label}</span>)}<span><i className="cc-day past" />Passed</span></div>
     <p className="section-hint">Choose an available date to start a request. A request is only a request: the date is yours once the institute approves it.</p>
   </div>
 }
 
 function Placement({ d, book }: { d: PortalData; book: (x: { activity?: ActivityKind }) => void }) {
   return <>
-    <div className="panel-header"><div><span>Drives open to your college, with their details and student registration link.</span></div><button type="button" className="button primary" onClick={() => book({ activity: 'placement_drive' })}><CalendarPlus size={15} /> Request a placement drive</button></div>
+    {d.drives.length > 0 && <div className="panel-header cc-intro"><div><span>Drives open to your college, with their details and student registration link.</span></div><button type="button" className="button primary" onClick={() => book({ activity: 'placement_drive' })}><CalendarPlus size={15} /> Request a placement drive</button></div>}
     <div className="cc-cards">{d.drives.map((x) => (
       <article key={x.id} className="panel cc-drive">
         <h2>{x.company}</h2><p className="cc-role">{x.jobRole}</p>
@@ -215,7 +217,7 @@ function Placement({ d, book }: { d: PortalData; book: (x: { activity?: Activity
         {x.token && <div className="cc-drive-foot"><span><b>{x.registered}</b> students registered</span><a className="filter-button" href={`/e/${x.token}`} target="_blank" rel="noreferrer noopener"><ExternalLink size={13} /> Student registration link</a></div>}
       </article>
     ))}</div>
-    {!d.drives.length && <div className="panel cc-empty">No placement drives right now. New drives will appear here and in your notifications.</div>}
+    {!d.drives.length && <div className="panel"><EmptyState Icon={BriefcaseBusiness} title="No placement drives right now" text="New drives will appear here and in your notifications. You can also ask us to organise one for your college."><button type="button" className="button secondary" onClick={() => book({ activity: 'placement_drive' })}><CalendarPlus size={14} aria-hidden /> Request a placement drive</button></EmptyState></div>}
   </>
 }
 
@@ -246,12 +248,16 @@ function Profile({ d }: { d: PortalData }) {
   const [ok, setOk] = useState('')
   const [pending, start] = useTransition()
   const field = (k: keyof typeof f, label: string, wide = false) => <label className={wide ? 'wide' : ''}>{label}<input value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>
-  return <form className="panel" style={{ padding: 18 }} onSubmit={(e) => { e.preventDefault(); setOk(''); start(async () => {
+  const fill = [f.website, f.university, f.accreditation, f.studentStrength, f.address, f.city, f.state, f.pincode, f.placementCoordinator, f.departments, f.coursesOffered]
+  const percent = Math.round((fill.filter((x) => String(x).trim()).length / fill.length) * 100)
+  return <form className="cc-stack" onSubmit={(e) => { e.preventDefault(); setOk(''); start(async () => {
     const r = await portalProfileAction({ me, college: f })
     if (!r.ok) return setErr(r.error)
     setErr(''); setOk(r.data!.waiting ? 'Saved. Your own details changed at once; the college’s changes are waiting for the institute to verify them.' : 'Saved.'); router.refresh()
   }) }}>
     {c.pendingChanges && <p className="fee-note" role="status">Your changes to the college’s details are waiting for the institute to verify them.</p>}
+    <div className="panel cc-meter"><div><strong>Your college profile is {percent}% complete</strong><small>{percent === 100 ? 'Thank you: this helps us plan better for you.' : 'The more we know, the better we can plan for your college.'}</small></div><span role="progressbar" aria-label="Profile complete" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${percent}%` }} /></span></div>
+    <section className="panel cc-section">
     <div className="panel-header"><div><h2>Your details</h2><span>{d.contact.typeLabel} · {d.contact.email}</span></div></div>
     <div className="wl-form">
       <label>Your name<input required value={me.name} onChange={(e) => setMe({ ...me, name: e.target.value })} /></label>
@@ -259,14 +265,16 @@ function Profile({ d }: { d: PortalData }) {
       <label>Department<input value={me.department} onChange={(e) => setMe({ ...me, department: e.target.value })} /></label>
       <label>Contact number<input required value={me.phone} onChange={(e) => setMe({ ...me, phone: e.target.value })} /></label>
     </div>
-    <div className="panel-header" style={{ marginTop: 18 }}><div><h2>College</h2><span>Changes here are verified by the institute before they show.</span></div></div>
+    </section>
+    <section className="panel cc-section">
+    <div className="panel-header"><div><h2>College</h2><span>Changes here are verified by the institute before they show.</span></div></div>
     <div className="wl-form">
       {field('name', 'College / university name', true)}{field('website', 'Website')}{field('university', 'University affiliation')}{field('accreditation', 'NAAC / NBA details')}{field('studentStrength', 'Total student strength')}
       {field('address', 'Address', true)}{field('city', 'City')}{field('state', 'State')}{field('pincode', 'Pincode')}{field('placementCoordinator', 'Placement coordinator')}
       {field('departments', 'Departments available', true)}{field('coursesOffered', 'Courses offered', true)}{field('otherContacts', 'Additional contact persons', true)}
     </div>
-    <Err msg={err} />{ok && <p className="section-hint text-green" role="status">{ok}</p>}
-    <div className="modal-actions"><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save'}</button></div>
+    </section>
+    <div className="panel cc-savebar"><div><Err msg={err} />{ok ? <p className="section-hint text-green" role="status">{ok}</p> : !err && <p className="section-hint">Remember to save your changes.</p>}</div><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save'}</button></div>
   </form>
 }
 
@@ -304,7 +312,7 @@ function Bookings({ d, book, go, tell }: { d: PortalData; book: (x: { id?: strin
           </div></td>
         </tr>
       ))}
-        {!d.bookings.length && <tr><td colSpan={6} className="cc-empty">Nothing here yet. <button type="button" className="cc-inline" onClick={() => book({})}>Request your first activity</button></td></tr>}</tbody>
+        {!d.bookings.length && <tr><td colSpan={6}><EmptyState Icon={ClipboardList} title="No bookings yet" text="Your seminars, workshops and visits will be listed here."><button type="button" className="button primary" onClick={() => book({})}><CalendarPlus size={14} aria-hidden /> Request your first activity</button></EmptyState></td></tr>}</tbody>
     </table></div></div>
     {open && <BookingModal b={open} onClose={() => setOpen(null)} />}
     {moving && <Reschedule b={moving} onClose={() => setMoving(null)} tell={tell} />}
@@ -360,7 +368,7 @@ function Documents({ d }: { d: PortalData }) {
     <div className="panel table-panel"><div className="panel-header" style={{ padding: 16 }}><div><h2>Documents</h2><span>Certificates, photographs, reports, attendance sheets, placement reports, feedback summaries and brochures.</span></div></div><div className="table-scroll"><table>
       <thead><tr><th>Document</th><th>Type</th><th>Booking</th><th>Added</th><th /></tr></thead>
       <tbody>{d.docs.map((x) => <tr key={x.id}><td><strong>{x.title}</strong><small>{x.fileName}</small></td><td>{DOC_LABEL[x.kind]}</td><td>{x.bookingNo ?? '—'}</td><td>{fmtDay(x.createdAt)}</td><td style={{ textAlign: 'right' }}><a className="filter-button" href={`/campus-files/${x.id}`} target="_blank" rel="noreferrer noopener"><Download size={13} /> Open</a></td></tr>)}
-        {!d.docs.length && <tr><td colSpan={5} style={{ textAlign: 'center', padding: 26, color: '#8b98aa' }}>No documents yet: they appear here after your activities.</td></tr>}</tbody>
+        {!d.docs.length && <tr><td colSpan={5}><EmptyState Icon={FolderOpen} title="No documents yet" text="Certificates, photographs and reports appear here after your activities." /></td></tr>}</tbody>
     </table></div></div>
     {events.length > 0 && <div className="panel table-panel"><div className="panel-header" style={{ padding: 16 }}><div><h2>Attendance &amp; certificates</h2><span>From the student sign-up of your activities.</span></div></div><div className="table-scroll"><table>
       <thead><tr><th>Activity</th><th>Signed up</th><th>Certificates</th><th /></tr></thead>
@@ -376,15 +384,15 @@ function Stars({ value, onChange, label }: { value: number; onChange: (n: number
 function FeedbackPage({ d }: { d: PortalData }) {
   const due = d.bookings.filter((b) => b.status === 'completed' && !b.feedbackGiven)
   const [rate, setRate] = useState<Booking | null>(null)
-  return <>
+  return <div className="cc-grid">
     <div className="panel" style={{ padding: 18 }}>
-      <div className="panel-header"><div><h2>Activities waiting for your feedback</h2></div></div>
+      <div className="panel-header"><div><h2>Activities waiting for your feedback</h2><span>Ratings help us improve what we bring to your college.</span></div></div>
       {due.map((b) => <div key={b.id} className="cc-row"><div><strong>{ACTIVITY[b.activity].label}{b.topic ? `: ${b.topic}` : ''}</strong><small>{b.bookingNo} · {fmtDay(b.confirmedDate ?? b.preferredDate)}</small></div><button type="button" className="button secondary" onClick={() => setRate(b)}><Star size={14} /> Give feedback</button></div>)}
-      {!due.length && <p className="section-hint">Nothing waiting. Thank you!</p>}
+      {!due.length && <EmptyState Icon={Star} text="Nothing is waiting for your feedback. Thank you!" />}
     </div>
     <MessageForm d={d} kind="suggestion" />
     {rate && <FeedbackModal b={rate} onClose={() => setRate(null)} />}
-  </>
+  </div>
 }
 function FeedbackModal({ b, onClose }: { b: Booking; onClose: () => void }) {
   const router = useNavRouter()
@@ -424,9 +432,9 @@ function Notices({ d }: { d: PortalData }) {
   const router = useNavRouter()
   useEffect(() => { if (d.notices.some((n) => n.isNew)) portalNoticesSeenAction().then(() => router.refresh()).catch(() => {}) // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  return <div className="panel" style={{ padding: 18 }}>
-    {d.notices.map((n) => <div key={n.id} className="cc-row"><div><strong>{n.title}{n.isNew && <em className="cc-new">New</em>}</strong>{n.body && <small className="cc-pre">{n.body}</small>}</div><small>{fmtWhen(n.createdAt)}</small></div>)}
-    {!d.notices.length && <p className="section-hint">No notifications yet.</p>}
+  return <div className="panel cc-notices">
+    {d.notices.map((n) => <div key={n.id} className={`cc-notice${n.isNew ? ' new' : ''}`}><i><Bell size={16} aria-hidden /></i><div><strong>{n.title}{n.isNew && <em className="cc-new">New</em>}</strong>{n.body && <small className="cc-pre">{n.body}</small>}</div><small>{fmtWhen(n.createdAt)}</small></div>)}
+    {!d.notices.length && <EmptyState Icon={Bell} title="No notifications yet" text="Updates on your bookings and announcements from techcadd will appear here." />}
   </div>
 }
 
@@ -434,11 +442,13 @@ const GUIDE = '/guides/campus-connect-college-guide.pdf'
 function Help({ d }: { d: PortalData }) {
   return <>
     <div className="panel cc-guide"><span><FileText size={22} aria-hidden /></span><div><strong>How to use Campus Connect</strong><small>Step by step with pictures: booking, the calendar, student sign-up, certificates and more.</small></div><a className="button primary" href={GUIDE} target="_blank" rel="noreferrer noopener"><Download size={14} /> Download the guide (PDF)</a></div>
+    <div className="cc-grid">
     <div className="panel" style={{ padding: 18 }}>
-      <div className="panel-header"><div><h2>Your relationship manager</h2></div></div>
-      {d.manager ? <div className="cc-contact"><UserCircle size={36} aria-hidden /><div><strong>{d.manager.name}</strong>{d.manager.phone && <a href={`tel:${d.manager.phone}`}><Phone size={13} /> {d.manager.phone}</a>}<a href={`mailto:${d.manager.email}`}><Mail size={13} /> {d.manager.email}</a></div></div> : <p className="section-hint">Not assigned yet: write to us below.</p>}
+      <div className="panel-header"><div><h2>Your relationship manager</h2><span>Your person at techcadd.</span></div></div>
+      {d.manager ? <div className="cc-contact"><UserCircle size={36} aria-hidden /><div><strong>{d.manager.name}</strong>{d.manager.phone && <a href={`tel:${d.manager.phone}`}><Phone size={13} /> {d.manager.phone}</a>}<a href={`mailto:${d.manager.email}`}><Mail size={13} /> {d.manager.email}</a></div></div> : <EmptyState Icon={UserCircle} text="Not assigned yet. Write to us here, and we will answer." />}
     </div>
     <MessageForm d={d} kind="support" />
+    </div>
   </>
 }
 

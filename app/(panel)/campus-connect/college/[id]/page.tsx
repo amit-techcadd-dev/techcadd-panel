@@ -21,6 +21,6 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   return (
     <CollegePage staff={staff} branches={branches} mail={sp.mail ?? ''} leadsOpen={ok('read', 'collegelead')}
       d={{ ...d, college: { ...d.college, createdAt: new Date(d.college.createdAt).toISOString(), updatedAt: new Date(d.college.updatedAt).toISOString() } }}
-      can={{ staff: ok('staff', 'campus'), approve: ok('approve', 'campus'), assign: ok('assign', 'campus'), complete: ok('complete', 'campus'), update: ok('update', 'campus'), create: ok('create', 'campus'), plan: ok('plan', 'campus'), export: ok('export', 'campus'), event: ok('create', 'event'), eventOpen: ok('read', 'event') }} />
+      can={{ staff: ok('staff', 'campus'), approve: ok('approve', 'campus'), assign: ok('assign', 'campus'), complete: ok('complete', 'campus'), update: ok('update', 'campus'), create: ok('create', 'campus'), plan: ok('plan', 'campus'), export: ok('export', 'campus'), event: ok('create', 'event'), eventOpen: ok('read', 'event'), del: ok('delete', 'campus') }} />
   )
 }

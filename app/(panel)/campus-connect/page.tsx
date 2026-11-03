@@ -38,6 +38,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
   return (
     <CampusConnectPanel tab={tab} link={link} qr={await qrSvg(link, '#0f1437')} counts={counts} status={sp.status ?? ''} staff={staff} branches={branches}
       colleges={colleges.map((c) => ({ ...c, createdAt: new Date(c.createdAt).toISOString(), updatedAt: new Date(c.updatedAt).toISOString() }))} {...data}
-      can={{ staff: ok('staff', 'campus'), approve: ok('approve', 'campus'), assign: ok('assign', 'campus'), complete: ok('complete', 'campus'), update: ok('update', 'campus'), create: ok('create', 'campus'), plan: ok('plan', 'campus'), export: ok('export', 'campus'), event: ok('create', 'event'), eventOpen: ok('read', 'event') }} />
+      can={{ staff: ok('staff', 'campus'), approve: ok('approve', 'campus'), assign: ok('assign', 'campus'), complete: ok('complete', 'campus'), update: ok('update', 'campus'), create: ok('create', 'campus'), plan: ok('plan', 'campus'), export: ok('export', 'campus'), event: ok('create', 'event'), eventOpen: ok('read', 'event'), del: ok('delete', 'campus') }} />
   )
 }

@@ -7,14 +7,14 @@
 //  - The portal reads and writes on the server's own connection, always for the signed-in contact's own college.
 //    Staff need their tick (checked here) and work across branches: colleges belong to the institute, not to a branch.
 import { randomBytes } from 'crypto'
-import { and, between, desc, eq, sql } from 'drizzle-orm'
+import { and, between, desc, eq, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { hashPassword } from '@/lib/auth/password'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { getConfig } from '@/lib/config/store'
 import {
-  auditLogs, campusBlockedDates, campusBookings, campusContacts, campusDocuments, campusDrives, campusFeedback, campusMessages, campusNotices, campusProgrammes, colleges, events, userRoles, users,
+  auditLogs, campusBlockedDates, campusBookings, campusContacts, campusDocuments, campusDrives, campusFeedback, campusMessages, campusNotices, campusProgrammes, collegeLeads, colleges, events, userRoles, users,
   type ActivityKind, type BookingStatus, type ContactType, type DocKind, type EventKind, type SlotTime,
 } from '@/lib/db/schema'
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
@@ -274,6 +274,46 @@ const toCollege = (r: Record<string, never>): CollegeRow => ({
 export async function listColleges(actor: Actor, on?: Tx): Promise<CollegeRow[]> {
   assertCan(actor, 'read', 'campus')
   return sys(on, async (tx) => (await tx.execute<Record<string, never>>(sql`${COLLEGE_SQL(sql`true`)} order by (c.pending_changes is not null) desc, lower(c.name) limit 3000`)).rows.map(toCollege))
+}
+
+/**
+ * Deletes a college that never really started: a test, a mistake, spam. Anything with history is refused, with what to do
+ * about it. Logins that were never on go too (their e-mail is freed, so the person can sign up again); leads already in a
+ * branch and leads from a seminar stay, under the college's name.
+ */
+export async function deleteCollege(actor: Actor, rawId: string, on?: Tx) {
+  assertCan(actor, 'delete', 'campus')
+  const id = uuid.parse(rawId)
+  return sys(on, async (tx) => {
+    const [c] = await tx.select().from(colleges).where(eq(colleges.id, id)).for('update')
+    if (!c) throw new Error('College not found')
+    const [x] = (await tx.execute<Record<string, string>>(sql`select
+      (select count(*) from campus_contacts where college_id = ${id}::uuid and status = 'active') as active,
+      (select count(*) from campus_bookings where college_id = ${id}::uuid and status in ('submitted', 'under_review', 'approved', 'confirmed', 'reschedule_requested')) as live,
+      (select count(*) from campus_bookings where college_id = ${id}::uuid and status = 'completed') as done,
+      (select count(*) from campus_feedback where college_id = ${id}::uuid) as feedback,
+      (select count(*) from campus_drives where college_id = ${id}::uuid) as drives`)).rows
+    const why = [
+      n(x.done) || n(x.feedback) ? 'it has completed activities, and that history must stay: block it instead' : null,
+      n(x.active) ? `it has ${n(x.active)} active login${n(x.active) === 1 ? '' : 's'}: block ${n(x.active) === 1 ? 'it' : 'them'} first under Accounts` : null,
+      n(x.live) ? `it has ${n(x.live)} live booking${n(x.live) === 1 ? '' : 's'}: cancel or reject ${n(x.live) === 1 ? 'it' : 'them'} first` : null,
+      n(x.drives) ? `it has ${n(x.drives)} placement drive${n(x.drives) === 1 ? '' : 's'}: it cannot be deleted while they are there` : null,
+    ].filter(Boolean)
+    if (why.length) throw new Error(`${c.name} cannot be deleted: ${why.join('; ')}.`)
+    const people = await tx.select({ id: campusContacts.id, userId: campusContacts.userId }).from(campusContacts).where(eq(campusContacts.collegeId, id))
+    await tx.delete(campusDocuments).where(eq(campusDocuments.collegeId, id))
+    await tx.delete(campusNotices).where(eq(campusNotices.collegeId, id))
+    await tx.delete(campusMessages).where(eq(campusMessages.collegeId, id))
+    await tx.delete(campusBookings).where(eq(campusBookings.collegeId, id))
+    await tx.delete(campusContacts).where(eq(campusContacts.collegeId, id))
+    for (const p of people) await tx.update(users).set({ isActive: false, deletedAt: new Date(), deletedBy: actor.userId, email: `deleted-${p.userId}@deleted.invalid` }).where(eq(users.id, p.userId))
+    await tx.update(events).set({ collegeId: null }).where(eq(events.collegeId, id))
+    const gone = await tx.delete(collegeLeads).where(and(eq(collegeLeads.collegeId, id), eq(collegeLeads.source, 'signup'), isNull(collegeLeads.enquiryId))).returning({ id: collegeLeads.id })
+    const kept = await tx.update(collegeLeads).set({ collegeId: null, collegeName: c.name }).where(eq(collegeLeads.collegeId, id)).returning({ id: collegeLeads.id })
+    await tx.delete(colleges).where(eq(colleges.id, id))
+    await audit(tx, actor, { action: 'delete', entity: 'college', entityId: id, before: { name: c.name, site: c.siteHost, logins: people.length, leadsDeleted: gone.length, leadsKept: kept.length } })
+    return { name: c.name, leadsKept: kept.length }
+  })
 }
 
 // ---- bookings ---------------------------------------------------------------------------------------------------------

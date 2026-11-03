@@ -14,7 +14,7 @@ import { audit } from '@/lib/audit'
 import { userMessage } from '@/lib/errors'
 import { underLimit } from '@/lib/redis'
 import {
-  campusAlerts, campusSignup, cancelBooking, collegeCalendar, contactOf, createContact, decideBooking, decideCollegeChanges, decideContact, deleteDocument, deleteNotice, driveRegistrationLink, markNoticesSeen, masterCalendar, postNotice, replyMessage, requestReschedule, resetContactPassword, runAsSeminar, saveBooking, saveCollege, saveDrive, saveProgramme, sendMessage, setBlockedDate, setCollegeBlocked, submitFeedback, updateProfile,
+  campusAlerts, campusSignup, cancelBooking, collegeCalendar, contactOf, createContact, decideBooking, decideCollegeChanges, decideContact, deleteCollege, deleteDocument, deleteNotice, driveRegistrationLink, markNoticesSeen, masterCalendar, postNotice, replyMessage, requestReschedule, resetContactPassword, runAsSeminar, saveBooking, saveCollege, saveDrive, saveProgramme, sendMessage, setBlockedDate, setCollegeBlocked, submitFeedback, updateProfile,
   type BookingInput, type CollegeInput, type ContactInput, type DriveInput, type FeedbackInput, type ProgrammeInput, type SignupExisting, type SignupInput,
 } from '@/modules/campus/service'
 import { mailAccountNow, mailApprovedNow, mailCollegeNow, mailStaffNow, type StaffTab } from '@/modules/campus/notify'
@@ -122,6 +122,10 @@ export async function saveCollegeAction(id: string | null, input: CollegeInput &
 export async function decideCollegeChangesAction(id: string, apply: boolean) {
   const { actor } = await getActor()
   const r = await run(() => decideCollegeChanges(actor, id, apply)); if (r.ok) fresh(); return r
+}
+export async function deleteCollegeAction(id: string) {
+  const { actor } = await getActor()
+  const r = await run(() => deleteCollege(actor, id)); if (r.ok) fresh(); return r
 }
 export async function setCollegeBlockedAction(id: string, blocked: boolean) {
   const { actor } = await getActor()

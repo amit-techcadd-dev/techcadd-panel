@@ -4,13 +4,14 @@
 import { useState, useTransition } from 'react'
 import Link from 'next/link'
 import { CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, FileText, FileUp, Globe, KeyRound, Pencil, Plus, Radio, Trash2, X } from 'lucide-react'
-import { createContactAction, decideBookingAction, decideCollegeChangesAction, decideContactAction, deleteDocumentAction, deleteNoticeAction, driveLinkAction, masterCalendarAction, postNoticeAction, replyMessageAction, resetContactPasswordAction, runAsSeminarAction, saveCollegeAction, saveDriveAction, saveProgrammeAction, setBlockedDateAction, setCollegeBlockedAction, setDailyCapacityAction } from '@/app/campus-actions'
+import { createContactAction, decideBookingAction, decideCollegeChangesAction, decideContactAction, deleteCollegeAction, deleteDocumentAction, deleteNoticeAction, driveLinkAction, masterCalendarAction, postNoticeAction, replyMessageAction, resetContactPasswordAction, runAsSeminarAction, saveCollegeAction, saveDriveAction, saveProgrammeAction, setBlockedDateAction, setCollegeBlockedAction, setDailyCapacityAction } from '@/app/campus-actions'
 import { ExportButton } from '@/components/export-button'
 import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
 import { useNotify } from '@/components/panel-shell'
 import { ACTIVITY, DOC_LABEL, SLOT, STATUS, statusTone } from '@/components/campus-labels'
 import { BookingTrack } from '@/components/campus-track'
+import { EmptyState } from '@/components/campus-ui'
 import type { BookingStatus, DocKind, SlotTime } from '@/lib/db/schema/campus'
 import type { BookingRow, CampusReports, CollegeRow, ContactRow, DocumentRow, DriveRow, FeedbackRow, MessageRow, NoticeRow, ProgrammeRow } from '@/modules/campus/service'
 
@@ -19,7 +20,7 @@ export type College = Omit<CollegeRow, 'createdAt' | 'updatedAt'> & { createdAt:
 type Drive = Omit<DriveRow, 'createdAt'> & { createdAt: string }
 type Programme = Omit<ProgrammeRow, 'createdAt'> & { createdAt: string }
 type Calendar = { bookings: BookingRow[]; closed: { day: string; reason: string }[]; capacity: number; seminars: { id: string; title: string; kind: string; day: string; at: string; college: string | null; joined: number }[] }
-export type Can = { staff: boolean; approve: boolean; assign: boolean; complete: boolean; update: boolean; create: boolean; plan: boolean; export: boolean; event: boolean; eventOpen: boolean }
+export type Can = { staff: boolean; approve: boolean; assign: boolean; complete: boolean; update: boolean; create: boolean; plan: boolean; export: boolean; event: boolean; eventOpen: boolean; del: boolean }
 type Props = { tab: string; link: string; qr: string; counts: { bookings: number; accounts: number; profiles: number; messages: number }; status: string; staff: Opt[]; branches: Opt[]; colleges: College[]; bookings: BookingRow[]; calendar: Calendar | null; contacts: ContactRow[]; drives: Drive[]; programmes: Programme[]; documents: DocumentRow[]; messages: MessageRow[]; feedback: FeedbackRow[]; notices: NoticeRow[]; reports: CampusReports | null; can: Can }
 
 /** A day, as the date it says: a full time is shown as its day in India. */
@@ -27,7 +28,7 @@ export const fmtDay = (d: string | null | undefined) => (!d ? '—' : (d.length 
 export const fmtWhen = (s: string) => new Date(s).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
 export const Badge = ({ s }: { s: BookingStatus }) => <span className={`status-badge status-${statusTone(s)}`}><span className="status-dot" />{STATUS[s]}</span>
-const Empty = ({ cols, text }: { cols: number; text: string }) => <tr><td colSpan={cols} style={{ textAlign: 'center', padding: 26, color: '#8b98aa' }}>{text}</td></tr>
+const Empty = ({ cols, text }: { cols: number; text: string }) => <tr><td colSpan={cols}><EmptyState text={text} /></td></tr>
 
 export function CampusConnectPanel(p: Props) {
   const notify = useNotify()
@@ -70,6 +71,7 @@ export function CampusConnectPanel(p: Props) {
 function Requests(p: Props) {
   const router = useNavRouter()
   const [turnDown, setTurnDown] = useState<ContactRow | null>(null)
+  const [del, setDel] = useState<College | null>(null)
   const [q, setQ] = useState('')
   const [err, setErr] = useState('')
   const [pending, start] = useTransition()
@@ -105,12 +107,29 @@ function Requests(p: Props) {
           <td><Link href={open(c.id)} className="cx-name">{c.name}</Link><small>{[c.city, c.state].filter(Boolean).join(', ') || c.siteHost || ''}</small></td>
           <td>{c.contacts}</td><td>{c.completed} done<small>{c.upcoming} coming</small></td>
           <td>{c.waiting ? <span className="status-badge status-amber"><span className="status-dot" />{c.waiting} waiting</span> : '—'}</td><td>{c.leads}</td>
-          <td><div className="row-actions" style={{ justifyContent: 'flex-end' }}><Link className="filter-button" href={open(c.id)}>View</Link></div></td>
+          <td><div className="row-actions" style={{ justifyContent: 'flex-end' }}><Link className="filter-button" href={open(c.id)}>View</Link>{p.can.del && <button type="button" className="filter-button icon-only wl-danger" aria-label={`Delete ${c.name}`} title="Delete college" onClick={() => setDel(c)}><Trash2 size={14} /></button>}</div></td>
         </tr>)}{!colleges.length && <Empty cols={6} text={text ? 'No college matches.' : 'No colleges yet. They appear when someone signs up.'} />}</tbody>
       </table></div>
     </div>
     {turnDown && <TurnDown c={turnDown} onClose={() => setTurnDown(null)} />}
+    {del && <DeleteCollege c={del} onClose={() => setDel(null)} onDone={() => { setDel(null); router.refresh() }} />}
   </>
+}
+
+/** Asks first, says what goes and what stays, and shows why when a college cannot be deleted. */
+export function DeleteCollege({ c, onClose, onDone }: { c: { id: string; name: string }; onClose: () => void; onDone: () => void }) {
+  const notify = useNotify()
+  const [err, setErr] = useState('')
+  const [pending, start] = useTransition()
+  return <Modal title={`Delete ${c.name}?`} onClose={onClose}>
+    <p className="section-hint">This cannot be undone. Use it for a test, a mistake or spam.</p>
+    <dl className="wl-facts">
+      <div><dt>Goes with it</dt><dd>Logins that were never approved, cancelled bookings, its notices, messages and documents, and leads from its sign-ups that never reached a branch.</dd></div>
+      <div><dt>Stays</dt><dd>Leads already in a branch and leads from seminars, under the college’s name.</dd></div>
+    </dl>
+    <Err msg={err} />
+    <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Keep it</button><button type="button" className="button primary wl-danger-fill" disabled={pending} onClick={() => start(async () => { const r = await deleteCollegeAction(c.id); if (!r.ok) return setErr(r.error); notify(`${c.name} is deleted`); onDone() })}><Trash2 size={14} aria-hidden /> {pending ? 'Deleting…' : 'Delete college'}</button></div>
+  </Modal>
 }
 
 // ---- bookings -------------------------------------------------------------------------------------------------------
@@ -287,19 +306,18 @@ function Accounts(p: Props) {
     <div className="panel-header" style={{ padding: 16 }}><div><h2>TPO &amp; college staff accounts</h2><span>People who signed up on the open link stay switched off until verified.</span></div>{p.can.staff && <button type="button" className="button primary" onClick={() => setAdding(true)}><Plus size={15} /> Make an account</button>}</div>
     <Err msg={err} />
     <div className="table-scroll"><table className="cc-tbl">
-      <thead><tr><th>Person</th><th>Signed up as</th><th>College</th><th>Status</th><th>Last sign-in</th>{p.can.staff && <th style={{ textAlign: 'right' }}>Actions</th>}</tr></thead>
+      <thead><tr><th>Person</th><th>Signed up as</th><th>College</th><th>Status</th>{p.can.staff && <th style={{ textAlign: 'right' }}>Actions</th>}</tr></thead>
       <tbody>{p.contacts.map((c) => { const [label, tone] = CONTACT_STATUS[c.status]; return <tr key={c.id}>
         <td><strong>{c.name}</strong><small>{c.phone} · {c.email}</small></td>
         <td>{c.typeLabel}<small>{[c.designation, c.department].filter(Boolean).join(' · ')}</small></td>
         <td>{c.college}{c.site && <small><Globe size={11} /> {c.site}</small>}</td>
-        <td><span className={`status-badge status-${tone}`}><span className="status-dot" />{label}</span>{c.statusReason && <small>{c.statusReason}</small>}<small>{c.selfSignup ? 'Open link' : 'Made by staff'} · {fmtDay(c.createdAt)}</small></td>
-        <td>{c.lastLoginAt ? fmtWhen(c.lastLoginAt) : 'Never'}</td>
+        <td><span className={`status-badge status-${tone}`}><span className="status-dot" />{label}</span>{c.statusReason && <small>{c.statusReason}</small>}<small>{c.selfSignup ? 'Open link' : 'Made by staff'} · {fmtDay(c.createdAt)}</small><small>Last sign-in: {c.lastLoginAt ? fmtWhen(c.lastLoginAt) : 'never'}</small></td>
         {p.can.staff && <td><div className="row-actions" style={{ justifyContent: 'flex-end' }}>
           {c.status !== 'active' && <button type="button" className="filter-button" disabled={pending} onClick={() => act(c.id, 'approve', `${c.name} can sign in now`)}><Check size={13} /> {c.status === 'pending' ? 'Verify' : 'Switch on'}</button>}
           {c.status === 'pending' && <button type="button" className="filter-button" disabled={pending} onClick={() => setTurnDown(c)}><X size={13} /> Turn down</button>}
           {c.status === 'active' && <><button type="button" className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await resetContactPasswordAction(c.id); if (!r.ok) return setErr(r.error); setErr(''); setShown(r.data!) })}><KeyRound size={13} /> New password</button><button type="button" className="filter-button" disabled={pending} onClick={() => act(c.id, 'block', `${c.name} is blocked`)}>Block</button></>}
         </div></td>}
-      </tr> })}{!p.contacts.length && <Empty cols={p.can.staff ? 6 : 5} text="No accounts yet: share the open link above." />}</tbody>
+      </tr> })}{!p.contacts.length && <Empty cols={p.can.staff ? 5 : 4} text="No accounts yet: share the open link above." />}</tbody>
     </table></div>
     {adding && <NewContact colleges={p.colleges} onClose={() => setAdding(false)} onMade={(x) => { setAdding(false); setShown(x); router.refresh() }} />}
     {turnDown && <TurnDown c={turnDown} onClose={() => setTurnDown(null)} />}
@@ -335,6 +353,7 @@ function NewContact({ colleges, onClose, onMade }: { colleges: College[]; onClos
 function Colleges(p: Props) {
   const router = useNavRouter()
   const [edit, setEdit] = useState<College | 'new' | null>(null)
+  const [del, setDel] = useState<College | null>(null)
   const [err, setErr] = useState('')
   const [pending, start] = useTransition()
   return <div className="panel table-panel">
@@ -348,11 +367,13 @@ function Colleges(p: Props) {
         <td><div className="row-actions" style={{ justifyContent: 'flex-end' }}>
           {p.can.update && c.pendingChanges && <><button type="button" className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await decideCollegeChangesAction(c.id, true); if (!r.ok) return setErr(r.error); setErr(''); router.refresh() })} title={JSON.stringify(c.pendingChanges)}><Check size={13} /> Apply changes</button><button type="button" className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await decideCollegeChangesAction(c.id, false); if (!r.ok) return setErr(r.error); setErr(''); router.refresh() })}><X size={13} /> Set aside</button></>}
           {p.can.update && <button type="button" className="filter-button icon-only" aria-label={`Edit ${c.name}`} onClick={() => setEdit(c)}><Pencil size={14} /></button>}
+          {p.can.del && <button type="button" className="filter-button icon-only wl-danger" aria-label={`Delete ${c.name}`} title="Delete college" onClick={() => setDel(c)}><Trash2 size={14} /></button>}
           {p.can.update && <button type="button" className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await setCollegeBlockedAction(c.id, c.status !== 'blocked'); if (!r.ok) return setErr(r.error); setErr(''); router.refresh() })}>{c.status === 'blocked' ? 'Unblock' : 'Block'}</button>}
         </div></td>
       </tr>)}{!p.colleges.length && <Empty cols={9} text="No colleges yet. They appear when someone signs up, or add one." />}</tbody>
     </table></div>
     {edit && <CollegeModal c={edit === 'new' ? null : edit} branches={p.branches} staff={p.staff} onClose={() => setEdit(null)} />}
+    {del && <DeleteCollege c={del} onClose={() => setDel(null)} onDone={() => { setDel(null); router.refresh() }} />}
   </div>
 }
 export function CollegeModal({ c, branches, staff, onClose }: { c: College | null; branches: Opt[]; staff: Opt[]; onClose: () => void }) {
@@ -485,7 +506,7 @@ function DocModal({ colleges, onClose }: { colleges: College[]; onClose: () => v
 function Inbox(p: Props) {
   const [reply, setReply] = useState<MessageRow | null>(null)
   return <>
-    <div className="panel table-panel" style={{ marginBottom: 16 }}><div className="panel-header" style={{ padding: 16 }}><div><h2>Messages</h2><span>Suggestions and help requests from colleges.</span></div></div><div className="table-scroll"><table className="cc-tbl"><thead><tr><th>From</th><th>Message</th><th>Answer</th><th /></tr></thead>
+    <div className="panel table-panel"><div className="panel-header" style={{ padding: 16 }}><div><h2>Messages</h2><span>Suggestions and help requests from colleges.</span></div></div><div className="table-scroll"><table className="cc-tbl"><thead><tr><th>From</th><th>Message</th><th>Answer</th><th /></tr></thead>
       <tbody>{p.messages.map((m) => <tr key={m.id}><td><strong>{m.college}</strong><small>{m.contact ?? ''} · {fmtWhen(m.createdAt)}</small></td><td><strong>{m.subject}</strong><small style={{ whiteSpace: 'pre-wrap' }}>{m.kind === 'support' ? 'Help' : 'Suggestion'}: {m.body}</small></td><td>{m.reply ?? <span className="status-badge status-amber"><span className="status-dot" />Waiting</span>}</td><td>{p.can.update && <button type="button" className="filter-button" onClick={() => setReply(m)}>{m.reply ? 'Change' : 'Answer'}</button>}</td></tr>)}{!p.messages.length && <Empty cols={4} text="No messages yet." />}</tbody></table></div></div>
     <div className="panel table-panel"><div className="panel-header" style={{ padding: 16 }}><div><h2>Activity feedback</h2><span>Ratings out of 5, after each completed activity.</span></div></div><div className="table-scroll"><table className="cc-tbl"><thead><tr><th>College</th><th>Activity</th><th>Overall</th><th>Content</th><th>Speaker</th><th>Interactive</th><th>Again?</th><th>Suggestions</th></tr></thead>
       <tbody>{p.feedback.map((f) => <tr key={f.id}><td><strong>{f.college}</strong><small>{f.bookingNo}</small></td><td>{ACTIVITY[f.activity].label}</td><td>{f.overall}</td><td>{f.content}</td><td>{f.speaker}</td><td>{f.interactive}</td><td>{f.wouldRepeat ? 'Yes' : 'No'}</td><td>{f.suggestions ?? '—'}</td></tr>)}{!p.feedback.length && <Empty cols={8} text="No feedback yet." />}</tbody></table></div></div>
@@ -538,11 +559,13 @@ function Reports({ r }: { r: CampusReports }) {
       <div className="pp-card"><span>Overall rating</span><strong>{f.overall ?? '—'}</strong><small>{f.total} feedback · {f.repeat} would repeat</small></div>
       <div className="pp-card"><span>Content · Speaker · Interactive</span><strong style={{ fontSize: 20 }}>{f.content ?? '—'} · {f.speaker ?? '—'} · {f.interactive ?? '—'}</strong></div>
     </div>
-    {tbl('Month by month', 'Activities and students reached each month.', ['Month', 'Completed', 'Upcoming', 'Waiting', 'Students'], r.monthly.map((x) => [x.month, x.completed, x.upcoming, x.waiting, x.students]))}
+    <div className="cc-report-grid">
+    {tbl('Month by month', 'Activities and students reached each month.', ['Month', 'Completed', 'Upcoming', 'Waiting', 'Students'], r.monthly.map((x) => [new Date(`${x.month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' }), x.completed, x.upcoming, x.waiting, x.students]))}
     {tbl('By activity', '', ['Activity', 'Booked', 'Completed', 'Students'], r.activity.map((x) => [ACTIVITY[x.activity as keyof typeof ACTIVITY]?.label ?? x.activity, x.total, x.completed, x.students]))}
     {tbl('By branch', 'How each centre is doing.', ['Branch', 'Booked', 'Completed', 'Students', 'Rating'], r.location.map((x) => [x.branch, x.total, x.completed, x.students, x.rating]))}
     {tbl('By department', 'Which departments engage.', ['Department', 'Booked', 'Students'], r.department.map((x) => [x.department, x.total, x.students]))}
     {tbl('By contact', 'Who books.', ['Name', 'College', 'Booked', 'Completed'], r.contact.map((x) => [x.name, x.college, x.total, x.completed]))}
+    </div>
     <p className="section-hint"><CalendarDays size={13} /> Download the colleges and bookings from their own tabs.</p>
   </>
 }
