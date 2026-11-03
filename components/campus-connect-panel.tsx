@@ -14,39 +14,44 @@ import { BookingTrack } from '@/components/campus-track'
 import type { BookingStatus, DocKind, SlotTime } from '@/lib/db/schema/campus'
 import type { BookingRow, CampusReports, CollegeRow, ContactRow, DocumentRow, DriveRow, FeedbackRow, MessageRow, NoticeRow, ProgrammeRow } from '@/modules/campus/service'
 
-type Opt = { id: string; name: string }
-type College = Omit<CollegeRow, 'createdAt' | 'updatedAt'> & { createdAt: string; updatedAt: string }
+export type Opt = { id: string; name: string }
+export type College = Omit<CollegeRow, 'createdAt' | 'updatedAt'> & { createdAt: string; updatedAt: string }
 type Drive = Omit<DriveRow, 'createdAt'> & { createdAt: string }
 type Programme = Omit<ProgrammeRow, 'createdAt'> & { createdAt: string }
-type Calendar = { bookings: BookingRow[]; closed: { day: string; reason: string }[]; capacity: number }
-type Can = { staff: boolean; approve: boolean; assign: boolean; complete: boolean; update: boolean; create: boolean; plan: boolean; export: boolean; event: boolean; eventOpen: boolean }
+type Calendar = { bookings: BookingRow[]; closed: { day: string; reason: string }[]; capacity: number; seminars: { id: string; title: string; kind: string; day: string; at: string; college: string | null; joined: number }[] }
+export type Can = { staff: boolean; approve: boolean; assign: boolean; complete: boolean; update: boolean; create: boolean; plan: boolean; export: boolean; event: boolean; eventOpen: boolean }
 type Props = { tab: string; link: string; qr: string; counts: { bookings: number; accounts: number; profiles: number; messages: number }; status: string; staff: Opt[]; branches: Opt[]; colleges: College[]; bookings: BookingRow[]; calendar: Calendar | null; contacts: ContactRow[]; drives: Drive[]; programmes: Programme[]; documents: DocumentRow[]; messages: MessageRow[]; feedback: FeedbackRow[]; notices: NoticeRow[]; reports: CampusReports | null; can: Can }
 
 /** A day, as the date it says: a full time is shown as its day in India. */
-const fmtDay = (d: string | null | undefined) => (!d ? '—' : (d.length > 10 ? new Date(d) : new Date(`${d}T00:00:00+05:30`)).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }))
-const fmtWhen = (s: string) => new Date(s).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
+export const fmtDay = (d: string | null | undefined) => (!d ? '—' : (d.length > 10 ? new Date(d) : new Date(`${d}T00:00:00+05:30`)).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }))
+export const fmtWhen = (s: string) => new Date(s).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
-const Badge = ({ s }: { s: BookingStatus }) => <span className={`status-badge status-${statusTone(s)}`}><span className="status-dot" />{STATUS[s]}</span>
+export const Badge = ({ s }: { s: BookingStatus }) => <span className={`status-badge status-${statusTone(s)}`}><span className="status-dot" />{STATUS[s]}</span>
 const Empty = ({ cols, text }: { cols: number; text: string }) => <tr><td colSpan={cols} style={{ textAlign: 'center', padding: 26, color: '#8b98aa' }}>{text}</td></tr>
 
 export function CampusConnectPanel(p: Props) {
   const notify = useNotify()
   const c = p.counts
-  const TABS: [string, string, number?][] = [['bookings', 'Bookings', c.bookings], ['calendar', 'Calendar'], ['accounts', 'Accounts', c.accounts], ['colleges', 'Colleges', c.profiles], ['placement', 'Placement'], ['catalogue', 'Catalogue'], ['documents', 'Documents'], ['inbox', 'Feedback & messages', c.messages], ['notices', 'Notices'], ['reports', 'Reports']]
+  const TABS: [string, string, number?][] = [['requests', 'Requests', c.accounts], ['bookings', 'Bookings', c.bookings], ['calendar', 'Calendar'], ['accounts', 'Accounts'], ['colleges', 'Colleges', c.profiles], ['placement', 'Placement'], ['catalogue', 'Catalogue'], ['documents', 'Documents'], ['inbox', 'Feedback & messages', c.messages], ['notices', 'Notices'], ['reports', 'Reports']]
   const copy = async () => { try { await navigator.clipboard.writeText(p.link); notify('Link copied') } catch { notify(`Copy the link by hand: ${p.link}`) } }
   return (
     <section className="page-container table-page">
       <div className="page-heading"><div>
         <p className="eyebrow">Events / Campus Connect</p><h1>Campus Connect</h1>
-        <p className="subheading">The colleges’ portal. TPOs and college staff sign up on the open link, book activities, and follow placement drives. You verify them, approve bookings and run them as seminars.</p>
+        <p className="subheading">Colleges ask to join on the open link. Approve them here, then open a college to see its bookings, seminars and everything else.</p>
+      </div><div className="row-actions cx-tools">
+        <button type="button" className="button secondary" onClick={copy}><Copy size={14} /> Copy sign-up link</button>
+        <a className="button secondary" href="/guides/campus-connect-staff-guide.pdf" target="_blank" rel="noreferrer noopener"><FileText size={14} /> Staff guide</a>
+        <a className="button secondary" href="/guides/campus-connect-college-guide.pdf" target="_blank" rel="noreferrer noopener"><FileText size={14} /> College guide</a>
       </div></div>
-      <div className="panel cc-share">
+      {p.tab === 'accounts' && <div className="panel cc-share">
         <div className="cc-share-qr" dangerouslySetInnerHTML={{ __html: p.qr }} role="img" aria-label="QR code of the open sign-up link" />
-        <div><strong>Open sign-up link for TPOs, college staff and others</strong><code>{p.link}</code><div className="row-actions" style={{ flexWrap: 'wrap' }}><button type="button" className="button secondary" onClick={copy}><Copy size={14} /> Copy link</button><a className="button secondary" href={p.link} target="_blank" rel="noreferrer noopener"><ExternalLink size={14} /> Open the page</a><a className="button secondary" href="/guides/campus-connect-staff-guide.pdf" target="_blank" rel="noreferrer noopener"><FileText size={14} /> Staff guide (PDF)</a><a className="button secondary" href="/guides/campus-connect-college-guide.pdf" target="_blank" rel="noreferrer noopener"><FileText size={14} /> College guide (PDF)</a></div></div>
-      </div>
+        <div><strong>Open sign-up link for TPOs, college staff and others</strong><code>{p.link}</code><div className="row-actions" style={{ flexWrap: 'wrap' }}><button type="button" className="button secondary" onClick={copy}><Copy size={14} /> Copy link</button><a className="button secondary" href={p.link} target="_blank" rel="noreferrer noopener"><ExternalLink size={14} /> Open the page</a></div></div>
+      </div>}
       <div className="cc-tabs" role="tablist">
-        {TABS.map(([k, label, n]) => <Link key={k} href={`/campus-connect?tab=${k}`} role="tab" aria-selected={p.tab === k} className={p.tab === k ? 'on' : ''}>{label}{n ? <b>{n}</b> : null}</Link>)}
+        {TABS.map(([k, label, n]) => <Link key={k} href={k === 'requests' ? '/campus-connect' : `/campus-connect?tab=${k}`} role="tab" aria-selected={p.tab === k} className={p.tab === k ? 'on' : ''}>{label}{n ? <b>{n}</b> : null}</Link>)}
       </div>
+      {p.tab === 'requests' && <Requests {...p} />}
       {p.tab === 'bookings' && <Bookings {...p} />}
       {p.tab === 'calendar' && p.calendar && <MasterCalendar initial={p.calendar} can={p.can} />}
       {p.tab === 'accounts' && <Accounts {...p} />}
@@ -59,6 +64,53 @@ export function CampusConnectPanel(p: Props) {
       {p.tab === 'reports' && p.reports && <Reports r={p.reports} />}
     </section>
   )
+}
+
+// ---- requests: only the colleges waiting, then the approved ones; Approve or View opens the college's own page ----------------
+function Requests(p: Props) {
+  const router = useNavRouter()
+  const [turnDown, setTurnDown] = useState<ContactRow | null>(null)
+  const [q, setQ] = useState('')
+  const [err, setErr] = useState('')
+  const [pending, start] = useTransition()
+  const open = (id: string) => `/campus-connect/college/${id}`
+  const waiting = p.contacts.filter((c) => c.status === 'pending')
+  const asked = new Set(waiting.map((c) => c.collegeId))
+  const text = q.trim().toLowerCase()
+  const colleges = p.colleges.filter((c) => !asked.has(c.id) && (!text || [c.name, c.city, c.siteHost].some((x) => x?.toLowerCase().includes(text)))).sort((a, b) => b.waiting - a.waiting)
+  return <>
+    <div className="panel table-panel cx-requests">
+      <div className="panel-header" style={{ padding: 16 }}><div><h2>College requests</h2><span>{waiting.length ? `${waiting.length} waiting. Approve one, or press View to see everything about the college first.` : 'Nothing is waiting right now.'}</span></div></div>
+      <Err msg={err} />
+      <div className="table-scroll"><table className="cc-tbl">
+        <thead><tr><th>College</th><th>Asked by</th><th>Role</th><th>Asked on</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
+        <tbody>{waiting.map((c) => <tr key={c.id}>
+          <td><strong>{c.college}</strong>{c.site && <small><Globe size={11} /> {c.site}</small>}</td>
+          <td>{c.name}<small>{c.phone} · {c.email}</small></td>
+          <td>{c.typeLabel}<small>{[c.designation, c.department].filter(Boolean).join(' · ')}</small></td>
+          <td>{fmtDay(c.createdAt)}</td>
+          <td><div className="row-actions" style={{ justifyContent: 'flex-end' }}>
+            {p.can.staff && <button type="button" className="button primary cx-approve" disabled={pending} onClick={() => start(async () => { const r = await decideContactAction(c.id, 'approve'); if (!r.ok) return setErr(r.error); setErr(''); router.push(`${open(c.collegeId)}?mail=${r.data!.mail ?? ''}`) })}><Check size={14} /> {pending ? 'Approving…' : 'Approve'}</button>}
+            {p.can.staff && <button type="button" className="filter-button" disabled={pending} onClick={() => setTurnDown(c)}><X size={13} /> Turn down</button>}
+            <Link className="filter-button" href={open(c.collegeId)}>View</Link>
+          </div></td>
+        </tr>)}{!waiting.length && <Empty cols={5} text="No requests waiting. New ones appear here, and in the bell." />}</tbody>
+      </table></div>
+    </div>
+    <div className="panel table-panel">
+      <div className="table-toolbar"><div><strong>Colleges</strong></div><div className="toolbar-controls"><input className="toolbar-select cx-search" type="search" value={q} placeholder="Search a college" aria-label="Search a college" onChange={(e) => setQ(e.target.value)} /></div></div>
+      <div className="table-scroll"><table className="cc-tbl">
+        <thead><tr><th>College</th><th>People</th><th>Activities</th><th>Bookings waiting</th><th>Leads</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
+        <tbody>{colleges.map((c) => <tr key={c.id}>
+          <td><Link href={open(c.id)} className="cx-name">{c.name}</Link><small>{[c.city, c.state].filter(Boolean).join(', ') || c.siteHost || ''}</small></td>
+          <td>{c.contacts}</td><td>{c.completed} done<small>{c.upcoming} coming</small></td>
+          <td>{c.waiting ? <span className="status-badge status-amber"><span className="status-dot" />{c.waiting} waiting</span> : '—'}</td><td>{c.leads}</td>
+          <td><div className="row-actions" style={{ justifyContent: 'flex-end' }}><Link className="filter-button" href={open(c.id)}>View</Link></div></td>
+        </tr>)}{!colleges.length && <Empty cols={6} text={text ? 'No college matches.' : 'No colleges yet. They appear when someone signs up.'} />}</tbody>
+      </table></div>
+    </div>
+    {turnDown && <TurnDown c={turnDown} onClose={() => setTurnDown(null)} />}
+  </>
 }
 
 // ---- bookings -------------------------------------------------------------------------------------------------------
@@ -74,7 +126,7 @@ function Bookings(p: Props) {
       <thead><tr><th>Booking</th><th>College</th><th>Activity</th><th>Date</th><th>Students</th><th>Team</th><th>Status</th><th /></tr></thead>
       <tbody>{p.bookings.map((b) => <tr key={b.id}>
         <td><span className="id-text">{b.bookingNo}</span><small>{fmtDay(b.createdAt)}</small></td>
-        <td><strong>{b.college}</strong><small>{b.contact ?? ''}{b.contactPhone ? ` · ${b.contactPhone}` : ''}</small></td>
+        <td><Link href={`/campus-connect/college/${b.collegeId}`} className="cx-name">{b.college}</Link><small>{b.contact ?? ''}{b.contactPhone ? ` · ${b.contactPhone}` : ''}</small></td>
         <td>{ACTIVITY[b.activity].label}<small>{b.topic ?? b.programme ?? ''}</small></td>
         <td>{fmtDay(b.confirmedDate ?? b.preferredDate)}<small>{SLOT[b.confirmedTime ?? b.preferredTime]}{!b.confirmedDate && b.alternateDate ? ` · or ${fmtDay(b.alternateDate)}` : ''}</small>{b.rescheduleDate && <small className="text-amber">Asks for {fmtDay(b.rescheduleDate)}</small>}</td>
         <td>{b.studentsAttended ?? b.expectedStrength ?? '—'}<small>{b.studentsAttended != null ? 'attended' : b.expectedStrength != null ? 'expected' : ''}</small></td>
@@ -87,7 +139,7 @@ function Bookings(p: Props) {
   </div>
 }
 
-function BookingModal({ b, can, branches, staff, onClose }: Props & { b: BookingRow; onClose: () => void }) {
+export function BookingModal({ b, can, branches, staff, onClose }: Pick<Props, 'can' | 'branches' | 'staff'> & { b: BookingRow; onClose: () => void }) {
   const router = useNavRouter()
   const notify = useNotify()
   const [f, setF] = useState({ date: b.rescheduleDate ?? b.confirmedDate ?? b.preferredDate, time: (b.confirmedTime ?? b.preferredTime) as SlotTime, branchId: b.branchId ?? '', assignedTo: b.assignedTo ?? '', note: '', attended: b.studentsAttended == null ? '' : String(b.studentsAttended) })
@@ -148,6 +200,17 @@ function BookingModal({ b, can, branches, staff, onClose }: Props & { b: Booking
   </Modal>
 }
 
+/** What the colours on a calendar mean: a seminar always looks different from a booking. */
+export function CalendarLegend({ closed = false }: { closed?: boolean }) {
+  return <div className="cc-legend cx-legend">
+    <span><i className="chip sem cx-dot"><Radio size={9} aria-hidden /></i>Seminar or workshop</span>
+    <span><i className="chip amber cx-dot" />Booking: waiting for an answer</span>
+    <span><i className="chip blue cx-dot" />Booking: approved</span>
+    <span><i className="chip green cx-dot" />Booking: confirmed</span>
+    {closed && <span><i className="cx-dot cx-closed" />Closed date</span>}
+  </div>
+}
+
 // ---- calendar ---------------------------------------------------------------------------------------------------------
 function MasterCalendar({ initial, can }: { initial: Calendar; can: Can }) {
   const notify = useNotify()
@@ -155,6 +218,7 @@ function MasterCalendar({ initial, can }: { initial: Calendar; can: Can }) {
   const [d, setD] = useState(initial)
   const [cap, setCap] = useState(String(initial.capacity))
   const [closing, setClosing] = useState<string | null>(null)
+  const [show, setShow] = useState<'all' | 'seminars' | 'bookings'>('all')
   const [reason, setReason] = useState('')
   const [err, setErr] = useState('')
   const [pending, start] = useTransition()
@@ -162,10 +226,12 @@ function MasterCalendar({ initial, can }: { initial: Calendar; can: Can }) {
   const shift = (by: number) => { const [y, mm] = month.split('-').map(Number); const next = new Date(Date.UTC(y, mm - 1 + by, 1)).toISOString().slice(0, 7); setMonth(next); load(next) }
   const [y, m] = month.split('-').map(Number)
   const lead = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(), total = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  const seminarIds = new Set(d.seminars.map((s) => s.id))
   return <div className="panel" style={{ padding: 18 }}>
     <div className="cc-cal-head"><button type="button" className="filter-button icon-only" aria-label="Previous month" disabled={pending} onClick={() => shift(-1)}><ChevronLeft size={16} /></button><h2>{new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</h2><button type="button" className="filter-button icon-only" aria-label="Next month" disabled={pending} onClick={() => shift(1)}><ChevronRight size={16} /></button></div>
     {can.plan && <form className="row-actions" style={{ justifyContent: 'center', marginBottom: 12 }} onSubmit={(e) => { e.preventDefault(); start(async () => { const r = await setDailyCapacityAction(Number(cap)); if (!r.ok) return setErr(r.error); setErr(''); notify('Saved') }) }}><label className="cc-cap">Activities a day<input type="number" min={1} max={50} value={cap} onChange={(e) => setCap(e.target.value)} /></label><button className="filter-button" disabled={pending}>Save</button></form>}
     <Err msg={err} />
+    <div className="seg cx-seg" role="group" aria-label="What to show">{([['all', 'Everything'], ['seminars', 'Seminars only'], ['bookings', 'College bookings only']] as const).map(([k, label]) => <button key={k} type="button" className={show === k ? 'on' : ''} aria-pressed={show === k} onClick={() => setShow(k)}>{label}</button>)}</div>
     <div className="cc-master" aria-busy={pending}>
       {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((x) => <b key={x}>{x}</b>)}
       {Array.from({ length: lead }, (_, i) => <span key={`x${i}`} />)}
@@ -178,10 +244,15 @@ function MasterCalendar({ initial, can }: { initial: Calendar; can: Can }) {
             ? <button type="button" className="cc-mclose" disabled={pending} onClick={() => start(async () => { const r = await setBlockedDateAction(date, null); if (!r.ok) return setErr(r.error); load(month) })}>Open</button>
             : <button type="button" className="cc-mclose" onClick={() => { setClosing(date); setReason('') }}>Close</button>)}</span>
           {closed && <small>{closed.reason}</small>}
-          {list.map((b) => <Link key={b.id} href="/campus-connect?tab=bookings" className={`chip ${statusTone(b.status)}`} title={`${b.college}: ${ACTIVITY[b.activity].label} (${STATUS[b.status]})`}>{b.college}</Link>)}
+          {show !== 'bookings' && d.seminars.filter((s) => s.day === date).map((s) => {
+            const label = `${s.at} · ${s.title}${s.college ? ` (${s.college})` : ''}: ${s.joined} signed up`
+            return can.eventOpen ? <Link key={s.id} href={`/events/${s.id}`} className="chip sem" title={label}><Radio size={11} aria-hidden /><span>{s.title}</span></Link> : <span key={s.id} className="chip sem" title={label}><Radio size={11} aria-hidden /><span>{s.title}</span></span>
+          })}
+          {show !== 'seminars' && list.filter((b) => !(b.eventId && seminarIds.has(b.eventId))).map((b) => <Link key={b.id} href={`/campus-connect/college/${b.collegeId}`} className={`chip ${statusTone(b.status)}`} title={`${b.college}: ${ACTIVITY[b.activity].label} (${STATUS[b.status]})`}>{b.college}</Link>)}
         </div>
       })}
     </div>
+    <CalendarLegend closed />
     {closing && <Modal title={`Close ${fmtDay(closing)}`} onClose={() => setClosing(null)}>
       <form onSubmit={(e) => { e.preventDefault(); start(async () => { const r = await setBlockedDateAction(closing, reason); if (!r.ok) return setErr(r.error); setErr(''); setClosing(null); load(month) }) }}>
         <p className="section-hint">Colleges see this date as not available. They do not see why.</p>
@@ -235,7 +306,7 @@ function Accounts(p: Props) {
     {shown && <Modal title="The login" onClose={() => setShown(null)}><p className="section-hint">Give these to them now: the password is not shown again. They choose their own at the first sign-in.</p><dl className="wl-facts"><div><dt>E-mail</dt><dd>{shown.email}</dd></div><div><dt>Password</dt><dd><code>{shown.password}</code></dd></div></dl><div className="modal-actions"><button type="button" className="button primary" onClick={() => setShown(null)}>Done</button></div></Modal>}
   </div>
 }
-function TurnDown({ c, onClose }: { c: ContactRow; onClose: () => void }) {
+export function TurnDown({ c, onClose }: { c: ContactRow; onClose: () => void }) {
   const router = useNavRouter()
   const [why, setWhy] = useState('')
   const [err, setErr] = useState('')
@@ -272,7 +343,7 @@ function Colleges(p: Props) {
     <div className="table-scroll"><table className="cc-tbl">
       <thead><tr><th>College</th><th>Branch &amp; manager</th><th>Contacts</th><th>Activities</th><th>Students</th><th>Rating</th><th>Leads</th><th>Score</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
       <tbody>{p.colleges.map((c) => <tr key={c.id}>
-        <td><strong>{c.name}</strong>{c.siteHost && <small><Globe size={11} /> {c.siteHost}</small>}<small>{[c.city, c.state].filter(Boolean).join(', ')}</small>{c.status === 'pending' && <span className="status-badge status-amber"><span className="status-dot" />Not verified</span>}{c.status === 'blocked' && <span className="status-badge status-red"><span className="status-dot" />Blocked</span>}{c.pendingChanges && <span className="status-badge status-blue"><span className="status-dot" />Profile changes waiting</span>}</td>
+        <td><Link href={`/campus-connect/college/${c.id}`} className="cx-name">{c.name}</Link>{c.siteHost && <small><Globe size={11} /> {c.siteHost}</small>}<small>{[c.city, c.state].filter(Boolean).join(', ')}</small>{c.status === 'pending' && <span className="status-badge status-amber"><span className="status-dot" />Not verified</span>}{c.status === 'blocked' && <span className="status-badge status-red"><span className="status-dot" />Blocked</span>}{c.pendingChanges && <span className="status-badge status-blue"><span className="status-dot" />Profile changes waiting</span>}</td>
         <td>{c.branch ?? '—'}<small>{c.manager ?? 'No manager yet'}</small></td><td>{c.contacts}</td><td>{c.completed} done<small>{c.upcoming} coming · {c.bookings} in all</small></td><td>{c.students}</td><td>{c.rating ?? '—'}</td><td>{c.leads}</td><td><b>{c.score}</b><small>{c.tier}</small></td>
         <td><div className="row-actions" style={{ justifyContent: 'flex-end' }}>
           {p.can.update && c.pendingChanges && <><button type="button" className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await decideCollegeChangesAction(c.id, true); if (!r.ok) return setErr(r.error); setErr(''); router.refresh() })} title={JSON.stringify(c.pendingChanges)}><Check size={13} /> Apply changes</button><button type="button" className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await decideCollegeChangesAction(c.id, false); if (!r.ok) return setErr(r.error); setErr(''); router.refresh() })}><X size={13} /> Set aside</button></>}
@@ -284,7 +355,7 @@ function Colleges(p: Props) {
     {edit && <CollegeModal c={edit === 'new' ? null : edit} branches={p.branches} staff={p.staff} onClose={() => setEdit(null)} />}
   </div>
 }
-function CollegeModal({ c, branches, staff, onClose }: { c: College | null; branches: Opt[]; staff: Opt[]; onClose: () => void }) {
+export function CollegeModal({ c, branches, staff, onClose }: { c: College | null; branches: Opt[]; staff: Opt[]; onClose: () => void }) {
   const router = useNavRouter()
   const [f, setF] = useState({ name: c?.name ?? '', website: c?.website ?? '', address: c?.address ?? '', city: c?.city ?? '', state: c?.state ?? '', pincode: c?.pincode ?? '', university: c?.university ?? '', accreditation: c?.accreditation ?? '', departments: c?.departments ?? '', coursesOffered: c?.coursesOffered ?? '', studentStrength: c?.studentStrength == null ? '' : String(c.studentStrength), placementCoordinator: c?.placementCoordinator ?? '', otherContacts: c?.otherContacts ?? '', branchId: c?.branchId ?? '', managerId: c?.managerId ?? '' })
   const [err, setErr] = useState('')

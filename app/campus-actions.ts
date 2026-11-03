@@ -66,7 +66,7 @@ export async function campusSignupAction(input: SignupInput & { leaveEmpty?: str
   const made = r.data!.created
   if (made) {
     after(() => mailAccountNow(made, 'We have received your Campus Connect request. Our team will check it, and we will e-mail you as soon as your login is ready. You cannot sign in until then.'))
-    await mailStaff({ title: `New Campus Connect sign-up: ${made.name}`, details: `${made.role} at ${made.college}\nVerify or turn it down under Accounts: their login stays off until then.` }, 'accounts')
+    await mailStaff({ title: `New Campus Connect sign-up: ${made.name}`, details: `${made.role} at ${made.college}\nApprove or turn it down under Requests: their login stays off until then.` }, 'requests')
   }
   return { ok: true }
 }
@@ -99,7 +99,7 @@ export async function decideContactAction(id: string, action: 'approve' | 'rejec
   // waited for, not sent afterwards: whoever approved should see whether the e-mail really went
   const mail = r.data!.firstApproval ? await mailApprovedNow(r.data!, await appOrigin()) : null
   if (action === 'reject') await mailAccount(r.data!, false, reason)
-  return { ok: true as const, data: { name: r.data!.name, email: r.data!.email, mail } }
+  return { ok: true as const, data: { name: r.data!.name, email: r.data!.email, collegeId: r.data!.collegeId, mail } }
 }
 export async function resetContactPasswordAction(id: string) {
   const { actor } = await getActor()

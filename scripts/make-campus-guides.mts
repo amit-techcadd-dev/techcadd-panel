@@ -72,8 +72,10 @@ try {
   const staff = await fresh(1440, 900)
   await login(staff, ADMIN)
   await staff.waitForURL((x) => x.pathname !== '/login')
+  await staff.goto(`${BASE}/campus-connect`, { waitUntil: 'networkidle' })
   await staff.goto(`${BASE}/campus-connect?tab=accounts`, { waitUntil: 'networkidle' })
   await keep(staff.locator('.cc-share'), 'share')
+  await staff.goto(`${BASE}/campus-connect`, { waitUntil: 'networkidle' })
   await staff.locator('.notification-button').click()
   await staff.locator('.pop-row', { hasText: 'College sign-ups' }).waitFor()
   await staff.evaluate(() => document.querySelectorAll('.notif-pop .pop-row').forEach((r) => { if (!r.textContent?.includes('College')) r.remove() }))
@@ -81,10 +83,12 @@ try {
   await keep(staff.locator('.notif-pop'), 'bell')
   await staff.locator('.notification-button').click()
   await onlySample(staff)
-  await keep(staff.locator('.table-panel').first(), 'accounts')
+  await keep(staff.locator('.cx-requests'), 'accounts')
   await staff.reload({ waitUntil: 'networkidle' })
-  await staff.locator('tr', { hasText: TPO }).getByRole('button', { name: 'Verify' }).click()
+  await staff.locator('tr', { hasText: TPO }).getByRole('button', { name: 'Approve' }).click()
+  await staff.waitForURL(/\/campus-connect\/college\//)
   await staff.locator('tr', { hasText: TPO }).getByText('Active').waitFor()
+  const collegeUrl = staff.url().split('?')[0]
 
   // ---- the portal ------------------------------------------------------------------------------------------------------
   const tpo = await fresh()
@@ -134,8 +138,10 @@ try {
   const evId = new URL(staff.url()).pathname.split('/')[2]
   await staff.goto(`${BASE}/events/${evId}`, { waitUntil: 'networkidle' })
   await keep(staff.locator('.page-container').first(), 'seminar')
-  await staff.goto(`${BASE}/campus-connect?tab=calendar`, { waitUntil: 'networkidle' })
-  await onlySample(staff)
+  await staff.goto(collegeUrl, { waitUntil: 'networkidle' })
+  await keep(staff, 'collegePage')
+  await staff.locator('.cc-tabs button', { hasText: 'Calendar' }).click()
+  await staff.locator('.cc-mday .chip.sem').first().waitFor()
   await keep(staff.locator('.cc-tabs + .panel').first(), 'staffCalendar')
   await staff.goto(`${BASE}/college-leads`, { waitUntil: 'networkidle' })
   await onlySample(staff)
@@ -292,14 +298,17 @@ const staffGuide = page([
     pic('bell', 'The bell', true),
   ].join('')),
   chapter(2, 'Sharing the sign-up link', 'One link for TPOs, college staff and everyone else.', [
-    pic('share', 'At the top of Events → Campus Connect'),
-    '<p>Press <b>Copy link</b> to send it on WhatsApp or by e-mail, or show the QR code. The guides for colleges and for staff can be downloaded from the same place.</p>',
+    pic('share', 'Campus Connect → Accounts'),
+    '<p>Press <b>Copy sign-up link</b> at the top of Campus Connect and send it on WhatsApp or by e-mail. The QR code to print or show is under <b>Accounts</b>. Both guides can be downloaded from the top of Campus Connect.</p>',
   ].join('')),
   chapter(3, 'Approving a college login', 'Nobody gets in until someone approves them.', [
-    steps('Open <b>Campus Connect → Accounts</b>. Requests waiting are at the top.', 'Check the person and college. A quick call is a good idea if you do not know them.', 'Press <b>Verify</b>. Or press <b>Turn down</b> and write why: they are told by e-mail.'),
-    pic('accounts', 'The Accounts tab'),
-    '<p>When you verify, they immediately get a success e-mail with their login details, first steps and the college guide as a PDF. A message on your screen confirms it went out.</p>',
-    note('If the screen says the e-mail could not be sent, the login is still on. Tell them yourself, and check Settings → E-mail.'),
+    steps('Open <b>Campus Connect</b>. It opens on <b>Requests</b>: colleges waiting for an answer.', 'Press <b>View</b> to see everything about the college. A quick call is a good idea if you do not know them.', 'Press <b>Approve</b>. The college’s own page opens. Or press <b>Turn down</b> and write why: they are told by e-mail.'),
+    pic('accounts', 'The Requests tab'),
+    '<p>When you verify, they immediately get a success e-mail with their login details, first steps and the college guide as a PDF. The college’s page tells you it went out.</p>',
+    '<h3>The college’s own page</h3><p>Press <b>View</b> on any college for everything about it: its people, bookings, seminars, its own calendar, placement drives, documents, feedback and messages. Open a booking there to answer it.</p>',
+    pic('collegePage', 'A college’s page'),
+    note('If the page says the e-mail could not be sent, the login is still on. Tell them yourself, and check Settings → E-mail.'),
+    '<p>The <b>Accounts</b> tab lists every login:</p>',
     table(['Button', 'What it does'], [
       ['Make an account', 'Make a login yourself. The password shows once: give it to them. They also get a welcome e-mail.'],
       ['New password', 'Makes a new password for someone locked out. They change it at their next sign-in.'],
@@ -328,8 +337,9 @@ const staffGuide = page([
     pic('seminar', 'The seminar page'),
     tip('If you move the booking, the seminar moves with it. If the booking is cancelled, the seminar stops taking sign-ups by itself.'),
   ].join('')),
-  chapter(6, 'Calendar, dates and capacity', 'Campus Connect → Calendar shows every college’s bookings in one place.', [
-    pic('staffCalendar', 'The master calendar'),
+  chapter(6, 'Calendar, dates and capacity', 'Campus Connect → Calendar shows every college’s bookings and every seminar in one place.', [
+    '<p>Seminars and workshops always look different: purple with a broadcast sign, and they open the seminar. Bookings are coloured by status: yellow waiting, blue approved, green confirmed. Use <b>Everything</b>, <b>Seminars only</b> or <b>College bookings only</b> to choose. Each college’s page has its own calendar too.</p>',
+    pic('staffCalendar', 'A college’s calendar, with its seminar'),
     table(['Task', 'How'], [
       ['Close a date', 'Press <b>Close</b> on the day and write why. Colleges see it as not available, but do not see the reason.'],
       ['Open it again', 'Press <b>Open</b> on the day.'],
@@ -338,7 +348,7 @@ const staffGuide = page([
   ].join('')),
   chapter(7, 'Colleges, catalogue, placement and documents', 'The other tabs of Campus Connect.', [
     table(['Tab', 'What to do there'], [
-      ['Colleges', 'Add colleges, and <b>assign a relationship manager</b> so TPOs see who to contact. Accept or refuse profile changes a college asks for.'],
+      ['Colleges', 'Add colleges, press a name to open its page, and <b>assign a relationship manager</b> so TPOs see who to contact. Accept or refuse profile changes a college asks for.'],
       ['Placement', 'Add drives for one college or all, publish them, and make a student registration link.'],
       ['Catalogue', 'Add descriptions, duration and audience to programmes. Colleges see these.'],
       ['Documents', 'Upload certificates, photographs and reports for a college.'],

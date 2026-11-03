@@ -44,6 +44,7 @@ export const ACTIVITIES: Record<ActivityKind, { label: string; about: string; ev
   career_guidance: { label: 'Career Guidance Session', about: 'Career counselling, skill gap analysis and future opportunities.', event: 'seminar' },
   tech_demo: { label: 'Technology Demonstration', about: 'AI-powered robots, new technologies, live demos and innovations.', event: 'seminar' },
 }
+const EVENT_LABEL: Record<EventKind, string> = { seminar: 'Seminar', workshop: 'Workshop', webinar: 'Webinar', bootcamp: 'Bootcamp', competition: 'Competition', other: 'Event' }
 export const CONTACT_TYPES: Record<ContactType, string> = { tpo: 'TPO (Training & Placement Officer)', staff: 'College staff / faculty', hod: 'Head of Department', principal: 'Principal / Director', coordinator: 'Placement coordinator', other: 'Other' }
 export const BOOKING_STATUS: Record<BookingStatus, string> = { draft: 'Draft', submitted: 'Submitted', under_review: 'Under review', approved: 'Approved', confirmed: 'Confirmed', reschedule_requested: 'Rescheduling requested', completed: 'Completed', cancelled: 'Cancelled', rejected: 'Rejected' }
 export const SLOT_LABEL: Record<SlotTime, string> = { morning: 'Morning', afternoon: 'Afternoon', full_day: 'Full day' }
@@ -170,10 +171,11 @@ export async function resetContactPassword(actor: Actor, rawId: string, on?: Tx)
 }
 
 export type ContactRow = { id: string; collegeId: string; college: string; site: string | null; type: ContactType; typeLabel: string; name: string; designation: string | null; department: string | null; phone: string; email: string; status: string; statusReason: string | null; selfSignup: boolean; createdAt: string; lastLoginAt: string | null }
-export async function listContacts(actor: Actor, on?: Tx): Promise<ContactRow[]> {
+export async function listContacts(actor: Actor, on?: Tx, college?: string): Promise<ContactRow[]> {
   assertCan(actor, 'read', 'campus')
   return sys(on, async (tx) => (await tx.execute<Record<string, never>>(sql`
     select k.*, c.name as college, c.site_host, u.last_login_at from campus_contacts k join colleges c on c.id = k.college_id join users u on u.id = k.user_id
+    where (${college ?? null}::uuid is null or k.college_id = ${college ?? null}::uuid)
     order by (k.status = 'pending') desc, k.created_at desc limit 2000`)).rows.map((r) => ({
     id: r.id, collegeId: r.college_id, college: r.college, site: r.site_host, type: r.type, typeLabel: contactLabel({ type: r.type, otherType: r.other_type }), name: r.name, designation: r.designation, department: r.department, phone: r.phone, email: r.email, status: r.status, statusReason: r.status_reason, selfSignup: r.self_signup, createdAt: iso(r.created_at)!, lastLoginAt: iso(r.last_login_at),
   })))
@@ -246,7 +248,7 @@ export async function setCollegeBlocked(actor: Actor, rawId: string, blocked: bo
 
 /** The Campus Partnership Score: activities, students reached, placement work, ratings and how steady the work is. */
 export const partnerTier = (score: number) => (score >= 100 ? 'Strategic Campus Partner' : score >= 50 ? 'Platinum Campus Partner' : score >= 20 ? 'Active Campus Partner' : 'New Campus Partner')
-export type CollegeRow = typeof colleges.$inferSelect & { branch: string | null; manager: string | null; contacts: number; bookings: number; completed: number; upcoming: number; students: number; drives: number; rating: number | null; leads: number; score: number; tier: string }
+export type CollegeRow = typeof colleges.$inferSelect & { branch: string | null; manager: string | null; contacts: number; bookings: number; completed: number; upcoming: number; students: number; drives: number; rating: number | null; leads: number; waiting: number; score: number; tier: string }
 const COLLEGE_SQL = (where: ReturnType<typeof sql>) => sql`
   with f as (
     select c.id,
@@ -258,15 +260,16 @@ const COLLEGE_SQL = (where: ReturnType<typeof sql>) => sql`
       (select count(*)::int from campus_bookings b where b.college_id = c.id and b.status = 'completed' and b.activity = 'placement_drive') as drives,
       (select round(avg(x.overall), 1) from campus_feedback x where x.college_id = c.id) as rating,
       (select count(distinct to_char(coalesce(b.confirmed_date, b.preferred_date), 'YYYY-MM'))::int from campus_bookings b where b.college_id = c.id and b.status = 'completed') as months,
-      (select count(*)::int from college_leads l where l.college_id = c.id) as leads
+      (select count(*)::int from college_leads l where l.college_id = c.id) as leads,
+      (select count(*)::int from campus_bookings b where b.college_id = c.id and b.status in ('submitted', 'under_review', 'reschedule_requested')) as waiting
     from colleges c)
-  select c.*, br.name as branch, u.name as manager, f.contacts, f.bookings, f.completed, f.upcoming, f.students, f.drives, f.rating, f.leads,
+  select c.*, br.name as branch, u.name as manager, f.contacts, f.bookings, f.completed, f.upcoming, f.students, f.drives, f.rating, f.leads, f.waiting,
     (f.completed * 10 + least(f.students / 20, 30) + f.drives * 10 + round(coalesce(f.rating, 0) * 4) + f.months * 3)::int as score
   from colleges c join f on f.id = c.id left join branches br on br.id = c.branch_id left join users u on u.id = c.manager_id
   where ${where}`
 const toCollege = (r: Record<string, never>): CollegeRow => ({
   id: r.id, name: r.name, website: r.website, siteHost: r.site_host, address: r.address, city: r.city, state: r.state, pincode: r.pincode, university: r.university, accreditation: r.accreditation, departments: r.departments, coursesOffered: r.courses_offered, studentStrength: r.student_strength, placementCoordinator: r.placement_coordinator, otherContacts: r.other_contacts, branchId: r.branch_id, managerId: r.manager_id, status: r.status, pendingChanges: r.pending_changes, createdBy: r.created_by, createdAt: r.created_at, updatedAt: r.updated_at,
-  branch: r.branch, manager: r.manager, contacts: r.contacts, bookings: r.bookings, completed: r.completed, upcoming: r.upcoming, students: r.students, drives: r.drives, rating: r.rating == null ? null : Number(r.rating), leads: r.leads, score: r.score, tier: partnerTier(r.score),
+  branch: r.branch, manager: r.manager, contacts: r.contacts, bookings: r.bookings, completed: r.completed, upcoming: r.upcoming, students: r.students, drives: r.drives, rating: r.rating == null ? null : Number(r.rating), leads: r.leads, waiting: r.waiting, score: r.score, tier: partnerTier(r.score),
 })
 export async function listColleges(actor: Actor, on?: Tx): Promise<CollegeRow[]> {
   assertCan(actor, 'read', 'campus')
@@ -533,7 +536,13 @@ export async function masterCalendar(actor: Actor, month: string, on?: Tx) {
     const to = (await tx.execute<{ d: string }>(sql`select (${from}::date + interval '1 month' - interval '1 day')::date::text as d`)).rows[0].d
     const bookings = (await tx.execute<Record<string, never>>(BOOKING_SQL(sql`coalesce(b.confirmed_date, b.preferred_date) between ${from}::date and ${to}::date and b.status not in ('draft', 'cancelled', 'rejected')`))).rows.map(toBooking)
     const closed = await tx.select({ day: campusBlockedDates.day, reason: campusBlockedDates.reason }).from(campusBlockedDates).where(between(campusBlockedDates.day, from, to))
-    return { bookings, closed, capacity: await dailyCapacity() }
+    // every seminar and workshop of the month, whether or not a college booked it: the calendar draws them apart from bookings
+    const seminars = (await tx.execute<{ id: string; title: string; kind: EventKind; day: string; at: string; college: string | null; joined: number }>(sql`
+      select e.id, e.title, e.kind, to_char(e.starts_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as day, to_char(e.starts_at at time zone 'Asia/Kolkata', 'FMHH12:MI am') as at, c.name as college,
+        (select count(*)::int from event_participants p where p.event_id = e.id) as joined
+      from events e left join colleges c on c.id = e.college_id
+      where (e.starts_at at time zone 'Asia/Kolkata')::date between ${from}::date and ${to}::date order by e.starts_at limit 500`)).rows
+    return { bookings, closed, capacity: await dailyCapacity(), seminars }
   })
 }
 
@@ -819,6 +828,42 @@ export async function campusReports(actor: Actor, on?: Tx) {
 }
 export type CampusReports = Awaited<ReturnType<typeof campusReports>>
 
+/** Everything about one college, for its page: the same rows as the tabs, for this college only. Null when there is no such college. */
+export async function collegeDetail(actor: Actor, rawId: string, on?: Tx) {
+  assertCan(actor, 'read', 'campus')
+  const parsed = uuid.safeParse(rawId)
+  if (!parsed.success) return null
+  const id = parsed.data
+  return sys(on, async (tx) => {
+    const [row] = (await tx.execute<Record<string, never>>(COLLEGE_SQL(sql`c.id = ${id}::uuid`))).rows
+    if (!row) return null
+    const contacts = await listContacts(actor, tx, id)
+    const bookings = (await tx.execute<Record<string, never>>(sql`${BOOKING_SQL(sql`b.college_id = ${id}::uuid and b.status <> 'draft'`)}
+      order by (b.status in ('submitted', 'under_review', 'reschedule_requested')) desc, coalesce(b.confirmed_date, b.preferred_date) desc limit 500`)).rows.map(toBooking)
+    const seminars = (await tx.execute<{ id: string; title: string; kind: EventKind; starts_at: Date; day: string; venue: string | null; token: string; has_quiz: boolean; is_open: boolean; closes_at: Date | null; booking_no: string | null; joined: number; certified: number; leads: number }>(sql`
+      select e.id, e.title, e.kind, e.starts_at, to_char(e.starts_at at time zone 'Asia/Kolkata', 'YYYY-MM-DD') as day, e.venue, e.token, e.has_quiz, e.is_open, e.closes_at, b.booking_no,
+        (select count(*)::int from event_participants p where p.event_id = e.id) as joined,
+        (select count(*)::int from event_participants p where p.event_id = e.id and p.cert_no is not null) as certified,
+        (select count(*)::int from college_leads l where l.event_id = e.id) as leads
+      from events e left join campus_bookings b on b.event_id = e.id
+      where e.college_id = ${id}::uuid or b.college_id = ${id}::uuid order by e.starts_at desc limit 300`)).rows
+    const drives = (await tx.execute<Record<string, never>>(DRIVE_SQL(sql`d.college_id is null or d.college_id = ${id}::uuid`))).rows.map(toDrive)
+    const documents = (await tx.execute<Record<string, never>>(sql`select ${DOC_COLS} from campus_documents d left join colleges c on c.id = d.college_id left join campus_bookings b on b.id = d.booking_id where d.college_id = ${id}::uuid order by d.created_at desc limit 300`)).rows.map(toDoc)
+    const messages = (await tx.execute<Record<string, never>>(MSG_SQL(sql`m.college_id = ${id}::uuid`))).rows.map(toMessage)
+    const feedback = (await tx.execute<Record<string, never>>(sql`select f.*, b.booking_no, b.activity from campus_feedback f join campus_bookings b on b.id = f.booking_id where f.college_id = ${id}::uuid order by f.created_at desc limit 300`)).rows
+    const notices = await tx.select({ id: campusNotices.id, title: campusNotices.title, body: campusNotices.body, createdAt: campusNotices.createdAt }).from(campusNotices).where(eq(campusNotices.collegeId, id)).orderBy(desc(campusNotices.createdAt)).limit(100)
+    return {
+      college: toCollege(row), contacts, bookings,
+      seminars: seminars.map((s) => ({ id: s.id, title: s.title, kindLabel: EVENT_LABEL[s.kind], startsAt: iso(s.starts_at)!, day: s.day, venue: s.venue, token: s.token, hasQuiz: s.has_quiz, open: s.is_open && (!s.closes_at || new Date(s.closes_at) > new Date()), bookingNo: s.booking_no, joined: s.joined, certified: s.certified, leads: s.leads })),
+      drives: drives.map((x) => ({ id: x.id, company: x.company, jobRole: x.jobRole, college: x.college, ctc: x.ctc, deadline: x.deadline, driveDate: x.driveDate, registered: x.registered })),
+      documents, messages,
+      feedback: feedback.map((r) => ({ id: r.id as string, bookingNo: r.booking_no as string, activity: r.activity as ActivityKind, overall: r.overall as number, content: r.content as number, speaker: r.speaker as number, suggestions: r.suggestions as string | null, createdAt: iso(r.created_at)! })),
+      notices: notices.map((x) => ({ ...x, createdAt: x.createdAt.toISOString() })),
+    }
+  })
+}
+export type CollegeDetail = NonNullable<Awaited<ReturnType<typeof collegeDetail>>>
+
 /** The bell in the panel: what is waiting on Campus Connect, for those whose tick lets them act on it. */
 export async function campusAlerts(actor: Actor, on?: Tx): Promise<{ label: string; count: number; tone: 'amber' | 'red'; goTo: string; href: string }[]> {
   if (!can(actor, 'read', 'campus')) return []
@@ -833,7 +878,7 @@ export async function campusAlerts(actor: Actor, on?: Tx): Promise<{ label: stri
   })
   const row = (show: boolean, label: string, count: unknown, tone: 'amber' | 'red', tab: string) => (show && n(count) > 0 ? [{ label, count: n(count), tone, goTo: 'Campus Connect', href: `/campus-connect?tab=${tab}` }] : [])
   return [
-    ...row(can(actor, 'staff', 'campus'), 'College sign-ups waiting to be verified', c.accounts, 'red', 'accounts'),
+    ...row(can(actor, 'staff', 'campus'), 'College sign-ups waiting to be verified', c.accounts, 'red', 'requests'),
     ...row(can(actor, 'approve', 'campus'), 'College bookings waiting for an answer', c.bookings, 'red', 'bookings'),
     ...row(can(actor, 'complete', 'campus'), 'College activities past their date, to mark completed', c.overdue, 'amber', 'bookings'),
     ...row(can(actor, 'update', 'campus'), 'College messages waiting for a reply', c.messages, 'amber', 'inbox'),

@@ -105,20 +105,32 @@ try {
   const staff = await fresh()
   await login(staff, ADMIN)
   await staff.waitForURL((x) => x.pathname !== '/login')
-  await staff.goto(`${BASE}/campus-connect?tab=accounts`, { waitUntil: 'load' })
+  await staff.goto(`${BASE}/campus-connect`, { waitUntil: 'load' })
+  await staff.locator('.cc-tabs a.on', { hasText: 'Requests' }).waitFor()
+  check('Campus Connect opens on the requests', true)
   const row = staff.locator('tr', { hasText: TPO })
   await row.waitFor()
   await shot(staff, '03-accounts')
   check('the menu has Campus Connect and College Leads', await staff.getByRole('link', { name: 'Campus Connect' }).first().isVisible() && await staff.getByRole('link', { name: 'College Leads' }).first().isVisible())
-  check('the open link is shown to share', (await staff.locator('.cc-share code').innerText()).endsWith('/campus/signup'))
+  check('the requests page is requests only: no big link card', await staff.locator('.cc-share').count() === 0)
   const bellLoaded = staff.locator('.notification-button')
   await bellLoaded.click()
   await staff.locator('.pop-row', { hasText: 'College sign-ups waiting to be verified' }).waitFor()
-  check('the bell tells staff a sign-up is waiting, and goes straight to Accounts', (await staff.locator('.pop-row', { hasText: 'College sign-ups waiting' }).getAttribute('href')) === '/campus-connect?tab=accounts')
+  check('the bell tells staff a sign-up is waiting, and goes straight to Requests', (await staff.locator('.pop-row', { hasText: 'College sign-ups waiting' }).getAttribute('href')) === '/campus-connect?tab=requests')
   await bellLoaded.click()
-  await row.getByRole('button', { name: 'Verify' }).click()
-  await row.getByText('Active').waitFor()
-  check('verified from the Accounts tab', true)
+  await shot(staff, '03b-requests')
+  await row.getByRole('link', { name: 'View' }).click()
+  await staff.waitForURL(/\/campus-connect\/college\//)
+  await staff.getByRole('heading', { name: COLLEGE }).waitFor()
+  check('View opens the college’s own page, before approving', (await staff.locator('.status-badge').first().innerText()).includes('Waiting'))
+  await staff.goBack({ waitUntil: 'load' })
+  await staff.locator('tr', { hasText: TPO }).getByRole('button', { name: 'Approve' }).click()
+  await staff.waitForURL(/\/campus-connect\/college\/.+mail=/)
+  await staff.getByRole('heading', { name: COLLEGE }).waitFor()
+  const collegeUrl = staff.url().split('?')[0]
+  check('Approve opens that page, and says what happened to the e-mail', await staff.locator('.cx-warn').isVisible())
+  check('the person is active there', await staff.locator('tr', { hasText: TPO }).getByText('Active').isVisible())
+  await shot(staff, '03c-college-overview')
 
   // ---- the portal -------------------------------------------------------------------------------------------------------
   const tpo = await fresh()
@@ -165,6 +177,10 @@ try {
   check('it has a booking number', /^CC-\d\d-\d{6}$/.test(no), no)
 
   // ---- approve, run as seminar ---------------------------------------------------------------------------------------------------
+  await staff.goto(collegeUrl, { waitUntil: 'load' })
+  await staff.locator('.cc-tabs button', { hasText: 'Bookings' }).click()
+  check('its booking is on the college’s page', await staff.locator('tr', { hasText: no }).isVisible())
+  await shot(staff, '07c-college-bookings')
   await staff.goto(`${BASE}/campus-connect?tab=bookings`, { waitUntil: 'load' })
   const bRow = staff.locator('tr', { hasText: no })
   await bRow.getByRole('button', { name: 'Open' }).click()
@@ -184,6 +200,26 @@ try {
   check('it opens as a seminar, with Make them College Leads on and the college chosen', await staff.locator('label', { hasText: 'Make them College Leads' }).locator('input').isChecked() && (await staff.getByLabel(/^For a college/).locator('option:checked').innerText()).includes(COLLEGE))
   const evId = new URL(staff.url()).pathname.split('/')[2]
   const { rows: [{ token }] } = await db.query(`select token from events where id = $1`, [evId])
+
+  await staff.goto(collegeUrl, { waitUntil: 'load' })
+  await staff.locator('.cc-tabs button', { hasText: 'Seminars' }).click()
+  await staff.locator('tr', { hasText: 'QA Generative AI' }).waitFor()
+  check('the seminar is on the college’s page', true)
+  await shot(staff, '09b-college-seminars')
+  await staff.locator('.cc-tabs button', { hasText: 'Calendar' }).click()
+  await staff.locator('.cc-mday .chip.sem').first().waitFor()
+  check('the college’s calendar shows the seminar in its own look', true)
+  await shot(staff, '09c-college-calendar')
+  for (const v of ['Placement', 'Documents', 'Feedback']) { await staff.locator('.cc-tabs button', { hasText: v }).click(); await staff.waitForTimeout(200) }
+  const whenMonth = when.slice(0, 7), nowMonth = new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 7)
+  await staff.goto(`${BASE}/campus-connect?tab=calendar`, { waitUntil: 'load' })
+  const hops = (Number(whenMonth.slice(0, 4)) - Number(nowMonth.slice(0, 4))) * 12 + Number(whenMonth.slice(5)) - Number(nowMonth.slice(5))
+  for (let i = 0; i < hops; i++) { await staff.getByRole('button', { name: 'Next month' }).click(); await staff.waitForTimeout(500) }
+  await staff.locator(`.cc-mday .chip.sem[title*="${COLLEGE}"]`).first().waitFor()
+  check('the main calendar draws the seminar apart from bookings', true)
+  await shot(staff, '09d-master-calendar')
+  await staff.getByRole('button', { name: 'College bookings only' }).click()
+  check('and it can show bookings only', await staff.locator('.cc-mday .chip.sem').count() === 0)
 
   // ---- a student signs up ----------------------------------------------------------------------------------------------------
   const stu = await fresh(420, 860)
@@ -229,12 +265,14 @@ try {
   check('both sides: on Leads with source College, the college and the site chip', ll.includes('College') && ll.includes(COLLEGE) && await onLeads.locator('.src-chip', { hasText: SITE }).isVisible(), ll.replace(/\s+/g, ' '))
 
   // ---- the other tabs, and the phone ---------------------------------------------------------------------------------------------
-  for (const t of ['calendar', 'colleges', 'placement', 'catalogue', 'documents', 'inbox', 'notices', 'reports']) {
+  for (const t of ['accounts', 'calendar', 'colleges', 'placement', 'catalogue', 'documents', 'inbox', 'notices', 'reports']) {
     await staff.goto(`${BASE}/campus-connect?tab=${t}`, { waitUntil: 'load' })
     await staff.waitForTimeout(1200)
     await shot(staff, `15-staff-${t}`)
     check(`staff tab opens: ${t}`, !/Application error|This page could not be found/.test(await staff.locator('body').innerText()))
   }
+  await staff.goto(`${BASE}/campus-connect?tab=accounts`, { waitUntil: 'load' })
+  check('the open link and its QR code are under Accounts', (await staff.locator('.cc-share code').innerText()).endsWith('/campus/signup'))
   await tpo.reload({ waitUntil: 'load' })
   await tpo.locator('.cc-side nav button', { hasText: 'Notifications' }).click()
   await tpo.getByText(new RegExp(`Booking ${no} is confirmed`)).waitFor()

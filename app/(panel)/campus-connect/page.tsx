@@ -7,16 +7,16 @@ import { withTenant } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
 import { campusCounts, campusReports, listBookings, listColleges, listContacts, listDocuments, listDrives, listFeedback, listMessages, listNotices, listProgrammes, masterCalendar } from '@/modules/campus/service'
 
-const TABS = ['bookings', 'calendar', 'accounts', 'colleges', 'placement', 'catalogue', 'documents', 'inbox', 'notices', 'reports'] as const
+const TABS = ['requests', 'bookings', 'calendar', 'accounts', 'colleges', 'placement', 'catalogue', 'documents', 'inbox', 'notices', 'reports'] as const
 type Tab = (typeof TABS)[number]
 
 // Campus Connect, head office's side: each tab loads only its own data. ?tab=…
 export default async function Page({ searchParams }: { searchParams: Promise<{ tab?: string; status?: string }> }) {
   const { actor, ok } = await requirePage('Campus Connect')
   const sp = await searchParams
-  const tab: Tab = TABS.includes(sp.tab as Tab) ? (sp.tab as Tab) : 'bookings'
+  const tab: Tab = TABS.includes(sp.tab as Tab) ? (sp.tab as Tab) : 'requests'
   const link = `${await appOrigin()}/campus/signup`
-  const needColleges = ['bookings', 'accounts', 'colleges', 'placement', 'documents', 'notices'].includes(tab)
+  const needColleges = ['requests', 'bookings', 'accounts', 'colleges', 'placement', 'documents', 'notices'].includes(tab)
   const [counts, colleges, staff, branches] = await Promise.all([
     campusCounts(actor),
     needColleges ? listColleges(actor) : [],
@@ -26,7 +26,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
   const data = {
     bookings: tab === 'bookings' ? await listBookings(actor, { status: sp.status }) : [],
     calendar: tab === 'calendar' ? await masterCalendar(actor, todayIST().slice(0, 7)) : null,
-    contacts: tab === 'accounts' ? await listContacts(actor) : [],
+    contacts: tab === 'accounts' || tab === 'requests' ? await listContacts(actor) : [],
     drives: tab === 'placement' ? (await listDrives(actor)).map((d) => ({ ...d, createdAt: new Date(d.createdAt).toISOString() })) : [],
     programmes: tab === 'catalogue' ? (await listProgrammes()).map((p) => ({ ...p, createdAt: p.createdAt.toISOString() })) : [],
     documents: tab === 'documents' ? await listDocuments(actor) : [],

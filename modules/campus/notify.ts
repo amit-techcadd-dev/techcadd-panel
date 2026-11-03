@@ -11,7 +11,7 @@ import { underLimit } from '@/lib/redis'
 import { fillTemplate, resolveTemplate } from '@/modules/templates/service'
 import { campusRemindersDue } from './service'
 
-export type StaffTab = 'bookings' | 'accounts' | 'colleges' | 'inbox'
+export type StaffTab = 'bookings' | 'requests' | 'colleges' | 'inbox'
 
 /** How a mail greets someone: their first name, or all of it when it opens with a title ("Dr. A. K. Sharma"). */
 export const greetingName = (name: string) => { const first = name.trim().split(/\s+/)[0]; return /[.()]/.test(first) ? name.trim() : first }

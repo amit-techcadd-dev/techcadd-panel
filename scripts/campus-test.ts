@@ -14,7 +14,7 @@ import { smtp } from '../lib/notify/providers'
 import { campusLoginMessage } from '../modules/auth/login'
 import { approvedMail } from '../modules/campus/notify'
 import { signupProblems } from '../modules/campus/signup-rules'
-import { attendanceSheet, campusAlerts, campusRemindersDue, campusReports, campusSignup, cancelBooking, collegeCalendar, contactOf, createContact, decideBooking, decideCollegeChanges, decideContact, documentFile, addDocument, listBookings, listColleges, masterCalendar, portalData, requestReschedule, runAsSeminar, saveBooking, sendMessage, replyMessage, setBlockedDate, submitFeedback, updateProfile, driveRegistrationLink, saveDrive } from '../modules/campus/service'
+import { attendanceSheet, collegeDetail, campusAlerts, campusRemindersDue, campusReports, campusSignup, cancelBooking, collegeCalendar, contactOf, createContact, decideBooking, decideCollegeChanges, decideContact, documentFile, addDocument, listBookings, listColleges, masterCalendar, portalData, requestReschedule, runAsSeminar, saveBooking, sendMessage, replyMessage, setBlockedDate, submitFeedback, updateProfile, driveRegistrationLink, saveDrive } from '../modules/campus/service'
 import { addCollegeLead, assignCollegeLead, collegeLeadsFromEvent, deleteCollegeLead, listCollegeLeads, saveCollegeSite } from '../modules/college-leads/service'
 import { createEvent, joinEventIn } from '../modules/events/service'
 import { listEnquiries } from '../modules/enquiries/service'
@@ -269,6 +269,17 @@ async function main() {
       const [closedEv] = await tx.select().from(events).where(eq(events.id, flowEvent))
       check('a college cancelling tells head office, and its seminar stops taking sign-ups', !!gone.staff?.details.includes('stopped taking sign-ups') && !!closedEv.closesAt && closedEv.closesAt.getTime() <= Date.now())
 
+      // ---- a college's own page, and the calendar ----------------------------------------------------------------------------------
+      const page = (await collegeDetail(ho, me.collegeId, tx))!
+      check('its page holds its people, bookings and seminars', page.contacts.some((x) => x.id === me.id) && page.bookings.some((b) => b.id === flow.id) && page.seminars.some((s) => s.id === flowEvent))
+      check('a cancelled booking’s seminar shows as closed on it', page.seminars.find((s) => s.id === flowEvent)?.open === false)
+      const otherPage = (await collegeDetail(ho, beta.id, tx))!
+      check('and nothing of another college', !otherPage.contacts.some((x) => x.id === me.id) && !otherPage.bookings.some((b) => b.id === flow.id) && !otherPage.seminars.some((s) => s.id === flowEvent))
+      check('no such college: nothing, not an error', (await collegeDetail(ho, 'not-an-id', tx)) === null && (await collegeDetail(ho, '00000000-0000-4000-8000-000000000000', tx)) === null)
+      await throws(tx, 'without the tick the page is closed', () => collegeDetail(nobody, me.collegeId, tx), /Forbidden/)
+      const cal = await masterCalendar(ho, dMoved.slice(0, 7), tx)
+      check('the calendar has seminars apart from bookings, on their own day', cal.seminars.some((s) => s.id === flowEvent && s.day === dMoved))
+
       // ---- reminders ----------------------------------------------------------------------------------------------------------
       const dSoon = future(1)
       await tx.execute(sql`delete from campus_blocked_dates where day = ${dSoon}::date`)
@@ -293,7 +304,7 @@ async function main() {
         c.write('220 test\r\n')
         c.on('data', (b) => {
           const s = b.toString()
-          if (data) { got.push(s); if (s.endsWith('\r\n.\r\n')) { data = false; c.write('250 ok\r\n') } return }
+          if (data) { got.push(s); if (got.join('').endsWith('\r\n.\r\n')) { data = false; c.write('250 ok\r\n') } return }
           if (/^(EHLO|HELO)/i.test(s)) c.write('250-test\r\n250 AUTH PLAIN\r\n')
           else if (/^AUTH/i.test(s)) c.write('235 ok\r\n')
           else if (/^DATA/i.test(s)) { data = true; c.write('354 go\r\n') }
