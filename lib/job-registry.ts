@@ -7,6 +7,7 @@ import { providerFor } from '@/lib/notify/providers'
 import { deliverPendingWebhooks } from '@/modules/integrations/webhooks'
 import { dispatchQueued, generateFeeReminders } from '@/modules/notifications/service'
 import { queueBirthdayWishes } from '@/modules/notifications/birthday'
+import { sendCampusReminders } from '@/modules/campus/notify'
 import { reconcile } from '@/modules/ops/reconcile'
 import { purgeExpired } from '@/modules/ops/recycle'
 import { pruneLoginLog } from '@/modules/auth/guard'
@@ -14,15 +15,16 @@ import { sendEscalationDigest } from '@/modules/overdues/digest'
 
 export const JOBS: Record<JobKey, { label: string; what: string; run: () => Promise<{ ok: boolean; summary: Record<string, unknown> }> }> = {
   reminders: {
-    label: 'Fee reminders & birthday wishes',
-    what: 'Queues the day’s fee reminders (Settings → Reminders) and the birthday e-mails of students whose birthday it is, and sends them on the channels that are set up.',
+    label: 'Fee reminders, birthday wishes & college reminders',
+    what: 'Queues the day’s fee reminders (Settings → Reminders) the birthday e-mails of students whose birthday it is and Campus Connect’s reminders (the day before an activity, and for feedback), and sends them on the channels that are set up.',
     async run() {
       const cfg = (await getConfig('reminders')).config
       const gen = await withSystem((tx) => generateFeeReminders(tx, cfg))
       const bday = await withSystem((tx) => queueBirthdayWishes(tx))
+      const campus = await sendCampusReminders().catch((e) => ({ campusReminders: 0, campusError: String(e) }))
       const sent = await withSystem((tx) => dispatchQueued(tx, providerFor))
       const ready = await Promise.all(cfg.channels.map(async (c) => [c, !!(await providerFor(c))] as const))
-      return { ok: true, summary: { channels: cfg.channels.join(', '), notSetUp: ready.filter(([, on]) => !on).map(([c]) => c).join(', ') || null, ...gen, ...bday, ...sent } }
+      return { ok: true, summary: { channels: cfg.channels.join(', '), notSetUp: ready.filter(([, on]) => !on).map(([c]) => c).join(', ') || null, ...gen, ...bday, ...sent, ...campus } }
     },
   },
   reconcile: {

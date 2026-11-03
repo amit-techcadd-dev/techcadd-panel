@@ -12,18 +12,14 @@ import { getConfig, saveConfig } from '@/lib/config/store'
 import { withSystem, withTenant } from '@/lib/db/withTenant'
 import { audit } from '@/lib/audit'
 import { userMessage } from '@/lib/errors'
-import { log } from '@/lib/log'
-import { mailButton } from '@/lib/notify/layout'
-import { providerFor } from '@/lib/notify/providers'
 import { underLimit } from '@/lib/redis'
-import { sql } from 'drizzle-orm'
 import {
   campusSignup, cancelBooking, collegeCalendar, contactOf, createContact, decideBooking, decideCollegeChanges, decideContact, deleteDocument, deleteNotice, driveRegistrationLink, markNoticesSeen, masterCalendar, postNotice, replyMessage, requestReschedule, resetContactPassword, runAsSeminar, saveBooking, saveCollege, saveDrive, saveProgramme, sendMessage, setBlockedDate, setCollegeBlocked, submitFeedback, updateProfile,
   type BookingInput, type CollegeInput, type ContactInput, type DriveInput, type FeedbackInput, type ProgrammeInput, type SignupExisting, type SignupInput,
 } from '@/modules/campus/service'
+import { mailAccountNow, mailCollegeNow, mailStaffNow, type StaffTab } from '@/modules/campus/notify'
 import { signupProblems, type SignupField } from '@/modules/campus/signup-rules'
 import { addCollegeLead, assignCollegeLead, collegeLeadsFromEvent, deleteCollegeLead, editCollegeLead, listCollegeLeads, saveCollegeSite, type CollegeLeadInput, type SiteInput } from '@/modules/college-leads/service'
-import { fillTemplate, resolveTemplate } from '@/modules/templates/service'
 
 type Result<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 async function run<T>(fn: () => Promise<T>): Promise<Result<T>> {
@@ -32,45 +28,22 @@ async function run<T>(fn: () => Promise<T>): Promise<Result<T>> {
     return { ok: false, error: zod?.[0]?.message ?? userMessage(e, 'Something went wrong. Please try again.', 'action.error') }
   }
 }
-/** How a mail greets someone: their first name, or all of it when it opens with a title ("Dr. A. K. Sharma"). */
-const greetingName = (name: string) => { const first = name.trim().split(/\s+/)[0]; return /[.()]/.test(first) ? name.trim() : first }
 const fresh = () => { revalidatePath('/campus-connect', 'layout'); revalidatePath('/campus'); revalidatePath('/college-leads') }
 
-/** E-mails, after the response, every active contact of a college (none: of every college). Best effort: the portal shows it anyway. */
+/** After answering the person: every active contact of a college (none: of every college), and those at head office who can act. */
 async function mailCollege(collegeId: string | null, notice: { title: string; body: string }) {
   const origin = await appOrigin()
-  after(async () => {
-    try {
-      const mail = await providerFor('email', null)
-      if (!mail) return
-      const { to, t } = await withSystem(async (tx) => ({
-        to: (await tx.execute<{ email: string; name: string; college: string }>(sql`select k.email, k.name, c.name as college from campus_contacts k join colleges c on c.id = k.college_id where k.status = 'active' and (${collegeId}::uuid is null or k.college_id = ${collegeId}::uuid) limit 2000`)).rows,
-        t: await resolveTemplate(tx, 'campus_notice_email', null),
-      }))
-      for (const k of to) {
-        const vars = { first_name: greetingName(k.name), name: k.name, college: k.college, title: notice.title, details: notice.body, portal_link: mailButton('Open Campus Connect', `${origin}/campus`) }
-        await mail.send({ channel: 'email', to: k.email, template: 'campus_notice', subject: fillTemplate(t.subject, vars), body: fillTemplate(t.body, vars) })
-      }
-    } catch (e) {
-      log.warn('campus.mail_failed', { error: e instanceof Error ? e.message : String(e) })
-    }
-  })
+  after(() => mailCollegeNow(collegeId, notice, origin))
+}
+async function mailStaff(line: { title: string; details: string }, tab: StaffTab) {
+  const origin = await appOrigin()
+  after(() => mailStaffNow(line.title, line.details, tab, origin))
 }
 
 /** Tells someone their account is ready (or was turned down). */
 async function mailAccount(c: { name: string; email: string }, ready: boolean, reason?: string | null) {
   const origin = await appOrigin()
-  after(async () => {
-    try {
-      const mail = await providerFor('email', null)
-      if (!mail) return
-      const t = await withSystem((tx) => resolveTemplate(tx, 'campus_account_email', null))
-      const vars = { first_name: greetingName(c.name), name: c.name, status_line: ready ? 'Your Campus Connect account is verified: you can sign in with the e-mail and password you chose.' : `We could not verify your Campus Connect account${reason ? `: ${reason}` : '.'}`, login_link: ready ? mailButton('Sign in', `${origin}/login`) : '' }
-      await mail.send({ channel: 'email', to: c.email, template: 'campus_account', subject: fillTemplate(t.subject, vars), body: fillTemplate(t.body, vars) })
-    } catch (e) {
-      log.warn('campus.account_mail_failed', { error: e instanceof Error ? e.message : String(e) })
-    }
-  })
+  after(() => mailAccountNow(c, ready ? 'Your Campus Connect account is verified: you can sign in with the e-mail and password you chose.' : `We could not verify your Campus Connect account${reason ? `: ${reason}` : '.'}`, ready ? { label: 'Sign in', url: `${origin}/login` } : undefined))
 }
 
 // ---- the open sign-up link -------------------------------------------------------------------------------------------
@@ -91,32 +64,33 @@ export async function campusSignupAction(input: SignupInput & { leaveEmpty?: str
   // the page must not say an e-mail is taken, so the e-mail's owner is told by mail (at most twice a day, so this cannot flood anyone)
   const known = r.data!.existing
   if (known && await underLimit(`campus-signup-known:${known.email}`, 2, 86400)) await mailKnownSignup(known)
+  const made = r.data!.created
+  if (made) {
+    after(() => mailAccountNow(made, 'We have received your Campus Connect request. Our team will check it, and we will e-mail you as soon as your login is ready. You cannot sign in until then.'))
+    await mailStaff({ title: `New Campus Connect sign-up: ${made.name}`, details: `${made.role} at ${made.college}\nVerify or turn it down under Accounts: their login stays off until then.` }, 'accounts')
+  }
   return { ok: true }
 }
 
 /** Someone signed up with an e-mail that already has a login, or a request waiting: tell that e-mail what stands. */
 async function mailKnownSignup(k: SignupExisting) {
   const origin = await appOrigin()
-  after(async () => {
-    try {
-      const mail = await providerFor('email', null)
-      if (!mail) return
-      const t = await withSystem((tx) => resolveTemplate(tx, 'campus_account_email', null))
-      const status_line = k.state === 'waiting'
-        ? 'A Campus Connect sign-up was sent again with this e-mail. Your first request is still waiting to be verified, and we will e-mail you when your login is ready.'
-        : 'A Campus Connect sign-up was sent with this e-mail, but it already has a login, so nothing was changed. Sign in with your password, or use Forgot Password. If this was not you, you need do nothing.'
-      const vars = { first_name: greetingName(k.name), name: k.name, status_line, login_link: k.state === 'has_login' ? mailButton('Sign in', `${origin}/login`) : '' }
-      await mail.send({ channel: 'email', to: k.email, template: 'campus_account', subject: fillTemplate(t.subject, vars), body: fillTemplate(t.body, vars) })
-    } catch (e) {
-      log.warn('campus.known_signup_mail_failed', { error: e instanceof Error ? e.message : String(e) })
-    }
-  })
+  after(() => k.state === 'waiting'
+    ? mailAccountNow(k, 'A Campus Connect sign-up was sent again with this e-mail. Your first request is still waiting to be verified, and we will e-mail you when your login is ready.')
+    : mailAccountNow(k, 'A Campus Connect sign-up was sent with this e-mail, but it already has a login, so nothing was changed. Sign in with your password, or use Forgot Password. If this was not you, you need do nothing.', { label: 'Sign in', url: `${origin}/login` }))
 }
 
 // ---- staff: accounts, colleges -----------------------------------------------------------------------------------------
 export async function createContactAction(input: ContactInput) {
   const { actor } = await getActor()
-  const r = await run(() => createContact(actor, input)); if (r.ok) fresh(); return r
+  const r = await run(() => createContact(actor, input))
+  if (r.ok) {
+    fresh()
+    const origin = await appOrigin(), email = r.data!.email, name = String(input.name)
+    // the password goes through staff; this also lets them choose their own straight away
+    after(() => mailAccountNow({ name, email }, 'Your Campus Connect login is ready: sign in with this e-mail. Your techcadd contact will give you a first password, or you can choose your own now.', { label: 'Choose a password', url: `${origin}/login/forgot` }))
+  }
+  return r
 }
 export async function decideContactAction(id: string, action: 'approve' | 'reject' | 'block', reason?: string) {
   const { actor } = await getActor()
@@ -257,24 +231,41 @@ async function me() {
   if (!c || c.status !== 'active') throw new Error('Your account is switched off. Please contact the institute.')
   return c
 }
+/** A booking moved on from the portal: the college has it in writing, and head office knows there is something to answer. */
+async function tellBothSides(x: { collegeId: string; notice: { title: string; body: string } | null; staff: { title: string; details: string } | null }) {
+  if (x.notice) await mailCollege(x.collegeId, x.notice)
+  if (x.staff) await mailStaff(x.staff, 'bookings')
+}
 const portalFresh = () => { revalidatePath('/campus'); revalidatePath('/campus-connect', 'layout') }
 export async function portalSaveBookingAction(id: string | null, input: BookingInput, asDraft: boolean) {
-  const r = await run(async () => saveBooking(await me(), id, input, asDraft)); if (r.ok) portalFresh(); return r
+  const r = await run(async () => saveBooking(await me(), id, input, asDraft))
+  if (r.ok) { portalFresh(); await tellBothSides(r.data!) }
+  return r
 }
 export async function portalCancelBookingAction(id: string) {
-  const r = await run(async () => cancelBooking(await me(), id)); if (r.ok) portalFresh(); return r
+  const r = await run(async () => cancelBooking(await me(), id))
+  if (r.ok) { portalFresh(); await tellBothSides(r.data!) }
+  return r
 }
 export async function portalRescheduleAction(id: string, input: { date: string; reason: string }) {
-  const r = await run(async () => requestReschedule(await me(), id, input)); if (r.ok) portalFresh(); return r
+  const r = await run(async () => requestReschedule(await me(), id, input))
+  if (r.ok) { portalFresh(); await tellBothSides(r.data!) }
+  return r
 }
 export async function portalFeedbackAction(id: string, input: FeedbackInput) {
-  const r = await run(async () => submitFeedback(await me(), id, input)); if (r.ok) portalFresh(); return r
+  const r = await run(async () => submitFeedback(await me(), id, input))
+  if (r.ok) { portalFresh(); await mailStaff(r.data!.staff, 'inbox') }
+  return r
 }
 export async function portalMessageAction(input: { kind: 'suggestion' | 'support'; subject: string; body: string }) {
-  const r = await run(async () => sendMessage(await me(), input)); if (r.ok) portalFresh(); return r
+  const r = await run(async () => sendMessage(await me(), input))
+  if (r.ok) { portalFresh(); await mailStaff(r.data!.staff, 'inbox') }
+  return r
 }
 export async function portalProfileAction(input: Parameters<typeof updateProfile>[1]) {
-  const r = await run(async () => updateProfile(await me(), input)); if (r.ok) portalFresh(); return r
+  const r = await run(async () => updateProfile(await me(), input))
+  if (r.ok) { portalFresh(); if (r.data!.waiting) await mailStaff({ title: `${input.college.name} asks to change its college profile`, details: 'Check the changes under Colleges: they apply once you accept them.' }, 'colleges') }
+  return r
 }
 export async function portalCalendarAction(month: string) {
   return run(async () => collegeCalendar((await me()).collegeId, month))

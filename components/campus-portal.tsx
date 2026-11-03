@@ -3,7 +3,7 @@
 // Placement & Recruitment, Training & Technology Catalogue, My College Profile, My Bookings & Activity History,
 // Certificates & Documents, Feedback & Suggestions, Notifications & Announcements, Help & Support, and the account.
 import { useEffect, useState, useTransition } from 'react'
-import { Bell, BookOpen, BriefcaseBusiness, Building2, CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, ClipboardList, Download, ExternalLink, FolderOpen, GraduationCap, Headset, LayoutDashboard, LogOut, Mail, Menu, MessageSquare, Phone, Repeat, Star, UserCircle, X } from 'lucide-react'
+import { Bell, BookOpen, BriefcaseBusiness, Building2, CalendarDays, CalendarPlus, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Download, ExternalLink, FolderOpen, GraduationCap, Headset, LayoutDashboard, LogOut, Mail, Menu, MessageSquare, Phone, Repeat, Star, UserCircle, X } from 'lucide-react'
 import { portalCalendarAction, portalCancelBookingAction, portalFeedbackAction, portalMessageAction, portalNoticesSeenAction, portalProfileAction, portalRescheduleAction, portalSaveBookingAction } from '@/app/campus-actions'
 import { ChangePasswordForm } from '@/components/change-password'
 import { logoutAction } from '@/app/login/actions'
@@ -12,6 +12,7 @@ import { useNavRouter } from '@/components/nav-progress'
 import type { ActivityKind, BookingStatus } from '@/lib/db/schema'
 import type { PortalData } from '@/modules/campus/service'
 import { ACTIVITY, DOC_LABEL, STATUS, SLOT, statusTone } from '@/components/campus-labels'
+import { BookingTrack } from '@/components/campus-track'
 
 type Section = 'dashboard' | 'book' | 'calendar' | 'placement' | 'catalogue' | 'profile' | 'bookings' | 'documents' | 'feedback' | 'notices' | 'help' | 'account'
 type Booking = PortalData['bookings'][number]
@@ -27,8 +28,9 @@ export function CampusPortal(d: PortalData) {
   const [section, setSection] = useState<Section>('dashboard')
   const [navOpen, setNavOpen] = useState(false)
   const [draft, setDraft] = useState<{ id: string | null; from?: Booking; activity?: ActivityKind; programmeId?: string; date?: string } | null>(null)
+  const [flash, setFlash] = useState('')
   const unread = d.notices.filter((n) => n.isNew).length
-  const go = (s: Section) => { setSection(s); setNavOpen(false); window.scrollTo?.({ top: 0 }) }
+  const go = (s: Section) => { setSection(s); setNavOpen(false); setFlash(''); window.scrollTo?.({ top: 0 }) }
   const book = (x: { id?: string | null; from?: Booking; activity?: ActivityKind; programmeId?: string; date?: string }) => { setDraft({ id: x.id ?? null, ...x }); go('book') }
   const title = section === 'account' ? 'Profile & Account Settings' : NAV.find(([k]) => k === section)![1]
   return (
@@ -55,13 +57,14 @@ export function CampusPortal(d: PortalData) {
           <div><h1>{title}</h1><span>{d.college.name}</span></div>
         </header>
         <main className="cc-main">
+          {flash && <p className="cc-flash" role="status"><CheckCircle2 size={17} aria-hidden /><span>{flash}</span><button type="button" aria-label="Dismiss" onClick={() => setFlash('')}><X size={15} /></button></p>}
           {section === 'dashboard' && <Dashboard d={d} go={go} book={book} unread={unread} />}
-          {section === 'book' && <BookForm key={`${draft?.id ?? ''}${draft?.from?.id ?? ''}${draft?.activity ?? ''}${draft?.programmeId ?? ''}${draft?.date ?? ''}`} d={d} draft={draft} done={() => { setDraft(null); go('bookings') }} />}
+          {section === 'book' && <BookForm key={`${draft?.id ?? ''}${draft?.from?.id ?? ''}${draft?.activity ?? ''}${draft?.programmeId ?? ''}${draft?.date ?? ''}`} d={d} draft={draft} done={(msg) => { setDraft(null); go('bookings'); setFlash(msg) }} />}
           {section === 'calendar' && <CalendarView initial={d.calendar} onPick={(date) => book({ date })} />}
           {section === 'placement' && <Placement d={d} book={book} />}
           {section === 'catalogue' && <Catalogue d={d} book={book} />}
           {section === 'profile' && <Profile d={d} />}
-          {section === 'bookings' && <Bookings d={d} book={book} go={go} />}
+          {section === 'bookings' && <Bookings d={d} book={book} go={go} tell={setFlash} />}
           {section === 'documents' && <Documents d={d} />}
           {section === 'feedback' && <FeedbackPage d={d} />}
           {section === 'notices' && <Notices d={d} />}
@@ -77,9 +80,20 @@ function Dashboard({ d, go, book, unread }: { d: PortalData; go: (s: Section) =>
   const count = (...s: BookingStatus[]) => d.bookings.filter((b) => s.includes(b.status)).length
   const upcoming = d.bookings.filter((b) => ['approved', 'confirmed', 'reschedule_requested'].includes(b.status) && (b.confirmedDate ?? b.preferredDate) >= today()).sort((a, b) => (a.confirmedDate ?? a.preferredDate).localeCompare(b.confirmedDate ?? b.preferredDate))
   const due = d.bookings.filter((b) => b.status === 'completed' && !b.feedbackGiven)
+  const profileDone = !!(d.college.city && d.college.departments && d.college.studentStrength)
+  const booked = d.bookings.some((b) => b.status !== 'draft')
+  const steps = [
+    { done: true, title: 'Your account is verified', about: 'You and your college are set up on Campus Connect.' },
+    { done: profileDone, title: 'Complete your college profile', about: 'Your city, departments and student strength help us plan for you.', action: 'Open profile', to: () => go('profile') },
+    { done: booked, title: 'Request your first activity', about: 'Pick an activity and a date: we confirm it with you.', action: 'Book an activity', to: () => book({}) },
+  ]
   return <>
     <section className="cc-welcome"><div><p>Welcome, {d.contact.name}</p><h2>{d.college.name}</h2><span>{d.college.tier} · Partnership score {d.college.score}</span></div><button type="button" className="button primary" onClick={() => book({})}><CalendarPlus size={15} /> Book an activity</button></section>
-    <div className="pp-cards">
+    {!(profileDone && booked) && <section className="panel cc-start" aria-label="Getting started">
+      <div className="panel-header"><div><h2>Getting started</h2><span>{steps.filter((s) => s.done).length} of {steps.length} done. A couple of minutes, and you are ready.</span></div></div>
+      <ol>{steps.map((s) => <li key={s.title} className={s.done ? 'done' : ''}><i>{s.done && <Check size={14} aria-hidden />}</i><div><strong>{s.title}</strong><small>{s.about}</small></div>{!s.done && s.action && <button type="button" className="filter-button" onClick={s.to}>{s.action}</button>}</li>)}</ol>
+    </section>}
+    <div className="pp-cards cc-cards-5">
       <button type="button" className="pp-card cc-link" onClick={() => go('bookings')}><span>Activities booked</span><strong>{d.bookings.filter((b) => b.status !== 'draft').length}</strong><small>{count('draft')} draft{count('draft') === 1 ? '' : 's'}</small></button>
       <button type="button" className="pp-card cc-link" onClick={() => go('bookings')}><span>Upcoming</span><strong className="text-green">{upcoming.length}</strong><small>approved or confirmed</small></button>
       <button type="button" className="pp-card cc-link" onClick={() => go('bookings')}><span>Waiting for approval</span><strong className="text-amber">{count('submitted', 'under_review', 'reschedule_requested')}</strong><small>with the institute</small></button>
@@ -107,7 +121,7 @@ function Dashboard({ d, go, book, unread }: { d: PortalData; go: (s: Section) =>
 }
 
 const EMPTY_BOOKING = { activity: '' as ActivityKind | '', programmeId: '', topic: '', preferredDate: '', alternateDate: '', preferredTime: 'morning' as 'morning' | 'afternoon' | 'full_day', department: '', targetStudents: '', expectedStrength: '', semester: '', venue: '', requirements: '' }
-function BookForm({ d, draft, done }: { d: PortalData; draft: { id: string | null; from?: Booking; activity?: ActivityKind; programmeId?: string; date?: string } | null; done: () => void }) {
+function BookForm({ d, draft, done }: { d: PortalData; draft: { id: string | null; from?: Booking; activity?: ActivityKind; programmeId?: string; date?: string } | null; done: (msg: string) => void }) {
   const router = useNavRouter()
   const src = draft?.from
   const [f, setF] = useState(() => ({
@@ -124,7 +138,8 @@ function BookForm({ d, draft, done }: { d: PortalData; draft: { id: string | nul
     if (!f.preferredDate) return setErr('Pick the preferred date')
     const r = await portalSaveBookingAction(draft?.id ?? null, { ...f, activity: f.activity }, asDraft)
     if (!r.ok) return setErr(r.error)
-    router.refresh(); done()
+    router.refresh()
+    done(asDraft ? `Draft ${r.data!.bookingNo} saved: send it whenever you are ready.` : `Request ${r.data!.bookingNo} sent. We will review it and e-mail you as soon as it is approved.`)
   })
   const domains = [...new Set(d.programmes.map((p) => p.domain))]
   return <>
@@ -251,16 +266,15 @@ function Profile({ d }: { d: PortalData }) {
   </form>
 }
 
-function Bookings({ d, book, go }: { d: PortalData; book: (x: { id?: string | null; from?: Booking }) => void; go: (s: Section) => void }) {
+function Bookings({ d, book, go, tell }: { d: PortalData; book: (x: { id?: string | null; from?: Booking }) => void; go: (s: Section) => void; tell: (msg: string) => void }) {
   const router = useNavRouter()
   const [open, setOpen] = useState<Booking | null>(null)
   const [moving, setMoving] = useState<Booking | null>(null)
-  const [err, setErr] = useState('')
-  const [pending, start] = useTransition()
+  const [cancelling, setCancelling] = useState<Booking | null>(null)
   const done = d.bookings.filter((b) => b.status === 'completed')
   const by = (k: ActivityKind) => done.filter((b) => b.activity === k).length
   return <>
-    <div className="pp-cards">
+    <div className="pp-cards cc-cards-6">
       <div className="pp-card"><span>Seminars conducted</span><strong>{by('technical_seminar')}</strong></div>
       <div className="pp-card"><span>Workshops completed</span><strong>{by('workshop')}</strong></div>
       <div className="pp-card"><span>Industrial visits</span><strong>{by('industrial_visit')}</strong></div>
@@ -268,7 +282,6 @@ function Bookings({ d, book, go }: { d: PortalData; book: (x: { id?: string | nu
       <div className="pp-card"><span>Placement drives</span><strong>{by('placement_drive')}</strong></div>
       <div className="pp-card"><span>Students reached</span><strong>{d.college.students.toLocaleString('en-IN')}</strong><small>{d.bookings.reduce((n, b) => n + b.certified, 0)} certificates issued</small></div>
     </div>
-    <Err msg={err} />
     <div className="panel table-panel"><div className="table-scroll"><table>
       <thead><tr><th>Booking</th><th>Activity</th><th>Date</th><th>Status</th><th>Team</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
       <tbody>{d.bookings.map((b) => (
@@ -281,22 +294,38 @@ function Bookings({ d, book, go }: { d: PortalData; book: (x: { id?: string | nu
           <td><div className="row-actions" style={{ justifyContent: 'flex-end' }}>
             {b.status === 'draft' && <button type="button" className="filter-button" onClick={() => book({ id: b.id, from: b })}>Continue</button>}
             {['approved', 'confirmed'].includes(b.status) && <button type="button" className="filter-button" onClick={() => setMoving(b)}>Reschedule</button>}
-            {(OPEN as string[]).concat('draft').includes(b.status) && <button type="button" className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await portalCancelBookingAction(b.id); if (!r.ok) return setErr(r.error); setErr(''); router.refresh() })}>Cancel</button>}
+            {(OPEN as string[]).concat('draft').includes(b.status) && <button type="button" className="filter-button" onClick={() => setCancelling(b)}>{b.status === 'draft' ? 'Discard' : 'Cancel'}</button>}
             {b.status === 'completed' && !b.feedbackGiven && <button type="button" className="filter-button" onClick={() => go('feedback')}><Star size={13} /> Feedback</button>}
             {b.status !== 'draft' && <button type="button" className="filter-button" title="Book the same again" onClick={() => book({ from: b })}><Repeat size={13} /> Repeat</button>}
           </div></td>
         </tr>
       ))}
-        {!d.bookings.length && <tr><td colSpan={6} style={{ textAlign: 'center', padding: 26, color: '#8b98aa' }}>No bookings yet.</td></tr>}</tbody>
+        {!d.bookings.length && <tr><td colSpan={6} className="cc-empty">Nothing here yet. <button type="button" className="cc-inline" onClick={() => book({})}>Request your first activity</button></td></tr>}</tbody>
     </table></div></div>
     {open && <BookingModal b={open} onClose={() => setOpen(null)} />}
-    {moving && <Reschedule b={moving} onClose={() => setMoving(null)} />}
+    {moving && <Reschedule b={moving} onClose={() => setMoving(null)} tell={tell} />}
+    {cancelling && <CancelBooking b={cancelling} onClose={() => setCancelling(null)} tell={tell} />}
   </>
+}
+
+function CancelBooking({ b, onClose, tell }: { b: Booking; onClose: () => void; tell: (msg: string) => void }) {
+  const router = useNavRouter()
+  const [err, setErr] = useState('')
+  const [pending, start] = useTransition()
+  const draft = b.status === 'draft', held = ['approved', 'confirmed', 'reschedule_requested'].includes(b.status)
+  return <Modal title={draft ? `Discard draft ${b.bookingNo}?` : `Cancel booking ${b.bookingNo}?`} onClose={onClose}>
+    <p className="section-hint">{ACTIVITY[b.activity].label}{b.topic ? `: ${b.topic}` : ''}, {fmtDay(b.confirmedDate ?? b.preferredDate)}.</p>
+    {held && <p className="fee-note">Your date is held for this activity and our team is planning for it. If you only need another day, use Reschedule instead.</p>}
+    {b.eventToken && <p className="fee-note">Students will no longer be able to sign up on its link.</p>}
+    <Err msg={err} />
+    <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Keep it</button><button type="button" className="button primary wl-danger-fill" disabled={pending} onClick={() => start(async () => { const r = await portalCancelBookingAction(b.id); if (!r.ok) return setErr(r.error); router.refresh(); tell(draft ? 'Draft discarded.' : `Booking ${b.bookingNo} is cancelled. We have told the team.`); onClose() })}>{pending ? 'Cancelling…' : draft ? 'Discard draft' : 'Cancel booking'}</button></div>
+  </Modal>
 }
 
 function BookingModal({ b, onClose }: { b: Booking; onClose: () => void }) {
   const facts: [string, React.ReactNode][] = [['Activity', ACTIVITY[b.activity].label], ['Programme', b.programme ?? '—'], ['Topic', b.topic ?? '—'], ['Status', STATUS[b.status]], ['Preferred date', fmtDay(b.preferredDate)], ['Alternate date', fmtDay(b.alternateDate)], ['Confirmed date', fmtDay(b.confirmedDate)], ['Time', SLOT[b.confirmedTime ?? b.preferredTime]], ['Department', b.department ?? '—'], ['Target students', b.targetStudents ?? '—'], ['Expected strength', b.expectedStrength ?? '—'], ['Semester / year', b.semester ?? '—'], ['Venue', b.venue ?? '—'], ['Team', b.assigned ?? '—'], ['Team contact', b.assignedPhone ?? '—'], ['Branch', b.branch ?? '—'], ['Students attended', b.studentsAttended ?? '—']]
   return <Modal title={`Booking ${b.bookingNo}`} onClose={onClose}>
+    <BookingTrack status={b.status} />
     <dl className="wl-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     {b.requirements && <div className="wl-message"><strong>Special requirements</strong><p>{b.requirements}</p></div>}
     {b.staffNote && <div className="wl-message"><strong>From the institute</strong><p>{b.staffNote}</p></div>}
@@ -305,14 +334,14 @@ function BookingModal({ b, onClose }: { b: Booking; onClose: () => void }) {
   </Modal>
 }
 
-function Reschedule({ b, onClose }: { b: Booking; onClose: () => void }) {
+function Reschedule({ b, onClose, tell }: { b: Booking; onClose: () => void; tell: (msg: string) => void }) {
   const router = useNavRouter()
   const [date, setDate] = useState('')
   const [reason, setReason] = useState('')
   const [err, setErr] = useState('')
   const [pending, start] = useTransition()
   return <Modal title={`Reschedule ${b.bookingNo}`} onClose={onClose}>
-    <form onSubmit={(e) => { e.preventDefault(); start(async () => { const r = await portalRescheduleAction(b.id, { date, reason }); if (!r.ok) return setErr(r.error); router.refresh(); onClose() }) }}>
+    <form onSubmit={(e) => { e.preventDefault(); start(async () => { const r = await portalRescheduleAction(b.id, { date, reason }); if (!r.ok) return setErr(r.error); router.refresh(); tell('Your request is sent. Your current date stays booked until we answer.'); onClose() }) }}>
       <p className="section-hint">Your current date stays booked until the institute answers.</p>
       <div className="wl-form"><label>New date<span className="required-mark">*</span><input type="date" required min={today()} value={date} onChange={(e) => setDate(e.target.value)} /></label><label className="wide">Why<span className="required-mark">*</span><textarea required rows={3} value={reason} onChange={(e) => setReason(e.target.value)} /></label></div>
       <Err msg={err} />

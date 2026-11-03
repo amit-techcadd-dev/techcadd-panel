@@ -1,5 +1,6 @@
 // "My day": what a signed-in person should act on, built from THEIR permissions (so it follows their roles, and a
 // person with several roles sees every matching section). RLS keeps every number inside their branch / their leads.
+import { campusAlerts } from '@/modules/campus/service'
 import { sql } from 'drizzle-orm'
 import { can } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
@@ -13,7 +14,7 @@ export type HomeTile = { label: string; value: string; tone: 'blue' | 'amber' | 
 export type HomeSection = { title: string; tiles: HomeTile[] }
 
 /** One line in the bell: something waiting for this person, how many, and the page that deals with it. */
-export type Alert = { label: string; count: number; tone: 'amber' | 'red'; goTo: string }
+export type Alert = { label: string; count: number; tone: 'amber' | 'red'; goTo: string; href?: string }
 
 /** The bell: every "My day" count that needs action (amber / red and not zero), plus call follow-ups that are due. */
 export async function myAlerts(tx: Tx, actor: Actor): Promise<Alert[]> {
@@ -36,6 +37,7 @@ export async function myAlerts(tx: Tx, actor: Actor): Promise<Alert[]> {
   for (const t of (await myHome(tx, actor)).flatMap((s) => s.tiles)) {
     if ((t.tone === 'amber' || t.tone === 'red') && /^\d+$/.test(t.value) && Number(t.value) > 0) out.push({ label: t.label, count: Number(t.value), tone: t.tone, goTo: t.goTo })
   }
+  out.push(...await campusAlerts(actor))
   return out
 }
 

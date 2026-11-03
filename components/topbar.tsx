@@ -139,7 +139,7 @@ export function NotificationBell() {
           <div className="pop-head"><strong>Notifications</strong>{!!alerts?.length && <span>{alerts.length} waiting</span>}</div>
           {alerts === null && <p className="pop-empty">Loading…</p>}
           {alerts?.map((a) => (
-            <Link key={a.label} href={PATH[a.goTo as ModuleKey] ?? '/dashboard'} className="pop-row" onClick={() => setOpen(false)}>
+            <Link key={a.label} href={a.href ?? PATH[a.goTo as ModuleKey] ?? '/dashboard'} className="pop-row" onClick={() => setOpen(false)}>
               <span className={`pop-count ${a.tone}`}>{a.count > 99 ? '99+' : a.count}</span>
               <span className="pop-text"><strong>{a.label}</strong><small>Open {labelOf(a.goTo as ModuleKey)}</small></span>
               <ChevronRight size={15} />

@@ -10,6 +10,7 @@ import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
 import { useNotify } from '@/components/panel-shell'
 import { ACTIVITY, DOC_LABEL, SLOT, STATUS, statusTone } from '@/components/campus-labels'
+import { BookingTrack } from '@/components/campus-track'
 import type { BookingStatus, DocKind, SlotTime } from '@/lib/db/schema/campus'
 import type { BookingRow, CampusReports, CollegeRow, ContactRow, DocumentRow, DriveRow, FeedbackRow, MessageRow, NoticeRow, ProgrammeRow } from '@/modules/campus/service'
 
@@ -98,13 +99,25 @@ function BookingModal({ b, can, branches, staff, onClose }: Props & { b: Booking
     notify(done); router.refresh(); onClose()
   })
   const toEvent = () => start(async () => {
+    if (can.assign && (f.branchId !== (b.branchId ?? '') || f.assignedTo !== (b.assignedTo ?? ''))) {
+      const saved = await decideBookingAction(b.id, { action: 'assign', branchId: f.branchId, assignedTo: f.assignedTo })
+      if (!saved.ok) return setErr(saved.error)
+    }
     const r = await runAsSeminarAction(b.id)
     if (!r.ok) return setErr(r.error)
     notify('Seminar made: add its quiz and certificate design'); router.push(`/events/${r.data}/edit`)
   })
   const is = (...s: BookingStatus[]) => s.includes(b.status)
   const facts: [string, React.ReactNode][] = [['College', b.college], ['Contact', `${b.contact ?? '—'}${b.contactPhone ? ` · ${b.contactPhone}` : ''}`], ['E-mail', b.contactEmail ?? '—'], ['Activity', ACTIVITY[b.activity].label], ['Programme', b.programme ?? '—'], ['Topic', b.topic ?? '—'], ['Preferred', `${fmtDay(b.preferredDate)} · ${SLOT[b.preferredTime]}`], ['Alternate', fmtDay(b.alternateDate)], ['Department', b.department ?? '—'], ['Target students', b.targetStudents ?? '—'], ['Expected strength', b.expectedStrength ?? '—'], ['Semester / year', b.semester ?? '—'], ['Venue', b.venue ?? '—'], ['Status', STATUS[b.status]]]
+  const held = b.confirmedDate ?? b.preferredDate
+  const nextStep = is('submitted', 'under_review') ? 'Check the date, choose the branch and trainer, then Confirm. Approve holds the slot while you are still arranging the team.'
+    : is('reschedule_requested') ? 'They are asking for a new date: accept it, or keep the old one.'
+    : is('approved') ? 'The slot is held. Confirm when the team is settled: the college is told each time.'
+    : is('confirmed') && held > today() ? (b.eventId ? 'All set. Mark it completed after the day.' : 'All set. Run it as a seminar for a QR sign-up, quiz and certificates. Mark it completed after the day.')
+    : is('confirmed') ? 'The day has come: enter how many attended and mark it completed, so the college can give feedback.' : ''
   return <Modal title={`Booking ${b.bookingNo}`} onClose={onClose}>
+    <BookingTrack status={b.status} />
+    {nextStep && <p className="cc-next">{nextStep}</p>}
     <dl className="wl-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     {b.requirements && <div className="wl-message"><strong>Special requirements</strong><p>{b.requirements}</p></div>}
     {b.rescheduleReason && <div className="wl-message"><strong>They ask to move it to {fmtDay(b.rescheduleDate)}</strong><p>{b.rescheduleReason}</p></div>}
@@ -115,7 +128,7 @@ function BookingModal({ b, can, branches, staff, onClose }: Props & { b: Booking
       {can.assign && <><label>Branch<select value={f.branchId} onChange={(e) => setF({ ...f, branchId: e.target.value })}><option value="">Not chosen</option>{branches.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
         <label>Trainer / coordinator<select value={f.assignedTo} onChange={(e) => setF({ ...f, assignedTo: e.target.value })}><option value="">Not chosen</option>{staff.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label></>}
       {can.approve && <label className="wide">Note to the college<textarea rows={2} maxLength={1000} value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="Needed when rejecting" /></label>}
-      {can.complete && is('approved', 'confirmed') && <label>Students attended<input type="number" min={0} value={f.attended} onChange={(e) => setF({ ...f, attended: e.target.value })} /></label>}
+      {can.complete && is('approved', 'confirmed') && held <= today() && <label>Students attended<input type="number" min={0} value={f.attended} onChange={(e) => setF({ ...f, attended: e.target.value })} /></label>}
     </div>}
     <Err msg={err} />
     <div className="modal-actions" style={{ flexWrap: 'wrap' }}>
@@ -127,7 +140,7 @@ function BookingModal({ b, can, branches, staff, onClose }: Props & { b: Booking
       {can.assign && !can.approve && is('submitted', 'under_review', 'approved', 'confirmed', 'reschedule_requested') && <button type="button" className="button secondary" disabled={pending} onClick={() => act('assign', 'Team saved')}>Save team</button>}
       {can.approve && can.assign && is('approved', 'confirmed') && <button type="button" className="button secondary" disabled={pending} onClick={() => act('assign', 'Team saved')}>Save team</button>}
       {can.approve && can.event && is('approved', 'confirmed') && !b.eventId && <button type="button" className="button secondary" disabled={pending} onClick={toEvent}><Radio size={14} /> Run as seminar</button>}
-      {can.complete && is('approved', 'confirmed') && <button type="button" className="button primary" disabled={pending} onClick={() => act('complete', 'Marked completed: the college can give feedback')}>Mark completed</button>}
+      {can.complete && is('approved', 'confirmed') && held <= today() && <button type="button" className="button primary" disabled={pending} onClick={() => act('complete', 'Marked completed: the college can give feedback')}>Mark completed</button>}
       {can.approve && is('submitted', 'under_review', 'approved', 'reschedule_requested') && <button type="button" className="button secondary wl-danger" disabled={pending} onClick={() => act('reject', 'Rejected: the college is told')}><X size={14} /> Reject</button>}
       {can.approve && is('confirmed') && <button type="button" className="button secondary wl-danger" disabled={pending} onClick={() => act('cancel', 'Cancelled: the college is told')}>Cancel it</button>}
       <button type="button" className="button secondary" onClick={onClose}>Close</button>

@@ -14,7 +14,7 @@ import { hashPassword } from '@/lib/auth/password'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { getConfig } from '@/lib/config/store'
 import {
-  auditLogs, campusBlockedDates, campusBookings, campusContacts, campusDocuments, campusDrives, campusFeedback, campusMessages, campusNotices, campusProgrammes, colleges, userRoles, users,
+  auditLogs, campusBlockedDates, campusBookings, campusContacts, campusDocuments, campusDrives, campusFeedback, campusMessages, campusNotices, campusProgrammes, colleges, events, userRoles, users,
   type ActivityKind, type BookingStatus, type ContactType, type DocKind, type EventKind, type SlotTime,
 } from '@/lib/db/schema'
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
@@ -63,6 +63,12 @@ export async function contactOf(userId: string, on?: Tx) {
 export type Contact = NonNullable<Awaited<ReturnType<typeof contactOf>>>
 const contactLabel = (c: { type: ContactType; otherType: string | null }) => (c.type === 'other' && c.otherType ? c.otherType : CONTACT_TYPES[c.type])
 
+const showDay = (d: string) => new Date(`${d}T00:00:00+05:30`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
+const whatOf = (b: { activity: ActivityKind; topic: string | null }) => `${ACTIVITIES[b.activity].label}${b.topic ? `: ${b.topic}` : ''}`
+const seminarStart = (date: string, time: SlotTime) => new Date(`${date}T${time === 'afternoon' ? '14:00' : '10:00'}:00+05:30`)
+/** A booking that will not happen: its seminar stops taking sign-ups, so students are not left joining something cancelled. */
+const closeSeminar = async (tx: Tx, eventId: string | null) => { if (eventId) await tx.update(events).set({ closesAt: new Date() }).where(eq(events.id, eventId)) }
+
 // ---- the open sign-up link ------------------------------------------------------------------------------------------
 export type { SignupInput }
 /** Who to tell, by e-mail only, that this e-mail already has a login or a request waiting. */
@@ -73,7 +79,7 @@ export type SignupExisting = { name: string; email: string; state: 'waiting' | '
  * has a login gets the same answer on screen and changes nothing, so the page cannot be used to find out who has an account;
  * `existing` lets the caller tell the owner of that e-mail by mail instead, so a real person is not left wondering.
  */
-export async function campusSignup(raw: SignupInput, on?: Tx): Promise<{ ok: true; existing?: SignupExisting }> {
+export async function campusSignup(raw: SignupInput, on?: Tx): Promise<{ ok: true; existing?: SignupExisting; created?: { name: string; email: string; college: string; role: string } }> {
   const v = parseSignup(raw)
   const passwordHash = await hashPassword(v.password) // before the look-up: both answers take the same time
   return sys(on, async (tx) => {
@@ -98,7 +104,7 @@ export async function campusSignup(raw: SignupInput, on?: Tx): Promise<{ ok: tru
     // they are also a college lead, as anyone who leaves their number on a form
     await ingestCollegeLead(tx, { source: 'signup', name: v.name, phone, email: v.email, department: v.department, location: v.city ?? college.city, college, message: `Signed up on Campus Connect as ${v.type === 'other' ? v.otherType : CONTACT_TYPES[v.type]}${v.designation ? ` (${v.designation})` : ''}` }, { quiet: true })
     await tx.insert(auditLogs).values({ userId: null, action: 'signup', entity: 'campus_contact', entityId: c.id, after: { college: college.name, type: v.type } as never })
-    return { ok: true as const }
+    return { ok: true as const, created: { name: v.name, email: v.email, college: college.name, role: v.type === 'other' ? v.otherType ?? 'Other' : CONTACT_TYPES[v.type] } }
   })
 }
 
@@ -301,7 +307,7 @@ async function checkRequested(tx: Tx, v: z.output<typeof bookingInput>) {
 export async function saveBooking(contact: Contact, id: string | null, raw: BookingInput, asDraft: boolean, on?: Tx) {
   const v = bookingInput.parse(raw)
   return sys(on, async (tx) => {
-    const [college] = await tx.select({ status: colleges.status }).from(colleges).where(eq(colleges.id, contact.collegeId))
+    const [college] = await tx.select({ status: colleges.status, name: colleges.name }).from(colleges).where(eq(colleges.id, contact.collegeId))
     if (college?.status === 'blocked') throw new Error('Your college’s bookings are on hold: please contact the institute')
     if (v.programmeId) {
       const [p] = await tx.select({ id: campusProgrammes.id }).from(campusProgrammes).where(and(eq(campusProgrammes.id, v.programmeId), eq(campusProgrammes.isActive, true)))
@@ -322,7 +328,11 @@ export async function saveBooking(contact: Contact, id: string | null, raw: Book
       bookingId = row.id
     }
     await tx.insert(auditLogs).values({ userId: contact.userId, action: asDraft ? 'draft' : 'submit', entity: 'campus_booking', entityId: bookingId, after: { bookingNo, activity: v.activity, date: v.preferredDate } as never })
-    return { id: bookingId!, bookingNo, status: values.status }
+    if (asDraft) return { id: bookingId!, bookingNo, status: values.status, collegeId: contact.collegeId, notice: null, staff: null }
+    const when = `${showDay(v.preferredDate)} (${SLOT_LABEL[v.preferredTime]})`
+    const notice = { title: `We received booking ${bookingNo}`, body: `${whatOf({ activity: v.activity, topic: v.topic ?? null })}\nRequested date: ${when}\nWe will review it and tell you as soon as it is approved.` }
+    await tx.insert(campusNotices).values({ collegeId: contact.collegeId, ...notice, createdBy: contact.userId })
+    return { id: bookingId!, bookingNo, status: values.status, collegeId: contact.collegeId, notice, staff: { title: `New booking request from ${college?.name}`, details: `${bookingNo}: ${whatOf({ activity: v.activity, topic: v.topic ?? null })}\nRequested date: ${when}\nBy: ${contact.name}` } }
   })
 }
 
@@ -333,8 +343,12 @@ export async function cancelBooking(contact: Contact, rawId: string, on?: Tx) {
     if (!b) throw new Error('Booking not found')
     if (['completed', 'cancelled', 'rejected'].includes(b.status)) throw new Error('This booking is already closed')
     await tx.update(campusBookings).set({ status: 'cancelled', updatedAt: new Date() }).where(eq(campusBookings.id, b.id))
+    await closeSeminar(tx, b.eventId)
     await tx.insert(auditLogs).values({ userId: contact.userId, action: 'cancel', entity: 'campus_booking', entityId: b.id, before: { status: b.status } as never })
-    return { bookingNo: b.bookingNo }
+    if (b.status === 'draft') return { bookingNo: b.bookingNo, collegeId: contact.collegeId, notice: null, staff: null }
+    const notice = { title: `Booking ${b.bookingNo} was cancelled by your college`, body: `${whatOf(b)}\nCancelled by ${contact.name}.` }
+    await tx.insert(campusNotices).values({ collegeId: contact.collegeId, ...notice, createdBy: contact.userId })
+    return { bookingNo: b.bookingNo, collegeId: contact.collegeId, notice, staff: { title: `A college cancelled booking ${b.bookingNo}`, details: `${whatOf(b)}\nCancelled by ${contact.name}.${b.confirmedDate ? `\nIt was held for ${showDay(b.confirmedDate)}: that slot is free again.` : ''}${b.eventId ? '\nIts seminar has stopped taking sign-ups.' : ''}` } }
   })
 }
 
@@ -349,6 +363,9 @@ export async function requestReschedule(contact: Contact, rawId: string, raw: { 
     if (!['approved', 'confirmed'].includes(b.status)) throw new Error('Only an approved or confirmed booking can be moved')
     await tx.update(campusBookings).set({ status: 'reschedule_requested', rescheduleDate: date, rescheduleReason: reason, updatedAt: new Date() }).where(eq(campusBookings.id, b.id))
     await tx.insert(auditLogs).values({ userId: contact.userId, action: 'reschedule', entity: 'campus_booking', entityId: b.id, after: { date, reason } as never })
+    const notice = { title: `We received your request to move booking ${b.bookingNo}`, body: `${whatOf(b)}\nAsked for: ${showDay(date)}\nYour current date stays booked until we answer.` }
+    await tx.insert(campusNotices).values({ collegeId: contact.collegeId, ...notice, createdBy: contact.userId })
+    return { collegeId: contact.collegeId, notice, staff: { title: `A college asks to move booking ${b.bookingNo}`, details: `${whatOf(b)}\nAsked for: ${showDay(date)}\nWhy: ${reason}\nBy: ${contact.name}` } }
   })
 }
 
@@ -404,12 +421,15 @@ export async function decideBooking(actor: Actor, rawId: string, raw: z.input<ty
     }
     if (v.action === 'complete') Object.assign(patch, { status: 'completed', completedAt: new Date(), studentsAttended: v.attended ?? b.studentsAttended })
     await tx.update(campusBookings).set(patch).where(eq(campusBookings.id, b.id))
+    // the seminar goes with its booking: a new date moves it, a cancelled or refused booking stops its sign-ups
+    if (b.eventId && v.action === 'reschedule' && patch.confirmedDate) await tx.update(events).set({ startsAt: seminarStart(patch.confirmedDate, patch.confirmedTime as SlotTime) }).where(eq(events.id, b.eventId))
+    if (v.action === 'cancel' || v.action === 'reject') await closeSeminar(tx, b.eventId)
     await audit(tx, actor, { action: v.action, entity: 'campus_booking', entityId: b.id, before: { status: b.status, date: b.confirmedDate }, after: { status: patch.status ?? b.status, date: patch.confirmedDate ?? b.confirmedDate, assignedTo: patch.assignedTo } })
     const said = SAID[v.action]
     if (!said) return { collegeId: b.collegeId, notice: null }
     const date = patch.confirmedDate ?? b.confirmedDate
     const title = `Booking ${b.bookingNo} ${said}`
-    const body = [`${ACTIVITIES[b.activity].label}${b.topic ? `: ${b.topic}` : ''}`, date && patch.confirmedDate ? `Date: ${new Date(`${date}T00:00:00+05:30`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })} (${SLOT_LABEL[(patch.confirmedTime ?? b.confirmedTime ?? b.preferredTime) as SlotTime]})` : null, v.note ?? null].filter(Boolean).join('\n')
+    const body = [`${ACTIVITIES[b.activity].label}${b.topic ? `: ${b.topic}` : ''}`, date && patch.confirmedDate ? `Date: ${showDay(date)} (${SLOT_LABEL[(patch.confirmedTime ?? b.confirmedTime ?? b.preferredTime) as SlotTime]})` : null, v.note ?? null].filter(Boolean).join('\n')
     await tx.insert(campusNotices).values({ collegeId: b.collegeId, title, body, createdBy: actor.userId })
     return { collegeId: b.collegeId, notice: { title, body } }
   })
@@ -454,10 +474,10 @@ export async function runAsSeminar(tx: Tx, actor: Actor, rawId: string) {
   const row = toBooking(b)
   if (row.eventId) return row.eventId
   if (!['approved', 'confirmed'].includes(row.status) || !row.confirmedDate) throw new Error('Approve the booking and give it a date first')
-  const hour = (row.confirmedTime ?? row.preferredTime) === 'afternoon' ? '14:00' : '10:00'
+  if (!row.branchId && !actor.branchId) throw new Error('Choose the branch that will run it first')
   const def = ACTIVITIES[row.activity]
   const id = await createEvent(tx, actor, {
-    kind: def.event, title: `${row.topic || row.programme || def.label} — ${row.college}`.slice(0, 160), description: def.about, startsAt: new Date(`${row.confirmedDate}T${hour}:00+05:30`).toISOString(), endsAt: null, mode: 'offline', venue: row.venue ?? row.college, speaker: row.assigned ?? '',
+    kind: def.event, title: `${row.topic || row.programme || def.label} — ${row.college}`.slice(0, 160), description: def.about, startsAt: seminarStart(row.confirmedDate, row.confirmedTime ?? row.preferredTime).toISOString(), endsAt: null, mode: 'offline', venue: row.venue ?? row.college, speaker: row.assigned ?? '',
     askMobile: true, askOrg: true, hasQuiz: false, quiz: [], passPercent: 60, quizMinutes: null, certificate: false, certFor: 'all', designId: null, closesAt: null, collegeId: row.collegeId, collegeLeads: true,
   }, { branchId: row.branchId ?? actor.branchId })
   await tx.update(campusBookings).set({ eventId: id, updatedAt: new Date() }).where(eq(campusBookings.id, row.id))
@@ -707,11 +727,13 @@ export async function submitFeedback(contact: Contact, rawId: string, raw: Feedb
     if (b.status !== 'completed') throw new Error('Feedback opens once the activity is completed')
     const r = await tx.insert(campusFeedback).values({ bookingId: b.id, collegeId: contact.collegeId, contactId: contact.id, overall: v.overall, content: v.content, speaker: v.speaker, interactive: v.interactive, wouldRepeat: v.wouldRepeat, suggestions: v.suggestions ?? null }).onConflictDoNothing().returning({ id: campusFeedback.id })
     if (!r.length) throw new Error('Feedback for this activity was already given')
+    return { staff: { title: `Feedback from ${contact.name}`, details: `Overall rating: ${v.overall} out of 5${v.suggestions ? `\n${v.suggestions}` : ''}` } }
   })
 }
 export async function sendMessage(contact: Contact, raw: { kind: 'suggestion' | 'support'; subject: string; body: string }, on?: Tx) {
   const v = z.object({ kind: z.enum(['suggestion', 'support']), subject: z.string().trim().min(3, 'Write a subject').max(160), body: z.string().trim().min(3, 'Write the message').max(3000) }).parse(raw)
   await sys(on, (tx) => tx.insert(campusMessages).values({ collegeId: contact.collegeId, contactId: contact.id, ...v }))
+  return { staff: { title: `${v.kind === 'support' ? 'Support request' : 'Suggestion'} from ${contact.name}`, details: v.subject } }
 }
 
 // ---- the portal (the signed-in contact's own college only) ----------------------------------------------------------------
@@ -782,6 +804,54 @@ export async function campusReports(actor: Actor, on?: Tx) {
   })
 }
 export type CampusReports = Awaited<ReturnType<typeof campusReports>>
+
+/** The bell in the panel: what is waiting on Campus Connect, for those whose tick lets them act on it. */
+export async function campusAlerts(actor: Actor, on?: Tx): Promise<{ label: string; count: number; tone: 'amber' | 'red'; goTo: string; href: string }[]> {
+  if (!can(actor, 'read', 'campus')) return []
+  const c = await sys(on, async (tx) => {
+    const [r] = (await tx.execute<Record<string, string>>(sql`select
+      (select count(*) from campus_contacts where status = 'pending') as accounts,
+      (select count(*) from campus_bookings where status in ('submitted', 'under_review', 'reschedule_requested')) as bookings,
+      (select count(*) from campus_bookings where status in ('approved', 'confirmed') and coalesce(confirmed_date, preferred_date) < ${todayIST()}::date) as overdue,
+      (select count(*) from campus_messages where replied_at is null) as messages,
+      (select count(*) from colleges where pending_changes is not null) as profiles`)).rows
+    return r
+  })
+  const row = (show: boolean, label: string, count: unknown, tone: 'amber' | 'red', tab: string) => (show && n(count) > 0 ? [{ label, count: n(count), tone, goTo: 'Campus Connect', href: `/campus-connect?tab=${tab}` }] : [])
+  return [
+    ...row(can(actor, 'staff', 'campus'), 'College sign-ups waiting to be verified', c.accounts, 'red', 'accounts'),
+    ...row(can(actor, 'approve', 'campus'), 'College bookings waiting for an answer', c.bookings, 'red', 'bookings'),
+    ...row(can(actor, 'complete', 'campus'), 'College activities past their date, to mark completed', c.overdue, 'amber', 'bookings'),
+    ...row(can(actor, 'update', 'campus'), 'College messages waiting for a reply', c.messages, 'amber', 'inbox'),
+    ...row(can(actor, 'update', 'campus'), 'College profile changes to check', c.profiles, 'amber', 'colleges'),
+  ]
+}
+
+/**
+ * The reminders due today, made once each (the notice itself is the record): the day before a confirmed activity, and two
+ * days after one that has had no feedback (only for a fortnight, so old activities are not chased).
+ */
+export async function campusRemindersDue(tx: Tx) {
+  const today = todayIST()
+  const out: { collegeId: string; title: string; body: string; trainer: { name: string; email: string } | null }[] = []
+  const add = async (r: (typeof out)[number]) => {
+    const [seen] = (await tx.execute(sql`select 1 from campus_notices where college_id = ${r.collegeId}::uuid and title = ${r.title} limit 1`)).rows
+    if (seen) return
+    await tx.insert(campusNotices).values({ collegeId: r.collegeId, title: r.title, body: r.body })
+    out.push(r)
+  }
+  const soon = (await tx.execute<{ college_id: string; booking_no: string; activity: ActivityKind; topic: string | null; slot: SlotTime; venue: string | null; trainer: string | null; trainer_email: string | null }>(sql`
+    select b.college_id, b.booking_no, b.activity, b.topic, coalesce(b.confirmed_time, b.preferred_time) as slot, b.venue, u.name as trainer, u.email as trainer_email from campus_bookings b left join users u on u.id = b.assigned_to
+    where b.status = 'confirmed' and b.confirmed_date = ${today}::date + 1`)).rows
+  for (const b of soon) {
+    await add({ collegeId: b.college_id, title: `Reminder: booking ${b.booking_no} is tomorrow`, body: [whatOf(b), `Time: ${SLOT_LABEL[b.slot]}`, b.venue ? `Venue: ${b.venue}` : null, b.trainer ? `From techcadd: ${b.trainer}` : null].filter(Boolean).join('\n'), trainer: b.trainer && b.trainer_email ? { name: b.trainer, email: b.trainer_email } : null })
+  }
+  const asked = (await tx.execute<{ college_id: string; booking_no: string; activity: ActivityKind; topic: string | null }>(sql`
+    select b.college_id, b.booking_no, b.activity, b.topic from campus_bookings b
+    where b.status = 'completed' and b.completed_at < now() - interval '2 days' and b.completed_at > now() - interval '14 days' and not exists (select 1 from campus_feedback f where f.booking_id = b.id)`)).rows
+  for (const b of asked) await add({ collegeId: b.college_id, title: `Please share your feedback on booking ${b.booking_no}`, body: `${whatOf(b)}\nIt takes a minute, under Feedback & Suggestions.`, trainer: null })
+  return out
+}
 
 /** Counts for the top of the staff page. */
 export async function campusCounts(actor: Actor, on?: Tx) {

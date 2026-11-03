@@ -6,11 +6,11 @@ import { and, eq, sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
 import { verifyPassword } from '../lib/auth/password'
 import { ALL_PERMS, can, DEFAULT_ROLE } from '../lib/auth/permissions'
-import { branches, campusContacts, collegeLeads, colleges, enquiries, eventParticipants, events, lookups, users } from '../lib/db/schema'
+import { branches, campusBookings, campusContacts, collegeLeads, colleges, enquiries, eventParticipants, events, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { campusLoginMessage } from '../modules/auth/login'
 import { signupProblems } from '../modules/campus/signup-rules'
-import { attendanceSheet, campusReports, campusSignup, cancelBooking, collegeCalendar, contactOf, createContact, decideBooking, decideCollegeChanges, decideContact, documentFile, addDocument, listBookings, listColleges, masterCalendar, portalData, requestReschedule, runAsSeminar, saveBooking, sendMessage, replyMessage, setBlockedDate, submitFeedback, updateProfile, driveRegistrationLink, saveDrive } from '../modules/campus/service'
+import { attendanceSheet, campusAlerts, campusRemindersDue, campusReports, campusSignup, cancelBooking, collegeCalendar, contactOf, createContact, decideBooking, decideCollegeChanges, decideContact, documentFile, addDocument, listBookings, listColleges, masterCalendar, portalData, requestReschedule, runAsSeminar, saveBooking, sendMessage, replyMessage, setBlockedDate, submitFeedback, updateProfile, driveRegistrationLink, saveDrive } from '../modules/campus/service'
 import { addCollegeLead, assignCollegeLead, collegeLeadsFromEvent, deleteCollegeLead, listCollegeLeads, saveCollegeSite } from '../modules/college-leads/service'
 import { createEvent, joinEventIn } from '../modules/events/service'
 import { listEnquiries } from '../modules/enquiries/service'
@@ -243,6 +243,40 @@ async function main() {
       check('the attendance sheet: its own college yes, another no', (await attendanceSheet({ actor: asContact, contact: me }, draft.id, tx))?.rows.length === 2 && !(await attendanceSheet({ actor: asContact, contact: betaC }, draft.id, tx)))
       const rep = await campusReports(ho, tx)
       check('reports add up', rep.activity.some((x) => x.activity === 'technical_seminar') && Number(rep.leads.quiz) >= 2 && Number(rep.leads.passed) >= 1)
+
+      // ---- messages, and the seminar going with its booking ----------------------------------------------------------------
+      const dIn = future(70)
+      const flow = await saveBooking(me, null, booking(dIn) as never, false, tx)
+      check('a request is acknowledged to the college and announced to head office', !!flow.notice?.title.includes(flow.bookingNo) && !!flow.staff?.title.includes('New booking request'))
+      check('a draft tells nobody', (await saveBooking(me, null, booking(future(71)) as never, true, tx)).notice === null)
+      check('the bell shows it to those who can answer, and nobody else', (await campusAlerts(ho, tx)).some((x) => x.href.endsWith('tab=bookings') && x.count > 0) && (await campusAlerts(nobody, tx)).length === 0)
+      await decideBooking(ho, flow.id, { action: 'confirm', date: dIn, time: 'morning', branchId: a.id }, tx)
+      await as(tx, ho)
+      const flowEvent = await runAsSeminar(tx, ho, flow.id)
+      await owner(tx)
+      const dMoved = future(72)
+      await decideBooking(ho, flow.id, { action: 'reschedule', date: dMoved, time: 'afternoon' }, tx)
+      const [movedEv] = await tx.select().from(events).where(eq(events.id, flowEvent))
+      check('moving a booking moves its seminar to the new date and time', movedEv.startsAt.toISOString() === new Date(`${dMoved}T14:00:00+05:30`).toISOString())
+      const askedMove = await requestReschedule(me, flow.id, { date: future(73), reason: 'Exams that week' }, tx)
+      check('asking for a new date is acknowledged and announced', !!askedMove.notice.title && askedMove.staff.details.includes('Exams that week'))
+      await decideBooking(ho, flow.id, { action: 'reopen' }, tx)
+      const gone = await cancelBooking(me, flow.id, tx)
+      const [closedEv] = await tx.select().from(events).where(eq(events.id, flowEvent))
+      check('a college cancelling tells head office, and its seminar stops taking sign-ups', !!gone.staff?.details.includes('stopped taking sign-ups') && !!closedEv.closesAt && closedEv.closesAt.getTime() <= Date.now())
+
+      // ---- reminders ----------------------------------------------------------------------------------------------------------
+      const dSoon = future(1)
+      await tx.execute(sql`delete from campus_blocked_dates where day = ${dSoon}::date`)
+      const soon = await saveBooking(me, null, booking(dSoon) as never, false, tx)
+      await decideBooking(ho, soon.id, { action: 'confirm', date: dSoon, time: 'morning', assignedTo: trainer.id }, tx)
+      const first = await campusRemindersDue(tx)
+      const mine = first.filter((x) => x.title.includes(soon.bookingNo))
+      check('the day before: one reminder to the college, and its trainer hears too', mine.length === 1 && mine[0].title.includes('tomorrow') && mine[0].trainer?.email === trainer.email)
+      check('run again the same day it is not sent twice', !(await campusRemindersDue(tx)).some((x) => x.title.includes(soon.bookingNo)))
+      await tx.update(campusBookings).set({ status: 'completed', completedAt: new Date(Date.now() - 3 * 86400_000) }).where(eq(campusBookings.id, soon.id))
+      const nudge = (await campusRemindersDue(tx)).filter((x) => x.title.includes(soon.bookingNo))
+      check('three days after, with no feedback: asked once', nudge.length === 1 && nudge[0].title.includes('feedback') && nudge[0].trainer === null)
 
       await decideContact(ho, ashaC.id, 'block', 'Left the college', tx)
       check('blocked: login off and the portal closed', !(await tx.select().from(users).where(eq(users.id, asha.id)))[0].isActive && (await portalData(asha.id, tx)) === null)

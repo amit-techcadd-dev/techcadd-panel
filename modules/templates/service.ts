@@ -10,7 +10,7 @@ import type { Actor, Tx } from '@/lib/db/withTenant'
 import { can } from '@/lib/auth/permissions'
 import { plainText } from '@/lib/notify/layout'
 
-export type TemplateKey = 'birthday_email' | 'birthday_card' | 'certificate_email' | 'ticket_reply_email' | 'help_request_email' | 'help_chosen_email' | 'event_certificate_email' | 'campus_account_email' | 'campus_notice_email'
+export type TemplateKey = 'birthday_email' | 'birthday_card' | 'certificate_email' | 'ticket_reply_email' | 'help_request_email' | 'help_chosen_email' | 'event_certificate_email' | 'campus_account_email' | 'campus_notice_email' | 'campus_staff_email'
 type Def = { label: string; about: string; subjectLabel: string; bodyLabel: string; vars: Record<string, string>; subject: string; body: string }
 
 export const TEMPLATES: Record<TemplateKey, Def> = {
@@ -115,6 +115,21 @@ Mark it done there once you have helped.
 {{login_link}}
 
 - techcadd`,
+  },
+  campus_staff_email: {
+    label: 'Campus Connect alert to staff', about: 'Sent to those who can act on Campus Connect when a college signs up, asks for a booking or a new date, cancels, sends a message or gives feedback.',
+    subjectLabel: 'Subject', bodyLabel: 'Message',
+    vars: { name: 'Staff member’s name', title: 'What happened', details: 'The details', link: 'Button to open Campus Connect' },
+    subject: '{{title}}',
+    body: `Hello {{name}},
+
+{{title}}
+
+{{details}}
+
+{{link}}
+
+- techcadd panel`,
   },
   campus_notice_email: {
     label: 'Campus Connect update e-mail', about: 'Sent to a college’s contacts when their booking moves on, a message is answered, or a notice is posted with “also e-mail”.',
