@@ -3,7 +3,7 @@
 // placement drives, the catalogue, documents, feedback and messages, notices and reports.
 import { useState, useTransition } from 'react'
 import Link from 'next/link'
-import { CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, FileUp, Globe, KeyRound, Pencil, Plus, Radio, Trash2, X } from 'lucide-react'
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, FileText, FileUp, Globe, KeyRound, Pencil, Plus, Radio, Trash2, X } from 'lucide-react'
 import { createContactAction, decideBookingAction, decideCollegeChangesAction, decideContactAction, deleteDocumentAction, deleteNoticeAction, driveLinkAction, masterCalendarAction, postNoticeAction, replyMessageAction, resetContactPasswordAction, runAsSeminarAction, saveCollegeAction, saveDriveAction, saveProgrammeAction, setBlockedDateAction, setCollegeBlockedAction, setDailyCapacityAction } from '@/app/campus-actions'
 import { ExportButton } from '@/components/export-button'
 import { Err, Modal } from '@/components/modal'
@@ -42,7 +42,7 @@ export function CampusConnectPanel(p: Props) {
       </div></div>
       <div className="panel cc-share">
         <div className="cc-share-qr" dangerouslySetInnerHTML={{ __html: p.qr }} role="img" aria-label="QR code of the open sign-up link" />
-        <div><strong>Open sign-up link for TPOs, college staff and others</strong><code>{p.link}</code><div className="row-actions"><button type="button" className="button secondary" onClick={copy}><Copy size={14} /> Copy link</button><a className="button secondary" href={p.link} target="_blank" rel="noreferrer noopener"><ExternalLink size={14} /> Open the page</a></div></div>
+        <div><strong>Open sign-up link for TPOs, college staff and others</strong><code>{p.link}</code><div className="row-actions" style={{ flexWrap: 'wrap' }}><button type="button" className="button secondary" onClick={copy}><Copy size={14} /> Copy link</button><a className="button secondary" href={p.link} target="_blank" rel="noreferrer noopener"><ExternalLink size={14} /> Open the page</a><a className="button secondary" href="/guides/campus-connect-staff-guide.pdf" target="_blank" rel="noreferrer noopener"><FileText size={14} /> Staff guide (PDF)</a><a className="button secondary" href="/guides/campus-connect-college-guide.pdf" target="_blank" rel="noreferrer noopener"><FileText size={14} /> College guide (PDF)</a></div></div>
       </div>
       <div className="cc-tabs" role="tablist">
         {TABS.map(([k, label, n]) => <Link key={k} href={`/campus-connect?tab=${k}`} role="tab" aria-selected={p.tab === k} className={p.tab === k ? 'on' : ''}>{label}{n ? <b>{n}</b> : null}</Link>)}
@@ -203,7 +203,15 @@ function Accounts(p: Props) {
   const [shown, setShown] = useState<{ email: string; password: string } | null>(null)
   const [err, setErr] = useState('')
   const [pending, start] = useTransition()
-  const act = (id: string, a: 'approve' | 'block', msg: string) => start(async () => { const r = await decideContactAction(id, a); if (!r.ok) return setErr(r.error); setErr(''); notify(msg); router.refresh() })
+  const act = (id: string, a: 'approve' | 'block', msg: string) => start(async () => {
+    const r = await decideContactAction(id, a)
+    if (!r.ok) return setErr(r.error)
+    const mail = r.data?.mail
+    if (mail === 'sent') { setErr(''); notify(`${msg}: the success e-mail and guide have gone to ${r.data!.email}`) }
+    else if (mail) setErr(`${msg}, but the e-mail ${mail === 'off' ? 'is not set up (Settings → E-mail)' : 'could not be sent'}: please tell them yourself at ${r.data!.email}.`)
+    else { setErr(''); notify(msg) }
+    router.refresh()
+  })
   return <div className="panel table-panel">
     <div className="panel-header" style={{ padding: 16 }}><div><h2>TPO &amp; college staff accounts</h2><span>People who signed up on the open link stay switched off until verified.</span></div>{p.can.staff && <button type="button" className="button primary" onClick={() => setAdding(true)}><Plus size={15} /> Make an account</button>}</div>
     <Err msg={err} />

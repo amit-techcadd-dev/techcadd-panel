@@ -1,5 +1,7 @@
 // Campus Connect's e-mails. Best effort everywhere: what they say is also on the portal or in the panel, so a mail that
 // cannot go out never stops the work. Callers run these after answering the person (next/server's after) or from a job.
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
 import { sql } from 'drizzle-orm'
 import { withSystem } from '@/lib/db/withTenant'
 import { log } from '@/lib/log'
@@ -13,6 +15,41 @@ export type StaffTab = 'bookings' | 'accounts' | 'colleges' | 'inbox'
 
 /** How a mail greets someone: their first name, or all of it when it opens with a title ("Dr. A. K. Sharma"). */
 export const greetingName = (name: string) => { const first = name.trim().split(/\s+/)[0]; return /[.()]/.test(first) ? name.trim() : first }
+
+const COLLEGE_GUIDE = 'campus-connect-college-guide.pdf'
+export const COLLEGE_GUIDE_PATH = `/guides/${COLLEGE_GUIDE}`
+let guide: Promise<Buffer | null> | null = null
+/** The college's how-to guide, read once. Null when it cannot be read: the mail then goes with the link only. */
+export const collegeGuide = () => (guide ??= readFile(path.join(process.cwd(), 'public', 'guides', COLLEGE_GUIDE)).catch(() => null))
+
+export type ApprovedMail = { name: string; email: string; college: string; manager: { name: string; phone: string | null; email: string | null } | null }
+/** What goes out when a login is approved: the success message, with the guide as a PDF. Pure, so it can be tested and previewed. */
+export async function approvedMail(c: ApprovedMail, origin: string) {
+  const t = await withSystem((tx) => resolveTemplate(tx, 'campus_approved_email', null))
+  const m = c.manager
+  const vars = {
+    first_name: greetingName(c.name), name: c.name, college: c.college, email: c.email,
+    login_link: mailButton('Sign in to Campus Connect', `${origin}/login`), guide_link: mailButton('Open the how-to guide', `${origin}${COLLEGE_GUIDE_PATH}`),
+    contact_line: m ? `Your techcadd contact: ${[m.name, m.phone, m.email].filter(Boolean).join(', ')}` : 'Need help? Write to us under Help & Support once you sign in.',
+  }
+  const file = await collegeGuide()
+  return { subject: fillTemplate(t.subject, vars), body: fillTemplate(t.body, vars), attachments: file ? [{ filename: 'Campus Connect - College Guide.pdf', content: file, contentType: 'application/pdf' }] : [] }
+}
+
+/** Sends the success mail and says what happened, so whoever approved can see it: 'sent', 'off' (e-mail not set up) or 'failed'. */
+export async function mailApprovedNow(c: ApprovedMail, origin: string): Promise<'sent' | 'off' | 'failed'> {
+  try {
+    const mail = await providerFor('email', null)
+    if (!mail) return 'off'
+    const r = await mail.send({ channel: 'email', to: c.email, template: 'campus_approved', ...await approvedMail(c, origin) })
+    if (r.ok) return 'sent'
+    log.warn('campus.approved_mail_failed', { error: r.error })
+    return 'failed'
+  } catch (e) {
+    log.warn('campus.approved_mail_failed', { error: e instanceof Error ? e.message : String(e) })
+    return 'failed'
+  }
+}
 
 /** Every active contact of a college (none: of every college). */
 export async function mailCollegeNow(collegeId: string | null, notice: { title: string; body: string }, origin: string) {

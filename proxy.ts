@@ -39,6 +39,7 @@ function withCsp(req: NextRequest, res?: (headers: Headers) => NextResponse) {
 // webhooks, the student app's API (app/api/app: Bearer tokens, checked by each route) and static assets needs a valid session.
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl
+  if (pathname.startsWith('/guides/')) return NextResponse.next() // the how-to PDFs, linked from e-mails: no data in them
   if (pathname === '/verify' || pathname.startsWith('/verify/')) return withCsp(req) // public certificate and receipt checks, and the search
   // Maintenance mode (Settings → Maintenance): everyone but head office sees the maintenance page, the student app gets
   // "under maintenance"; certificate checks (above), signing in and the page itself keep working.

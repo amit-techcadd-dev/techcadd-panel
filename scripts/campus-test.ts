@@ -8,7 +8,11 @@ import { verifyPassword } from '../lib/auth/password'
 import { ALL_PERMS, can, DEFAULT_ROLE } from '../lib/auth/permissions'
 import { branches, campusBookings, campusContacts, collegeLeads, colleges, enquiries, eventParticipants, events, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
+import { createServer } from 'node:net'
+import type { AddressInfo } from 'node:net'
+import { smtp } from '../lib/notify/providers'
 import { campusLoginMessage } from '../modules/auth/login'
+import { approvedMail } from '../modules/campus/notify'
 import { signupProblems } from '../modules/campus/signup-rules'
 import { attendanceSheet, campusAlerts, campusRemindersDue, campusReports, campusSignup, cancelBooking, collegeCalendar, contactOf, createContact, decideBooking, decideCollegeChanges, decideContact, documentFile, addDocument, listBookings, listColleges, masterCalendar, portalData, requestReschedule, runAsSeminar, saveBooking, sendMessage, replyMessage, setBlockedDate, submitFeedback, updateProfile, driveRegistrationLink, saveDrive } from '../modules/campus/service'
 import { addCollegeLead, assignCollegeLead, collegeLeadsFromEvent, deleteCollegeLead, listCollegeLeads, saveCollegeSite } from '../modules/college-leads/service'
@@ -277,6 +281,34 @@ async function main() {
       await tx.update(campusBookings).set({ status: 'completed', completedAt: new Date(Date.now() - 3 * 86400_000) }).where(eq(campusBookings.id, soon.id))
       const nudge = (await campusRemindersDue(tx)).filter((x) => x.title.includes(soon.bookingNo))
       check('three days after, with no feedback: asked once', nudge.length === 1 && nudge[0].title.includes('feedback') && nudge[0].trainer === null)
+
+      // ---- the approval e-mail -------------------------------------------------------------------------------------------------
+      const ok = await approvedMail({ name: 'Dr. Asha Kaur', email: 'asha@alphatest.example', college: 'Alpha Test College', manager: { name: 'Ravi', phone: '9000000000', email: null } }, 'https://panel.example')
+      check('approved: says so, with the login e-mail, the sign-in button, the first steps and their contact', /^Approved/.test(ok.subject) && ok.body.includes('Dear Dr. Asha Kaur,') && ok.body.includes('E-mail: asha@alphatest.example') && ok.body.includes('https://panel.example/login') && ok.body.includes('Book an Activity') && ok.body.includes('Ravi, 9000000000'))
+      check('approved: the college guide goes with it as a PDF', ok.attachments.length === 1 && ok.attachments[0].filename.endsWith('.pdf') && ok.attachments[0].content.subarray(0, 4).toString() === '%PDF' && ok.attachments[0].content.length < 5_000_000)
+      // really sent, to a mail server on this computer that goes nowhere
+      const got: string[] = []
+      const server = createServer((c) => {
+        let data = false
+        c.write('220 test\r\n')
+        c.on('data', (b) => {
+          const s = b.toString()
+          if (data) { got.push(s); if (s.endsWith('\r\n.\r\n')) { data = false; c.write('250 ok\r\n') } return }
+          if (/^(EHLO|HELO)/i.test(s)) c.write('250-test\r\n250 AUTH PLAIN\r\n')
+          else if (/^AUTH/i.test(s)) c.write('235 ok\r\n')
+          else if (/^DATA/i.test(s)) { data = true; c.write('354 go\r\n') }
+          else if (/^QUIT/i.test(s)) c.end('221 bye\r\n')
+          else c.write('250 ok\r\n')
+        })
+      })
+      await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+      const port = (server.address() as AddressInfo).port
+      const mailed = await smtp({ host: '127.0.0.1', port, security: 'none', user: 'u', fromAddress: 'from@techcadd.example' } as never, 'p').send({ channel: 'email', to: 'asha@alphatest.example', template: 'campus_approved', ...ok })
+      server.close()
+      const raw = got.join('')
+      check('and the file really travels in the e-mail', mailed.ok && raw.includes('Campus Connect - College Guide.pdf') && raw.includes('application/pdf') && raw.includes('JVBERi0'), JSON.stringify(mailed).slice(0, 200))
+      const second = await decideContact(ho, ashaC.id, 'approve', null, tx)
+      check('approving someone already active sends nothing again', second.firstApproval === false)
 
       await decideContact(ho, ashaC.id, 'block', 'Left the college', tx)
       check('blocked: login off and the portal closed', !(await tx.select().from(users).where(eq(users.id, asha.id)))[0].isActive && (await portalData(asha.id, tx)) === null)

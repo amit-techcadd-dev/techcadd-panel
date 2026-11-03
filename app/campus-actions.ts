@@ -17,7 +17,7 @@ import {
   campusSignup, cancelBooking, collegeCalendar, contactOf, createContact, decideBooking, decideCollegeChanges, decideContact, deleteDocument, deleteNotice, driveRegistrationLink, markNoticesSeen, masterCalendar, postNotice, replyMessage, requestReschedule, resetContactPassword, runAsSeminar, saveBooking, saveCollege, saveDrive, saveProgramme, sendMessage, setBlockedDate, setCollegeBlocked, submitFeedback, updateProfile,
   type BookingInput, type CollegeInput, type ContactInput, type DriveInput, type FeedbackInput, type ProgrammeInput, type SignupExisting, type SignupInput,
 } from '@/modules/campus/service'
-import { mailAccountNow, mailCollegeNow, mailStaffNow, type StaffTab } from '@/modules/campus/notify'
+import { mailAccountNow, mailApprovedNow, mailCollegeNow, mailStaffNow, type StaffTab } from '@/modules/campus/notify'
 import { signupProblems, type SignupField } from '@/modules/campus/signup-rules'
 import { addCollegeLead, assignCollegeLead, collegeLeadsFromEvent, deleteCollegeLead, editCollegeLead, listCollegeLeads, saveCollegeSite, type CollegeLeadInput, type SiteInput } from '@/modules/college-leads/service'
 
@@ -40,10 +40,9 @@ async function mailStaff(line: { title: string; details: string }, tab: StaffTab
   after(() => mailStaffNow(line.title, line.details, tab, origin))
 }
 
-/** Tells someone their account is ready (or was turned down). */
-async function mailAccount(c: { name: string; email: string }, ready: boolean, reason?: string | null) {
-  const origin = await appOrigin()
-  after(() => mailAccountNow(c, ready ? 'Your Campus Connect account is verified: you can sign in with the e-mail and password you chose.' : `We could not verify your Campus Connect account${reason ? `: ${reason}` : '.'}`, ready ? { label: 'Sign in', url: `${origin}/login` } : undefined))
+/** Tells someone their account was turned down. */
+async function mailAccount(c: { name: string; email: string }, _ready: false, reason?: string | null) {
+  after(() => mailAccountNow(c, `We could not verify your Campus Connect account${reason ? `: ${reason}` : '.'}`))
 }
 
 // ---- the open sign-up link -------------------------------------------------------------------------------------------
@@ -95,12 +94,12 @@ export async function createContactAction(input: ContactInput) {
 export async function decideContactAction(id: string, action: 'approve' | 'reject' | 'block', reason?: string) {
   const { actor } = await getActor()
   const r = await run(() => decideContact(actor, id, action, reason))
-  if (r.ok) {
-    fresh()
-    if (r.data!.firstApproval) await mailAccount(r.data!, true)
-    else if (action === 'reject') await mailAccount(r.data!, false, reason)
-  }
-  return r
+  if (!r.ok) return r
+  fresh()
+  // waited for, not sent afterwards: whoever approved should see whether the e-mail really went
+  const mail = r.data!.firstApproval ? await mailApprovedNow(r.data!, await appOrigin()) : null
+  if (action === 'reject') await mailAccount(r.data!, false, reason)
+  return { ok: true as const, data: { name: r.data!.name, email: r.data!.email, mail } }
 }
 export async function resetContactPasswordAction(id: string) {
   const { actor } = await getActor()

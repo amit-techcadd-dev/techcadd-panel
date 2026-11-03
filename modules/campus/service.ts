@@ -150,7 +150,10 @@ export async function decideContact(actor: Actor, rawId: string, action: 'approv
     await tx.update(users).set({ isActive: on_ }).where(eq(users.id, c.userId))
     if (on_) await tx.update(colleges).set({ status: 'verified', updatedAt: new Date() }).where(and(eq(colleges.id, c.collegeId), eq(colleges.status, 'pending')))
     await audit(tx, actor, { action, entity: 'campus_contact', entityId: c.id, before: { status: c.status }, after: { reason: why } })
-    return { name: c.name, email: c.email, collegeId: c.collegeId, firstApproval: on_ && c.status === 'pending' }
+    const [info] = (await tx.execute<{ college: string; manager: string | null; manager_phone: string | null; manager_email: string | null }>(sql`
+      select k.name as college, u.name as manager, u.phone as manager_phone, u.email as manager_email from colleges k left join users u on u.id = k.manager_id where k.id = ${c.collegeId}::uuid`)).rows
+    // told whenever a login comes on (not only the first time): someone turned down earlier and then approved needs it just as much
+    return { name: c.name, email: c.email, collegeId: c.collegeId, college: info.college, manager: info.manager ? { name: info.manager, phone: info.manager_phone, email: info.manager_email } : null, firstApproval: on_ && c.status !== 'active' }
   })
 }
 
@@ -429,7 +432,18 @@ export async function decideBooking(actor: Actor, rawId: string, raw: z.input<ty
     if (!said) return { collegeId: b.collegeId, notice: null }
     const date = patch.confirmedDate ?? b.confirmedDate
     const title = `Booking ${b.bookingNo} ${said}`
-    const body = [`${ACTIVITIES[b.activity].label}${b.topic ? `: ${b.topic}` : ''}`, date && patch.confirmedDate ? `Date: ${showDay(date)} (${SLOT_LABEL[(patch.confirmedTime ?? b.confirmedTime ?? b.preferredTime) as SlotTime]})` : null, v.note ?? null].filter(Boolean).join('\n')
+    const booked = v.action === 'approve' || v.action === 'confirm' || v.action === 'reschedule'
+    const branchId = patch.branchId !== undefined ? patch.branchId : b.branchId, teamId = patch.assignedTo !== undefined ? patch.assignedTo : b.assignedTo
+    const [team] = booked ? (await tx.execute<{ branch: string | null; who: string | null; phone: string | null }>(sql`select (select name from branches where id = ${branchId}::uuid) as branch, u.name as who, u.phone from (select 1) x left join users u on u.id = ${teamId}::uuid`)).rows : []
+    const NEXT: Partial<Record<BookingAction, string>> = {
+      approve: 'Your date is held. We will confirm it as soon as our team is settled.',
+      confirm: 'You are all set. Please keep the venue ready for the day. We will remind you the day before.',
+      reschedule: 'Your new date is booked.',
+      complete: 'Thank you for hosting us. Please share your feedback under Feedback & Suggestions: it takes a minute.',
+    }
+    const body = [whatOf(b), date && patch.confirmedDate ? `Date: ${showDay(date)} (${SLOT_LABEL[(patch.confirmedTime ?? b.confirmedTime ?? b.preferredTime) as SlotTime]})` : null,
+      booked && b.venue ? `Venue: ${b.venue}` : null, team?.who ? `From techcadd: ${team.who}${team.phone ? `, ${team.phone}` : ''}` : null, team?.branch ? `Branch: ${team.branch}` : null,
+      v.note ? `Note from techcadd: ${v.note}` : null, NEXT[v.action] ?? null].filter(Boolean).join('\n')
     await tx.insert(campusNotices).values({ collegeId: b.collegeId, title, body, createdBy: actor.userId })
     return { collegeId: b.collegeId, notice: { title, body } }
   })

@@ -3,7 +3,7 @@
 // Placement & Recruitment, Training & Technology Catalogue, My College Profile, My Bookings & Activity History,
 // Certificates & Documents, Feedback & Suggestions, Notifications & Announcements, Help & Support, and the account.
 import { useEffect, useState, useTransition } from 'react'
-import { Bell, BookOpen, BriefcaseBusiness, Building2, CalendarDays, CalendarPlus, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Download, ExternalLink, FolderOpen, GraduationCap, Headset, LayoutDashboard, LogOut, Mail, Menu, MessageSquare, Phone, Repeat, Star, UserCircle, X } from 'lucide-react'
+import { Bell, BookOpen, BriefcaseBusiness, Building2, CalendarDays, CalendarPlus, Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Download, ExternalLink, FileText, FolderOpen, GraduationCap, Headset, LayoutDashboard, LogOut, Mail, Menu, MessageSquare, Phone, Repeat, Star, UserCircle, X } from 'lucide-react'
 import { portalCalendarAction, portalCancelBookingAction, portalFeedbackAction, portalMessageAction, portalNoticesSeenAction, portalProfileAction, portalRescheduleAction, portalSaveBookingAction } from '@/app/campus-actions'
 import { ChangePasswordForm } from '@/components/change-password'
 import { logoutAction } from '@/app/login/actions'
@@ -90,7 +90,7 @@ function Dashboard({ d, go, book, unread }: { d: PortalData; go: (s: Section) =>
   return <>
     <section className="cc-welcome"><div><p>Welcome, {d.contact.name}</p><h2>{d.college.name}</h2><span>{d.college.tier} · Partnership score {d.college.score}</span></div><button type="button" className="button primary" onClick={() => book({})}><CalendarPlus size={15} /> Book an activity</button></section>
     {!(profileDone && booked) && <section className="panel cc-start" aria-label="Getting started">
-      <div className="panel-header"><div><h2>Getting started</h2><span>{steps.filter((s) => s.done).length} of {steps.length} done. A couple of minutes, and you are ready.</span></div></div>
+      <div className="panel-header"><div><h2>Getting started</h2><span>{steps.filter((s) => s.done).length} of {steps.length} done. A couple of minutes, and you are ready.</span></div><a className="filter-button" href={GUIDE} target="_blank" rel="noreferrer noopener"><FileText size={13} /> How-to guide (PDF)</a></div>
       <ol>{steps.map((s) => <li key={s.title} className={s.done ? 'done' : ''}><i>{s.done && <Check size={14} aria-hidden />}</i><div><strong>{s.title}</strong><small>{s.about}</small></div>{!s.done && s.action && <button type="button" className="filter-button" onClick={s.to}>{s.action}</button>}</li>)}</ol>
     </section>}
     <div className="pp-cards cc-cards-5">
@@ -426,8 +426,10 @@ function Notices({ d }: { d: PortalData }) {
   </div>
 }
 
+const GUIDE = '/guides/campus-connect-college-guide.pdf'
 function Help({ d }: { d: PortalData }) {
   return <>
+    <div className="panel cc-guide"><span><FileText size={22} aria-hidden /></span><div><strong>How to use Campus Connect</strong><small>Step by step with pictures: booking, the calendar, student sign-up, certificates and more.</small></div><a className="button primary" href={GUIDE} target="_blank" rel="noreferrer noopener"><Download size={14} /> Download the guide (PDF)</a></div>
     <div className="panel" style={{ padding: 18 }}>
       <div className="panel-header"><div><h2>Your relationship manager</h2></div></div>
       {d.manager ? <div className="cc-contact"><UserCircle size={36} aria-hidden /><div><strong>{d.manager.name}</strong>{d.manager.phone && <a href={`tel:${d.manager.phone}`}><Phone size={13} /> {d.manager.phone}</a>}<a href={`mailto:${d.manager.email}`}><Mail size={13} /> {d.manager.email}</a></div></div> : <p className="section-hint">Not assigned yet: write to us below.</p>}

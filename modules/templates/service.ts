@@ -10,7 +10,7 @@ import type { Actor, Tx } from '@/lib/db/withTenant'
 import { can } from '@/lib/auth/permissions'
 import { plainText } from '@/lib/notify/layout'
 
-export type TemplateKey = 'birthday_email' | 'birthday_card' | 'certificate_email' | 'ticket_reply_email' | 'help_request_email' | 'help_chosen_email' | 'event_certificate_email' | 'campus_account_email' | 'campus_notice_email' | 'campus_staff_email'
+export type TemplateKey = 'birthday_email' | 'birthday_card' | 'certificate_email' | 'ticket_reply_email' | 'help_request_email' | 'help_chosen_email' | 'event_certificate_email' | 'campus_account_email' | 'campus_notice_email' | 'campus_staff_email' | 'campus_approved_email'
 type Def = { label: string; about: string; subjectLabel: string; bodyLabel: string; vars: Record<string, string>; subject: string; body: string }
 
 export const TEMPLATES: Record<TemplateKey, Def> = {
@@ -115,6 +115,36 @@ Mark it done there once you have helped.
 {{login_link}}
 
 - techcadd`,
+  },
+  campus_approved_email: {
+    label: 'Campus Connect account approved', about: 'Sent when head office approves a college login. The how-to guide goes with it as a PDF.',
+    subjectLabel: 'Subject', bodyLabel: 'Message',
+    vars: { first_name: 'First name', name: 'Full name', college: 'College name', email: 'Their login e-mail', login_link: 'Button to sign in', guide_link: 'Button to open the guide', contact_line: 'Their techcadd contact, when one is assigned' },
+    subject: 'Approved: your Campus Connect account is ready',
+    body: `Dear {{first_name}},
+
+Congratulations! Your Campus Connect account for {{college}} has been approved, and you can sign in now.
+
+Your login
+E-mail: {{email}}
+Password: the one you chose when you signed up. Forgotten it? Use Forgot Password on the sign-in page.
+
+{{login_link}}
+
+Your first three steps
+1. Complete your college profile (My College Profile).
+2. Look at the open dates (Booking Calendar).
+3. Request your first seminar, workshop or visit (Book an Activity).
+
+Everything is explained in the guide attached to this e-mail.
+
+{{guide_link}}
+
+{{contact_line}}
+
+We look forward to working with you.
+
+- Team techcadd`,
   },
   campus_staff_email: {
     label: 'Campus Connect alert to staff', about: 'Sent to those who can act on Campus Connect when a college signs up, asks for a booking or a new date, cancels, sends a message or gives feedback.',

@@ -14,6 +14,8 @@ export type { Channel }
 export type Outgoing = {
   channel: Channel; to: string; body: string; template: string; subject?: string; html?: string; name?: string | null; params?: string[] | null
   campaign?: string | null; media?: { url: string; filename: string } | null
+  /** Files that go with an e-mail (other channels ignore them). */
+  attachments?: { filename: string; content: Buffer; contentType: string }[]
 }
 export type SendResult = { ok: true; ref?: string } | { ok: false; error: string; retryable: boolean }
 
@@ -123,7 +125,7 @@ function plainSmtpError(e: unknown): string {
   return responseCode ? `The mail server refused the message (code ${responseCode})` : 'The e-mail could not be sent'
 }
 
-function smtp(c: EmailConfig, password: string, name = 'smtp'): Provider {
+export function smtp(c: EmailConfig, password: string, name = 'smtp'): Provider {
   const branch = name === 'branch-smtp'
   return {
     name,
@@ -145,7 +147,7 @@ function smtp(c: EmailConfig, password: string, name = 'smtp'): Provider {
         const info = await t.sendMail({
           from: { name: c.fromName || 'techcadd', address: c.fromAddress || c.user }, ...(c.replyTo ? { replyTo: c.replyTo } : {}),
           to: m.to, subject, text: emailText(m.body), html: emailHtml({ ...m, subject }, !!logo),
-          ...(logo ? { attachments: [{ filename: 'techcadd.png', content: logo, contentType: 'image/png', cid: LOGO_CID }] } : {}),
+          attachments: [...(logo ? [{ filename: 'techcadd.png', content: logo, contentType: 'image/png', cid: LOGO_CID }] : []), ...(m.attachments ?? [])],
         })
         return { ok: true, ref: info.messageId }
       } catch (e) {
@@ -171,7 +173,7 @@ const sendgrid: Provider | null =
             body: JSON.stringify({
               personalizations: [{ to: [{ email: m.to }] }], from: { email: process.env.MAIL_FROM, name: 'techcadd' }, subject,
               content: [{ type: 'text/plain', value: emailText(m.body) }, { type: 'text/html', value: emailHtml({ ...m, subject }, !!logo) }],
-              ...(logo ? { attachments: [{ content: logo.toString('base64'), type: 'image/png', filename: 'techcadd.png', disposition: 'inline', content_id: LOGO_CID }] } : {}),
+              attachments: [...(logo ? [{ content: logo.toString('base64'), type: 'image/png', filename: 'techcadd.png', disposition: 'inline', content_id: LOGO_CID }] : []), ...(m.attachments ?? []).map((a) => ({ content: a.content.toString('base64'), type: a.contentType, filename: a.filename, disposition: 'attachment' }))],
             }),
           })
           return status < 300 ? { ok: true } : { ok: false, error: `SendGrid HTTP ${status}`, retryable: status >= 500 || status === 429 }
