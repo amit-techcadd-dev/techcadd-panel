@@ -12,7 +12,6 @@ import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { hashPassword } from '@/lib/auth/password'
 import { assertCan, can } from '@/lib/auth/permissions'
-import { passwordProblem } from '@/lib/auth/validity'
 import { getConfig } from '@/lib/config/store'
 import {
   auditLogs, campusBlockedDates, campusBookings, campusContacts, campusDocuments, campusDrives, campusFeedback, campusMessages, campusNotices, campusProgrammes, colleges, userRoles, users,
@@ -22,6 +21,7 @@ import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
 import { ingestCollegeLead, findCollege } from '@/modules/college-leads/service'
 import { createEvent } from '@/modules/events/service'
+import { NAME, parseSignup, type SignupInput } from './signup-rules'
 import { isValidPhone, normalizePhone } from '@/modules/people/phone'
 import { siteHostOf } from '@/modules/web-leads/service'
 
@@ -64,38 +64,27 @@ export type Contact = NonNullable<Awaited<ReturnType<typeof contactOf>>>
 const contactLabel = (c: { type: ContactType; otherType: string | null }) => (c.type === 'other' && c.otherType ? c.otherType : CONTACT_TYPES[c.type])
 
 // ---- the open sign-up link ------------------------------------------------------------------------------------------
-const NAME = /^[\p{L}\p{M}][\p{L}\p{M} .'-]*$/u
-const NO_LINKS = (v: string | null | undefined) => !v || !/:\/\/|www\.|@|[<>{}]/i.test(v)
-const signupInput = z.object({
-  type: z.enum(Object.keys(CONTACT_TYPES) as [ContactType, ...ContactType[]], { message: 'Choose what you are at the college' }),
-  otherType: opt(80),
-  name: z.string().trim().min(2, 'Write your full name').max(100).regex(NAME, 'Write your name in letters only'),
-  designation: opt(100).refine(NO_LINKS, 'Write the designation only'),
-  department: opt(100).refine(NO_LINKS, 'Write the department name only'),
-  phone: z.string().trim().refine(isValidPhone, 'Enter a 10-digit mobile number'),
-  email: z.string().trim().toLowerCase().email('Enter a valid e-mail (it is your login)').max(160),
-  password: z.string().max(200),
-  collegeName: z.string().trim().min(3, 'Write the college’s name').max(200).refine(NO_LINKS, 'Write the college’s name only'),
-  website: z.preprocess((v) => (v == null ? '' : String(v).trim()), z.string().max(300)).refine((v) => !v || !!siteHostOf(v), 'Enter the college’s website, like abccollege.edu.in'),
-  city: opt(100).refine(NO_LINKS, 'Write the city only'),
-  state: opt(100).refine(NO_LINKS, 'Write the state only'),
-  university: opt(200).refine(NO_LINKS, 'Write the university’s name only'),
-}).refine((v) => v.type !== 'other' || !!v.otherType, { message: 'Write what you are at the college', path: ['otherType'] })
-export type SignupInput = z.input<typeof signupInput>
+export type { SignupInput }
+/** Who to tell, by e-mail only, that this e-mail already has a login or a request waiting. */
+export type SignupExisting = { name: string; email: string; state: 'waiting' | 'has_login' }
 
 /**
  * Someone signs up on the open link: their login is made switched off, and head office verifies it. An e-mail that already
- * has a login gets the same answer and changes nothing, so the page cannot be used to find out who has an account.
+ * has a login gets the same answer on screen and changes nothing, so the page cannot be used to find out who has an account;
+ * `existing` lets the caller tell the owner of that e-mail by mail instead, so a real person is not left wondering.
  */
-export async function campusSignup(raw: SignupInput, on?: Tx): Promise<{ ok: true }> {
-  const v = signupInput.parse(raw)
-  const problem = passwordProblem(v.password, { email: v.email })
-  if (problem) throw new Error(problem)
+export async function campusSignup(raw: SignupInput, on?: Tx): Promise<{ ok: true; existing?: SignupExisting }> {
+  const v = parseSignup(raw)
   const passwordHash = await hashPassword(v.password) // before the look-up: both answers take the same time
-  await sys(on, async (tx) => {
+  return sys(on, async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`campus-signup:${v.email}`}))`)
-    const [taken] = await tx.select({ id: users.id }).from(users).where(sql`lower(${users.email}) = ${v.email}`)
-    if (taken) return
+    const [taken] = await tx.select({ id: users.id, name: users.name, isActive: users.isActive, deletedAt: users.deletedAt }).from(users).where(sql`lower(${users.email}) = ${v.email}`)
+    if (taken) {
+      const [k] = await tx.select({ status: campusContacts.status }).from(campusContacts).where(eq(campusContacts.userId, taken.id))
+      if (taken.deletedAt) return { ok: true as const }
+      if (k?.status === 'pending') return { ok: true as const, existing: { name: taken.name, email: v.email, state: 'waiting' as const } }
+      return taken.isActive ? { ok: true as const, existing: { name: taken.name, email: v.email, state: 'has_login' as const } } : { ok: true as const }
+    }
     const host = siteHostOf(v.website)
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`campus-college:${v.collegeName.toLowerCase()}`}))`)
     let college = await findCollege(tx, { site: host, name: v.collegeName })
@@ -109,8 +98,8 @@ export async function campusSignup(raw: SignupInput, on?: Tx): Promise<{ ok: tru
     // they are also a college lead, as anyone who leaves their number on a form
     await ingestCollegeLead(tx, { source: 'signup', name: v.name, phone, email: v.email, department: v.department, location: v.city ?? college.city, college, message: `Signed up on Campus Connect as ${v.type === 'other' ? v.otherType : CONTACT_TYPES[v.type]}${v.designation ? ` (${v.designation})` : ''}` }, { quiet: true })
     await tx.insert(auditLogs).values({ userId: null, action: 'signup', entity: 'campus_contact', entityId: c.id, after: { college: college.name, type: v.type } as never })
+    return { ok: true as const }
   })
-  return { ok: true }
 }
 
 // ---- accounts (staff) -----------------------------------------------------------------------------------------------

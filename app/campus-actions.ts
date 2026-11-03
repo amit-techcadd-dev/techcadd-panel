@@ -19,8 +19,9 @@ import { underLimit } from '@/lib/redis'
 import { sql } from 'drizzle-orm'
 import {
   campusSignup, cancelBooking, collegeCalendar, contactOf, createContact, decideBooking, decideCollegeChanges, decideContact, deleteDocument, deleteNotice, driveRegistrationLink, markNoticesSeen, masterCalendar, postNotice, replyMessage, requestReschedule, resetContactPassword, runAsSeminar, saveBooking, saveCollege, saveDrive, saveProgramme, sendMessage, setBlockedDate, setCollegeBlocked, submitFeedback, updateProfile,
-  type BookingInput, type CollegeInput, type ContactInput, type DriveInput, type FeedbackInput, type ProgrammeInput, type SignupInput,
+  type BookingInput, type CollegeInput, type ContactInput, type DriveInput, type FeedbackInput, type ProgrammeInput, type SignupExisting, type SignupInput,
 } from '@/modules/campus/service'
+import { signupProblems, type SignupField } from '@/modules/campus/signup-rules'
 import { addCollegeLead, assignCollegeLead, collegeLeadsFromEvent, deleteCollegeLead, editCollegeLead, listCollegeLeads, saveCollegeSite, type CollegeLeadInput, type SiteInput } from '@/modules/college-leads/service'
 import { fillTemplate, resolveTemplate } from '@/modules/templates/service'
 
@@ -31,6 +32,8 @@ async function run<T>(fn: () => Promise<T>): Promise<Result<T>> {
     return { ok: false, error: zod?.[0]?.message ?? userMessage(e, 'Something went wrong. Please try again.', 'action.error') }
   }
 }
+/** How a mail greets someone: their first name, or all of it when it opens with a title ("Dr. A. K. Sharma"). */
+const greetingName = (name: string) => { const first = name.trim().split(/\s+/)[0]; return /[.()]/.test(first) ? name.trim() : first }
 const fresh = () => { revalidatePath('/campus-connect', 'layout'); revalidatePath('/campus'); revalidatePath('/college-leads') }
 
 /** E-mails, after the response, every active contact of a college (none: of every college). Best effort: the portal shows it anyway. */
@@ -45,7 +48,7 @@ async function mailCollege(collegeId: string | null, notice: { title: string; bo
         t: await resolveTemplate(tx, 'campus_notice_email', null),
       }))
       for (const k of to) {
-        const vars = { first_name: k.name.split(/\s+/)[0], name: k.name, college: k.college, title: notice.title, details: notice.body, portal_link: mailButton('Open Campus Connect', `${origin}/campus`) }
+        const vars = { first_name: greetingName(k.name), name: k.name, college: k.college, title: notice.title, details: notice.body, portal_link: mailButton('Open Campus Connect', `${origin}/campus`) }
         await mail.send({ channel: 'email', to: k.email, template: 'campus_notice', subject: fillTemplate(t.subject, vars), body: fillTemplate(t.body, vars) })
       }
     } catch (e) {
@@ -62,7 +65,7 @@ async function mailAccount(c: { name: string; email: string }, ready: boolean, r
       const mail = await providerFor('email', null)
       if (!mail) return
       const t = await withSystem((tx) => resolveTemplate(tx, 'campus_account_email', null))
-      const vars = { first_name: c.name.split(/\s+/)[0], name: c.name, status_line: ready ? 'Your Campus Connect account is verified: you can sign in with the e-mail and password you chose.' : `We could not verify your Campus Connect account${reason ? `: ${reason}` : '.'}`, login_link: ready ? mailButton('Sign in', `${origin}/login`) : '' }
+      const vars = { first_name: greetingName(c.name), name: c.name, status_line: ready ? 'Your Campus Connect account is verified: you can sign in with the e-mail and password you chose.' : `We could not verify your Campus Connect account${reason ? `: ${reason}` : '.'}`, login_link: ready ? mailButton('Sign in', `${origin}/login`) : '' }
       await mail.send({ channel: 'email', to: c.email, template: 'campus_account', subject: fillTemplate(t.subject, vars), body: fillTemplate(t.body, vars) })
     } catch (e) {
       log.warn('campus.account_mail_failed', { error: e instanceof Error ? e.message : String(e) })
@@ -71,17 +74,43 @@ async function mailAccount(c: { name: string; email: string }, ready: boolean, r
 }
 
 // ---- the open sign-up link -------------------------------------------------------------------------------------------
-export async function campusSignupAction(input: SignupInput & { company?: string }): Promise<Result<{ ok: true }>> {
+export async function campusSignupAction(input: SignupInput & { leaveEmpty?: string }): Promise<{ ok: true } | { ok: false; error: string; field?: SignupField }> {
   // a field people never see: only a robot fills it. It is told what everyone is told, and nothing is made.
-  if (input.company) return { ok: true, data: { ok: true } }
+  if (input.leaveEmpty) return { ok: true }
+  const { leaveEmpty: _t, ...data } = input
+  // a mistake in the form is not a sign-up: only what could be made counts towards the limits
+  const [problem] = Object.entries(signupProblems(data))
+  if (problem) return { ok: false, field: problem[0] as SignupField, error: problem[1] }
   const ip = clientIpFrom(await headers()) ?? 'unknown'
   const who = ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip
   if (!(await underLimit(`campus-signup:${who}`, 10, 3600))) return { ok: false, error: 'Too many sign-ups from this connection: please try again later' }
   if (!(await underLimit('campus-signup-all', 300, 3600))) return { ok: false, error: 'Too many sign-ups right now: please try again later' }
-  const { company: _c, ...data } = input
   const r = await run(() => campusSignup(data))
-  if (r.ok) revalidatePath('/campus-connect', 'layout')
-  return r
+  if (!r.ok) return r
+  revalidatePath('/campus-connect', 'layout')
+  // the page must not say an e-mail is taken, so the e-mail's owner is told by mail (at most twice a day, so this cannot flood anyone)
+  const known = r.data!.existing
+  if (known && await underLimit(`campus-signup-known:${known.email}`, 2, 86400)) await mailKnownSignup(known)
+  return { ok: true }
+}
+
+/** Someone signed up with an e-mail that already has a login, or a request waiting: tell that e-mail what stands. */
+async function mailKnownSignup(k: SignupExisting) {
+  const origin = await appOrigin()
+  after(async () => {
+    try {
+      const mail = await providerFor('email', null)
+      if (!mail) return
+      const t = await withSystem((tx) => resolveTemplate(tx, 'campus_account_email', null))
+      const status_line = k.state === 'waiting'
+        ? 'A Campus Connect sign-up was sent again with this e-mail. Your first request is still waiting to be verified, and we will e-mail you when your login is ready.'
+        : 'A Campus Connect sign-up was sent with this e-mail, but it already has a login, so nothing was changed. Sign in with your password, or use Forgot Password. If this was not you, you need do nothing.'
+      const vars = { first_name: greetingName(k.name), name: k.name, status_line, login_link: k.state === 'has_login' ? mailButton('Sign in', `${origin}/login`) : '' }
+      await mail.send({ channel: 'email', to: k.email, template: 'campus_account', subject: fillTemplate(t.subject, vars), body: fillTemplate(t.body, vars) })
+    } catch (e) {
+      log.warn('campus.known_signup_mail_failed', { error: e instanceof Error ? e.message : String(e) })
+    }
+  })
 }
 
 // ---- staff: accounts, colleges -----------------------------------------------------------------------------------------

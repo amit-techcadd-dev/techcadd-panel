@@ -8,6 +8,8 @@ import { verifyPassword } from '../lib/auth/password'
 import { ALL_PERMS, can, DEFAULT_ROLE } from '../lib/auth/permissions'
 import { branches, campusContacts, collegeLeads, colleges, enquiries, eventParticipants, events, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
+import { campusLoginMessage } from '../modules/auth/login'
+import { signupProblems } from '../modules/campus/signup-rules'
 import { attendanceSheet, campusReports, campusSignup, cancelBooking, collegeCalendar, contactOf, createContact, decideBooking, decideCollegeChanges, decideContact, documentFile, addDocument, listBookings, listColleges, masterCalendar, portalData, requestReschedule, runAsSeminar, saveBooking, sendMessage, replyMessage, setBlockedDate, submitFeedback, updateProfile, driveRegistrationLink, saveDrive } from '../modules/campus/service'
 import { addCollegeLead, assignCollegeLead, collegeLeadsFromEvent, deleteCollegeLead, listCollegeLeads, saveCollegeSite } from '../modules/college-leads/service'
 import { createEvent, joinEventIn } from '../modules/events/service'
@@ -57,10 +59,16 @@ async function main() {
       check('sign-up: the college made, unverified, with its site cleaned to the host', alpha.status === 'pending' && alpha.siteHost === 'alphatest.edu.in' && alpha.website === 'https://alphatest.edu.in')
       check('a waiting account reaches nothing', (await portalData(asha.id, tx)) === null)
       const ashaHash = asha.passwordHash
-      await campusSignup(signup('ASHA@alphatest.example', { name: 'Someone Else', password: 'Another@2026x', collegeName: 'Attacker College' }) as never, tx)
+      const signupAgain = await campusSignup(signup('ASHA@alphatest.example', { name: 'Someone Else', password: 'Another@2026x', collegeName: 'Attacker College' }) as never, tx)
       const [still] = await tx.select().from(users).where(eq(users.id, asha.id))
       const [attacker] = await tx.select().from(colleges).where(eq(colleges.name, 'Attacker College'))
       check('the same e-mail again: same answer, nothing changes, nothing made', still.passwordHash === ashaHash && still.name === 'Asha Kaur' && !attacker)
+      check('the same e-mail again: its owner (not what was typed) gets told it is still waiting', signupAgain.existing?.state === 'waiting' && signupAgain.existing.name === 'Asha Kaur' && signupAgain.existing.email === 'asha@alphatest.example')
+      check('at sign-in, after the right password: a waiting login is told why', /waiting to be verified/.test(campusLoginMessage({ status: 'pending' }) ?? ''))
+      check('at sign-in: a turned-down login hears the reason; an active one hears nothing', /Not a college: no/.test(campusLoginMessage({ status: 'rejected', reason: 'Not a college: no' }) ?? '') && campusLoginMessage({ status: 'active' }) === null)
+      check('the form shows every problem at its own field', Object.keys(signupProblems({ type: 'other', name: '', phone: '123', email: 'x', password: 'short', collegeName: '', website: 'not a site' } as never)).sort().join() === 'collegeName,email,name,otherType,password,phone,website')
+      check('names with titles are fine', !signupProblems(signup('t@alphatest.example', { name: 'Dr. (Mrs.) A. K. Sharma' }) as never).name)
+      check('a good form has no problems', Object.keys(signupProblems(signup('fine@alphatest.example') as never)).length === 0)
       await campusSignup(signup('ravi@alphatest.example', { type: 'other', otherType: 'Dean of Students', name: 'Ravi Singh', collegeName: 'alpha test college', website: '' }) as never, tx)
       const raviU = (await tx.select().from(users).where(eq(users.email, 'ravi@alphatest.example')))[0]
       const ravi = (await contactOf(raviU.id, tx))!

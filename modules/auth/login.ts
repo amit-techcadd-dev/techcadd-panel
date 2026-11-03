@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm'
 import { audit } from '@/lib/audit'
 import { hashPassword, verifyPassword } from '@/lib/auth/password'
 import { primaryRole, type Session } from '@/lib/auth/session'
-import { branches, persons, userRoles, users } from '@/lib/db/schema'
+import { branches, campusContacts, persons, userRoles, users } from '@/lib/db/schema'
 import { withSystem } from '@/lib/db/withTenant'
 import { checkGate, clearFailures, recordAttempt, registerFailure, type AttemptResult, type Ctx } from './guard'
 
@@ -12,6 +12,14 @@ export type LoginResult = { ok: true; session: Session; twoFactor: boolean } | {
 export const BRANCH_NOT_READY = 'Your branch is still being set up. You can sign in once head office activates it.'
 
 const GENERIC = 'Invalid email or password'
+
+/** Why a college login that signed up on the open link cannot come in yet. */
+export function campusLoginMessage(c: { status: string; reason?: string | null }): string | null {
+  if (c.status === 'pending') return 'Your Campus Connect request is waiting to be verified. We will e-mail you as soon as your login is ready.'
+  if (c.status === 'rejected') return `We could not verify your Campus Connect request${c.reason ? `: ${c.reason}` : '.'} Please contact techcadd.`
+  if (c.status === 'blocked') return 'This Campus Connect login has been blocked. Please contact techcadd.'
+  return null
+}
 
 // An unknown e-mail is checked against this throw-away hash, so it takes as long as a wrong password and the timing
 // does not tell whether an account exists.
@@ -36,7 +44,11 @@ export async function login(emailRaw: string, password: string, ctx: Ctx = { ip:
     const [u] = await tx.select().from(users).where(eq(users.email, email))
     if (!u) { await verifyPassword(await dummyHash(), password); return fail('unknown_email', null) }
     if (!(await verifyPassword(u.passwordHash, password))) return fail('wrong_password', u.id)
-    if (!u.isActive || u.deletedAt) return fail('inactive', u.id)
+    if (!u.isActive || u.deletedAt) {
+      // Said only AFTER the password is verified, so it reveals nothing to someone guessing.
+      const [k] = u.deletedAt ? [] : await tx.select({ status: campusContacts.status, reason: campusContacts.statusReason }).from(campusContacts).where(eq(campusContacts.userId, u.id))
+      return fail('inactive', u.id, k ? campusLoginMessage(k) ?? GENERIC : GENERIC)
+    }
     const roles = (await tx.select().from(userRoles).where(eq(userRoles.userId, u.id))).map((r) => r.role)
     if (!roles.length) return fail('inactive', u.id)
     let branchName: string | null = null

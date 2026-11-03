@@ -1,12 +1,10 @@
 import Image from 'next/image'
 import Link from 'next/link'
 
-/** The split layout shared by the sign-in and password-reset pages: art panel on the left, logo + form on the right. */
-export function AuthShell({ tagline, children }: { tagline: string; children: React.ReactNode }) {
+/** The flowing waves behind the sign-in and college sign-up pages. */
+export function AuthWaves() {
   return (
-    <main className="login-page">
-      <aside className="login-art" aria-hidden="true">
-        <svg className="login-waves" viewBox="0 0 600 900" preserveAspectRatio="none">
+        <svg className="login-waves" viewBox="0 0 600 900" preserveAspectRatio="none" aria-hidden="true">
           <defs>
             <linearGradient id="lw-a" x1="0" y1="0" x2="1" y2="0">
               <stop offset="0" stopColor="#5b6cff" /><stop offset=".5" stopColor="#2f3bd1" /><stop offset="1" stopColor="#7aa2ff" />
@@ -34,6 +32,15 @@ export function AuthShell({ tagline, children }: { tagline: string; children: Re
             <path d="M-60 600 C 190 450, 425 510, 680 600" stroke="#60a5fa" strokeWidth="2" />
           </g>
         </svg>
+  )
+}
+
+/** The split layout shared by the sign-in and password-reset pages: art panel on the left, logo + form on the right. */
+export function AuthShell({ tagline, children }: { tagline: string; children: React.ReactNode }) {
+  return (
+    <main className="login-page">
+      <aside className="login-art" aria-hidden="true">
+        <AuthWaves />
         <div className="login-art-top"><span>Welcome</span><i /></div>
         <div className="login-art-bottom">
           <h2>Your Skill &amp;<br />Technology<br />Partner</h2>

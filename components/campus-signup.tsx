@@ -1,10 +1,13 @@
 'use client'
-// The open sign-up link of Campus Connect: who you are at the college, your details, your college and a password.
-import { useState, useTransition } from 'react'
+// The open sign-up link of Campus Connect, in three short steps: you, your college, a password. Every step is checked with
+// the same rules as the server (modules/campus/signup-rules), and the problem is shown under the field it belongs to.
+import { useEffect, useRef, useState, useTransition } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
-import { Briefcase, Building2, CheckCircle2, GraduationCap, UserCog, Users } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Award, Briefcase, Building2, CalendarDays, Check, CheckCircle2, Clock, Eye, EyeOff, GraduationCap, Mail, Presentation, Sparkles, UserCog, Users } from 'lucide-react'
 import { campusSignupAction } from '@/app/campus-actions'
+import { AuthWaves } from '@/components/auth-shell'
+import { signupProblems, type SignupField } from '@/modules/campus/signup-rules'
 
 const TYPES = [
   { key: 'tpo', label: 'TPO', about: 'Training & Placement Officer', Icon: Briefcase },
@@ -12,91 +15,222 @@ const TYPES = [
   { key: 'hod', label: 'Head of Department', about: 'HOD of a department', Icon: GraduationCap },
   { key: 'principal', label: 'Principal / Director', about: 'Head of the college', Icon: Building2 },
   { key: 'coordinator', label: 'Placement coordinator', about: 'Runs placements with the TPO', Icon: UserCog },
-  { key: 'other', label: 'Other', about: 'Tell us your role', Icon: Users },
+  { key: 'other', label: 'Other', about: 'Tell us your role', Icon: Sparkles },
 ] as const
 type Type = (typeof TYPES)[number]['key']
-const EMPTY = { otherType: '', name: '', designation: '', department: '', phone: '', email: '', password: '', confirm: '', collegeName: '', website: '', city: '', state: '', university: '', company: '' }
+const EMPTY = { otherType: '', name: '', designation: '', department: '', phone: '', email: '', password: '', confirm: '', collegeName: '', website: '', city: '', state: '', university: '', leaveEmpty: '' }
+type Key = keyof typeof EMPTY
+type FieldKey = SignupField | 'confirm'
+type Errors = Partial<Record<FieldKey, string>>
+
+const STEPS: { label: string; title: string; hint: string; fields: FieldKey[] }[] = [
+  { label: 'You', title: 'Tell us about you', hint: 'So we know who is asking on behalf of the college.', fields: ['type', 'otherType', 'name', 'phone', 'email', 'designation', 'department'] },
+  { label: 'College', title: 'Your college', hint: 'If your college is already with us, you will join it.', fields: ['collegeName', 'website', 'university', 'city', 'state'] },
+  { label: 'Password', title: 'Choose a password', hint: 'You will sign in with your e-mail and this password once we verify your request.', fields: ['password', 'confirm'] },
+]
+const PERKS = [
+  { Icon: Presentation, title: 'Book activities', about: 'Seminars, workshops, industrial visits and guest lectures.' },
+  { Icon: CalendarDays, title: 'See open dates', about: 'Check the calendar and request the date that suits you.' },
+  { Icon: Briefcase, title: 'Placement drives', about: 'Follow drives and registrations for your students.' },
+  { Icon: Award, title: 'Everything in one place', about: 'Certificates, reports and notices for your college.' },
+]
+
+function Field({ id, label, required, error, hint, wide, children }: { id: FieldKey; label: string; required?: boolean; error?: string; hint?: string; wide?: boolean; children: (a: { id: string; 'aria-invalid'?: true; 'aria-describedby'?: string }) => React.ReactNode }) {
+  const hid = `su-${id}-note`
+  return (
+    <div className={`su-field${wide ? ' wide' : ''}${error ? ' bad' : ''}`}>
+      <label htmlFor={`su-${id}`}>{label}{required && <span className="required-mark">*</span>}</label>
+      {children({ id: `su-${id}`, ...(error ? { 'aria-invalid': true as const } : {}), ...(error || hint ? { 'aria-describedby': hid } : {}) })}
+      {error ? <small id={hid} className="su-err" role="alert">{error}</small> : hint ? <small id={hid}>{hint}</small> : null}
+    </div>
+  )
+}
+
+function Brand() {
+  return <Image src="/tce.webp" alt="techcadd" width={940} height={270} className="su-logo" priority />
+}
 
 export function CampusSignup() {
   const [type, setType] = useState<Type>('tpo')
   const [f, setF] = useState(EMPTY)
-  const [err, setErr] = useState('')
-  const [done, setDone] = useState(false)
+  const [errs, setErrs] = useState<Errors>({})
+  const [banner, setBanner] = useState('')
+  const [step, setStep] = useState(0)
+  const [show, setShow] = useState(false)
+  const [doneFor, setDoneFor] = useState<{ email: string } | null>(null)
   const [pending, start] = useTransition()
-  const set = (k: keyof typeof EMPTY) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
+  const heading = useRef<HTMLHeadingElement>(null)
+  const moved = useRef(false)
+
+  // a new step: start at its top, and let a screen reader know where it is
+  useEffect(() => {
+    if (!moved.current) return
+    window.scrollTo({ top: 0 })
+    heading.current?.focus({ preventScroll: true })
+  }, [step, doneFor])
+
+  const set = (k: Key) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    setF({ ...f, [k]: e.target.value })
+    if (errs[k as FieldKey]) setErrs({ ...errs, [k]: undefined })
+  }
+  const go = (to: number) => { moved.current = true; setErrs({}); setBanner(''); setStep(to) }
+  const values = () => { const { confirm: _c, leaveEmpty: _t, ...data } = f; return { ...data, type } }
+  const problems = (): Errors => ({ ...signupProblems(values()), ...(f.password && f.confirm !== f.password ? { confirm: 'The two passwords do not match' } : {}) })
+  const showProblems = (found: Errors, at: number) => {
+    const here = STEPS[at].fields.filter((k) => found[k])
+    setErrs(Object.fromEntries(here.map((k) => [k, found[k]])) as Errors)
+    if (here[0]) setTimeout(() => document.getElementById(`su-${here[0]}`)?.focus(), 0)
+    return here.length > 0
+  }
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (f.password !== f.confirm) return setErr('The two passwords do not match')
+    if (pending) return
+    setBanner('')
+    const found = problems()
+    if (showProblems(found, step)) return
+    if (step < STEPS.length - 1) return go(step + 1)
     start(async () => {
-      const { confirm: _c, ...data } = f
-      const r = await campusSignupAction({ ...data, type })
-      if (!r.ok) return setErr(r.error)
-      setErr(''); setDone(true)
+      try {
+        const r = await campusSignupAction({ ...values(), leaveEmpty: f.leaveEmpty })
+        if (r.ok) { moved.current = true; setDoneFor({ email: f.email.trim() }); return }
+        const at = r.field ? STEPS.findIndex((s) => s.fields.includes(r.field!)) : -1
+        if (at < 0) return setBanner(r.error)
+        setStep(at); setErrs({ [r.field!]: r.error })
+        setTimeout(() => document.getElementById(`su-${r.field}`)?.focus(), 0)
+      } catch {
+        setBanner('We could not reach the server. Check your connection and try again: what you typed is still here.')
+      }
     })
   }
 
+  const pw = f.password
+  const rules = [
+    { ok: pw.length >= 10, label: 'At least 10 characters' },
+    { ok: /[A-Za-z]/.test(pw) && /\d/.test(pw), label: 'A letter and a number' },
+    { ok: !!pw && f.confirm === pw, label: 'Both passwords match' },
+  ]
+  const typeLabel = type === 'other' ? f.otherType.trim() : TYPES.find((t) => t.key === type)!.label
+
   return (
-    <div className="cc-public">
-      <header className="cc-public-top">
-        <Image src="/tce.webp" alt="techcadd" width={940} height={270} className="pp-logo" priority />
-        <div><strong>CAMPUS CONNECT</strong><span>Your gateway to industry-ready education</span></div>
-      </header>
-      {done ? (
-        <main className="cc-public-card cc-done">
-          <CheckCircle2 size={44} aria-hidden />
-          <h1>Thank you</h1>
-          <p>Your request is with us. Once we verify it, your login works with this e-mail and password. We will e-mail you when it is ready.</p>
-          <Link className="button primary" href="/login">Go to sign in</Link>
-        </main>
-      ) : (
-        <main className="cc-public-card">
-          <h1>Sign up for Campus Connect</h1>
-          <p className="section-hint">Book seminars, workshops, visits and placement drives for your college, all in one place.</p>
-          <form onSubmit={submit}>
-            <fieldset className="cc-types">
-              <legend>I am signing up as<span className="required-mark">*</span></legend>
-              {TYPES.map(({ key, label, about, Icon }) => (
-                <label key={key} className={type === key ? 'on' : ''}>
-                  <input type="radio" name="type" value={key} checked={type === key} onChange={() => setType(key)} />
-                  <Icon size={18} aria-hidden /><span><b>{label}</b><small>{about}</small></span>
-                </label>
+    <div className="su-page">
+      <aside className="su-art">
+        <AuthWaves />
+        <div className="su-art-in">
+          <Brand />
+          <div className="su-art-copy">
+            <span className="su-eyebrow">Campus Connect</span>
+            <h2>Bring industry to your campus.</h2>
+            <p>One place for your college to work with techcadd, from the first seminar to the placement drive.</p>
+            <ul className="su-perks">
+              {PERKS.map(({ Icon, title, about }) => (
+                <li key={title}><i><Icon size={17} aria-hidden /></i><span><b>{title}</b><small>{about}</small></span></li>
               ))}
-            </fieldset>
-            {type === 'other' && <div className="wl-form"><label className="wide">Your role at the college<span className="required-mark">*</span><input required maxLength={80} value={f.otherType} onChange={set('otherType')} placeholder="e.g. Training coordinator, Dean" /></label></div>}
+            </ul>
+          </div>
+          <p className="su-art-foot">Already with us? <Link href="/login">Sign in</Link></p>
+        </div>
+      </aside>
 
-            <h2>About you</h2>
-            <div className="wl-form">
-              <label className="wide">Full name<span className="required-mark">*</span><input required autoComplete="name" maxLength={100} value={f.name} onChange={set('name')} /></label>
-              <label>Designation<input maxLength={100} value={f.designation} onChange={set('designation')} placeholder="e.g. Assistant Professor" /></label>
-              <label>Department<input maxLength={100} value={f.department} onChange={set('department')} placeholder="e.g. Computer Science" /></label>
-              <label>Mobile number<span className="required-mark">*</span><input required inputMode="tel" autoComplete="tel" value={f.phone} onChange={set('phone')} /></label>
-              <label>Official e-mail<span className="required-mark">*</span><input required type="email" autoComplete="email" maxLength={160} value={f.email} onChange={set('email')} /><small className="section-hint">This is your login</small></label>
+      <main className="su-side">
+        <div className="su-mobile-head"><Brand /><span>Campus Connect</span></div>
+        <div className="su-card">
+          {doneFor ? (
+            <div className="su-done">
+              <span className="su-done-mark"><CheckCircle2 size={34} aria-hidden /></span>
+              <h1 ref={heading} tabIndex={-1}>Request received</h1>
+              <p className="su-sub">There is one more step before you can sign in: our team checks that you are from the college.</p>
+              <ol className="su-next">
+                <li className="done"><i><Check size={15} aria-hidden /></i><span><b>Request sent</b><small>We have your details and your college.</small></span></li>
+                <li className="now"><i><Clock size={15} aria-hidden /></i><span><b>techcadd verifies it</b><small>Your login stays off until this is done.</small></span></li>
+                <li><i><Mail size={15} aria-hidden /></i><span><b>We e-mail you</b><small>At <strong>{doneFor.email}</strong>. Then sign in with that e-mail and your password.</small></span></li>
+              </ol>
+              <p className="su-note">If this e-mail already has a login, nothing has changed: we have e-mailed you about it instead. Nothing there? Check your spam folder.</p>
+              <Link className="su-btn ghost" href="/login"><ArrowLeft size={16} aria-hidden />Back to sign in</Link>
             </div>
+          ) : (
+            <form onSubmit={submit} noValidate>
+              <ol className="su-steps" aria-label={`Step ${step + 1} of ${STEPS.length}`}>
+                {STEPS.map((s, i) => (
+                  <li key={s.label} className={i < step ? 'done' : i === step ? 'now' : ''} aria-current={i === step ? 'step' : undefined}>
+                    {i < step
+                      ? <button type="button" onClick={() => go(i)} aria-label={`Back to ${s.label}`}><i><Check size={14} aria-hidden /></i><span>{s.label}</span></button>
+                      : <div><i>{i + 1}</i><span>{s.label}</span></div>}
+                  </li>
+                ))}
+              </ol>
 
-            <h2>Your college</h2>
-            <div className="wl-form">
-              <label className="wide">College / university name<span className="required-mark">*</span><input required maxLength={200} value={f.collegeName} onChange={set('collegeName')} /></label>
-              <label>College website<input maxLength={300} value={f.website} onChange={set('website')} placeholder="abccollege.edu.in" /></label>
-              <label>University / affiliation<input maxLength={200} value={f.university} onChange={set('university')} /></label>
-              <label>City<input maxLength={100} value={f.city} onChange={set('city')} /></label>
-              <label>State<input maxLength={100} value={f.state} onChange={set('state')} /></label>
-            </div>
+              <h1 ref={heading} tabIndex={-1}>{STEPS[step].title}</h1>
+              <p className="su-sub">{STEPS[step].hint}</p>
 
-            <h2>Choose a password</h2>
-            <div className="wl-form">
-              <label>Password<span className="required-mark">*</span><input required type="password" autoComplete="new-password" value={f.password} onChange={set('password')} /></label>
-              <label>Password again<span className="required-mark">*</span><input required type="password" autoComplete="new-password" value={f.confirm} onChange={set('confirm')} /></label>
-            </div>
-            {/* people never see this: a robot fills it in */}
-            <label className="cc-trap" aria-hidden="true">Company<input tabIndex={-1} autoComplete="off" value={f.company} onChange={set('company')} /></label>
+              {step === 0 && <>
+                <fieldset className="su-types">
+                  <legend>I am signing up as</legend>
+                  <div>
+                    {TYPES.map(({ key, label, about, Icon }) => (
+                      <label key={key} className={type === key ? 'on' : ''}>
+                        <input type="radio" name="type" value={key} checked={type === key} onChange={() => { setType(key); setErrs({ ...errs, otherType: undefined }) }} />
+                        <i><Icon size={17} aria-hidden /></i><span><b>{label}</b><small>{about}</small></span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+                <div className="su-grid">
+                  {type === 'other' && <Field id="otherType" label="Your role at the college" required wide error={errs.otherType}>{(a) => <input {...a} maxLength={80} value={f.otherType} onChange={set('otherType')} placeholder="e.g. Training coordinator, Dean" />}</Field>}
+                  <Field id="name" label="Full name" required wide error={errs.name}>{(a) => <input {...a} autoComplete="name" maxLength={100} value={f.name} onChange={set('name')} placeholder="e.g. Dr. Asha Kaur" />}</Field>
+                  <Field id="phone" label="Mobile number" required error={errs.phone}>{(a) => <input {...a} inputMode="tel" autoComplete="tel" maxLength={20} value={f.phone} onChange={set('phone')} placeholder="10-digit number" />}</Field>
+                  <Field id="email" label="Official e-mail" required error={errs.email} hint="This will be your login">{(a) => <input {...a} type="email" inputMode="email" autoComplete="email" maxLength={160} value={f.email} onChange={set('email')} placeholder="name@college.edu.in" />}</Field>
+                  <Field id="designation" label="Designation" error={errs.designation}>{(a) => <input {...a} autoComplete="organization-title" maxLength={100} value={f.designation} onChange={set('designation')} placeholder="e.g. Assistant Professor" />}</Field>
+                  <Field id="department" label="Department" error={errs.department}>{(a) => <input {...a} maxLength={100} value={f.department} onChange={set('department')} placeholder="e.g. Computer Science" />}</Field>
+                </div>
+              </>}
 
-            {err && <p className="form-error" role="alert">{err}</p>}
-            <button className="button primary cc-submit" disabled={pending}>{pending ? 'Sending…' : 'Sign up'}</button>
-            <p className="section-hint cc-center">Already have a login? <Link href="/login">Sign in</Link></p>
-          </form>
-        </main>
-      )}
+              {step === 1 && (
+                <div className="su-grid">
+                  <Field id="collegeName" label="College / university name" required wide error={errs.collegeName}>{(a) => <input {...a} autoComplete="organization" maxLength={200} value={f.collegeName} onChange={set('collegeName')} placeholder="e.g. ABC College of Engineering" />}</Field>
+                  <Field id="website" label="College website" error={errs.website}>{(a) => <input {...a} inputMode="url" autoComplete="url" maxLength={300} value={f.website} onChange={set('website')} placeholder="abccollege.edu.in" />}</Field>
+                  <Field id="university" label="University / affiliation" error={errs.university}>{(a) => <input {...a} maxLength={200} value={f.university} onChange={set('university')} placeholder="e.g. IKGPTU" />}</Field>
+                  <Field id="city" label="City" error={errs.city}>{(a) => <input {...a} autoComplete="address-level2" maxLength={100} value={f.city} onChange={set('city')} />}</Field>
+                  <Field id="state" label="State" error={errs.state}>{(a) => <input {...a} autoComplete="address-level1" maxLength={100} value={f.state} onChange={set('state')} />}</Field>
+                </div>
+              )}
+
+              {step === 2 && <>
+                {/* lets a password manager save this password against the e-mail typed in the first step */}
+                <input className="su-trap" type="email" autoComplete="username" value={f.email} readOnly tabIndex={-1} aria-hidden="true" />
+                <div className="su-grid">
+                  <Field id="password" label="Password" required wide error={errs.password}>{(a) => (
+                    <span className="su-pass">
+                      <input {...a} type={show ? 'text' : 'password'} autoComplete="new-password" maxLength={200} value={f.password} onChange={set('password')} />
+                      <button type="button" onClick={() => setShow((v) => !v)} aria-label={show ? 'Hide password' : 'Show password'}>{show ? <EyeOff size={17} /> : <Eye size={17} />}</button>
+                    </span>
+                  )}</Field>
+                  <Field id="confirm" label="Password again" required wide error={errs.confirm}>{(a) => <input {...a} type={show ? 'text' : 'password'} autoComplete="new-password" maxLength={200} value={f.confirm} onChange={set('confirm')} />}</Field>
+                </div>
+                <ul className="su-rules">
+                  {rules.map((r) => <li key={r.label} className={r.ok ? 'ok' : ''}><i>{r.ok && <Check size={12} aria-hidden />}</i>{r.label}</li>)}
+                </ul>
+                <dl className="su-review">
+                  <div><dt>You</dt><dd>{f.name.trim()}<small>{typeLabel} · {f.email.trim()} · {f.phone.trim()}</small></dd><button type="button" onClick={() => go(0)} aria-label="Edit your details">Edit</button></div>
+                  <div><dt>College</dt><dd>{f.collegeName.trim()}<small>{[f.city.trim(), f.state.trim()].filter(Boolean).join(', ') || 'No place given'}</small></dd><button type="button" onClick={() => go(1)} aria-label="Edit your college">Edit</button></div>
+                </dl>
+              </>}
+
+              {/* people never see this: a robot fills it in. Its name and label are nothing a browser would autofill. */}
+              <label className="su-trap" aria-hidden="true">Leave this empty<input name="leave_this_empty" tabIndex={-1} autoComplete="off" value={f.leaveEmpty} onChange={set('leaveEmpty')} /></label>
+
+              {banner && <p className="su-banner" role="alert">{banner}</p>}
+              <div className="su-actions">
+                {step > 0 && <button type="button" className="su-btn ghost" onClick={() => go(step - 1)} disabled={pending}><ArrowLeft size={16} aria-hidden />Back</button>}
+                <button type="submit" className="su-btn primary" disabled={pending}>
+                  {pending ? 'Sending…' : step < STEPS.length - 1 ? <>Continue<ArrowRight size={16} aria-hidden /></> : 'Send my request'}
+                </button>
+              </div>
+              <p className="su-signin">Already have a login? <Link href="/login">Sign in</Link></p>
+            </form>
+          )}
+        </div>
+      </main>
     </div>
   )
 }
