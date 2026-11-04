@@ -2,7 +2,8 @@
 // The certificate desk (Documents): one screen for two lists.
 //   requests: every student, their joining date, course, fees (clear / due) and the certificate step they are at,
 //             with the button for the next step: Request (branch staff) -> Approve (accounts) -> on to Issue Certificate.
-//   issue:    students whose course is complete and whose request accounts approved -> Issue; and the issued ones.
+//   issue:    students whose course is complete and whose request accounts approved -> Issue; the requests still
+//             pending (waiting for accounts, or the course still running); and the issued ones.
 // Filters and search live in the address, so a view can be bookmarked.
 import { useEffect, useState, useTransition } from 'react'
 import { usePathname } from 'next/navigation'
@@ -72,7 +73,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
 
   const isIssue = list === 'issue'
   const chips: [string, string, number][] = isIssue
-    ? [['', 'All', d.total], ['ready', 'Ready to issue', d.counts.ready], ['issued', 'Issued', d.counts.issued], ['revoked', 'Revoked', d.counts.revoked]]
+    ? [['', 'All', d.total], ['ready', 'Ready to issue', d.counts.ready], ['pending', 'Pending', d.counts.pending], ['issued', 'Issued', d.counts.issued], ['revoked', 'Revoked', d.counts.revoked]]
     : [['', 'All', d.total], ['none', 'Not requested', d.counts.none], ['waiting', 'Waiting for accounts', d.counts.waiting], ['approved', 'Approved by accounts', d.counts.approved], ['issued', 'Issued', d.counts.issued], ['rejected', 'Rejected', d.counts.rejected]]
 
   return (
@@ -82,7 +83,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
           <p className="eyebrow">Documents / {isIssue ? 'Issue Certificate' : 'Certificate Requests'}</p>
           <h1>{isIssue ? 'Issue certificate' : 'Certificate requests'}</h1>
           <p className="subheading">{isIssue
-            ? 'Students whose course is complete and whose certificate request accounts has approved. Issue the certificate here; issued certificates stay listed for printing and verification.'
+            ? 'Students whose course is complete and whose certificate request accounts has approved: issue the certificate here. Pending requests (waiting for accounts, or the course still running) are listed too, and issued certificates stay listed for printing and verification.'
             : 'Every student with their joining date, course and fees. Step 1: request the certificate. Step 2: accounts approves when the fees are clear. Step 3: issue it from Issue Certificate once the course is complete.'}</p>
         </div>
       </div>
@@ -96,6 +97,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
       <div className="table-summary">
         {isIssue ? (<>
           <div><strong className="text-blue">{d.counts.ready}</strong><span>Ready to issue</span></div>
+          <div><strong className="text-amber">{d.counts.pending}</strong><span>Pending</span></div>
           <div><strong className="text-green">{d.counts.issued}</strong><span>Issued</span></div>
           <div><strong>{d.counts.revoked}</strong><span>Revoked</span></div>
         </>) : (<>
@@ -146,7 +148,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
       )}
 
       <div className="panel table-panel">
-        <div className="panel-header"><div><h2>{isIssue ? 'Certificates to issue and issued' : 'Students'}</h2><span>{d.rows.length < d.total ? `Showing ${d.rows.length} of ${d.total}. Search or filter to narrow.` : `${d.rows.length} student${d.rows.length === 1 ? '' : 's'}.`} Point at a status for what it means.</span></div></div>
+        <div className="panel-header"><div><h2>{isIssue ? 'Ready, pending and issued certificates' : 'Students'}</h2><span>{d.rows.length < d.total ? `Showing ${d.rows.length} of ${d.total}. Search or filter to narrow.` : `${d.rows.length} student${d.rows.length === 1 ? '' : 's'}.`} Point at a status for what it means.</span></div></div>
         <div className="table-scroll"><table>
           <thead><tr>{can.fix && <th style={{ width: 34 }}><input type="checkbox" aria-label="Select all not issued" checked={allPicked} disabled={!pickable.length} onChange={() => setPicked(allPicked ? new Set() : new Set(pickable.map((r) => r.registrationId)))} style={{ width: 'auto' }} /></th>}<th>Student</th><th>Course</th>{showBranch && <th>Branch</th>}<th>Joined</th><th>Course ends</th><th>Days remaining</th><th>Fees</th><th>Certificate</th><th>Next step</th></tr></thead>
           <tbody>
@@ -215,7 +217,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
                 </tr>
               )
             })}
-            {!d.rows.length && <tr><td colSpan={(showBranch ? 9 : 8) + (can.fix ? 1 : 0)} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{isIssue ? 'No certificate is ready to issue yet. Requests approved by accounts appear here once the course is complete.' : 'No students match.'}</td></tr>}
+            {!d.rows.length && <tr><td colSpan={(showBranch ? 9 : 8) + (can.fix ? 1 : 0)} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{isIssue ? 'No certificates here. Requests appear as soon as they are made, and can be issued once accounts approves and the course is complete.' : 'No students match.'}</td></tr>}
           </tbody>
         </table></div>
       </div>

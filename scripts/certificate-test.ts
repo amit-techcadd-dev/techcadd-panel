@@ -102,11 +102,17 @@ async function main() {
       check('overview lists the student as eligible', overview.find((o) => o.registrationId === reg.id)?.eligibility.eligible === true)
       const pending = (await requestCertificate(tx, counselor, reg.id)).request
       check('request made when eligible has no blockers recorded', (pending.blockingReasons as string[]).length === 0)
+      // the Issue Certificate page lists it as pending until accounts approves, then as ready
+      const onIssue = async (stage: string) => (await certificateDesk(tx, mgr, { list: 'issue', stage, today: '2027-01-01', branchId: a.id })).rows.some((x) => x.registrationId === reg.id)
+      check('issue desk: waiting for accounts shows as pending, not ready', (await onIssue('pending')) && !(await onIssue('ready')))
       await throws(tx, 'a trainer cannot issue certificates', () => approveCertificate(tx, trainer, pending.id), /Forbidden/)
       await throws(tx, 'a counselor cannot clear fees (that is accounts)', () => clearCertificateFees(tx, counselor, pending.id), /Forbidden/)
       await throws(tx, 'a counselor cannot issue certificates', () => approveCertificate(tx, counselor, pending.id), /Forbidden/)
       await throws(tx, 'accounts cannot issue before the fees are cleared', () => approveCertificate(tx, acct, pending.id), /not cleared the fees/)
       await clearCertificateFees(tx, acct, pending.id)
+      check('issue desk: approved but the course not known to be over stays pending', (await onIssue('pending')) && !(await onIssue('ready')))
+      await tx.execute(sql`update registrations set expected_end_date = '2026-10-02' where id = ${reg.id}`)
+      check('issue desk: approved with the course over moves from pending to ready', (await onIssue('ready')) && !(await onIssue('pending')))
       await throws(tx, 'fees cannot be cleared twice', () => clearCertificateFees(tx, acct, pending.id), /already cleared/)
       check('overview shows the clearance', (await certificateOverview(tx, mgr)).find((o) => o.registrationId === reg.id)?.feeCleared === true)
       const cert = await approveCertificate(tx, acct, pending.id) // accounts cleared the fees -> accounts issues the certificate

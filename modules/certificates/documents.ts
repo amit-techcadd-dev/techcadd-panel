@@ -2,6 +2,7 @@
 //   Certificate Requests: every student with their joining date, course and fees (clear or due), and where their
 //     certificate request stands: not asked yet -> waiting for accounts -> approved by accounts -> issued (or rejected).
 //   Issue Certificate: students whose course is complete and whose request accounts has approved, ready to issue;
+//     the requests still pending (waiting for accounts, or approved with the course still running);
 //     and the certificates already issued.
 // The steps themselves (request, accounts approval, issue) are the existing ones in ./service. RLS scopes the rows to
 // the branch; head office sees every branch (or the one picked in the sidebar).
@@ -29,7 +30,7 @@ export type CertDeskRow = {
   revoked: { reason: string | null; at: string | null; by: string | null } | null
   blockers: string[] // what still stops the certificate being issued (fees, attendance, capstone, course not finished)
 }
-export type CertDesk = { rows: CertDeskRow[]; total: number; /** amounts hidden (no "See their fees"): balance is 1 when something is due */ feesHidden: boolean; counts: Record<CertStage | 'due' | 'clear' | 'ready' | 'thisMonth' | 'nextMonth' | 'all', number> }
+export type CertDesk = { rows: CertDeskRow[]; total: number; /** amounts hidden (no "See their fees"): balance is 1 when something is due */ feesHidden: boolean; counts: Record<CertStage | 'due' | 'clear' | 'ready' | 'pending' | 'thisMonth' | 'nextMonth' | 'all', number> }
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const LIMIT = 300
@@ -49,12 +50,15 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
       when rq.status = 'pending' then 'waiting'
       else 'none' end)`
   const complete = sql`(r.status = 'completed' or (r.expected_end_date is not null and r.expected_end_date <= ${q.today}::date))`
+  const ready = sql`(${stageSql} = 'approved' and ${complete})`
+  // asked for, not issued yet and not ready either: accounts still has to approve, or the course is still running
+  const pending = sql`(${stageSql} = 'waiting' or (${stageSql} = 'approved' and not ${complete}))`
   const where: SQL[] = [
     sql`(${b}::uuid is null or r.branch_id = ${b}::uuid)`,
     sql`r.status in ('active', 'completed', 'on_hold')`,
   ]
   if (like) where.push(sql`(p.first_name || ' ' || coalesce(p.last_name, '') ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like})`)
-  if (q.list === 'issue') where.push(sql`(${stageSql} in ('issued', 'revoked') or (${stageSql} = 'approved' and ${complete}))`)
+  if (q.list === 'issue') where.push(sql`${stageSql} in ('issued', 'revoked', 'approved', 'waiting')`)
   // the course-completion tabs: courses ending this calendar month, next month, or all
   const thisMonth = sql`(r.expected_end_date >= date_trunc('month', ${q.today}::date) and r.expected_end_date < date_trunc('month', ${q.today}::date) + interval '1 month')`
   const nextMonth = sql`(r.expected_end_date >= date_trunc('month', ${q.today}::date) + interval '1 month' and r.expected_end_date < date_trunc('month', ${q.today}::date) + interval '2 months')`
@@ -65,7 +69,8 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
 
   const filters: SQL[] = [base]
   if (q.stage && ['none', 'waiting', 'approved', 'rejected', 'issued', 'revoked'].includes(q.stage)) filters.push(sql`${stageSql} = ${q.stage}`)
-  if (q.stage === 'ready') filters.push(sql`${stageSql} = 'approved' and ${complete}`)
+  if (q.stage === 'ready') filters.push(ready)
+  if (q.stage === 'pending') filters.push(pending)
   if (q.fee === 'due') filters.push(sql`coalesce(fb.balance, 0) > 0`)
   if (q.fee === 'clear') filters.push(sql`coalesce(fb.balance, 0) <= 0`)
   const filtered = sql.join(filters, sql` and `)
@@ -96,7 +101,7 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
       ce.is_revoked, ce.revoked_reason, ce.revoked_at::text as revoked_at, vb.name as revoked_by, pr.at as printed_at,
       r.status::text as reg_status, el.sessions_total, el.attendance_pct, el.min_attendance_pct, el.capstone_ok, el.syllabus_done, el.syllabus_covered, el.syllabus_total
     ${FROM} where ${filtered}
-    order by ${q.period ? sql`r.expected_end_date asc,` : sql``} coalesce(ce.issued_at, rq.requested_at, r.created_at) desc
+    order by ${q.list === 'issue' ? sql`(case when ${ready} then 0 when ${pending} then 1 else 2 end),` : sql``} ${q.period ? sql`r.expected_end_date asc,` : sql``} coalesce(ce.issued_at, rq.requested_at, r.created_at) desc
     limit ${LIMIT}`)).rows
 
   const [c] = (await tx.execute<Record<string, number>>(sql`
@@ -105,7 +110,7 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
       count(*) filter (where ${stageSql} = 'approved')::int as approved, count(*) filter (where ${stageSql} = 'rejected')::int as rejected,
       count(*) filter (where ${stageSql} = 'issued')::int as issued, count(*) filter (where ${stageSql} = 'revoked')::int as revoked,
       count(*) filter (where coalesce(fb.balance, 0) > 0)::int as due, count(*) filter (where coalesce(fb.balance, 0) <= 0)::int as clear,
-      count(*) filter (where ${stageSql} = 'approved' and ${complete})::int as ready
+      count(*) filter (where ${ready})::int as ready, count(*) filter (where ${pending})::int as pending
     ${FROM} where ${base}`)).rows
   const [t] = (await tx.execute<Record<string, number>>(sql`
     select count(*)::int as all, count(*) filter (where ${thisMonth})::int as this_month, count(*) filter (where ${nextMonth})::int as next_month
@@ -116,7 +121,7 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
   return {
     feesHidden: !money,
     total: num(c?.total),
-    counts: { none: num(c?.none), waiting: num(c?.waiting), approved: num(c?.approved), rejected: num(c?.rejected), issued: num(c?.issued), revoked: num(c?.revoked), due: num(c?.due), clear: num(c?.clear), ready: num(c?.ready), thisMonth: num(t?.this_month), nextMonth: num(t?.next_month), all: num(t?.all) },
+    counts: { none: num(c?.none), waiting: num(c?.waiting), approved: num(c?.approved), rejected: num(c?.rejected), issued: num(c?.issued), revoked: num(c?.revoked), due: num(c?.due), clear: num(c?.clear), ready: num(c?.ready), pending: num(c?.pending), thisMonth: num(t?.this_month), nextMonth: num(t?.next_month), all: num(t?.all) },
     rows: rows.map((r): CertDeskRow => {
       const balance = num(r.balance)
       const blockers: string[] = []
