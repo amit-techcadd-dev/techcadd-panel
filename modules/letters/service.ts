@@ -165,7 +165,7 @@ const cleanName = (n: string) => { const v = n.trim().replace(/\s+/g, ' '); if (
 
 /** Saves a template's wording (and name). id null saves the company's Standard. */
 export async function saveTemplate(tx: Tx, actor: Actor, rawKind: string, id: string | null, body: string, name?: string, companyId?: string | null) {
-  assertCan(actor, 'letters', 'setting')
+  assertCan(actor, 'update', 'lettertemplate')
   const kind = kindOf(rawKind)
   const text = checkBody(body)
   if (!id) {
@@ -184,7 +184,7 @@ export async function saveTemplate(tx: Tx, actor: Actor, rawKind: string, id: st
 
 /** A new named template of a company, starting from that company's Standard wording. */
 export async function createTemplate(tx: Tx, actor: Actor, rawKind: string, name: string, companyId?: string | null) {
-  assertCan(actor, 'letters', 'setting')
+  assertCan(actor, 'create', 'lettertemplate')
   const kind = kindOf(rawKind)
   const n = cleanName(name)
   const company = await companyOr(tx, companyId)
@@ -198,7 +198,7 @@ export async function createTemplate(tx: Tx, actor: Actor, rawKind: string, name
 
 /** Deletes a named template; students who used it fall back to Standard (issued letters keep their text). */
 export async function deleteTemplate(tx: Tx, actor: Actor, id: string) {
-  assertCan(actor, 'letters', 'setting')
+  assertCan(actor, 'delete', 'lettertemplate')
   const [keep] = await tx.select({ name: letterTemplates.name }).from(letterTemplates).where(and(eq(letterTemplates.id, id), sql`lower(${letterTemplates.name}) <> 'standard'`))
   if (keep) await archiveRow(tx, actor, { kind: 'letter_template', table: 'letter_templates', id, title: `Letter template: ${keep.name}`, branchId: null })
   const [r] = await tx.delete(letterTemplates).where(and(eq(letterTemplates.id, id), sql`lower(${letterTemplates.name}) <> 'standard'`)).returning({ id: letterTemplates.id })
@@ -208,7 +208,7 @@ export async function deleteTemplate(tx: Tx, actor: Actor, id: string) {
 
 /** Puts a company's Standard back to the built-in wording. */
 export async function resetTemplate(tx: Tx, actor: Actor, rawKind: string, companyId?: string | null) {
-  assertCan(actor, 'letters', 'setting')
+  assertCan(actor, 'update', 'lettertemplate')
   const kind = kindOf(rawKind)
   const company = await companyOr(tx, companyId)
   await tx.delete(letterTemplates).where(and(eq(letterTemplates.companyId, company), eq(letterTemplates.kind, kind), sql`lower(${letterTemplates.name}) = 'standard'`))

@@ -45,6 +45,8 @@ t('taking payments is not giving discounts, back-dating or refunds by itself', [
 t('editing an admission is not changing its status or dates', can('counselor', 'update', 'registration') && can('counselor', 'status', 'registration') && !can('counselor', 'complete', 'registration'))
 t('a trainer works on their own batches, the academic manager on every batch', !can('trainer', 'all', 'batch') && can('academic_manager', 'all', 'batch'))
 t('connections, campaigns, numbering and approvals stay with head office', !['integrations'].some((a) => can('branch_manager', a as never, 'setting')) && !can('branch_manager', 'campaigns', 'broadcast') && !can('branch_manager', 'numbering', 'branch') && !can('branch_manager', 'approve', 'catalog'))
+t('letter templates: each power is its own tick, and the page needs only See', menu(custom(['lettertemplate:read'])).includes('Letter Templates') && !can(custom(['lettertemplate:read']), 'update', 'lettertemplate') && !menu(custom(['setting:letters'])).includes('Letter Templates'))
+t('letter templates stay with head office by default', can('super_admin', 'delete', 'lettertemplate') && !DEFAULT_ROLES.some((r) => r.kind !== 'super' && r.perms.some((x) => x.startsWith('lettertemplate:'))))
 t('more than 100 ticks, each with a label and an explanation', RESOURCES.flatMap((r) => Object.keys(CATALOG[r].actions)).length > 100)
 t('every permission area is explained', RESOURCES.every((r) => PERM_HELP[r] && Object.keys(CATALOG[r].actions).every((a) => PERM_HELP[r].actions[a as never])))
 

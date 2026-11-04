@@ -2,11 +2,11 @@
 // (the same name may be used by two companies), an intern is taken on by one company and their letters use its name,
 // templates, letterhead and stamp; another company's template is refused; only head office changes companies.
 // Everything runs in ONE transaction that is rolled back.
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
 import { branches, internships, users } from '../lib/db/schema'
 import { applyTenant, type Actor } from '../lib/db/withTenant'
-import { companyArt, createInternship, createTemplate, issueOffer, letterFor, lettersFromRegistrations, listCompanies, listTemplates, saveCompany, saveTemplate, setRegistrationLetters } from '../modules/letters/service'
+import { companyArt, createInternship, createTemplate, deleteTemplate, issueOffer, letterFor, lettersFromRegistrations, listCompanies, listTemplates, resetTemplate, saveCompany, saveTemplate, setRegistrationLetters, templateBody } from '../modules/letters/service'
 import { createRegistration } from '../modules/registrations/service'
 import { departments } from '../lib/db/schema'
 
@@ -45,6 +45,41 @@ async function main() {
       await throws('two companies cannot share a name', () => saveCompany(tx, head, null, { name: 'syntax developer', legalName: '', contactPhone: null, contactEmail: null, isActive: true }), /already exists/)
       await applyTenant(tx, manager)
       await throws('a branch cannot change a company', () => saveCompany(tx, manager, syntax.id, { name: 'X', legalName: '', contactPhone: null, contactEmail: null, isActive: true }), /Forbidden|permission|head office/i)
+
+      // the template ticks: each power on its own, in the app and in the database. The ticks must be in the roles table
+      // for the database's check, so a role is made for each and rolled back with the rest.
+      const ticks = async (key: string, ...perms: string[]) => {
+        await tx.execute(sql`reset role`)
+        await tx.execute(sql`insert into roles (key, name, kind, permissions) values (${key}, ${key}, 'staff', ${perms}::text[]) on conflict (key) do update set permissions = excluded.permissions`)
+        await tx.execute(sql`insert into user_roles (user_id, role) values (${u.id}, ${key}) on conflict do nothing`)
+        const a: Actor = { userId: u.id, role: key, branchId: b.id, perms } as Actor
+        await applyTenant(tx, a)
+        return a
+      }
+      const body = '# OFFER\n\nDear {{name}}, welcome to this company.\n\nRegards'
+      const seer = await ticks('lt_see', 'lettertemplate:read')
+      await throws('See only: cannot add', () => createTemplate(tx, seer, 'internship_offer', 'Nope', syntax.id), /Forbidden/)
+      await throws('See only: cannot edit', () => saveTemplate(tx, seer, 'internship_offer', synTpl, body, 'Web Intern', syntax.id), /Forbidden/)
+      await throws('See only: cannot delete', () => deleteTemplate(tx, seer, synTpl), /Forbidden/)
+      await tx.execute(sql`savepoint rls`)
+      await throws('the database refuses an edit without the tick', () => tx.execute(sql`update letter_templates set body = 'x' where id = ${synTpl} returning id`).then((r) => { if (!r.rows.length) throw new Error('row-level security: nothing changed') }), /row-level security|permission denied/)
+      await tx.execute(sql`rollback to savepoint rls`)
+      const adder = await ticks('lt_add', 'lettertemplate:read', 'lettertemplate:create')
+      const added = await createTemplate(tx, adder, 'internship_offer', 'Added by tick', syntax.id)
+      check('Add: makes a template', (await listTemplates(tx, 'internship_offer', syntax.id)).some((t) => t.id === added))
+      const editor = await ticks('lt_edit', 'lettertemplate:read', 'lettertemplate:update')
+      await saveTemplate(tx, editor, 'internship_offer', added, body, 'Added by tick', syntax.id)
+      check('Edit: changes the wording', (await templateBody(tx, 'internship_offer', added)).startsWith('# OFFER'))
+      await saveTemplate(tx, editor, 'internship_offer', null, body, undefined, syntax.id)
+      check('Edit: changes the company’s Standard', (await templateBody(tx, 'internship_offer', null, syntax.id)).startsWith('# OFFER'))
+      await resetTemplate(tx, editor, 'internship_offer', syntax.id)
+      check('Edit: puts the Standard back', !(await templateBody(tx, 'internship_offer', null, syntax.id)).startsWith('# OFFER'))
+      await throws('Edit alone cannot delete', () => deleteTemplate(tx, editor, added), /Forbidden/)
+      const remover = await ticks('lt_del', 'lettertemplate:read', 'lettertemplate:delete')
+      await deleteTemplate(tx, remover, added)
+      check('Delete: removes the template', !(await listTemplates(tx, 'internship_offer', syntax.id)).some((t) => t.id === added))
+      await tx.execute(sql`reset role`)
+      await applyTenant(tx, manager)
 
       // an intern taken on by Syntax Developer
       const base = { name: 'Ira Intern', gender: 'female' as const, designation: 'Web Intern', fromDate: '2026-11-01', toDate: '2027-04-30' }

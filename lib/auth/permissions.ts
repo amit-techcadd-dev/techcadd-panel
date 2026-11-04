@@ -6,7 +6,7 @@ export const RESOURCES = [
   'branch', 'user', 'role', 'catalog', 'setting',
   'call', 'enquiry', 'lead', 'weblead', 'registration', 'document', 'reglink', 'transfer', 'share', 'fee', 'receipt',
   'batch', 'attendance', 'assessment', 'teaching', 'certificate', 'internship', 'report', 'audit',
-  'expense', 'b2b', 'helpdesk', 'announcement', 'template', 'overdue', 'branchmail', 'recycle', 'broadcast', 'event', 'certdesign', 'printing', 'campus', 'collegelead',
+  'expense', 'b2b', 'helpdesk', 'announcement', 'template', 'overdue', 'branchmail', 'recycle', 'broadcast', 'event', 'certdesign', 'printing', 'campus', 'collegelead', 'lettertemplate',
 ] as const
 export type Resource = (typeof RESOURCES)[number]
 /** Every kind of tick. Each area offers only the ones that make sense for it (SPEC below). */
@@ -60,7 +60,7 @@ const SPEC: Record<Resource, Spec> = {
     update: ['Edit rules', 'Change the business rules (minimum first payment, reminders, attendance needed…).'],
     security: ['Sign-in security', 'See the sign-in history, block or trust addresses and unlock locked accounts.'],
     integrations: ['E-mail, WhatsApp & connections', 'Set up the e-mail, WhatsApp and SMS senders, scheduled jobs, webhooks and API keys.'],
-    letters: ['Letters & signatures', 'Edit the wording of certificates and letters, the letter companies and the signatures printed on them.'],
+    letters: ['Letter companies & signatures', 'Keep the letter companies (changing them is for head office) and the signatures printed on certificates and letters. The wording of the letters has its own ticks: Letter templates.'],
     maintenance: ['Maintenance mode', 'Switch the whole panel to maintenance (head office): everyone else, staff, trainers and students, sees the maintenance page; certificate verification (link or QR) keeps working.'],
   } },
   call: { label: 'Random calls', about: 'Phone calls from people who are not yet an enquiry.', actions: {
@@ -200,6 +200,12 @@ const SPEC: Record<Resource, Spec> = {
     cancel: ['Cancel', 'Cancel an internship.'],
     delete: ['Delete', 'Delete an internship with no letter issued (it waits 30 days in the Recycle Bin).'],
   } },
+  lettertemplate: { label: 'Letter templates', about: 'The wording of the internship letters, for every branch. Letters already issued keep their wording.', actions: {
+    read: ['See', 'Open Letter Templates and read the templates of each company.'],
+    create: ['Add', 'Make a new template, starting from the company’s Standard wording.'],
+    update: ['Edit', 'Change a template’s wording and name, and put a company’s Standard back to the built-in wording.'],
+    delete: ['Delete', 'Delete a named template (it waits 30 days in the Recycle Bin). Students who used it get the Standard.'],
+  } },
   b2b: { label: 'B2B partners', about: 'Businesses that send leads for a commission: their logins, their leads (sent to a branch from the B2B inbox), their students and their payouts. Every branch’s.', actions: {
     read: ['See', 'Open B2B Partners: the partners, their leads, students, earnings and payouts.'],
     create: ['Onboard partners', 'Add a business partner and give them their login (the password is shown once).'],
@@ -309,7 +315,7 @@ export const ALL_PERMS: Perm[] = RESOURCES.flatMap((r) => (ACTIONS.filter((a) =>
 export const PERM_GROUPS: { title: string; hint: string; areas: Resource[] }[] = [
   { title: 'Leads & admissions', hint: 'From the first call to an admitted student', areas: ['call', 'enquiry', 'lead', 'weblead', 'b2b', 'registration', 'document', 'reglink', 'transfer', 'share'] },
   { title: 'Fees & expenses', hint: 'Money coming in and going out', areas: ['fee', 'receipt', 'expense'] },
-  { title: 'Academics', hint: 'Classes, teaching, grades and certificates', areas: ['batch', 'attendance', 'assessment', 'teaching', 'certificate', 'printing', 'internship'] },
+  { title: 'Academics', hint: 'Classes, teaching, grades and certificates', areas: ['batch', 'attendance', 'assessment', 'teaching', 'certificate', 'printing', 'internship', 'lettertemplate'] },
   { title: 'Students & messages', hint: 'Help desk, notices, e-mail wording, the branch mailbox and bulk WhatsApp', areas: ['helpdesk', 'announcement', 'template', 'branchmail', 'broadcast'] },
   { title: 'Events & colleges', hint: 'Seminars, workshops and webinars; the colleges’ portal and the leads that come from them', areas: ['event', 'certdesign', 'campus', 'collegelead'] },
   { title: 'Administration', hint: 'People, branches and how the panel is set up', areas: ['branch', 'user', 'role', 'catalog', 'setting', 'recycle'] },
@@ -333,7 +339,7 @@ const p = (r: Resource, ...a: Action[]) => a.map((x) => `${r}:${x}` as Perm)
 const HEAD_OFFICE: Perm[] = [...p('branch', 'read', 'create', 'update', 'activate', 'staff', 'numbering', 'delete'), ...p('role', 'read', 'update'), ...p('catalog', 'update', 'approve', 'delete'),
   ...p('setting', 'update', 'security', 'integrations', 'letters', 'maintenance'), ...p('weblead', 'assign', 'import'), ...p('broadcast', 'campaigns'),
   ...p('teaching', 'approve'), ...p('certificate', 'delete'), ...p('expense', 'categories'), ...p('b2b', 'read', 'create', 'update', 'assign', 'payout', 'commission', 'import', 'export'), ...p('recycle', 'read', 'update', 'delete'),
-  ...p('campus', 'read', 'staff', 'approve', 'assign', 'complete', 'update', 'create', 'plan', 'export', 'delete'), ...p('collegelead', 'assign', 'import')]
+  ...p('campus', 'read', 'staff', 'approve', 'assign', 'complete', 'update', 'create', 'plan', 'export', 'delete'), ...p('collegelead', 'assign', 'import'), ...p('lettertemplate', 'read', 'create', 'update', 'delete')]
 /** A branch manager runs the branch but does not teach (is not listed as a trainer). */
 const NOT_MANAGER: Perm[] = [...HEAD_OFFICE, ...p('teaching', 'read')]
 export const DEFAULT_ROLES: RoleDef[] = [
@@ -382,7 +388,7 @@ export const DEFAULT_ROLE = Object.fromEntries(DEFAULT_ROLES.map((r) => [r.key, 
 export type Subject = string | readonly string[] | { role: string; roles?: readonly string[]; perms?: readonly string[]; ownOnly?: boolean }
 
 /** Areas that run a branch (its staff, roles, settings). Someone working in a branch for their own work only just sees them. */
-const BRANCH_ADMIN: readonly string[] = ['user', 'role', 'branch', 'setting', 'branchmail', 'template', 'helpdesk', 'recycle']
+const BRANCH_ADMIN: readonly string[] = ['user', 'role', 'branch', 'setting', 'branchmail', 'template', 'lettertemplate', 'helpdesk', 'recycle']
 
 function permSet(s: Subject): Set<string> {
   if (typeof s === 'object' && !Array.isArray(s) && 'role' in s) {
@@ -405,7 +411,7 @@ export function assertCan(who: Subject, action: Action, resource: Resource): voi
 /** Permissions that manage people, money approvals or the system itself (as opposed to day-to-day work). */
 export const isManagementPerm = (perm: string) => {
   const [res, act] = perm.split(':')
-  return ['user', 'role', 'branch', 'setting', 'branchmail', 'template', 'helpdesk', 'recycle'].includes(res)
+  return ['user', 'role', 'branch', 'setting', 'branchmail', 'template', 'lettertemplate', 'helpdesk', 'recycle'].includes(res)
     || ['approve', 'assign', 'clear', 'delete', 'discount', 'refund', 'complete', 'reject', 'cancel', 'restore', 'backdate', 'idproof', 'all', 'roles', 'password', 'campaigns'].includes(act)
 }
 

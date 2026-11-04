@@ -841,6 +841,13 @@
       "when": 1794464000000,
       "tag": "0119_campus_delete_college",
       "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1794550400000,
+      "tag": "0120_letter_template_ticks",
+      "breakpoints": true
     }
   ]
 }

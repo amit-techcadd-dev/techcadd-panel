@@ -1,5 +1,6 @@
 'use client'
-// Letter Templates (head office): the wording of the internship letters per company, with {{variables}} for the
+// Letter Templates: the wording of the internship letters per company (add, edit and delete by their own ticks; with
+// none of them it is read-only), with {{variables}} for the
 // intern's details. Top: the company (techcadd, Syntax Developer…) and its letters. Left: the text, simple formatting
 // buttons and every variable (click to insert). Right: the letter as it will print, on the company's letterhead with
 // sample details. Issued letters keep the wording they had; a change applies to letters issued after it.
@@ -18,9 +19,10 @@ import { useNavRouter } from '@/components/nav-progress'
 
 const KNOWN = new Set(VARIABLES.map((v) => v.key))
 
-export function LetterTemplateEditor({ kind, template, templates, companies, company, art }: {
+export function LetterTemplateEditor({ kind, template, templates, companies, company, art, can }: {
   kind: LetterKind; template: TemplateRef & { body: string }; templates: TemplateRef[]
   companies: LetterCompany[]; company: LetterCompany; art: { letterhead: string; stamp: string | null }
+  can: { create: boolean; update: boolean; remove: boolean; companies: boolean }
 }) {
   const { body, edited, updatedAt } = template
   const isStd = template.id === null
@@ -60,7 +62,7 @@ export function LetterTemplateEditor({ kind, template, templates, companies, com
           <h1>Letter templates</h1>
           <p className="subheading">The wording of the internship letters, for each company interns are taken on by. Each <code>{'{{variable}}'}</code> is replaced by the intern&apos;s details when a letter is made. A change applies to letters issued after you save; letters already issued keep their wording.</p>
         </div>
-        <button type="button" className="button secondary" onClick={() => setManaging(true)}><Building2 size={15} /> Companies</button>
+        {can.companies && <button type="button" className="button secondary" onClick={() => setManaging(true)}><Building2 size={15} /> Companies</button>}
       </div>
 
       <div className="te-templates" role="tablist" aria-label="Company">
@@ -75,41 +77,43 @@ export function LetterTemplateEditor({ kind, template, templates, companies, com
       <div className="te-templates">
         <span className="te-templates-label">Templates:</span>
         {templates.map((t) => <button key={t.id ?? 'std'} type="button" className={t.id === template.id ? 'on' : ''} onClick={() => open(kind, t.id)}>{t.name}{t.id === null && t.edited ? ' (edited)' : ''}</button>)}
-        <form className="te-new" onSubmit={(e) => { e.preventDefault(); if (!newName.trim()) return; start(async () => { const r = await createLetterTemplateAction(kind, newName, company.id); if (!r.ok) return notify(r.error); setNewName(''); notify('Template made from the Standard wording — change it and save'); router.push(`${path}?company=${company.id}&kind=${kind}&id=${r.data}`) }) }}>
+        {can.create && <form className="te-new" onSubmit={(e) => { e.preventDefault(); if (!newName.trim()) return; start(async () => { const r = await createLetterTemplateAction(kind, newName, company.id); if (!r.ok) return notify(r.error); setNewName(''); notify(can.update ? 'Template made from the Standard wording — change it and save' : 'Template made from the Standard wording'); router.push(`${path}?company=${company.id}&kind=${kind}&id=${r.data}`) }) }}>
           <input value={newName} placeholder="New template, e.g. Web Development Intern" onChange={(e) => setNewName(e.target.value)} />
           <button type="submit" className="button secondary" disabled={pending || !newName.trim()}><Plus size={14} /> New</button>
-        </form>
+        </form>}
       </div>
 
       <div className="te-layout">
         <div className="panel te-edit">
           <div className="te-tools" role="toolbar" aria-label="Formatting">
-            <button type="button" title="Title (# at the start of a line)" onClick={() => insert('# ', '', true)}><Heading1 size={15} /></button>
-            <button type="button" title="Section heading (## at the start of a line)" onClick={() => insert('## ', '', true)}><Heading2 size={15} /></button>
-            <button type="button" title="Bold (**text**)" onClick={() => insert('**', '**')}><Bold size={15} /></button>
-            <button type="button" title="Numbered line (1. at the start)" onClick={() => insert('1. ', '', true)}><ListOrdered size={15} /></button>
-            <button type="button" title="Bullet (- at the start)" onClick={() => insert('- ', '', true)}><List size={15} /></button>
+            {can.update && <>
+              <button type="button" title="Title (# at the start of a line)" onClick={() => insert('# ', '', true)}><Heading1 size={15} /></button>
+              <button type="button" title="Section heading (## at the start of a line)" onClick={() => insert('## ', '', true)}><Heading2 size={15} /></button>
+              <button type="button" title="Bold (**text**)" onClick={() => insert('**', '**')}><Bold size={15} /></button>
+              <button type="button" title="Numbered line (1. at the start)" onClick={() => insert('1. ', '', true)}><ListOrdered size={15} /></button>
+              <button type="button" title="Bullet (- at the start)" onClick={() => insert('- ', '', true)}><List size={15} /></button>
+            </>}
             <span className="te-status">{isStd ? '' : `${template.name} · `}{edited ? `Edited${updatedAt ? ` ${new Date(updatedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` : ''}` : 'Standard wording'}{dirty ? ' · unsaved changes' : ''}</span>
           </div>
-          {!isStd && <label className="te-name">Template name<input value={name} onChange={(e) => setName(e.target.value)} /></label>}
-          <textarea ref={area} className="te-text" value={text} onChange={(e) => setText(e.target.value)} spellCheck aria-label="Letter text" />
+          {!isStd && <label className="te-name">Template name<input value={name} readOnly={!can.update} onChange={(e) => setName(e.target.value)} /></label>}
+          <textarea ref={area} className="te-text" value={text} readOnly={!can.update} onChange={(e) => setText(e.target.value)} spellCheck aria-label="Letter text" />
           {unknown.length > 0 && <p className="te-warn">Not a variable: {unknown.map((k) => `{{${k}}}`).join(', ')}. Check the spelling against the list below.</p>}
           <div className="te-actions">
             {isStd
-              ? <button type="button" className="button secondary" disabled={pending || (!edited && !dirty)} onClick={() => { if (!confirm('Go back to the built-in standard wording? Your changes to the Standard are removed.')) return; start(async () => { const r = await resetLetterTemplateAction(kind, company.id); if (!r.ok) return notify(r.error); notify('Back to the standard wording'); router.refresh() }) }}><RotateCcw size={14} /> Reset to standard</button>
-              : <DeleteButton label word="Delete template" what={`Template “${template.name}”`} text={`Students who use “${template.name}” get the Standard; letters already issued keep their wording. The template stays 30 days in the Recycle Bin.`} done="Template deleted" run={() => deleteLetterTemplateAction(template.id!)} onDone={() => router.push(`${path}?company=${company.id}&kind=${kind}`)} />}
-            <button type="button" className="button secondary" disabled={!dirty || pending} onClick={() => { setText(body); setName(template.name) }}>Undo changes</button>
-            <button type="button" className="button primary" disabled={!dirty || pending || unknown.length > 0} onClick={() => start(async () => { const r = await saveLetterTemplateAction(kind, template.id, text, isStd ? undefined : name, company.id); if (!r.ok) return notify(r.error); notify('Template saved'); router.refresh() })}><Save size={14} /> {pending ? 'Saving…' : 'Save'}</button>
+              ? can.update && <button type="button" className="button secondary" disabled={pending || (!edited && !dirty)} onClick={() => { if (!confirm('Go back to the built-in standard wording? Your changes to the Standard are removed.')) return; start(async () => { const r = await resetLetterTemplateAction(kind, company.id); if (!r.ok) return notify(r.error); notify('Back to the standard wording'); router.refresh() }) }}><RotateCcw size={14} /> Reset to standard</button>
+              : can.remove && <DeleteButton label word="Delete template" what={`Template “${template.name}”`} text={`Students who use “${template.name}” get the Standard; letters already issued keep their wording. The template stays 30 days in the Recycle Bin.`} done="Template deleted" run={() => deleteLetterTemplateAction(template.id!)} onDone={() => router.push(`${path}?company=${company.id}&kind=${kind}`)} />}
+            {can.update && <button type="button" className="button secondary" disabled={!dirty || pending} onClick={() => { setText(body); setName(template.name) }}>Undo changes</button>}
+            {can.update && <button type="button" className="button primary" disabled={!dirty || pending || unknown.length > 0} onClick={() => start(async () => { const r = await saveLetterTemplateAction(kind, template.id, text, isStd ? undefined : name, company.id); if (!r.ok) return notify(r.error); notify('Template saved'); router.refresh() })}><Save size={14} /> {pending ? 'Saving…' : 'Save'}</button>}
           </div>
 
-          <div className="te-vars">
+          {can.update && <div className="te-vars">
             <div className="te-vars-head"><strong>Variables</strong><span>Click one to put it where the cursor is.</span><input value={find} placeholder="Find…" onChange={(e) => setFind(e.target.value)} /></div>
             <ul>
               {VARIABLES.filter((v) => !find || `${v.key} ${v.label}`.toLowerCase().includes(find.toLowerCase())).map((v) => (
                 <li key={v.key}><button type="button" className={used.has(v.key) ? 'used' : ''} title={`Example: ${v.example}`} onClick={() => insert(`{{${v.key}}}`)}><code>{`{{${v.key}}}`}</code><span>{v.label}</span></button></li>
               ))}
             </ul>
-          </div>
+          </div>}
         </div>
 
         <div className="te-preview">

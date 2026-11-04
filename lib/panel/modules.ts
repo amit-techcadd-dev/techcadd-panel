@@ -43,7 +43,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Print Certificates', path: '/print-certificates', group: 'Documents', allowed: (ok) => ok('read', 'printing') },
   { key: 'Internship Requests', path: '/internships', group: 'Documents', allowed: (ok) => ok('read', 'internship') },
   { key: 'Internship Complete', path: '/internship-complete', group: 'Documents', allowed: (ok) => ok('read', 'internship') },
-  { key: 'Letter Templates', path: '/letter-templates', group: 'Documents', allowed: (ok) => ok('letters', 'setting') },
+  { key: 'Letter Templates', path: '/letter-templates', group: 'Documents', allowed: (ok) => ok('read', 'lettertemplate') },
   // Events: seminars, workshops and webinars with a sign-up link / QR code, an optional quiz and e-mailed certificates
   { key: 'Seminars & Workshops', path: '/events', group: 'Events', allowed: (ok) => ok('read', 'event') },
   // the colleges' portal (accounts, bookings, calendar, placement, catalogue, reports) and the leads that come from colleges
