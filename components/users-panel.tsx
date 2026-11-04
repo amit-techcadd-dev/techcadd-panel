@@ -16,7 +16,7 @@ import { useNavRouter } from '@/components/nav-progress'
 export type RoleOpt = { key: string; name: string; kind: string; description: string | null; grantable: boolean }
 
 export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit, can = { roles: canEdit, password: canEdit, status: canEdit, delete: canEdit }, canBranches, currentUserId, actingBranchId, notify }: {
-  rows: StaffRow[]; roles: RoleOpt[]; branches: { id: string; code: string; name: string }[]; isSuper: boolean; canCreate: boolean; canEdit: boolean
+  rows: StaffRow[]; roles: RoleOpt[]; branches: { id: string; code: string; name: string; status?: string }[]; isSuper: boolean; canCreate: boolean; canEdit: boolean
   /** each power over a login is its own tick (Users & staff) */
   can?: { roles: boolean; password: boolean; status: boolean; delete: boolean }
   /** Head office: may add or remove the other branches a staff member works in. */
@@ -197,8 +197,10 @@ function RolesForm({ user, roles, onClose, onDone }: { user: StaffRow; roles: Ro
 
 /** The branches a staff member works in: their home branch (fixed) and the others they are shared with. Head office. */
 function BranchesForm({ user, branches, onClose, notify, onChanged }: {
-  user: StaffRow; branches: { id: string; code: string; name: string }[]; onClose: () => void; notify: (m: string) => void; onChanged: () => void
+  user: StaffRow; branches: { id: string; code: string; name: string; status?: string }[]; onClose: () => void; notify: (m: string) => void; onChanged: () => void
 }) {
+  // a branch still being set up: they are assigned, but it is not a working branch (nothing to switch to) until it is activated
+  const notActive = (id: string) => { const s = branches.find((x) => x.id === id)?.status; return !!s && s !== 'active' }
   const [also, setAlso] = useState(user.alsoBranches)
   const [home, setHome] = useState(branches.find((b) => b.id === user.branchId) ?? { id: user.branchId!, code: user.branchCode ?? '', name: user.branchName ?? '' })
   const [pick, setPick] = useState('')
@@ -211,7 +213,7 @@ function BranchesForm({ user, branches, onClose, notify, onChanged }: {
     if (!b) return
     const r = await shareStaffAction(b.id, user.id)
     if (!r.ok) return setError(r.error)
-    setAlso([...also, { ...b, access: r.data!.access }].sort((x, y) => x.code.localeCompare(y.code))); setPick(''); notify(`${user.name} now also works in ${b.name}`); onChanged()
+    setAlso([...also, { ...b, access: r.data!.access }].sort((x, y) => x.code.localeCompare(y.code))); setPick(''); notify(notActive(b.id) ? `${user.name} is assigned to ${b.name}, but can switch to it only once it is activated (Branches)` : `${user.name} now also works in ${b.name}`); onChanged()
   })
   const remove = (b: { id: string; name: string }) => start(async () => {
     setError('')
@@ -246,7 +248,7 @@ function BranchesForm({ user, branches, onClose, notify, onChanged }: {
         </div>
         {also.map((b) => (
           <div key={b.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0', borderTop: '1px solid #eef1f5' }}>
-            <span>{b.code} — {b.name}</span>
+            <span>{b.code} — {b.name}{notActive(b.id) && <small className="text-amber" style={{ display: 'block' }}>Not active yet: {user.name} can switch to it once it is activated (Branches)</small>}</span>
             <span className="row-actions" style={{ display: 'flex', gap: 6 }}>
               <select aria-label={`What ${user.name} sees in ${b.name}`} title="Own work: only the leads, calls, students, batches and tickets that are theirs. Full: everything their role allows there." value={b.access ?? 'own'} disabled={pending} onChange={(e) => setAccess(b, e.target.value as 'own' | 'full')}><option value="own">Own work only</option><option value="full">Full access</option></select>
               <button type="button" className="filter-button" disabled={pending} onClick={() => makeHome(b, true)} title={`Make ${b.name} the home branch (${home.name} stays as an extra branch)`}>Make home</button>
@@ -260,7 +262,7 @@ function BranchesForm({ user, branches, onClose, notify, onChanged }: {
         <div className="set-inline" style={{ marginTop: 12, display: 'flex', gap: 8 }}>
           <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="Branch to add" style={{ flex: 1 }}>
             <option value="">Also works in…</option>
-            {free.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}
+            {free.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}{notActive(b.id) ? ' (not active yet)' : ''}</option>)}
           </select>
           <button type="button" className="button primary" disabled={pending || !pick} onClick={add}><Plus size={14} /> Add branch</button>
         </div>

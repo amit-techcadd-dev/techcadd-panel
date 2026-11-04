@@ -50,7 +50,7 @@ async function main() {
       // for the database's check, so a role is made for each and rolled back with the rest.
       const ticks = async (key: string, ...perms: string[]) => {
         await tx.execute(sql`reset role`)
-        await tx.execute(sql`insert into roles (key, name, kind, permissions) values (${key}, ${key}, 'staff', ${perms}::text[]) on conflict (key) do update set permissions = excluded.permissions`)
+        await tx.execute(sql`insert into roles (key, name, kind, permissions) values (${key}, ${key}, 'staff', string_to_array(${perms.join(',')}, ',')) on conflict (key) do update set permissions = excluded.permissions`)
         await tx.execute(sql`insert into user_roles (user_id, role) values (${u.id}, ${key}) on conflict do nothing`)
         const a: Actor = { userId: u.id, role: key, branchId: b.id, perms } as Actor
         await applyTenant(tx, a)
