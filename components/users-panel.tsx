@@ -13,7 +13,7 @@ import type { StaffRow } from '@/modules/users/service'
 import { useNavRouter } from '@/components/nav-progress'
 
 /** A role this viewer may hand out (computed on the server: no privilege escalation). */
-export type RoleOpt = { key: string; name: string; kind: string; description: string | null; grantable: boolean }
+export type RoleOpt = { key: string; name: string; kind: string; description: string | null; grantable: boolean; /** works without a branch */ noBranch?: boolean }
 
 export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit, can = { roles: canEdit, password: canEdit, status: canEdit, delete: canEdit }, canBranches, currentUserId, actingBranchId, notify }: {
   rows: StaffRow[]; roles: RoleOpt[]; branches: { id: string; code: string; name: string; status?: string }[]; isSuper: boolean; canCreate: boolean; canEdit: boolean
@@ -144,6 +144,8 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   const superPicked = picked.some((k) => roles.find((r) => r.key === k)?.kind === 'super')
+  // only roles that work without a branch (Campus Coordinator…): the branch is optional
+  const branchFree = picked.length > 0 && picked.every((k) => roles.find((r) => r.key === k)?.noBranch)
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const fd = new FormData(e.currentTarget)
@@ -161,9 +163,11 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
           <label>Full name<span className="required-mark">*</span><input name="name" required /></label>
           <label>Email<span className="required-mark">*</span><input name="email" type="email" required autoComplete="off" /></label>
           <label>Phone<input name="phone" type="tel" placeholder="10-digit mobile" /></label>
-          {isSuper && !superPicked && (
-            <label>Branch / centre<span className="required-mark">*</span><select name="branch" required defaultValue={defaultBranch ?? ''}><option value="" disabled>Select branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</select></label>
-          )}
+          {isSuper && !superPicked && (branchFree ? (
+            <label key="free">Branch / centre <small>(not needed)</small><select name="branch" defaultValue=""><option value="">No branch: works for the whole institute</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</select></label>
+          ) : (
+            <label key="branch">Branch / centre<span className="required-mark">*</span><select name="branch" required defaultValue={defaultBranch ?? ''}><option value="" disabled>Select branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</select></label>
+          ))}
           <RolePicks roles={roles} picked={picked} setPicked={setPicked} />
         </div>
         <Err msg={error} />

@@ -333,7 +333,7 @@ export function withRequired(perms: readonly string[]): string[] {
 
 /** super = every permission, all branches. student = the student portal only. staff = what the role lists, in their branch. */
 export type RoleKind = 'super' | 'staff' | 'student' | 'partner'
-export type RoleDef = { key: string; name: string; description: string; kind: RoleKind; locked: boolean; perms: Perm[] }
+export type RoleDef = { key: string; name: string; description: string; kind: RoleKind; locked: boolean; perms: Perm[]; /** works for the whole institute: needs no branch (roles.no_branch) */ noBranch?: boolean }
 
 const p = (r: Resource, ...a: Action[]) => a.map((x) => `${r}:${x}` as Perm)
 /** Shared by every branch (the branch list, roles, courses, global rules and connections), so only head office holds these. */
@@ -381,7 +381,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
     ...p('certificate', 'read', 'create', 'export'), ...p('internship', 'read', 'create', 'update'), ...p('helpdesk', 'read', 'update', 'assign', 'export'), ...p('announcement', 'read', 'create')] },
   { key: 'front_desk', name: 'Front Desk', kind: 'staff', locked: false, description: 'Walk-ins: logs calls and enquiries, and gives a registration link to those who join.', perms: [
     ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export'), ...p('reglink', 'read', 'create'), ...p('event', 'read'), ...p('announcement', 'read')] },
-  { key: 'campus_coordinator', name: 'Campus Coordinator', kind: 'staff', locked: false, description: 'Works with colleges (Campus Connect): verifies college sign-ups, answers their bookings and messages, assigns the team, runs the seminars and adds the college leads they bring.', perms: [
+  { key: 'campus_coordinator', name: 'Campus Coordinator', kind: 'staff', locked: false, noBranch: true, description: 'Works with colleges (Campus Connect): verifies college sign-ups, answers their bookings and messages, assigns the team, runs the seminars and adds the college leads they bring.', perms: [
     ...p('catalog', 'read'), ...p('campus', 'read', 'staff', 'approve', 'assign', 'complete', 'update', 'create', 'plan', 'export'),
     ...p('collegelead', 'read', 'create', 'update', 'export'), ...p('event', 'read', 'create', 'update', 'export'), ...p('certdesign', 'read', 'update'), ...p('announcement', 'read')] },
   { key: 'marketing', name: 'Marketing', kind: 'staff', locked: false, description: 'Brings leads in and hands them out: website and college leads, lead distribution to telecallers and counselors, bulk WhatsApp, seminars and the lead reports (no money).', perms: [

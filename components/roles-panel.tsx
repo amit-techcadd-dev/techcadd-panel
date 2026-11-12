@@ -8,7 +8,7 @@ import { Err, Modal } from '@/components/modal'
 import { ACTIONS, CATALOG, PERM_GROUPS, PERM_HELP, withRequired, type Resource } from '@/lib/auth/permissions'
 import type { RoleRow } from '@/modules/roles/service'
 
-type Details = { key: string | null; name: string; description: string }
+type Details = { key: string | null; name: string; description: string; noBranch: boolean }
 
 const GROUPS = PERM_GROUPS
 const actionsOf = (res: Resource) => ACTIONS.filter((a) => CATALOG[res].actions[a])
@@ -63,7 +63,7 @@ export function RolesPanel({ roles, canEdit, notify }: { roles: RoleRow[]; canEd
   const saveDetails = () => start(async () => {
     if (!details) return
     const role = roles.find((r) => r.key === details.key)
-    const res = await saveRoleAction({ key: details.key, name: details.name, description: details.description, permissions: role ? permsOf(role) : ['catalog:read'] })
+    const res = await saveRoleAction({ key: details.key, name: details.name, description: details.description, noBranch: details.noBranch, permissions: role ? permsOf(role) : ['catalog:read'] })
     if (!res.ok) return setModalError(res.error)
     if (role) setDrafts((d) => { const { [role.key]: _done, ...rest } = d; return rest })
     else setSelected(res.data)
@@ -85,7 +85,7 @@ export function RolesPanel({ roles, canEdit, notify }: { roles: RoleRow[]; canEd
         <div><p className="eyebrow">Administration / Roles &amp; permissions</p>
           <h1 className="rp-title">Roles &amp; permissions<button type="button" className="rp-info" aria-expanded={guide} aria-label="How roles and permissions work" title="How this works" onClick={() => setGuide(!guide)}><Info size={18} /></button></h1>
           <p className="subheading">What each role may do. A person with several roles gets all of them. Changes apply immediately.</p></div>
-        <div className="heading-actions">{canEdit && <button className="button primary" onClick={() => open({ key: null, name: '', description: '' })}><Plus size={17} /> New role</button>}</div>
+        <div className="heading-actions">{canEdit && <button className="button primary" onClick={() => open({ key: null, name: '', description: '', noBranch: false })}><Plus size={17} /> New role</button>}</div>
       </div>
 
       {guide && (
@@ -125,12 +125,13 @@ export function RolesPanel({ roles, canEdit, notify }: { roles: RoleRow[]; canEd
                   <span className="status-badge status-blue"><Users size={12} /> {role.users} user{role.users === 1 ? '' : 's'}</span>
                   <span className="status-badge status-slate">{role.isSystem ? 'Built-in role' : 'Custom role'}</span>
                   <span className="status-badge status-slate">{countText(role)}</span>
+                  {role.noBranch && <span className="status-badge status-green" title="A login holding only roles like this needs no branch: it works for the whole institute">Works without a branch</span>}
                   {drafts[role.key] && <em className="rp-edited">unsaved changes</em>}
                 </div>
                 {role.locked && <p className="rp-note"><Lock size={14} /> {role.kind === 'super' ? 'Super Admin always has every permission in every branch. It cannot be changed.'
                   : PORTAL[role.key] ? 'An outside login: it never opens the staff panel, so it has no ticks here. What it gets is fixed by its portal, below.' : 'This role is fixed and cannot be changed.'}</p>}
               </div>
-              {canEdit && !role.locked && <button className="button secondary" onClick={() => open({ key: role.key, name: role.name, description: role.description ?? '' })}><Pencil size={14} /> Rename or delete</button>}
+              {canEdit && !role.locked && <button className="button secondary" onClick={() => open({ key: role.key, name: role.name, description: role.description ?? '', noBranch: role.noBranch })}><Pencil size={14} /> Edit role</button>}
             </div>
 
             {PORTAL[role.key] && (
@@ -195,6 +196,10 @@ export function RolesPanel({ roles, canEdit, notify }: { roles: RoleRow[]; canEd
             <label><span>Role name<span className="required-mark">*</span></span><input value={details.name} autoFocus onChange={(e) => setDetails({ ...details, name: e.target.value })} placeholder="e.g. Telecaller" /></label>
             <label>What this role is for<input value={details.description} onChange={(e) => setDetails({ ...details, description: e.target.value })} /></label>
           </div>
+          <label className="rp-nobranch">
+            <input type="checkbox" checked={details.noBranch} onChange={(e) => setDetails({ ...details, noBranch: e.target.checked })} />
+            <span><strong>Works without a branch</strong><small>For work that belongs to the whole institute, not one centre (e.g. Campus Connect). Someone holding only roles like this is added with no branch; give them a branch-based role too and a branch is needed. Branch pages (students, fees, leads) show nothing without a branch.</small></span>
+          </label>
           {!details.key && <p className="section-hint" style={{ margin: '12px 0 0' }}>The role starts with no permissions except seeing courses. Tick what it may do after creating it.</p>}
           {editingRole && <p className="section-hint" style={{ margin: '12px 0 0' }}>{editingRole.users} user{editingRole.users === 1 ? '' : 's'} hold this role{editingRole.isSystem ? ' · built-in role' : ' · custom role'}.</p>}
           <Err msg={modalError} />

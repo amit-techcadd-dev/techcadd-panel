@@ -92,6 +92,7 @@ export const roles = pgTable('roles', {
   locked: boolean('locked').notNull().default(false), // super_admin and student cannot be edited
   permissions: text('permissions').array().notNull().default([]), // "resource:action"
   isSystem: boolean('is_system').notNull().default(false),
+  noBranch: boolean('no_branch').notNull().default(false), // works for the whole institute: a login with only such roles needs no branch
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
 

@@ -81,10 +81,12 @@ export async function createUser(tx: Tx, actor: Actor, raw: CreateUserInput) {
   const keys = [...new Set(input.roles?.length ? input.roles : input.role ? [input.role] : [])]
   const granted = await assertMayGrant(tx, actor, keys)
   const isSuper = granted.some((r) => r.kind === 'super')
+  // roles that work for the whole institute (Campus Coordinator…) need no branch; one branch role among them does
+  const branchFree = granted.every((r) => r.kind === 'super' || r.noBranch)
   let branchId = input.branchId ?? null
   if (actor.role !== 'super_admin') branchId = actor.branchId // branch heads only ever add to their own branch
   else if (isSuper) branchId = null
-  else if (!branchId) throw new Error('Choose a branch for this staff member')
+  else if (!branchId && !branchFree) throw new Error(`Choose a branch for this staff member (needed by: ${granted.filter((r) => !r.noBranch).map((r) => r.name).join(', ')})`)
 
   await assertEmailFree(tx, input.email)
 
@@ -160,7 +162,9 @@ export async function setUserRoles(tx: Tx, actor: Actor, userId: string, keys: s
   const wanted = [...new Set(keys)]
   const granted = await assertMayGrant(tx, actor, wanted)
   if (actor.role !== 'super_admin') await assertMayGrant(tx, actor, before) // cannot strip roles you could not grant
-  if (granted.some((r) => r.kind === 'super') !== !u.branchId) throw new Error(u.branchId ? 'A branch user cannot be made super admin here; create a head-office account instead' : 'A head-office account must keep the Super Admin role')
+  if (u.branchId && granted.some((r) => r.kind === 'super')) throw new Error('A branch user cannot be made super admin here; create a head-office account instead')
+  const needBranch = granted.filter((r) => r.kind !== 'super' && !r.noBranch)
+  if (!u.branchId && needBranch.length) throw new Error(`This login has no branch, and these roles need one: ${needBranch.map((r) => r.name).join(', ')}. Give it only roles that work without a branch (such as Campus Coordinator), or make a login with a branch`)
   // only what changes is written: a role GIVEN re-decides what they see in their other branches (trigger, migration 0107)
   const dropped = before.filter((r) => !wanted.includes(r)), added = wanted.filter((r) => !before.includes(r))
   if (dropped.length) await tx.delete(userRoles).where(and(eq(userRoles.userId, userId), inArray(userRoles.role, dropped)))

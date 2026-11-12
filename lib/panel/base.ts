@@ -30,7 +30,7 @@ export const loadPanelBase = cache(async () => {
   const base = { branches, setupPct, roleRows }
   const acting = base.branches.find((b) => b.id === actor.branchId)
   // the name from the live branch (the session's copy is as old as the sign-in)
-  const branchName = isSuper ? acting?.name ?? 'All branches' : acting?.name ?? myBranches.find((b) => b.id === actor.branchId)?.name ?? 'Branch'
+  const branchName = isSuper ? acting?.name ?? 'All branches' : acting?.name ?? myBranches.find((b) => b.id === actor.branchId)?.name ?? (actor.branchId ? 'Branch' : 'All branches')
   const modules = MODULES.filter((m) => m.allowed(ok)).map((m) => m.key)
   return {
     session: s, actor, mustChange, isSuper, ok, modules,
@@ -43,7 +43,7 @@ export const loadPanelBase = cache(async () => {
       id: s.userId, name: s.name, email: s.email, initials: initials(s.name),
       roleLabel: actor.roles?.map((k) => base.roleRows.find((r) => r.key === k)?.name ?? k).join(' · ') ?? s.role,
       branchName, branchInitials: acting ? acting.code.slice(0, 2) : initials(branchName),
-      branchSub: isSuper ? 'Head office' : 'Branch', hasBranch: !!actor.branchId,
+      branchSub: isSuper || !actor.branchId ? 'Head office' : 'Branch', hasBranch: !!actor.branchId,
     },
   }
 })
