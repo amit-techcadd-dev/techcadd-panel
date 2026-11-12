@@ -346,38 +346,48 @@ const NOT_MANAGER: Perm[] = [...HEAD_OFFICE, ...p('teaching', 'read')]
 export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'super_admin', name: 'Super Admin', kind: 'super', locked: true, description: 'Head office. Everything, in every branch.', perms: ALL_PERMS },
   { key: 'branch_manager', name: 'Branch Manager', kind: 'staff', locked: false, description: 'Branch head: everything a super admin can do, inside their own branch.', perms: ALL_PERMS.filter((x) => !NOT_MANAGER.includes(x)) },
-  { key: 'academic_manager', name: 'Academic Manager', kind: 'staff', locked: false, description: 'Courses, batches, trainers, attendance, grades; requests certificates.', perms: [
-    ...p('catalog', 'read', 'create', 'update', 'export'), ...p('registration', 'read', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'assign', 'export'), ...p('share', 'read', 'assign', 'delete'),
-    ...p('batch', 'read', 'all', 'create', 'update', 'members', 'trainer', 'delete'), ...p('attendance', 'read', 'create', 'update'),
-    ...p('assessment', 'read', 'create', 'approve', 'delete'), ...p('teaching', 'read', 'create', 'delete'), ...p('certificate', 'read', 'create', 'export'), ...p('internship', 'read', 'create', 'update'), ...p('report', 'read', 'export'),
-    ...p('event', 'read', 'create', 'update', 'delete', 'export'), ...p('certdesign', 'read'), ...p('announcement', 'read')] },
-  { key: 'counselor', name: 'Counselor', kind: 'staff', locked: false, description: 'Enquiries and admissions; collects fee payments and asks accounts for fee changes; requests certificates and internship letters.', perms: [
-    ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export'),
+  { key: 'academic_manager', name: 'Academic Manager', kind: 'staff', locked: false, description: 'Runs the teaching side: courses, batches and their trainers, attendance, tests and capstones, syllabus and notes; requests certificates and internship letters; notices and students’ questions.', perms: [
+    ...p('catalog', 'read', 'create', 'update', 'export', 'import'), ...p('registration', 'read', 'export', 'complete'), ...p('document', 'read'), ...p('transfer', 'read', 'assign', 'export'), ...p('share', 'read', 'create', 'approve', 'assign', 'delete'),
+    ...p('batch', 'read', 'all', 'create', 'update', 'members', 'trainer', 'delete', 'import'), ...p('attendance', 'read', 'create', 'update', 'import'),
+    ...p('assessment', 'read', 'create', 'approve', 'delete'), ...p('teaching', 'read', 'create', 'delete'), ...p('certificate', 'read', 'create', 'export'), ...p('printing', 'read'), ...p('internship', 'read', 'create', 'update'), ...p('report', 'read', 'export'),
+    ...p('event', 'read', 'create', 'update', 'delete', 'export'), ...p('certdesign', 'read', 'update'), ...p('announcement', 'read', 'create', 'delete'), ...p('helpdesk', 'read', 'update')] },
+  { key: 'counselor', name: 'Counselor', kind: 'staff', locked: false, description: 'Enquiries and admissions: works their leads (handed-out, website and college ones), registers students, collects fee payments and asks accounts for fee changes; requests transfers, classes, certificates and internship letters.', perms: [
+    ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export'), ...p('lead', 'read'),
+    ...p('weblead', 'read', 'update'), ...p('collegelead', 'read', 'update'),
     ...p('registration', 'read', 'pii', 'money', 'create', 'update', 'status', 'backdate', 'export'), ...p('document', 'read', 'idproof', 'create', 'delete'), ...p('reglink', 'read', 'create'),
-    ...p('transfer', 'read', 'approve', 'delete', 'export'), ...p('share', 'read', 'create', 'approve', 'delete'),
+    ...p('transfer', 'read', 'create', 'approve', 'delete', 'export'), ...p('share', 'read', 'create', 'approve', 'delete'),
     ...p('fee', 'read', 'create', 'backdate', 'discount', 'request', 'export'), ...p('receipt', 'read', 'print'),
-    ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read', 'create', 'export'), ...p('internship', 'read', 'create', 'update'), ...p('announcement', 'read')] },
-  { key: 'telecaller', name: 'Telecaller', kind: 'staff', locked: false, description: 'Calls the leads assigned to them (from any branch) and records the outcome.', perms: [
-    ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export'), ...p('lead', 'read')] },
-  { key: 'accountant', name: 'Accountant', kind: 'staff', locked: false, description: 'Checks the fees admissions collects (remarks to fix), approves fee changes and discounts; clears fees and issues course and project certificates.', perms: [
+    ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read', 'create', 'export'), ...p('internship', 'read', 'create', 'update'), ...p('event', 'read'), ...p('report', 'read'), ...p('announcement', 'read')] },
+  { key: 'telecaller', name: 'Telecaller', kind: 'staff', locked: false, description: 'Calls the leads assigned to them (from any branch), records the outcome and the next follow-up, and sends a registration link to those who join.', perms: [
+    ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export'), ...p('lead', 'read'),
+    ...p('weblead', 'read'), ...p('collegelead', 'read'), ...p('reglink', 'read', 'create'), ...p('announcement', 'read')] },
+  { key: 'accountant', name: 'Accountant', kind: 'staff', locked: false, description: 'Accounts: checks the fees admissions collects (remarks to fix), approves fee changes and discounts, reverses wrong entries and records refunds; clears fees and issues certificates; keeps expenses and budgets.', perms: [
     ...p('catalog', 'read'), ...p('enquiry', 'read', 'export'), ...p('registration', 'read', 'money', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'),
-    ...p('fee', 'read', 'discount', 'plan', 'update', 'clear', 'export'), ...p('announcement', 'read'), ...p('receipt', 'read', 'print'),
-    ...p('certificate', 'read', 'clear', 'approve', 'reject', 'export'), ...p('report', 'read', 'money', 'export'), ...p('expense', 'read', 'create', 'update', 'export')] },
-  { key: 'hr', name: 'HR', kind: 'staff', locked: false, description: 'Interns: adds them and issues internship selection letters and completion certificates.', perms: [
-    ...p('catalog', 'read'), ...p('registration', 'read', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'), ...p('internship', 'read', 'create', 'update', 'approve', 'cancel', 'delete'), ...p('announcement', 'read')] },
+    ...p('fee', 'read', 'discount', 'plan', 'update', 'clear', 'approve', 'refund', 'export', 'import'), ...p('announcement', 'read'), ...p('receipt', 'read', 'print'),
+    ...p('certificate', 'read', 'clear', 'approve', 'reject', 'export'), ...p('printing', 'read'), ...p('report', 'read', 'money', 'export'), ...p('expense', 'read', 'create', 'update', 'delete', 'export', 'import', 'budget')] },
+  { key: 'hr', name: 'HR', kind: 'staff', locked: false, description: 'People: the staff list and their contacts, and the interns, whose selection letters and completion certificates they issue.', perms: [
+    ...p('catalog', 'read'), ...p('user', 'read', 'update', 'export'), ...p('registration', 'read', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'),
+    ...p('internship', 'read', 'create', 'update', 'approve', 'cancel', 'delete'), ...p('announcement', 'read')] },
   { key: 'printing', name: 'Printing', kind: 'staff', locked: false, description: 'Prints the certificates: each one issued shows up in their queue; downloading it marks it printed.', perms: [
     ...p('printing', 'read', 'update')] },
-  { key: 'trainer', name: 'Trainer', kind: 'staff', locked: false, description: 'Their own batches: attendance, grades and capstone sign-off.', perms: [
+  { key: 'trainer', name: 'Trainer', kind: 'staff', locked: false, description: 'Their own batches: classes and syllabus, notes, attendance, tests and marks, capstone sign-off and students’ project help.', perms: [
     ...p('catalog', 'read'), ...p('registration', 'read', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'), ...p('batch', 'read'), ...p('attendance', 'read', 'create'),
-    ...p('assessment', 'read', 'create', 'approve', 'delete'), ...p('teaching', 'read', 'create'), ...p('certificate', 'read', 'export'), ...p('internship', 'read'), ...p('announcement', 'read')] },
-  { key: 'support', name: 'Support Team', kind: 'staff', locked: false, description: 'Read-only view of students, fees, receipts and certificates to answer questions.', perms: [
+    ...p('assessment', 'read', 'create', 'approve', 'delete'), ...p('teaching', 'read', 'create'), ...p('certificate', 'read', 'export'), ...p('internship', 'read'), ...p('event', 'read'), ...p('announcement', 'read')] },
+  { key: 'support', name: 'Support Team', kind: 'staff', locked: false, description: 'Answers questions: sees students, fees, receipts and certificates (read-only) and answers help-desk tickets.', perms: [
     ...p('catalog', 'read'), ...p('enquiry', 'read', 'export'), ...p('registration', 'read', 'money', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'), ...p('fee', 'read', 'export'), ...p('receipt', 'read', 'print'),
-    ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read', 'export'), ...p('internship', 'read'), ...p('announcement', 'read')] },
-  { key: 'helpdesk', name: 'Student Help Desk', kind: 'staff', locked: false, description: 'Helps enrolled students: their fees, receipts, attendance and certificate requests.', perms: [
+    ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read', 'export'), ...p('internship', 'read'), ...p('helpdesk', 'read', 'update'), ...p('announcement', 'read')] },
+  { key: 'helpdesk', name: 'Student Help Desk', kind: 'staff', locked: false, description: 'Helps enrolled students: answers and assigns their tickets; their fees, receipts, attendance, certificate and internship requests; posts notices.', perms: [
     ...p('catalog', 'read'), ...p('registration', 'read', 'money', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'), ...p('fee', 'read', 'export'), ...p('receipt', 'read', 'print'), ...p('batch', 'read'), ...p('attendance', 'read'),
-    ...p('certificate', 'read', 'create', 'export'), ...p('internship', 'read', 'create', 'update'), ...p('announcement', 'read')] },
-  { key: 'front_desk', name: 'Front Desk', kind: 'staff', locked: false, description: 'Walk-ins: logs calls and enquiries.', perms: [
-    ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export')] },
+    ...p('certificate', 'read', 'create', 'export'), ...p('internship', 'read', 'create', 'update'), ...p('helpdesk', 'read', 'update', 'assign', 'export'), ...p('announcement', 'read', 'create')] },
+  { key: 'front_desk', name: 'Front Desk', kind: 'staff', locked: false, description: 'Walk-ins: logs calls and enquiries, and gives a registration link to those who join.', perms: [
+    ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export'), ...p('reglink', 'read', 'create'), ...p('event', 'read'), ...p('announcement', 'read')] },
+  { key: 'campus_coordinator', name: 'Campus Coordinator', kind: 'staff', locked: false, description: 'Works with colleges (Campus Connect): verifies college sign-ups, answers their bookings and messages, assigns the team, runs the seminars and adds the college leads they bring.', perms: [
+    ...p('catalog', 'read'), ...p('campus', 'read', 'staff', 'approve', 'assign', 'complete', 'update', 'create', 'plan', 'export'),
+    ...p('collegelead', 'read', 'create', 'update', 'export'), ...p('event', 'read', 'create', 'update', 'export'), ...p('certdesign', 'read', 'update'), ...p('announcement', 'read')] },
+  { key: 'marketing', name: 'Marketing', kind: 'staff', locked: false, description: 'Brings leads in and hands them out: website and college leads, lead distribution to telecallers and counselors, bulk WhatsApp, seminars and the lead reports (no money).', perms: [
+    ...p('catalog', 'read'), ...p('call', 'read', 'export', 'import'), ...p('enquiry', 'read', 'create', 'update', 'followup', 'status', 'export', 'import'), ...p('lead', 'read', 'assign'),
+    ...p('weblead', 'read', 'update', 'export', 'delete'), ...p('collegelead', 'read', 'create', 'update', 'export'), ...p('broadcast', 'read', 'create'),
+    ...p('event', 'read', 'create', 'update', 'export'), ...p('certdesign', 'read', 'update'), ...p('report', 'read', 'export'), ...p('announcement', 'read')] },
   { key: 'b2b_partner', name: 'B2B Partner', kind: 'partner', locked: true, description: 'A business partner: sends leads and sees their own leads, students, fees and income in the partner portal.', perms: [] },
   { key: 'campus_contact', name: 'Campus Contact', kind: 'partner', locked: true, description: 'A college’s TPO, staff member or other contact: books activities and sees their own college in the Campus Connect portal.', perms: [] },
   { key: 'student', name: 'Student', kind: 'student', locked: true, description: 'Student portal: own fees, receipts, classes and certificate.', perms: [

@@ -47,6 +47,10 @@ t('a trainer works on their own batches, the academic manager on every batch', !
 t('connections, campaigns, numbering and approvals stay with head office', !['integrations'].some((a) => can('branch_manager', a as never, 'setting')) && !can('branch_manager', 'campaigns', 'broadcast') && !can('branch_manager', 'numbering', 'branch') && !can('branch_manager', 'approve', 'catalog'))
 t('letter templates: each power is its own tick, and the page needs only See', menu(custom(['lettertemplate:read'])).includes('Letter Templates') && !can(custom(['lettertemplate:read']), 'update', 'lettertemplate') && !menu(custom(['setting:letters'])).includes('Letter Templates'))
 t('letter templates stay with head office by default', can('super_admin', 'delete', 'lettertemplate') && !DEFAULT_ROLES.some((r) => r.kind !== 'super' && r.perms.some((x) => x.startsWith('lettertemplate:'))))
+t('the campus coordinator runs Campus Connect but sees no students or fees', menu('campus_coordinator').includes('Campus Connect') && can('campus_coordinator', 'approve', 'campus') && !can('campus_coordinator', 'delete', 'campus') && !can('campus_coordinator', 'read', 'registration') && !can('campus_coordinator', 'read', 'fee'))
+t('marketing hands out leads but sees no money', can('marketing', 'assign', 'lead') && can('marketing', 'read', 'weblead') && !can('marketing', 'money', 'report') && !can('marketing', 'read', 'fee'))
+t('the help desk answers tickets; accounts reverses wrong entries and refunds', can('helpdesk', 'update', 'helpdesk') && can('accountant', 'approve', 'fee') && can('accountant', 'refund', 'fee'))
+t('every default staff role holds at least a few ticks, each a real one', DEFAULT_ROLES.filter((r) => r.kind === 'staff').every((r) => r.perms.length >= 2 && r.perms.every((x) => (Object.keys(CATALOG[x.split(':')[0] as never]?.actions ?? {})).includes(x.split(':')[1]))))
 t('more than 100 ticks, each with a label and an explanation', RESOURCES.flatMap((r) => Object.keys(CATALOG[r].actions)).length > 100)
 t('every permission area is explained', RESOURCES.every((r) => PERM_HELP[r] && Object.keys(CATALOG[r].actions).every((a) => PERM_HELP[r].actions[a as never])))
 

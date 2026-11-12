@@ -13,6 +13,19 @@ type Details = { key: string | null; name: string; description: string }
 const GROUPS = PERM_GROUPS
 const actionsOf = (res: Resource) => ACTIONS.filter((a) => CATALOG[res].actions[a])
 const TOTAL = GROUPS.reduce((n, g) => n + g.areas.reduce((m, res) => m + actionsOf(res).length, 0), 0)
+// Outside logins never open the staff panel, so they hold no ticks: what they get is fixed by their portal, always
+// limited to their own records.
+const PORTAL: Record<string, { where: string; gets: string[] }> = {
+  campus_contact: { where: 'Campus Connect portal (/campus), only their own college', gets: [
+    'Dashboard and their college profile (changes wait for head office to approve)', 'Book an activity and follow the request: approved, confirmed, rescheduled or rejected',
+    'Booking calendar with the dates that are free', 'Placement & recruitment drives, the training & technology catalogue',
+    'Their bookings and activity history, certificates & documents', 'Feedback, notices, and messages to their relationship manager',
+    'Never: students, fees, leads, other colleges or anything of the staff panel'] },
+  b2b_partner: { where: 'Partner portal (/partner), only their own records', gets: [
+    'Overview of what they earned and what was paid out', 'Send leads (one by one or a sheet) and follow each lead’s progress',
+    'Their students who joined and the fees those students paid (their commission is worked out from it)', 'Their payouts with the proof',
+    'Never: other partners’ leads, other students, or anything of the staff panel'] },
+}
 
 export function RolesPanel({ roles, canEdit, notify }: { roles: RoleRow[]; canEdit: boolean; notify: (m: string) => void }) {
   // Unsaved ticks, per role key. A role is only in here once one of its boxes was changed.
@@ -28,6 +41,7 @@ export function RolesPanel({ roles, canEdit, notify }: { roles: RoleRow[]; canEd
   const permsOf = (r: RoleRow) => drafts[r.key] ?? r.permissions
   const has = (r: RoleRow, perm: string) => r.kind === 'super' || permsOf(r).includes(perm)
   const countOf = (r: RoleRow) => (r.kind === 'super' ? TOTAL : permsOf(r).length)
+  const countText = (r: RoleRow) => (PORTAL[r.key] ? 'Portal login' : `${countOf(r)} of ${TOTAL} permissions`)
   const changed = roles.filter((r) => drafts[r.key])
   // "See" comes with any other tick in the area; taking "See" away clears the area.
   const toggle = (r: RoleRow, res: Resource, action: string, on: boolean) => {
@@ -94,7 +108,7 @@ export function RolesPanel({ roles, canEdit, notify }: { roles: RoleRow[]; canEd
           <h2>{roles.length} roles</h2>
           {roles.map((r) => (
             <button type="button" key={r.key} className={`rp-item${r.key === role?.key ? ' active' : ''}`} aria-current={r.key === role?.key} onClick={() => setSelected(r.key)}>
-              <span><strong>{r.name}</strong><small>{r.users} user{r.users === 1 ? '' : 's'} · {countOf(r)} of {TOTAL} permissions</small></span>
+              <span><strong>{r.name}</strong><small>{r.users} user{r.users === 1 ? '' : 's'} · {countText(r)}</small></span>
               {drafts[r.key] && <em className="rp-edited">edited</em>}
               {r.locked && <Lock size={13} />}
             </button>
@@ -110,15 +124,23 @@ export function RolesPanel({ roles, canEdit, notify }: { roles: RoleRow[]; canEd
                 <div className="rp-chips">
                   <span className="status-badge status-blue"><Users size={12} /> {role.users} user{role.users === 1 ? '' : 's'}</span>
                   <span className="status-badge status-slate">{role.isSystem ? 'Built-in role' : 'Custom role'}</span>
-                  <span className="status-badge status-slate">{countOf(role)} of {TOTAL} permissions</span>
+                  <span className="status-badge status-slate">{countText(role)}</span>
                   {drafts[role.key] && <em className="rp-edited">unsaved changes</em>}
                 </div>
-                {role.locked && <p className="rp-note"><Lock size={14} /> {role.kind === 'super' ? 'Super Admin always has every permission in every branch. It cannot be changed.' : 'This role is fixed and cannot be changed.'}</p>}
+                {role.locked && <p className="rp-note"><Lock size={14} /> {role.kind === 'super' ? 'Super Admin always has every permission in every branch. It cannot be changed.'
+                  : PORTAL[role.key] ? 'An outside login: it never opens the staff panel, so it has no ticks here. What it gets is fixed by its portal, below.' : 'This role is fixed and cannot be changed.'}</p>}
               </div>
               {canEdit && !role.locked && <button className="button secondary" onClick={() => open({ key: role.key, name: role.name, description: role.description ?? '' })}><Pencil size={14} /> Rename or delete</button>}
             </div>
 
-            {GROUPS.map((g) => (
+            {PORTAL[role.key] && (
+              <div className="panel rp-group">
+                <header><h3>What this login gets</h3><span>{PORTAL[role.key].where}</span></header>
+                <ul className="rp-portal">{PORTAL[role.key].gets.map((g) => <li key={g} className={g.startsWith('Never') ? 'never' : ''}>{g}</li>)}</ul>
+              </div>
+            )}
+
+            {!PORTAL[role.key] && GROUPS.map((g) => (
               <div className="panel rp-group" key={g.title}>
                 <header><h3>{g.title}</h3><span>{g.hint}</span></header>
                 {g.areas.map((res) => {

@@ -869,6 +869,13 @@
       "when": 1794809600000,
       "tag": "0123_change_course_tick",
       "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1794896000000,
+      "tag": "0124_roles_by_job",
+      "breakpoints": true
     }
   ]
 }

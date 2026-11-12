@@ -354,6 +354,8 @@ td input, th input { accent-color: var(--indigo); }
 .rp-top p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
 .rp-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .rp-top .rp-note { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 10px 14px; border-radius: 12px; background: var(--tint-2); font-size: 12.5px; }
+.rp-portal { margin: 0; padding: 14px 22px 18px 42px; display: grid; gap: 7px; font-size: 13.5px; }
+.rp-portal li.never { list-style: none; margin-left: -20px; margin-top: 4px; padding: 8px 12px; border-radius: 10px; background: var(--tint-2); font-size: 12.5px; }
 .rp-group { padding: 0; margin-bottom: 16px; overflow: hidden; }
 .rp-group > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 22px; background: var(--tint-2); border-bottom: 1px solid var(--line); }
 .rp-group h3 { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--ink); font-size: 14px; font-weight: 800; }
