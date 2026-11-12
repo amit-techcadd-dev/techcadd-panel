@@ -862,6 +862,13 @@
       "when": 1794723200000,
       "tag": "0122_purge_registration_certificate",
       "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1794809600000,
+      "tag": "0123_change_course_tick",
+      "breakpoints": true
     }
   ]
 }

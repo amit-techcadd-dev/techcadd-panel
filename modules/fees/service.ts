@@ -7,6 +7,7 @@ import { assertCan, can } from '@/lib/auth/permissions'
 import { branches, feeChangeRequests, feeLedger, feeRemarks, installments, lookups, payments, receipts, registrationDocuments, registrations } from '@/lib/db/schema'
 import { buildPlan, MAX_INSTALLMENTS, MIN_FIRST_PAYMENT, paymentChannel, dayLabel, paymentProblem, planLimits, planProblem, todayIST, type FeePlan, type PlanLimits, type PlanLine } from './plan'
 import { attachPaymentProof } from '../documents/service'
+import { courseChangeFees } from './course-change'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { nextReceiptNo } from '@/lib/numbering'
 import { parseReceiptToken, receiptToken, receiptTokenValid } from '@/lib/receipt-token'
@@ -259,6 +260,62 @@ export async function changeTotalFee(tx: Tx, actor: Actor, raw: FeeChangeInput) 
   await settleInstallments(tx, reg, balance + delta, 'fee_cut')
   await audit(tx, actor, { action: 'update', entity: 'registration_fee', entityId: reg.id, before: { totalFee: current }, after: { totalFee: input.newTotal, reason: input.reason } })
   return { totalFee: input.newTotal, balance: balance + delta }
+}
+
+/** What the Edit popup needs to show the fees of another course: the fees now and the courses to choose from. */
+export async function courseChangeInfo(tx: Tx, actor: Actor, rawId: string) {
+  if (!can(actor, 'course', 'registration')) return null
+  const id = z.string().uuid().parse(rawId)
+  const [reg] = await tx.select().from(registrations).where(eq(registrations.id, id))
+  if (!reg) return null
+  const { paid } = await getBalance(tx, reg.id)
+  const courses = (await tx.execute<{ id: string; title: string; base_fee: number; department: string | null }>(sql`
+    select c.id, c.title, c.base_fee, d.name as department from courses c left join departments d on d.id = c.department_id
+    where c.is_active and c.deleted_at is null and c.status = 'approved' order by d.name, c.title`)).rows
+  return {
+    courseId: reg.courseId, title: reg.customCourseTitle, transferred: reg.status === 'transferred',
+    now: { listFee: reg.listFee, totalFee: reg.totalFee, courseFee: reg.courseFee, gstAmount: reg.gstAmount, paid: Number(paid) },
+    courses: courses.map((c) => ({ id: c.id, title: c.title, baseFee: Number(c.base_fee), department: c.department })),
+  }
+}
+
+/**
+ * Moves a student to another course. The fees become the new course's fee (same GST rate) less the same discount they
+ * were given; what was paid stays paid, so the balance is the new total less it. The difference goes in the ledger
+ * (a further charge, or a discount when the new course costs less) and the coming installments follow it.
+ */
+export async function changeRegistrationCourse(tx: Tx, actor: Actor, raw: { registrationId: string; courseId: string; reason: string }) {
+  assertCan(actor, 'course', 'registration')
+  const regId = z.string().uuid().parse(raw.registrationId)
+  const courseId = z.string().uuid('Choose the new course').parse(raw.courseId)
+  const reason = String(raw.reason ?? '').trim()
+  if (reason.length < 3) throw new Error('Write why the course is being changed')
+  const [reg] = await tx.select().from(registrations).where(eq(registrations.id, regId)).for('update')
+  if (!reg) throw new Error('Registration not found')
+  assertOpenFees(reg)
+  if (reg.courseId === courseId) throw new Error('That is already the course')
+  const [course] = (await tx.execute<{ id: string; title: string; base_fee: number; department_id: string }>(sql`
+    select id, title, base_fee, department_id from courses where id = ${courseId} and is_active and deleted_at is null and status = 'approved'`)).rows
+  if (!course) throw new Error('Course not found')
+  if (!(Number(course.base_fee) > 0)) throw new Error(`${course.title} has no fee set: set its fee in Courses first`)
+  const [old] = (await tx.execute<{ title: string | null }>(sql`select title from courses where id = ${reg.courseId}`)).rows
+  const oldTitle = old?.title ?? reg.customCourseTitle ?? 'custom course'
+
+  const bal = await getBalance(tx, reg.id)
+  const f = courseChangeFees({ listFee: reg.listFee, totalFee: reg.totalFee, courseFee: reg.courseFee, gstAmount: reg.gstAmount, paid: Number(bal.paid) }, Number(course.base_fee))
+  if (f.paidTooMuch) throw new Error(`The student has already paid ₹${(f.paid / 100).toLocaleString('en-IN')}, more than ${course.title}'s fees after the discount (₹${(f.newTotal / 100).toLocaleString('en-IN')})`)
+  const delta = f.newTotal - (Number(bal.charged) - Number(bal.discounted))
+  const note = `Course changed: ${oldTitle} → ${course.title} · ${reason}`
+  if (delta !== 0) await tx.insert(feeLedger).values({ branchId: reg.branchId, registrationId: reg.id, entryType: delta > 0 ? 'charge' : 'discount', amount: delta, note, createdBy: actor.userId })
+  await tx.update(registrations).set({
+    courseId: course.id, departmentId: course.department_id, customCourseTitle: null, customCourse: null,
+    totalFee: f.newTotal, listFee: f.newList, ...(f.newGst != null ? { gstAmount: f.newGst, courseFee: f.newCourseFee } : {}), updatedAt: new Date(),
+  }).where(eq(registrations.id, reg.id))
+  const balance = Number(bal.balance) + delta
+  await settleInstallments(tx, reg, Math.max(0, balance), 'fee_cut') // more to pay: added to the last installment; less: taken off the last ones
+  await audit(tx, actor, { action: 'update', entity: 'registration_course', entityId: reg.id,
+    before: { course: oldTitle, totalFee: reg.totalFee, listFee: reg.listFee }, after: { course: course.title, totalFee: f.newTotal, listFee: f.newList, discount: f.discount, reason } })
+  return { course: course.title, totalFee: f.newTotal, balance }
 }
 
 /** Admissions asks accounts to change a student's total fees. One open request per registration. */

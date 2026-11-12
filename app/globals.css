@@ -241,6 +241,13 @@ button.top-avatar:hover { transform: scale(1.05); }
 .table-summary > div:first-child span { opacity: .75; }
 .table-summary strong { display: block; font-size: 24px; font-weight: 800; letter-spacing: -.7px; color: var(--ink); }
 .table-summary span { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; font-weight: 500; }
+/* Edit registration → Course: the fees now and after the change */
+.course-change { margin: 4px 0 16px; padding: 14px; border: 1px solid #e3e6f5; border-radius: 14px; background: var(--tint-2); }
+.course-change-fees { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 13px; }
+.course-change-fees th, .course-change-fees td { padding: 6px 8px; text-align: right; border-bottom: 1px solid #e3e6f5; }
+.course-change-fees th:first-child, .course-change-fees td:first-child { text-align: left; }
+.course-change-fees th { color: var(--muted); font-weight: 600; font-size: 12px; }
+.course-change .reg-note { display: block; margin-top: 8px; }
 /* Fees: five tiles; pending and dead fees open the list of those students */
 .fees-summary { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .table-summary > div.is-link { cursor: pointer; transition: box-shadow .15s, transform .15s; }

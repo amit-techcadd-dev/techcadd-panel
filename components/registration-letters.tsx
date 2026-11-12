@@ -1,12 +1,16 @@
-'use client'
+﻿'use client'
 // Edit registration (after registering): project certificate, mode of classes, and the internship letters the
 // student needs with their templates. Letters not issued yet follow the change; issued ones keep their wording.
 // Dates have their own window (with a reason), as do status and fees.
 import { useEffect, useState, useTransition } from 'react'
-import { registrationLettersAction, saveRegistrationEditAction } from '@/app/actions'
+import { changeRegistrationCourseAction, registrationLettersAction, saveRegistrationEditAction } from '@/app/actions'
+import { courseChangeFees, type CourseFeeNow } from '@/modules/fees/course-change'
 import { Err, Modal } from '@/components/modal'
 import type { TemplateRef } from '@/modules/letters/service'
 import { companyTemplateOptions, letterCompaniesOf } from '@/lib/letters/options'
+
+type CourseInfo = { courseId: string | null; title: string | null; transferred: boolean; now: CourseFeeNow; courses: { id: string; title: string; baseFee: number; department: string | null }[] }
+const inr = (p: number) => '₹' + (p / 100).toLocaleString('en-IN')
 
 type Edit = { projectCertificate: boolean; classModeId: string | null; offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null; companyId: string | null }
 
@@ -28,6 +32,9 @@ export function RegistrationEditModal({ registrationId, title, classModes, onClo
 }) {
   const [v, setV] = useState<Edit | null>(null)
   const [templates, setTemplates] = useState<TemplateRef[]>([])
+  const [course, setCourse] = useState<CourseInfo | null>(null)
+  const [newCourse, setNewCourse] = useState('')
+  const [why, setWhy] = useState('')
   const [err, setErr] = useState('')
   const [pending, start] = useTransition()
   useEffect(() => {
@@ -35,6 +42,7 @@ export function RegistrationEditModal({ registrationId, title, classModes, onClo
       if (!r.ok) return setErr(r.error)
       const { letters, options } = r.data!
       setTemplates(r.data!.templates)
+      setCourse(r.data!.course ?? null)
       setV({
         projectCertificate: options?.projectCertificate ?? false, classModeId: options?.classModeId ?? null,
         offer: letters?.offer ?? false, completion: letters?.completion ?? false, offerTemplateId: letters?.offerTemplateId ?? null, completionTemplateId: letters?.completionTemplateId ?? null,
@@ -42,27 +50,55 @@ export function RegistrationEditModal({ registrationId, title, classModes, onClo
       })
     })
   }, [registrationId])
+  const picked = course && newCourse ? course.courses.find((c) => c.id === newCourse) ?? null : null
+  const calc = course && picked ? courseChangeFees(course.now, picked.baseFee) : null
   const tplSelect = (kind: TemplateRef['kind'], key: 'offerTemplateId' | 'completionTemplateId', label: string) => (
     <select className="reg-tpl" value={v![key] ?? ''} onChange={(e) => setV({ ...v!, [key]: e.target.value || null })} aria-label={`${label} template`}>
       {companyTemplateOptions(templates, kind, v!.companyId).map((o) => <option key={o.value || 'std'} value={o.value}>{o.label}</option>)}
     </select>
   )
   return (
-    <Modal title={`Edit registration — ${title}`} onClose={onClose}>
-      {!v ? <p className="section-hint">{err || 'Loading…'}</p> : (
-        <form onSubmit={(e) => { e.preventDefault(); start(async () => { const r = await saveRegistrationEditAction(registrationId, v); if (!r.ok) return setErr(r.error); onSaved() }) }}>
+    <Modal title={`Edit registration â€” ${title}`} onClose={onClose}>
+      {!v ? <p className="section-hint">{err || 'Loadingâ€¦'}</p> : (
+        <form onSubmit={(e) => { e.preventDefault(); start(async () => {
+          if (picked && course) {
+            if (why.trim().length < 3) return setErr('Write why the course is being changed')
+            if (calc?.paidTooMuch) return setErr('The student has already paid more than the new course’s fees')
+            const c = await changeRegistrationCourseAction(registrationId, picked.id, why.trim()); if (!c.ok) return setErr(c.error)
+          }
+          const r = await saveRegistrationEditAction(registrationId, v); if (!r.ok) return setErr(r.error); onSaved() }) }}>
           <p className="section-hint">Change what was chosen at registration. Dates, status and fees have their own buttons in the row.</p>
+          {course && !course.transferred && <div className="course-change">
+            <label className="full-label" style={{ marginTop: 0 }}>Course
+              <select value={newCourse || course.courseId || ''} onChange={(e) => setNewCourse(e.target.value === course.courseId ? '' : e.target.value)}>
+                {!course.courseId && <option value="">{course.title ?? 'Custom course'} (now)</option>}
+                {course.courses.map((c) => <option key={c.id} value={c.id}>{c.title}{c.department ? ` · ${c.department}` : ''} — {inr(c.baseFee)}{c.id === course.courseId ? ' (now)' : ''}</option>)}
+              </select>
+            </label>
+            {picked && calc && <>
+              <table className="course-change-fees"><thead><tr><th /><th>Now</th><th>After the change</th></tr></thead><tbody>
+                <tr><td>Course fee{calc.rate ? ` (with ${Math.round(calc.rate * 100)}% GST)` : ''}</td><td>{inr(course.now.listFee ?? course.now.totalFee)}</td><td>{inr(calc.newList)}</td></tr>
+                <tr><td>Discount (kept the same)</td><td>{calc.discount ? `− ${inr(calc.discount)}` : 'None'}</td><td>{calc.discount ? `− ${inr(calc.discount)}` : 'None'}</td></tr>
+                <tr><td><strong>Total fees</strong></td><td>{inr(course.now.totalFee)}</td><td><strong>{inr(calc.newTotal)}</strong></td></tr>
+                <tr><td>Already paid</td><td>{inr(calc.paid)}</td><td>{inr(calc.paid)}</td></tr>
+                <tr><td><strong>Balance</strong></td><td>{inr(course.now.totalFee - calc.paid)}</td><td><strong className={calc.paidTooMuch ? 'text-red' : 'text-amber'}>{calc.paidTooMuch ? `${inr(-calc.newBalance)} paid too much` : inr(calc.newBalance)}</strong></td></tr>
+              </tbody></table>
+              <small className="reg-note">{calc.paidTooMuch ? 'The student has paid more than this course costs after the discount: it cannot be changed to this course.'
+                : calc.newTotal > course.now.totalFee ? `${inr(calc.newTotal - course.now.totalFee)} more is added to the coming installments.` : calc.newTotal < course.now.totalFee ? `${inr(course.now.totalFee - calc.newTotal)} less: it comes off the coming installments.` : 'The fees stay the same.'}</small>
+              <label className="full-label">Why is the course being changed?<span className="required-mark">*</span><textarea value={why} onChange={(e) => setWhy(e.target.value)} maxLength={300} placeholder="e.g. student asked to move to the advanced course" /></label>
+            </>}
+          </div>}
           <div className="wl-form">
-            <label className="wide">Mode of classes<select value={v.classModeId ?? ''} onChange={(e) => setV({ ...v, classModeId: e.target.value || null })}><option value="">—</option>{classModes.map((m) => <option key={m.id} value={m.id}>{m.value}</option>)}</select></label>
+            <label className="wide">Mode of classes<select value={v.classModeId ?? ''} onChange={(e) => setV({ ...v, classModeId: e.target.value || null })}><option value="">â€”</option>{classModes.map((m) => <option key={m.id} value={m.id}>{m.value}</option>)}</select></label>
             <YesNo label="Project certificate included" value={v.projectCertificate} set={(x) => setV({ ...v, projectCertificate: x })} note="Yes: a project certificate comes with the course certificate (signed by the category head)." />
-            {(v.offer || v.completion) && <label className="wide">Company the letters come from<select value={v.companyId ?? letterCompaniesOf(templates)[0]?.id ?? ''} onChange={(e) => setV({ ...v, companyId: e.target.value, offerTemplateId: null, completionTemplateId: null })}>{letterCompaniesOf(templates).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select><small className="reg-note">Its templates, letterhead and stamp make the letters (Letter Templates → Companies).</small></label>}
+            {(v.offer || v.completion) && <label className="wide">Company the letters come from<select value={v.companyId ?? letterCompaniesOf(templates)[0]?.id ?? ''} onChange={(e) => setV({ ...v, companyId: e.target.value, offerTemplateId: null, completionTemplateId: null })}>{letterCompaniesOf(templates).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select><small className="reg-note">Its templates, letterhead and stamp make the letters (Letter Templates â†’ Companies).</small></label>}
             <YesNo label="Internship selection letter" value={v.offer} set={(x) => setV({ ...v, offer: x })} />
             {v.offer && <div className="wide" style={{ marginTop: -6 }}>{tplSelect('internship_offer', 'offerTemplateId', 'Selection letter')}</div>}
-            <YesNo label="Internship completion letter" value={v.completion} set={(x) => setV({ ...v, completion: x })} note={v.offer || v.completion ? 'The letters are set up in Documents → Internship Requests (From registrations), where the role, stipend and hours are added.' : undefined} />
+            <YesNo label="Internship completion letter" value={v.completion} set={(x) => setV({ ...v, completion: x })} note={v.offer || v.completion ? 'The letters are set up in Documents â†’ Internship Requests (From registrations), where the role, stipend and hours are added.' : undefined} />
             {v.completion && <div className="wide" style={{ marginTop: -6 }}>{tplSelect('internship_completion', 'completionTemplateId', 'Completion letter')}</div>}
           </div>
           <Err msg={err} />
-          <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save'}</button></div>
+          <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Savingâ€¦' : 'Save'}</button></div>
         </form>
       )}
     </Modal>

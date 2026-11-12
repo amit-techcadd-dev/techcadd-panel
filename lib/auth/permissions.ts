@@ -13,7 +13,7 @@ export type Resource = (typeof RESOURCES)[number]
 export const ACTIONS = [
   'read', 'pii', 'money', 'idproof', 'all', 'create', 'update', 'followup', 'fee', 'status', 'backdate', 'members', 'trainer', 'plan', 'discount', 'request',
   'approve', 'reject', 'complete', 'clear', 'assign', 'activate', 'staff', 'roles', 'password', 'numbering', 'refund', 'cancel', 'print', 'campaigns',
-  'security', 'integrations', 'letters', 'categories', 'budget', 'import', 'maintenance', 'payout', 'commission', 'export', 'restore', 'delete',
+  'security', 'integrations', 'letters', 'categories', 'budget', 'import', 'maintenance', 'payout', 'commission', 'export', 'restore', 'delete', 'course',
 ] as const
 export type Action = (typeof ACTIONS)[number]
 export type Perm = `${Resource}:${Action}`
@@ -103,13 +103,14 @@ const SPEC: Record<Resource, Spec> = {
     money: ['See their fees', 'See total fees, paid and balance next to students (lists, the View popup, transfers, certificates, exports).'],
     create: ['Admit / register', 'Register a new student (from an enquiry, a call, a registration link or directly).'],
     update: ['Edit admission', 'Edit an admission: class mode, project certificate, internship letters.'],
+    course: ['Change course', 'Move a student to another course: the fees become the new course’s fee less the same discount; what was paid stays paid.'],
     status: ['Hold / discontinue', 'Put a student on hold, discontinue them, or make them active again from hold.'],
     backdate: ['Change dates', 'Change the registration, joining and end dates (back-dating).'],
     approve: ['Re-activate', 'Make a discontinued student active again.'],
     complete: ['Mark completed', 'Mark a course completed by hand, with a reason.'],
     export: ['Download list', 'Download the student list (Excel / CSV; fees only with “See their fees”).'],
     import: ['Bulk upload', 'Upload many admissions at once from an Excel / CSV sheet, with the fees already paid (Bulk Upload).'],
-    delete: ['Delete', 'Delete a registration with no payment (it waits 30 days in the Recycle Bin).'],
+    delete: ['Delete', 'Delete a registration with a reason: its payments are cancelled, and it waits 30 days in the Recycle Bin before it goes for good with them.'],
   } },
   document: { label: 'Student documents', about: 'Files kept with a registration: photo, marksheets, ID proof, payment proofs.', actions: {
     read: ['See', 'See and open a student’s documents (not ID proofs).'],

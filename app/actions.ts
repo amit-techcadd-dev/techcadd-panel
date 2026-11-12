@@ -43,6 +43,7 @@ import { appOrigin } from '@/lib/app-url'
 import { callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, visitSummary, followUpCall, followUpLead, leadRecord, logCall, restoreDeleted, transitionEnquiry, updateCall, updateLead } from '@/modules/enquiries/service'
 import type { CreateEnquiryInput, FollowUpCallInput, FollowUpLeadInput, LogCallInput, TransitionInput, UpdateCallInput, UpdateLeadInput } from '@/modules/enquiries/validators'
 import { applyDiscount, listReceipts, recordPayment, reversePayment, type DiscountInput, type RecordPaymentInput, type ReversalInput } from '@/modules/fees/service'
+import { changeRegistrationCourse, courseChangeInfo } from '@/modules/fees/service'
 import { studentFees, changeTotalFee, decideFeeChange, feeSchedule, fixFeeRemark, raiseFeeRemark, requestFeeChange, setFeePlan, type FeeChangeInput, type FeePlanInput, type FeeRemarkInput } from '@/modules/fees/service'
 import type { RegDatesInput } from '@/modules/registrations/validators'
 import { setMyAadhaar } from '@/modules/portal/service'
@@ -1294,7 +1295,15 @@ export async function setRegistrationLettersAction(registrationId: string, v: { 
 }
 export async function registrationLettersAction(registrationId: string) {
   const { actor } = await getActor()
-  return run(() => withTenant(actor, async (tx) => (assertCan(actor, 'update', 'registration'), { letters: await registrationLetters(tx, registrationId), templates: await listTemplates(tx), options: await registrationOptions(tx, registrationId) })))
+  return run(() => withTenant(actor, async (tx) => (assertCan(actor, 'update', 'registration'), { letters: await registrationLetters(tx, registrationId), templates: await listTemplates(tx), options: await registrationOptions(tx, registrationId), course: await courseChangeInfo(tx, actor, registrationId) })))
+}
+/** Edit registration → Course: moves the student to another course and sets the fees from it (same discount). */
+export async function changeRegistrationCourseAction(registrationId: string, courseId: string, reason: string) {
+  const gate = await branchEmailGate(); if (gate) return gate
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => changeRegistrationCourse(tx, actor, { registrationId, courseId, reason })))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
 }
 /** Edit registration: project certificate, mode of classes and internship letters, saved together. */
 export async function saveRegistrationEditAction(registrationId: string, v: { projectCertificate: boolean; classModeId: string | null; offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null; companyId?: string | null }) {
