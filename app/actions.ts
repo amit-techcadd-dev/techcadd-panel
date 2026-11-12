@@ -1548,10 +1548,10 @@ export async function clearLockAction(key: string) {
 }
 
 // ---- Recycle Bin: deleting keeps things 30 days (Administration → Recycle Bin), then the daily purge removes them
-export async function deleteRegistrationAction(id: string) {
+export async function deleteRegistrationAction(id: string, reason: string) {
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
-  const res = await run(() => withTenant(actor, (tx) => deleteRegistration(tx, actor, id)))
+  const res = await run(() => withTenant(actor, (tx) => deleteRegistration(tx, actor, id, reason)))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }

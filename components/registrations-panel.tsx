@@ -6,6 +6,8 @@ import { useEffect, useRef, useState, useTransition } from 'react'
 
 import { deleteRegistrationAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
+
+const REG_DELETE_TEXT = (regNo: string) => `Registration ${regNo} is discontinued, all its payments are cancelled (they leave every collection figure; the receipts show CANCELLED) and it is removed from every list. It stays 30 days in the Recycle Bin; head office can restore it until then (the payments stay cancelled).`
 import { ArrowRightLeft, CalendarClock, Share2, Pencil, Eye, FolderOpen, IdCard, IndianRupee, Plus, RefreshCw, X } from 'lucide-react'
 import { RegistrationEditModal } from '@/components/registration-letters'
 import { DatesForm, DetailsModal } from '@/components/registration-modals'
@@ -154,7 +156,7 @@ export function RegistrationsPanel({
                     {actionsFor(r).map((a) => a.href
                       ? <a key={a.key} className="filter-button icon-only" title={a.title} aria-label={a.aria} href={a.href} {...(a.newTab ? { target: '_blank', rel: 'noreferrer' } : {})}><a.icon size={15} /></a>
                       : <button key={a.key} className="filter-button icon-only" title={a.title} aria-label={a.aria} onClick={a.run}><a.icon size={15} /></button>)}
-                    {canDelete && <DeleteButton what={`Registration ${r.regNo}`} run={() => deleteRegistrationAction(r.id)} onDone={() => router.refresh()} />}
+                    {canDelete && <DeleteButton what={`Registration ${r.regNo}`} askReason text={REG_DELETE_TEXT(r.regNo)} run={(why) => deleteRegistrationAction(r.id, why)} onDone={() => router.refresh()} />}
                   </div></td>
                 </tr>
               ))}
@@ -169,7 +171,7 @@ export function RegistrationsPanel({
         {actionsFor(viewing).map((a) => a.href
           ? <a key={a.key} className="button secondary" title={a.title} href={a.href} {...(a.newTab ? { target: '_blank', rel: 'noreferrer' } : {})}><a.icon size={15} /> {a.label}</a>
           : <button key={a.key} type="button" className="button secondary" title={a.title} onClick={() => { setViewing(null); a.run!() }}><a.icon size={15} /> {a.label}</button>)}
-        {canDelete && <DeleteButton label what={`Registration ${viewing.regNo}`} run={() => deleteRegistrationAction(viewing.id)} onDone={() => { setViewing(null); router.refresh() }} />}
+        {canDelete && <DeleteButton label what={`Registration ${viewing.regNo}`} askReason text={REG_DELETE_TEXT(viewing.regNo)} run={(why) => deleteRegistrationAction(viewing.id, why)} onDone={() => { setViewing(null); router.refresh() }} />}
       </>} />}
       {dating && <DatesForm row={dating} onClose={() => setDating(null)} onDone={(m) => { setDating(null); notify(m) }} />}
       {sharing && <ShareForm row={sharing} branches={shareBranches.filter((b) => b.id !== sharing.branchId)} onClose={() => setSharing(null)} onDone={(m) => { setSharing(null); notify(m) }} />}

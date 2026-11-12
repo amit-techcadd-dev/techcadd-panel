@@ -60,16 +60,21 @@ export function QuickDate({ label, value, onChange, picks, required, time, max }
 }
 
 /** "Are you sure?" before deleting. onConfirm returns an error message, or nothing when it worked. */
-export function ConfirmDelete({ title, text, onClose, onConfirm }: { title: string; text: string; onClose: () => void; onConfirm: () => Promise<string | void> }) {
+export function ConfirmDelete({ title, text, onClose, onConfirm, askReason }: { title: string; text: string; onClose: () => void; onConfirm: (reason: string) => Promise<string | void>; askReason?: boolean }) {
   const [error, setError] = useState('')
+  const [reason, setReason] = useState('')
   const [pending, start] = useTransition()
+  const missing = askReason && reason.trim().length < 3
   return (
     <Modal title={title} onClose={onClose}>
       <p className="section-hint" style={{ margin: 0, fontSize: 13, whiteSpace: 'normal' }}>{text}</p>
+      {askReason && <label style={{ marginTop: 12 }}>Why is it being deleted?<span className="required-mark">*</span>
+        <textarea rows={2} value={reason} autoFocus onChange={(e) => setReason(e.target.value)} placeholder="e.g. entered twice by mistake" />
+      </label>}
       <Err msg={error} />
       <div className="modal-actions">
         <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
-        <button type="button" className="button danger" disabled={pending} onClick={() => start(async () => { const err = await onConfirm(); if (err) setError(err) })}>{pending ? 'Deleting…' : 'Delete'}</button>
+        <button type="button" className="button danger" disabled={pending || missing} onClick={() => start(async () => { const err = await onConfirm(reason.trim()); if (err) setError(err) })}>{pending ? 'Deleting…' : 'Delete'}</button>
       </div>
     </Modal>
   )

@@ -47,18 +47,37 @@ async function softDelete(tx: Tx, actor: Actor, kind: Kind, id: string, before: 
 
 // ---- deleting
 
-/** A registration with no payment. One with payments is discontinued instead (receipts must stay complete). */
-export async function deleteRegistration(tx: Tx, actor: Actor, rawId: string) {
+/** A registration, with a reason. In one go: it is discontinued, every payment still standing is cancelled (reversed
+ * as a wrong entry with that reason, so it leaves every collection figure; the receipt shows CANCELLED and the
+ * receipt numbers stay gapless), then it goes to the Recycle Bin. */
+export async function deleteRegistration(tx: Tx, actor: Actor, rawId: string, rawReason: string) {
   assertCan(actor, 'delete', 'registration')
   const id = uuid.parse(rawId)
-  const [r] = (await tx.execute<{ reg_no: string; paid: number; cert: number }>(sql`
-    select r.reg_no, (select count(*)::int from payments p where p.registration_id = r.id) as paid,
+  const reason = String(rawReason ?? '').trim()
+  if (reason.length < 3) throw new Error('Write why this registration is being deleted')
+  const [r] = (await tx.execute<{ reg_no: string; branch_id: string; status: string; cert: number }>(sql`
+    select r.reg_no, r.branch_id, r.status::text as status,
       (select count(*)::int from certificates c where c.registration_id = r.id) as cert
     from registrations r where r.id = ${id} for update`)).rows
   if (!r) throw new Error('Registration not found')
-  if (r.paid) throw new Error('This registration has payments, so it cannot be deleted: discontinue it instead (its receipts stay)')
   if (r.cert) throw new Error('A certificate was issued for this registration, so it cannot be deleted')
-  await softDelete(tx, actor, 'registration', id, { regNo: r.reg_no })
+  const note = `Registration deleted: ${reason}`
+  if (r.status !== 'discontinued') {
+    await tx.execute(sql`insert into registration_events (registration_id, branch_id, by_user, from_status, to_status, note)
+      values (${id}, ${r.branch_id}, ${actor.userId}, ${r.status}::registration_status, 'discontinued', ${note})`)
+    await tx.execute(sql`update registrations set status = 'discontinued', updated_at = now() where id = ${id}`)
+  }
+  const open = (await tx.execute<{ id: string; amount: number; branch_id: string; receipt_no: string | null }>(sql`
+    select p.id, p.amount, p.branch_id, rc.receipt_no from payments p left join receipts rc on rc.payment_id = p.id
+    where p.registration_id = ${id} and not exists (select 1 from payment_reversals v where v.payment_id = p.id)`)).rows
+  for (const p of open) {
+    await tx.execute(sql`insert into payment_reversals (payment_id, branch_id, registration_id, kind, reason, reversed_by)
+      values (${p.id}, ${p.branch_id}, ${id}, 'wrong_entry', ${note}, ${actor.userId})`)
+    await tx.execute(sql`insert into fee_ledger (branch_id, registration_id, entry_type, amount, ref_id, note, created_by)
+      values (${r.branch_id}, ${id}, 'refund', ${p.amount}, ${p.id}, ${`Wrong entry reversed · receipt ${p.receipt_no ?? '-'} · ${note}`}, ${actor.userId})`)
+  }
+  await tx.execute(sql`update installments set status = 'cancelled' where registration_id = ${id} and status = 'scheduled'`)
+  await softDelete(tx, actor, 'registration', id, { regNo: r.reg_no, reason, paymentsCancelled: open.length, amountCancelled: open.reduce((s, p) => s + Number(p.amount), 0) })
 }
 
 export async function deleteCourse(tx: Tx, actor: Actor, rawId: string) {
