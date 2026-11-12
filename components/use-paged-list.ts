@@ -89,6 +89,8 @@ export function usePagedList<T>(initial: { rows: T[]; total: number }, fetcher: 
     setQ: (v: string) => { typed.current = true; update({ q: v }) },
     filter: (k: string) => lq.f?.[k] ?? '',
     setFilter: (k: string, v: string) => update({ f: { ...lq.f, [k]: v } }),
+    /** Several filters at once (one fetch). */
+    setFilters: (p: Record<string, string>) => update({ f: { ...lq.f, ...p } }),
     setRange: (from: string, to: string) => update({ from: from || undefined, to: to || undefined }),
     setSort: (sort: string, dir: 'asc' | 'desc') => update({ sort, dir }),
     /** Header click: first click sorts this column (descending for dates/amounts, else ascending), next click flips. */

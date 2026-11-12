@@ -69,9 +69,14 @@ export function FeesPanel({
       <div className="page-heading">
         <div><p className="eyebrow">Management / Fees</p><h1>Fee management</h1><p className="subheading">Balance is always calculated from the ledger, never typed in.</p></div>
       </div>
-      <div className="table-summary">
+      <div className="table-summary fees-summary">
         <div><strong className="text-green">{inr(summary.collected)}</strong><span>Collected</span></div>
-        <div><strong className="text-amber">{inr(summary.pending)}</strong><span>Pending dues</span></div>
+        <div className="is-link" role="button" tabIndex={0} title="Show students still studying who owe fees"
+          onClick={() => list.setFilters({ status: '', balance: 'due' })} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); list.setFilters({ status: '', balance: 'due' }) } }}>
+          <strong className="text-amber">{inr(summary.pending)}</strong><span>Pending dues (live students)</span></div>
+        <div className={`is-link dead-fees${list.filter('status') === 'discontinued' && list.filter('balance') === 'due' ? ' on' : ''}`} role="button" tabIndex={0} title="Show the discontinued students who left fees unpaid"
+          onClick={() => list.setFilters({ status: 'discontinued', balance: 'due' })} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); list.setFilters({ status: 'discontinued', balance: 'due' }) } }}>
+          <strong>{inr(summary.dead)}</strong><span>Dead fees · {summary.deadRegistrations.toLocaleString('en-IN')} discontinued</span></div>
         <div><strong className="text-red">{summary.overdue}</strong><span>Overdue installments</span></div>
         <div><strong>{summary.registrations.toLocaleString('en-IN')}</strong><span>Registrations</span></div>
       </div>

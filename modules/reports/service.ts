@@ -214,7 +214,8 @@ export async function reports(tx: Tx, actor: Actor, branchId: string | null): Pr
 export type Summaries = {
   enquiries: { total: number; new: number; followUp: number; joined: number }
   registrations: { total: number; active: number; onHold: number; toConvert: number }
-  fees: { collected: number; pending: number; overdue: number; registrations: number }
+  /** pending: owed by students still studying; dead: left unpaid by discontinued students (deadRegistrations of them) */
+  fees: { collected: number; pending: number; dead: number; deadRegistrations: number; overdue: number; registrations: number }
   calls: { total: number; converted: number }
   students: { total: number; eligible: number; awaiting: number; issued: number }
 }
@@ -229,7 +230,11 @@ export async function summaries(tx: Tx, actor: Actor): Promise<Summaries> {
     count(*) filter (where status = 'on_hold')::int as on_hold from registrations where app_branch() is null or branch_id = app_branch()`)
   const conv = await one(sql`select count(*)::int as n from enquiries e where e.status <> 'dead' and not exists (select 1 from registrations r where r.enquiry_id = e.id)`)
   const f = await one(sql`select coalesce(sum(amount), 0)::bigint as collected from v_live_payments`)
-  const f2 = await one(sql`select coalesce(sum(balance) filter (where balance > 0), 0)::bigint as pending, count(*)::int as regs from v_fee_balance where app_branch() is null or branch_id = app_branch()`)
+  // pending: what students still studying owe; dead: what discontinued students left unpaid (not expected to come in)
+  const f2 = await one(sql`select coalesce(sum(v.balance) filter (where v.balance > 0 and r.status <> 'discontinued'), 0)::bigint as pending,
+      coalesce(sum(v.balance) filter (where v.balance > 0 and r.status = 'discontinued'), 0)::bigint as dead,
+      count(*) filter (where v.balance > 0 and r.status = 'discontinued')::int as dead_regs, count(*)::int as regs
+    from v_fee_balance v join registrations r on r.id = v.registration_id where app_branch() is null or v.branch_id = app_branch()`)
   const od = await one(sql`select count(*)::int as n from v_dues where days_overdue > 0 and registration_id in (select id from registrations where status in ('active', 'on_hold'))`)
   const c = await one(sql`select count(*)::int as total, count(*) filter (where enquiry_id is not null)::int as converted from calls`)
   const st = await one(sql`select count(*)::int as total,
@@ -245,7 +250,7 @@ export async function summaries(tx: Tx, actor: Actor): Promise<Summaries> {
   return {
     enquiries: { total: n(e.total), new: n(e.new), followUp: n(e.follow_up), joined: n(e.joined) },
     registrations: { total: n(r.total), active: n(r.active), onHold: n(r.on_hold), toConvert: n(conv.n) },
-    fees: fees ? { collected: n(f.collected), pending: n(f2.pending), overdue: n(od.n), registrations: n(f2.regs) } : { collected: 0, pending: 0, overdue: 0, registrations: 0 },
+    fees: fees ? { collected: n(f.collected), pending: n(f2.pending), dead: n(f2.dead), deadRegistrations: n(f2.dead_regs), overdue: n(od.n), registrations: n(f2.regs) } : { collected: 0, pending: 0, dead: 0, deadRegistrations: 0, overdue: 0, registrations: 0 },
     calls: { total: n(c.total), converted: n(c.converted) },
     students: { total: n(st.total), eligible: n(st.eligible), awaiting: n(aw.n), issued: n(iss.n) },
   }
