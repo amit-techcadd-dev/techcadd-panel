@@ -848,6 +848,13 @@
       "when": 1794550400000,
       "tag": "0120_letter_template_ticks",
       "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1794636800000,
+      "tag": "0121_purge_registration_receipts",
+      "breakpoints": true
     }
   ]
 }

@@ -1,13 +1,13 @@
 ﻿// Deleting a registration that has payments, against the real DB in ONE rolled-back transaction: a reason is needed;
 // it is discontinued, every payment is reversed (out of v_live_payments, balance back), and it goes to the bin.
 import { sql } from 'drizzle-orm'
-import { db, pool } from '../lib/db/client'
+import { ownerDb as db, pool } from '../lib/db/client'
 import { branches, departments, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor } from '../lib/db/withTenant'
 import { eq } from 'drizzle-orm'
 import { createRegistration } from '../modules/registrations/service'
 import { recordPayment } from '../modules/fees/service'
-import { deleteRegistration } from '../modules/ops/recycle'
+import { deleteRegistration, removeRows } from '../modules/ops/recycle'
 
 class Rollback extends Error {}
 let failed = 0
@@ -45,6 +45,14 @@ async function main() {
       check('both payments reversed with the reason', rev.n === 2 && rev.reason.includes('entered twice'), JSON.stringify(rev))
       const [ev] = (await tx.execute<{ note: string }>(sql`select note from registration_events where registration_id = ${regId} and to_status = 'discontinued'`)).rows
       check('the discontinue carries the reason', !!ev?.note.includes('entered twice'))
+      // removed for good (the 30-day clean-up / Delete for good): the payments and all go with it
+      await tx.execute(sql`reset role`)
+      await tx.execute(sql`select set_config('app.is_super', 'true', true), set_config('app.role', 'system', true), set_config('app.purging', 'on', true)`)
+      await removeRows(tx, 'registrations', [regId], 0, ['certificates', 'audit_logs'])
+      const [left] = (await tx.execute<{ r: number; p: number; l: number; v: number }>(sql`select (select count(*)::int from registrations where id = ${regId}) as r,
+        (select count(*)::int from payments where registration_id = ${regId}) as p, (select count(*)::int from fee_ledger where registration_id = ${regId}) as l,
+        (select count(*)::int from payment_reversals where registration_id = ${regId}) as v`)).rows
+      check('deleted for good with its payments, receipts and fee entries', left.r + left.p + left.l + left.v === 0, JSON.stringify(left))
       throw new Rollback()
     })
   } catch (e) { if (!(e instanceof Rollback)) { console.error(e); failed++ } }

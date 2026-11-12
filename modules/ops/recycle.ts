@@ -1,4 +1,4 @@
-// Recycle Bin. Deleting keeps the record for 30 days in the Recycle Bin, which everyone has: each person sees what they
+﻿// Recycle Bin. Deleting keeps the record for 30 days in the Recycle Bin, which everyone has: each person sees what they
 // deleted (and how many days it has left); head office sees every branch's, restores, and alone removes for good. Records
 // hidden with deleted_at are listed from their tables; records removed outright were copied to recycle_archive first
 // (modules/ops/archive.ts). Otherwise: the daily "purge" job removes what is older. Hidden by the database: random calls,
@@ -74,7 +74,7 @@ export async function deleteRegistration(tx: Tx, actor: Actor, rawId: string, ra
     await tx.execute(sql`insert into payment_reversals (payment_id, branch_id, registration_id, kind, reason, reversed_by)
       values (${p.id}, ${p.branch_id}, ${id}, 'wrong_entry', ${note}, ${actor.userId})`)
     await tx.execute(sql`insert into fee_ledger (branch_id, registration_id, entry_type, amount, ref_id, note, created_by)
-      values (${r.branch_id}, ${id}, 'refund', ${p.amount}, ${p.id}, ${`Wrong entry reversed · receipt ${p.receipt_no ?? '-'} · ${note}`}, ${actor.userId})`)
+      values (${r.branch_id}, ${id}, 'refund', ${p.amount}, ${p.id}, ${`Wrong entry reversed Â· receipt ${p.receipt_no ?? '-'} Â· ${note}`}, ${actor.userId})`)
   }
   await tx.execute(sql`update installments set status = 'cancelled' where registration_id = ${id} and status = 'scheduled'`)
   await softDelete(tx, actor, 'registration', id, { regNo: r.reg_no, reason, paymentsCancelled: open.length, amountCancelled: open.reduce((s, p) => s + Number(p.amount), 0) })
@@ -136,7 +136,7 @@ async function itemBranch(kind: Kind, id: string): Promise<string | null> {
 async function assertMayTouch(actor: Actor, kind: Kind, id: string) {
   if (headOffice(actor)) return
   const branch = await itemBranch(kind, id)
-  if (!actor.branchId || branch !== actor.branchId) throw new Error('Only head office can restore or delete this: it is not your branch’s')
+  if (!actor.branchId || branch !== actor.branchId) throw new Error('Only head office can restore or delete this: it is not your branchâ€™s')
 }
 
 /** Everything deleted in the last 30 days, newest first: head office every branch; whoever has the bin rights, their
@@ -152,13 +152,13 @@ export async function listRecycle(tx: Tx, actor: Actor): Promise<BinRow[]> {
     select 'call' as kind, k.id, ${PERSON} as title, p.phone as detail, b.name as branch, k.deleted_at, u.name as deleted_by, k.deleted_by::text as by_id
       from calls k left join persons p on p.id = k.person_id left join branches b on b.id = k.branch_id left join users u on u.id = k.deleted_by where ${fresh('k.deleted_at', 'k.branch_id')}
     union all
-    select 'lead', e.id, ${PERSON} || ' · ' || e.enquiry_no, p.phone, b.name, e.deleted_at, u.name, e.deleted_by::text
+    select 'lead', e.id, ${PERSON} || ' Â· ' || e.enquiry_no, p.phone, b.name, e.deleted_at, u.name, e.deleted_by::text
       from enquiries e join persons p on p.id = e.person_id left join branches b on b.id = e.branch_id left join users u on u.id = e.deleted_by where ${fresh('e.deleted_at', 'e.branch_id')}
     union all
-    select 'web_lead', w.id, w.name, coalesce(w.phone, '') || ' · ' || w.site_host, b.name, w.deleted_at, u.name, w.deleted_by::text
+    select 'web_lead', w.id, w.name, coalesce(w.phone, '') || ' Â· ' || w.site_host, b.name, w.deleted_at, u.name, w.deleted_by::text
       from web_leads w left join branches b on b.id = w.branch_id left join users u on u.id = w.deleted_by where ${fresh('w.deleted_at', 'w.branch_id')}
     union all
-    select 'registration', r.id, ${PERSON} || ' · ' || r.reg_no, coalesce(c.title, r.custom_course_title), b.name, r.deleted_at, u.name, r.deleted_by::text
+    select 'registration', r.id, ${PERSON} || ' Â· ' || r.reg_no, coalesce(c.title, r.custom_course_title), b.name, r.deleted_at, u.name, r.deleted_by::text
       from registrations r join persons p on p.id = r.person_id left join courses c on c.id = r.course_id left join branches b on b.id = r.branch_id left join users u on u.id = r.deleted_by where ${fresh('r.deleted_at', 'r.branch_id')}
     union all
     select 'course', c.id, c.title, d.name, null, c.deleted_at, u.name, c.deleted_by::text
@@ -206,10 +206,15 @@ export async function restoreItem(tx: Tx, actor: Actor, kind: Kind | 'archive', 
 // ---- removing for good
 
 type Ref = { child: string; col: string; nullable: boolean }
+/** Tables with no `id` of their own (link rows, a payment's reversal, a student's topics): their rows are deleted directly. */
+let NO_ID: string[] = []
 let refsCache: Map<string, Ref[]> | null = null
 async function refsTo(tx: Tx, table: string): Promise<Ref[]> {
   if (!refsCache) {
     refsCache = new Map()
+    NO_ID = (await tx.execute<{ t: string }>(sql`
+      select c.relname as t from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+        and not exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'id' and not a.attisdropped)`)).rows.map((r) => r.t)
     const rows = (await tx.execute<{ parent: string; child: string; col: string; nullable: boolean }>(sql`
       select c.confrelid::regclass::text as parent, c.conrelid::regclass::text as child, a.attname as col, not a.attnotnull as nullable
       from pg_constraint c join pg_attribute a on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
@@ -220,19 +225,19 @@ async function refsTo(tx: Tx, table: string): Promise<Ref[]> {
 }
 
 /** Deletes rows of `table` with these ids: first their own child rows (or the link, when it may be empty). */
-async function removeRows(tx: Tx, table: string, ids: string[], depth: number) {
+export async function removeRows(tx: Tx, table: string, ids: string[], depth: number, keep: string[] = PROTECTED) {
   if (!ids.length) return
   if (depth > 6) throw new Error(`Too deep at ${table}`)
   const list = sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)
   for (const ref of await refsTo(tx, table)) {
     const child = ref.child.replace(/"/g, '')
     if (child === table) continue
-    const rows = (await tx.execute<{ id: string }>(sql`select ${sql.raw(['batch_members', 'attendance', 'user_roles', 'user_branches'].includes(child) ? 'ctid::text' : 'id::text')} as id from ${sql.raw(ref.child)} where ${sql.raw(`"${ref.col}"`)} in (${list})`)).rows
+    const rows = (await tx.execute<{ id: string }>(sql`select ${sql.raw(NO_ID.includes(child) ? 'ctid::text' : 'id::text')} as id from ${sql.raw(ref.child)} where ${sql.raw(`"${ref.col}"`)} in (${list})`)).rows
     if (!rows.length) continue
-    if (PROTECTED.includes(child)) throw new Error(`it has ${child.replace(/_/g, ' ')}`)
+    if (keep.includes(child)) throw new Error(`it has ${child.replace(/_/g, ' ')}`)
     if (ref.nullable) await tx.execute(sql`update ${sql.raw(ref.child)} set ${sql.raw(`"${ref.col}"`)} = null where ${sql.raw(`"${ref.col}"`)} in (${list})`)
-    else if (['batch_members', 'attendance', 'user_roles', 'user_branches'].includes(child)) await tx.execute(sql`delete from ${sql.raw(ref.child)} where ${sql.raw(`"${ref.col}"`)} in (${list})`)
-    else await removeRows(tx, child, rows.map((r) => r.id), depth + 1)
+    else if (NO_ID.includes(child)) await tx.execute(sql`delete from ${sql.raw(ref.child)} where ${sql.raw(`"${ref.col}"`)} in (${list})`)
+    else await removeRows(tx, child, rows.map((r) => r.id), depth + 1, keep)
   }
   await tx.execute(sql`delete from ${sql.raw(`"${table}"`)} where id in (${list})`)
 }
@@ -245,7 +250,8 @@ async function purgeOne(kind: Kind, id: string): Promise<string | null> {
       await tx.execute(sql`select set_config('app.is_super', 'true', true), set_config('app.role', 'system', true), set_config('app.show_deleted', 'on', true), set_config('app.purging', 'on', true)`)
       const [row] = (await tx.execute(sql`select 1 from ${sql.raw(KINDS[kind].table)} where id = ${id} and deleted_at is not null`)).rows
       if (!row) throw new Error('not in the Recycle Bin')
-      await removeRows(tx as unknown as Tx, KINDS[kind].table, [id], 0)
+      // a deleted registration goes with all its money: payments, receipts, reversals and fee entries (never a certificate)
+      await removeRows(tx as unknown as Tx, KINDS[kind].table, [id], 0, kind === 'registration' ? ['certificates', 'audit_logs'] : PROTECTED)
     })
     return null
   } catch (e) {
