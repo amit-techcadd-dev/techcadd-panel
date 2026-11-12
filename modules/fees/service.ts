@@ -541,7 +541,7 @@ function feesWhere(query: ListQuery) {
 
 const FEE_SORTS: Record<string, string> = {
   due: 'nx.due_date', balance: 'b.balance', paid: 'b.paid', total: '(b.charged - b.discounted)',
-  name: "lower(trim(p.first_name || ' ' || coalesce(p.last_name, '')))", reg: 'r.reg_no', enrolled: 'r.enrollment_date',
+  name: "lower(trim(p.first_name || ' ' || coalesce(p.last_name, '')))", reg: 'r.reg_no', enrolled: 'r.enrollment_date', status: 'r.status::text',
 }
 
 export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number; query?: ListQuery } = {}): Promise<FeeRow[]> {

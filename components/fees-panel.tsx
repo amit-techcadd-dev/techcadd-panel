@@ -12,6 +12,10 @@ import { usePagedList } from '@/components/use-paged-list'
 import type { Summaries } from '@/modules/reports/service'
 import type { FeeChangeRequestRow, FeeRemarkRow, FeeRow, InstallmentRow, MonthDue } from '@/modules/fees/service'
 import { FeeRemarks } from '@/components/fee-remarks'
+import { REG_STATUS_LABEL, type RegistrationStatus } from '@/modules/registrations/status'
+
+/** the same colours as the Registrations list */
+const REG_STYLE: Record<RegistrationStatus, string> = { active: 'status-green', on_hold: 'status-amber', discontinued: 'status-red', completed: 'status-blue', transferred: 'status-slate' }
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -98,7 +102,7 @@ export function FeesPanel({
           ]} />
         <div className="table-scroll">
           <table>
-            <thead><tr><SortTh list={list} k="reg">Registration ID</SortTh><SortTh list={list} k="name">Student</SortTh><th>Course</th><SortTh list={list} k="total" first="desc">Total</SortTh><SortTh list={list} k="paid" first="desc">Paid</SortTh><SortTh list={list} k="balance" first="desc">Balance</SortTh><SortTh list={list} k="due">Next installment</SortTh><th /></tr></thead>
+            <thead><tr><SortTh list={list} k="reg">Registration ID</SortTh><SortTh list={list} k="name">Student</SortTh><th>Course</th><SortTh list={list} k="total" first="desc">Total</SortTh><SortTh list={list} k="paid" first="desc">Paid</SortTh><SortTh list={list} k="balance" first="desc">Balance</SortTh><SortTh list={list} k="due">Next installment</SortTh><SortTh list={list} k="status">Status</SortTh><th /></tr></thead>
             <tbody>
               {list.rows.map((r) => (
                 <tr key={r.registrationId}>
@@ -110,6 +114,7 @@ export function FeesPanel({
                   <td><strong className={r.balance > 0 ? 'text-amber' : 'text-green'}>{r.balance > 0 ? inr(r.balance) : 'Cleared'}</strong></td>
                   <td>{r.nextDue ? <span className={r.daysOverdue > 0 ? 'due-text' : ''}>{fmt(r.nextDue)} · {inr(r.nextDueAmount ?? 0)}{r.daysOverdue > 0 ? ` · ${r.daysOverdue}d overdue` : ''}</span> : '—'}
                     {list.filter('month') && r.monthDue ? <small className="month-due">{list.filter('month') === 'overdue' ? 'Overdue in all' : `Due in ${monthName(list.filter('month'))}`}: <strong>{inr(r.monthDue)}</strong></small> : null}</td>
+                  <td><span className={`status-badge ${REG_STYLE[r.status as RegistrationStatus] ?? 'status-slate'}`}><span className="status-dot" />{REG_STATUS_LABEL[r.status as RegistrationStatus] ?? r.status}</span></td>
                   <td>
                     <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                       <a className="filter-button icon-only" href={`/fees/${r.registrationId}`} title="View this student's fees: payments, plan, receipts and changes" aria-label={`View fees of ${r.name}`}><Eye size={15} /></a>
@@ -117,7 +122,7 @@ export function FeesPanel({
                   </td>
                 </tr>
               ))}
-              {!list.rows.length && !list.loading && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'Nothing matches these filters.' : 'No registrations to collect fees from yet.'}</td></tr>}
+              {!list.rows.length && !list.loading && <tr><td colSpan={9} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'Nothing matches these filters.' : 'No registrations to collect fees from yet.'}</td></tr>}
             </tbody>
           </table>
         </div>
