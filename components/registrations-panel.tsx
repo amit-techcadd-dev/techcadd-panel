@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, useTransition } from 'react'
 import { deleteRegistrationAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
 
-const REG_DELETE_TEXT = (regNo: string) => `Registration ${regNo} and all its payments are removed from every list and every collection figure at once. It stays 30 days in the Recycle Bin (head office can restore it, its payments stay cancelled), then it is deleted for good with all its payments and receipts.`
+const REG_DELETE_TEXT = (regNo: string) => `Registration ${regNo} and all its payments are removed from every list and every collection figure at once; a certificate issued for it is revoked. It stays 30 days in the Recycle Bin (head office can restore it, its payments stay cancelled), then it is deleted for good with all its payments and receipts.`
 import { ArrowRightLeft, CalendarClock, Share2, Pencil, Eye, FolderOpen, IdCard, IndianRupee, Plus, RefreshCw, X } from 'lucide-react'
 import { RegistrationEditModal } from '@/components/registration-letters'
 import { DatesForm, DetailsModal } from '@/components/registration-modals'

@@ -27,6 +27,7 @@ async function main() {
       await recordPayment(tx, ho, { registrationId: regId, amount: 300000, modeId: mode.id, nextInstallmentDate: '2026-12-31', nextInstallmentAmount: 200000 })
       await recordPayment(tx, ho, { registrationId: regId, amount: 200000, modeId: mode.id, nextInstallmentDate: '2027-01-31', nextInstallmentAmount: 500000 })
       const live = async () => Number((await tx.execute<{ n: string }>(sql`select coalesce(sum(amount),0) as n from v_live_payments where registration_id = ${regId}`)).rows[0].n)
+      await tx.execute(sql`insert into certificates (cert_no, branch_id, registration_id, verification_hash) values ('DLR-TEST-1', ${a.id}, ${regId}, 'dlr-test-hash-1')`)
       check('two payments stand before', (await live()) === 500000)
 
       let err = ''
@@ -44,14 +45,16 @@ async function main() {
       const [rev] = (await tx.execute<{ n: number; reason: string }>(sql`select count(*)::int as n, max(reason) as reason from payment_reversals where registration_id = ${regId}`)).rows
       check('both payments reversed with the reason', rev.n === 2 && rev.reason.includes('entered twice'), JSON.stringify(rev))
       const [ev] = (await tx.execute<{ note: string }>(sql`select note from registration_events where registration_id = ${regId} and to_status = 'discontinued'`)).rows
+      const [cert] = (await tx.execute<{ is_revoked: boolean; revoked_reason: string }>(sql`select is_revoked, revoked_reason from certificates where registration_id = ${regId}`)).rows
+      check('its certificate is revoked with the reason', cert.is_revoked && cert.revoked_reason.includes('entered twice'))
       check('the discontinue carries the reason', !!ev?.note.includes('entered twice'))
       // removed for good (the 30-day clean-up / Delete for good): the payments and all go with it
       await tx.execute(sql`reset role`)
       await tx.execute(sql`select set_config('app.is_super', 'true', true), set_config('app.role', 'system', true), set_config('app.purging', 'on', true)`)
-      await removeRows(tx, 'registrations', [regId], 0, ['certificates', 'audit_logs'])
+      await removeRows(tx, 'registrations', [regId], 0, ['audit_logs'])
       const [left] = (await tx.execute<{ r: number; p: number; l: number; v: number }>(sql`select (select count(*)::int from registrations where id = ${regId}) as r,
         (select count(*)::int from payments where registration_id = ${regId}) as p, (select count(*)::int from fee_ledger where registration_id = ${regId}) as l,
-        (select count(*)::int from payment_reversals where registration_id = ${regId}) as v`)).rows
+        (select count(*)::int from payment_reversals where registration_id = ${regId}) + (select count(*)::int from certificates where registration_id = ${regId}) as v`)).rows
       check('deleted for good with its payments, receipts and fee entries', left.r + left.p + left.l + left.v === 0, JSON.stringify(left))
       throw new Rollback()
     })

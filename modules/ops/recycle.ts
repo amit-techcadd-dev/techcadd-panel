@@ -60,8 +60,11 @@ export async function deleteRegistration(tx: Tx, actor: Actor, rawId: string, ra
       (select count(*)::int from certificates c where c.registration_id = r.id) as cert
     from registrations r where r.id = ${id} for update`)).rows
   if (!r) throw new Error('Registration not found')
-  if (r.cert) throw new Error('A certificate was issued for this registration, so it cannot be deleted')
+  // its certificate is revoked (the online check then says so); only head office may revoke one
+  if (r.cert && actor.role !== 'super_admin') throw new Error('A certificate was issued for this registration: only head office can delete it')
   const note = `Registration deleted: ${reason}`
+  if (r.cert) await tx.execute(sql`update certificates set is_revoked = true, revoked_reason = ${note.slice(0, 500)}, revoked_at = now(), revoked_by = ${actor.userId}
+    where registration_id = ${id} and not is_revoked`)
   if (r.status !== 'discontinued') {
     await tx.execute(sql`insert into registration_events (registration_id, branch_id, by_user, from_status, to_status, note)
       values (${id}, ${r.branch_id}, ${actor.userId}, ${r.status}::registration_status, 'discontinued', ${note})`)
@@ -250,8 +253,8 @@ async function purgeOne(kind: Kind, id: string): Promise<string | null> {
       await tx.execute(sql`select set_config('app.is_super', 'true', true), set_config('app.role', 'system', true), set_config('app.show_deleted', 'on', true), set_config('app.purging', 'on', true)`)
       const [row] = (await tx.execute(sql`select 1 from ${sql.raw(KINDS[kind].table)} where id = ${id} and deleted_at is not null`)).rows
       if (!row) throw new Error('not in the Recycle Bin')
-      // a deleted registration goes with all its money: payments, receipts, reversals and fee entries (never a certificate)
-      await removeRows(tx as unknown as Tx, KINDS[kind].table, [id], 0, kind === 'registration' ? ['certificates', 'audit_logs'] : PROTECTED)
+      // a deleted registration goes with everything: payments, receipts, reversals, fee entries and its (revoked) certificate
+      await removeRows(tx as unknown as Tx, KINDS[kind].table, [id], 0, kind === 'registration' ? ['audit_logs'] : PROTECTED)
     })
     return null
   } catch (e) {

@@ -68,8 +68,8 @@ export function ConfirmDelete({ title, text, onClose, onConfirm, askReason }: { 
   return (
     <Modal title={title} onClose={onClose}>
       <p className="section-hint" style={{ margin: 0, fontSize: 13, whiteSpace: 'normal' }}>{text}</p>
-      {askReason && <label style={{ marginTop: 12 }}>Why is it being deleted?<span className="required-mark">*</span>
-        <textarea rows={2} value={reason} autoFocus onChange={(e) => setReason(e.target.value)} placeholder="e.g. entered twice by mistake" />
+      {askReason && <label className="full-label">Why is it being deleted?<span className="required-mark">*</span>
+        <textarea value={reason} autoFocus maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="e.g. entered twice by mistake, student never joined…" />
       </label>}
       <Err msg={error} />
       <div className="modal-actions">
