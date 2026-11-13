@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import {
   boolean,
+  check,
   customType,
   index,
   integer,
@@ -154,7 +155,11 @@ export const courses = pgTable(
       .references(() => departments.id),
     title: text('title').notNull(),
     baseFee: integer('base_fee').notNull().default(0), // paise
-    durationWeeks: integer('duration_weeks'),
+    durationWeeks: integer('duration_weeks'), // the length in weeks, for the class schedule (worked out from the two below when set)
+    // the length as head office states it ("3 months", "45 days", "120 hours"): what the certificate prints (migration 0126)
+    durationValue: integer('duration_value'),
+    durationUnit: text('duration_unit').$type<'hours' | 'days' | 'weeks' | 'months'>(),
+    mergedInto: uuid('merged_into').references((): AnyPgColumn => courses.id), // a duplicate merged into this course (switched off)
     isActive: boolean('is_active').notNull().default(true),
     deletedAt: deletedAt(), // in the Recycle Bin (hidden from the course lists)
     deletedBy: uuid('deleted_by').references(() => users.id),
@@ -168,7 +173,8 @@ export const courses = pgTable(
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     rejectionReason: text('rejection_reason'),
   },
-  (t) => [uniqueIndex('courses_dept_title_uq').on(t.departmentId, t.title)],
+  (t) => [uniqueIndex('courses_dept_title_uq').on(t.departmentId, t.title),
+    check('courses_duration_ck', sql`(duration_value IS NULL AND duration_unit IS NULL) OR (duration_value > 0 AND duration_unit IN ('hours', 'days', 'weeks', 'months'))`)],
 )
 
 export const lookups = pgTable(

@@ -1,4 +1,5 @@
 // Certificate workflow. Eligibility is NOT stored: it is read from v_certificate_eligibility every time (P6).
+import { durationLabel } from '@/lib/course-duration'
 import { emitCertificate } from '@/modules/integrations/webhooks'
 import { and, eq, sql, type SQL } from 'drizzle-orm'
 import { audit } from '@/lib/audit'
@@ -312,6 +313,8 @@ export type Verification =
       found: true; revoked: boolean; certNo: string; name: string; course: string; branch: string; issuedAt: string; revokedReason: string | null
       // for the two certificate designs (course completion, and the project certificate when the registration includes one)
       projectCertificate: boolean; department: string; joined: string; ended: string | null; durationWeeks: number | null; hours: number | null; modules: string[]
+      /** the course's length as head office set it ("3 months", "120 hours"): printed instead of the time studied; null = not set */
+      durationLabel: string | null
       /** the heading of that list: 'Tools' or 'Modules' (a customized course) */
       toolsLabel: string
       /** the capstone project as the trainer approved it (for the project certificate); title null while unnamed */
@@ -371,7 +374,9 @@ export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verific
       .select({
         first: persons.firstName, last: persons.lastName, course: sql<string | null>`coalesce(${courses.title}, ${registrations.customCourseTitle})`, dept: departments.name, branch: branches.name,
         project: registrations.projectCertificate, joined: sql<string>`coalesce(${registrations.joiningDate}, ${registrations.enrollmentDate})::text`, ended: sql<string | null>`${registrations.expectedEndDate}::text`,
-        weeks: sql<number | null>`coalesce(${courses.durationWeeks}, (${registrations.customCourse}->>'durationWeeks')::int)`, hours: registrations.courseHours, custom: registrations.customCourse,
+        weeks: sql<number | null>`coalesce(${courses.durationWeeks}, (${registrations.customCourse}->>'durationWeeks')::int)`, hours: registrations.courseHours, custom: registrations.customCourse, durValue: courses.durationValue, durUnit: courses.durationUnit,
+        // the name frozen at issue was a duplicate course since merged into this one: the kept name is shown
+        mergedName: sql<boolean>`exists (select 1 from courses m where m.merged_into = ${courses.id} and lower(trim(m.title)) = lower(trim(${c.courseTitle ?? ''})))`,
         deptId: departments.id, headName: departments.headName,
         father: persons.fatherName, gender: persons.gender, regNo: registrations.regNo, mode: lookups.value,
       })
@@ -396,8 +401,8 @@ export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verific
       order by approved_at desc limit 1`)).rows
     return {
       found: true, revoked: c.isRevoked, revokedReason: c.revokedReason, certNo: c.certNo,
-      name: `${row.first} ${row.last ?? ''}`.trim(), course: c.courseTitle ?? row.course ?? row.dept, branch: row.branch, issuedAt: c.issuedAt.toISOString(),
-      projectCertificate: row.project, department: row.dept, joined: row.joined, ended: row.ended, durationWeeks: row.weeks, hours: row.hours,
+      name: `${row.first} ${row.last ?? ''}`.trim(), course: (row.mergedName ? row.course : c.courseTitle) ?? row.course ?? row.dept, branch: row.branch, issuedAt: c.issuedAt.toISOString(),
+      projectCertificate: row.project, department: row.dept, joined: row.joined, ended: row.ended, durationWeeks: row.weeks, hours: row.hours, durationLabel: durationLabel(row.durValue, row.durUnit),
       modules: c.tools?.length ? c.tools : wording?.tools ?? [],
       toolsLabel: c.tools?.length ? c.toolsLabel ?? 'Tools' : wording?.toolsLabel ?? 'Tools',
       project: cap ? { title: namedProject(cap.title), tools: cap.tools ? cap.tools.split(',').map((t) => t.trim()).filter(Boolean) : [] } : null,

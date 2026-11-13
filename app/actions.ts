@@ -573,7 +573,7 @@ export async function applyDiscountAction(input: DiscountInput) {
 import { cancelTrainerRequest, decideTrainerRequest, otherBranchTrainers, requestTrainer } from '@/modules/academics/trainer-requests'
 import { addAssessment, addBatchMember, approveCapstone, batchRoster, projectInput, submitMyProject, type ProjectInput, createBatch, createSession, markAttendance, removeBatchMember, setBatchTrainer, studentAttendance, type CreateBatchInput } from '@/modules/academics/service'
 import { approveCertificate, certificateWording, clearCertificateFees, rejectCertificate, requestCertificate, revokeCertificate, type CertWordingInput } from '@/modules/certificates/service'
-import { addLeadCategory, createCourse, decideCourse, updateLeadCategory, type CreateCourseInput, updateCourseSkills } from '@/modules/catalog/service'
+import { addLeadCategory, createCourse, decideCourse, updateLeadCategory, type CreateCourseInput, updateCourseSkills, updateCourseDetails, mergeCourses } from '@/modules/catalog/service'
 
 export async function createCourseAction(input: CreateCourseInput) {
   const gate = await branchEmailGate(); if (gate) return gate
@@ -1313,6 +1313,21 @@ export async function saveRegistrationEditAction(registrationId: string, v: { pr
     await updateRegistrationOptions(tx, actor, registrationId, { projectCertificate: v.projectCertificate, classModeId: v.classModeId })
     await setRegistrationLetters(tx, actor, registrationId, { offer: v.offer, completion: v.completion, offerTemplateId: v.offerTemplateId, completionTemplateId: v.completionTemplateId, companyId: v.companyId })
   }))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+export async function updateCourseDetailsAction(id: string, input: { durationValue: number | null; durationUnit: string | null; skills: string }) {
+  const gate = await branchEmailGate(); if (gate) return gate
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => updateCourseDetails(tx, actor, id, input)))
+  if (res.ok) revalidatePath('/', 'layout')
+  return res
+}
+/** Duplicate courses merged into the one kept (head office). */
+export async function mergeCoursesAction(keepId: string, mergeIds: string[]) {
+  const gate = await branchEmailGate(); if (gate) return gate
+  const { actor } = await getActor()
+  const res = await run(() => withTenant(actor, (tx) => mergeCourses(tx, actor, { keepId, mergeIds })))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }

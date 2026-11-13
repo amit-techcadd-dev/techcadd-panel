@@ -7,10 +7,11 @@ import { cached } from '@/lib/cache'
 import { courses, departments, leadCategories, lookups } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { canRequestCategory } from '@/modules/catalog/categories'
+import { DURATION_UNITS, weeksOf } from '@/lib/course-duration'
 
 export type Catalogs = {
   departments: { id: string; name: string }[]
-  courses: { id: string; title: string; departmentId: string; baseFee: number; durationWeeks: number | null }[] // baseFee = the course's actual fee, paise
+  courses: { id: string; title: string; departmentId: string; baseFee: number; durationWeeks: number | null; durationValue: number | null; durationUnit: string | null }[] // baseFee = the course's actual fee, paise
   sources: { id: string; value: string }[]
   classModes: { id: string; value: string }[]
   occupationTypes: { id: string; value: string }[]
@@ -27,7 +28,7 @@ export async function loadCatalogs(tx: Tx): Promise<Catalogs> {
   const of = (kind: string) => all.filter((l) => l.kind === kind).map((l) => ({ id: l.id, value: l.value }))
   return {
     departments: (await tx.select().from(departments).where(and(eq(departments.isActive, true), eq(departments.status, 'approved'))).orderBy(asc(departments.sortOrder))).map((d) => ({ id: d.id, name: d.name })),
-    courses: (await tx.select().from(courses).where(and(eq(courses.isActive, true), eq(courses.status, 'approved'))).orderBy(asc(courses.title))).map((c) => ({ id: c.id, title: c.title, departmentId: c.departmentId, baseFee: c.baseFee, durationWeeks: c.durationWeeks })),
+    courses: (await tx.select().from(courses).where(and(eq(courses.isActive, true), eq(courses.status, 'approved'))).orderBy(asc(courses.title))).map((c) => ({ id: c.id, title: c.title, departmentId: c.departmentId, baseFee: c.baseFee, durationWeeks: c.durationWeeks, durationValue: c.durationValue, durationUnit: c.durationUnit })),
     sources: of('enquiry_source'),
     classModes: of('class_mode'),
     occupationTypes: of('occupation_type'),
@@ -47,6 +48,9 @@ export const createCourseInput = z.object({
   title: z.string().trim().min(2).max(120),
   baseFee: z.number().int().nonnegative(), // paise
   durationWeeks: z.number().int().positive().optional().nullable(),
+  // the length as stated ("3 months"): durationWeeks is then worked out from it
+  durationValue: z.number().int().positive().max(5000).optional().nullable(),
+  durationUnit: z.enum(DURATION_UNITS).optional().nullable(),
   skills: z.preprocess((v) => (v == null ? null : String(v).trim() || null), z.string().max(600).nullable()).optional(), // tools / skills taught: {{skills}} in internship letters
 })
 export type CreateCourseInput = z.input<typeof createCourseInput>
@@ -61,8 +65,9 @@ export async function createCourse(tx: Tx, actor: Actor, raw: CreateCourseInput)
   const [dup] = await tx.select({ status: courses.status }).from(courses).where(and(eq(courses.departmentId, input.departmentId), sql`lower(${courses.title}) = lower(${input.title})`))
   if (dup) throw new Error(dup.status === 'pending' ? 'This course is already waiting for head office to approve it' : 'This course already exists in this category')
   const head = isSuper(actor)
+  const stated = input.durationValue && input.durationUnit ? { durationValue: input.durationValue, durationUnit: input.durationUnit, durationWeeks: weeksOf(input.durationValue, input.durationUnit) } : { durationValue: null, durationUnit: null }
   const [c] = await tx.insert(courses).values({
-    ...input,
+    ...input, ...stated,
     ...(head ? { status: 'approved', decidedBy: actor.userId, decidedAt: new Date() } : { status: 'pending', requestedBy: actor.userId, requestedBranchId: actor.branchId, requestedAt: new Date() }),
   }).returning()
   await audit(tx, actor, { action: head ? 'create' : 'request', entity: 'course', entityId: c.id, after: input })
@@ -81,21 +86,21 @@ export async function decideCourse(tx: Tx, actor: Actor, id: string, approve: bo
 }
 
 export type CourseListRow = {
-  id: string; title: string; baseFee: number; durationWeeks: number | null; skills: string | null; department: string
+  id: string; title: string; baseFee: number; durationWeeks: number | null; durationValue: number | null; durationUnit: string | null; skills: string | null; department: string; departmentId: string
   status: 'approved' | 'pending' | 'rejected'; requestedBranch: string | null; rejectionReason: string | null
   topics: number; syllabusFile: boolean
 }
 
 /** Approved courses, plus those waiting for approval: all of them for head office, a branch's own for the branch. */
 export async function listCourses(tx: Tx, actor: Actor): Promise<CourseListRow[]> {
-  const rows = (await tx.execute<{ id: string; title: string; base_fee: number; duration_weeks: number | null; skills: string | null; department: string; status: string; branch: string | null; rejection_reason: string | null; topics: number; has_file: boolean }>(sql`
-    select c.id, c.title, c.base_fee, c.duration_weeks, c.skills, d.name as department, c.status, b.name as branch, c.rejection_reason,
+  const rows = (await tx.execute<{ id: string; title: string; base_fee: number; duration_weeks: number | null; duration_value: number | null; duration_unit: string | null; skills: string | null; department: string; department_id: string; status: string; branch: string | null; rejection_reason: string | null; topics: number; has_file: boolean }>(sql`
+    select c.id, c.title, c.base_fee, c.duration_weeks, c.duration_value, c.duration_unit, c.skills, d.name as department, c.department_id, c.status, b.name as branch, c.rejection_reason,
       (select count(*)::int from course_topics t where t.course_id = c.id) as topics, exists (select 1 from course_syllabus_files f where f.course_id = c.id) as has_file
     from courses c join departments d on d.id = c.department_id left join branches b on b.id = c.requested_branch_id
     where c.is_active and (c.status = 'approved' or ${isSuper(actor)} or c.requested_branch_id = ${actor.branchId}::uuid)
     order by (c.status = 'pending') desc, d.name, c.title`)).rows
   return rows.map((r) => ({
-    id: r.id, title: r.title, baseFee: Number(r.base_fee), durationWeeks: r.duration_weeks, skills: r.skills, department: r.department,
+    id: r.id, title: r.title, baseFee: Number(r.base_fee), durationWeeks: r.duration_weeks, durationValue: r.duration_value, durationUnit: r.duration_unit, skills: r.skills, department: r.department, departmentId: r.department_id,
     status: r.status as CourseListRow['status'], requestedBranch: r.branch, rejectionReason: r.rejection_reason, topics: r.topics, syllabusFile: r.has_file,
   }))
 }
@@ -107,6 +112,78 @@ export async function updateCourseSkills(tx: Tx, actor: Actor, id: string, skill
   const [c] = await tx.update(courses).set({ skills: v }).where(eq(courses.id, id)).returning({ id: courses.id })
   if (!c) throw new Error('Course not found')
   await audit(tx, actor, { action: 'update', entity: 'course', entityId: id, after: { skills: v } })
+}
+
+/** A course's length as stated (null = not set) and the skills it teaches: the Edit course window. */
+export async function updateCourseDetails(tx: Tx, actor: Actor, id: string, raw: { durationValue: number | null; durationUnit: string | null; skills: string }) {
+  assertCan(actor, 'update', 'catalog')
+  const input = z.object({
+    durationValue: z.number().int().positive('The duration must be more than 0').max(5000).nullable(),
+    durationUnit: z.enum(DURATION_UNITS).nullable(),
+    skills: z.string().max(2000),
+  }).parse(raw)
+  const set = input.durationValue && input.durationUnit
+    ? { durationValue: input.durationValue, durationUnit: input.durationUnit, durationWeeks: weeksOf(input.durationValue, input.durationUnit) }
+    : { durationValue: null, durationUnit: null }
+  const skills = input.skills.trim().slice(0, 600) || null
+  const [before] = await tx.select().from(courses).where(eq(courses.id, id))
+  if (!before) throw new Error('Course not found')
+  const [done] = await tx.update(courses).set({ ...set, skills }).where(eq(courses.id, id)).returning({ id: courses.id })
+  if (!done) throw new Error('Only head office can change this course')
+  await audit(tx, actor, { action: 'update', entity: 'course', entityId: id,
+    before: { durationValue: before.durationValue, durationUnit: before.durationUnit, durationWeeks: before.durationWeeks, skills: before.skills }, after: { ...set, skills } })
+}
+
+/**
+ * Duplicate courses (the same course under different names) merged into the one to keep: every registration, lead,
+ * random call, batch and note of a duplicate moves to it, and certificates issued with a duplicate's name show the kept
+ * name (on the verify page and the printed certificate). The kept course takes a duplicate's syllabus, file, skills and duration
+ * when it has none of its own. The duplicates are switched off (kept, pointing at the course they went into). Only
+ * courses of one category merge, so no certificate changes its department or signatures. Head office only.
+ */
+export async function mergeCourses(tx: Tx, actor: Actor, raw: { keepId: string; mergeIds: string[] }) {
+  if (!isSuper(actor)) throw new Error('Only head office can merge courses')
+  const input = z.object({ keepId: z.string().uuid(), mergeIds: z.array(z.string().uuid()).min(1, 'Pick the courses to merge into it').max(50) }).parse(raw)
+  const ids = [...new Set(input.mergeIds)].filter((x) => x !== input.keepId)
+  if (!ids.length) throw new Error('Pick the courses to merge into it')
+  const [keep] = await tx.select().from(courses).where(eq(courses.id, input.keepId)).for('update')
+  if (!keep || !keep.isActive || keep.deletedAt) throw new Error('The course to keep was not found')
+  if (keep.status !== 'approved') throw new Error('The course to keep must be an approved course')
+  const idList = sql.join(ids.map((x) => sql`${x}::uuid`), sql`, `)
+  const dups = await tx.select().from(courses).where(sql`${courses.id} in (${idList})`).for('update')
+  if (dups.length !== ids.length || dups.some((d) => !d.isActive)) throw new Error('A course to merge was not found (or was already merged)')
+  if (dups.some((d) => d.departmentId !== keep.departmentId)) throw new Error('Only courses of the same category can be merged')
+  const titles = sql.join(dups.map((d) => sql`${d.title.trim().toLowerCase()}`), sql`, `)
+  const moved: Record<string, number> = {}
+  for (const t of ['registrations', 'enquiries', 'calls', 'batches', 'notes']) {
+    const r = await tx.execute(sql`update ${sql.identifier(t)} set course_id = ${keep.id} where course_id in (${idList})`)
+    moved[t] = r.rowCount ?? 0
+  }
+  // a request waiting with a duplicate's name as its wording takes the kept name. Issued certificates cannot change (the
+  // database guards them): the verify page and the printed certificate show the kept name for a merged duplicate's name.
+  const regs = sql`(select id from registrations where course_id = ${keep.id})`
+  await tx.execute(sql`update certificate_requests set cert_course_title = ${keep.title} where status = 'pending' and registration_id in ${regs} and lower(trim(cert_course_title)) in (${titles})`)
+  // what the kept course lacks, from a duplicate that has it
+  const [{ n: topics }] = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from course_topics where course_id = ${keep.id}`)).rows
+  if (!topics) {
+    const [src] = (await tx.execute<{ id: string }>(sql`select course_id as id from course_topics where course_id in (${idList}) group by course_id order by count(*) desc limit 1`)).rows
+    if (src) await tx.execute(sql`update course_topics set course_id = ${keep.id} where course_id = ${src.id}`)
+  }
+  if (!(await tx.execute(sql`select 1 from course_syllabus_files where course_id = ${keep.id}`)).rows.length) {
+    const [src] = (await tx.execute<{ id: string }>(sql`select course_id as id from course_syllabus_files where course_id in (${idList}) order by uploaded_at desc limit 1`)).rows
+    if (src) await tx.execute(sql`update course_syllabus_files set course_id = ${keep.id} where course_id = ${src.id}`)
+  }
+  await tx.execute(sql`update syllabus_changes set status = 'withdrawn', updated_at = now() where status = 'pending' and course_id in (${idList})`)
+  const fill: Partial<typeof courses.$inferInsert> = {}
+  const withSkills = dups.find((d) => d.skills?.trim())
+  if (!keep.skills?.trim() && withSkills) fill.skills = withSkills.skills
+  const stated = dups.find((d) => d.durationValue && d.durationUnit)
+  if (!keep.durationValue && stated && (!keep.durationWeeks || keep.durationWeeks === stated.durationWeeks)) Object.assign(fill, { durationValue: stated.durationValue, durationUnit: stated.durationUnit, durationWeeks: stated.durationWeeks })
+  else if (!keep.durationValue && !keep.durationWeeks) { const w = dups.find((d) => d.durationWeeks); if (w) fill.durationWeeks = w.durationWeeks }
+  if (Object.keys(fill).length) await tx.update(courses).set(fill).where(eq(courses.id, keep.id))
+  await tx.execute(sql`update courses set is_active = false, merged_into = ${keep.id} where id in (${idList}) or merged_into in (${idList})`)
+  await audit(tx, actor, { action: 'merge', entity: 'course', entityId: keep.id, after: { kept: keep.title, merged: dups.map((d) => ({ id: d.id, title: d.title })), moved } })
+  return { kept: keep.title, merged: dups.length, moved }
 }
 
 export type LeadCategoryRow = { id: string; name: string; isActive: boolean }

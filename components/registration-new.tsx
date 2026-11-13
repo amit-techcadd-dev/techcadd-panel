@@ -20,6 +20,7 @@ import { PhotoCapture } from '@/components/photo-capture'
 import type { TemplateRef } from '@/modules/letters/service'
 import { companyTemplateOptions, letterCompaniesOf } from '@/lib/letters/options'
 import type { Catalogs } from '@/modules/catalog/service'
+import { durationLabel } from '@/lib/course-duration'
 import { formatAadhaar, isValidAadhaar } from '@/modules/people/aadhaar'
 import type { CallForRegistration, EnquiryForRegistration, RegistrationForUpgrade, SourceFilter, StudentPrefill } from '@/modules/registrations/service'
 import type { LinkDetails } from '@/modules/registrations/links'
@@ -149,7 +150,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
   const feePaise = byModule ? custom.modules.reduce((n, m) => n + rupees(m.fee), 0) : rupees(f.courseFee)
   const setModule = (i: number, patch: Partial<Custom['modules'][number]>) => setCustom((c) => ({ ...c, modules: c.modules.map((m, k) => (k === i ? { ...m, ...patch } : m)) }))
   const courseName = custom.on ? `${custom.title || '—'} (customized)` : course?.title ?? '—'
-  const courseTime = custom.on ? (custom.weeks ? duration(Number(custom.weeks)) : '—') : course ? duration(course.durationWeeks) : '—'
+  const courseTime = custom.on ? (custom.weeks ? duration(Number(custom.weeks)) : '—') : course ? (durationLabel(course.durationValue, course.durationUnit) ?? duration(course.durationWeeks)) : '—'
   const totalPaise = feePaise + Math.round(feePaise * Number(f.gstPct) / 100)
   const payPaise = f.offerFee ? Math.round(Number(f.offerFee) * 100) : totalPaise
   const offerTooHigh = totalPaise > 0 && payPaise > totalPaise
@@ -158,7 +159,8 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
   const payGst = payPaise - payBase
   // Class schedule: the course's hours (from its duration) at the chosen daily class time give the finish date.
   const weeks = custom.on ? Number(custom.weeks) || 0 : course?.durationWeeks ?? 0
-  const totalHours = weeks * BASE_DAYS_PER_WEEK * BASE_HOURS_PER_DAY
+  // a course whose length is set in hours runs exactly those hours
+  const totalHours = !custom.on && course?.durationUnit === 'hours' && course.durationValue ? course.durationValue : weeks * BASE_DAYS_PER_WEEK * BASE_HOURS_PER_DAY
   const classDays = totalHours ? Math.ceil(totalHours * 60 / Number(f.dailyMin)) : 0
   const runDays = classDays ? Math.ceil(classDays / Number(f.daysPerWeek) * 7) : 0
   const endDate = runDays && f.joiningDate ? addDays(f.joiningDate, runDays) : ''

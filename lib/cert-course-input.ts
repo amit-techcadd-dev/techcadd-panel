@@ -6,8 +6,9 @@ import type { CourseCertInput } from '@/lib/cert-course'
 import type { ProjectCertInput } from '@/lib/cert-project'
 import type { Verification } from '@/modules/certificates/service'
 
-/** "3 months" / "45 days" from the joining date to the issue date; without those, the course length or the end date. */
+/** The course's set length; else "3 months" / "45 days" from the joining date to the issue date; without those, the course length or the end date. */
 function duration(v: Extract<Verification, { found: true }>) {
+  if (v.durationLabel) return v.durationLabel // the course's length as head office set it
   const span = studySpan(v.joined, v.issuedAt)
   if (span) return spanLength(span)
   const weeks = v.durationWeeks
