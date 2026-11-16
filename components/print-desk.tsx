@@ -12,14 +12,18 @@ import { Stat } from '@/components/summary-cards'
 import { Err, Modal } from '@/components/modal'
 import { BulkBar, SelectAllTh, SelectTd } from '@/components/bulk-bar'
 import { bulkMessage, useSelection } from '@/components/use-selection'
+import { Pager } from '@/components/pager'
+import { storeSize } from '@/components/use-paged-list'
 import { bulkMarkPrintedAction, markAllPrintedAction } from '@/app/bulk-actions'
 
 const day = (k: string) => new Date(k).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
 const when = (k: string) => new Date(k).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 
-export function PrintDesk({ data: d, filters, canPrint, canMark = false, showBranch }: {
+export function PrintDesk({ data: d, filters, page = 0, size = 25, canPrint, canMark = false, showBranch }: {
   data: PrintQueue
   filters: { q: string; status: string }
+  /** the page shown (from 0) and rows per page: in the address, so a page can be shared or reloaded */
+  page?: number; size?: number
   canPrint: boolean
   /** mark printed without downloading (printing:complete): the ticked ones, or all waiting */
   canMark?: boolean
@@ -30,13 +34,20 @@ export function PrintDesk({ data: d, filters, canPrint, canMark = false, showBra
   const notify = useNotify()
   const [busy, setBusy] = useState<string | null>(null)
   const [q, setQ] = useState(filters.q)
-  const go = (patch: Partial<typeof filters>) => {
-    const next = { ...filters, ...patch }
+  // a new search or view starts again at page 1; the rows-per-page stays
+  const go = (patch: Partial<typeof filters> & { page?: number; size?: number }) => {
+    const next: Record<string, string> = { ...filters }
+    for (const [k, v] of Object.entries(patch)) if (k !== 'page' && k !== 'size') next[k] = String(v)
+    const rows = patch.size ?? size
+    if (rows !== 25) next.size = String(rows)
+    const p = patch.page ?? 0
+    if (p > 0) next.page = String(p + 1)
     router.push(`${path}?${new URLSearchParams(Object.entries(next).filter(([k, v]) => v && !(k === 'status' && v === 'waiting')))}`)
   }
+  const pages = Math.max(1, Math.ceil(d.total / size))
 
   // ticking rows: download them one after another, or mark them printed without downloading
-  const sel = useSelection(d.rows, (r) => r.certificateId, filters)
+  const sel = useSelection(d.rows, (r) => r.certificateId, { ...filters, page, size })
   const [bulkBusy, setBulkBusy] = useState(false)
   const [askAll, setAskAll] = useState(false)
   const picks = canPrint || canMark // a box on each row only for someone with a bulk action here
@@ -115,7 +126,7 @@ export function PrintDesk({ data: d, filters, canPrint, canMark = false, showBra
       </div>
 
       <div className="panel table-panel">
-        <div className="panel-header"><div><h2>{filters.status === 'printed' ? 'Printed certificates' : filters.status === 'all' ? 'All issued certificates' : 'Waiting to be printed'}</h2><span>{d.rows.length < d.total ? `Showing ${d.rows.length} of ${d.total}. Search to narrow.` : `${d.rows.length} certificate${d.rows.length === 1 ? '' : 's'}.`} Oldest issued first.</span></div>
+        <div className="panel-header"><div><h2>{filters.status === 'printed' ? 'Printed certificates' : filters.status === 'all' ? 'All issued certificates' : 'Waiting to be printed'}</h2><span>{d.total.toLocaleString('en-IN')} certificate{d.total === 1 ? '' : 's'}. Oldest issued first.</span></div>
           {canMark && filters.status !== 'printed' && d.counts.waiting > 0 && (
             <div className="row-actions"><button type="button" className="filter-button" disabled={bulkBusy} onClick={() => setAskAll(true)} title="Mark every certificate waiting (that matches the search) as printed, without downloading">
               <CheckCheck size={15} /> Mark all as printed · {d.counts.waiting}
@@ -168,6 +179,8 @@ export function PrintDesk({ data: d, filters, canPrint, canMark = false, showBra
               : 'No certificates match.'}</td></tr>}
           </tbody>
         </table></div>
+        <Pager page={page} pages={pages} total={d.total} shown={d.rows.length} loading={false} noun="certificates" size={size}
+          setPage={(p) => go({ page: p })} setSize={(n) => { storeSize(n); go({ size: n }) }} />
       </div>
       {askAll && <MarkAllModal count={d.counts.waiting} search={filters.q} onClose={() => setAskAll(false)} onDone={(m) => { setAskAll(false); notify(m); sel.clear(); router.refresh() }} />}
     </section>

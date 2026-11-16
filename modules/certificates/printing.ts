@@ -22,7 +22,7 @@ export type PrintQueue = {
   unsearched: { waiting: number; printed: number; all: number } | null
 }
 
-const LIMIT = 300
+const LIMIT = 100 // most rows on one page
 
 /** The queue's search and branch: what the list shows, and what "Mark all as printed" marks. */
 function queueWhere(q: { q?: string; branchId: string | null }): SQL {
@@ -33,7 +33,7 @@ function queueWhere(q: { q?: string; branchId: string | null }): SQL {
   return sql.join(where, sql` and `)
 }
 
-export async function printQueue(tx: Tx, actor: Actor, q: { status?: string; q?: string; branchId: string | null }): Promise<PrintQueue> {
+export async function printQueue(tx: Tx, actor: Actor, q: { status?: string; q?: string; branchId: string | null; limit?: number; offset?: number }): Promise<PrintQueue> {
   assertCan(actor, 'read', 'printing')
   const base = queueWhere(q)
   const printed = sql`(pc.n > 0 and (not r.project_certificate or pp.n > 0))`
@@ -61,7 +61,7 @@ export async function printQueue(tx: Tx, actor: Actor, q: { status?: string; q?:
     ${FROM} where ${sql.join(filters, sql` and `)}
     -- waiting first, oldest issued first (the order to print in); then the printed ones, newest print first
     order by ${printed}, case when ${printed} then null else ce.issued_at end asc, greatest(pc.at, pp.at) desc nulls last
-    limit ${LIMIT}`)).rows
+    limit ${Math.min(Math.max(1, q.limit ?? 25), LIMIT)} offset ${Math.max(0, q.offset ?? 0)}`)).rows
   const [c] = (await tx.execute<Record<string, number>>(sql`
     select count(*)::int as all, count(*) filter (where not ${printed})::int as waiting, count(*) filter (where ${printed})::int as printed ${FROM} where ${base}`)).rows
   const num = (v: unknown) => Number(v ?? 0)
