@@ -34,7 +34,7 @@ export default async function VerifyPage({ params }: { params: Promise<{ hash: s
     [BookOpen, 'Course', v.course],
     [Building2, 'Department', v.department],
     [CalendarDays, 'Course period', span || null],
-    [Clock, 'Duration', v.durationLabel ? v.durationLabel : studied ? spanText(studied) : durationText(v.durationWeeks, v.hours) || null],
+    [Clock, 'Duration', v.durationLabel ? v.durationLabel : v.durationWeeks ? durationText(v.durationWeeks, v.hours) : studied ? spanText(studied) : durationText(null, v.hours) || null], // the course's length first (lib/cert-course-input.ts)
     [MonitorSmartphone, 'Mode', v.sheet.mode],
     [Building2, 'Branch', v.branch],
     [Award, 'Certificate no.', v.certNo],

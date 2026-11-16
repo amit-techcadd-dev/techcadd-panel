@@ -6,13 +6,13 @@ import type { CourseCertInput } from '@/lib/cert-course'
 import type { ProjectCertInput } from '@/lib/cert-project'
 import type { Verification } from '@/modules/certificates/service'
 
-/** The course's set length; else "3 months" / "45 days" from the joining date to the issue date; without those, the course length or the end date. */
+/** The course's length (as head office stated it, else its length in weeks); only a course with no length at all prints
+ * how long the student studied ("45 days", from the joining date to the issue date); without dates, the end date. */
 function duration(v: Extract<Verification, { found: true }>) {
   if (v.durationLabel) return v.durationLabel // the course's length as head office set it
+  if (v.durationWeeks) return durationText(v.durationWeeks, null) // the course's (or a customized course's) length in weeks
   const span = studySpan(v.joined, v.issuedAt)
   if (span) return spanLength(span)
-  const weeks = v.durationWeeks
-  if (weeks) return durationText(weeks, null)
   if (v.ended) {
     const months = Math.round((new Date(`${v.ended}T00:00:00Z`).getTime() - new Date(`${v.joined}T00:00:00Z`).getTime()) / (30.44 * 86400000))
     if (months >= 1) return `${months} month${months === 1 ? '' : 's'}`
