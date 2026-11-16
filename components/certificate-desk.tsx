@@ -7,7 +7,7 @@
 // Filters and search live in the address, so a view can be bookmarked.
 import { useEffect, useState, useTransition } from 'react'
 import { usePathname } from 'next/navigation'
-import { Ban, CheckCircle2, FileBadge, QrCode, RotateCcw, Search, Send, ShieldCheck, Wrench, X } from 'lucide-react'
+import { AlertTriangle, Ban, CheckCircle2, FileBadge, QrCode, RotateCcw, Search, Send, ShieldCheck, Wrench, X } from 'lucide-react'
 import { approveCertificateAction, bulkIssueCertificatesAction, certificateWordingAction, clearCertificateFeesAction, fixAndIssueCertificateAction, setVerifyPageModeAction, rejectCertificateAction, removeRecordAction, requestCertificateAction, revokeCertificateAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
 import { Stat } from '@/components/summary-cards'
@@ -162,7 +162,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
                 <tr key={r.registrationId}>
                   {can.fix && <td>{r.stage !== 'issued' && <input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.has(r.registrationId)} onChange={() => toggle(r.registrationId)} style={{ width: 'auto' }} />}</td>}
                   <td><strong>{r.name}</strong><small>{r.regNo} · {r.phone}</small></td>
-                  <td>{r.course}{r.projectCertificate && <small className="cd-proj">+ Project certificate</small>}</td>
+                  <td className="cd-course">{r.course}{r.projectCertificate && <small className="cd-proj">+ Project certificate</small>}</td>
                   {showBranch && <td>{r.branch}</td>}
                   <td>{day(r.joined)}</td>
                   <td>{day(r.expectedEnd)}{r.courseComplete ? <small className="text-green">Complete</small> : <small>Running</small>}</td>
@@ -189,7 +189,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
                         ? <span className="cd-req">
                             {/* asked for only when everything is done: fees, attendance, project, the course's time, the syllabus */}
                             <button className="button primary small" disabled={pending || r.blockers.length > 0} title={r.blockers.length ? `Not yet: ${r.blockers.join(' · ')}` : 'Ask for this student\'s certificate'} onClick={() => setAsking(r)}>Request certificate</button>
-                            {r.blockers.length > 0 && <small className="text-amber" title={r.blockers.join(' · ')}>Not yet: {r.blockers.join(' · ')}</small>}
+                            <Blockers list={r.blockers} title="Not ready yet" />
                           </span>
                         : <small>Branch staff request it</small>)}
                       {r.stage === 'waiting' && can.skipAccounts && r.balance <= 0 && r.courseComplete && !r.blockers.length
@@ -202,7 +202,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
                       {r.stage === 'approved' && (ready
                         ? can.issue
                           ? (r.blockers.length
-                            ? <small className="text-amber" title={r.blockers.join(' · ')}>Can&apos;t issue yet: {r.blockers.join(' · ')}</small>
+                            ? <Blockers list={r.blockers} title="Can't issue yet" />
                             : <button className="button primary small" disabled={pending} onClick={() => act(r.requestId!, () => approveCertificateAction(r.requestId!), `Certificate issued to ${r.name}`)}><FileBadge size={14} /> {busy === r.requestId ? 'Issuing…' : 'Issue certificate'}</button>)
                           : <small>Ready: a manager issues it</small>
                         : <small>Issue after the course ends</small>)}
@@ -466,5 +466,16 @@ function BulkModal({ rows, onClose, onDone }: { rows: CertDeskRow[]; onClose: ()
       <Err msg={error} />
       <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button type="button" className="button primary" disabled={pending} onClick={send}>{pending ? `Issuing ${rows.length}…` : `Issue ${rows.length}`}</button></div>
     </Modal>
+  )
+}
+
+/** What still stands in the way, one item per line (fees, attendance, project, the course's time, the syllabus). */
+function Blockers({ list, title }: { list: string[]; title: string }) {
+  if (!list.length) return null
+  return (
+    <div className="cd-why" role="note" aria-label={`${title}: ${list.join('; ')}`}>
+      <strong><AlertTriangle size={13} aria-hidden="true" /> {title}</strong>
+      <ul>{list.map((b) => <li key={b}>{b}</li>)}</ul>
+    </div>
   )
 }
