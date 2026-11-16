@@ -911,6 +911,13 @@
       "when": 1795328000000,
       "tag": "0129_offline_mode_cert_end",
       "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "7",
+      "when": 1795414400000,
+      "tag": "0130_counselor_issues_certificates",
+      "breakpoints": true
     }
   ]
 }

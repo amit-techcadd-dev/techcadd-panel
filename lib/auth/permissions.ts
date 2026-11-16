@@ -356,13 +356,13 @@ export const DEFAULT_ROLES: RoleDef[] = [
     ...p('batch', 'read', 'all', 'create', 'update', 'members', 'trainer', 'delete', 'import'), ...p('attendance', 'read', 'create', 'update', 'import'),
     ...p('assessment', 'read', 'create', 'approve', 'delete'), ...p('teaching', 'read', 'create', 'delete'), ...p('certificate', 'read', 'create', 'export'), ...p('printing', 'read'), ...p('internship', 'read', 'create', 'update'), ...p('report', 'read', 'export'),
     ...p('event', 'read', 'create', 'update', 'delete', 'export'), ...p('certdesign', 'read', 'update'), ...p('announcement', 'read', 'create', 'delete'), ...p('helpdesk', 'read', 'update')] },
-  { key: 'counselor', name: 'Counselor', kind: 'staff', locked: false, description: 'Enquiries and admissions: works their leads (handed-out, website and college ones), registers students, collects fee payments and asks accounts for fee changes; requests transfers, classes, certificates and internship letters.', perms: [
+  { key: 'counselor', name: 'Counselor', kind: 'staff', locked: false, description: 'Enquiries and admissions: works their leads (handed-out, website and college ones), registers students, collects fee payments and asks accounts for fee changes; requests transfers, classes and internship letters; requests and issues certificates once accounts has cleared the fees.', perms: [
     ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export'), ...p('lead', 'read'),
     ...p('weblead', 'read', 'update'), ...p('collegelead', 'read', 'update'),
     ...p('registration', 'read', 'pii', 'money', 'create', 'update', 'status', 'backdate', 'export'), ...p('document', 'read', 'idproof', 'create', 'delete'), ...p('reglink', 'read', 'create'),
     ...p('transfer', 'read', 'create', 'approve', 'delete', 'export'), ...p('share', 'read', 'create', 'approve', 'delete'),
     ...p('fee', 'read', 'create', 'backdate', 'discount', 'request', 'export'), ...p('receipt', 'read', 'print'),
-    ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read', 'create', 'export'), ...p('internship', 'read', 'create', 'update'), ...p('event', 'read'), ...p('report', 'read'), ...p('announcement', 'read')] },
+    ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read', 'create', 'approve', 'reject', 'export'), ...p('internship', 'read', 'create', 'update'), ...p('event', 'read'), ...p('report', 'read'), ...p('announcement', 'read')] },
   { key: 'telecaller', name: 'Telecaller', kind: 'staff', locked: false, description: 'Calls the leads assigned to them (from any branch), records the outcome and the next follow-up, and sends a registration link to those who join.', perms: [
     ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export'), ...p('lead', 'read'),
     ...p('weblead', 'read'), ...p('collegelead', 'read'), ...p('reglink', 'read', 'create'), ...p('announcement', 'read')] },
