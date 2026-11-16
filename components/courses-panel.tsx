@@ -114,7 +114,7 @@ export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, canS
                   <button className="button primary small" disabled={pending} onClick={() => decide(c, true)}><Check size={14} /> Approve</button>
                   <button className="filter-button" disabled={pending} onClick={() => { setRejecting(c); setReason('') }}><X size={14} /> Turn down</button>
                 </>}
-                {canEdit && <><button className="filter-button icon-only" title="Duration and skills / tools taught" aria-label={`Edit ${c.title}`} onClick={() => openEdit(c)}><Pencil size={14} /></button></>}{canDelete && <DeleteButton what={`Course ${c.title}`} run={() => deleteCourseAction(c.id)} onDone={() => router.refresh()} />}
+                {canEdit && <><button className="filter-button icon-only" title="Edit name, department, fee, duration and skills" aria-label={`Edit ${c.title}`} onClick={() => openEdit(c)}><Pencil size={14} /></button></>}{canDelete && <DeleteButton what={`Course ${c.title}`} run={() => deleteCourseAction(c.id)} onDone={() => router.refresh()} />}
               </div></td></tr>)}
               {!list.rows.length && <tr><td colSpan={7} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No courses match these filters.' : 'No courses yet — a super admin can add them here.'}</td></tr>}
             </tbody>
@@ -124,7 +124,19 @@ export function CoursesPanel({ rows, catalogs, canCreate, canEdit, isSuper, canS
       </div>
       {skillsFor && (
         <Modal title={`Edit course — ${skillsFor.title}`} onClose={() => setSkillsFor(null)}>
-          <form onSubmit={(e) => { e.preventDefault(); const v = String(new FormData(e.currentTarget).get('skills') ?? ''); const len = Number(lenValue) || null; start(async () => { const r = await updateCourseDetailsAction(skillsFor.id, { durationValue: len, durationUnit: len ? lenUnit : null, skills: v }); if (!r.ok) return setError(r.error); setSkillsFor(null); notify('Course saved'); router.refresh() }) }}>
+          <form onSubmit={(e) => {
+            e.preventDefault()
+            const fd = new FormData(e.currentTarget)
+            const v = String(fd.get('skills') ?? ''); const len = Number(lenValue) || null
+            const input = { title: String(fd.get('title') ?? '').trim(), departmentId: String(fd.get('dept') ?? ''), baseFee: Math.round(Number(fd.get('fee') ?? 0) * 100), durationValue: len, durationUnit: len ? lenUnit : null, skills: v }
+            start(async () => { const r = await updateCourseDetailsAction(skillsFor.id, input); if (!r.ok) return setError(r.error); setSkillsFor(null); notify(`Course saved: ${input.title}`); router.refresh() })
+          }}>
+            <div className="form-grid">
+              <label>Course name<span className="required-mark">*</span><input name="title" required minLength={2} maxLength={200} defaultValue={skillsFor.title} /></label>
+              <label>Department<span className="required-mark">*</span><select name="dept" required defaultValue={skillsFor.departmentId}>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+              <label>Base fee (₹)<span className="required-mark">*</span><input name="fee" type="number" min="0" step="1" required defaultValue={skillsFor.baseFee / 100} /></label>
+            </div>
+            <p className="section-hint" style={{ margin: '8px 0 12px' }}>A new name or fee is used from now on: registrations already made keep the fee agreed with the student.</p>
             <DurationField value={lenValue} unit={lenUnit} onValue={setLenValue} onUnit={setLenUnit} />
             <p className="section-hint">The tools and skills this course teaches. Internship letters use them for {'{{skills}}'} when the intern&apos;s own are not filled in.</p>
             <div className="chip-field"><span>Skills / tools <small>— type one, press Enter</small></span><ChipInput name="skills" label="Skills / tools" value={skillsText} onChange={setSkillsText} placeholder="e.g. Android Studio, then Enter" /></div>

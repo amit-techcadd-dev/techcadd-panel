@@ -115,9 +115,13 @@ export async function updateCourseSkills(tx: Tx, actor: Actor, id: string, skill
 }
 
 /** A course's length as stated (null = not set) and the skills it teaches: the Edit course window. */
-export async function updateCourseDetails(tx: Tx, actor: Actor, id: string, raw: { durationValue: number | null; durationUnit: string | null; skills: string }) {
+/** Edit a course: its name, category, base fee, duration and skills (absent fields stay as they are). */
+export async function updateCourseDetails(tx: Tx, actor: Actor, id: string, raw: CourseDetailsInput) {
   assertCan(actor, 'update', 'catalog')
   const input = z.object({
+    title: z.string().trim().min(2, 'Write the course name').max(200).optional(),
+    departmentId: z.string().uuid().optional(),
+    baseFee: z.number().int().nonnegative('The fee cannot be less than 0').max(100_000_000).optional(), // paise
     durationValue: z.number().int().positive('The duration must be more than 0').max(5000).nullable(),
     durationUnit: z.enum(DURATION_UNITS).nullable(),
     skills: z.string().max(2000),
@@ -128,11 +132,18 @@ export async function updateCourseDetails(tx: Tx, actor: Actor, id: string, raw:
   const skills = input.skills.trim().slice(0, 600) || null
   const [before] = await tx.select().from(courses).where(eq(courses.id, id))
   if (!before) throw new Error('Course not found')
-  const [done] = await tx.update(courses).set({ ...set, skills }).where(eq(courses.id, id)).returning({ id: courses.id })
+  const title = input.title ?? before.title, departmentId = input.departmentId ?? before.departmentId
+  if (title.toLowerCase() !== before.title.toLowerCase() || departmentId !== before.departmentId) {
+    const [dup] = await tx.select({ id: courses.id }).from(courses).where(and(eq(courses.departmentId, departmentId), sql`lower(${courses.title}) = lower(${title})`, sql`${courses.id} <> ${id}`))
+    if (dup) throw new Error('Another course in this category already has this name (use Merge courses to join them)')
+  }
+  const after = { title, departmentId, baseFee: input.baseFee ?? before.baseFee, ...set, skills }
+  const [done] = await tx.update(courses).set(after).where(eq(courses.id, id)).returning({ id: courses.id })
   if (!done) throw new Error('Only head office can change this course')
   await audit(tx, actor, { action: 'update', entity: 'course', entityId: id,
-    before: { durationValue: before.durationValue, durationUnit: before.durationUnit, durationWeeks: before.durationWeeks, skills: before.skills }, after: { ...set, skills } })
+    before: { title: before.title, departmentId: before.departmentId, baseFee: before.baseFee, durationValue: before.durationValue, durationUnit: before.durationUnit, durationWeeks: before.durationWeeks, skills: before.skills }, after })
 }
+export type CourseDetailsInput = { title?: string; departmentId?: string; baseFee?: number; durationValue: number | null; durationUnit: string | null; skills: string }
 
 /**
  * Duplicate courses (the same course under different names) merged into the one to keep: every registration, lead,
