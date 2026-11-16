@@ -227,3 +227,14 @@ export async function providerFor(channel: Channel, branchId?: string | null): P
 export async function reminderChannels(): Promise<Channel[]> {
   return (await getConfig('reminders')).config.channels
 }
+
+/** Why no e-mail can go out, in plain words for the screen (null: it can). */
+export async function emailProblem(branchId?: string | null): Promise<string | null> {
+  if (process.env.MESSAGES === 'off') return 'This server is a test server (MESSAGES=off in Coolify), so no message leaves it'
+  if (await providerFor('email', branchId)) return null
+  const { config: c, secrets: s } = await getConfig('email')
+  if (!c.enabled) return 'E-mail is switched off: turn it on in Settings → E-mail (head office) and save'
+  if (!c.host || !c.user) return 'Settings → E-mail has no mail server or login: fill them in and save'
+  if (!s.password) return 'Settings → E-mail has no password saved: type the mailbox password and save'
+  return 'E-mail is not set up in Settings → E-mail'
+}

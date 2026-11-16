@@ -1,7 +1,7 @@
 // "Your login" e-mails. Sent AFTER the database work commits (outside the transaction), so a mail failure never
 // loses data; the caller then shows the one-time password on screen once instead.
 import { log } from '@/lib/log'
-import { providerFor } from '@/lib/notify/providers'
+import { emailProblem, providerFor } from '@/lib/notify/providers'
 import type { Login } from './service'
 
 type BranchInfo = { id?: string; name: string; code: string; certCode: string | null; city: string | null; address: string | null; state: string | null; pincode: string | null; phone: string | null }
@@ -36,8 +36,9 @@ export type Mailed = { name: string; email: string; emailed: boolean; error?: st
 export async function mailLogins(b: BranchInfo | null, logins: Login[], roleNames: Record<string, string>, origin: string): Promise<Mailed[]> {
   const provider = await providerFor('email', b?.id)
   const out: Mailed[] = []
+  let why: string | undefined
   for (const l of logins) {
-    if (!provider) { out.push({ name: l.name, email: l.email, emailed: false, error: 'No e-mail server is configured (EMAIL_USER / EMAIL_PASS)', password: l.password }); continue }
+    if (!provider) { out.push({ name: l.name, email: l.email, emailed: false, error: why ??= (await emailProblem(b?.id)) ?? 'E-mail is not set up', password: l.password }); continue }
     const r = await provider.send({ channel: 'email', template: 'branch_welcome', subject: 'techcadd — your login', ...loginMessage(b, l, roleNames, origin) })
     if (r.ok) log.info('login_mail_sent', { branch: b?.code ?? 'HO', userId: l.userId })
     else log.error('login_mail_failed', { branch: b?.code ?? 'HO', userId: l.userId, error: r.error })
