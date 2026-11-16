@@ -138,15 +138,41 @@ export function courseCertOps(v: CourseCertInput): CertOp[] {
   }
   runs(20.4, y, BODY, v.duration ? [['has successfully completed the ', 'light', INK], [titleCase(v.duration), 'bold', NAVY], [' course', 'light', INK]] : [['has successfully completed the course', 'light', INK]])
   T(20.4, y + 7, 'and fulfilled all the requirements for the program.', 'light', BODY, INK)
-  const ct = fit(v.course, 'bold', 7.6, 205, 5)
-  T(20.2, 127.6, ct.s, 'bold', ct.size, BLUE)
+  // the tools: one line when they fit (shrinking a little), else two lines, the course name moving up to make room;
+  // only a list too long even for two small lines is cut with "…"
+  const label = `${/^tools$/i.test(v.toolsLabel) ? 'Technologies Used' : `${v.toolsLabel} Covered`}: `
+  const W = 205
+  let toolLines: { size: number; lines: string[] } | null = null
   if (v.tools.length) {
-    const label = `${/^tools$/i.test(v.toolsLabel) ? 'Technologies Used' : `${v.toolsLabel} Covered`}: `
-    let size = 4.3
     const list = v.tools.join(', ')
-    while (size > 3.2 && certWidth(label, 'semibold', size) + certWidth(list, 'light', size) > 205) size -= 0.1
-    const t = fit(list, 'light', size, 205 - certWidth(label, 'semibold', size), size)
-    runs(20.2, 135.4, size, [[label, 'semibold', NAVY], [t.s, 'light', INK]])
+    let size = 4.3
+    while (size > 3.4 && certWidth(label, 'semibold', size) + certWidth(list, 'light', size) > W) size -= 0.1
+    if (certWidth(label, 'semibold', size) + certWidth(list, 'light', size) <= W) toolLines = { size, lines: [list] }
+    else {
+      // two lines: the tools in order, as many on the first (after the label) as fit
+      const wrap = (z: number) => {
+        const first = W - certWidth(label, 'semibold', z)
+        let a = '', i = 0
+        for (; i < v.tools.length; i++) {
+          const next = a ? `${a}, ${v.tools[i]}` : v.tools[i]
+          if (certWidth(next + ',', 'light', z) > first) break
+          a = next
+        }
+        return { a: i < v.tools.length && a ? a + ',' : a, b: v.tools.slice(i).join(', ') }
+      }
+      let z = 4
+      while (z > 3.1 && certWidth(wrap(z).b, 'light', z) > W) z -= 0.1
+      const w = wrap(z)
+      toolLines = { size: z, lines: [w.a, fit(w.b, 'light', z, W, z).s] }
+    }
+  }
+  const two = (toolLines?.lines.length ?? 0) > 1
+  const ct = fit(v.course, 'bold', 7.6, 205, 5)
+  T(20.2, two ? 126.4 : 127.6, ct.s, 'bold', ct.size, BLUE)
+  if (toolLines) {
+    const { size, lines } = toolLines
+    runs(20.2, two ? 133.3 : 135.4, size, [[label, 'semibold', NAVY], [lines[0], 'light', INK]])
+    if (two) T(20.2, 133.3 + size * 1.3, lines[1], 'light', size, INK)
   }
 
   // the facts row: duration, mode, registration number, each with its icon
