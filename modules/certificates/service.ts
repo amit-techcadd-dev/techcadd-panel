@@ -164,6 +164,8 @@ export async function approveCertificate(tx: Tx, actor: Actor, requestId: string
     })
     .returning()
   await tx.update(certificateRequests).set({ status: 'approved', decidedBy: actor.userId, decidedAt: new Date() }).where(eq(certificateRequests.id, req.id))
+  // no course end date was set: the course ended on the issue day (what the certificate prints), for every list too
+  await tx.execute(sql`update registrations set expected_end_date = (${issuedAt}::timestamptz at time zone 'Asia/Kolkata')::date where id = ${req.registrationId} and expected_end_date is null`)
   await audit(tx, actor, { action: 'issue', entity: 'certificate', entityId: cert.id, after: { certNo } })
   await emitCertificate(tx, cert.id)
   return cert
@@ -431,7 +433,7 @@ export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verific
       project: cap ? { title: namedProject(cap.title), tools: cap.tools ? cap.tools.split(',').map((t) => t.trim()).filter(Boolean) : [] } : null,
       signatures,
       sheet: {
-        father: row.father, gender: row.gender, regNo: row.regNo, mode: row.mode, serial: `TCD/${n}/${yy}`,
+        father: row.father, gender: row.gender, regNo: row.regNo, mode: row.mode ?? 'Offline' /* none set: Offline */, serial: `TCD/${n}/${yy}`,
         authorised: { image: signatures.authorisedImage, title: mdTitle(brandCase(signatures.authorisedTitle)) },
         head: { image: signatures.headImage, title: 'Head Department' },
       },

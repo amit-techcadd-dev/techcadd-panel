@@ -88,7 +88,7 @@ const fromEnquiry = (e: StudentPrefill, keep: F): F => ({
   firstName: e.firstName, lastName: e.lastName ?? '', phone: e.phone, altPhone: e.altPhone ?? '', email: e.email ?? '', dob: e.dob ?? '', gender: e.gender ?? '', address: e.address ?? '',
   fatherName: e.fatherName ?? '', motherName: e.motherName ?? '', guardianPhone: e.guardianPhone ?? '',
   aadhaar: e.aadhaarNo ? formatAadhaar(e.aadhaarNo) : '', occTypeId: e.occupationTypeId ?? '', qualification: e.qualification ?? '', college: e.schoolOrCollege ?? '',
-  deptId: e.departmentId ?? '', courseId: e.courseId ?? '', classModeId: e.classModeId ?? '',
+  deptId: e.departmentId ?? '', courseId: e.courseId ?? '', classModeId: e.classModeId ?? keep.classModeId, // none on the enquiry: the default (Offline)
   // The enquiry's actual fee is the course fee; its discounted / proposed fee is the offer.
   courseFee: e.courseFee ?? e.proposedFee ? String((e.courseFee ?? e.proposedFee)! / 100) : '',
   offerFee: e.courseFee && e.proposedFee && e.proposedFee < e.courseFee ? String(e.proposedFee / 100) : '',
@@ -115,7 +115,9 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
   const [done, setDone] = useState<{ id: string; regNo: string; name: string; note: string } | null>(null)
   const [plan, setPlan] = useState<PlanState>(() => newPlanState(today())) // how the fee is paid
   const [enq, setEnq] = useState<EnquiryForRegistration | null>(enquiry)
-  const blank = (): F => ({ ...EMPTY, enrollmentDate: today(), joiningDate: today() })
+  // Mode of classes starts as Offline (most students); it can be changed
+  const offline = catalogs.classModes.find((m) => /^offline$/i.test(m.value))?.id ?? ''
+  const blank = (): F => ({ ...EMPTY, classModeId: offline, enrollmentDate: today(), joiningDate: today() })
   const [f, setF] = useState<F>(() => (enquiry ? fromEnquiry(enquiry, blank()) : request ? fromRequest(request.details, blank()) : blank()))
   const [kind, setKind] = useState<'new' | 'upgrade'>('new')
   const [filter, setFilter] = useState<SourceFilter>('all')
