@@ -144,7 +144,7 @@ export async function branchSetup(tx: Tx, actor: Actor, branchId: string): Promi
   if (!b) throw new Error('Branch not found')
   const team = (await branchTeam(tx, branchId)).filter((m) => m.isActive)
   const holders = (role: string) => team.filter((m) => m.roles.includes(role)).map((m) => m.name)
-  const detailsDone = !!(b.name && b.city && b.address && b.state && b.pincode && b.phone && b.email && (b.certCode || b.code)) && holders('branch_manager').length > 0
+  const detailsDone = !!(b.name && b.address && b.state && b.pincode && b.phone && b.email && (b.certCode || b.code)) && holders('branch_manager').length > 0
   const steps: SetupStep[] = [
     { key: 'details', label: 'Branch details and branch admin login', done: detailsDone, people: holders('branch_manager') },
     { key: 'counselor', label: 'Branch counselor', done: holders('counselor').length > 0, people: holders('counselor') },
