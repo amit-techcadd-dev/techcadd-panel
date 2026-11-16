@@ -15,6 +15,10 @@ import { PAGE_SIZES } from '@/lib/list-query'
 import type { Catalogs } from '@/modules/catalog/service'
 import type { CollegeLeadRow, CollegeSite } from '@/modules/college-leads/service'
 import { isMobile } from '@/modules/people/phone'
+import { useSelection } from '@/components/use-selection'
+import { SelectAllTh, SelectTd } from '@/components/bulk-bar'
+import { SimpleBulk, useBulkAllowed } from '@/components/list-bulk'
+import { bulkDeleteCollegeLeadsAction } from '@/app/bulk-actions'
 
 type Branch = { id: string; code: string; name: string }
 const SOURCES: Record<string, string> = { quiz: 'Quiz', event: 'Seminar sign-up', signup: 'Open link', manual: 'Added by hand', upload: 'Upload' }
@@ -67,6 +71,10 @@ export function CollegeLeadsPanel({ rows, total, sites, branches, canAdd, canAss
   })
   const waiting = data.rows.filter((r) => !r.branchId).length
   const withLeads = data.sites.filter((s) => s.total > 0 || s.siteHost)
+  // ticking rows for a bulk action: export, delete (one already a lead is not deleted here)
+  const canExportPicked = useBulkAllowed('college-leads')
+  const picks = useBulkAllowed('college-leads', canDelete)
+  const sel = useSelection(data.rows, (r) => r.id, filters, (r) => canExportPicked || !r.enquiryNo)
   return (
     <section className="page-container table-page">
       <div className="page-heading">
@@ -104,11 +112,15 @@ export function CollegeLeadsPanel({ rows, total, sites, branches, canAdd, canAss
             <UploadButton kinds={['college_leads']} /><ExportButton list="college-leads" query={{ q: q.trim() || undefined, f: { college, source, quiz, state } }} />
           </div>
         </div>
+        {picks && <SimpleBulk sel={sel} noun={sel.count === 1 ? 'college lead' : 'college leads'} exportList={canExportPicked ? 'college-leads' : undefined} query={{ q: q.trim() || undefined, f: { college, source, quiz, state } }}
+          label={(id) => data.rows.find((r) => r.id === id)?.name ?? ''} notify={notify} onDone={() => load(0)}
+          del={canDelete ? { text: 'Spam and duplicates are deleted. One that is already a Lead is not deleted and is named afterwards.', run: bulkDeleteCollegeLeadsAction } : undefined} />}
         <div className="table-scroll"><table>
-          <thead><tr><th>Received</th><th>Name</th><th>College &amp; site</th><th>Quiz score</th><th>Result</th><th>Came from</th><th>Branch &amp; lead</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
+          <thead><tr>{picks && <SelectAllTh sel={sel} />}<th>Received</th><th>Name</th><th>College &amp; site</th><th>Quiz score</th><th>Result</th><th>Came from</th><th>Branch &amp; lead</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
           <tbody>
             {data.rows.map((r) => (
-              <tr key={r.id}>
+              <tr key={r.id} className={sel.isOn(r.id) ? 'row-picked' : undefined}>
+                {picks && <SelectTd sel={sel} id={r.id} label={r.name} disabled={!sel.canPick(r)} />}
                 <td style={{ whiteSpace: 'nowrap' }}>{fmtDate(r.createdAt)}<small style={{ display: 'block' }}>{fmtClock(r.createdAt)}</small></td>
                 <td><strong>{r.name}</strong><small style={{ display: 'block' }}>{r.phone ?? '—'}</small>{r.email && <small style={{ display: 'block' }}>{r.email}</small>}{(r.course || r.department || r.yearOfStudy) && <small style={{ display: 'block' }}>{[r.course ?? r.department, r.yearOfStudy].filter(Boolean).join(' · ')}</small>}</td>
                 <td>{r.collegeName ?? '—'}{r.siteHost && <span style={{ display: 'block', marginTop: 3 }}><a className="wl-site" href={r.sourceUrl ?? `https://${r.siteHost}`} target="_blank" rel="noreferrer noopener" title={r.sourceUrl ?? r.siteHost}><Globe size={12} /> {r.siteHost}</a></span>}</td>
@@ -131,7 +143,7 @@ export function CollegeLeadsPanel({ rows, total, sites, branches, canAdd, canAss
                 </div></td>
               </tr>
             ))}
-            {!data.rows.length && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{loading ? 'Loading…' : 'No college leads yet. They arrive from seminars with “Make them College Leads” ticked, from the open sign-up link, or from Add lead.'}</td></tr>}
+            {!data.rows.length && <tr><td colSpan={picks ? 9 : 8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{loading ? 'Loading…' : 'No college leads yet. They arrive from seminars with “Make them College Leads” ticked, from the open sign-up link, or from Add lead.'}</td></tr>}
           </tbody>
         </table></div>
         {data.rows.length < data.total && <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, padding: 14 }}>

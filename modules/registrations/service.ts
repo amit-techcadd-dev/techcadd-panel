@@ -204,10 +204,19 @@ export async function listRegistrations(
     ))
     .limit(opts.limit ?? 25)
     .offset(opts.offset ?? 0)
-  const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(registrations).innerJoin(persons, eq(persons.id, registrations.personId)).where(where)
+  // the same count also recounts the page's cards for this search and these filters
+  const [{ n, active, onHold }] = await tx.select({
+    n: sql<number>`count(*)::int`,
+    active: sql<number>`(count(*) filter (where ${registrations.status} = 'active'))::int`,
+    onHold: sql<number>`(count(*) filter (where ${registrations.status} = 'on_hold'))::int`,
+  }).from(registrations).innerJoin(persons, eq(persons.id, registrations.personId)).where(where)
   // fees only with "See their fees" (seeing students is not seeing their money); whether the first payment is in still shows
   const money = can(actor, 'money', 'registration')
-  return { rows: rows.map((r) => (money ? r : { ...r, totalFee: null, settled: r.settled >= MIN_FIRST_PAYMENT ? MIN_FIRST_PAYMENT : 0, feeRequest: false })), total: n }
+  return {
+    rows: rows.map((r) => (money ? r : { ...r, totalFee: null, settled: r.settled >= MIN_FIRST_PAYMENT ? MIN_FIRST_PAYMENT : 0, feeRequest: false })), total: n,
+    /** the cards of Summaries['registrations'] that count this list ("Enquiries to convert" does not) */
+    summary: { total: n, active: Number(active), onHold: Number(onHold) },
+  }
 }
 
 export async function registrationHistory(tx: Tx, actor: Actor, registrationId: string) {

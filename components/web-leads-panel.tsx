@@ -14,6 +14,10 @@ import type { Catalogs } from '@/modules/catalog/service'
 import { Err, Modal } from '@/components/modal'
 import { isMobile } from '@/modules/people/phone'
 import type { WebLeadRow, WebSite } from '@/modules/web-leads/service'
+import { useSelection } from '@/components/use-selection'
+import { SelectAllTh, SelectTd } from '@/components/bulk-bar'
+import { SimpleBulk, useBulkAllowed } from '@/components/list-bulk'
+import { bulkDeleteWebLeadsAction } from '@/app/bulk-actions'
 
 type Branch = { id: string; code: string; name: string }
 const fmtTime = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
@@ -79,6 +83,10 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canEdit
   })
 
   const waiting = data.sites.reduce((n, s) => n + s.waiting, 0)
+  // ticking rows for a bulk action: export, delete (one already a lead is deleted on the Leads page instead)
+  const canExportPicked = useBulkAllowed('web-leads')
+  const picks = useBulkAllowed('web-leads', canDelete)
+  const sel = useSelection(data.rows, (r) => r.id, filters, (r) => canExportPicked || !r.enquiryNo)
   return (
     <section className="page-container table-page">
       <div className="page-heading">
@@ -124,12 +132,16 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canEdit
             <UploadButton kinds={['web_leads']} /><ExportButton list="web-leads" query={{ q: q.trim() || undefined, f: { site, state } }} />
           </div>
         </div>
+        {picks && <SimpleBulk sel={sel} noun={sel.count === 1 ? 'website lead' : 'website leads'} exportList={canExportPicked ? 'web-leads' : undefined} query={{ q: q.trim() || undefined, f: { site, state } }}
+          label={(id) => data.rows.find((r) => r.id === id)?.name ?? ''} notify={notify} onDone={() => load(0)}
+          del={canDelete ? { text: 'Spam and duplicates go to the Recycle Bin (30 days). One that is already a lead in a branch is not deleted (delete the lead there instead) and is named afterwards.', run: bulkDeleteWebLeadsAction } : undefined} />}
         <div className="table-scroll">
           <table>
-            <thead><tr><th>Received</th><th>Name</th><th>Course &amp; place</th><th>Website</th><th>Branch</th><th>Lead</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
+            <thead><tr>{picks && <SelectAllTh sel={sel} />}<th>Received</th><th>Name</th><th>Course &amp; place</th><th>Website</th><th>Branch</th><th>Lead</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
             <tbody>
               {data.rows.map((r) => (
-                <tr key={r.id}>
+                <tr key={r.id} className={sel.isOn(r.id) ? 'row-picked' : undefined}>
+                  {picks && <SelectTd sel={sel} id={r.id} label={r.name} disabled={!sel.canPick(r)} />}
                   <td style={{ whiteSpace: 'nowrap' }}>{fmtTime(r.submittedAt)}</td>
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone ?? '—'}{r.email ? ` · ${r.email}` : ''}</span></div></td>
                   <td>{r.course ?? '—'}{r.location && <small style={{ display: 'block' }}>{r.location}</small>}</td>
@@ -160,7 +172,7 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canEdit
                   </td>
                 </tr>
               ))}
-              {!data.rows.length && <tr><td colSpan={7} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{loading ? 'Loading…' : 'No website leads yet.'}</td></tr>}
+              {!data.rows.length && <tr><td colSpan={picks ? 8 : 7} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{loading ? 'Loading…' : 'No website leads yet.'}</td></tr>}
             </tbody>
           </table>
         </div>

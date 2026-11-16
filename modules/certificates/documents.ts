@@ -30,7 +30,12 @@ export type CertDeskRow = {
   revoked: { reason: string | null; at: string | null; by: string | null } | null
   blockers: string[] // what still stops the certificate being issued (fees, attendance, capstone, course not finished)
 }
-export type CertDesk = { rows: CertDeskRow[]; total: number; /** amounts hidden (no "See their fees"): balance is 1 when something is due */ feesHidden: boolean; counts: Record<CertStage | 'due' | 'clear' | 'ready' | 'pending' | 'thisMonth' | 'nextMonth' | 'all', number> }
+type CardKey = 'none' | 'waiting' | 'approved' | 'issued' | 'revoked' | 'due' | 'ready' | 'pending'
+export type CertDesk = {
+  rows: CertDeskRow[]; total: number; /** amounts hidden (no "See their fees"): balance is 1 when something is due */ feesHidden: boolean; counts: Record<CertStage | 'due' | 'clear' | 'ready' | 'pending' | 'thisMonth' | 'nextMonth' | 'all', number>
+  /** Only with a search, tab or filter on: the cards counted for what the list shows, and without any filter. */
+  cards?: { filtered: Record<CardKey, number>; all: Record<CardKey, number> }
+}
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const LIMIT = 300
@@ -118,8 +123,27 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
   const num = (v: unknown) => Number(v ?? 0)
   const money = can(actor, 'money', 'registration')
 
+  // The cards: with a search, tab or filter on, counted for exactly what the list shows, next to the number without any
+  // (the branch and this list only). One query, both sets.
+  let cards: CertDesk['cards']
+  if (like || q.period === 'this' || q.period === 'next' || filters.length > 1) {
+    const kinds: [CardKey, SQL][] = [
+      ['none', sql`${stageSql} = 'none'`], ['waiting', sql`${stageSql} = 'waiting'`], ['approved', sql`${stageSql} = 'approved'`],
+      ['issued', sql`${stageSql} = 'issued'`], ['revoked', sql`${stageSql} = 'revoked'`], ['due', sql`coalesce(fb.balance, 0) > 0`], ['ready', ready], ['pending', pending],
+    ]
+    const scope = sql.join(where.slice(0, 2).concat(q.list === 'issue' ? [sql`${stageSql} in ('issued', 'revoked', 'approved', 'waiting')`] : []), sql` and `)
+    const cols = sql.join(kinds.flatMap(([k, cond]) => [
+      sql`count(*) filter (where ${filtered} and ${cond})::int as ${sql.identifier(`now_${k}`)}`,
+      sql`count(*) filter (where ${cond})::int as ${sql.identifier(`all_${k}`)}`,
+    ]), sql`, `)
+    const [k] = (await tx.execute<Record<string, number>>(sql`select ${cols} ${FROM} where ${scope}`)).rows
+    const pick = (p: 'now' | 'all') => Object.fromEntries(kinds.map(([key]) => [key, num(k?.[`${p}_${key}`])])) as Record<CardKey, number>
+    cards = { filtered: pick('now'), all: pick('all') }
+  }
+
   return {
     feesHidden: !money,
+    cards,
     total: num(c?.total),
     counts: { none: num(c?.none), waiting: num(c?.waiting), approved: num(c?.approved), rejected: num(c?.rejected), issued: num(c?.issued), revoked: num(c?.revoked), due: num(c?.due), clear: num(c?.clear), ready: num(c?.ready), pending: num(c?.pending), thisMonth: num(t?.this_month), nextMonth: num(t?.next_month), all: num(t?.all) },
     rows: rows.map((r): CertDeskRow => {

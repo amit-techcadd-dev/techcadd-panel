@@ -231,7 +231,7 @@ const CERT_SORTS: Record<string, string> = {
  * Filters (query.f): cert (eligible|blocked|pending|issued|revoked), status (registration), dept. Date range = enrolment date.
  * Sort: name, reg, attendance, enrolled, balance.
  */
-export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number; query?: ListQuery } = {}): Promise<{ rows: CertOverviewRow[]; total: number }> {
+export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number; query?: ListQuery; summary?: boolean } = {}): Promise<{ rows: CertOverviewRow[]; total: number; summary?: { total: number; eligible: number; awaiting: number; issued: number } }> {
   const money = can(actor, 'money', 'registration')
   assertCan(actor, 'read', 'certificate')
   const c = cleanQuery({ ...opts.query, q: opts.query?.q ?? opts.q })
@@ -270,11 +270,21 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
     limit ${opts.limit ?? 25} offset ${opts.offset ?? 0}`))
   // The count only needs the eligibility/request/certificate joins when a filter looks at them.
   const light = !cert && !c.like
-  const [{ n }] = (await withHashJoins(tx, () => tx.execute<{ n: number }>(light
-    ? sql`select count(*)::int as n from registrations r join persons p on p.id = r.person_id where ${where}`
-    : sql`select count(*)::int as n ${CERT_FROM} where ${where}`))).rows
+  const valid = sql`exists (select 1 from certificates x where x.registration_id = r.id and not x.is_revoked)`
+  const [counted] = (await withHashJoins(tx, () => tx.execute<{ n: number; eligible?: number; awaiting?: number; issued?: number }>(opts.summary
+    // summary: the same count also recounts the Students cards (Summaries['students']) for this search and these filters
+    ? sql`select count(*)::int as n,
+        count(*) filter (where ${ELIGIBLE} and not ${valid})::int as eligible,
+        count(*) filter (where not ${valid} and exists (select 1 from certificate_requests q where q.registration_id = r.id and q.status = 'pending'))::int as awaiting,
+        count(*) filter (where ${valid})::int as issued
+      ${CERT_FROM} where ${where}`
+    : light
+      ? sql`select count(*)::int as n from registrations r join persons p on p.id = r.person_id where ${where}`
+      : sql`select count(*)::int as n ${CERT_FROM} where ${where}`))).rows
+  const n = Number(counted.n)
   return {
     total: n,
+    ...(opts.summary ? { summary: { total: n, eligible: Number(counted.eligible ?? 0), awaiting: Number(counted.awaiting ?? 0), issued: Number(counted.issued ?? 0) } } : {}),
     rows: res.rows.map((r) => ({
       registrationId: r.id, regNo: r.reg_no, name: r.name, course: r.course, status: r.registration_status,
       // the fee amount only with "See their fees": otherwise 1 when something is due (the reasons just say "Fees pending")

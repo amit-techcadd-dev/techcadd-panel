@@ -27,7 +27,10 @@ import { LEAD_SOURCES, listCollegeLeads } from '@/modules/college-leads/service'
 import { BOOKING_STATUS, ACTIVITIES, listBookings, listColleges } from '@/modules/campus/service'
 
 export const MAX_ROWS = 10000
-type Def = { title: string; module: ModuleKey; perm: [Action, Resource]; columns: Column[]; rows: (tx: Tx, actor: Actor, q: ListQuery) => Promise<Cell[][]> }
+/** `ids`: only these rows of the list (the rows ticked on the screen); lists with `byIds` honour it. */
+type Def = { title: string; module: ModuleKey; perm: [Action, Resource]; columns: Column[]; byIds?: true; rows: (tx: Tx, actor: Actor, q: ListQuery, ids?: ReadonlySet<string>) => Promise<Cell[][]> }
+/** Keeps a row when no rows were ticked, or this one was. */
+const picked = (ids: ReadonlySet<string> | undefined, id: string) => !ids || ids.has(id)
 const T = (label: string, width?: number): Column => ({ label, width })
 const M = (label: string): Column => ({ label, kind: 'money' })
 const D = (label: string): Column => ({ label, kind: 'date' })
@@ -40,30 +43,30 @@ const word = (s: unknown) => (s == null ? '' : String(s).replace(/_/g, ' ').repl
 type Enq = Awaited<ReturnType<typeof listEnquiries>>['rows'][number]
 const ENQ_COLUMNS = [T('Enquiry no.'), DT('Added'), T('Name'), T('Phone'), T('Course / department'), T('Source'), T('Status'), N('Interest %'), D('Next follow-up'), T('Staff'), M('Fee'), T('Registration no.'), T('Location'), T('Category')]
 const enqRow = (r: Enq): Cell[] => [r.enquiryNo, String(r.createdAt instanceof Date ? r.createdAt.toISOString() : r.createdAt), r.name, r.phone, r.course ?? r.department, r.source, word(r.status), r.interestPct, r.nextFollowUp, r.staff, r.fee, r.regNo, r.location, r.category]
-const enquiries = (visited: boolean | undefined, mine = false) => async (tx: Tx, actor: Actor, query: ListQuery) =>
-  (await listEnquiries(tx, actor, { query, visited, mine, limit: MAX_ROWS, offset: 0 })).rows.map(enqRow)
+const enquiries = (visited: boolean | undefined, mine = false) => async (tx: Tx, actor: Actor, query: ListQuery, ids?: ReadonlySet<string>) =>
+  (await listEnquiries(tx, actor, { query, visited, mine, limit: MAX_ROWS, offset: 0 })).rows.filter((r) => picked(ids, r.id)).map(enqRow)
 
 export const EXPORTS: Record<string, Def> = {
-  enquiries: { title: 'Visited enquiries', module: 'Enquiry', perm: ['export', 'enquiry'], columns: ENQ_COLUMNS, rows: enquiries(true) },
-  leads: { title: 'Leads', module: 'Leads', perm: ['export', 'enquiry'], columns: ENQ_COLUMNS, rows: enquiries(false) },
-  'my-leads': { title: 'My leads', module: 'My Leads', perm: ['export', 'enquiry'], columns: ENQ_COLUMNS, rows: enquiries(undefined, true) },
-  'enquiry-update': { title: 'All enquiries', module: 'Enquiry Update', perm: ['export', 'enquiry'], columns: ENQ_COLUMNS, rows: enquiries(undefined) },
+  enquiries: { title: 'Visited enquiries', module: 'Enquiry', perm: ['export', 'enquiry'], byIds: true, columns: ENQ_COLUMNS, rows: enquiries(true) },
+  leads: { title: 'Leads', module: 'Leads', perm: ['export', 'enquiry'], byIds: true, columns: ENQ_COLUMNS, rows: enquiries(false) },
+  'my-leads': { title: 'My leads', module: 'My Leads', perm: ['export', 'enquiry'], byIds: true, columns: ENQ_COLUMNS, rows: enquiries(undefined, true) },
+  'enquiry-update': { title: 'All enquiries', module: 'Enquiry Update', perm: ['export', 'enquiry'], byIds: true, columns: ENQ_COLUMNS, rows: enquiries(undefined) },
   calls: {
-    title: 'Random calls', module: 'Random Call', perm: ['export', 'call'],
+    title: 'Random calls', module: 'Random Call', perm: ['export', 'call'], byIds: true,
     columns: [DT('Called at'), T('Name'), T('Phone'), T('Alternate no.'), T('Course / department'), T('Status'), N('Interest %'), D('Follow-up date'), T('Received by'), T('Branch'), N('Follow-ups'), T('Remarks')],
-    rows: async (tx, actor, query) => (await listCallsPage(tx, actor, { query, limit: MAX_ROWS, offset: 0 })).rows.map((r) => [
+    rows: async (tx, actor, query, ids) => (await listCallsPage(tx, actor, { query, limit: MAX_ROWS, offset: 0 })).rows.filter((r) => picked(ids, r.id)).map((r) => [
       r.calledAt instanceof Date ? r.calledAt.toISOString() : String(r.calledAt), r.name, r.phone, r.altPhone, r.course ?? r.department, r.status, r.interestPct, r.followUpDate, r.receivedBy, r.branchName, r.followUps, r.callRemark ?? r.remarks]),
   },
   registrations: {
-    title: 'Registrations', module: 'Registration', perm: ['export', 'registration'],
+    title: 'Registrations', module: 'Registration', perm: ['export', 'registration'], byIds: true,
     columns: [T('Registration no.'), T('Name'), T('Phone'), T('Course'), T('Department'), T('Mode'), D('Enrolled'), D('Joining'), D('Expected end'), T('Status'), M('Total fee'), M('Paid')],
-    rows: async (tx, actor, query) => (await listRegistrations(tx, actor, { query, limit: MAX_ROWS, offset: 0 })).rows.map((r) => [
+    rows: async (tx, actor, query, ids) => (await listRegistrations(tx, actor, { query, limit: MAX_ROWS, offset: 0 })).rows.filter((r) => picked(ids, r.id)).map((r) => [
       r.regNo, r.name, r.phone, r.course, r.department, r.mode, String(r.enrollmentDate), r.joiningDate, r.expectedEndDate, word(r.status), r.totalFee, r.settled]),
   },
   fees: {
-    title: 'Fees', module: 'Fees', perm: ['export', 'fee'],
+    title: 'Fees', module: 'Fees', perm: ['export', 'fee'], byIds: true,
     columns: [T('Registration no.'), T('Name'), T('Phone'), T('Course'), T('Status'), M('Total fee'), M('Discount'), M('Paid'), M('Balance'), D('Next due'), M('Next due amount'), N('Days overdue'), N('Installments to come')],
-    rows: async (tx, actor, query) => (await listFeesPage(tx, actor, { query, limit: MAX_ROWS, offset: 0 })).rows.map((r) => [
+    rows: async (tx, actor, query, ids) => (await listFeesPage(tx, actor, { query, limit: MAX_ROWS, offset: 0 })).rows.filter((r) => picked(ids, r.registrationId)).map((r) => [
       r.regNo, r.name, r.phone, r.course, word(r.status), r.charged - r.discounted, r.discounted, r.paid, r.balance, r.nextDue, r.nextDueAmount, r.daysOverdue || null, r.scheduled]),
   },
   students: {
@@ -84,9 +87,9 @@ export const EXPORTS: Record<string, Def> = {
     rows: async (tx, actor) => (await listCourses(tx, actor)).map((r) => [r.title, r.department, r.baseFee, r.durationWeeks, r.topics, yes(r.syllabusFile), word(r.status), r.skills]),
   },
   staff: {
-    title: 'Users & staff', module: 'Users & Staff', perm: ['export', 'user'],
+    title: 'Users & staff', module: 'Users & Staff', perm: ['export', 'user'], byIds: true,
     columns: [T('Name'), T('E-mail'), T('Phone'), T('Roles'), T('Branch'), T('Also works in'), T('Active'), DT('Added'), DT('Last sign-in')],
-    rows: async (tx, actor) => (await listUsers(tx, actor)).map((r) => [
+    rows: async (tx, actor, _q, ids) => (await listUsers(tx, actor)).filter((r) => picked(ids, r.id)).map((r) => [
       r.name, r.email, r.phone, r.roles.map((x) => (typeof x === 'string' ? x : (x as { name?: string; key?: string }).name ?? (x as { key?: string }).key ?? '')).join(', '), r.branchName,
       r.alsoBranches.map((b) => b.name).join(', '), yes(r.isActive), r.createdAt, r.lastLoginAt]),
   },
@@ -98,16 +101,16 @@ export const EXPORTS: Record<string, Def> = {
   },
   // the screen's website (f.site), state (f.state) and search
   'web-leads': {
-    title: 'Website leads', module: 'Web Leads', perm: ['export', 'weblead'],
+    title: 'Website leads', module: 'Web Leads', perm: ['export', 'weblead'], byIds: true,
     columns: [DT('Received'), T('Name'), T('Phone'), T('E-mail'), T('Course'), T('Location'), T('Message', 40), T('Website'), T('Page'), T('Branch'), T('Sent to the branch'), T('Lead no.'), T('Not made a lead because')],
-    rows: async (tx, actor, q) => (await listWebLeads(tx, actor, { site: q.f?.site || undefined, state: q.f?.state || undefined, q: q.q, limit: MAX_ROWS, max: MAX_ROWS })).rows.map((r) => [
+    rows: async (tx, actor, q, ids) => (await listWebLeads(tx, actor, { site: q.f?.site || undefined, state: q.f?.state || undefined, q: q.q, limit: MAX_ROWS, max: MAX_ROWS })).rows.filter((r) => picked(ids, r.id)).map((r) => [
       r.submittedAt, r.name, r.phone, r.email, r.course, r.location, r.message, r.siteHost, r.sourceUrl, r.branchName, r.matchedBy === 'location' ? 'By place' : r.matchedBy === 'manual' ? 'By head office' : r.matchedBy ? 'By its website' : '', r.enquiryNo, r.problem]),
   },
   // the screen's college (f.college), source, quiz result, state and search
   'college-leads': {
-    title: 'College leads', module: 'College Leads', perm: ['export', 'collegelead'],
+    title: 'College leads', module: 'College Leads', perm: ['export', 'collegelead'], byIds: true,
     columns: [DT('Received'), T('Name'), T('Phone'), T('E-mail'), T('College'), T('Site'), T('Came from'), T('Event'), N('Quiz score'), N('Out of'), T('Passed'), T('Course'), T('Department'), T('Year'), T('Location'), T('Branch'), T('Lead no.'), T('Not made a lead because')],
-    rows: async (tx, actor, q) => (await listCollegeLeads(tx, actor, { college: q.f?.college || undefined, source: q.f?.source || undefined, quiz: q.f?.quiz || undefined, state: q.f?.state || undefined, q: q.q, limit: MAX_ROWS, max: MAX_ROWS })).rows.map((r) => [
+    rows: async (tx, actor, q, ids) => (await listCollegeLeads(tx, actor, { college: q.f?.college || undefined, source: q.f?.source || undefined, quiz: q.f?.quiz || undefined, state: q.f?.state || undefined, q: q.q, limit: MAX_ROWS, max: MAX_ROWS })).rows.filter((r) => picked(ids, r.id)).map((r) => [
       r.createdAt, r.name, r.phone, r.email, r.collegeName, r.siteHost, LEAD_SOURCES[r.source], r.eventTitle, r.quizScore, r.quizTotal, r.quizPassed == null ? '' : yes(r.quizPassed), r.course, r.department, r.yearOfStudy, r.location, r.branchName, r.enquiryNo, r.problem]),
   },
   'campus-bookings': {

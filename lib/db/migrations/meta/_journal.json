@@ -890,6 +890,20 @@
       "when": 1795068800000,
       "tag": "0126_course_duration_merge",
       "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1795155200000,
+      "tag": "0127_mark_printed_tick",
+      "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "7",
+      "when": 1795241600000,
+      "tag": "0128_branch_channel_ticks",
+      "breakpoints": true
     }
   ]
 }

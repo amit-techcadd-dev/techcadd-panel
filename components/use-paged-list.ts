@@ -18,13 +18,15 @@ export function storeSize(n: number) {
  * A list that searches, filters, sorts and pages on the SERVER, so it works the same with 30 rows or 30,000.
  * `initial` is the first page rendered by the server (no filters); when the server sends fresh data (after a save)
  * the current query is simply re-run.
+ * A fetcher may also send `summary`: the page's headline cards recounted for the same search and filters
+ * (read it as `list.summary`, only set while a filter is on; the server's own summary is the original).
  */
-export function usePagedList<T>(initial: { rows: T[]; total: number }, fetcher: (lq: ListQuery, page: number) => Promise<ActionResult<{ rows: T[]; total: number }>>) {
+export function usePagedList<T, S = unknown>(initial: { rows: T[]; total: number }, fetcher: (lq: ListQuery, page: number) => Promise<ActionResult<{ rows: T[]; total: number; summary?: S }>>) {
   // ?q=... in the address (the top bar's search opens a list this way) starts the list already searched.
   const urlQ = useSearchParams().get('q') ?? ''
   const [lq, setLq] = useState<ListQuery>(urlQ ? { q: urlQ } : {})
   const [page, setPage] = useState(0)
-  const [data, setData] = useState(initial)
+  const [data, setData] = useState<{ rows: T[]; total: number; summary?: S }>(initial)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const seq = useRef(0)
@@ -80,7 +82,10 @@ export function usePagedList<T>(initial: { rows: T[]; total: number }, fetcher: 
   }, [urlQ])
   const size = pageSize(lq)
   const pages = Math.max(1, Math.ceil(data.total / size))
+  const filtered = !isEmptyQuery({ ...lq, sort: undefined, size: undefined })
   return {
+    /** The cards recounted for the current search and filters (from the fetcher); undefined with no filter on. */
+    summary: filtered ? data.summary : undefined,
     rows: data.rows, total: data.total, page, setPage, pages, loading, error, size,
     /** Rows per page (25, 50, 75, 100): back to the first page, and remembered for every list. */
     setSize: (n: number) => { storeSize(n); update({ size: n }) },
@@ -97,7 +102,7 @@ export function usePagedList<T>(initial: { rows: T[]; total: number }, fetcher: 
     toggleSort: (key: string, firstDir: 'asc' | 'desc' = 'asc') =>
       update(lq.sort === key ? { dir: lq.dir === 'asc' ? 'desc' : 'asc' } : { sort: key, dir: firstDir }),
     reset: () => update({ q: '', from: undefined, to: undefined, sort: undefined, dir: undefined, f: {} }), // the page size stays
-    filtered: !isEmptyQuery({ ...lq, sort: undefined, size: undefined }),
+    filtered,
   }
 }
 

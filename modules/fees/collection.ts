@@ -5,6 +5,7 @@ import { assertCan } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { NOT_TRANSFERRED_IN } from '@/lib/report-filters'
 import { pageSize } from '@/lib/list-query'
+import { paymentChannel } from '@/modules/fees/plan'
 import { expenseSeries, seesExpenses } from '@/modules/expenses/service'
 import { stopSeries, studentsByStatus, type StatusMoney, type StopPoint } from '@/modules/reports/statuses'
 
@@ -37,6 +38,8 @@ export type CollectionReport = {
   page: number; size: number
   /** with Expenses → See: the money spent in the same period and branch (per bucket of `series`), and the net profit */
   expenses: { total: number; net: number; series: number[] } | null
+  /** Only with a branch or mode picked: the same period's collected, payments, students and online money without them. */
+  unfiltered: { total: number; count: number; students: number; online: number } | null
 }
 
 /** Payments received from `from` to `to` (dates in India), optionally of one branch or one mode of payment. */
@@ -90,8 +93,21 @@ export async function collectionReport(tx: Tx, actor: Actor, q: CollectionQuery)
   const spentSeries = spent ? filled.map((f) => spent.get(f.key) ?? 0) : []
   const spentTotal = spentSeries.reduce((a, b) => a + b, 0)
 
+  // With a branch or mode picked: the top cards' numbers for the whole period without them (RLS still scopes the rows).
+  let unfiltered: CollectionReport['unfiltered'] = null
+  if (branchId || modeId) {
+    const all = (await tx.execute<{ name: string | null; total: string; count: string; students: string }>(sql`
+      select m.value as name, coalesce(sum(pay.amount), 0) as total, count(*) as count, count(distinct p.phone_norm) as students
+      ${from} where ${day} between ${q.from}::date and ${q.to}::date group by grouping sets ((m.value), ())`)).rows
+    const sum = all.find((x) => x.name == null)
+    unfiltered = {
+      total: Number(sum?.total ?? 0), count: Number(sum?.count ?? 0), students: Number(sum?.students ?? 0),
+      online: all.filter((x) => x.name != null && paymentChannel(x.name) === 'online').reduce((n, x) => n + Number(x.total), 0),
+    }
+  }
+
   return {
-    stops, business, page, size,
+    stops, business, page, size, unfiltered,
     expenses: spent ? { total: spentTotal, net: Number(tot.total) - spentTotal, series: spentSeries } : null,
     from: q.from, to: q.to, total: Number(tot.total), count: Number(tot.count), students: Number(tot.students), by, series: filled, byMode, byCourse: top, byBranch,
     rows: rows.map((r) => ({

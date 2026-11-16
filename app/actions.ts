@@ -12,7 +12,10 @@ import { audit } from '@/lib/audit'
 import { deleteBatch, deleteCourse, deleteRegistration, deleteUser, deleteWebLeadSoft, purgeItem, restoreItem, type Kind as RecycleKind } from '@/modules/ops/recycle'
 import { z } from 'zod'
 import { isDialCode } from '@/lib/countries'
-import { branchEmailBlock, canManageBranchEmail, dropConfigCache, getConfig, saveBranchEmail, saveConfig } from '@/lib/config/store'
+import {
+  branchEmailBlock, canManageBranchChannel, canManageBranchEmail, dropConfigCache, getBranchChannels, getBranchSms, getBranchWhatsapp, getConfig, saveBranchChannels,
+  saveBranchEmail, saveBranchSms, saveBranchWhatsapp, saveConfig, smsReady, whatsappReady, type Channel,
+} from '@/lib/config/store'
 import { assertPublicHost } from '@/lib/net-guard'
 import { providerFor } from '@/lib/notify/providers'
 import { WA_EVENT_KEYS, WA_FIELDS, WA_KEYS, type WaEventKey, type WaMessageKey } from '@/lib/notify/whatsapp'
@@ -1004,7 +1007,7 @@ async function enquiryPage(scope: 'visited' | 'leads' | 'all', query: ListQuery,
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => {
     const r = await listEnquiries(tx, actor, { query, visited: scope === 'all' ? undefined : scope === 'visited', limit: pageSize(query), offset: page * pageSize(query) })
-    return { total: r.total, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null, callAt: x.callAt?.toISOString() ?? null })) }
+    return { total: r.total, summary: r.summary, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null, callAt: x.callAt?.toISOString() ?? null })) }
   }))
 }
 export const queryLeadsAction = async (query: ListQuery, page: number) => enquiryPage('leads', query, page)
@@ -1013,8 +1016,8 @@ export const queryAllEnquiriesAction = async (query: ListQuery, page: number) =>
 export async function queryEnquiriesAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => {
-    const r = await listEnquiries(tx, actor, { query, visited: true, limit: pageSize(query), offset: page * pageSize(query) })
-    return { total: r.total, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null, callAt: x.callAt?.toISOString() ?? null })) }
+    const r = await listEnquiries(tx, actor, { query, visited: true, summary: true, limit: pageSize(query), offset: page * pageSize(query) })
+    return { total: r.total, summary: r.summary, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null, callAt: x.callAt?.toISOString() ?? null })) }
   }))
 }
 
@@ -1022,18 +1025,18 @@ export async function queryRegistrationsAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => {
     const r = await listRegistrations(tx, actor, { query, limit: pageSize(query), offset: page * pageSize(query) })
-    return { total: r.total, rows: r.rows.map((x) => ({ ...x, enrollmentDate: String(x.enrollmentDate) })) }
+    return { total: r.total, summary: r.summary, rows: r.rows.map((x) => ({ ...x, enrollmentDate: String(x.enrollmentDate) })) }
   }))
 }
 
 export async function queryFeesAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
-  return run(() => withTenant(actor, (tx) => listFeesPage(tx, actor, { query, limit: pageSize(query), offset: page * pageSize(query) })))
+  return run(() => withTenant(actor, (tx) => listFeesPage(tx, actor, { query, summary: true, limit: pageSize(query), offset: page * pageSize(query) })))
 }
 
 export async function queryStudentsAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
-  return run(() => withTenant(actor, (tx) => certificatePage(tx, actor, { query, limit: pageSize(query), offset: page * pageSize(query) })))
+  return run(() => withTenant(actor, (tx) => certificatePage(tx, actor, { query, summary: true, limit: pageSize(query), offset: page * pageSize(query) })))
 }
 
 export async function restoreDeletedAction(kind: 'call' | 'lead', id: string) {
@@ -1053,7 +1056,7 @@ export async function queryCallsAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => {
     const r = await listCallsPage(tx, actor, { query, limit: pageSize(query), offset: page * pageSize(query) })
-    return { total: r.total, rows: r.rows.map((x) => ({ ...x, calledAt: x.calledAt.toISOString(), followUpDate: x.followUpDate ?? null })) }
+    return { total: r.total, summary: r.summary, rows: r.rows.map((x) => ({ ...x, calledAt: x.calledAt.toISOString(), followUpDate: x.followUpDate ?? null })) }
   }))
 }
 
@@ -1136,7 +1139,7 @@ export async function queryMyLeadsAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => {
     const r = await listEnquiries(tx, actor, { query, mine: true, limit: pageSize(query), offset: page * pageSize(query) })
-    return { total: r.total, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null, callAt: x.callAt?.toISOString() ?? null })) }
+    return { total: r.total, summary: r.summary, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null, callAt: x.callAt?.toISOString() ?? null })) }
   }))
 }
 
@@ -1420,6 +1423,7 @@ async function branchEmailOwner() {
 export async function saveBranchEmailAction(config: z.input<typeof emailSettings>, password: string | null) {
   return run(async () => {
     const a = await branchEmailOwner()
+    if ((await getBranchChannels(a.branchId)).email !== 'own') throw new Error(CENTRAL_NOTE.email)
     const c = emailSettings.parse({ ...config, alertEmail: '' })
     // a branch's mail server: a public one, on a mail port, with the password always sent encrypted
     if (![25, 465, 587, 2525].includes(c.port)) throw new Error('Use a mail port: 465 (SSL) or 587 (STARTTLS)')
@@ -1490,6 +1494,71 @@ export async function testMessageAction(channel: 'whatsapp' | 'sms', to: string)
     const r = await p.send({ channel, to: phone, template: 'settings_test', body: channel === 'whatsapp' ? 'This is a test message from the techcadd panel: WhatsApp is working.' : 'Test from techcadd panel' })
     if (!r.ok) throw new Error(r.error)
     return `Sent through ${p.name}`
+  })
+}
+
+// ---- Branch channels (Settings → Branch channels): head office chooses, per branch, the central settings or the
+// branch's own for each channel. Its own tick, on a head-office login.
+const branchChannels = z.object({ email: z.enum(['central', 'own']), whatsapp: z.enum(['central', 'own']), sms: z.enum(['central', 'own']) })
+export async function saveBranchChannelsAction(branchId: string, channels: z.input<typeof branchChannels>) {
+  return run(async () => {
+    const { actor: a } = await getActor()
+    if (!can(a, 'channels', 'setting')) throw new Error('Choosing the branch channels needs “Branch channels” (Settings)')
+    if (a.role !== 'super_admin' && a.branchId) throw new Error('These are chosen for every branch: only a head-office login changes them')
+    const id = z.string().uuid('Pick a branch').parse(branchId)
+    const v = branchChannels.parse(channels)
+    const [b] = (await withSystem((tx) => tx.execute<{ id: string }>(sql`select id from branches where id = ${id}`))).rows
+    if (!b) throw new Error('That branch no longer exists')
+    await saveBranchChannels(id, v, a.userId)
+    await auditSettings(a, `channels@${id}`)
+    settingsSaved()
+    revalidatePath('/', 'layout') // the branch e-mail prompt follows the e-mail choice
+  })
+}
+
+const CENTRAL_NOTE: Record<Channel, string> = {
+  email: 'This branch uses head office’s e-mail (Settings → Branch channels): there is nothing to set up here',
+  whatsapp: 'This branch uses head office’s WhatsApp (Settings → Branch channels): there is nothing to set up here',
+  sms: 'This branch uses head office’s SMS (Settings → Branch channels): there is nothing to set up here',
+}
+/** A branch's own WhatsApp / SMS: whoever holds its tick in the branch, while head office has the branch on its own. */
+async function branchChannelOwner(channel: 'whatsapp' | 'sms') {
+  const { actor } = await getActor()
+  if (!canManageBranchChannel(actor, channel)) throw new Error(`Setting up the branch’s own ${channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} needs “Set up ${channel === 'whatsapp' ? 'WhatsApp' : 'SMS'}” (Branch e-mail & messaging)`)
+  const a = actor as Actor & { branchId: string }
+  if ((await getBranchChannels(a.branchId))[channel] !== 'own') throw new Error(CENTRAL_NOTE[channel])
+  return a
+}
+export async function saveBranchWhatsappAction(config: z.input<typeof waSettings>, secrets: { token?: string | null; apiKey?: string | null }) {
+  return run(async () => {
+    const a = await branchChannelOwner('whatsapp')
+    await saveBranchWhatsapp(a.branchId, waSettings.parse(config), { token: secrets.token ?? '', apiKey: secrets.apiKey ?? '' }, a.userId)
+    await auditSettings(a, `whatsapp@${a.branchId}`)
+    settingsSaved()
+  })
+}
+export async function saveBranchSmsAction(config: z.input<typeof smsSettings>, authKey: string | null) {
+  return run(async () => {
+    const a = await branchChannelOwner('sms')
+    await saveBranchSms(a.branchId, smsSettings.parse(config), authKey, a.userId)
+    await auditSettings(a, `sms@${a.branchId}`)
+    settingsSaved()
+  })
+}
+/** A test from the branch's own account (never head office's): it must be set up and switched on first. */
+export async function testBranchMessageAction(channel: 'whatsapp' | 'sms', to: string) {
+  return run(async () => {
+    const a = await branchChannelOwner(channel)
+    const phone = z.string().trim().regex(/^\+?[\d\s-]{10,16}$/, 'Enter a mobile number').parse(to)
+    const ready = channel === 'whatsapp'
+      ? await getBranchWhatsapp(a.branchId).then((b) => whatsappReady(b.config, b.secrets))
+      : await getBranchSms(a.branchId).then((b) => smsReady(b.config, b.secrets))
+    if (!ready) throw new Error(`The branch’s ${channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} is not set up or is switched off: save the settings first`)
+    const p = await providerFor(channel, a.branchId)
+    if (!p) throw new Error('Nothing can be sent from this server (messages are switched off here)')
+    const r = await p.send({ channel, to: phone, template: 'settings_test', body: channel === 'whatsapp' ? 'This is a test message from the techcadd panel: the branch’s WhatsApp is working.' : 'Test from techcadd panel' })
+    if (!r.ok) throw new Error(r.error)
+    return `Sent from the branch’s own account (${p.name})`
   })
 }
 
@@ -1883,7 +1952,7 @@ export async function testWaCampaignAction(id: string, to: string, texts: string
     const phone = z.string().trim().regex(/^\+?[\d\s-]{10,16}$/, 'Enter a mobile number').parse(to)
     const c = (await withTenant(actor, (tx) => listCampaigns(tx))).find((x) => x.id === id)
     if (!c) throw new Error('That campaign no longer exists')
-    const p = await providerFor('whatsapp')
+    const p = await providerFor('whatsapp', actor.branchId) // the acting branch's WhatsApp: head office's, or its own (Branch channels)
     if (!p) throw new Error('WhatsApp is not set up or is switched off: Settings → WhatsApp & SMS')
     const sample = { person_id: '', branch_id: '', registration_id: null, phone, first_name: WA_FIELDS.first_name.sample, last_name: 'Gill', branch: `techcadd ${WA_FIELDS.branch.sample}`, course: WA_FIELDS.course.sample, reg_no: WA_FIELDS.reg_no.sample, balance: 1200000 }
     const params = paramsFor(c, sample, c.params.filter((x) => x.field === 'text').map((x, i) => texts[i]?.trim() || x.label || 'test'))
@@ -1899,7 +1968,8 @@ export async function previewBroadcastAction(campaignId: string, audience: Audie
 export async function sendBroadcastAction(campaignId: string, audience: AudienceInput, texts: string[]) {
   const { actor } = await getActor()
   const res = await run(async () => {
-    if (!(await providerFor('whatsapp'))) throw new Error('WhatsApp is not switched on yet (Settings → WhatsApp & SMS): nothing was sent')
+    // each message then goes out on its own branch's WhatsApp (head office's, or the branch's own: Branch channels)
+    if (!(await providerFor('whatsapp', actor.branchId))) throw new Error('WhatsApp is not switched on yet (Settings → WhatsApp & SMS): nothing was sent')
     return withTenant(actor, (tx) => sendBroadcast(tx, actor, campaignId, audience, texts))
   })
   if (res.ok) revalidatePath('/whatsapp')

@@ -13,7 +13,14 @@ const FORMATS = [
 /** The lists this person may download (their page and its Download tick), set by the panel frame; null = not known. */
 export const ExportsContext = createContext<string[] | null>(null)
 
-export function ExportButton({ list, query = {}, label = 'Export' }: { list: string; query?: ListQuery; label?: string }) {
+/** Whether this person may download this list (to offer "Export selected" only to them). */
+export function useCanExport(list: string) {
+  const allowed = useContext(ExportsContext)
+  return !allowed || allowed.includes(list)
+}
+
+/** `ids`: only those rows (the ones ticked on the screen); the list must accept picked rows (modules/exports/lists.ts). */
+export function ExportButton({ list, query = {}, label = 'Export', ids }: { list: string; query?: ListQuery; label?: string; ids?: readonly string[] }) {
   const allowed = useContext(ExportsContext)
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -24,11 +31,11 @@ export function ExportButton({ list, query = {}, label = 'Export' }: { list: str
     document.addEventListener('mousedown', close); document.addEventListener('keydown', esc)
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc) }
   }, [open])
-  const href = (format: string) => `/api/export?${new URLSearchParams({ list, format, query: JSON.stringify(query) })}`
+  const href = (format: string) => `/api/export?${new URLSearchParams({ list, format, query: JSON.stringify(query), ...(ids?.length ? { ids: ids.join(',') } : {}) })}`
   if (allowed && !allowed.includes(list)) return null // no Download tick for this list
   return (
     <div ref={ref} style={{ position: 'relative', display: 'inline-block' }}>
-      <button type="button" className="filter-button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} title="Download this list (all pages, with the current filters)">
+      <button type="button" className="filter-button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} title={ids?.length ? `Download the ${ids.length} ticked row${ids.length === 1 ? '' : 's'}` : 'Download this list (all pages, with the current filters)'}>
         <Download size={15} /> {label}
       </button>
       {open && (

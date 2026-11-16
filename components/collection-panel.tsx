@@ -10,6 +10,7 @@ import { useNavRouter } from '@/components/nav-progress'
 import { Pager } from '@/components/pager'
 import { storeSize } from '@/components/use-paged-list'
 import { ProfitBars, ProfitLegend } from '@/components/profit-bars'
+import { Stat } from '@/components/summary-cards'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 /** ₹1.2L / ₹45K: short amounts for axis ticks. */
@@ -67,6 +68,7 @@ export function CollectionPanel({ report: r, today, branchId, modeId, paymentMod
   const active = ps.find(([, f, t]) => f === r.from && t === r.to)?.[0]
   const online = r.byMode.filter((m) => paymentChannel(m.name) === 'online').reduce((n, m) => n + m.total, 0)
   const single = r.from === r.to
+  const u = r.unfiltered // with a branch or mode picked: the period's numbers without it
   const bz = (k: string) => r.business.find((x) => x.status === k) ?? { students: 0, fees: 0, collected: 0, due: 0 }
   const biz = r.business.reduce((t, x) => ({ students: t.students + x.students, fees: t.fees + x.fees, collected: t.collected + x.collected }), { students: 0, fees: 0, collected: 0 })
   const live = { due: bz('active').due + bz('completed').due }
@@ -97,10 +99,11 @@ export function CollectionPanel({ report: r, today, branchId, modeId, paymentMod
       </div>
 
       <div className="table-summary">
-        <div><strong>{inr(r.total)}</strong><span>Collected</span></div>
-        <div><strong>{r.count.toLocaleString('en-IN')}</strong><span>Payments from {r.students.toLocaleString('en-IN')} student{r.students === 1 ? '' : 's'}</span></div>
-        <div><strong>{inr(online)}</strong><span>Online ({r.total ? Math.round(online * 100 / r.total) : 0}%)</span></div>
-        <div><strong>{inr(r.total - online)}</strong><span>Offline: cash and cheques ({r.total ? 100 - Math.round(online * 100 / r.total) : 0}%)</span></div>
+        {/* a branch or mode picked: the small "of" number is the whole period without it */}
+        <Stat value={r.total} of={u?.total} format={inr} label="Collected" />
+        <Stat value={r.count} of={u?.count} label={`Payments from ${r.students.toLocaleString('en-IN')}${u ? ` of ${u.students.toLocaleString('en-IN')}` : ''} student${r.students === 1 ? '' : 's'}`} />
+        <Stat value={online} of={u?.online} format={inr} label={`Online (${r.total ? Math.round(online * 100 / r.total) : 0}%)`} />
+        <Stat value={r.total - online} of={u ? u.total - u.online : undefined} format={inr} label={`Offline: cash and cheques (${r.total ? 100 - Math.round(online * 100 / r.total) : 0}%)`} />
       </div>
 
       {/* money out and what is left: with Expenses → See */}

@@ -136,34 +136,72 @@ export async function saveConfig<K extends ConfigKey>(key: K, config: ConfigMap[
 
 export const dropConfigCache = () => { cache.clear(); branchCache.clear() }
 
+// ---- A branch's own settings, each its own app_config row keyed `<what>@<branch id>`, cached like the ones above.
+type BranchLoaded<C, S> = { config: C; secrets: S; saved: boolean; updatedAt: string | null }
+const branchCache = new Map<string, { at: number; value: unknown }>()
+async function getBranchRow<C, S>(key: string, defaults: C): Promise<BranchLoaded<C, S>> {
+  const hit = branchCache.get(key)
+  if (hit && Date.now() - hit.at < 30_000) return hit.value as BranchLoaded<C, S>
+  const { value, fresh } = await readOrStale(key, hit?.value as BranchLoaded<C, S> | undefined, (row): BranchLoaded<C, S> => (
+    { config: { ...defaults, ...(row?.config ?? {}) } as C, secrets: (row ? (unseal<S>(row.secrets) ?? {}) : {}) as S, saved: !!row, updatedAt: row?.updated_at ?? null }))
+  if (fresh) branchCache.set(key, { at: Date.now(), value })
+  return value
+}
+async function saveBranchRow(key: string, config: unknown, secrets: Record<string, unknown>, userId: string) {
+  await withSystem((tx) => tx.execute(sql`
+    insert into app_config (key, config, secrets, updated_by, updated_at) values (${key}, ${JSON.stringify(config)}::jsonb, ${seal(secrets)}, ${userId}, now())
+    on conflict (key) do update set config = excluded.config, secrets = excluded.secrets, updated_by = excluded.updated_by, updated_at = now()`))
+  branchCache.delete(key)
+}
+/** Secrets typed in replace the saved ones; empty ones keep what was saved before. */
+const mergeSecrets = (cur: object, typed: Record<string, string | null | undefined>) => {
+  const out = { ...cur } as Record<string, unknown>
+  for (const [k, v] of Object.entries(typed)) if (typeof v === 'string' && v.trim()) out[k] = v.trim()
+  return out
+}
+
+// ---- Which channels a branch sends on its own (head office: Settings -> Branch channels). Saved as app_config
+// `channels@<branch id>`. 'central': the branch uses head office's settings (Settings -> E-mail / WhatsApp & SMS).
+// 'own': the branch's own server or account (Settings -> Branch e-mail / Branch WhatsApp & SMS), set by its manager.
+export type ChannelSource = 'central' | 'own'
+export type BranchChannels = Record<Channel, ChannelSource>
+/** Nothing chosen = today's behaviour: each branch sets up its own mail server; WhatsApp and SMS go through head office. */
+export const BRANCH_CHANNELS: BranchChannels = { email: 'own', whatsapp: 'central', sms: 'central' }
+const channelsKey = (branchId: string) => `channels@${branchId}`
+export async function getBranchChannels(branchId: string): Promise<BranchChannels> {
+  const { config } = await getBranchRow<BranchChannels, Record<string, never>>(channelsKey(branchId), BRANCH_CHANNELS)
+  return config
+}
+export async function saveBranchChannels(branchId: string, channels: BranchChannels, userId: string) {
+  await saveBranchRow(channelsKey(branchId), channels, {}, userId)
+}
+
+/** Who sets a branch's own channel: its branch manager (not one shared in for their own work only), or head office while working in that branch. */
+export const canManageBranchChannel = (a: Actor, channel: Channel) =>
+  !!a.branchId && !a.ownOnly && can(a, channel === 'email' ? 'update' : channel, 'branchmail')
+
 // ---- A branch's own mail server. Saved as app_config `email@<branch id>`; mail sent for that branch (student logins,
 // reminders, staff logins) goes out from it. A branch that has none set up uses the central one above.
 const branchKey = (branchId: string) => `email@${branchId}`
 const BRANCH_EMAIL: EmailConfig = { enabled: false, host: '', port: 465, security: 'ssl', user: '', fromName: '', fromAddress: '', replyTo: '', alertEmail: '' }
-export type BranchEmail = { config: EmailConfig; secrets: EmailSecrets; saved: boolean; updatedAt: string | null }
-const branchCache = new Map<string, { at: number; value: BranchEmail }>()
+export type BranchEmail = BranchLoaded<EmailConfig, EmailSecrets>
 
-export async function getBranchEmail(branchId: string): Promise<BranchEmail> {
-  const hit = branchCache.get(branchId)
-  if (hit && Date.now() - hit.at < 30_000) return hit.value
-  const { value, fresh } = await readOrStale(branchKey(branchId), hit?.value, (row): BranchEmail => (
-    { config: { ...BRANCH_EMAIL, ...(row?.config ?? {}) } as EmailConfig, secrets: row ? (unseal(row.secrets) ?? {}) : {}, saved: !!row, updatedAt: row?.updated_at ?? null }))
-  if (fresh) branchCache.set(branchId, { at: Date.now(), value })
-  return value
-}
+export const getBranchEmail = (branchId: string): Promise<BranchEmail> => getBranchRow<EmailConfig, EmailSecrets>(branchKey(branchId), BRANCH_EMAIL)
 
 /** Who sets a branch's mail server: its branch manager (not one shared in for their own work only), or head office while working in that branch. */
-export const canManageBranchEmail = (a: Actor) => !!a.branchId && !a.ownOnly && can(a, 'update', 'branchmail')
+export const canManageBranchEmail = (a: Actor) => canManageBranchChannel(a, 'email')
 
 /**
  * A branch works only once its own mail server is set up: until then its staff cannot add or change anything (head
- * office is never held). The message to show, or null when the actor may go ahead. BRANCH_EMAIL_OPTIONAL=1 (test runs)
- * switches this off.
+ * office is never held, nor a branch that head office has put on its e-mail: Settings -> Branch channels). Whether the
+ * actor is held. BRANCH_EMAIL_OPTIONAL=1 (test runs) switches this off.
  */
 export async function needsBranchEmail(a: Actor): Promise<boolean> {
   // students are never held: their portal (tickets, certificate requests) is not the branch's work
   if (process.env.BRANCH_EMAIL_OPTIONAL === '1' || a.role === 'super_admin' || a.role === 'student' || !a.branchId) return false
   // the setting could not be read at all: let the work go on rather than lock the branch over a database hiccup
+  const ch = await getBranchChannels(a.branchId).catch(() => null)
+  if (!ch || ch.email === 'central') return false
   const e = await getBranchEmail(a.branchId).catch(() => null)
   return !!e && !branchEmailReady(e)
 }
@@ -180,9 +218,28 @@ export const branchEmailReady = (e: BranchEmail) => !!(e.config.enabled && e.con
 /** Saves a branch's mail server. An empty password keeps the one saved before. */
 export async function saveBranchEmail(branchId: string, config: EmailConfig, password: string | null, userId: string) {
   const cur = await getBranchEmail(branchId)
-  const secrets = password?.trim() ? { password: password.trim() } : cur.secrets
-  await withSystem((tx) => tx.execute(sql`
-    insert into app_config (key, config, secrets, updated_by, updated_at) values (${branchKey(branchId)}, ${JSON.stringify(config)}::jsonb, ${seal(secrets)}, ${userId}, now())
-    on conflict (key) do update set config = excluded.config, secrets = excluded.secrets, updated_by = excluded.updated_by, updated_at = now()`))
-  branchCache.delete(branchId)
+  await saveBranchRow(branchKey(branchId), config, mergeSecrets(cur.secrets, { password }), userId)
 }
+
+// ---- A branch's own WhatsApp and SMS accounts (app_config `whatsapp@<branch id>`, `sms@<branch id>`), used only while
+// head office has that channel on 'own' for the branch. Secrets are sealed like the central ones.
+const BRANCH_WHATSAPP: WhatsAppConfig = { enabled: false, provider: 'aisensy', countryCode: '91', campaigns: {}, off: [], phoneNumberId: '', businessAccountId: '', apiVersion: 'v20.0', reminderTemplate: 'fee_reminder', language: 'en' }
+const BRANCH_SMS: SmsConfig = { enabled: false, provider: 'msg91', templateId: '', senderId: '', countryCode: '91' }
+export type BranchWhatsApp = BranchLoaded<WhatsAppConfig, WhatsAppSecrets>
+export type BranchSms = BranchLoaded<SmsConfig, SmsSecrets>
+export const getBranchWhatsapp = (branchId: string): Promise<BranchWhatsApp> => getBranchRow<WhatsAppConfig, WhatsAppSecrets>(`whatsapp@${branchId}`, BRANCH_WHATSAPP)
+export const getBranchSms = (branchId: string): Promise<BranchSms> => getBranchRow<SmsConfig, SmsSecrets>(`sms@${branchId}`, BRANCH_SMS)
+export async function saveBranchWhatsapp(branchId: string, config: WhatsAppConfig, secrets: { token?: string | null; apiKey?: string | null }, userId: string) {
+  const cur = await getBranchWhatsapp(branchId)
+  await saveBranchRow(`whatsapp@${branchId}`, config, mergeSecrets(cur.secrets, secrets), userId)
+}
+export async function saveBranchSms(branchId: string, config: SmsConfig, authKey: string | null, userId: string) {
+  const cur = await getBranchSms(branchId)
+  await saveBranchRow(`sms@${branchId}`, config, mergeSecrets(cur.secrets, { authKey }), userId)
+}
+
+/** WhatsApp through Meta (a setup saved before AiSensy was offered has no provider of its own and counts as Meta). */
+export const waIsMeta = (c: WhatsAppConfig, s: WhatsAppSecrets) => c.provider === 'meta' || (!s.apiKey && !!s.token && !!c.phoneNumberId)
+/** Set up = switched on, with what its provider needs to send. */
+export const whatsappReady = (c: WhatsAppConfig, s: WhatsAppSecrets) => !!c.enabled && (waIsMeta(c, s) ? !!(c.phoneNumberId && s.token) : !!s.apiKey)
+export const smsReady = (c: SmsConfig, s: SmsSecrets) => !!(c.enabled && c.templateId && s.authKey)

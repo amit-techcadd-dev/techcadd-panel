@@ -209,6 +209,8 @@ export type ExpenseReport = {
   rows: ExpenseRow[]
   /** the page of `rows` (0 = first) and rows per page */
   page: number; size: number
+  /** Only with a branch, category or search on: the same period's numbers without them (collected 0 for whoever does not see it). */
+  unfiltered: { total: number; count: number; collected: number; net: number } | null
 }
 
 /** The scope of a query: head office all branches (and its own expenses) or one; branch staff their branch (RLS). */
@@ -299,7 +301,20 @@ export async function expenseReport(tx: Tx, actor: Actor, raw: ExpenseQuery, lim
 
   const spentMap = new Map(spent.map((s) => [s.k, Number(s.n)]))
   const total = Number(tot.total)
+
+  // With a branch, category or search on: the cards' numbers for the same period without them (RLS still scopes the rows;
+  // the collection only for whoever sees it, as above). One query.
+  let unfiltered: ExpenseReport['unfiltered'] = null
+  if (branchId || categoryId || like) {
+    const [u] = (await tx.execute<{ total: string; count: string; collected: string | null }>(sql`
+      select coalesce(sum(e.amount), 0)::bigint as total, count(*)::int as count,
+        ${seesCollection ? sql`(select coalesce(sum(p.amount), 0)::bigint from v_live_payments p where ${ist} between ${raw.from}::date and ${raw.to}::date and p.branch_id in (select id from branches where is_active))` : sql`null::bigint`} as collected
+      from expenses e where e.spent_on between ${raw.from}::date and ${raw.to}::date`)).rows
+    const uTotal = Number(u?.total ?? 0), uCollected = Number(u?.collected ?? 0)
+    unfiltered = { total: uTotal, count: Number(u?.count ?? 0), collected: uCollected, net: uCollected - uTotal }
+  }
   return {
+    unfiltered,
     from: raw.from, to: raw.to, total, count: Number(tot.count), collected, net: collected - total, by, page, size: limit,
     series: periodKeys(raw.from, raw.to, by).map((k) => ({ key: k, spent: spentMap.get(k) ?? 0, collected: colByKey.get(k) ?? 0 })),
     byCategory: byCategory.map((r) => ({ name: r.name, total: Number(r.total), count: Number(r.count) })),

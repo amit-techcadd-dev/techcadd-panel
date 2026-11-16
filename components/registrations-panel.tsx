@@ -19,11 +19,15 @@ import { DOC_KINDS, docLabel, type DocumentRow } from '@/modules/documents/kinds
 import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
+import { cardCounts, Stat } from '@/components/summary-cards'
 import type { Summaries } from '@/modules/reports/service'
 import { REG_STATUS_LABEL, REG_TRANSITIONS, type RegistrationStatus } from '@/modules/registrations/status'
 import type { Catalogs } from '@/modules/catalog/service'
 import type { EnquiryRow } from '@/components/enquiries-panel'
 import { useNavRouter } from '@/components/nav-progress'
+import { useSelection } from '@/components/use-selection'
+import { SelectAllTh, SelectTd } from '@/components/bulk-bar'
+import { RegistrationsBulk, useBulkAllowed } from '@/components/list-bulk'
 
 export type RegistrationRow = {
   id: string
@@ -77,6 +81,7 @@ export function RegistrationsPanel({
   notify: (m: string) => void
 }) {
   const list = usePagedList({ rows, total }, queryRegistrationsAction)
+  const cards = cardCounts(summary, list.summary) // the cards recount for the search and filters, with the original under them
   const [moving, setMoving] = useState<RegistrationRow | null>(null)
   const [sharing, setSharing] = useState<RegistrationRow | null>(null)
   const router = useNavRouter() // New registration is its own page
@@ -101,6 +106,10 @@ export function RegistrationsPanel({
   const [lettersFor, setLettersFor] = useState<RegistrationRow | null>(null)
   // A registered student is "inactive" until the first fee (at least the minimum) is received.
   const inactive = (r: RegistrationRow) => r.status === 'active' && r.settled < MIN_FIRST_PAYMENT
+  // ticking rows for a bulk action: export, status, delete (boxes only for someone who has one of them)
+  const sel = useSelection(list.rows, (r) => r.id, [list.query, list.page])
+  const picks = useBulkAllowed('registrations', canStatus, canDelete)
+  const canExportPicked = useBulkAllowed('registrations')
   return (
     <section className="page-container table-page">
       <div className="page-heading">
@@ -114,10 +123,10 @@ export function RegistrationsPanel({
         </div>
       </div>
       <div className="table-summary">
-        <div><strong>{summary.total.toLocaleString('en-IN')}</strong><span>Total registrations</span></div>
-        <div><strong className="text-green">{summary.active}</strong><span>Active</span></div>
-        <div><strong className="text-amber">{summary.onHold}</strong><span>On hold</span></div>
-        <div><strong className="text-blue">{summary.toConvert}</strong><span>Enquiries to convert</span></div>
+        <Stat {...cards('total')} label="Total registrations" />
+        <Stat {...cards('active')} tone="text-green" label="Active" />
+        <Stat {...cards('onHold')} tone="text-amber" label="On hold" />
+        <Stat {...cards('toConvert')} tone="text-blue" label="Enquiries to convert" />
       </div>
       <div className="panel table-panel">
         <ListToolbar list={list} exportList={'registrations'} placeholder={mode === 'update' ? 'Search by registration ID…' : 'Search name, phone or registration ID…'} autoFocus={mode === 'update'} dateLabel="Enrolled"
@@ -133,12 +142,14 @@ export function RegistrationsPanel({
             { key: 'name', label: 'Name A–Z', dir: 'asc' }, { key: 'reg', label: 'Registration ID', dir: 'asc' },
             ...(canSeeFees ? [{ key: 'fee', label: 'Fee, highest', dir: 'desc' as const }, { key: 'fee', label: 'Fee, lowest', dir: 'asc' as const }] : []), { key: 'status', label: 'Status', dir: 'asc' },
           ]} />
+        {picks && <RegistrationsBulk sel={sel} query={list.query} canExport={canExportPicked} canStatus={canStatus} canDelete={canDelete} label={(id) => list.rows.find((r) => r.id === id)?.regNo ?? ''} notify={notify} onDone={() => router.refresh()} />}
         <div className="table-scroll">
           <table>
-            <thead><tr><SortTh list={list} k="reg">Registration ID</SortTh><SortTh list={list} k="name">Student</SortTh><th>Course</th><th>Mode</th>{canSeeFees && <SortTh list={list} k="fee" first="desc">Total fee</SortTh>}<SortTh list={list} k="enrolled" first="desc">Enrolled</SortTh><SortTh list={list} k="status">Status</SortTh><th /></tr></thead>
+            <thead><tr>{picks && <SelectAllTh sel={sel} />}<SortTh list={list} k="reg">Registration ID</SortTh><SortTh list={list} k="name">Student</SortTh><th>Course</th><th>Mode</th>{canSeeFees && <SortTh list={list} k="fee" first="desc">Total fee</SortTh>}<SortTh list={list} k="enrolled" first="desc">Enrolled</SortTh><SortTh list={list} k="status">Status</SortTh><th /></tr></thead>
             <tbody>
               {list.rows.map((r) => (
-                <tr key={r.id}>
+                <tr key={r.id} className={sel.isOn(r.id) ? 'row-picked' : undefined}>
+                  {picks && <SelectTd sel={sel} id={r.id} label={r.regNo} />}
                   <td><strong className="id-text">{r.regNo}</strong>{r.kind === 'upgrade' && <small>Upgrade</small>}</td>
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span></div></td>
                   <td>{r.course ?? r.department}</td>
@@ -160,7 +171,7 @@ export function RegistrationsPanel({
                   </div></td>
                 </tr>
               ))}
-              {!list.rows.length && !list.loading && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No registrations match these filters.' : 'No registrations yet.'}</td></tr>}
+              {!list.rows.length && !list.loading && <tr><td colSpan={picks ? 9 : 8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No registrations match these filters.' : 'No registrations yet.'}</td></tr>}
             </tbody>
           </table>
         </div>

@@ -229,13 +229,13 @@ export async function summaries(tx: Tx, actor: Actor): Promise<Summaries> {
   const r = await one(sql`select count(*)::int as total, count(*) filter (where status = 'active')::int as active,
     count(*) filter (where status = 'on_hold')::int as on_hold from registrations where app_branch() is null or branch_id = app_branch()`)
   const conv = await one(sql`select count(*)::int as n from enquiries e where e.status <> 'dead' and not exists (select 1 from registrations r where r.enquiry_id = e.id)`)
-  const f = await one(sql`select coalesce(sum(amount), 0)::bigint as collected from v_live_payments`)
+  const f = await one(sql`select coalesce(sum(amount), 0)::bigint as collected from v_live_payments where app_branch() is null or branch_id = app_branch()`)
   // pending: what students still studying owe; dead: what discontinued students left unpaid (not expected to come in)
   const f2 = await one(sql`select coalesce(sum(v.balance) filter (where v.balance > 0 and r.status <> 'discontinued'), 0)::bigint as pending,
       coalesce(sum(v.balance) filter (where v.balance > 0 and r.status = 'discontinued'), 0)::bigint as dead,
       count(*) filter (where v.balance > 0 and r.status = 'discontinued')::int as dead_regs, count(*)::int as regs
     from v_fee_balance v join registrations r on r.id = v.registration_id where app_branch() is null or v.branch_id = app_branch()`)
-  const od = await one(sql`select count(*)::int as n from v_dues where days_overdue > 0 and registration_id in (select id from registrations where status in ('active', 'on_hold'))`)
+  const od = await one(sql`select count(*)::int as n from v_dues where (app_branch() is null or branch_id = app_branch()) and days_overdue > 0 and registration_id in (select id from registrations where status in ('active', 'on_hold'))`)
   const c = await one(sql`select count(*)::int as total, count(*) filter (where enquiry_id is not null)::int as converted from calls`)
   const st = await one(sql`select count(*)::int as total,
       count(*) filter (where e.registration_status in ('active','completed') and e.fee_balance <= 0 and e.sessions_total > 0
@@ -244,7 +244,7 @@ export async function summaries(tx: Tx, actor: Actor): Promise<Summaries> {
     from v_certificate_eligibility e where app_branch() is null or e.branch_id = app_branch()`)
   const aw = await one(sql`select count(*)::int as n from certificate_requests q where q.status = 'pending'
     and not exists (select 1 from certificates c where c.registration_id = q.registration_id and not c.is_revoked)`)
-  const iss = await one(sql`select count(*)::int as n from certificates where not is_revoked`)
+  const iss = await one(sql`select count(*)::int as n from certificates where not is_revoked and (app_branch() is null or branch_id = app_branch())`)
   // money only for whoever sees fees (the list screens show these counters)
   const fees = can(actor, 'read', 'fee')
   return {

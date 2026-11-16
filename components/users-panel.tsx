@@ -11,6 +11,10 @@ import { Pager } from '@/components/pager'
 import { useLocalList } from '@/components/use-local-list'
 import type { StaffRow } from '@/modules/users/service'
 import { useNavRouter } from '@/components/nav-progress'
+import { useSelection } from '@/components/use-selection'
+import { SelectAllTh, SelectTd } from '@/components/bulk-bar'
+import { UsersBulk, useBulkAllowed } from '@/components/list-bulk'
+import { bulkDeleteUsersAction } from '@/app/bulk-actions'
 
 /** A role this viewer may hand out (computed on the server: no privilege escalation). */
 export type RoleOpt = { key: string; name: string; kind: string; description: string | null; grantable: boolean; /** works without a branch */ noBranch?: boolean }
@@ -46,6 +50,11 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
     sorts: { name: (u) => u.name, email: (u) => u.email, branch: (u) => branchOf(u), status: (u) => (u.isActive ? 0 : 1), joined: (u) => u.createdAt, login: (u) => u.lastLoginAt },
   })
   const branchOpts = [...new Map(rows.map((u) => [u.branchCode ?? 'ho', branchOf(u)])).entries()].map(([value, l]) => ({ value, label: l })).sort((a, b) => a.label.localeCompare(b.label))
+  // ticking rows for a bulk action: export, switch off / on, delete (the same logins the row buttons work on)
+  const canExportPicked = useBulkAllowed('staff')
+  const bulkStatus = canEdit && can.status, bulkDel = canEdit && can.delete
+  const picks = useBulkAllowed('staff', bulkStatus, bulkDel)
+  const sel = useSelection(list.rows, (u) => u.id, [list.query, list.page], (u) => canExportPicked || (u.id !== currentUserId && mayChange(u)))
 
   return (
     <section className="page-container table-page">
@@ -65,12 +74,14 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
             { key: 'branch', label: 'Branch', dir: 'asc' }, { key: 'joined', label: 'Newest first', dir: 'desc' }, { key: 'joined', label: 'Oldest first', dir: 'asc' },
             { key: 'login', label: 'Last sign-in, latest', dir: 'desc' },
           ]} />
+        {picks && <UsersBulk sel={sel} canExport={canExportPicked} canStatus={bulkStatus} del={bulkDel ? bulkDeleteUsersAction : undefined} label={(id) => rows.find((u) => u.id === id)?.name ?? ''} notify={notify} onDone={() => router.refresh()} />}
         <div className="table-scroll">
           <table>
-            <thead><tr><SortTh list={list} k="name">Name</SortTh><SortTh list={list} k="email">Email</SortTh><th>Roles</th><SortTh list={list} k="branch">Branch</SortTh><SortTh list={list} k="status">Status</SortTh><th /></tr></thead>
+            <thead><tr>{picks && <SelectAllTh sel={sel} />}<SortTh list={list} k="name">Name</SortTh><SortTh list={list} k="email">Email</SortTh><th>Roles</th><SortTh list={list} k="branch">Branch</SortTh><SortTh list={list} k="status">Status</SortTh><th /></tr></thead>
             <tbody>
               {list.rows.map((u) => (
-                <tr key={u.id}>
+                <tr key={u.id} className={sel.isOn(u.id) ? 'row-picked' : undefined}>
+                  {picks && <SelectTd sel={sel} id={u.id} label={u.name} disabled={!sel.canPick(u)} />}
                   <td><strong>{u.name}</strong>{u.phone && <small style={{ display: 'block' }}>{u.phone}</small>}</td>
                   <td>{u.email}</td>
                   <td style={{ whiteSpace: 'normal', maxWidth: 260 }}>{u.roles.map(label).join(', ')}</td>
@@ -90,7 +101,7 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
                   </div>)}</td>
                 </tr>
               ))}
-              {!list.rows.length && <tr><td colSpan={6} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No staff match these filters.' : 'No staff yet.'}</td></tr>}
+              {!list.rows.length && <tr><td colSpan={picks ? 7 : 6} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No staff match these filters.' : 'No staff yet.'}</td></tr>}
             </tbody>
           </table>
         </div>

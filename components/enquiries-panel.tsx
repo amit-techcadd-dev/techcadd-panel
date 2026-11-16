@@ -5,16 +5,21 @@ import { useEffect, useRef, useState, useTransition } from 'react'
 import { BranchMatches, fillForm } from '@/components/branch-matches'
 import Link from 'next/link'
 import { Eye, Globe, MapPin, Pencil, PhoneCall, Plus, Trash2, X } from 'lucide-react'
-import { createEnquiryAction, visitSummaryAction, deleteLeadAction, enquiryTimelineAction, followUpLeadAction, queryAllEnquiriesAction, queryEnquiriesAction, queryLeadsAction, queryMyLeadsAction, transitionEnquiryAction, updateLeadAction } from '@/app/actions'
+import { createEnquiryAction, deleteLeadAction, enquiryTimelineAction, followUpLeadAction, queryAllEnquiriesAction, queryEnquiriesAction, queryLeadsAction, queryMyLeadsAction, transitionEnquiryAction, updateLeadAction } from '@/app/actions'
 import { FOLLOW, ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { ConfirmDelete, Modal, QuickDate } from '@/components/modal'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
+import { cardCounts, Stat } from '@/components/summary-cards'
 import type { Summaries } from '@/modules/reports/service'
 import { manualNext, STATUS_LABEL, type EnquiryStatus } from '@/modules/enquiries/status'
 import type { Catalogs } from '@/modules/catalog/service'
 import type { VisitSummary } from '@/modules/enquiries/service'
 import { DateInput } from '@/components/date-input'
+import { useSelection } from '@/components/use-selection'
+import { SelectAllTh, SelectTd } from '@/components/bulk-bar'
+import { LeadsBulk, useBulkAllowed } from '@/components/list-bulk'
+import { bulkDeleteLeadsAction } from '@/app/bulk-actions'
 
 export type EnquiryRow = {
   id: string
@@ -115,18 +120,12 @@ export function EnquiriesPanel({
 }) {
   const list = usePagedList({ rows, total }, mode === 'mine' ? queryMyLeadsAction : mode === 'leads' ? queryLeadsAction : mode === 'update' ? queryAllEnquiriesAction : queryEnquiriesAction)
   const [pending, start] = useTransition()
-  // Visited enquiries: the headline numbers follow the chosen visit dates. A visit counts in the period it happened,
-  // a registration in the period it was made (even when the person visited earlier).
-  const [period, setPeriod] = useState<VisitSummary | null>(null)
+  // The cards recount for the search, filters and dates (the list sends them), with the original under them.
+  // Visited enquiries: a visit counts in the period it happened, a registration in the period it was made (even when the person visited earlier).
   const from = list.query.from, to = list.query.to
-  useEffect(() => {
-    if (mode !== 'list') return
-    if (!from && !to) { setPeriod(null); return }
-    let live = true
-    visitSummaryAction(from, to).then((r) => { if (live && r.ok && r.data) setPeriod(r.data) })
-    return () => { live = false }
-  }, [mode, from, to, rows])
-  const v = period ?? visits
+  const cards = cardCounts(summary, list.summary)
+  const v = list.summary?.visits ?? visits
+  const vOf = list.summary?.visits && visits ? visits : null // all time, no filter
   // The lead came to the office: it becomes a visited enquiry and moves to the Enquiries screen.
   const markVisited = (r: EnquiryRow) => start(async () => {
     const res = await updateLeadAction({ enquiryId: r.id, lead: { visited: true, interested: r.interested, interestPct: r.interestPct, callDone: r.callDone, callAt: r.callAt, callRemark: r.callRemark, location: r.location, interestedBranchId: r.interestedBranchId, categoryId: r.categoryId } })
@@ -138,6 +137,12 @@ export function EnquiriesPanel({
   const [viewing, setViewing] = useState<EnquiryRow | null>(null)
   const [following, setFollowing] = useState<EnquiryRow | null>(null)
   const [deleting, setDeleting] = useState<EnquiryRow | null>(null)
+  // ticking rows for a bulk action: export, status, delete (leads)
+  const exportList = mode === 'mine' ? 'my-leads' : mode === 'leads' ? 'leads' : mode === 'update' ? 'enquiry-update' : 'enquiries'
+  const sel = useSelection(list.rows, (r) => r.id, [list.query, list.page])
+  const bulkDelete = mode === 'leads' && canDelete
+  const canExportPicked = useBulkAllowed(exportList)
+  const picks = useBulkAllowed(exportList, can.status, bulkDelete)
 
   return (
     <section className="page-container table-page">
@@ -158,21 +163,21 @@ export function EnquiriesPanel({
       {mode === 'list' && v && (
         <>
           <div className="table-summary">
-            <div><strong>{v.visited.toLocaleString('en-IN')}</strong><span>Visited</span></div>
-            <div><strong className="text-green">{v.registered.toLocaleString('en-IN')}</strong><span>Registered{v.registeredFromEarlier ? ` (${v.registeredFromEarlier} from earlier visits)` : ''}</span></div>
-            <div><strong className="text-amber">{v.notRegistered.toLocaleString('en-IN')}</strong><span>Visited, not registered</span></div>
-            <div><strong className="text-blue">{summary.followUp}</strong><span>In follow-up now</span></div>
+            <Stat value={v.visited} of={vOf?.visited} label="Visited" />
+            <Stat value={v.registered} of={vOf?.registered} tone="text-green" label={`Registered${v.registeredFromEarlier ? ` (${v.registeredFromEarlier} from earlier visits)` : ''}`} />
+            <Stat value={v.notRegistered} of={vOf?.notRegistered} tone="text-amber" label="Visited, not registered" />
+            <Stat {...cards('followUp')} tone="text-blue" label="In follow-up now" />
           </div>
           <p className="section-hint" style={{ margin: '-4px 0 14px' }}>
-            {from || to ? `Period: ${from ? fmtDate(from) : 'start'} – ${to ? fmtDate(to) : 'today'}.` : 'All time.'} A visit is counted in the month of the visit; a registration is counted in the month it was made, even if the person visited earlier. Registered rows are shown in green.
+            {from || to ? `Period: ${from ? fmtDate(from) : 'start'} – ${to ? fmtDate(to) : 'today'}.` : 'All time.'}{list.summary ? ' The small "of" number under each card is without any search, filter or dates.' : ''} A visit is counted in the month of the visit; a registration is counted in the month it was made, even if the person visited earlier. Registered rows are shown in green.
           </p>
         </>
       )}
       <div className="table-summary" style={mode === 'leads' || mode === 'list' ? { display: 'none' } : undefined}>
-        <div><strong>{summary.total.toLocaleString('en-IN')}</strong><span>Total enquiries</span></div>
-        <div><strong className="text-blue">{summary.new}</strong><span>New</span></div>
-        <div><strong className="text-amber">{summary.followUp}</strong><span>Follow-ups</span></div>
-        <div><strong className="text-green">{summary.joined}</strong><span>Joined</span></div>
+        <Stat {...cards('total')} label="Total enquiries" />
+        <Stat {...cards('new')} tone="text-blue" label="New" />
+        <Stat {...cards('followUp')} tone="text-amber" label="Follow-ups" />
+        <Stat {...cards('joined')} tone="text-green" label="Joined" />
       </div>
 
       <div className="panel table-panel">
@@ -197,14 +202,17 @@ export function EnquiriesPanel({
             { key: 'status', label: 'Status', dir: 'asc' }, { key: 'fee', label: 'Fee, highest', dir: 'desc' },
             { key: 'interest', label: 'Most interested', dir: 'desc' },
           ]} />
+        {picks && <LeadsBulk sel={sel} exportList={canExportPicked ? exportList : undefined} query={list.query} canStatus={can.status} label={(id) => list.rows.find((r) => r.id === id)?.enquiryNo ?? ''} notify={notify} onDone={() => {}}
+          del={bulkDelete ? { text: 'Each lead is removed from every list and report (it waits 30 days in the Recycle Bin). A lead already registered is not deleted and is named afterwards.', run: bulkDeleteLeadsAction } : undefined} />}
         <div className="table-scroll">
           <table>
             <thead>
-              <tr><SortTh list={list} k="created" first="desc">Enquiry no.</SortTh><SortTh list={list} k="name">Student</SortTh><th>Course</th><th>Source</th><SortTh list={list} k="interest" first="desc">Interest / category</SortTh><th>Call</th><th>Assigned</th><SortTh list={list} k="status">Status</SortTh><SortTh list={list} k="followup">Next follow-up</SortTh><th>Actions</th></tr>
+              <tr>{picks && <SelectAllTh sel={sel} />}<SortTh list={list} k="created" first="desc">Enquiry no.</SortTh><SortTh list={list} k="name">Student</SortTh><th>Course</th><th>Source</th><SortTh list={list} k="interest" first="desc">Interest / category</SortTh><th>Call</th><th>Assigned</th><SortTh list={list} k="status">Status</SortTh><SortTh list={list} k="followup">Next follow-up</SortTh><th>Actions</th></tr>
             </thead>
             <tbody>
               {list.rows.map((r) => (
-                <tr key={r.id} className={r.registeredAt ? 'row-registered' : undefined}>
+                <tr key={r.id} className={sel.isOn(r.id) ? 'row-picked' : r.registeredAt ? 'row-registered' : undefined}>
+                  {picks && <SelectTd sel={sel} id={r.id} label={r.name} />}
                   <td>{mode === 'update'
                     ? <><strong className="id-text">{r.enquiryNo}</strong>{r.regNo && <small className="text-green" title="Student ID">{r.regNo}</small>}</>
                     : <strong className="id-text" title={r.enquiryNo}>{r.enquiryNo.slice(-4)}</strong>}<small>{fmtDateTime(r.createdAt)}</small></td>
@@ -225,7 +233,7 @@ export function EnquiriesPanel({
                   </td>
                 </tr>
               ))}
-              {!list.rows.length && !list.loading && <tr><td colSpan={10} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'Nothing matches these filters.' : mode === 'leads' ? 'No leads yet.' : 'No enquiries yet.'}</td></tr>}
+              {!list.rows.length && !list.loading && <tr><td colSpan={picks ? 11 : 10} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'Nothing matches these filters.' : mode === 'leads' ? 'No leads yet.' : 'No enquiries yet.'}</td></tr>}
             </tbody>
           </table>
         </div>

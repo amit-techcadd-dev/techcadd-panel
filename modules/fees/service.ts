@@ -14,6 +14,7 @@ import { parseReceiptToken, receiptToken, receiptTokenValid } from '@/lib/receip
 import { withSystem } from '@/lib/db/withTenant'
 import type { ListQuery } from '@/lib/list-query'
 import { cleanQuery, inRange } from '@/lib/list-query-sql'
+import type { Summaries } from '@/modules/reports/service'
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const paise = z.number().int().positive()
@@ -741,11 +742,29 @@ export async function verifyReceiptIn(tx: Tx, token: string): Promise<ReceiptChe
   return { valid: true, receiptNo: t.receiptNo, amount: r.amount, paidAt: r.paid_at, mode: r.mode, branch: r.branch, cancelled: r.cancelled } as const;
 }
 
-export async function listFeesPage(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number; query?: ListQuery } = {}): Promise<{ rows: FeeRow[]; total: number }> {
+/** The Fees cards (Summaries['fees']) recounted for one search and set of filters. */
+export type FeesSummary = Summaries['fees']
+
+/** summary: also recount the Fees cards for this search and these filters (same count query; read fee is checked in listFees). */
+export async function listFeesPage(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number; query?: ListQuery; summary?: boolean } = {}): Promise<{ rows: FeeRow[]; total: number; summary?: FeesSummary }> {
   const rows = await listFees(tx, actor, opts)
   const { where } = feesWhere({ ...opts.query, q: opts.query?.q ?? opts.q })
-  const [{ n }] = (await tx.execute<{ n: number }>(sql`select count(*)::int as n ${FEES_FROM} where ${where}`)).rows
-  return { rows, total: n }
+  if (!opts.summary) {
+    const [{ n }] = (await tx.execute<{ n: number }>(sql`select count(*)::int as n ${FEES_FROM} where ${where}`)).rows
+    return { rows, total: n }
+  }
+  // as summaries() counts them: collected = live payments; pending / dead = what live / discontinued students still owe;
+  // overdue = installments past their date of active and on-hold students
+  const [s] = (await tx.execute<{ n: number; collected: number; pending: number; dead: number; dead_regs: number; overdue: number }>(sql`
+    select count(*)::int as n,
+      coalesce(sum((select sum(lp.amount) from v_live_payments lp where lp.registration_id = r.id)), 0)::bigint as collected,
+      coalesce(sum(b.balance) filter (where b.balance > 0 and r.status <> 'discontinued'), 0)::bigint as pending,
+      coalesce(sum(b.balance) filter (where b.balance > 0 and r.status = 'discontinued'), 0)::bigint as dead,
+      count(*) filter (where b.balance > 0 and r.status = 'discontinued')::int as dead_regs,
+      coalesce(sum((select count(*) from v_dues vd where vd.registration_id = r.id and vd.days_overdue > 0)) filter (where r.status in ('active', 'on_hold')), 0)::int as overdue
+    ${FEES_FROM} where ${where}`)).rows
+  const n = Number(s.n)
+  return { rows, total: n, summary: { collected: Number(s.collected), pending: Number(s.pending), dead: Number(s.dead), deadRegistrations: Number(s.dead_regs), overdue: Number(s.overdue), registrations: n } }
 }
 
 export type StudentFees = {

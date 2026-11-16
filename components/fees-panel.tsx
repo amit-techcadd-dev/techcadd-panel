@@ -9,10 +9,14 @@ import { planLabel, planLimits } from '@/modules/fees/plan'
 import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
+import { cardCounts, Of, Stat } from '@/components/summary-cards'
 import type { Summaries } from '@/modules/reports/service'
 import type { FeeChangeRequestRow, FeeRemarkRow, FeeRow, InstallmentRow, MonthDue } from '@/modules/fees/service'
 import { FeeRemarks } from '@/components/fee-remarks'
 import { REG_STATUS_LABEL, type RegistrationStatus } from '@/modules/registrations/status'
+import { useSelection } from '@/components/use-selection'
+import { SelectAllTh, SelectTd } from '@/components/bulk-bar'
+import { SimpleBulk, useBulkAllowed } from '@/components/list-bulk'
 
 /** the same colours as the Registrations list */
 const REG_STYLE: Record<RegistrationStatus, string> = { active: 'status-green', on_hold: 'status-amber', discontinued: 'status-red', completed: 'status-blue', transferred: 'status-slate' }
@@ -68,21 +72,25 @@ export function FeesPanel({
   notify: (m: string) => void
 }) {
   const list = usePagedList({ rows, total }, queryFeesAction)
+  const cards = cardCounts(summary, list.summary) // the cards recount for the search and filters, with the original under them
+  // ticking rows: export just those (money changes stay one student at a time, on their fees page)
+  const sel = useSelection(list.rows, (r) => r.registrationId, [list.query, list.page])
+  const picks = useBulkAllowed('fees')
   return (
     <section className="page-container table-page">
       <div className="page-heading">
         <div><p className="eyebrow">Management / Fees</p><h1>Fee management</h1><p className="subheading">Balance is always calculated from the ledger, never typed in.</p></div>
       </div>
       <div className="table-summary fees-summary">
-        <div><strong className="text-green">{inr(summary.collected)}</strong><span>Collected</span></div>
+        <Stat {...cards('collected')} format={inr} tone="text-green" label="Collected" />
         <div className="is-link" role="button" tabIndex={0} title="Show students still studying who owe fees"
           onClick={() => list.setFilters({ status: '', balance: 'due' })} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); list.setFilters({ status: '', balance: 'due' }) } }}>
-          <strong className="text-amber">{inr(summary.pending)}</strong><span>Pending dues (live students)</span></div>
+          <strong className="text-amber">{inr(cards('pending').value)}</strong><Of v={cards('pending').of} format={inr} /><span>Pending dues (live students)</span></div>
         <div className={`is-link dead-fees${list.filter('status') === 'discontinued' && list.filter('balance') === 'due' ? ' on' : ''}`} role="button" tabIndex={0} title="Show the discontinued students who left fees unpaid"
           onClick={() => list.setFilters({ status: 'discontinued', balance: 'due' })} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); list.setFilters({ status: 'discontinued', balance: 'due' }) } }}>
-          <strong>{inr(summary.dead)}</strong><span>Dead fees · {summary.deadRegistrations.toLocaleString('en-IN')} discontinued</span></div>
-        <div><strong className="text-red">{summary.overdue}</strong><span>Overdue installments</span></div>
-        <div><strong>{summary.registrations.toLocaleString('en-IN')}</strong><span>Registrations</span></div>
+          <strong>{inr(cards('dead').value)}</strong><Of v={cards('dead').of} format={inr} /><span>Dead fees · {cards('deadRegistrations').value.toLocaleString('en-IN')} discontinued</span></div>
+        <Stat {...cards('overdue')} tone="text-red" label="Overdue installments" />
+        <Stat {...cards('registrations')} label="Registrations" />
       </div>
       {remarks.length > 0 && <FeeRemarks remarks={remarks} canFix={canFix} showStudent notify={notify} />}
       {requests.length > 0 && <FeeRequests requests={requests} canDecide={canEdit} notify={notify} />}
@@ -100,12 +108,14 @@ export function FeesPanel({
             { key: 'paid', label: 'Paid, highest', dir: 'desc' }, { key: 'total', label: 'Total, highest', dir: 'desc' },
             { key: 'name', label: 'Name A–Z', dir: 'asc' }, { key: 'reg', label: 'Registration ID', dir: 'asc' }, { key: 'enrolled', label: 'Enrolled, latest', dir: 'desc' },
           ]} />
+        {picks && <SimpleBulk sel={sel} noun={sel.count === 1 ? 'student' : 'students'} exportList="fees" query={list.query} label={(id) => list.rows.find((r) => r.registrationId === id)?.regNo ?? ''} notify={notify} onDone={() => {}} />}
         <div className="table-scroll">
           <table>
-            <thead><tr><SortTh list={list} k="reg">Registration ID</SortTh><SortTh list={list} k="name">Student</SortTh><th>Course</th><SortTh list={list} k="total" first="desc">Total</SortTh><SortTh list={list} k="paid" first="desc">Paid</SortTh><SortTh list={list} k="balance" first="desc">Balance</SortTh><SortTh list={list} k="due">Next installment</SortTh><SortTh list={list} k="status">Status</SortTh><th /></tr></thead>
+            <thead><tr>{picks && <SelectAllTh sel={sel} />}<SortTh list={list} k="reg">Registration ID</SortTh><SortTh list={list} k="name">Student</SortTh><th>Course</th><SortTh list={list} k="total" first="desc">Total</SortTh><SortTh list={list} k="paid" first="desc">Paid</SortTh><SortTh list={list} k="balance" first="desc">Balance</SortTh><SortTh list={list} k="due">Next installment</SortTh><SortTh list={list} k="status">Status</SortTh><th /></tr></thead>
             <tbody>
               {list.rows.map((r) => (
-                <tr key={r.registrationId}>
+                <tr key={r.registrationId} className={sel.isOn(r.registrationId) ? 'row-picked' : undefined}>
+                  {picks && <SelectTd sel={sel} id={r.registrationId} label={r.regNo} />}
                   <td><a className="id-text" href={`/fees/${r.registrationId}`} title="Open this student's fees page"><strong>{r.regNo}</strong></a></td>
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span></div></td>
                   <td>{r.course}<small>{planLabel(r.plan)}{r.plan && r.scheduled > 0 ? ` · ${r.scheduled} to come` : ''}</small></td>
@@ -122,7 +132,7 @@ export function FeesPanel({
                   </td>
                 </tr>
               ))}
-              {!list.rows.length && !list.loading && <tr><td colSpan={9} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'Nothing matches these filters.' : 'No registrations to collect fees from yet.'}</td></tr>}
+              {!list.rows.length && !list.loading && <tr><td colSpan={picks ? 10 : 9} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'Nothing matches these filters.' : 'No registrations to collect fees from yet.'}</td></tr>}
             </tbody>
           </table>
         </div>

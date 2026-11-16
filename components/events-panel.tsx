@@ -20,7 +20,8 @@ export function EventsPanel({ events, canCreate, canEdit, showBranch }: { events
   const [q, setQ] = useState('')
   const [kind, setKind] = useState('')
   const list = useMemo(() => events.filter((e) => (!kind || e.kind === kind) && (!q || `${e.title} ${e.speaker ?? ''} ${e.venue ?? ''}`.toLowerCase().includes(q.toLowerCase()))), [events, q, kind])
-  const live = events.filter(isLive).length
+  const filtered = !!(q || kind)
+  const count = (f: (l: EventRow[]) => number) => <>{f(filtered ? list : events).toLocaleString('en-IN')}{filtered && <span className="stat-of"> of {f(events).toLocaleString('en-IN')}</span>}</>
   return (
     <section className="page-container table-page">
       <div className="page-heading">
@@ -32,10 +33,11 @@ export function EventsPanel({ events, canCreate, canEdit, showBranch }: { events
         {canCreate && <Link href="/events/new" className="button primary"><Plus size={15} /> New event</Link>}
       </div>
       <div className="table-summary" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
-        <span className="status-badge status-blue"><CalendarDays size={13} /> {events.length} event{events.length === 1 ? '' : 's'}</span>
-        <span className="status-badge status-green"><Radio size={13} /> {live} taking sign-ups</span>
-        <span className="status-badge status-amber"><Users size={13} /> {events.reduce((n, e) => n + e.joined, 0).toLocaleString('en-IN')} people</span>
-        <span className="status-badge status-blue"><Award size={13} /> {events.reduce((n, e) => n + e.certified, 0).toLocaleString('en-IN')} certificates</span>
+        {/* a search or type picked: counted for the events shown, "of" the number for every event */}
+        <span className="status-badge status-blue"><CalendarDays size={13} /> {count((l) => l.length)} event{(filtered ? list : events).length === 1 ? '' : 's'}</span>
+        <span className="status-badge status-green"><Radio size={13} /> {count((l) => l.filter(isLive).length)} taking sign-ups</span>
+        <span className="status-badge status-amber"><Users size={13} /> {count((l) => l.reduce((n, e) => n + e.joined, 0))} people</span>
+        <span className="status-badge status-blue"><Award size={13} /> {count((l) => l.reduce((n, e) => n + e.certified, 0))} certificates</span>
       </div>
       <div className="panel table-panel">
         <div className="panel-header" style={{ flexWrap: 'wrap', gap: 10 }}>

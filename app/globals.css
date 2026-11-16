@@ -241,6 +241,10 @@ button.top-avatar:hover { transform: scale(1.05); }
 .table-summary > div:first-child span { opacity: .75; }
 .table-summary strong { display: block; font-size: 24px; font-weight: 800; letter-spacing: -.7px; color: var(--ink); }
 .table-summary span { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; font-weight: 500; }
+/* A filter is on: the big number is what matches, "of 1,234" under it is the number without the filter (components/summary-cards.tsx) */
+.table-summary small.stat-of { display: block; margin-top: 1px; color: var(--muted); font-size: 11.5px; font-weight: 600; letter-spacing: 0; }
+.table-summary > div:first-child small.stat-of { color: #fff !important; opacity: .8; }
+.status-badge .stat-of { font-weight: 500; opacity: .8; }
 /* Edit registration → Course: the fees now and after the change */
 .course-change { margin: 4px 0 16px; padding: 14px; border: 1px solid #e3e6f5; border-radius: 14px; background: var(--tint-2); }
 .course-change-fees { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 13px; }
@@ -2551,3 +2555,19 @@ button.cc-day.pending { background: #fffbeb; border-color: #fcd34d; color: #9240
 .cc-report-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; align-items: start; } .cc-report-grid > .panel { min-width: 0; } @media (max-width: 1100px) { .cc-report-grid { grid-template-columns: minmax(0, 1fr); } }
 .cc-report-grid table { min-width: 0; width: 100%; } .cc-report-grid td, .cc-report-grid th { position: static !important; white-space: normal; }
 .cc-tbl td { white-space: normal; } .cc-tbl td small { overflow-wrap: anywhere; } .cc-tbl td .row-actions { flex-wrap: nowrap; } .cc-tbl td .row-actions > * { white-space: nowrap; } .cc-tbl .status-badge { white-space: nowrap; } .cc-report-grid td:last-child { box-shadow: none; }
+/* ---- Bulk actions: tick rows (components/bulk-bar.tsx), then act on them all from the bar ---- */
+th.select-cell, td.select-cell { width: 38px; padding-right: 4px !important; text-align: center; }
+th.select-cell input, td.select-cell input { width: 16px; height: 16px; margin: 0; cursor: pointer; vertical-align: middle; accent-color: var(--indigo); }
+tbody tr.row-picked td, .table-scroll tbody tr.row-picked td:last-child { background: var(--tint); }
+.bulk-bar { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 12px 10px; padding: 9px 12px; border-radius: 14px; background: var(--navy); color: #fff; box-shadow: var(--shadow); }
+.bulk-bar > strong { font-size: 13px; font-weight: 700; white-space: nowrap; }
+.bulk-bar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 1 1 auto; }
+.bulk-bar-actions .button, .bulk-bar-actions .filter-button { height: 32px; padding: 0 12px; font-size: 12.5px; }
+.bulk-bar-actions .filter-button { background: #ffffff14; border-color: #ffffff33; color: #fff; }
+.bulk-bar-actions .filter-button:hover:not(:disabled) { background: #ffffff26; }
+.bulk-bar-actions .filter-button.danger { border-color: #fca5a580; color: #fecaca; }
+.bulk-bar-actions select { height: 32px; border-radius: 10px; border: 1px solid #ffffff33; background: #ffffff14; color: #fff; padding: 0 8px; font-size: 12.5px; }
+.bulk-bar-actions select option { color: var(--ink); }
+.bulk-bar-clear { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: #ffffffcc; font-size: 12.5px; }
+.bulk-bar-clear:hover:not(:disabled) { background: #ffffff1a; color: #fff; }
+@media (max-width: 640px) { .bulk-bar { margin: 0 8px 8px; } .bulk-bar-actions { flex-basis: 100%; order: 3; } }

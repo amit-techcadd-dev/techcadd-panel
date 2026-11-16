@@ -3,7 +3,9 @@ import { sql } from 'drizzle-orm'
 import { CertificateSignatures } from '@/components/certificate-signatures'
 import { SettingsTabs, type SettingsData } from '@/components/settings-tabs'
 import { appOrigin } from '@/lib/app-url'
-import { canManageBranchEmail, getBranchEmail, getConfig } from '@/lib/config/store'
+import {
+  branchEmailReady, canManageBranchChannel, canManageBranchEmail, getBranchChannels, getBranchEmail, getBranchSms, getBranchWhatsapp, getConfig, smsReady, whatsappReady,
+} from '@/lib/config/store'
 import { JOBS } from '@/lib/job-registry'
 import { requirePage } from '@/lib/panel/base'
 import { withSystem, withTenant } from '@/lib/db/withTenant'
@@ -30,11 +32,34 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
     integrations: headOffice ? await integrations(tx, b.actor) : null,
   }))
 
+  // the acting branch's own e-mail, WhatsApp and SMS, for whoever holds each tick there (shown only where head office
+  // put that channel on the branch's own: Settings → Branch channels)
+  const mayWa = canManageBranchChannel(b.actor, 'whatsapp'), maySms = canManageBranchChannel(b.actor, 'sms')
+  const sources = canManageBranchEmail(b.actor) || mayWa || maySms ? await getBranchChannels(b.actor.branchId!) : null
   let branchEmail: SettingsData['branchEmail'] = null
-  if (canManageBranchEmail(b.actor)) {
+  if (sources && canManageBranchEmail(b.actor)) {
     const e = await getBranchEmail(b.actor.branchId!)
     // a first setup starts switched on: filling it in is the point
-    branchEmail = { branchName: b.user.branchName, config: e.saved ? e.config : { ...e.config, enabled: true }, hasPassword: !!e.secrets.password, saved: e.saved, updatedAt: e.updatedAt }
+    branchEmail = { branchName: b.user.branchName, source: sources.email, config: e.saved ? e.config : { ...e.config, enabled: true }, hasPassword: !!e.secrets.password, saved: e.saved, updatedAt: e.updatedAt }
+  }
+  let branchMessaging: SettingsData['branchMessaging'] = null
+  if (sources && (mayWa || maySms)) {
+    const [w, s] = await Promise.all([mayWa ? getBranchWhatsapp(b.actor.branchId!) : null, maySms ? getBranchSms(b.actor.branchId!) : null])
+    branchMessaging = {
+      branchName: b.user.branchName,
+      whatsapp: w && { source: sources.whatsapp, config: w.config, hasToken: !!w.secrets.token, hasApiKey: !!w.secrets.apiKey, saved: w.saved, updatedAt: w.updatedAt },
+      sms: s && { source: sources.sms, config: s.config, hasAuthKey: !!s.secrets.authKey, saved: s.saved, updatedAt: s.updatedAt },
+    }
+  }
+
+  // Branch channels (head office, its own tick): each branch, what it uses per channel, and whether its own is set up
+  let branchChannels: SettingsData['branchChannels'] = null
+  if (b.ok('channels', 'setting') && (b.isSuper || !b.actor.branchId)) {
+    const list = (await withSystem((tx) => tx.execute<{ id: string; name: string; code: string }>(sql`select id, name, code from branches where is_active order by name`))).rows
+    branchChannels = await Promise.all(list.map(async (x) => {
+      const [channels, e, w, s] = await Promise.all([getBranchChannels(x.id), getBranchEmail(x.id), getBranchWhatsapp(x.id), getBranchSms(x.id)])
+      return { ...x, channels, ready: { email: branchEmailReady(e), whatsapp: whatsappReady(w.config, w.secrets), sms: smsReady(s.config, s.secrets) } }
+    }))
   }
 
   let admin: SettingsData['admin'] = null
@@ -75,7 +100,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
   return (
     <SettingsTabs
       tab={tab ?? 'rules'}
-      data={{ rules: base.rules, canEdit, integrations: base.integrations, branchEmail, admin, maintenance, b2b }}
+      data={{ rules: base.rules, canEdit, integrations: base.integrations, branchEmail, branchMessaging, branchChannels, admin, maintenance, b2b }}
       signatures={canLetters ? <CertificateSignatures key="signatures" choice={base.choice} signer={base.signer} image={base.image} canEdit={canLetters} /> : null}
     />
   )

@@ -7,7 +7,7 @@ import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { addAssessment, addBatchMember, approveCapstone, batchRoster, createBatch, createSession, markAttendance } from '../modules/academics/service'
 import { approveCertificate, certificateOverview, clearCertificateFees, getEligibility, rejectCertificate, requestCertificate, revokeCertificate, verifyCertificateIn } from '../modules/certificates/service'
 import { certificateDesk } from '../modules/certificates/documents'
-import { printQueue, recordPrint, waitingToPrint } from '../modules/certificates/printing'
+import { markPrinted, printQueue, recordPrint, waitingIds, waitingToPrint } from '../modules/certificates/printing'
 import { createEnquiry } from '../modules/enquiries/service'
 import { recordPayment } from '../modules/fees/service'
 import { createRegistration } from '../modules/registrations/service'
@@ -133,6 +133,17 @@ async function main() {
       await throws(tx, 'a trainer cannot open the print queue', () => printQueue(tx, trainer, { branchId: a.id }), /Forbidden/)
       await throws(tx, 'a trainer cannot mark a certificate printed', () => recordPrint(tx, trainer, cert.id, 'course'), /Forbidden/)
       await throws(tx, 'no project certificate to print when the course has none', () => recordPrint(tx, printer, cert.id, 'project'), /no project certificate/)
+      // marking printed without downloading (bulk "Mark as printed" / "Mark all"): its own tick, the same queue
+      check('"Mark all" finds the waiting certificate, and the search narrows it', (await waitingIds(tx, printer, { branchId: a.id })).includes(cert.id) && !(await waitingIds(tx, printer, { q: 'no-such-person-xyz', branchId: a.id })).includes(cert.id))
+      await throws(tx, 'a trainer cannot mark printed without downloading', () => markPrinted(tx, trainer, cert.id), /Forbidden/)
+      await throws(tx, 'downloading to print alone does not allow marking printed by hand', () => markPrinted(tx, { ...printer, perms: ['printing:read', 'printing:update'] }, cert.id), /Forbidden: complete printing/)
+      await tx.execute(sql`savepoint mp`)
+      const marked = await markPrinted(tx, printer, cert.id)
+      const mk1 = await queued('printed')
+      check('marking printed records the course print, with who', marked.join() === 'course' && !!mk1?.printed && mk1.coursePrint?.by === 'pr' && mk1.coursePrint.times === 1)
+      check('a marked certificate leaves "Mark all"', !(await waitingIds(tx, printer, { branchId: a.id })).includes(cert.id))
+      check('marking again does nothing (already printed)', (await markPrinted(tx, printer, cert.id)).length === 0 && (await queued())?.coursePrint?.times === 1)
+      await tx.execute(sql`rollback to savepoint mp`)
       await recordPrint(tx, printer, cert.id, 'course')
       const done = await queued('printed')
       check('downloading marks it printed, with when and by whom', !!done?.printed && done.coursePrint?.by === 'pr' && done.coursePrint.times === 1, JSON.stringify(done?.coursePrint))

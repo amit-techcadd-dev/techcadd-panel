@@ -1,22 +1,24 @@
 'use client'
 import { saveMaintenanceAction } from '@/app/maintenance-actions'
 import { saveB2bDefaultPctAction } from '@/app/b2b-actions'
-// Settings, one topic per tab: Business rules · Certificates · Branch e-mail (the branch's own mail server) · E-mail · WhatsApp & SMS · WhatsApp campaigns (Bulk WhatsApp) · Reminders · Scheduled jobs ·
+// Settings, one topic per tab: Business rules · Certificates · Branch e-mail (the branch's own mail server) · Branch
+// WhatsApp & SMS (its own accounts) · Branch channels (head office: central or the branch's own, per channel) · E-mail · WhatsApp & SMS · WhatsApp campaigns (Bulk WhatsApp) · Reminders · Scheduled jobs ·
 // Integrations (webhooks for n8n / Zapier / Make) · API access (keys for Power BI, Excel, n8n). The tab sits in the
 // address (?tab=). Head office only, except Business rules and Certificates. Your own password is under My account.
 import { useState, useTransition } from 'react'
 
-import { BadgeCheck, BellRing, Check, Clock3, Copy, KeyRound, Mail, Megaphone, MessageCircle, Plug, Plus, Send, SlidersHorizontal, Smartphone, Trash2, Webhook, X, Wrench, Power, Handshake } from 'lucide-react'
+import { BadgeCheck, BellRing, Building2, Check, Clock3, Copy, KeyRound, Mail, Megaphone, MessageCircle, Plug, Plus, Send, SlidersHorizontal, Smartphone, Trash2, Webhook, X, Wrench, Power, Handshake } from 'lucide-react'
 import {
   createApiKeyAction, createWebhookAction, deleteWebhookAction, revokeApiKeyAction, runJobNowAction, saveBranchEmailAction, saveEmailSettingsAction, saveJobsAction, saveRemindersAction,
   saveSmsSettingsAction, saveWhatsappSettingsAction, testBranchEmailAction, testEmailAction, testMessageAction, testWebhookAction, updateRuleAction, updateWebhookAction, webhookDeliveriesAction, webhookSecretAction,
+  saveBranchChannelsAction, saveBranchSmsAction, saveBranchWhatsappAction, testBranchMessageAction,
 } from '@/app/actions'
 import { IntegrationsPanel } from '@/components/integrations-panel'
 import { WaCampaignsTab } from '@/components/wa-campaigns'
 import type { CampaignRow } from '@/modules/notifications/broadcasts'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
-import type { EmailConfig, JobsConfig, RemindersConfig, SmsConfig, WhatsAppConfig, MaintenanceConfig } from '@/lib/config/store'
+import type { BranchChannels, Channel, ChannelSource, EmailConfig, JobsConfig, RemindersConfig, SmsConfig, WhatsAppConfig, MaintenanceConfig } from '@/lib/config/store'
 import { WA_EVENT_KEYS, WA_KEYS, WA_MESSAGES } from '@/lib/notify/whatsapp'
 import { DIAL_CODES } from '@/lib/countries'
 import type { ApiKeyRow } from '@/modules/integrations/api'
@@ -33,7 +35,15 @@ export type SettingsData = {
   maintenance: null | MaintenanceConfig
   /** whoever sets the B2B commission */
   b2b: null | { defaultPct: number }
-  branchEmail: null | { branchName: string; config: EmailConfig; hasPassword: boolean; saved: boolean; updatedAt: string | null }
+  branchEmail: null | { branchName: string; source: ChannelSource; config: EmailConfig; hasPassword: boolean; saved: boolean; updatedAt: string | null }
+  /** The acting branch's own WhatsApp / SMS, each for whoever holds its tick (null: no tick). */
+  branchMessaging: null | {
+    branchName: string
+    whatsapp: null | { source: ChannelSource; config: WhatsAppConfig; hasToken: boolean; hasApiKey: boolean; saved: boolean; updatedAt: string | null }
+    sms: null | { source: ChannelSource; config: SmsConfig; hasAuthKey: boolean; saved: boolean; updatedAt: string | null }
+  }
+  /** Head office with “Branch channels”: each branch, central or its own per channel, and whether its own is set up. */
+  branchChannels: null | { id: string; name: string; code: string; channels: BranchChannels; ready: Record<Channel, boolean> }[]
   admin: null | {
     email: { config: EmailConfig; hasPassword: boolean; saved: boolean; updatedAt: string | null }
     whatsapp: { config: WhatsAppConfig; hasToken: boolean; hasApiKey: boolean; saved: boolean; updatedAt: string | null }
@@ -57,6 +67,8 @@ const TABS = [
   { key: 'rules', label: 'Business rules', icon: SlidersHorizontal, admin: false },
   { key: 'certificates', label: 'Certificates', icon: BadgeCheck, admin: false },
   { key: 'branch-email', label: 'Branch e-mail', icon: Mail, admin: false },
+  { key: 'branch-messaging', label: 'Branch WhatsApp & SMS', icon: MessageCircle, admin: false },
+  { key: 'channels', label: 'Branch channels', icon: Building2, admin: false },
   { key: 'email', label: 'E-mail', icon: Mail, admin: true },
   { key: 'messaging', label: 'WhatsApp & SMS', icon: MessageCircle, admin: true },
   { key: 'campaigns', label: 'WhatsApp campaigns', icon: Megaphone, admin: true },
@@ -112,7 +124,7 @@ function Section({ title, about, children, actions }: { title: string; about?: R
 }
 
 export function SettingsTabs({ tab, data, signatures }: { tab: string; data: SettingsData; signatures: React.ReactNode }) {
-  const tabs = TABS.filter((t) => (!t.admin || data.admin) && (t.key !== 'certificates' || signatures) && (t.key !== 'branch-email' || data.branchEmail) && (t.key !== 'maintenance' || data.maintenance) && (t.key !== 'b2b' || data.b2b))
+  const tabs = TABS.filter((t) => (!t.admin || data.admin) && (t.key !== 'certificates' || signatures) && (t.key !== 'branch-email' || data.branchEmail) && (t.key !== 'branch-messaging' || data.branchMessaging) && (t.key !== 'channels' || data.branchChannels) && (t.key !== 'maintenance' || data.maintenance) && (t.key !== 'b2b' || data.b2b))
   const [current, setCurrent] = useState<TabKey>((tabs.find((t) => t.key === tab)?.key ?? 'rules') as TabKey)
   const go = (k: TabKey) => {
     setCurrent(k)
@@ -128,7 +140,11 @@ export function SettingsTabs({ tab, data, signatures }: { tab: string; data: Set
       <div className="set-body" aria-label={active.label}>
         {current === 'rules' && <RulesTab rules={data.rules} canEdit={data.canEdit} />}
         {current === 'certificates' && signatures}
-        {current === 'branch-email' && data.branchEmail && <EmailTab key={`branch-${data.branchEmail.branchName}`} d={data.branchEmail} branch={data.branchEmail.branchName} />}
+        {current === 'branch-email' && data.branchEmail && (data.branchEmail.source === 'central'
+          ? <CentralNote channel="email" branch={data.branchEmail.branchName} />
+          : <EmailTab key={`branch-${data.branchEmail.branchName}`} d={data.branchEmail} branch={data.branchEmail.branchName} />)}
+        {current === 'branch-messaging' && data.branchMessaging && <BranchMessagingTab d={data.branchMessaging} />}
+        {current === 'channels' && data.branchChannels && <BranchChannelsTab rows={data.branchChannels} />}
         {current === 'email' && data.admin && <EmailTab key="central" d={data.admin.email} />}
         {current === 'messaging' && data.admin && <MessagingTab wa={data.admin.whatsapp} sms={data.admin.sms} />}
         {current === 'campaigns' && data.admin && <WaCampaignsTab list={data.admin.campaigns} whatsappOn={data.admin.whatsapp.config.enabled} />}
@@ -222,29 +238,41 @@ function EmailTab({ d, branch }: { d: NonNullable<SettingsData['admin']>['email'
 
 // ---- WhatsApp & SMS
 
-function MessagingTab({ wa, sms }: { wa: NonNullable<SettingsData['admin']>['whatsapp']; sms: NonNullable<SettingsData['admin']>['sms'] }) {
+type WaData = NonNullable<SettingsData['admin']>['whatsapp']
+type SmsData = NonNullable<SettingsData['admin']>['sms']
+
+function MessagingTab({ wa, sms }: { wa: WaData; sms: SmsData }) {
+  return <><WhatsAppSection wa={wa} /><SmsSection sms={sms} /></>
+}
+
+/** Head office's WhatsApp, or (with `branch`) that branch's own account: then the branch's messages go out from it. */
+function WhatsAppSection({ wa, branch }: { wa: WaData; branch?: string }) {
   const notify = useNotify()
   const router = useNavRouter()
   const [w, setW] = useState<WhatsAppConfig>(wa.config)
   const [token, setToken] = useState('')
   const [apiKey, setApiKey] = useState('')
-  const [s, setS] = useState<SmsConfig>(sms.config)
-  const [authKey, setAuthKey] = useState('')
   const [waTo, setWaTo] = useState('')
-  const [smsTo, setSmsTo] = useState('')
-  const [error, setError] = useState<{ wa?: string; sms?: string }>({})
+  const [error, setError] = useState('')
   const [pending, start] = useTransition()
-  const saveWa = () => start(async () => { const r = await saveWhatsappSettingsAction(w, { token: token || null, apiKey: apiKey || null }); setError({ ...error, wa: r.ok ? '' : r.error }); if (r.ok) { setToken(''); setApiKey(''); notify(r.data ? 'WhatsApp is on: fee reminders now go on WhatsApp too' : 'WhatsApp settings saved'); router.refresh() } })
-  const saveSms = () => start(async () => { const r = await saveSmsSettingsAction(s, authKey || null); setError({ ...error, sms: r.ok ? '' : r.error }); if (r.ok) { setAuthKey(''); notify('SMS settings saved'); router.refresh() } })
-  const test = (ch: 'whatsapp' | 'sms', to: string) => start(async () => { const r = await testMessageAction(ch, to); if (!r.ok) return setError({ ...error, [ch === 'whatsapp' ? 'wa' : 'sms']: r.error }); notify(`Test sent to ${to} (${r.data})`) })
+  const saveWa = () => start(async () => {
+    const secrets = { token: token || null, apiKey: apiKey || null }
+    const r = branch ? await saveBranchWhatsappAction(w, secrets) : await saveWhatsappSettingsAction(w, secrets)
+    setError(r.ok ? '' : r.error)
+    if (r.ok) { setToken(''); setApiKey(''); notify(r.data === true ? 'WhatsApp is on: fee reminders now go on WhatsApp too' : 'WhatsApp settings saved'); router.refresh() }
+  })
+  const test = (to: string) => start(async () => { const r = await (branch ? testBranchMessageAction : testMessageAction)('whatsapp', to); if (!r.ok) return setError(r.error); notify(`Test sent to ${to} (${r.data})`) })
   const aisensy = w.provider !== 'meta'
   const waOn = w.enabled && (aisensy ? wa.hasApiKey || !!apiKey : !!w.phoneNumberId && (wa.hasToken || !!token))
-  const smsOn = s.enabled && !!s.templateId && (sms.hasAuthKey || !!authKey)
   return (
     <>
-      <Section title="WhatsApp" about="Sends fee reminders, and a message on a new lead or call, a visit, a registration and an issued certificate. Until it is switched on, fee reminders wait in the queue and event messages are not made."
+      <Section title={branch ? `Branch WhatsApp — ${branch}` : 'WhatsApp'}
+        about={branch
+          ? `This branch’s own WhatsApp account (head office put the branch on its own WhatsApp). Fee reminders, event messages and bulk WhatsApp for ${branch} go out from it — never from head office’s. Until it is switched on, they wait in the queue and event messages are not made.`
+          : 'Sends fee reminders, and a message on a new lead or call, a visit, a registration and an issued certificate. Until it is switched on, fee reminders wait in the queue and event messages are not made. A branch head office puts on its own WhatsApp (Settings → Branch channels) uses its own account instead.'}
         actions={waOn ? <Badge tone="green">On</Badge> : <Badge tone="slate">Off</Badge>}>
-        <Toggle label="Send on WhatsApp" value={w.enabled} set={(v) => setW({ ...w, enabled: v })} />
+        {branch && <p className="section-hint" style={{ margin: '0 0 12px' }}>{wa.saved ? `Saved here ${when(wa.updatedAt)}` : 'Not set up yet'}.</p>}
+        <Toggle label={branch ? 'Send this branch’s WhatsApp from this account' : 'Send on WhatsApp'} value={w.enabled} set={(v) => setW({ ...w, enabled: v })} />
         <div className="wl-form">
           <label>Sent through<select value={w.provider} onChange={(e) => setW({ ...w, provider: e.target.value as WhatsAppConfig['provider'] })}>
             <option value="aisensy">AiSensy (API campaigns)</option><option value="meta">Meta WhatsApp Cloud API (direct)</option>
@@ -264,12 +292,13 @@ function MessagingTab({ wa, sms }: { wa: NonNullable<SettingsData['admin']>['wha
         </div>
         <div style={{ marginTop: 12 }}>
           <b>Messages on events</b>
+          {branch && <p className="section-hint" style={{ margin: '4px 0 0' }}>A message head office has switched off stays off for every branch.</p>}
           {WA_EVENT_KEYS.map((k) => <Toggle key={k} label={WA_MESSAGES[k].label} hint={WA_MESSAGES[k].when} value={!w.off?.includes(k)}
             set={(v) => setW({ ...w, off: v ? (w.off ?? []).filter((x) => x !== k) : [...(w.off ?? []), k] })} />)}
         </div>
-        <Err msg={error.wa ?? ''} />
+        <Err msg={error} />
         <div className="modal-actions"><button type="button" className="button primary" disabled={pending} onClick={saveWa}>Save WhatsApp settings</button></div>
-        <div className="set-inline" style={{ marginTop: 10 }}><input value={waTo} onChange={(e) => setWaTo(e.target.value)} placeholder="Mobile number for a test, e.g. 98xxxxxxxx" aria-label="WhatsApp test number" /><button type="button" className="button secondary" disabled={pending || !waTo} onClick={() => test('whatsapp', waTo)}><Send size={14} /> Send test</button></div>
+        <div className="set-inline" style={{ marginTop: 10 }}><input value={waTo} onChange={(e) => setWaTo(e.target.value)} placeholder="Mobile number for a test, e.g. 98xxxxxxxx" aria-label="WhatsApp test number" /><button type="button" className="button secondary" disabled={pending || !waTo} onClick={() => test(waTo)}><Send size={14} /> Send test</button></div>
         {aisensy ? <details className="set-help"><summary>How to set it up in AiSensy</summary><ol>
           <li>In <b>AiSensy → Manage → Template Message</b>, create each template below exactly as shown (category, name, language <i>English</i>, body) and wait for it to be <b>Approved</b>.</li>
           <li>In <b>Campaigns → Launch → API campaign</b>, create a campaign with the name shown, choose its template and set it <b>Live</b>. The name must match the box above (empty = the name shown).</li>
@@ -284,19 +313,110 @@ function MessagingTab({ wa, sms }: { wa: NonNullable<SettingsData['admin']>['wha
           <li>Save, switch on, and send a test to your own number.</li>
         </ol></details>}
       </Section>
-      <Section title="SMS (MSG91)" about="Sends fee reminders by SMS. Indian SMS needs a DLT-approved template." actions={smsOn ? <Badge tone="green">On</Badge> : <Badge tone="slate">Off</Badge>}>
-        <Toggle label="Send by SMS" value={s.enabled} set={(v) => setS({ ...s, enabled: v })} />
+    </>
+  )
+}
+
+/** Head office's SMS, or (with `branch`) that branch's own MSG91 account. */
+function SmsSection({ sms, branch }: { sms: SmsData; branch?: string }) {
+  const notify = useNotify()
+  const router = useNavRouter()
+  const [s, setS] = useState<SmsConfig>(sms.config)
+  const [authKey, setAuthKey] = useState('')
+  const [smsTo, setSmsTo] = useState('')
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  const saveSms = () => start(async () => { const r = await (branch ? saveBranchSmsAction : saveSmsSettingsAction)(s, authKey || null); setError(r.ok ? '' : r.error); if (r.ok) { setAuthKey(''); notify('SMS settings saved'); router.refresh() } })
+  const test = (to: string) => start(async () => { const r = await (branch ? testBranchMessageAction : testMessageAction)('sms', to); if (!r.ok) return setError(r.error); notify(`Test sent to ${to} (${r.data})`) })
+  const smsOn = s.enabled && !!s.templateId && (sms.hasAuthKey || !!authKey)
+  return (
+    <>
+      <Section title={branch ? `Branch SMS (MSG91) — ${branch}` : 'SMS (MSG91)'}
+        about={branch
+          ? `This branch’s own MSG91 account (head office put the branch on its own SMS). Fee reminders by SMS for ${branch} go out from it — never from head office’s; until it is switched on they wait in the queue. Indian SMS needs a DLT-approved template.`
+          : 'Sends fee reminders by SMS. Indian SMS needs a DLT-approved template. A branch head office puts on its own SMS (Settings → Branch channels) uses its own account instead.'}
+        actions={smsOn ? <Badge tone="green">On</Badge> : <Badge tone="slate">Off</Badge>}>
+        {branch && <p className="section-hint" style={{ margin: '0 0 12px' }}>{sms.saved ? `Saved here ${when(sms.updatedAt)}` : 'Not set up yet'}.</p>}
+        <Toggle label={branch ? 'Send this branch’s SMS from this account' : 'Send by SMS'} value={s.enabled} set={(v) => setS({ ...s, enabled: v })} />
         <div className="wl-form">
           <label className="wide">MSG91 auth key{sms.hasAuthKey && <span className="set-saved"> · saved — leave empty to keep it</span>}<PasswordInput value={authKey} onChange={(e) => setAuthKey(e.target.value)} placeholder={sms.hasAuthKey ? '••••••••••' : 'MSG91 → API → Auth key'} autoComplete="new-password" /></label>
           <label>Flow template ID<input value={s.templateId} onChange={(e) => setS({ ...s, templateId: e.target.value.trim() })} placeholder="DLT-approved flow ID" /></label>
           <label>Sender ID (optional)<input value={s.senderId} onChange={(e) => setS({ ...s, senderId: e.target.value.trim().toUpperCase() })} placeholder="TCADD" /></label>
           <label>Country of the mobile numbers<CountrySelect value={s.countryCode} set={(v) => setS({ ...s, countryCode: v })} /></label>
         </div>
-        <Err msg={error.sms ?? ''} />
+        <Err msg={error} />
         <div className="modal-actions"><button type="button" className="button primary" disabled={pending} onClick={saveSms}>Save SMS settings</button></div>
-        <div className="set-inline" style={{ marginTop: 10 }}><input value={smsTo} onChange={(e) => setSmsTo(e.target.value)} placeholder="Mobile number for a test" aria-label="SMS test number" /><button type="button" className="button secondary" disabled={pending || !smsTo} onClick={() => test('sms', smsTo)}><Send size={14} /> Send test</button></div>
+        <div className="set-inline" style={{ marginTop: 10 }}><input value={smsTo} onChange={(e) => setSmsTo(e.target.value)} placeholder="Mobile number for a test" aria-label="SMS test number" /><button type="button" className="button secondary" disabled={pending || !smsTo} onClick={() => test(smsTo)}><Send size={14} /> Send test</button></div>
       </Section>
     </>
+  )
+}
+
+// ---- A branch's own channels (branch side) and head office's choice per branch
+
+const CHANNEL_NAME: Record<Channel, string> = { email: 'e-mail', whatsapp: 'WhatsApp', sms: 'SMS' }
+
+/** Shown instead of the branch's own form while head office has the branch on its central settings for that channel. */
+function CentralNote({ channel, branch }: { channel: Channel; branch: string }) {
+  return (
+    <Section title={`Branch ${CHANNEL_NAME[channel]} — ${branch}`} actions={<Badge tone="blue">Head office’s</Badge>}>
+      <p className="section-hint" style={{ margin: 0 }}>This branch uses head office’s {CHANNEL_NAME[channel]}: its {channel === 'email' ? 'mail goes' : 'messages go'} out through the central settings, so there is nothing to set up here. Head office can give the branch its own {CHANNEL_NAME[channel]} (Settings → Branch channels).</p>
+    </Section>
+  )
+}
+
+/** The branch's own WhatsApp and SMS: each form only where head office put that channel on the branch's own. */
+function BranchMessagingTab({ d }: { d: NonNullable<SettingsData['branchMessaging']> }) {
+  return (
+    <>
+      {d.whatsapp && (d.whatsapp.source === 'own'
+        ? <WhatsAppSection key={`wa-${d.branchName}`} wa={{ ...d.whatsapp, config: d.whatsapp.saved ? d.whatsapp.config : { ...d.whatsapp.config, enabled: true } }} branch={d.branchName} />
+        : <CentralNote channel="whatsapp" branch={d.branchName} />)}
+      {d.sms && (d.sms.source === 'own'
+        ? <SmsSection key={`sms-${d.branchName}`} sms={{ ...d.sms, config: d.sms.saved ? d.sms.config : { ...d.sms.config, enabled: true } }} branch={d.branchName} />
+        : <CentralNote channel="sms" branch={d.branchName} />)}
+    </>
+  )
+}
+
+/** Head office: per branch and channel, “Same as head office” (central settings) or the branch's own server or account. */
+function BranchChannelsTab({ rows }: { rows: NonNullable<SettingsData['branchChannels']> }) {
+  const notify = useNotify()
+  const router = useNavRouter()
+  const [list, setList] = useState(rows)
+  const [pending, start] = useTransition()
+  const flip = (id: string, ch: Channel, central: boolean) => start(async () => {
+    const row = list.find((r) => r.id === id)!
+    const channels: BranchChannels = { ...row.channels, [ch]: central ? 'central' : 'own' }
+    const r = await saveBranchChannelsAction(id, channels)
+    if (!r.ok) return notify(r.error)
+    setList(list.map((x) => (x.id === id ? { ...x, channels } : x)))
+    notify(`${row.name}: ${CHANNEL_NAME[ch]} ${central ? 'now goes through head office' : 'now goes out from the branch’s own'}`)
+    router.refresh()
+  })
+  const cell = (r: (typeof list)[number], ch: Channel) => {
+    const central = r.channels[ch] === 'central'
+    return (
+      <td key={ch}>
+        <Toggle label="Same as head office" value={central} set={(v) => { if (!pending) flip(r.id, ch, v) }} />
+        {central ? <Badge tone="blue">Head office’s</Badge> : r.ready[ch] ? <Badge tone="green">Own: set up</Badge> : <Badge tone="amber">Own: not set up</Badge>}
+      </td>
+    )
+  }
+  return (
+    <Section title="Branch channels" about="For each branch and channel: “Same as head office” sends through the central settings (Settings → E-mail, WhatsApp & SMS). Off, the branch uses its own server or account, which its branch manager sets up (Settings → Branch e-mail / Branch WhatsApp & SMS).">
+      <ul className="section-hint" style={{ margin: '0 0 12px', paddingLeft: 18 }}>
+        <li>E-mail on the branch’s own: until its mail server is set up, the branch’s staff cannot add or change anything, and its mail goes out from head office’s server.</li>
+        <li>WhatsApp or SMS on the branch’s own: until its account is set up, its messages wait in the queue (event WhatsApps are not made); they never go out from head office’s account.</li>
+      </ul>
+      <div className="table-scroll"><table>
+        <thead><tr><th>Branch</th><th>E-mail</th><th>WhatsApp</th><th>SMS</th></tr></thead>
+        <tbody>
+          {list.map((r) => <tr key={r.id}><td><strong>{r.name}</strong><small>{r.code}</small></td>{(['email', 'whatsapp', 'sms'] as const).map((ch) => cell(r, ch))}</tr>)}
+          {!list.length && <tr><td colSpan={4} style={{ textAlign: 'center', padding: 20, color: '#8b98aa' }}>No active branch.</td></tr>}
+        </tbody>
+      </table></div>
+    </Section>
   )
 }
 

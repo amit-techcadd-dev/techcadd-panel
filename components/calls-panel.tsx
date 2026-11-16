@@ -9,10 +9,15 @@ import { fmtDateTime, heat, Interest, localInput } from '@/components/enquiries-
 import { FOLLOW, ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
+import { cardCounts, Stat } from '@/components/summary-cards'
 import type { Summaries } from '@/modules/reports/service'
 import { ConfirmDelete, Err, Modal, QuickDate } from '@/components/modal'
 import type { Catalogs } from '@/modules/catalog/service'
 import { DateInput } from '@/components/date-input'
+import { useSelection } from '@/components/use-selection'
+import { SelectAllTh, SelectTd } from '@/components/bulk-bar'
+import { SimpleBulk, useBulkAllowed } from '@/components/list-bulk'
+import { bulkDeleteCallsAction } from '@/app/bulk-actions'
 
 export type CallRow = {
   id: string; calledAt: string; status: string | null; remarks: string | null; followUpDate: string | null; proposedFee: number | null
@@ -116,12 +121,17 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
 }) {
   const showBranch = branches.length > 0 // head office: calls of every branch
   const list = usePagedList({ rows, total }, queryCallsAction)
+  const cards = cardCounts(summary, list.summary) // the cards recount for the search and filters, with the original under them
   const [adding, setAdding] = useState(false)
   const [promoting, setPromoting] = useState<Visit | null>(null)
   const [viewing, setViewing] = useState<CallRow | null>(null)
   const [editing, setEditing] = useState<CallRow | null>(null)
   const [following, setFollowing] = useState<CallRow | null>(null)
   const [deleting, setDeleting] = useState<CallRow | null>(null)
+  // ticking rows for a bulk action: export, delete (a call already an enquiry cannot be deleted: skipped and named)
+  const sel = useSelection(list.rows, (r) => r.id, [list.query, list.page])
+  const canExportPicked = useBulkAllowed('calls')
+  const picks = useBulkAllowed('calls', canDelete)
   return (
     <section className="page-container table-page">
       <div className="page-heading">
@@ -129,9 +139,9 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
         <div className="heading-actions">{canCreate && <AddButton needsBranch={needsBranch} branches={catalogs.branches} onGo={() => setAdding(true)}><Plus size={17} /> Log call</AddButton>}</div>
       </div>
       <div className="table-summary">
-        <div><strong>{summary.total.toLocaleString('en-IN')}</strong><span>Calls logged</span></div>
-        <div><strong className="text-green">{summary.converted}</strong><span>Visited (now enquiries)</span></div>
-        <div><strong className="text-amber">{summary.total - summary.converted}</strong><span>Not visited yet</span></div>
+        <Stat {...cards('total')} label="Calls logged" />
+        <Stat {...cards('converted')} tone="text-green" label="Visited (now enquiries)" />
+        <Stat value={(list.summary ?? summary).total - (list.summary ?? summary).converted} of={list.summary ? summary.total - summary.converted : undefined} tone="text-amber" label="Not visited yet" />
       </div>
       <div className="panel table-panel">
         <ListToolbar list={list} exportList={'calls'} placeholder="Search name, phone, status or remarks…" dateLabel="Call date"
@@ -151,12 +161,15 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
             { key: 'name', label: 'Name A–Z', dir: 'asc' }, { key: 'followup', label: 'Follow-up soonest', dir: 'asc' },
             { key: 'fee', label: 'Proposed fee, highest', dir: 'desc' }, { key: 'interest', label: 'Most interested', dir: 'desc' },
           ]} />
+        {picks && <SimpleBulk sel={sel} noun={sel.count === 1 ? 'call' : 'calls'} exportList={canExportPicked ? 'calls' : undefined} query={list.query} label={(id) => list.rows.find((r) => r.id === id)?.name ?? ''} notify={notify} onDone={() => {}}
+          del={canDelete ? { text: 'Each call is removed from the call log (it waits 30 days in the Recycle Bin). A call that is already an enquiry is not deleted and is named afterwards.', run: bulkDeleteCallsAction } : undefined} />}
         <div className="table-scroll">
           <table>
-            <thead><tr><th>S.No.</th>{showBranch && <th>Branch</th>}<SortTh list={list} k="date" first="desc">Date</SortTh><SortTh list={list} k="name">Caller</SortTh><th>Interested in</th><th>Status</th><SortTh list={list} k="interest" first="desc">Interest / category</SortTh><SortTh list={list} k="followup">Next follow-up</SortTh><th>Taken by</th><th>Actions</th></tr></thead>
+            <thead><tr>{picks && <SelectAllTh sel={sel} />}<th>S.No.</th>{showBranch && <th>Branch</th>}<SortTh list={list} k="date" first="desc">Date</SortTh><SortTh list={list} k="name">Caller</SortTh><th>Interested in</th><th>Status</th><SortTh list={list} k="interest" first="desc">Interest / category</SortTh><SortTh list={list} k="followup">Next follow-up</SortTh><th>Taken by</th><th>Actions</th></tr></thead>
             <tbody>
               {list.rows.map((r, i) => (
-                <tr key={r.id}>
+                <tr key={r.id} className={sel.isOn(r.id) ? 'row-picked' : undefined}>
+                  {picks && <SelectTd sel={sel} id={r.id} label={r.name ?? 'call'} />}
                   <td>{list.page * list.size + i + 1}</td>
                   {showBranch && <td title={r.branchName ?? ''}><strong className="id-text">{r.branchCode ?? '—'}</strong></td>}
                   <td>{fmt(r.calledAt)}</td>
@@ -175,7 +188,7 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
                   </td>
                 </tr>
               ))}
-              {!list.rows.length && !list.loading && <tr><td colSpan={showBranch ? 10 : 9} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No calls match these filters.' : 'No calls logged yet.'}</td></tr>}
+              {!list.rows.length && !list.loading && <tr><td colSpan={(showBranch ? 10 : 9) + (picks ? 1 : 0)} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No calls match these filters.' : 'No calls logged yet.'}</td></tr>}
             </tbody>
           </table>
         </div>

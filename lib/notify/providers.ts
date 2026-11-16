@@ -1,9 +1,12 @@
 // One interface, swapped by configuration (insti.md §7). Adapters call the vendor HTTP API directly.
 // Settings come from Settings → E-mail / WhatsApp & SMS (saved in app_config), falling back to the server's
 // environment variables (EMAIL_USER, WHATSAPP_TOKEN, MSG91_AUTH_KEY...) when nothing is saved there.
-// E-mail is per branch: mail sent for a branch goes out from that branch's own server (Settings → Branch e-mail)
-// once it is set up there; until then, from the central one.
-import { branchEmailReady, getBranchEmail, getConfig, type Channel, type EmailConfig, type SmsConfig, type WhatsAppConfig } from '@/lib/config/store'
+// Per branch, head office chooses for each channel the central settings or the branch's own (Settings → Branch
+// channels; providerFor below says what happens while a branch's own is not set up).
+import {
+  branchEmailReady, getBranchChannels, getBranchEmail, getBranchSms, getBranchWhatsapp, getConfig, smsReady, waIsMeta, whatsappReady,
+  type Channel, type EmailConfig, type SmsConfig, type WhatsAppConfig, type WhatsAppSecrets,
+} from '@/lib/config/store'
 import { emailHtml, emailText, LOGO_CID, logoPng } from './layout'
 import { assertPublicHost } from '@/lib/net-guard'
 import { WA_MESSAGES, waMessageFor, waParams } from './whatsapp'
@@ -181,32 +184,43 @@ const sendgrid: Provider | null =
       }
     : null
 
+/** A WhatsApp provider from its settings, or null when they are switched off or incomplete. */
+function waProvider(c: WhatsAppConfig, s: WhatsAppSecrets): Provider | null {
+  if (!whatsappReady(c, s)) return null
+  // a Meta setup saved before AiSensy was offered has no provider of its own and keeps working as it was
+  return waIsMeta(c, s) ? whatsapp(c, s.token!) : aisensy(c, s.apiKey!)
+}
+
 /**
  * The provider for a channel, or null when that channel is not set up or switched off (messages then stay queued).
- * `branchId`: whose mail this is. E-mail then goes out from that branch's own server when it has one set up.
+ * `branchId`: whose message this is. Head office chooses per branch and channel (Settings → Branch channels) whether
+ * it goes through the central settings ('central') or the branch's own server or account ('own'):
+ * - e-mail on 'own' goes out from the branch's mail server once it is set up; until then from the central one (as
+ *   before: the branch is held by the set-up gate meanwhile, so only its logins and the like are mailed centrally).
+ * - WhatsApp / SMS on 'own' go out only from the branch's own account. There is no fall-back to head office's: a
+ *   branch head office put on its own account is billed there and its students know its number, so until it is set
+ *   up the messages wait in the queue (event WhatsApps are not even made: see waOn) rather than spend head office's
+ *   credit under head office's name.
  */
 export async function providerFor(channel: Channel, branchId?: string | null): Promise<Provider | null> {
   // Test servers (MESSAGES=off): nothing leaves the panel, whatever Settings hold. Messages stay queued, as when a
   // channel is not set up — a copy of real data with live WhatsApp keys must never message real students.
   if (process.env.MESSAGES === 'off') return null
+  const own = !!branchId && (await getBranchChannels(branchId))[channel] === 'own'
   if (channel === 'email') {
-    if (branchId) {
-      const b = await getBranchEmail(branchId)
+    if (own) {
+      const b = await getBranchEmail(branchId!)
       if (branchEmailReady(b)) return smtp(b.config, b.secrets.password!, 'branch-smtp')
     }
     const { config: c, secrets: s } = await getConfig('email')
     return c.enabled && c.host && c.user && s.password ? smtp(c, s.password) : sendgrid
   }
   if (channel === 'whatsapp') {
-    const { config: c, secrets: s } = await getConfig('whatsapp')
-    if (!c.enabled) return null
-    // a Meta setup saved before AiSensy was offered has no provider of its own and keeps working as it was
-    const meta = c.provider === 'meta' || (!s.apiKey && !!s.token && !!c.phoneNumberId)
-    if (meta) return c.phoneNumberId && s.token ? whatsapp(c, s.token) : null
-    return s.apiKey ? aisensy(c, s.apiKey) : null
+    const { config: c, secrets: s } = own ? await getBranchWhatsapp(branchId!) : await getConfig('whatsapp')
+    return waProvider(c, s)
   }
-  const { config: c, secrets: s } = await getConfig('sms')
-  return c.enabled && c.templateId && s.authKey ? sms(c, s.authKey) : null
+  const { config: c, secrets: s } = own ? await getBranchSms(branchId!) : await getConfig('sms')
+  return smsReady(c, s) ? sms(c, s.authKey!) : null
 }
 
 /** The channels fee reminders go out on (Settings → Reminders). */

@@ -10,6 +10,7 @@ import { usePathname } from 'next/navigation'
 import { Ban, CheckCircle2, FileBadge, QrCode, RotateCcw, Search, Send, ShieldCheck, Wrench, X } from 'lucide-react'
 import { approveCertificateAction, bulkIssueCertificatesAction, certificateWordingAction, clearCertificateFeesAction, fixAndIssueCertificateAction, setVerifyPageModeAction, rejectCertificateAction, removeRecordAction, requestCertificateAction, revokeCertificateAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
+import { Stat } from '@/components/summary-cards'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { CertDesk, CertDeskRow, CertStage } from '@/modules/certificates/documents'
@@ -72,6 +73,8 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
   }
 
   const isIssue = list === 'issue'
+  // the cards: with a search, tab or filter on, what the list shows, with the number without any filter under it
+  const card = (k: keyof NonNullable<CertDesk['cards']>['all']) => (d.cards ? { value: d.cards.filtered[k], of: d.cards.all[k] } : { value: d.counts[k] })
   const chips: [string, string, number][] = isIssue
     ? [['', 'All', d.total], ['ready', 'Ready to issue', d.counts.ready], ['pending', 'Pending', d.counts.pending], ['issued', 'Issued', d.counts.issued], ['revoked', 'Revoked', d.counts.revoked]]
     : [['', 'All', d.total], ['none', 'Not requested', d.counts.none], ['waiting', 'Waiting for accounts', d.counts.waiting], ['approved', 'Approved by accounts', d.counts.approved], ['issued', 'Issued', d.counts.issued], ['rejected', 'Rejected', d.counts.rejected]]
@@ -96,16 +99,16 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
 
       <div className="table-summary">
         {isIssue ? (<>
-          <div><strong className="text-blue">{d.counts.ready}</strong><span>Ready to issue</span></div>
-          <div><strong className="text-amber">{d.counts.pending}</strong><span>Pending</span></div>
-          <div><strong className="text-green">{d.counts.issued}</strong><span>Issued</span></div>
-          <div><strong>{d.counts.revoked}</strong><span>Revoked</span></div>
+          <Stat {...card('ready')} tone="text-blue" label="Ready to issue" />
+          <Stat {...card('pending')} tone="text-amber" label="Pending" />
+          <Stat {...card('issued')} tone="text-green" label="Issued" />
+          <Stat {...card('revoked')} label="Revoked" />
         </>) : (<>
-          <div><strong>{d.counts.none}</strong><span>Not requested yet</span></div>
-          <div><strong className="text-amber">{d.counts.waiting}</strong><span>Waiting for accounts</span></div>
-          <div><strong className="text-blue">{d.counts.approved}</strong><span>Approved by accounts</span></div>
-          <div><strong className="text-green">{d.counts.issued}</strong><span>Issued</span></div>
-          <div><strong className="text-red">{d.counts.due}</strong><span>Students with fees due</span></div>
+          <Stat {...card('none')} label="Not requested yet" />
+          <Stat {...card('waiting')} tone="text-amber" label="Waiting for accounts" />
+          <Stat {...card('approved')} tone="text-blue" label="Approved by accounts" />
+          <Stat {...card('issued')} tone="text-green" label="Issued" />
+          <Stat {...card('due')} tone="text-red" label="Students with fees due" />
         </>)}
       </div>
 

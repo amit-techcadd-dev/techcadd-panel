@@ -18,6 +18,7 @@ import { Pager } from '@/components/pager'
 import { storeSize } from '@/components/use-paged-list'
 import { useNotify } from '@/components/panel-shell'
 import { inr, ProfitBars, ProfitLegend } from '@/components/profit-bars'
+import { Stat } from '@/components/summary-cards'
 import type { ExpenseCategory, ExpenseReport, ExpenseRow } from '@/modules/expenses/service'
 
 const MAX_MB = 5
@@ -111,10 +112,11 @@ export function ExpensesPanel({ report: r, budgets, allBudgets, month, today, br
       </div>
 
       <div className="table-summary">
-        <div><strong className="text-red">{inr(r.total)}</strong><span>Expenses · {r.count} entr{r.count === 1 ? 'y' : 'ies'}{filtered ? ' (filtered)' : ''}</span></div>
+        {/* a branch, category or search on: the small "of" number is the whole period without it */}
+        <Stat value={r.total} of={r.unfiltered?.total} format={inr} tone="text-red" label={`Expenses · ${r.count}${r.unfiltered ? ` of ${r.unfiltered.count}` : ''} entr${r.count === 1 ? 'y' : 'ies'}${filtered ? ' (filtered)' : ''}`} />
         {can.collection && <>
-          <div><strong className="text-green">{inr(r.collected)}</strong><span>Fees collected</span></div>
-          <div><strong className={r.net < 0 ? 'text-red' : 'text-green'}>{inr(r.net)}</strong><span>Net profit{filtered ? ' (against the filtered expenses)' : ''}{r.collected ? ` · ${Math.round((r.net * 100) / r.collected)}% margin` : ''}</span></div>
+          <Stat value={r.collected} of={r.unfiltered?.collected} format={inr} tone="text-green" label="Fees collected" />
+          <Stat value={r.net} of={r.unfiltered?.net} format={inr} tone={r.net < 0 ? 'text-red' : 'text-green'} label={`Net profit${filtered ? ' (against the filtered expenses)' : ''}${r.collected ? ` · ${Math.round((r.net * 100) / r.collected)}% margin` : ''}`} />
         </>}
       </div>
 

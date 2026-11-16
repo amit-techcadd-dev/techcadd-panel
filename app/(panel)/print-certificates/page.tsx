@@ -10,5 +10,5 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
   const sp = await searchParams
   const filters = { q: (sp.q ?? '').slice(0, 80), status: sp.status === 'printed' || sp.status === 'all' ? sp.status : 'waiting' }
   const data = await withTenant(actor, (tx) => printQueue(tx, actor, { status: filters.status === 'all' ? '' : filters.status, q: filters.q, branchId: actor.branchId }))
-  return <PrintDesk data={data} filters={filters} canPrint={ok('update', 'printing')} showBranch={isSuper && !actor.branchId} />
+  return <PrintDesk data={data} filters={filters} canPrint={ok('update', 'printing')} canMark={ok('complete', 'printing')} showBranch={isSuper && !actor.branchId} />
 }

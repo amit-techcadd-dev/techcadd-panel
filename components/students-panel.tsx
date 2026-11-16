@@ -11,6 +11,7 @@ import { DetailsModal, Modal as WideModal } from '@/components/registration-moda
 import { ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
+import { cardCounts, Stat } from '@/components/summary-cards'
 import type { Summaries } from '@/modules/reports/service'
 import { Err, Modal } from '@/components/modal'
 import type { CertOverviewRow } from '@/modules/certificates/service'
@@ -60,6 +61,7 @@ export function StudentsPanel({ list, batchesView, initialTab, notify }: { list:
 
 function StudentsList({ rows, total, summary, departments, canCreateLogin, canResetLogin, canToggleLogin, canSeeAttendance, canComplete, notify, top }: ListProps & { notify?: (m: string) => void; top?: React.ReactNode }) {
   const list = usePagedList({ rows, total }, queryStudentsAction)
+  const cards = cardCounts(summary, list.summary) // the cards recount for the search and filters, with the original under them
   const [loginFor, setLoginFor] = useState<CertOverviewRow | null>(null)
   // a student's portal login: reset its password, or turn it off / on (looked after here, not under Users & Staff)
   const [manage, setManage] = useState<{ row: CertOverviewRow; mode: 'reset' | 'toggle' } | null>(null)
@@ -74,10 +76,10 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canRe
       {top}
       <div className="page-heading"><div><p className="eyebrow">Management / Students</p><h1>Students &amp; certificates</h1><p className="subheading">A certificate needs zero fee balance, the attendance minimum and an approved capstone. Blockers are shown exactly.</p></div></div>
       <div className="table-summary">
-        <div><strong>{summary.total.toLocaleString('en-IN')}</strong><span>Registrations</span></div>
-        <div><strong className="text-green">{summary.eligible}</strong><span>Eligible now</span></div>
-        <div><strong className="text-amber">{summary.awaiting}</strong><span>Awaiting approval</span></div>
-        <div><strong className="text-blue">{summary.issued}</strong><span>Issued</span></div>
+        <Stat {...cards('total')} label="Registrations" />
+        <Stat {...cards('eligible')} tone="text-green" label="Eligible now" />
+        <Stat {...cards('awaiting')} tone="text-amber" label="Awaiting approval" />
+        <Stat {...cards('issued')} tone="text-blue" label="Issued" />
       </div>
       <div className="panel table-panel">
         <ListToolbar list={list} exportList={'students'} placeholder="Search name, phone, registration ID or certificate no.…" dateLabel="Enrolled"

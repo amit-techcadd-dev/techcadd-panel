@@ -16,17 +16,26 @@ export type PrintRow = {
   /** every certificate this row needs is printed */
   printed: boolean
 }
-export type PrintQueue = { rows: PrintRow[]; total: number; counts: { waiting: number; printed: number; all: number } }
+export type PrintQueue = {
+  rows: PrintRow[]; total: number; counts: { waiting: number; printed: number; all: number }
+  /** only with a search on: the same counts without it (the cards show them as "of …") */
+  unsearched: { waiting: number; printed: number; all: number } | null
+}
 
 const LIMIT = 300
 
-export async function printQueue(tx: Tx, actor: Actor, q: { status?: string; q?: string; branchId: string | null }): Promise<PrintQueue> {
-  assertCan(actor, 'read', 'printing')
+/** The queue's search and branch: what the list shows, and what "Mark all as printed" marks. */
+function queueWhere(q: { q?: string; branchId: string | null }): SQL {
   const term = q.q?.trim()
   const like = term ? `%${term.replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null
   const where: SQL[] = [sql`not ce.is_revoked`, sql`(${q.branchId}::uuid is null or ce.branch_id = ${q.branchId}::uuid)`]
   if (like) where.push(sql`(p.first_name || ' ' || coalesce(p.last_name, '') ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like} or ce.cert_no ilike ${like})`)
-  const base = sql.join(where, sql` and `)
+  return sql.join(where, sql` and `)
+}
+
+export async function printQueue(tx: Tx, actor: Actor, q: { status?: string; q?: string; branchId: string | null }): Promise<PrintQueue> {
+  assertCan(actor, 'read', 'printing')
+  const base = queueWhere(q)
   const printed = sql`(pc.n > 0 and (not r.project_certificate or pp.n > 0))`
   const filters = [base]
   if (q.status === 'waiting') filters.push(sql`not ${printed}`)
@@ -58,9 +67,16 @@ export async function printQueue(tx: Tx, actor: Actor, q: { status?: string; q?:
   const num = (v: unknown) => Number(v ?? 0)
   const toMark = (n: unknown, at: unknown, by: unknown): PrintMark => (num(n) ? { at: String(at), by: (by as string) ?? null, times: num(n) } : null)
   const counts = { waiting: num(c?.waiting), printed: num(c?.printed), all: num(c?.all) }
+  // with a search on, the cards also show the numbers without it (the branch only)
+  let unsearched: PrintQueue['unsearched'] = null
+  if (q.q?.trim()) {
+    const [u] = (await tx.execute<Record<string, number>>(sql`
+      select count(*)::int as all, count(*) filter (where not ${printed})::int as waiting, count(*) filter (where ${printed})::int as printed ${FROM} where ${queueWhere({ branchId: q.branchId })}`)).rows
+    unsearched = { waiting: num(u?.waiting), printed: num(u?.printed), all: num(u?.all) }
+  }
   return {
     total: q.status === 'waiting' ? counts.waiting : q.status === 'printed' ? counts.printed : counts.all,
-    counts,
+    counts, unsearched,
     rows: rows.map((r) => ({
       certificateId: String(r.id), certNo: String(r.cert_no), issuedAt: String(r.issued_at), hash: String(r.verification_hash),
       name: String(r.name), regNo: String(r.reg_no), course: String(r.course), branch: String(r.branch), projectCertificate: !!r.project_certificate,
@@ -80,6 +96,10 @@ export async function waitingToPrint(tx: Tx): Promise<number> {
 /** The certificate about to be downloaded to print: one of this branch's (RLS), still valid, and the kind it has. */
 export async function certificateToPrint(tx: Tx, actor: Actor, certificateId: string, kind: PrintKind) {
   assertCan(actor, 'update', 'printing')
+  return findToPrint(tx, certificateId, kind)
+}
+
+async function findToPrint(tx: Tx, certificateId: string, kind: PrintKind) {
   if (!/^[0-9a-f-]{36}$/i.test(certificateId)) throw new Error('Certificate not found')
   const [c] = (await tx.execute<{ id: string; branch_id: string; cert_no: string; hash: string; is_revoked: boolean; project: boolean }>(sql`
     select ce.id, ce.branch_id, ce.cert_no, ce.verification_hash as hash, ce.is_revoked, r.project_certificate as project
@@ -96,4 +116,39 @@ export async function recordPrint(tx: Tx, actor: Actor, certificateId: string, k
   await tx.execute(sql`insert into certificate_prints (certificate_id, branch_id, kind, printed_by) values (${c.id}, ${c.branchId}, ${kind}, ${actor.userId})`)
   await audit(tx, actor, { action: 'print', entity: 'certificate', entityId: c.id, after: { certNo: c.certNo, kind } })
   return c
+}
+
+/**
+ * Marked printed by hand, without downloading (printed elsewhere, or a pile printed before the queue existed): a print
+ * row for each kind this certificate needs that has none yet (course, and project when the student has one). Its own
+ * tick, printing:complete. Returns the kinds it marked: none when everything was printed already.
+ */
+export async function markPrinted(tx: Tx, actor: Actor, certificateId: string): Promise<PrintKind[]> {
+  assertCan(actor, 'complete', 'printing')
+  const c = await findToPrint(tx, certificateId, 'course')
+  const [r] = (await tx.execute<{ project: boolean; course_n: number; project_n: number }>(sql`
+    select r.project_certificate as project,
+      (select count(*)::int from certificate_prints x where x.certificate_id = ce.id and x.kind = 'course') as course_n,
+      (select count(*)::int from certificate_prints x where x.certificate_id = ce.id and x.kind = 'project') as project_n
+    from certificates ce join registrations r on r.id = ce.registration_id where ce.id = ${c.id}`)).rows
+  const kinds: PrintKind[] = [...(Number(r?.course_n) ? [] : ['course' as const]), ...(r?.project && !Number(r?.project_n) ? ['project' as const] : [])]
+  for (const kind of kinds) {
+    await tx.execute(sql`insert into certificate_prints (certificate_id, branch_id, kind, printed_by) values (${c.id}, ${c.branchId}, ${kind}, ${actor.userId})`)
+    await audit(tx, actor, { action: 'print', entity: 'certificate', entityId: c.id, after: { certNo: c.certNo, kind, how: 'marked by hand, not downloaded' } })
+  }
+  return kinds
+}
+
+/** The most "Mark all as printed" marks in one go. */
+export const MARK_ALL_MAX = 1000
+
+/** The certificates still waiting to be printed that match the queue's search (and branch), oldest issued first. */
+export async function waitingIds(tx: Tx, actor: Actor, q: { q?: string; branchId: string | null }): Promise<string[]> {
+  assertCan(actor, 'read', 'printing')
+  const rows = (await tx.execute<{ id: string }>(sql`
+    select ce.id from certificates ce join registrations r on r.id = ce.registration_id join persons p on p.id = r.person_id
+    where ${queueWhere(q)} and (not exists (select 1 from certificate_prints x where x.certificate_id = ce.id and x.kind = 'course')
+      or (r.project_certificate and not exists (select 1 from certificate_prints x where x.certificate_id = ce.id and x.kind = 'project')))
+    order by ce.issued_at limit ${MARK_ALL_MAX}`)).rows
+  return rows.map((x) => String(x.id))
 }

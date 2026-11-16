@@ -14,6 +14,7 @@ export const ACTIONS = [
   'read', 'pii', 'money', 'idproof', 'all', 'create', 'update', 'followup', 'fee', 'status', 'backdate', 'members', 'trainer', 'plan', 'discount', 'request',
   'approve', 'reject', 'complete', 'clear', 'assign', 'activate', 'staff', 'roles', 'password', 'numbering', 'refund', 'cancel', 'print', 'campaigns',
   'security', 'integrations', 'letters', 'categories', 'budget', 'import', 'maintenance', 'payout', 'commission', 'export', 'restore', 'delete', 'course',
+  'channels', 'whatsapp', 'sms',
 ] as const
 export type Action = (typeof ACTIONS)[number]
 export type Perm = `${Resource}:${Action}`
@@ -60,6 +61,7 @@ const SPEC: Record<Resource, Spec> = {
     update: ['Edit rules', 'Change the business rules (minimum first payment, reminders, attendance needed…).'],
     security: ['Sign-in security', 'See the sign-in history, block or trust addresses and unlock locked accounts.'],
     integrations: ['E-mail, WhatsApp & connections', 'Set up the e-mail, WhatsApp and SMS senders, scheduled jobs, webhooks and API keys.'],
+    channels: ['Branch channels', 'Choose for each branch whether its e-mail, WhatsApp and SMS go through head office’s settings or the branch’s own server or account (Settings → Branch channels).'],
     letters: ['Letter companies & signatures', 'Keep the letter companies (changing them is for head office) and the signatures printed on certificates and letters. The wording of the letters has its own ticks: Letter templates.'],
     maintenance: ['Maintenance mode', 'Switch the whole panel to maintenance (head office): everyone else, staff, trainers and students, sees the maintenance page; certificate verification (link or QR) keeps working.'],
   } },
@@ -255,8 +257,10 @@ const SPEC: Record<Resource, Spec> = {
   overdue: { label: 'Overdue escalations', about: 'Leads and fees past their date go up to the branch manager, then to head office.', actions: {
     read: ['Receive escalations', 'Receive what is escalated to the branch manager: counts on the dashboard and bell, and the morning e-mail.'],
   } },
-  branchmail: { label: 'Branch e-mail', about: 'The branch’s own mail server, so its e-mails go out from the branch’s address.', actions: {
-    update: ['Set up', 'Set up and change the branch e-mail.'],
+  branchmail: { label: 'Branch e-mail & messaging', about: 'The branch’s own mail server, WhatsApp and SMS accounts, so its messages go out from the branch (where head office has put that channel on the branch’s own).', actions: {
+    update: ['Set up e-mail', 'Set up and change the branch e-mail.'],
+    whatsapp: ['Set up WhatsApp', 'Set up and change the branch’s own WhatsApp account (AiSensy or Meta), when head office has put the branch on its own WhatsApp.'],
+    sms: ['Set up SMS', 'Set up and change the branch’s own SMS account (MSG91), when head office has put the branch on its own SMS.'],
   } },
   recycle: { label: 'Recycle Bin', about: 'Deleted records wait here 30 days. Everyone sees what they deleted.', actions: {
     read: ['See the branch’s', 'See everything deleted in the branch (not only one’s own).'],
@@ -303,6 +307,7 @@ const SPEC: Record<Resource, Spec> = {
   printing: { label: 'Certificate printing', about: 'Print Certificates: every certificate issued, waiting to be printed.', actions: {
     read: ['See the queue', 'See what is waiting to be printed and what was printed (when, by whom).'],
     update: ['Download to print', 'Download a certificate to print; the download marks it printed.'],
+    complete: ['Mark printed', 'Mark certificates printed without downloading them (printed elsewhere): the ones picked, or every one waiting.'],
   } },
 }
 /** The short label of each tick (the Roles & Permissions grid). */
@@ -338,7 +343,7 @@ export type RoleDef = { key: string; name: string; description: string; kind: Ro
 const p = (r: Resource, ...a: Action[]) => a.map((x) => `${r}:${x}` as Perm)
 /** Shared by every branch (the branch list, roles, courses, global rules and connections), so only head office holds these. */
 const HEAD_OFFICE: Perm[] = [...p('branch', 'read', 'create', 'update', 'activate', 'staff', 'numbering', 'delete'), ...p('role', 'read', 'update'), ...p('catalog', 'update', 'approve', 'delete'),
-  ...p('setting', 'update', 'security', 'integrations', 'letters', 'maintenance'), ...p('weblead', 'assign', 'import'), ...p('broadcast', 'campaigns'),
+  ...p('setting', 'update', 'security', 'integrations', 'channels', 'letters', 'maintenance'), ...p('weblead', 'assign', 'import'), ...p('broadcast', 'campaigns'),
   ...p('teaching', 'approve'), ...p('certificate', 'delete'), ...p('expense', 'categories'), ...p('b2b', 'read', 'create', 'update', 'assign', 'payout', 'commission', 'import', 'export'), ...p('recycle', 'read', 'update', 'delete'),
   ...p('campus', 'read', 'staff', 'approve', 'assign', 'complete', 'update', 'create', 'plan', 'export', 'delete'), ...p('collegelead', 'assign', 'import'), ...p('lettertemplate', 'read', 'create', 'update', 'delete')]
 /** A branch manager runs the branch but does not teach (is not listed as a trainer). */
@@ -369,7 +374,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
     ...p('catalog', 'read'), ...p('user', 'read', 'update', 'export'), ...p('registration', 'read', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'),
     ...p('internship', 'read', 'create', 'update', 'approve', 'cancel', 'delete'), ...p('announcement', 'read')] },
   { key: 'printing', name: 'Printing', kind: 'staff', locked: false, description: 'Prints the certificates: each one issued shows up in their queue; downloading it marks it printed.', perms: [
-    ...p('printing', 'read', 'update')] },
+    ...p('printing', 'read', 'update', 'complete')] },
   { key: 'trainer', name: 'Trainer', kind: 'staff', locked: false, description: 'Their own batches: classes and syllabus, notes, attendance, tests and marks, capstone sign-off and students’ project help.', perms: [
     ...p('catalog', 'read'), ...p('registration', 'read', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'), ...p('batch', 'read'), ...p('attendance', 'read', 'create'),
     ...p('assessment', 'read', 'create', 'approve', 'delete'), ...p('teaching', 'read', 'create'), ...p('certificate', 'read', 'export'), ...p('internship', 'read'), ...p('event', 'read'), ...p('announcement', 'read')] },

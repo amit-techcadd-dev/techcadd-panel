@@ -25,6 +25,12 @@ function readQuery(raw: string | null): ListQuery {
   } catch { return {} }
 }
 
+/** The rows ticked on the screen (?ids=a,b,c): at most 200 uuids; anything else in the list is ignored. */
+function readIds(raw: string | null): Set<string> | undefined {
+  if (!raw) return undefined
+  return new Set(raw.split(',').map((x) => x.trim().toLowerCase()).filter((x) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x)).slice(0, 200))
+}
+
 // Downloads a list as Excel, CSV or PDF: GET /api/export?list=fees&format=xlsx&query={...}
 // Only for those who may open the list's page and have its Download tick; every download is written to the activity log.
 export async function GET(req: Request) {
@@ -36,16 +42,18 @@ export async function GET(req: Request) {
   if (b.mustChange || b.session.role === 'student' || !b.modules.includes(def.module)) return new Response('Forbidden', { status: 403 })
   if (!b.ok(def.perm[0], def.perm[1])) return new Response('Downloading this list needs its “Download” tick (Roles & permissions)', { status: 403 })
   const query = readQuery(url.searchParams.get('query'))
+  const ids = def.byIds ? readIds(url.searchParams.get('ids')) : undefined
+  if (ids && !ids.size) return new Response('No valid rows were picked', { status: 400 })
   try {
     const rows = await withTenant(b.actor, async (tx) => {
-      const r = await def.rows(tx, b.actor, query)
-      await audit(tx, b.actor, { action: 'export', entity: 'list', after: { list: url.searchParams.get('list'), format, rows: r.length, query } })
+      const r = await def.rows(tx, b.actor, query, ids)
+      await audit(tx, b.actor, { action: 'export', entity: 'list', after: { list: url.searchParams.get('list'), format, rows: r.length, query, ...(ids ? { picked: ids.size } : {}) } })
       return r
     })
     const filters = [query.q && `search “${query.q}”`, query.from && `from ${query.from}`, query.to && `to ${query.to}`, ...Object.entries(query.f ?? {}).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`)].filter(Boolean).join(' · ')
     const sheet: Sheet = {
       title: def.title, columns: def.columns, rows: rows.slice(0, MAX_ROWS),
-      subtitle: [b.user.branchName, filters, rows.length >= MAX_ROWS ? `first ${MAX_ROWS.toLocaleString('en-IN')} rows only` : ''].filter(Boolean).join(' · '),
+      subtitle: [b.user.branchName, filters, ids ? `${rows.length} picked row${rows.length === 1 ? '' : 's'}` : '', rows.length >= MAX_ROWS ? `first ${MAX_ROWS.toLocaleString('en-IN')} rows only` : ''].filter(Boolean).join(' · '),
     }
     const body = format === 'xlsx' ? toXlsx(sheet) : format === 'csv' ? toCsv(sheet) : await toPdf(sheet)
     const name = `${def.title.replace(/[^\w]+/g, '-').replace(/^-|-$/g, '')}-${b.user.branchName.replace(/[^\w]+/g, '-')}-${todayIST()}.${format}`

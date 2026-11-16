@@ -7,7 +7,7 @@ import { audit } from '@/lib/audit'
 import type { ListQuery } from '@/lib/list-query'
 import { cleanQuery, inRange, orderFrom, escapeLike } from '@/lib/list-query-sql'
 import { assertCan, can } from '@/lib/auth/permissions'
-import { auditLogs, branches, callFollowups, calls, courses, departments, enquiries, enquiryEvents, leadCategories, lookups, personOccupations, persons, users } from '@/lib/db/schema'
+import { auditLogs, branches, callFollowups, calls, courses, departments, enquiries, enquiryEvents, leadCategories, lookups, personOccupations, persons, registrations, users } from '@/lib/db/schema'
 import type { EnquiryStatus } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { nextEnquiryNo } from '@/lib/numbering'
@@ -399,7 +399,8 @@ export async function listEnquiries(
   tx: Tx,
   actor: Actor,
   // visited: true = the Enquiries screen (came to the office), false = the Leads screen (not visited yet), absent = both
-  opts: { q?: string; status?: EnquiryStatus; mine?: boolean; visited?: boolean; limit?: number; offset?: number; query?: ListQuery } = {},
+  // summary: also recount the Visited enquiries cards (one more query; only the list screen asks)
+  opts: { q?: string; status?: EnquiryStatus; mine?: boolean; visited?: boolean; limit?: number; offset?: number; query?: ListQuery; summary?: boolean } = {},
 ) {
   // My Leads: a telecaller works their own queue with "Work own queue" (Lead distribution) alone
   if (!(opts.mine && can(actor, 'read', 'lead'))) assertCan(actor, 'read', 'enquiry')
@@ -411,7 +412,8 @@ export async function listEnquiries(
   const call = c.one(['done', 'pending'] as const, 'call')
   const visited = opts.visited === undefined ? c.one(['yes', 'no'] as const, 'visited') : opts.visited ? 'yes' : 'no'
   const name = sql<string>`trim(${persons.firstName} || ' ' || coalesce(${persons.lastName}, ''))`
-  const where = and(
+  // base: every condition but the dates (the Visited enquiries cards count registrations by their own date)
+  const base = and(
     status ? eq(enquiries.status, status) : undefined,
     opts.mine ? eq(enquiries.assignedTo, actor.userId) : undefined, // "My leads": only what is assigned to me (any branch)
     c.like
@@ -434,9 +436,9 @@ export async function listEnquiries(
     c.id('wants') ? eq(enquiries.interestedBranchId, c.id('wants')!) : undefined,
     c.id('category') ? eq(enquiries.categoryId, c.id('category')!) : undefined,
     followUpWhere(enquiries.nextFollowUp, c.f('follow')),
-    // The Visited enquiries screen works by the date of the visit; everywhere else by the date the enquiry was added.
-    inRange(opts.visited === true ? sql`coalesce(${enquiries.visitedAt}, ${enquiries.createdAt})` : enquiries.createdAt, c.from, c.to),
   )
+  // The Visited enquiries screen works by the date of the visit; everywhere else by the date the enquiry was added.
+  const where = and(base, inRange(opts.visited === true ? sql`coalesce(${enquiries.visitedAt}, ${enquiries.createdAt})` : enquiries.createdAt, c.from, c.to))
   const fee = sql<number | null>`coalesce(${enquiries.actualFee}, ${enquiries.proposedFee})`
   const order = orderFrom(
     { created: enquiries.createdAt, no: enquiries.enquiryNo, name: sql`lower(${name})`, followup: enquiries.nextFollowUp, status: enquiries.status, fee, interest: enquiries.interestPct },
@@ -479,12 +481,38 @@ export async function listEnquiries(
     .orderBy(order)
     .limit(opts.limit ?? 25)
     .offset(opts.offset ?? 0)
-  const [{ n }] = await tx
-    .select({ n: sql<number>`count(*)::int` })
+  // the same count also recounts the page's cards (Summaries['enquiries']) for this search and these filters
+  const [k] = await tx
+    .select({
+      n: sql<number>`count(*)::int`,
+      new: sql<number>`(count(*) filter (where ${enquiries.status} = 'new'))::int`,
+      followUp: sql<number>`(count(*) filter (where ${enquiries.status} = 'follow_up'))::int`,
+      joined: sql<number>`(count(*) filter (where ${enquiries.status} = 'joined'))::int`,
+      // Visited enquiries: visited in the period and not registered by its end (as visitSummary counts it)
+      notRegistered: opts.visited === true && opts.summary
+        ? sql<number>`(count(*) filter (where not exists (select 1 from registrations r where r.enquiry_id = ${enquiries.id} and ${c.to ? sql`r.created_at < ${c.to}::date + 1` : sql`true`})))::int`
+        : sql<number>`0`,
+    })
     .from(enquiries)
     .innerJoin(persons, eq(persons.id, enquiries.personId))
     .where(where)
-  return { rows, total: n }
+  const n = Number(k.n)
+  const summary: { total: number; new: number; followUp: number; joined: number; visits?: VisitSummary } = { total: n, new: Number(k.new), followUp: Number(k.followUp), joined: Number(k.joined) }
+  if (opts.visited === true && opts.summary) {
+    // Visited enquiries cards (see visitSummary): a registration counts in the period it was made, even after an earlier visit
+    const visitAt = sql`coalesce(${enquiries.visitedAt}, ${enquiries.createdAt})`
+    const [g] = await tx
+      .select({
+        registered: sql<number>`count(*)::int`,
+        earlier: sql<number>`(count(*) filter (where ${c.from ? sql`${visitAt} < ${c.from}::date` : sql`false`}))::int`,
+      })
+      .from(registrations)
+      .innerJoin(enquiries, eq(enquiries.id, registrations.enquiryId))
+      .innerJoin(persons, eq(persons.id, enquiries.personId))
+      .where(and(base, inRange(registrations.createdAt, c.from, c.to)))
+    summary.visits = { visited: n, registered: Number(g.registered), registeredFromEarlier: Number(g.earlier), notRegistered: Number(k.notRegistered) }
+  }
+  return { rows, total: n, summary }
 }
 
 export type VisitSummary = { visited: number; registered: number; registeredFromEarlier: number; notRegistered: number }
@@ -599,8 +627,10 @@ export async function listCalls(tx: Tx, actor: Actor, opts: { q?: string; limit?
 export async function listCallsPage(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number; query?: ListQuery } = {}) {
   const rows = await listCalls(tx, actor, opts)
   const { where } = callsWhere(actor, { ...opts.query, q: opts.query?.q ?? opts.q })
-  const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(calls).leftJoin(persons, eq(persons.id, calls.personId)).where(where)
-  return { rows, total: n }
+  const [{ n, converted }] = await tx.select({ n: sql<number>`count(*)::int`, converted: sql<number>`(count(*) filter (where ${calls.enquiryId} is not null))::int` })
+    .from(calls).leftJoin(persons, eq(persons.id, calls.personId)).where(where)
+  // summary: the Random calls cards (Summaries['calls']) recounted for this search and these filters
+  return { rows, total: n, summary: { total: n, converted: Number(converted) } }
 }
 
 /** Enquiries that can still become a registration (not dead, not already registered). For the registration form's search box. */

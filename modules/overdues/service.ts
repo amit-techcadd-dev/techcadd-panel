@@ -22,7 +22,10 @@ export type Overdues = {
   tab: 'leads' | 'fees'; can: { leads: boolean; fees: boolean }; thresholds: Thresholds
   counts: { leads: Record<'all' | 'owner' | 'manager' | 'headOffice', number>; fees: Record<'all' | 'owner' | 'manager' | 'headOffice', number> & { amount: number } }
   leads: OverdueLead[]; fees: OverdueFee[]; total: number
+  /** The open tab's cards, only with a search or filter on: for what the list shows, and without any filter (amount: fees tab only). */
+  cards?: { filtered: OverdueCards; all: OverdueCards }
 }
+type OverdueCards = Record<'all' | 'owner' | 'manager' | 'headOffice' | 'amount', number>
 
 const LIMIT = 300
 const num = (v: unknown) => Number(v ?? 0)
@@ -123,7 +126,25 @@ export async function overdues(tx: Tx, actor: Actor, q: OverdueQuery = {}): Prom
     }))
   }
   const pick = (c: { all: number; owner: number; manager: number; headOffice: number }) => (lv === undefined ? c.all : [c.owner, c.manager, c.headOffice][lv])
+
+  // The cards of the open tab: with a search or filter on (the level too), counted for what the list shows, next to the
+  // numbers without any (the branch worked in only). One query over the unfiltered rows: the filters are its FILTER clauses.
+  let cards: Overdues['cards']
+  const anyFilter = like || q.mine === '1' || age || lv !== undefined || (!actor.branchId && branch) || (tab === 'leads' && (q.kind === 'enquiry' || q.kind === 'call'))
+  if (anyFilter) {
+    const isFees = tab === 'fees'
+    const on = sql`(${isFees ? feeWhere : leadWhere}) and ${lv === undefined ? sql`true` : sql`x.level = ${lv}`}`
+    const [k] = (await tx.execute<Record<string, unknown>>(sql`select
+        count(*) filter (where ${on})::int as f_all, count(*) filter (where ${on} and x.level = 0)::int as f_owner,
+        count(*) filter (where ${on} and x.level = 1)::int as f_manager, count(*) filter (where ${on} and x.level = 2)::int as f_head,
+        count(*)::int as a_all, count(*) filter (where x.level = 0)::int as a_owner, count(*) filter (where x.level = 1)::int as a_manager, count(*) filter (where x.level = 2)::int as a_head
+        ${isFees ? sql`, coalesce(sum(x.overdue) filter (where ${on}), 0)::bigint as f_amount, coalesce(sum(x.overdue), 0)::bigint as a_amount` : sql``}
+      from (${isFees ? overdueFeesSql(t, sql`(${actor.branchId}::uuid is null or x.branch_id = ${actor.branchId}::uuid)`) : overdueLeadsSql(t, sql`(${actor.branchId}::uuid is null or x.branch_id = ${actor.branchId}::uuid)`)}) x`)).rows
+    const set = (p: 'f' | 'a') => ({ all: num(k?.[`${p}_all`]), owner: num(k?.[`${p}_owner`]), manager: num(k?.[`${p}_manager`]), headOffice: num(k?.[`${p}_head`]), amount: num(k?.[`${p}_amount`]) })
+    cards = { filtered: set('f'), all: set('a') }
+  }
   return {
+    cards,
     tab, can: { leads: canLeads, fees: canFees }, thresholds: t,
     counts: { leads: leadCounts, fees: feeCounts },
     leads, fees, total: pick(tab === 'leads' ? leadCounts : feeCounts),

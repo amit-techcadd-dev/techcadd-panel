@@ -8,6 +8,7 @@ import { usePathname } from 'next/navigation'
 import { AlarmClock, IndianRupee, PhoneCall, Search } from 'lucide-react'
 import type { Level, Overdues } from '@/modules/overdues/service'
 import { useNavRouter } from '@/components/nav-progress'
+import { Stat } from '@/components/summary-cards'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const day = (k: string) => new Date(`${k}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -30,6 +31,8 @@ export function OverduesPanel({ data: d, filters, branches, showBranch, role }: 
   const leads = d.tab === 'leads'
   const c = leads ? d.counts.leads : d.counts.fees
   const mine = role
+  // the cards: with a search or filter on, what the list shows, with the number without any filter under it
+  const card = (k: 'all' | 'owner' | 'manager' | 'headOffice' | 'amount') => (d.cards ? { value: d.cards.filtered[k], of: d.cards.all[k] } : { value: k === 'amount' ? d.counts.fees.amount : c[k] })
   const levels: [string, string, number][] = [['', 'All overdue', c.all], ['head_office', 'With head office', c.headOffice], ['manager', 'With the branch manager', c.manager], ['owner', 'Not escalated yet', c.owner]]
   const rule = leads
     ? `A lead goes to the branch manager ${t.leadManager} day${t.leadManager === 1 ? '' : 's'} after its follow-up date, and to head office after ${t.leadHeadOffice}.`
@@ -52,10 +55,10 @@ export function OverduesPanel({ data: d, filters, branches, showBranch, role }: 
       </div>
 
       <div className="table-summary">
-        <div><strong className="text-violet">{c.headOffice}</strong><span>With head office</span></div>
-        <div><strong className="text-red">{c.manager}</strong><span>With the branch manager</span></div>
-        <div><strong className="text-amber">{c.owner}</strong><span>Not escalated yet</span></div>
-        {leads ? <div><strong>{c.all}</strong><span>Overdue leads</span></div> : <div><strong className="text-red">{inr(d.counts.fees.amount)}</strong><span>Overdue amount</span></div>}
+        <Stat {...card('headOffice')} tone="text-violet" label="With head office" />
+        <Stat {...card('manager')} tone="text-red" label="With the branch manager" />
+        <Stat {...card('owner')} tone="text-amber" label="Not escalated yet" />
+        {leads ? <Stat {...card('all')} label="Overdue leads" /> : <Stat {...card('amount')} format={inr} tone="text-red" label="Overdue amount" />}
       </div>
       {mine && (mine === 'headOffice' ? c.headOffice : c.manager + c.headOffice) > 0 && (
         <p className="fee-note" role="status"><AlarmClock size={14} style={{ verticalAlign: '-2px' }} /> {mine === 'headOffice' ? c.headOffice : c.manager + c.headOffice} {leads ? 'lead' : 'fee'}{(mine === 'headOffice' ? c.headOffice : c.manager + c.headOffice) === 1 ? ' has' : 's have'} reached you. <button type="button" className="link-button" onClick={() => go({ level: mine === 'headOffice' ? 'head_office' : 'manager' })}>Show them</button></p>
