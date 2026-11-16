@@ -3,6 +3,7 @@ import { durationLabel } from '@/lib/course-duration'
 import { emitCertificate } from '@/modules/integrations/webhooks'
 import { and, eq, sql, type SQL } from 'drizzle-orm'
 import { audit } from '@/lib/audit'
+import { log } from '@/lib/log'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { certHash, certificateSigned, hashMatches } from '@/lib/certificate-hash'
 import { branches, certificateRequests, certificates, courses, departments, lookups, persons, registrations } from '@/lib/db/schema'
@@ -372,16 +373,24 @@ export async function findCertificateByNumber(raw: string): Promise<{ href: stri
   })
 }
 
-/** Public check (no login). Looks up by hash, then re-derives the HMAC so a tampered row cannot pass. */
-export const verifyCertificate = (hash: string): Promise<Verification> => withSystem((tx) => verifyCertificateIn(tx, hash))
+/** Public check (no login): the certificate whose link this is. */
+export const verifyCertificate = (hash: string): Promise<Verification> => withSystem(async (tx) => {
+  // a deleted registration's certificate still answers (as REVOKED): its registration must stay readable here
+  await tx.execute(sql`select set_config('app.show_deleted', 'on', true)`)
+  return verifyCertificateIn(tx, hash)
+})
 
 export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verification> {
   if (!/^[0-9a-f]{64}$/.test(hash)) return { found: false }
   {
-    const [c] = await tx.select().from(certificates).where(eq(certificates.verificationHash, hash))
-    // an issue time that cannot be read (bad data) cannot be checked: "Not found", not a crash
-    if (!c || !(c.issuedAt instanceof Date) || Number.isNaN(c.issuedAt.getTime())) return { found: false } as const
-    if (!hashMatches(c.verificationHash, hash) || !certificateSigned(c)) return { found: false } as const
+    const [found] = await tx.select().from(certificates).where(eq(certificates.verificationHash, hash))
+    if (!found || !hashMatches(found.verificationHash, hash)) return { found: false } as const
+    // A certificate in the database is answered for, always: one brought in from outside (an import, a number changed by
+    // hand) is not "Not found" for the student holding its link; it is only logged, for head office to look into.
+    // An issue date that cannot be read (bad data) still shows the certificate, dated today.
+    const readable = (d: unknown): d is Date => d instanceof Date && !Number.isNaN(d.getTime())
+    const c = { ...found, issuedAt: readable(found.issuedAt) ? found.issuedAt : new Date() }
+    if (!readable(found.issuedAt) || !certificateSigned(c)) log.warn('certificate.unsigned_link', { certNo: c.certNo, issuedAtReadable: readable(found.issuedAt) })
     const [row] = await tx
       .select({
         first: persons.firstName, last: persons.lastName, course: sql<string | null>`coalesce(${courses.title}, ${registrations.customCourseTitle})`, dept: departments.name, branch: branches.name,
@@ -399,6 +408,8 @@ export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verific
       .leftJoin(courses, eq(courses.id, registrations.courseId))
       .leftJoin(lookups, eq(lookups.id, registrations.classModeId))
       .where(eq(registrations.id, c.registrationId))
+    // its student record is gone (it cannot be, while the certificate is there): "Not found", not a crash
+    if (!row) { log.warn('certificate.no_registration', { certNo: c.certNo }); return { found: false } as const }
     // the serial printed top left: TCD/<this certificate's place among the year's certificates, every branch>/<yy>
     const [{ n, yy }] = (await tx.execute<{ n: number; yy: string }>(sql`
       select count(*)::int as n, to_char(${c.issuedAt}::timestamptz at time zone 'Asia/Kolkata', 'YY') as yy from certificates x

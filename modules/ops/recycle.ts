@@ -246,6 +246,7 @@ export async function removeRows(tx: Tx, table: string, ids: string[], depth: nu
 }
 
 /** Removes one bin item for good. Runs on the server's own connection, with history deletes allowed for this item only. */
+const KEPT_FOR_CERTIFICATE = 'kept hidden: a certificate was issued, and its link must keep working'
 async function purgeOne(kind: Kind, id: string): Promise<string | null> {
   if (!KINDS[kind].purge) return 'kept hidden (older records still show it)'
   try {
@@ -253,7 +254,9 @@ async function purgeOne(kind: Kind, id: string): Promise<string | null> {
       await tx.execute(sql`select set_config('app.is_super', 'true', true), set_config('app.role', 'system', true), set_config('app.show_deleted', 'on', true), set_config('app.purging', 'on', true)`)
       const [row] = (await tx.execute(sql`select 1 from ${sql.raw(KINDS[kind].table)} where id = ${id} and deleted_at is not null`)).rows
       if (!row) throw new Error('not in the Recycle Bin')
-      // a deleted registration goes with everything: payments, receipts, reversals, fee entries and its (revoked) certificate
+      // a certificate was issued: its printed QR / link must keep answering (as REVOKED), so the registration stays, hidden
+      if (kind === 'registration' && (await tx.execute(sql`select 1 from certificates where registration_id = ${id} limit 1`)).rows.length) throw new Error(KEPT_FOR_CERTIFICATE)
+      // a deleted registration goes with everything: payments, receipts, reversals, fee entries
       await removeRows(tx as unknown as Tx, KINDS[kind].table, [id], 0, kind === 'registration' ? ['audit_logs'] : PROTECTED)
     })
     return null
