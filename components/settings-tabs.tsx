@@ -190,7 +190,8 @@ const PRESETS: { name: string; host: string; port: number; security: EmailConfig
   { name: 'Outlook / Microsoft 365', host: 'smtp.office365.com', port: 587, security: 'starttls', note: 'SMTP sending must be allowed for the mailbox in Microsoft 365 admin.' },
   { name: 'Zoho Mail (India)', host: 'smtp.zoho.in', port: 465, security: 'ssl', note: 'Use an app-specific password if two-factor sign-in is on.' },
   { name: 'Hostinger', host: 'smtp.hostinger.com', port: 465, security: 'ssl', note: 'The full mailbox address is the login.' },
-  { name: 'GoDaddy (Professional Email / Workspace)', host: 'smtpout.secureserver.net', port: 465, security: 'ssl', note: 'The full mailbox address is the login, with the mailbox’s own password. Microsoft 365 from GoDaddy: use Outlook / Microsoft 365 instead.' },
+  { name: 'GoDaddy Professional Email (Titan)', host: 'smtp.titan.email', port: 465, security: 'ssl', note: 'The full mailbox address is the login, with the mailbox’s own password (the one that signs in at mail.titan.email).' },
+  { name: 'GoDaddy Workspace Email (older)', host: 'smtpout.secureserver.net', port: 465, security: 'ssl', note: 'Only for the older GoDaddy Workspace Email. Professional Email (Titan): use the Titan preset. Microsoft 365 from GoDaddy: use Outlook / Microsoft 365.' },
 ]
 
 /** The central mail server, or (with `branch`) that branch's own: then its students' and staff's mail goes out from it. */
