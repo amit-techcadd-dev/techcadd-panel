@@ -210,6 +210,7 @@ function CallForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClose: 
   const [deptId, setDeptId] = useState('')
   const [lead, setLead] = useState<Lead>(NEW_LEAD)
   const [followUp, setFollowUp] = useState('')
+  const [calledAt, setCalledAt] = useState(localInput(new Date())) // when the call came: back-dated when it is entered later
   const [phone, setPhone] = useState('')
   const formRef = useRef<HTMLFormElement>(null)
   const [error, setError] = useState('')
@@ -224,6 +225,7 @@ function CallForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClose: 
         qualification: g(fd, 'qualification'), collegeName: g(fd, 'college'),
         departmentId: deptId || null, courseId: g(fd, 'courseId'), proposedFee: fee ? Math.round(Number(fee) * 100) : null,
         ...leadPayload(lead), remarks: g(fd, 'remarks'), followUpDate: followUp || null,
+        calledAt: calledAt ? new Date(calledAt).toISOString() : null,
       })
       if (!res.ok) return setError(res.error)
       // Saved as "Visited": go straight on to making the enquiry.
@@ -234,6 +236,7 @@ function CallForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClose: 
     <Modal title="Log random call" onClose={onClose}>
       <form ref={formRef} onSubmit={submit}>
         <div className="form-grid">
+          <QuickDate label="Call date & time" required time value={calledAt} onChange={setCalledAt} picks={[-2, -1, 0]} max={localInput(new Date())} />
           <p className="form-legend">Caller</p>
           <label>First name<span className="required-mark">*</span><input name="firstName" required autoFocus placeholder="e.g. Aman" /></label>
           <label>Last name<input name="lastName" placeholder="Optional" /></label>
@@ -352,6 +355,7 @@ function CallEdit({ row, catalogs, onClose, onDone }: { row: CallRow; catalogs: 
   const [deptId, setDeptId] = useState(row.departmentId ?? '')
   const [lead, setLead] = useState<Lead>(leadOf(row))
   const [followUp, setFollowUp] = useState(row.followUpDate ?? '')
+  const [calledAt, setCalledAt] = useState(localInput(new Date(row.calledAt)))
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -362,6 +366,7 @@ function CallEdit({ row, catalogs, onClose, onDone }: { row: CallRow; catalogs: 
       const res = await updateCallAction({
         id: row.id, departmentId: deptId || null, courseId: g(fd, 'courseId'), proposedFee: fee ? Math.round(Number(fee) * 100) : null,
         ...leadPayload(lead), remarks: g(fd, 'remarks'), followUpDate: followUp || null,
+        calledAt: calledAt ? new Date(calledAt).toISOString() : null,
       })
       if (!res.ok) return setError(res.error)
       onDone('Call updated', lead.status === 'Visited' && !row.enquiryId ? { id: row.id, name: row.name, departmentId: deptId || null } : undefined)
@@ -372,6 +377,7 @@ function CallEdit({ row, catalogs, onClose, onDone }: { row: CallRow; catalogs: 
       <form onSubmit={submit}>
         <p className="section-hint" style={{ margin: '0 0 14px' }}>{row.name} · {row.phone} · called {fmt(row.calledAt)}</p>
         <div className="form-grid">
+          <QuickDate label="Call date & time" required time value={calledAt} onChange={setCalledAt} picks={[-2, -1, 0]} max={localInput(new Date())} />
           <label>Department<select value={deptId} onChange={(e) => setDeptId(e.target.value)}><option value="">—</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
           <label>Course<select name="courseId" defaultValue={row.courseId ?? ''}><option value="">—</option>{catalogs.courses.filter((c) => !deptId || c.departmentId === deptId).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
           <label>Proposed fee (₹)<input name="fee" type="number" min="0" defaultValue={row.proposedFee ? row.proposedFee / 100 : ''} /></label>
@@ -390,12 +396,13 @@ function CallEdit({ row, catalogs, onClose, onDone }: { row: CallRow; catalogs: 
 function PromoteForm({ row, catalogs, onClose, onDone }: { row: Visit; catalogs: Catalogs; onClose: () => void; onDone: (m: string) => void }) {
   const [deptId, setDeptId] = useState(row.departmentId ?? '')
   const [modeId, setModeId] = useState('')
+  const [visitedAt, setVisitedAt] = useState(localInput(new Date())) // the day they came: back-dated when entered later
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   function submit(e: React.FormEvent) {
     e.preventDefault()
     start(async () => {
-      const res = await promoteCallAction(row.id, deptId || null, modeId || null)
+      const res = await promoteCallAction(row.id, deptId || null, modeId || null, visitedAt ? new Date(visitedAt).toISOString() : null)
       if (!res.ok) return setError(res.error)
       onDone(`Enquiry ${res.data} created`)
     })
@@ -405,6 +412,7 @@ function PromoteForm({ row, catalogs, onClose, onDone }: { row: Visit; catalogs:
       <form onSubmit={submit}>
         <p className="section-hint" style={{ margin: '-8px 0 14px' }}>The person came to the branch, so this call becomes a visited enquiry.</p>
         <div className="form-grid">
+          <QuickDate label="Visit date & time" required time value={visitedAt} onChange={setVisitedAt} picks={[-2, -1, 0]} max={localInput(new Date())} />
           <label>Department<span className="required-mark">*</span><select value={deptId} onChange={(e) => setDeptId(e.target.value)} required><option value="" disabled>Select department</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
           <label>Mode of classes<select value={modeId} onChange={(e) => setModeId(e.target.value)}><option value="">—</option>{catalogs.classModes.map((m) => <option key={m.id} value={m.id}>{m.value}</option>)}</select></label>
         </div>

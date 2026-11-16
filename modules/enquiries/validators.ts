@@ -6,6 +6,9 @@ const optUuid = z.string().uuid().optional().nullable()
 const optText = z.string().trim().max(500).optional().nullable()
 const paise = z.number().int().nonnegative().optional().nullable()
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+/** A date + time that already happened (a call, a visit, the day a lead came): may be back-dated, never in the future. */
+export const pastAt = z.string().datetime({ offset: true })
+  .refine((v) => new Date(v).getTime() <= Date.now() + 5 * 60_000, 'The date cannot be in the future')
 
 export const occupationInput = z.object({
   typeId: uuid,
@@ -34,6 +37,9 @@ export const leadInput = z.object({
   callDone: z.boolean().default(false),
   callAt: z.string().datetime({ offset: true }).optional().nullable(), // date + time of the call; defaults to now when the call is done
   callRemark: optText,
+  // back-dating: the day the lead / enquiry came (it was entered later), and the day the person visited
+  addedAt: pastAt.optional().nullable(),
+  visitedAt: pastAt.optional().nullable(),
   location: z.string().trim().max(200).optional().nullable(),
   interestedBranchId: optUuid,
   categoryId: optUuid, // lead category
@@ -114,6 +120,7 @@ export const logCallInput = z.object({
   status: optText,
   remarks: optText,
   followUpDate: isoDate.optional().nullable(),
+  calledAt: pastAt.optional().nullable(), // when the call came; defaults to now (back-dated when entered later)
 })
 export type LogCallInput = z.infer<typeof logCallInput>
 
@@ -127,6 +134,7 @@ export const updateCallInput = z.object({
   status: optText,
   remarks: optText,
   followUpDate: isoDate.optional().nullable(),
+  calledAt: pastAt.optional().nullable(), // correct the call date (absent: unchanged)
 })
 export type UpdateCallInput = z.infer<typeof updateCallInput>
 

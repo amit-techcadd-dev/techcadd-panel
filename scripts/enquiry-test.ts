@@ -1,9 +1,9 @@
 // Enquiry desk against the real DB, inside ONE transaction that is rolled back.
 import { eq, sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
-import { branches, departments, lookups, users } from '../lib/db/schema'
+import { branches, calls, departments, enquiries, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
-import { createEnquiry, enquiryHistory, listEnquiries, logCall, transitionEnquiry } from '../modules/enquiries/service'
+import { createEnquiry, enquiryHistory, listEnquiries, logCall, promoteCall, transitionEnquiry, updateCall, updateLead } from '../modules/enquiries/service'
 
 class Rollback extends Error {}
 let failed = 0
@@ -44,7 +44,8 @@ async function main() {
 
       await transitionEnquiry(tx, actA, { enquiryId: r1.enquiry.id, to: 'follow_up', followUpDate: '2026-10-05', note: 'call back' })
       await transitionEnquiry(tx, actA, { enquiryId: r1.enquiry.id, to: 'not_joined', notJoinedReasonId: reason.id })
-      const j = await transitionEnquiry(tx, actA, { enquiryId: r1.enquiry.id, to: 'joined' })
+      await throws(tx, 'joined only by registering', () => transitionEnquiry(tx, actA, { enquiryId: r1.enquiry.id, to: 'joined' }), /register them/)
+      const j = await transitionEnquiry(tx, actA, { enquiryId: r1.enquiry.id, to: 'joined' }, { byRegistration: true })
       check('can reach joined', j.status === 'joined')
       await throws(tx, 'joined is final', () => transitionEnquiry(tx, actA, { enquiryId: r1.enquiry.id, to: 'dead' }), /Illegal/)
 
@@ -53,6 +54,27 @@ async function main() {
 
       const call = await logCall(tx, actA, { person: { firstName: 'Random', phone: '9000000001' }, remarks: 'asked fees' })
       check('random call logged against a person', !!call.call.personId)
+
+      // back-dating: a call that came on an earlier day, entered today; corrected later; then the visit, also back-dated
+      const d13 = new Date(Date.now() - 3 * 86400_000), d14 = new Date(Date.now() - 2 * 86400_000), d15 = new Date(Date.now() - 86400_000)
+      const old = await logCall(tx, actA, { person: { firstName: 'Late', phone: '9000000002' }, calledAt: d14.toISOString() })
+      check('a random call can be logged with an earlier call date', old.call.calledAt.getTime() === d14.getTime())
+      await throws(tx, 'a call date in the future is refused', () => logCall(tx, actA, { person: { firstName: 'Soon', phone: '9000000003' }, calledAt: new Date(Date.now() + 86400_000).toISOString() }), /future/)
+      await updateCall(tx, actA, { id: old.call.id, calledAt: d13.toISOString() })
+      const [moved] = await tx.select().from(calls).where(eq(calls.id, old.call.id))
+      check('editing a call changes its call date', moved.calledAt.getTime() === d13.getTime())
+      await updateCall(tx, actA, { id: old.call.id, remarks: 'no date sent' })
+      check('editing without a date keeps it', (await tx.select().from(calls).where(eq(calls.id, old.call.id)))[0].calledAt.getTime() === d13.getTime())
+      const visit = await promoteCall(tx, actA, old.call.id, { departmentId: dept.id, visitedAt: d15.toISOString() })
+      check('marking visited with an earlier date dates the visit and the enquiry by it', visit.visitedAt?.getTime() === d15.getTime() && visit.createdAt.getTime() === d15.getTime())
+      const late = await logCall(tx, actA, { person: { firstName: 'Later', phone: '9000000004' }, calledAt: d14.toISOString() })
+      await throws(tx, 'a visit before the call is refused', () => promoteCall(tx, actA, late.call.id, { departmentId: dept.id, visitedAt: d13.toISOString() }), /before the call/)
+      // an enquiry / lead: added with the day it came, then both dates corrected
+      const walk = await createEnquiry(tx, actA, { person: { firstName: 'Walk', phone: '9000000005' }, departmentId: dept.id, lead: { visited: true, callDone: false, addedAt: d14.toISOString() } })
+      check('a visited enquiry added with an earlier date visited that day', walk.enquiry.createdAt.getTime() === d14.getTime() && walk.enquiry.visitedAt?.getTime() === d14.getTime())
+      await updateLead(tx, actA, { enquiryId: walk.enquiry.id, lead: { visited: true, addedAt: d13.toISOString(), visitedAt: d15.toISOString() } })
+      const [fixed] = await tx.select().from(enquiries).where(eq(enquiries.id, walk.enquiry.id))
+      check('editing an enquiry changes its enquiry date and visit date', fixed.createdAt.getTime() === d13.getTime() && fixed.visitedAt?.getTime() === d15.getTime())
 
       const list = await listEnquiries(tx, actA, { q: '43210' })
       check('search by phone finds it', list.total === 2 && list.rows[0].name.startsWith('Riya'), `${list.total}`)

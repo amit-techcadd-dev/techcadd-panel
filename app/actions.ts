@@ -759,10 +759,10 @@ import { cookieOptions, SESSION_COOKIE, signSession } from '@/lib/auth/session'
 import { httpsRequest } from '@/lib/auth/https-request'
 import { updateRule } from '@/modules/settings/service'
 
-export async function promoteCallAction(callId: string, departmentId: string | null, classModeId: string | null) {
+export async function promoteCallAction(callId: string, departmentId: string | null, classModeId: string | null, visitedAt: string | null = null) {
   const gate = await branchEmailGate(); if (gate) return gate
   const { actor } = await getActor()
-  const res = await run(() => withTenant(actor, async (tx) => (await promoteCall(tx, actor, callId, { departmentId, classModeId })).enquiryNo))
+  const res = await run(() => withTenant(actor, async (tx) => (await promoteCall(tx, actor, callId, { departmentId, classModeId, visitedAt })).enquiryNo))
   if (res.ok) revalidatePath('/', 'layout')
   return res
 }
@@ -1007,7 +1007,7 @@ async function enquiryPage(scope: 'visited' | 'leads' | 'all', query: ListQuery,
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => {
     const r = await listEnquiries(tx, actor, { query, visited: scope === 'all' ? undefined : scope === 'visited', limit: pageSize(query), offset: page * pageSize(query) })
-    return { total: r.total, summary: r.summary, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null, callAt: x.callAt?.toISOString() ?? null })) }
+    return { total: r.total, summary: r.summary, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null, callAt: x.callAt?.toISOString() ?? null, visitedAt: x.visitedAt?.toISOString() ?? null })) }
   }))
 }
 export const queryLeadsAction = async (query: ListQuery, page: number) => enquiryPage('leads', query, page)
@@ -1017,7 +1017,7 @@ export async function queryEnquiriesAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => {
     const r = await listEnquiries(tx, actor, { query, visited: true, summary: true, limit: pageSize(query), offset: page * pageSize(query) })
-    return { total: r.total, summary: r.summary, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null, callAt: x.callAt?.toISOString() ?? null })) }
+    return { total: r.total, summary: r.summary, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null, callAt: x.callAt?.toISOString() ?? null, visitedAt: x.visitedAt?.toISOString() ?? null })) }
   }))
 }
 
@@ -1139,7 +1139,7 @@ export async function queryMyLeadsAction(query: ListQuery, page: number) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, async (tx) => {
     const r = await listEnquiries(tx, actor, { query, mine: true, limit: pageSize(query), offset: page * pageSize(query) })
-    return { total: r.total, summary: r.summary, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null, callAt: x.callAt?.toISOString() ?? null })) }
+    return { total: r.total, summary: r.summary, rows: r.rows.map((x) => ({ ...x, createdAt: x.createdAt.toISOString(), nextFollowUp: x.nextFollowUp ?? null, callAt: x.callAt?.toISOString() ?? null, visitedAt: x.visitedAt?.toISOString() ?? null })) }
   }))
 }
 

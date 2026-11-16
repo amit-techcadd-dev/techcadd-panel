@@ -15,7 +15,7 @@ import type { z } from 'zod'
 import { normalizePhone } from '../people/phone'
 import { upsertPerson } from '../people/upsert'
 import {
-  createEnquiryInput, followUpCallInput, followUpLeadInput, leadInput, logCallInput, transitionInput, updateCallInput, updateLeadInput,
+  createEnquiryInput, followUpCallInput, followUpLeadInput, leadInput, logCallInput, pastAt, transitionInput, updateCallInput, updateLeadInput,
   type CreateEnquiryInput, type LogCallInput, type TransitionInput, type FollowUpCallInput, type FollowUpLeadInput, type UpdateCallInput, type UpdateLeadInput,
 } from './validators'
 
@@ -29,7 +29,8 @@ const needBranch = (actor: Actor) => {
 
 /** Column values for the lead details. "Not interested" (or not asked) carries no percentage. */
 const leadColumns = (l: z.infer<typeof leadInput>, visitedAt: Date | null = null) => ({
-  visited: l.visited, visitedAt: l.visited ? visitedAt ?? new Date() : null, // the first time it is marked visited is kept
+  // the visit date: as entered (back-dated), else the first time it was marked visited is kept, else now
+  visited: l.visited, visitedAt: l.visited ? (l.visitedAt ? new Date(l.visitedAt) : visitedAt ?? new Date()) : null,
   interested: l.interested ?? null, interestPct: l.interested === true ? l.interestPct ?? null : null,
   callDone: l.callDone, callAt: l.callDone ? (l.callAt ? new Date(l.callAt) : new Date()) : null, callRemark: l.callRemark ?? null, location: l.location || null, interestedBranchId: l.interestedBranchId ?? null, categoryId: l.categoryId ?? null,
 })
@@ -114,8 +115,10 @@ export async function createEnquiry(tx: Tx, actor: Actor, raw: CreateEnquiryInpu
       assignedTo,
       expectedJoinDate: input.expectedJoinDate, nextFollowUp: input.followUpDate,
       createdBy: actor.userId,
+      // entered later than it came: dated by the day it came (the enquiry date of lists and reports)
+      ...(input.lead?.addedAt ? { createdAt: new Date(input.lead.addedAt) } : {}),
       // No lead details given (imports, a call made into an enquiry): an enquiry is someone who came to the office.
-      ...(input.lead ? leadColumns(input.lead) : { visited: true, visitedAt: new Date() }),
+      ...(input.lead ? leadColumns(input.lead, input.lead.addedAt ? new Date(input.lead.addedAt) : null) : { visited: true, visitedAt: new Date() }),
     })
     .returning()
   await tx.insert(enquiryEvents).values({
@@ -179,12 +182,13 @@ export async function updateLead(tx: Tx, actor: Actor, raw: UpdateLeadInput) {
   const fromWebsite = !!enq.sourceUrl || !!enq.collegeName || Number((await tx.execute<{ n: number }>(sql`select count(*)::int as n from web_leads where enquiry_id = ${enq.id}`)).rows[0]?.n ?? 0) > 0
   await tx.update(enquiries).set({
     ...after,
+    ...(input.lead.addedAt ? { createdAt: new Date(input.lead.addedAt) } : {}),
     ...(b && { sourceId: fromWebsite ? enq.sourceId : b.sourceId ?? null, departmentId: b.departmentId ?? null, courseId: b.courseId ?? null, classModeId: b.classModeId ?? null, courseFee: b.courseFee ?? null, proposedFee: b.proposedFee ?? null }),
     updatedAt: new Date(),
   }).where(eq(enquiries.id, enq.id))
   await audit(tx, actor, {
     action: 'update_lead', entity: 'enquiry', entityId: enq.id,
-    before: { visited: enq.visited, interested: enq.interested, interestPct: enq.interestPct, callDone: enq.callDone, callAt: enq.callAt, callRemark: enq.callRemark, location: enq.location, interestedBranchId: enq.interestedBranchId, categoryId: enq.categoryId, ...(b && { sourceId: enq.sourceId, departmentId: enq.departmentId, courseId: enq.courseId, classModeId: enq.classModeId, courseFee: enq.courseFee, proposedFee: enq.proposedFee }) },
+    before: { createdAt: enq.createdAt, visitedAt: enq.visitedAt, visited: enq.visited, interested: enq.interested, interestPct: enq.interestPct, callDone: enq.callDone, callAt: enq.callAt, callRemark: enq.callRemark, location: enq.location, interestedBranchId: enq.interestedBranchId, categoryId: enq.categoryId, ...(b && { sourceId: enq.sourceId, departmentId: enq.departmentId, courseId: enq.courseId, classModeId: enq.classModeId, courseFee: enq.courseFee, proposedFee: enq.proposedFee }) },
     after: { ...after, ...(b && { basics: b }) },
   })
   if (!enq.visited && after.visited) await thankForVisit(tx, enq.branchId, enq.personId)
@@ -360,6 +364,7 @@ export async function logCall(tx: Tx, actor: Actor, raw: LogCallInput, opts: { q
     .values({
       branchId, personId: person.id, receivedBy: actor.userId, departmentId: input.departmentId,
       courseId: input.courseId, proposedFee: input.proposedFee, remarks: input.remarks, categoryId: input.categoryId ?? null,
+      ...(input.calledAt ? { calledAt: new Date(input.calledAt) } : {}), // the call came earlier than it was entered
       ...callLeadColumns(input, input.followUpDate),
     })
     .returning()
@@ -374,9 +379,9 @@ export async function updateCall(tx: Tx, actor: Actor, raw: UpdateCallInput) {
   const { id, ...input } = updateCallInput.parse(raw)
   const [before] = await tx.select().from(calls).where(eq(calls.id, id)).for('update')
   if (!before) throw new Error('Call not found')
-  const after = { departmentId: input.departmentId ?? null, courseId: input.courseId ?? null, proposedFee: input.proposedFee ?? null, remarks: input.remarks ?? null, categoryId: input.categoryId ?? null, ...callLeadColumns(input, input.followUpDate) }
+  const after = { departmentId: input.departmentId ?? null, courseId: input.courseId ?? null, proposedFee: input.proposedFee ?? null, remarks: input.remarks ?? null, categoryId: input.categoryId ?? null, ...callLeadColumns(input, input.followUpDate), ...(input.calledAt ? { calledAt: new Date(input.calledAt) } : {}) }
   await tx.update(calls).set(after).where(eq(calls.id, id))
-  await audit(tx, actor, { action: 'update', entity: 'call', entityId: id, before: { departmentId: before.departmentId, courseId: before.courseId, proposedFee: before.proposedFee, status: before.status, remarks: before.remarks, followUpDate: before.followUpDate }, after })
+  await audit(tx, actor, { action: 'update', entity: 'call', entityId: id, before: { calledAt: before.calledAt, departmentId: before.departmentId, courseId: before.courseId, proposedFee: before.proposedFee, status: before.status, remarks: before.remarks, followUpDate: before.followUpDate }, after })
 }
 
 const ENQ_STATUSES = ['new', 'contacted', 'follow_up', 'demo', 'joined', 'not_joined', 'dead'] as const
@@ -462,7 +467,7 @@ export async function listEnquiries(
       source: src.value,
       sourceUrl: enquiries.sourceUrl, collegeName: enquiries.collegeName,
       staff: users.name,
-      visited: enquiries.visited, interested: enquiries.interested, interestPct: enquiries.interestPct, callDone: enquiries.callDone, callAt: enquiries.callAt, callRemark: enquiries.callRemark,
+      visited: enquiries.visited, visitedAt: enquiries.visitedAt, interested: enquiries.interested, interestPct: enquiries.interestPct, callDone: enquiries.callDone, callAt: enquiries.callAt, callRemark: enquiries.callRemark,
       location: enquiries.location, interestedBranchId: enquiries.interestedBranchId,
       categoryId: enquiries.categoryId, category: leadCategories.name,
       // Registered = an admission exists for this enquiry. The date is when it was registered (not when the person visited).
@@ -545,7 +550,8 @@ export async function enquiryHistory(tx: Tx, actor: Actor, enquiryId: string) {
 }
 
 /** One click from a call to an enquiry: same person, source = "Random call", call is linked so it cannot be promoted twice. */
-export async function promoteCall(tx: Tx, actor: Actor, callId: string, extra: { departmentId?: string | null; classModeId?: string | null } = {}) {
+/** `visitedAt`: the day the person came (back-dated when it is entered later; defaults to now). */
+export async function promoteCall(tx: Tx, actor: Actor, callId: string, extra: { departmentId?: string | null; classModeId?: string | null; visitedAt?: string | null } = {}) {
   assertCan(actor, 'create', 'enquiry')
   const [call] = await tx.select().from(calls).where(eq(calls.id, callId)).for('update')
   if (!call) throw new Error('Call not found')
@@ -553,6 +559,8 @@ export async function promoteCall(tx: Tx, actor: Actor, callId: string, extra: {
   if (!call.personId) throw new Error('Call has no student attached')
   const departmentId = extra.departmentId ?? call.departmentId
   if (!departmentId) throw new Error('Choose a department to create the enquiry')
+  const visitedAt = extra.visitedAt ? pastAt.parse(extra.visitedAt) : new Date().toISOString()
+  if (new Date(visitedAt) < call.calledAt) throw new Error('The visit cannot be before the call came')
   const [person] = await tx.select().from(persons).where(eq(persons.id, call.personId))
   const [src] = await tx.select().from(lookups).where(and(eq(lookups.kind, 'enquiry_source'), eq(lookups.value, 'Random call')))
   const r = await createEnquiry(tx, actor.branchId ? actor : { ...actor, branchId: call.branchId }, { // head office in "All branches": the enquiry goes to the call's branch
@@ -560,7 +568,8 @@ export async function promoteCall(tx: Tx, actor: Actor, callId: string, extra: {
     sourceId: src?.id, departmentId, courseId: call.courseId, classModeId: extra.classModeId,
     proposedFee: call.proposedFee, followUpDate: call.followUpDate, remarks: call.remarks,
     // The call turns into an enquiry when the person visits: carry the call over as the lead's call.
-    lead: { visited: true, callDone: true, callAt: call.calledAt.toISOString(), callRemark: call.callRemark ?? call.remarks, interested: call.interested, interestPct: call.interestPct, categoryId: call.categoryId },
+    // the enquiry is dated by the visit
+    lead: { visited: true, visitedAt, addedAt: visitedAt, callDone: true, callAt: call.calledAt.toISOString(), callRemark: call.callRemark ?? call.remarks, interested: call.interested, interestPct: call.interestPct, categoryId: call.categoryId },
   })
   await tx.update(calls).set({ enquiryId: r.enquiry.id, status: 'Visited' }).where(eq(calls.id, call.id))
   return r.enquiry

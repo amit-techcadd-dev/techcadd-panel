@@ -47,6 +47,7 @@ export type EnquiryRow = {
   proposedFee: number | null // paise: the discounted / proposed fee
   // Lead details
   visited: boolean // came to the branch
+  visitedAt?: string | null // when they came
   interested: boolean | null // null = not asked yet
   interestPct: number | null
   callDone: boolean
@@ -62,10 +63,13 @@ export type EnquiryRow = {
 }
 
 /** The lead details as the form holds them. */
-type Lead = { visited: boolean; interested: boolean | null; interestPct: number; callDone: boolean; callAt: string; callRemark: string; location: string; interestedBranchId: string; categoryId: string }
-const NEW_LEAD: Lead = { visited: false, interested: null, interestPct: 50, callDone: false, callAt: '', callRemark: '', location: '', interestedBranchId: '', categoryId: '' }
+/** addedAt / visitedAt: the day the lead came and the day they visited, as datetime-local text (back-dated when entered later). */
+type Lead = { visited: boolean; interested: boolean | null; interestPct: number; callDone: boolean; callAt: string; callRemark: string; location: string; interestedBranchId: string; categoryId: string; addedAt: string; visitedAt: string }
+const NEW_LEAD: Lead = { visited: false, interested: null, interestPct: 50, callDone: false, callAt: '', callRemark: '', location: '', interestedBranchId: '', categoryId: '', addedAt: '', visitedAt: '' }
+const isoOf = (local: string) => (local ? new Date(local).toISOString() : null)
+const localOf = (iso: string | null | undefined) => (iso && !Number.isNaN(new Date(iso).getTime()) ? localInput(new Date(iso)) : '')
 const leadPayload = (l: Lead) => ({
-  visited: l.visited,
+  visited: l.visited, addedAt: isoOf(l.addedAt), visitedAt: l.visited ? isoOf(l.visitedAt) : null,
   interested: l.interested, interestPct: l.interested ? l.interestPct : null, callDone: l.callDone,
   callAt: l.callDone && l.callAt ? new Date(l.callAt).toISOString() : null,
   callRemark: l.callRemark.trim() || null, location: l.location.trim() || null, interestedBranchId: l.interestedBranchId || null, categoryId: l.categoryId || null,
@@ -266,10 +270,16 @@ export function EnquiriesPanel({
 
 
 /** The lead questions, asked the same way when a lead is added and when it is updated after a call. */
-function LeadFields({ lead, set, catalogs }: { lead: Lead; set: (l: Lead) => void; catalogs: Catalogs }) {
+/** withVisit: also the visit date (editing a visited enquiry; when one is added, it visited the day it came). */
+function LeadFields({ lead, set, catalogs, withVisit }: { lead: Lead; set: (l: Lead) => void; catalogs: Catalogs; withVisit?: boolean }) {
   const choice = (label: string, on: boolean, pick: () => void) => <button type="button" className={on ? 'on' : ''} aria-pressed={on} onClick={pick}>{label}</button>
+  const now = localInput(new Date())
   return (
     <div className="lead-fields">
+      <div className="form-grid">
+        <QuickDate label={lead.visited ? 'Enquiry date & time' : 'Lead date & time'} required time value={lead.addedAt} onChange={(addedAt) => set({ ...lead, addedAt })} picks={[-2, -1, 0]} max={now} />
+        {withVisit && lead.visited && <QuickDate label="Visit date & time" required time value={lead.visitedAt} onChange={(visitedAt) => set({ ...lead, visitedAt })} picks={[-2, -1, 0]} max={now} />}
+      </div>
       <div className="lead-q">
         <span>Interested?</span>
         <div className="seg">{choice('Yes', lead.interested === true, () => set({ ...lead, interested: true }))}{choice('No', lead.interested === false, () => set({ ...lead, interested: false }))}{choice('Not asked yet', lead.interested === null, () => set({ ...lead, interested: null }))}</div>
@@ -305,7 +315,7 @@ function LeadFields({ lead, set, catalogs }: { lead: Lead; set: (l: Lead) => voi
 
 /** Edit a lead: who the person is, the course and fee (a website form brings only a name and a phone), and the lead details. */
 export function LeadForm({ row, catalogs, tabs, onClose, onDone }: { row: EnquiryRow; catalogs: Catalogs; tabs?: React.ReactNode; onClose: () => void; onDone: (m: string) => void }) {
-  const [lead, setLead] = useState<Lead>({ visited: row.visited, interested: row.interested, interestPct: row.interestPct ?? 50, callDone: row.callDone, callAt: row.callAt ? localInput(new Date(row.callAt)) : '', callRemark: row.callRemark ?? '', location: row.location ?? '', interestedBranchId: row.interestedBranchId ?? '', categoryId: row.categoryId ?? '' })
+  const [lead, setLead] = useState<Lead>({ visited: row.visited, interested: row.interested, interestPct: row.interestPct ?? 50, callDone: row.callDone, callAt: row.callAt ? localInput(new Date(row.callAt)) : '', callRemark: row.callRemark ?? '', location: row.location ?? '', interestedBranchId: row.interestedBranchId ?? '', categoryId: row.categoryId ?? '', addedAt: localOf(row.createdAt), visitedAt: localOf(row.visitedAt ?? (row.visited ? row.createdAt : null)) })
   const rupees = (p: number | null) => (p != null ? String(p / 100) : '')
   const [b, setB] = useState({
     firstName: row.firstName ?? row.name, lastName: row.lastName ?? '', phone: row.phone, altPhone: row.altPhone ?? '',
@@ -364,7 +374,7 @@ export function LeadForm({ row, catalogs, tabs, onClose, onDone }: { row: Enquir
           </div>
           <h3 className="form-section">Lead details</h3>
         </>}
-        <LeadFields lead={lead} set={setLead} catalogs={catalogs} />
+        <LeadFields lead={lead} set={setLead} catalogs={catalogs} withVisit />
         {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11, marginTop: 10 }}>{error}</p>}
         <div className="modal-actions">
           <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
@@ -394,7 +404,7 @@ function LeadView({ row, canUpdate, can, onClose, onEdit, onFollowUp, onStatus, 
     ['Course', row.course ?? row.department ?? '—'], ['Actual fee', money(row.courseFee)], ['Discounted / proposed fee', money(row.proposedFee)],
     ['Status', <Badge key="s" status={row.status} />],
     ['Interest', <Interest key="i" r={row} />], ['Last call', row.callDone ? fmtDateTime(row.callAt) : 'Not called yet'], ['Next follow-up', fmtDate(row.nextFollowUp)],
-    ['Location', row.location ?? '—'], ['Wants branch', row.interestedBranch ?? '—'], ['Visited', row.visited ? 'Yes' : 'Not visited yet'],
+    ['Location', row.location ?? '—'], ['Wants branch', row.interestedBranch ?? '—'], ['Visited', row.visited ? (row.visitedAt ? `Yes — ${fmtDateTime(row.visitedAt)}` : 'Yes') : 'Not visited yet'],
     ['Registered', row.registeredAt ? `${fmtDate(row.registeredAt)}${row.regNo ? ` · ${row.regNo}` : ''}` : 'Not registered'],
     ['Lead category', row.category ?? '—'],
   ]
@@ -481,7 +491,7 @@ function EnquiryForm({ asLead, catalogs, onClose, onDone }: { asLead: boolean; c
   const [courseId, setCourseId] = useState('')
   const [actual, setActual] = useState('') // the course's actual fee, in rupees; filled from the course, editable
   const [offer, setOffer] = useState('') // the discounted / proposed fee, in rupees
-  const [lead, setLead] = useState<Lead>(NEW_LEAD)
+  const [lead, setLead] = useState<Lead>(() => ({ ...NEW_LEAD, visited: !asLead, addedAt: localInput(new Date()) }))
   const [phone, setPhone] = useState('')
   const formRef = useRef<HTMLFormElement>(null)
   const occName = catalogs.occupationTypes.find((o) => o.id === occId)?.value
