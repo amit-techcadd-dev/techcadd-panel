@@ -19,3 +19,4 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   const d = await withTenant(actor, async (tx) => ({ catalogs: await cachedCatalogs(tx), enquiry: enquiry ? await enquiryForRegistration(tx, actor, enquiry) : null, regNo: await upcomingRegNo(tx, actor), templates: await listTemplates(tx), request: request ? await regLinkDetails(tx, actor, request) : null }))
   return <RegistrationNew request={d.request} templates={d.templates} catalogs={d.catalogs} enquiry={d.enquiry} regNo={d.regNo} branchName={user.hasBranch ? user.branchName : null} />
 }
+        
