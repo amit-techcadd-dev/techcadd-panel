@@ -24,5 +24,14 @@ export async function adoptUnsignedCertificates(tx: Tx, actor: Actor, opts: { dr
     }
     if (unsigned.length) await audit(tx, actor, { action: 'adopt_certificates', entity: 'certificate', entityId: 'all', after: { adopted: unsigned.length, examples: unsigned.slice(0, 5).map((r) => r.certNo) } })
   }
-  return { total: rows.length, adopted: opts.dryRun ? 0 : unsigned.length, unsigned: unsigned.length, unreadableDate: rows.length - readable.length }
+  // which ones (head office only): to look into them, e.g. a date that cannot be read cannot be adopted and its link stays "Not found"
+  const unreadable = rows.filter((r) => !readable.includes(r))
+  const issuedRaw = unreadable.length
+    ? (await tx.execute<{ cert_no: string; issued_at: string | null }>(sql`select cert_no, issued_at::text from certificates where id in (${sql.join(unreadable.map((r) => sql`${r.id}::uuid`), sql`, `)})`)).rows
+    : []
+  return {
+    total: rows.length, adopted: opts.dryRun ? 0 : unsigned.length, unsigned: unsigned.length, unreadableDate: unreadable.length,
+    unsignedCertNos: unsigned.slice(0, 50).map((r) => r.certNo),
+    unreadable: issuedRaw.slice(0, 50).map((r) => ({ certNo: r.cert_no, issuedAt: r.issued_at })),
+  }
 }

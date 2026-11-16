@@ -379,7 +379,9 @@ export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verific
   if (!/^[0-9a-f]{64}$/.test(hash)) return { found: false }
   {
     const [c] = await tx.select().from(certificates).where(eq(certificates.verificationHash, hash))
-    if (!c || !hashMatches(c.verificationHash, hash) || !certificateSigned(c)) return { found: false } as const
+    // an issue time that cannot be read (bad data) cannot be checked: "Not found", not a crash
+    if (!c || !(c.issuedAt instanceof Date) || Number.isNaN(c.issuedAt.getTime())) return { found: false } as const
+    if (!hashMatches(c.verificationHash, hash) || !certificateSigned(c)) return { found: false } as const
     const [row] = await tx
       .select({
         first: persons.firstName, last: persons.lastName, course: sql<string | null>`coalesce(${courses.title}, ${registrations.customCourseTitle})`, dept: departments.name, branch: branches.name,
