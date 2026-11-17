@@ -107,3 +107,34 @@ export async function announceCertificate(tx: Tx, requestId: string, origin: str
     vars: { first_name: c.first_name, course: c.course ?? 'your course', cert_no: c.cert_no, link: `${origin}/verify/${c.hash}/certificate` }, once: requestId,
   })
 }
+
+/**
+ * "New lead received": a lead came from a website. One message to each staff number under Settings → WhatsApp → New
+ * lead alert numbers (head office's), once per lead and number. {{3}} carries the course, location, branch and website.
+ * The outbox needs a branch: the lead's, or - while it waits for one - the first branch set up.
+ */
+export async function alertNewWebLead(tx: Tx, lead: { id: string; name: string; phone: string | null; course: string | null; location: string | null; siteHost: string }, branchId: string | null) {
+  try {
+    if (!(await waOn('lead_alert', null))) return 0
+    const numbers = (await getConfig('whatsapp')).config.leadAlertNumbers ?? []
+    if (!numbers.length) return 0
+    const b = (await tx.execute<{ id: string; name: string }>(branchId
+      ? sql`select id, name from branches where id = ${branchId}`
+      : sql`select id, name from branches where is_active order by created_at limit 1`)).rows[0]
+    if (!b) return 0
+    const details = [
+      lead.course || 'Not given',
+      lead.location ? `Location: ${lead.location}` : null,
+      branchId ? `Branch: ${branchWord(b.name)}` : 'Branch: waiting for one (Web Leads)',
+      `From: ${lead.siteHost}`,
+    ].filter(Boolean).join(' | ')
+    let n = 0
+    for (const to of numbers) {
+      if (await queueWhatsApp(tx, 'lead_alert', { branchId: b.id, phone: to, vars: { name: lead.name, phone: lead.phone || 'Not given', details }, once: `${lead.id}:${to}` })) n++
+    }
+    return n
+  } catch (err) {
+    log.warn('whatsapp.lead_alert_failed', { error: err instanceof Error ? err.message : String(err) })
+    return 0
+  }
+}

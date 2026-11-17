@@ -14,6 +14,7 @@ import { log } from '@/lib/log'
 import { isMobile, normalizePhone } from '../people/phone'
 
 import { siteHostOf } from './site-host'
+import { alertNewWebLead } from '@/modules/notifications/whatsapp-events'
 export { siteHostOf }
 
 const text = (max: number) => z.preprocess((v) => (v == null ? null : String(v).trim() || null), z.string().max(max).nullable()).optional()
@@ -95,6 +96,8 @@ export async function ingestWebLead(tx: Tx, raw: WebLeadInput, opts: { quiet?: b
   }).onConflictDoNothing().returning()
   if (!lead) return { status: 'duplicate' as const, site: host }
   const match = opts.branchId ? { branchId: opts.branchId, by: 'manual' as const } : await matchBranch(tx, host, lead.location)
+  // the staff on the alert list hear of every website lead at once (never on a quiet bulk upload)
+  if (!opts.quiet) await alertNewWebLead(tx, lead, match?.branchId ?? null)
   if (!match) return { status: 'waiting' as const, id: lead.id, site: host }
   const { placed, problem } = await placeIn(tx, lead, match.branchId, match.by, opts.byUser ?? null, !!opts.quiet)
   const status = placed ? (placed.existing ? 'added_to_existing' as const : 'placed' as const) : problem === NO_MOBILE ? 'invalid_phone' as const : 'not_placed' as const

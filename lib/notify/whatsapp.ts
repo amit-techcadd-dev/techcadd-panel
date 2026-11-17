@@ -81,6 +81,19 @@ export const WA_MESSAGES = {
     params: ['first_name', 'course', 'cert_no', 'link'],
     maxAgeHours: 168,
   },
+  lead_alert: {
+    label: 'New lead alert (to staff)',
+    when: 'A lead comes from a website: sent to each number under “New lead alert numbers”',
+    covers: ['lead_alert'],
+    campaign: 'crm_new_lead_notify',
+    template: {
+      name: 'crm_new_lead', category: 'UTILITY', language: 'en',
+      body: '🚀 New Lead Received\n\nA new lead has been added to Techcadd CRM.\n\nLead Details\n• Name: {{1}}\n• Phone: {{2}}\n• Course/Interest: {{3}}\n\nKindly contact the lead as soon as possible.',
+    },
+    // {{3}} carries the course and the rest (location, branch, website): the approved template has three places only
+    params: ['name', 'phone', 'details'],
+    maxAgeHours: 6,
+  },
 } as const satisfies Record<string, WaMessage>
 
 export type WaMessageKey = keyof typeof WA_MESSAGES

@@ -3013,6 +3013,13 @@ const waSettings = z.object({
     .regex(/^v\d+\.\d+$/, "The API version looks like v20.0"),
   reminderTemplate: z.string().trim().max(120),
   language: z.string().trim().min(2).max(10),
+  // the staff told of every new website lead: 10-digit mobiles, each once
+  leadAlertNumbers: z
+    .array(z.string())
+    .max(25, "At most 25 numbers")
+    .default([])
+    .transform((xs) => [...new Set(xs.map((x) => x.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "")).filter(Boolean))])
+    .refine((xs) => xs.every((x) => /^[6-9]\d{9}$/.test(x)), "Each alert number must be a 10-digit mobile"),
 });
 /**
  * Empty secrets keep the ones saved before. Switching WhatsApp on also adds it to the fee reminders' channels (once, on
