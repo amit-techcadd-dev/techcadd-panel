@@ -61,6 +61,13 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canEdit
       notify('Could not load the website leads. Check the connection and try again.')
     }
   })
+  // live: new website leads show up by themselves (every 30 s, while the tab is open and only the first page is shown)
+  const live = useRef({ load, more: false })
+  live.current = { load, more: data.rows.length > size }
+  useEffect(() => {
+    const t = setInterval(() => { if (document.visibilityState === 'visible' && !live.current.more) live.current.load(0) }, 30_000)
+    return () => clearInterval(t)
+  }, [])
   useEffect(() => {
     if (shown.current === filters) return
     const t = setTimeout(() => { shown.current = filters; load(0) }, 300)
