@@ -26,7 +26,7 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
 export async function myHr(tx: Tx, actor: Actor, month?: string | null): Promise<MyHr | null> {
   const [p] = await tx.select({
     branchId: hrEmployees.branchId, empCode: hrEmployees.empCode, cardUid: hrEmployees.cardUid, designation: hrEmployees.designation, department: hrEmployees.department,
-    joiningDate: hrEmployees.joiningDate, shiftStart: hrEmployees.shiftStart, shiftEnd: hrEmployees.shiftEnd, isActive: hrEmployees.isActive, name: users.name, email: users.email,
+    joiningDate: hrEmployees.joiningDate, exitDate: hrEmployees.exitDate, probationEnd: hrEmployees.probationEnd, confirmedOn: hrEmployees.confirmedOn, shiftStart: hrEmployees.shiftStart, shiftEnd: hrEmployees.shiftEnd, isActive: hrEmployees.isActive, name: users.name, email: users.email,
   }).from(hrEmployees).innerJoin(users, eq(users.id, hrEmployees.userId)).where(eq(hrEmployees.userId, actor.userId))
   if (!p) return null
 
@@ -55,7 +55,7 @@ export async function myHr(tx: Tx, actor: Actor, month?: string | null): Promise
   const days: MyDay[] = daysBetween(from, to).map((day) => {
     const r = byDay.get(day) ?? null
     const shift = shiftFor(p, mySpecial.get(day))
-    const info = dayInfo({ day, today, rec: r, shift, weeklyOff: rules.weeklyOff, holiday: hol.get(day) ?? null, leave: myLeaves.get(day) ?? null, joined })
+    const info = dayInfo({ day, today, rec: r, shift, weeklyOff: rules.weeklyOff, holiday: hol.get(day) ?? null, leave: myLeaves.get(day) ?? null, joined, exited: p.exitDate ? String(p.exitDate) : null })
     if (info.type === 'Full Day') totals.full++
     if (info.type === 'Half Day') totals.half++
     if (info.type === 'Short Day') totals.short++

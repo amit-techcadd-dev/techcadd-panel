@@ -2,6 +2,7 @@
 // HR → Employees (modules/hr/employees.ts): thin server actions, as in app/expense-actions.ts.
 import { eq } from 'drizzle-orm'
 import { revalidatePath } from 'next/cache'
+import { deleteEmployeeFile, employeeFile, savePersonal, type PersonalInput } from '@/modules/hr/file'
 import { getActor } from '@/lib/auth/current'
 import { appOrigin } from '@/lib/app-url'
 import { branchEmailBlock } from '@/lib/config/store'
@@ -116,5 +117,26 @@ export async function removeReaderAction(id: string) {
   const { actor } = await getActor()
   const r = await run(() => withTenant(actor, (tx) => removeReader(tx, actor, id)))
   if (r.ok) revalidatePath('/hr/employees')
+  return r
+}
+
+// ---- the employee file (modules/hr/file.ts): personal details and documents (See personal details) ----
+
+export async function employeeFileAction(userId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => employeeFile(tx, actor, userId)))
+}
+
+export async function savePersonalAction(userId: string, input: PersonalInput) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => savePersonal(tx, actor, userId, input)))
+  if (r.ok) { revalidatePath('/hr/employees'); revalidatePath('/my-hr') }
+  return r
+}
+
+export async function deleteEmployeeFileAction(id: string) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => deleteEmployeeFile(tx, actor, id)))
+  if (r.ok) { revalidatePath('/hr/employees'); revalidatePath('/my-hr') }
   return r
 }

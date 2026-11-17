@@ -953,6 +953,13 @@
       "when": 1795846400000,
       "tag": "0135_hr_leave_types",
       "breakpoints": true
+    },
+    {
+      "idx": 136,
+      "version": "7",
+      "when": 1795932800000,
+      "tag": "0136_hr_employee_file",
+      "breakpoints": true
     }
   ]
 }

@@ -317,6 +317,7 @@ const SPEC: Record<Resource, Spec> = {
     assign: ['Card readers', 'Approve, rename, switch off and remove the card readers (ESP32) of the branch, and clear unknown cards.'],
     approve: ['Approve leaves', 'Approve or turn down leave applications, and apply a leave for someone.'],
     present: ['Mark present', 'Mark an employee Present on a leave or absent day. A remark saying why is always asked for and kept.'],
+    pii: ['See personal details', 'See and change employees’ personal details (date of birth, gender, blood group, address, emergency contact) and their documents (offer letter, ID, certificates). Never shown to anyone without this tick.'],
     correct: ['Approve corrections', 'Approve or turn down the attendance corrections employees ask for in My HR (a day they forgot to tap, the reader was off); approving writes the times they gave. Nobody decides their own.'],
     times: ['Edit in / out times', 'Change or clear anyone’s recorded check-in and check-out times (with a remark). Head office by default.'],
     leave: ['Leave allowance', 'Set the paid leaves a year (the branch’s and one employee’s).'],
@@ -401,7 +402,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'hr', name: 'HR', kind: 'staff', locked: false, description: 'People: employees and their logins, cards, shifts, staff attendance, leaves, the task chart and weekly reports; and the interns, whose selection letters and completion certificates they issue.', perms: [
     ...p('catalog', 'read'), ...p('user', 'read', 'update', 'export'), ...p('registration', 'read', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'),
     ...p('internship', 'read', 'create', 'update', 'approve', 'cancel', 'delete'), ...p('announcement', 'read'),
-    ...p('staff', 'read', 'create', 'update', 'assign', 'approve', 'correct', 'present', 'leave', 'plan', 'export', 'delete'), ...p('task', 'read', 'plan'), ...p('weeklyreport', 'read', 'approve')] },
+    ...p('staff', 'read', 'pii', 'create', 'update', 'assign', 'approve', 'correct', 'present', 'leave', 'plan', 'export', 'delete'), ...p('task', 'read', 'plan'), ...p('weeklyreport', 'read', 'approve')] },
   { key: 'employee', name: 'Employee', kind: 'staff', locked: false, description: 'An employee with no other panel work: their own attendance, leaves, tasks and weekly report (My HR, Tasks).', perms: [...p('catalog', 'read'), ...p('announcement', 'read')] },
   { key: 'attendance_kiosk', name: 'Attendance Kiosk', kind: 'staff', locked: false, description: 'The login of the shared attendance screen (/attendance) of a branch: employees mark in / out there with their code or card and a picture.', perms: [...p('catalog', 'read'), ...p('kiosk', 'create')] },
   { key: 'printing', name: 'Printing', kind: 'staff', locked: false, description: 'Prints the certificates: each one issued shows up in their queue; downloading it marks it printed.', perms: [

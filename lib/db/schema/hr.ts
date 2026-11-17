@@ -39,6 +39,11 @@ export const hrEmployees = pgTable('hr_employees', {
   shiftStart: text('shift_start').notNull().default('09:00'),
   shiftEnd: text('shift_end').notNull().default('18:00'),
   paidLeavesYear: numeric('paid_leaves_year', { precision: 5, scale: 1, mode: 'number' }), // null = the branch's
+  // employment (migration 0136): an exit date in the past takes them out of attendance from the day after
+  probationEnd: date('probation_end'),
+  confirmedOn: date('confirmed_on'),
+  exitDate: date('exit_date'),
+  exitReason: text('exit_reason'),
   isActive: boolean('is_active').notNull().default(true),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: created(),
@@ -220,3 +225,32 @@ export const hrCorrections = pgTable('hr_corrections', {
   decidedAt: timestamp('decided_at', { withTimezone: true }),
   decisionNote: text('decision_note'),
 }, (t) => [uniqueIndex('hr_corrections_open_uq').on(t.userId, t.day).where(sql`status = 'pending'`), index('hr_corrections_branch_idx').on(t.branchId, t.status)])
+
+// Personal details of an employee (migration 0136): only the person and "See personal details" (staff:pii) see them.
+export const hrEmployeePersonal = pgTable('hr_employee_personal', {
+  userId: uuid('user_id').primaryKey().references(() => hrEmployees.userId, { onDelete: 'cascade' }),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  dateOfBirth: date('date_of_birth'),
+  gender: text('gender'), // female | male | other
+  bloodGroup: text('blood_group'),
+  address: text('address'),
+  emergencyName: text('emergency_name'),
+  emergencyPhone: text('emergency_phone'),
+  updatedBy: uuid('updated_by').references(() => users.id),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+// An employee's documents (offer letter, ID, certificates): kept in the database; same visibility as personal details.
+export const hrEmployeeFiles = pgTable('hr_employee_files', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => hrEmployees.userId, { onDelete: 'cascade' }),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  label: text('label').notNull(),
+  fileName: text('file_name').notNull(),
+  mime: text('mime').notNull(),
+  sizeBytes: integer('size_bytes').notNull(),
+  sha256: text('sha256').notNull(),
+  data: bytea('data').notNull(),
+  uploadedBy: uuid('uploaded_by').references(() => users.id),
+  uploadedAt: timestamp('uploaded_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('hr_employee_files_user_idx').on(t.userId)])

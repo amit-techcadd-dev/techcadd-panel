@@ -6,6 +6,7 @@ import { CalendarClock, Check, CreditCard, Pencil, Plus, Power, RefreshCw, Route
 import {
   approveReaderAction, assignCardAction, createEmployeeAction, dismissUnknownCardAction, listShiftDaysAction, removeReaderAction, renameReaderAction,
   revokeReaderAction, setEmployeeActiveAction, setShiftDaysAction, updateEmployeeAction, type NewEmployeeResult,
+  deleteEmployeeFileAction, employeeFileAction, savePersonalAction,
 } from '@/app/hr-employee-actions'
 import { DateInput } from '@/components/date-input'
 import { DeleteButton } from '@/components/delete-button'
@@ -13,9 +14,10 @@ import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
 import { useNotify } from '@/components/panel-shell'
 import type { EmployeeRow, ReaderRow } from '@/modules/hr/employees'
+import type { HrFileRow, Personal, PersonalInput } from '@/modules/hr/file'
 import { formatShift } from '@/modules/hr/days'
 
-type Can = { create: boolean; update: boolean; leave: boolean; active: boolean; readers: boolean }
+type Can = { create: boolean; update: boolean; leave: boolean; active: boolean; readers: boolean; pii: boolean }
 type Opt = { id: string; name: string }
 type Card = { cardUid: string; readerName: string | null; lastSeenAt: string; branchId: string | null }
 type Cand = { id: string; name: string; email: string }
@@ -123,7 +125,7 @@ function EmployeesTable({ employees, isSuper, can, today, onEdit }: { employees:
               <td style={{ textAlign: 'right' }}>{e.paidLeavesYear ?? <small>branch’s</small>}</td>
               <td>
                 <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
-                  {(can.update || can.leave) && <button type="button" className="filter-button icon-only" title="Edit profile and card" aria-label={`Edit ${e.name}`} onClick={() => onEdit(e)}><Pencil size={14} /></button>}
+                  {(can.update || can.leave || can.pii) && <button type="button" className="filter-button icon-only" title="Edit profile, card and file" aria-label={`Edit ${e.name}`} onClick={() => onEdit(e)}><Pencil size={14} /></button>}
                   {can.update && <button type="button" className="filter-button icon-only" title="Special-day shifts" aria-label={`Special shifts of ${e.name}`} onClick={() => setShifts(e)}><CalendarClock size={14} /></button>}
                 </div>
               </td>
@@ -137,52 +139,129 @@ function EmployeesTable({ employees, isSuper, can, today, onEdit }: { employees:
   )
 }
 
-function EmployeeForm({ row, isSuper, branchId, branches, can, onClose, onDone }: {
+function EmployeeForm({ row, can, onClose, onDone }: {
   row: EmployeeRow; isSuper: boolean; branchId: string; branches: Opt[]; can: Can; onClose: () => void; onDone: () => void
 }) {
   const notify = useNotify()
+  const [tab, setTab] = useState<'job' | 'personal'>(can.update || can.leave ? 'job' : 'personal')
   const [f, setF] = useState({
-    userId: '', name: '', email: '', phone: '', branchId,
-    empCode: row?.empCode ?? '', cardUid: row?.cardUid ?? '', designation: row?.designation ?? '', department: row?.department ?? '',
-    joiningDate: row?.joiningDate ?? '', shiftStart: row?.shiftStart ?? '09:00', shiftEnd: row?.shiftEnd ?? '18:00', paidLeavesYear: row?.paidLeavesYear == null ? '' : String(row.paidLeavesYear),
+    empCode: row.empCode, cardUid: row.cardUid ?? '', designation: row.designation ?? '', department: row.department ?? '',
+    joiningDate: row.joiningDate ?? '', shiftStart: row.shiftStart, shiftEnd: row.shiftEnd, paidLeavesYear: row.paidLeavesYear == null ? '' : String(row.paidLeavesYear),
+    probationEnd: row.probationEnd ?? '', confirmedOn: row.confirmedOn ?? '', exitDate: row.exitDate ?? '', exitReason: row.exitReason ?? '',
   })
   const [err, setErr] = useState('')
-  const [made, setMade] = useState<NewEmployeeResult | null>(null)
   const [pending, start] = useTransition()
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
-  const profile = { empCode: f.empCode, cardUid: f.cardUid, designation: f.designation, department: f.department, joiningDate: f.joiningDate, shiftStart: f.shiftStart, shiftEnd: f.shiftEnd, paidLeavesYear: can.leave ? f.paidLeavesYear : row?.paidLeavesYear ?? null }
-  const editFields = !row || can.update
+  const editFields = can.update
   const submit = () => start(async () => {
     setErr('')
-    const r = await updateEmployeeAction(row.userId, profile)
+    const r = await updateEmployeeAction(row.userId, { ...f, paidLeavesYear: can.leave ? f.paidLeavesYear : row.paidLeavesYear ?? null })
     if (!r.ok) return setErr(r.error)
     notify(`${row.name} saved`)
     onDone()
   })
-  if (made) return (
-    <Modal title="Employee added" onClose={onDone}>
-      <p>The login could not be e-mailed{made.error ? ` (${made.error})` : ''}. Give these to the employee now; this password is shown only once and must be changed at the first sign-in.</p>
-      <div className="wl-form"><label className="wide">Username<input readOnly value={made.email ?? ''} /></label><label className="wide">One-time password<input readOnly className="mono" value={made.tempPassword ?? ''} onFocus={(e) => e.target.select()} /></label></div>
-      <div className="modal-actions"><button type="button" className="button primary" onClick={onDone}><Check size={15} /> Done</button></div>
+  return (
+    <Modal title={`${row.name} · ${row.empCode}`} onClose={onClose} wide>
+      {can.pii && (can.update || can.leave) && (
+        <div className="row-actions" role="tablist" style={{ marginBottom: 12 }}>
+          <button type="button" className={tab === 'job' ? 'button primary' : 'filter-button'} onClick={() => setTab('job')}>Job</button>
+          <button type="button" className={tab === 'personal' ? 'button primary' : 'filter-button'} onClick={() => setTab('personal')}>Personal &amp; documents</button>
+        </div>
+      )}
+      {tab === 'job' ? (
+        <form onSubmit={(e) => { e.preventDefault(); submit() }}>
+          <div className="wl-form">
+            <label>Employee code<span className="required-mark">*</span><input required maxLength={30} value={f.empCode} disabled={!editFields} placeholder="e.g. EMP001" onChange={set('empCode')} /></label>
+            <label>RFID card<input className="mono" maxLength={40} value={f.cardUid} disabled={!editFields} placeholder="Tap it on a reader, or type it" onChange={set('cardUid')} /></label>
+            <label>Designation<input maxLength={80} value={f.designation} disabled={!editFields} onChange={set('designation')} /></label>
+            <label>Department<input maxLength={80} value={f.department} disabled={!editFields} onChange={set('department')} /></label>
+            <label>Shift starts<span className="required-mark">*</span><input required type="time" value={f.shiftStart} disabled={!editFields} onChange={set('shiftStart')} /></label>
+            <label>Shift ends<span className="required-mark">*</span><input required type="time" value={f.shiftEnd} disabled={!editFields} onChange={set('shiftEnd')} /></label>
+            {can.leave && <label>Casual leaves a year<input type="number" min={0} max={365} step={0.5} value={f.paidLeavesYear} placeholder="Branch’s number" onChange={set('paidLeavesYear')} /></label>}
+            <label>Joining date<DateInput type="date" value={f.joiningDate} disabled={!editFields} onChange={set('joiningDate')} /></label>
+            <label>Probation ends<DateInput type="date" value={f.probationEnd} disabled={!editFields} onChange={set('probationEnd')} /></label>
+            <label>Confirmed on<DateInput type="date" value={f.confirmedOn} disabled={!editFields} onChange={set('confirmedOn')} /></label>
+            <label>Last working day<DateInput type="date" value={f.exitDate} disabled={!editFields} onChange={set('exitDate')} /><small className="reg-note">Leaving: attendance stops after this day. Switch the login off in Users &amp; Staff.</small></label>
+            {f.exitDate && <label className="wide">Why they left<input maxLength={500} value={f.exitReason} disabled={!editFields} placeholder="e.g. Resigned, better offer" onChange={set('exitReason')} /></label>}
+          </div>
+          <Err msg={err} />
+          <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button>{(can.update || can.leave) && <button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save'}</button>}</div>
+        </form>
+      ) : <PersonalFile userId={row.userId} name={row.name} onClose={onClose} />}
     </Modal>
   )
+}
+
+const GENDERS = [['', '—'], ['female', 'Female'], ['male', 'Male'], ['other', 'Other']]
+const BLOOD = ['', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
+const kb = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
+
+/** Personal details and documents of an employee ("See personal details" only). */
+function PersonalFile({ userId, name, onClose }: { userId: string; name: string; onClose: () => void }) {
+  const notify = useNotify()
+  const [data, setData] = useState<{ personal: Personal; files: HrFileRow[] } | null>(null)
+  const [p, setP] = useState<Personal | null>(null)
+  const [label, setLabel] = useState('')
+  const [err, setErr] = useState('')
+  const [pending, start] = useTransition()
+  const load = () => employeeFileAction(userId).then((r) => { if (r.ok) { setData(r.data!); setP(r.data!.personal) } else setErr(r.error) })
+  useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!data || !p) return <p className="section-hint">{err || 'Loading…'}</p>
+  const set = (k: keyof Personal) => (e: { target: { value: string } }) => setP({ ...p, [k]: e.target.value || null })
+  const save = () => start(async () => {
+    setErr('')
+    const r = await savePersonalAction(userId, p as PersonalInput)
+    if (!r.ok) return setErr(r.error)
+    notify(`${name}: personal details saved`); load()
+  })
+  const upload = (file: File | null) => {
+    if (!file) return
+    if (!label.trim()) return setErr('First say what the document is (e.g. Offer letter)')
+    start(async () => {
+      setErr('')
+      const fd = new FormData(); fd.set('userId', userId); fd.set('label', label.trim()); fd.set('file', file)
+      const res = await fetch('/api/hr-files', { method: 'POST', body: fd }).then((x) => x.json()).catch(() => ({ ok: false, error: 'Upload failed' }))
+      if (!res.ok) return setErr(res.error)
+      setLabel(''); notify('Document added'); load()
+    })
+  }
+  const remove = (id: string) => start(async () => {
+    const r = await deleteEmployeeFileAction(id)
+    if (!r.ok) return setErr(r.error)
+    notify('Document removed'); load()
+  })
   return (
-    <Modal title={row ? `Edit ${row.name}` : 'HR profile for a staff login'} onClose={onClose} wide>
-      <form onSubmit={(e) => { e.preventDefault(); submit() }}>
-        <div className="wl-form">
-          <label>Employee code<span className="required-mark">*</span><input required maxLength={30} value={f.empCode} disabled={!editFields} placeholder="e.g. EMP001" onChange={set('empCode')} /></label>
-          <label>RFID card<input className="mono" maxLength={40} value={f.cardUid} disabled={!editFields} placeholder="Tap it on a reader, or type it" onChange={set('cardUid')} /></label>
-          <label>Designation<input maxLength={80} value={f.designation} disabled={!editFields} onChange={set('designation')} /></label>
-          <label>Department<input maxLength={80} value={f.department} disabled={!editFields} onChange={set('department')} /></label>
-          <label>Joining date<DateInput type="date" value={f.joiningDate} disabled={!editFields} onChange={set('joiningDate')} /></label>
-          <label>Shift starts<span className="required-mark">*</span><input required type="time" value={f.shiftStart} disabled={!editFields} onChange={set('shiftStart')} /></label>
-          <label>Shift ends<span className="required-mark">*</span><input required type="time" value={f.shiftEnd} disabled={!editFields} onChange={set('shiftEnd')} /></label>
-          {can.leave && <label>Paid leaves a year<input type="number" min={0} max={365} step={0.5} value={f.paidLeavesYear} placeholder="Branch’s number" onChange={set('paidLeavesYear')} /></label>}
-        </div>
-        <Err msg={err} />
-        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : row ? 'Save' : <><UserPlus size={15} /> Add HR profile</>}</button></div>
-      </form>
-    </Modal>
+    <div>
+      <p className="section-hint" style={{ marginTop: 0 }}>Personal data: only {name.split(' ')[0]} and people with “See personal details” see this.</p>
+      <div className="wl-form">
+        <label>Date of birth<DateInput type="date" value={p.dateOfBirth ?? ''} onChange={set('dateOfBirth')} /></label>
+        <label>Gender<select value={p.gender ?? ''} onChange={set('gender')}>{GENDERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+        <label>Blood group<select value={p.bloodGroup ?? ''} onChange={set('bloodGroup')}>{BLOOD.map((v) => <option key={v} value={v}>{v || '—'}</option>)}</select></label>
+        <label className="wide">Address<textarea rows={2} maxLength={500} value={p.address ?? ''} onChange={set('address')} /></label>
+        <label>Emergency contact<input maxLength={100} value={p.emergencyName ?? ''} placeholder="Name and relation" onChange={set('emergencyName')} /></label>
+        <label>Emergency phone<input inputMode="tel" maxLength={20} value={p.emergencyPhone ?? ''} onChange={set('emergencyPhone')} /></label>
+      </div>
+      <div className="modal-actions" style={{ marginTop: 8 }}><button type="button" className="button primary" disabled={pending} onClick={save}>{pending ? 'Saving…' : 'Save personal details'}</button></div>
+      <h3 style={{ margin: '14px 0 6px', fontSize: 14 }}>Documents</h3>
+      <div className="table-scroll"><table>
+        <tbody>
+          {data.files.map((d) => (
+            <tr key={d.id}>
+              <td><a href={`/hr-files/${d.id}`} target="_blank" rel="noreferrer"><strong>{d.label}</strong></a><small>{d.fileName} · {kb(d.sizeBytes)}</small></td>
+              <td><small>{new Date(d.uploadedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</small></td>
+              <td style={{ textAlign: 'right' }}><button type="button" className="filter-button" disabled={pending} onClick={() => remove(d.id)}>Remove</button></td>
+            </tr>
+          ))}
+          {!data.files.length && <tr><td colSpan={3} style={{ color: '#8b98aa', padding: 12 }}>No documents yet.</td></tr>}
+        </tbody>
+      </table></div>
+      <div className="wl-form" style={{ marginTop: 8 }}>
+        <label>What it is<input maxLength={80} value={label} placeholder="e.g. Offer letter, Aadhaar, Degree" onChange={(e) => setLabel(e.target.value)} /></label>
+        <label>File (PDF or picture, up to 5 MB)<input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" disabled={pending} onChange={(e) => { upload(e.target.files?.[0] ?? null); e.target.value = '' }} /></label>
+      </div>
+      <Err msg={err} />
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button></div>
+    </div>
   )
 }
 

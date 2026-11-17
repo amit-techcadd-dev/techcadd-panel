@@ -17,7 +17,7 @@ const UUID = /^[0-9a-f-]{36}$/i
 export const MAX_DAYS = 62
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
-export type HrEmployeeLite = { userId: string; branchId: string; branch: string; name: string; empCode: string; designation: string | null; department: string | null; cardUid: string | null; joiningDate: string | null; shiftStart: string; shiftEnd: string }
+export type HrEmployeeLite = { userId: string; branchId: string; branch: string; name: string; empCode: string; designation: string | null; department: string | null; cardUid: string | null; joiningDate: string | null; exitDate: string | null; shiftStart: string; shiftEnd: string }
 
 export type AttRow = {
   userId: string; name: string; empCode: string; department: string | null; branchId: string; branch: string
@@ -44,12 +44,12 @@ const loc = (lat: number | null, lng: number | null) => (lat != null && lng != n
 export async function listEmployees(tx: Tx, actor: Actor, branchId: string | null): Promise<HrEmployeeLite[]> {
   const rows = await tx.select({
     userId: hrEmployees.userId, branchId: hrEmployees.branchId, branch: branches.name, name: users.name, empCode: hrEmployees.empCode,
-    designation: hrEmployees.designation, department: hrEmployees.department, cardUid: hrEmployees.cardUid, joiningDate: hrEmployees.joiningDate,
+    designation: hrEmployees.designation, department: hrEmployees.department, cardUid: hrEmployees.cardUid, joiningDate: hrEmployees.joiningDate, exitDate: hrEmployees.exitDate,
     shiftStart: hrEmployees.shiftStart, shiftEnd: hrEmployees.shiftEnd,
   }).from(hrEmployees).innerJoin(users, eq(users.id, hrEmployees.userId)).innerJoin(branches, eq(branches.id, hrEmployees.branchId))
     .where(and(eq(hrEmployees.isActive, true), sql`${users.deletedAt} IS NULL`, branchId ? eq(hrEmployees.branchId, branchId) : undefined))
     .orderBy(users.name)
-  return rows.map((r) => ({ ...r, joiningDate: r.joiningDate ? String(r.joiningDate) : null }))
+  return rows.map((r) => ({ ...r, joiningDate: r.joiningDate ? String(r.joiningDate) : null, exitDate: r.exitDate ? String(r.exitDate) : null }))
 }
 
 function cleanPeriod(from?: string | null, to?: string | null) {
@@ -83,7 +83,7 @@ export async function buildRows(tx: Tx, emps: HrEmployeeLite[], from: string, to
       const leave = leaves.get(e.userId)?.get(day) ?? null
       const holiday = hols.get(e.branchId)?.get(day) ?? null
       const rec = r ? { checkIn: r.checkIn, checkOut: r.checkOut, markedPresent: r.markedPresent } : null
-      const info = dayInfo({ day, today, rec, shift, weeklyOff: rules.get(e.branchId)!.weeklyOff, holiday, leave, joined: e.joiningDate })
+      const info = dayInfo({ day, today, rec, shift, weeklyOff: rules.get(e.branchId)!.weeklyOff, holiday, leave, joined: e.joiningDate, exited: e.exitDate })
       rows.push({
         userId: e.userId, name: e.name, empCode: e.empCode, department: e.department, branchId: e.branchId, branch: e.branch,
         day, weekday: WEEKDAYS[weekday(day)], shift,

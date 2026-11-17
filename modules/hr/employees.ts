@@ -23,11 +23,16 @@ export const profileInput = z.object({
   designation: opt(80),
   department: opt(80),
   joiningDate: z.string().optional().nullable().transform((v) => v || null).refine((v) => v === null || ISO.test(v), 'Joining date: pick a date'),
+  probationEnd: z.string().optional().nullable().transform((v) => v || null).refine((v) => v === null || ISO.test(v), 'Probation ends: pick a date'),
+  confirmedOn: z.string().optional().nullable().transform((v) => v || null).refine((v) => v === null || ISO.test(v), 'Confirmed on: pick a date'),
+  exitDate: z.string().optional().nullable().transform((v) => v || null).refine((v) => v === null || ISO.test(v), 'Last working day: pick a date'),
+  exitReason: opt(500),
   shiftStart: z.string().refine(validShiftTime, 'Shift start: pick a time'),
   shiftEnd: z.string().refine(validShiftTime, 'Shift end: pick a time'),
   paidLeavesYear: z.union([z.number(), z.string(), z.null()]).optional().transform((v) => (v === '' || v === null || v === undefined ? null : Number(v)))
     .refine((v) => v === null || (Number.isFinite(v) && v >= 0 && v <= 365 && Math.round(v * 2) === v * 2), 'Paid leaves a year: 0 to 365 (halves allowed)'),
 }).refine((p) => p.shiftStart !== p.shiftEnd, { message: 'The shift cannot start and end at the same time', path: ['shiftEnd'] })
+  .refine((p) => !p.exitDate || !p.joiningDate || p.exitDate >= p.joiningDate, { message: 'The last working day cannot be before the joining date', path: ['exitDate'] })
 export type ProfileInput = z.input<typeof profileInput>
 
 const newLoginInput = z.object({
@@ -42,6 +47,7 @@ export type EmployeeRow = {
   userId: string; name: string; email: string; phone: string | null; loginActive: boolean; branchId: string; branchName: string
   empCode: string; cardUid: string | null; designation: string | null; department: string | null; joiningDate: string | null
   shiftStart: string; shiftEnd: string; paidLeavesYear: number | null; isActive: boolean; roles: string[]
+  probationEnd: string | null; confirmedOn: string | null; exitDate: string | null; exitReason: string | null
 }
 
 /** The branch an employee change happens in: a branch's staff their own; head office the one picked (or acting in). */
@@ -57,7 +63,7 @@ export async function listEmployees(tx: Tx, actor: Actor, opts: { branchId?: str
   const branch = actor.role === 'super_admin' ? opts.branchId || null : actor.branchId
   const res = await tx.execute<Record<string, unknown>>(sql`
     select e.user_id, u.name, u.email, u.phone, u.is_active as login_active, e.branch_id, b.name as branch_name, e.emp_code, e.card_uid,
-      e.designation, e.department, e.joining_date::text as joining_date, e.shift_start, e.shift_end, e.paid_leaves_year::float as paid_leaves_year, e.is_active,
+      e.designation, e.department, e.joining_date::text as joining_date, e.probation_end::text as probation_end, e.confirmed_on::text as confirmed_on, e.exit_date::text as exit_date, e.exit_reason, e.shift_start, e.shift_end, e.paid_leaves_year::float as paid_leaves_year, e.is_active,
       coalesce((select array_agg(ur.role::text order by ur.role) from user_roles ur where ur.user_id = u.id), '{}') as roles
     from hr_employees e join users u on u.id = e.user_id join branches b on b.id = e.branch_id
     where u.deleted_at is null ${branch ? sql`and e.branch_id = ${branch}` : sql``}
@@ -68,6 +74,7 @@ export async function listEmployees(tx: Tx, actor: Actor, opts: { branchId?: str
     designation: (r.designation as string) ?? null, department: (r.department as string) ?? null, joiningDate: (r.joining_date as string) ?? null,
     shiftStart: String(r.shift_start), shiftEnd: String(r.shift_end), paidLeavesYear: r.paid_leaves_year === null ? null : Number(r.paid_leaves_year),
     isActive: !!r.is_active && !!r.login_active, roles: (r.roles as string[]) ?? [],
+    probationEnd: (r.probation_end as string) ?? null, confirmedOn: (r.confirmed_on as string) ?? null, exitDate: (r.exit_date as string) ?? null, exitReason: (r.exit_reason as string) ?? null,
   }))
 }
 

@@ -11,6 +11,7 @@ import { useNotify } from '@/components/panel-shell'
 import { Stat } from '@/components/summary-cards'
 import { ampm, duration, formatShift, inRemark, outRemark, type Tone } from '@/modules/hr/days'
 import type { MyHr } from '@/modules/hr/my'
+import type { Celebration, HrFileRow, Personal } from '@/modules/hr/file'
 
 const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const TONE_BG: Record<Tone, string> = { done: '#dcfce7', info: '#dbeafe', late: '#fef3c7', error: '#fee2e2', off: '#f1f5f9', leave: '#ede9fe', '': 'transparent' }
@@ -154,5 +155,34 @@ export function HrMyNoProfile({ name }: { name: string }) {
         <p className="section-hint" style={{ margin: 0 }}>You do not have an HR profile yet, so there is no attendance, leave or weekly report to show. Ask HR to add you as an employee (with your employee code and card); this page then fills in by itself.</p>
       </div>
     </section>
+  )
+}
+
+const GENDER: Record<string, string> = { female: 'Female', male: 'Male', other: 'Other' }
+
+/** My HR: one's own personal details and documents (read-only: HR keeps them), and this week's birthdays and work anniversaries. */
+export function MyFilePanel({ file, week, today, me }: { file: { personal: Personal; files: HrFileRow[] }; week: Celebration[]; today: string; me: string }) {
+  const p = file.personal
+  const dayName = (d: string) => (d === today ? 'Today' : new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' }))
+  return (
+    <div className="col-grid">
+      <div className="panel">
+        <div className="panel-header"><div><h2>My file</h2><span>Kept by HR; only you and HR see it. Something wrong? Tell HR.</span></div></div>
+        <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 14px', margin: 0, fontSize: 13.5 }}>
+          <dt>Date of birth</dt><dd style={{ margin: 0 }}>{p.dateOfBirth ? fmtDay(p.dateOfBirth) : '—'}</dd>
+          <dt>Gender</dt><dd style={{ margin: 0 }}>{p.gender ? GENDER[p.gender] ?? p.gender : '—'}</dd>
+          <dt>Blood group</dt><dd style={{ margin: 0 }}>{p.bloodGroup ?? '—'}</dd>
+          <dt>Address</dt><dd style={{ margin: 0, whiteSpace: 'pre-line' }}>{p.address ?? '—'}</dd>
+          <dt>Emergency contact</dt><dd style={{ margin: 0 }}>{p.emergencyName ?? '—'}{p.emergencyPhone ? ` · ${p.emergencyPhone}` : ''}</dd>
+          <dt>Documents</dt><dd style={{ margin: 0 }}>{file.files.length ? file.files.map((f, i) => <span key={f.id}>{i ? ' · ' : ''}<a href={`/hr-files/${f.id}`} target="_blank" rel="noreferrer">{f.label}</a></span>) : '—'}</dd>
+        </dl>
+      </div>
+      <div className="panel">
+        <div className="panel-header"><div><h2>This week</h2><span>Birthdays and work anniversaries in your branch.</span></div></div>
+        {week.length ? <ul style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 4, fontSize: 13.5 }}>
+          {week.map((c) => <li key={`${c.userId}-${c.kind}-${c.day}`}><strong>{c.userId === me ? 'You' : c.name}</strong> · {c.kind === 'birthday' ? 'Birthday' : 'Work anniversary'} · {dayName(c.day)}</li>)}
+        </ul> : <p className="section-hint" style={{ margin: 0 }}>None this week.</p>}
+      </div>
+    </div>
   )
 }

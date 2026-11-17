@@ -11,7 +11,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
   const { actor, isSuper, branches, ok } = await requirePage('Employees')
   const sp = await searchParams
   const can = {
-    create: ok('create', 'staff'), update: ok('update', 'staff'), leave: ok('leave', 'staff'), active: ok('delete', 'staff'), readers: ok('assign', 'staff'),
+    create: ok('create', 'staff'), update: ok('update', 'staff'), leave: ok('leave', 'staff'), active: ok('delete', 'staff'), readers: ok('assign', 'staff'), pii: ok('pii', 'staff'),
   }
   const tab = sp.tab === 'cards' || (sp.tab === 'readers' && can.readers) ? sp.tab : 'employees'
   const branchId = isSuper ? sp.branch || actor.branchId || '' : actor.branchId ?? ''

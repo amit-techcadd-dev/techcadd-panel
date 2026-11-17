@@ -91,11 +91,13 @@ export const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay()
 export function dayInfo(p: {
   day: string; today: string; rec: DayRecord; shift: { start: string; end: string }
   weeklyOff: readonly number[]; holiday?: string | null; leave?: LeaveOnDay; joined?: string | null
+  /** the last day of work (exit date): later days are blank */
+  exited?: string | null
 }): DayInfo {
   const t = timing(p.rec, p.shift)
   const worked = workedMins(p.rec)
   const base = { timing: t, deductionMins: 0, workedMins: worked }
-  if (p.joined && p.day < p.joined) return { ...base, type: '', tone: '' }
+  if ((p.joined && p.day < p.joined) || (p.exited && p.day > p.exited)) return { ...base, type: '', tone: '' }
   if (p.rec?.checkIn) {
     const deduction = t.lateMins + t.earlyLeaveMins
     if (!p.rec.checkOut) return p.day < p.today ? { ...base, deductionMins: t.lateMins, type: 'No Check-Out', tone: 'late' } : { ...base, deductionMins: t.lateMins, type: 'Present', tone: 'info' }
