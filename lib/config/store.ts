@@ -22,6 +22,8 @@ export type WhatsAppConfig = {
   /** Event messages switched off in Settings (fee reminders follow Settings → Reminders). */
   off: WaEventKey[]
   phoneNumberId: string; businessAccountId: string; apiVersion: string; reminderTemplate: string; language: string
+  /** Head office: the staff mobile numbers told of every new website lead (the "New lead alert" message). */
+  leadAlertNumbers?: string[]
 }
 export type WhatsAppSecrets = { token?: string; apiKey?: string }
 export type SmsConfig = { enabled: boolean; provider: 'msg91'; templateId: string; senderId: string; countryCode: string }

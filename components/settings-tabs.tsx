@@ -298,6 +298,13 @@ function WhatsAppSection({ wa, branch }: { wa: WaData; branch?: string }) {
           {WA_EVENT_KEYS.map((k) => <Toggle key={k} label={WA_MESSAGES[k].label} hint={WA_MESSAGES[k].when} value={!w.off?.includes(k)}
             set={(v) => setW({ ...w, off: v ? (w.off ?? []).filter((x) => x !== k) : [...(w.off ?? []), k] })} />)}
         </div>
+        {!branch && (
+          <label className="full-label" style={{ marginTop: 12 }}>New lead alert numbers
+            <textarea rows={3} value={(w.leadAlertNumbers ?? []).join('\n')} placeholder={'One mobile number per line, e.g.\n98xxxxxxxx\n97xxxxxxxx'}
+              onChange={(e) => setW({ ...w, leadAlertNumbers: e.target.value.split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean) })} />
+            <small className="reg-note">Every lead that comes from a website is sent to each of these numbers on WhatsApp (name, phone, course, location, branch and website), through the “{w.campaigns?.lead_alert || WA_MESSAGES.lead_alert.campaign}” campaign. Switch it off above with “{WA_MESSAGES.lead_alert.label}”.</small>
+          </label>
+        )}
         <Err msg={error} />
         <div className="modal-actions"><button type="button" className="button primary" disabled={pending} onClick={saveWa}>Save WhatsApp settings</button></div>
         <div className="set-inline" style={{ marginTop: 10 }}><input value={waTo} onChange={(e) => setWaTo(e.target.value)} placeholder="Mobile number for a test, e.g. 98xxxxxxxx" aria-label="WhatsApp test number" /><button type="button" className="button secondary" disabled={pending || !waTo} onClick={() => test(waTo)}><Send size={14} /> Send test</button></div>
