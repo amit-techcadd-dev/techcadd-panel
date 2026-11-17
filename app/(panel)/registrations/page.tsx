@@ -17,7 +17,7 @@ export default async function Page() {
     {actor.branchId && (ok('read', 'reglink') || ok('create', 'reglink')) && <RegLinksPanel rows={d.links} canMake={ok('create', 'reglink')} canRegister={ok('create', 'registration')} />}
     <Screen name="registrations" props={{
     mode: 'list', rows: d.list.rows.map((r) => ({ ...r, enrollmentDate: String(r.enrollmentDate) })), total: d.list.total, summary: d.sums.registrations, catalogs: d.catalogs,
-    canCreate: ok('create', 'registration'), canUpdate: ok('update', 'registration'), canReactivate: ok('approve', 'registration'), canDelete: ok('delete', 'registration'), canSeeFees: ok('money', 'registration'), canStatus: ok('status', 'registration'), canBackdate: ok('backdate', 'registration'), canComplete: ok('complete', 'registration'),
+    canCreate: ok('create', 'registration'), canUpdate: ok('update', 'registration'), canReactivate: ok('approve', 'registration'), canDelete: ok('delete', 'registration'), canSeeFees: ok('money', 'registration'), canStatus: ok('status', 'registration'), canBackdate: ok('backdate', 'registration'), canDetails: ok('details', 'registration'), canComplete: ok('complete', 'registration'),
     docs: { read: ok('read', 'document'), idproof: ok('idproof', 'document'), upload: ok('create', 'document'), delete: ok('delete', 'document') }, needsBranch,
     // a branch moves / shares its own students; head office can do it for any branch, also while working in all branches
     transferBranches: mayRequestTransfer(actor) && (actor.branchId || isSuper) ? await transferTargets(actor) : [],

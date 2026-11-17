@@ -960,6 +960,13 @@
       "when": 1795932800000,
       "tag": "0136_hr_employee_file",
       "breakpoints": true
+    },
+    {
+      "idx": 137,
+      "version": "7",
+      "when": 1796019200000,
+      "tag": "0137_student_details_tick",
+      "breakpoints": true
     }
   ]
 }
