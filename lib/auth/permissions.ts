@@ -14,7 +14,7 @@ export const ACTIONS = [
   'read', 'pii', 'money', 'idproof', 'all', 'create', 'update', 'followup', 'fee', 'status', 'backdate', 'members', 'trainer', 'plan', 'discount', 'request',
   'approve', 'reject', 'complete', 'clear', 'assign', 'activate', 'staff', 'roles', 'password', 'numbering', 'refund', 'cancel', 'print', 'campaigns',
   'security', 'integrations', 'letters', 'categories', 'budget', 'import', 'maintenance', 'payout', 'commission', 'export', 'restore', 'delete', 'course',
-  'channels', 'whatsapp', 'sms',
+  'channels', 'whatsapp', 'sms', 'details',
 ] as const
 export type Action = (typeof ACTIONS)[number]
 export type Perm = `${Resource}:${Action}`
@@ -105,6 +105,7 @@ const SPEC: Record<Resource, Spec> = {
     money: ['See their fees', 'See total fees, paid and balance next to students (lists, the View popup, transfers, certificates, exports).'],
     create: ['Admit / register', 'Register a new student (from an enquiry, a call, a registration link or directly).'],
     update: ['Edit admission', 'Edit an admission: class mode, project certificate, internship letters.'],
+    details: ['Edit student details', 'Correct a student’s name, date of birth, gender, mobile and e-mail (parents’ names, address and other numbers also need “See personal details”). A certificate already issued shows the corrected name at once: same number, same link and QR.'],
     course: ['Change course', 'Move a student to another course: the fees become the new course’s fee less the same discount; what was paid stays paid.'],
     status: ['Hold / discontinue', 'Put a student on hold, discontinue them, or make them active again from hold.'],
     backdate: ['Change dates', 'Change the registration, joining and end dates (back-dating).'],
@@ -359,7 +360,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'counselor', name: 'Counselor', kind: 'staff', locked: false, description: 'Enquiries and admissions: works their leads (handed-out, website and college ones), registers students, collects fee payments and asks accounts for fee changes; requests transfers, classes and internship letters; requests and issues certificates once accounts has cleared the fees.', perms: [
     ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export'), ...p('lead', 'read'),
     ...p('weblead', 'read', 'update'), ...p('collegelead', 'read', 'update'),
-    ...p('registration', 'read', 'pii', 'money', 'create', 'update', 'status', 'backdate', 'export'), ...p('document', 'read', 'idproof', 'create', 'delete'), ...p('reglink', 'read', 'create'),
+    ...p('registration', 'read', 'pii', 'money', 'create', 'update', 'details', 'status', 'backdate', 'export'), ...p('document', 'read', 'idproof', 'create', 'delete'), ...p('reglink', 'read', 'create'),
     ...p('transfer', 'read', 'create', 'approve', 'delete', 'export'), ...p('share', 'read', 'create', 'approve', 'delete'),
     ...p('fee', 'read', 'create', 'backdate', 'discount', 'request', 'export'), ...p('receipt', 'read', 'print'),
     ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read', 'create', 'approve', 'reject', 'export'), ...p('internship', 'read', 'create', 'update'), ...p('event', 'read'), ...p('report', 'read'), ...p('announcement', 'read')] },

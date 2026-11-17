@@ -4,6 +4,8 @@ import { Modal } from '@/components/modal'
 import { useEffect, useState, useTransition } from 'react'
 import { IdCard, IndianRupee, UserRound, X } from 'lucide-react'
 import { registrationDetailsAction, updateRegistrationDatesAction } from '@/app/actions'
+import { updateStudentDetailsAction } from '@/app/student-details-actions'
+import type { StudentDetailsInput } from '@/modules/registrations/details'
 import { BranchMatches } from '@/components/branch-matches'
 import { DateInput } from '@/components/date-input'
 import { MIN_FIRST_PAYMENT, planLabel } from '@/modules/fees/plan'
@@ -128,6 +130,65 @@ export function DatesForm({ row, onClose, onDone }: { row: RegistrationRow; onCl
         <Err msg={error} />
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save dates'}</button></div>
       </form>
+    </Modal>
+  )
+}
+
+/** Edit details: correct the student's name and other details. Certificates already issued show the corrected name. */
+export function StudentDetailsForm({ row, onClose, onDone }: { row: Pick<RegistrationRow, 'id' | 'regNo' | 'name'>; onClose: () => void; onDone: (m: string) => void }) {
+  const [d, setD] = useState<RegistrationDetails | null>(null)
+  const [f, setF] = useState<Record<string, string>>({})
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  useEffect(() => {
+    registrationDetailsAction(row.id).then((r) => {
+      if (!r.ok || !r.data) return setError(r.ok ? 'Not found' : r.error)
+      const x = r.data
+      setD(x)
+      setF({ firstName: x.firstName ?? '', lastName: x.lastName ?? '', gender: x.gender ?? '', dob: x.dob ?? '', phone: x.phone ?? '', email: x.email ?? '',
+        fatherName: x.fatherName ?? '', motherName: x.motherName ?? '', altPhone: x.altPhone ?? '', guardianPhone: x.guardianPhone ?? '', address: x.address ?? '', note: '' })
+    })
+  }, [row.id])
+  const set = (k: string) => (e: { target: { value: string } }) => setF((c) => ({ ...c, [k]: e.target.value }))
+  const pii = !!d?.sees.pii
+  const cert = d?.letters.certificate && !d.letters.certificate.revoked ? d.letters.certificate : null
+  const nameEdited = !!d && (f.firstName !== (d.firstName ?? '') || f.lastName !== (d.lastName ?? ''))
+  function submit(e: React.FormEvent) {
+    e.preventDefault()
+    start(async () => {
+      const res = await updateStudentDetailsAction(row.id, pii ? { ...f, firstName: f.firstName ?? '', phone: f.phone ?? '', gender: (f.gender || null) as StudentDetailsInput['gender'] } : { firstName: f.firstName, lastName: f.lastName, gender: (f.gender || null) as StudentDetailsInput['gender'], dob: f.dob, phone: f.phone, email: f.email, note: f.note })
+      if (!res.ok) return setError(res.error)
+      const r = res.data
+      onDone(r.nameChanged && r.certificate ? `Details of ${r.name} saved. Certificate ${r.certificate} now shows the new name (same number and QR) - print it again if a paper copy was given.` : `Details of ${r.name} saved`)
+    })
+  }
+  return (
+    <Modal title={`Edit details · ${row.regNo}`} onClose={onClose}>
+      <p className="section-hint" style={{ margin: '-8px 0 14px' }}>Correct the student’s details. Every registration and enquiry of this student shows the change, and the change is kept in the history.</p>
+      {!d && !error && <p className="section-hint">Loading…</p>}
+      {d && (
+        <form onSubmit={submit} noValidate>
+          <div className="form-grid">
+            <label>First name<span className="required-mark">*</span><input value={f.firstName} required maxLength={80} onChange={set('firstName')} /></label>
+            <label>Last name<input value={f.lastName} maxLength={80} onChange={set('lastName')} /></label>
+            {pii && <label>Father’s name<input value={f.fatherName} maxLength={80} onChange={set('fatherName')} /></label>}
+            {pii && <label>Mother’s name<input value={f.motherName} maxLength={80} onChange={set('motherName')} /></label>}
+            <label>Date of birth<DateInput type="date" value={f.dob} onChange={set('dob')} /></label>
+            <label>Gender<select value={f.gender} onChange={set('gender')}><option value="">—</option><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option></select></label>
+            <label>Mobile no.<span className="required-mark">*</span><input value={f.phone} type="tel" required onChange={set('phone')} /></label>
+            <label>Email ID<input value={f.email} type="email" onChange={set('email')} /></label>
+            {pii && <label>WhatsApp / alternate no.<input value={f.altPhone} type="tel" onChange={set('altPhone')} /></label>}
+            {pii && <label>Parent / guardian no.<input value={f.guardianPhone} type="tel" onChange={set('guardianPhone')} /></label>}
+          </div>
+          {pii && <label className="full-label">Address<textarea value={f.address} maxLength={400} onChange={set('address')} /></label>}
+          <label className="full-label">Why (optional)<input value={f.note} maxLength={300} placeholder="e.g. Spelling of the name as on the Aadhaar" onChange={set('note')} /></label>
+          {cert && nameEdited && <p className="section-hint" style={{ margin: '10px 0 0', color: '#1d4ed8' }}>Certificate {cert.certNo} is already issued: it will show the new name at once - same certificate number, same link and QR. Print it again if a paper copy was given.</p>}
+          {!pii && <p className="section-hint" style={{ margin: '10px 0 0' }}>Parents’ names, address and other numbers need “See personal details”.</p>}
+          <Err msg={error} />
+          <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save details'}</button></div>
+        </form>
+      )}
+      {!d && <Err msg={error} />}
     </Modal>
   )
 }

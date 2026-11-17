@@ -918,6 +918,13 @@
       "when": 1795414400000,
       "tag": "0130_counselor_issues_certificates",
       "breakpoints": true
+    },
+    {
+      "idx": 131,
+      "version": "7",
+      "when": 1795414460000,
+      "tag": "0130b_student_details_tick",
+      "breakpoints": true
     }
   ]
 }

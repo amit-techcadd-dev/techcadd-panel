@@ -8,9 +8,9 @@ import { deleteRegistrationAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
 
 const REG_DELETE_TEXT = (regNo: string) => `Registration ${regNo} and all its payments are removed from every list and every collection figure at once; a certificate issued for it is revoked. It stays 30 days in the Recycle Bin (head office can restore it, its payments stay cancelled), then it is deleted for good with all its payments and receipts.`
-import { ArrowRightLeft, CalendarClock, Share2, Pencil, Eye, FolderOpen, IdCard, IndianRupee, Plus, RefreshCw, X } from 'lucide-react'
+import { ArrowRightLeft, CalendarClock, Share2, Pencil, Eye, FolderOpen, IdCard, IndianRupee, Plus, RefreshCw, X, UserPen } from 'lucide-react'
 import { RegistrationEditModal } from '@/components/registration-letters'
-import { DatesForm, DetailsModal } from '@/components/registration-modals'
+import { DatesForm, DetailsModal, StudentDetailsForm } from '@/components/registration-modals'
 import { movable, ShareForm, TransferForm } from '@/components/student-move'
 import { MIN_FIRST_PAYMENT } from '@/modules/fees/plan'
 import { completionStatusAction, deleteDocumentAction, listDocumentsAction, markCompletedAction, queryRegistrationsAction, transitionRegistrationAction } from '@/app/actions'
@@ -57,7 +57,7 @@ const fmt = (d: string) => new Date(d).toLocaleDateString('en-IN', { day: 'numer
 const val = (fd: FormData, k: string) => { const v = fd.get(k); return typeof v === 'string' && v.trim() !== '' ? v.trim() : null }
 
 export function RegistrationsPanel({
-  rows, total, summary, catalogs, canCreate, canUpdate, canReactivate, canDelete = false, canSeeFees = false, docs = { read: false, idproof: false, upload: false, delete: false }, canStatus = false, canBackdate = false, canComplete = false, transferBranches = [], shareBranches = [], needsBranch, mode, notify,
+  rows, total, summary, catalogs, canCreate, canUpdate, canReactivate, canDelete = false, canSeeFees = false, docs = { read: false, idproof: false, upload: false, delete: false }, canStatus = false, canBackdate = false, canDetails = false, canComplete = false, transferBranches = [], shareBranches = [], needsBranch, mode, notify,
 }: {
   rows: RegistrationRow[]
   total: number
@@ -71,7 +71,7 @@ export function RegistrationsPanel({
   canSeeFees?: boolean
   /** documents: see, open ID proofs, upload, delete (each its own tick) */
   docs?: { read: boolean; idproof: boolean; upload: boolean; delete: boolean }
-  canStatus?: boolean; canBackdate?: boolean; canComplete?: boolean
+  canStatus?: boolean; canBackdate?: boolean; canDetails?: boolean; canComplete?: boolean
   /** the branches a student can be moved to (shown to those who may ask for a transfer) */
   transferBranches?: { id: string; name: string }[]
   /** the branches a student can also take classes in (shown to those who may ask for that) */
@@ -96,6 +96,7 @@ export function RegistrationsPanel({
     { key: 'id', label: 'ID card', aria: `ID card of ${r.regNo}`, title: 'ID card', icon: IdCard, href: `/registrations/${r.id}/id-card`, newTab: true },
     ...(canSeeFees ? [{ key: 'fees', label: 'Fees', aria: `Fees of ${r.regNo}`, title: 'Fees: details, installments and fee update request', icon: IndianRupee, href: `/fees/${r.id}` }] : []),
     ...(docs.read ? [{ key: 'docs', label: 'Documents', aria: `Documents of ${r.regNo}`, title: 'Documents', icon: FolderOpen, run: () => setDocsFor(r) }] : []),
+    ...(canDetails ? [{ key: 'details', label: 'Edit details', aria: `Edit details of ${r.regNo}`, title: 'Edit details: name, father’s name, date of birth, mobile… (a certificate shows the new name)', icon: UserPen, run: () => setFixing(r) }] : []),
     ...(canUpdate ? [{ key: 'edit', label: 'Edit', aria: `Edit ${r.regNo}`, title: 'Edit: project certificate, mode of classes, internship letters', icon: Pencil, run: () => setLettersFor(r) }] : []),
     ...(canBackdate ? [{ key: 'dates', label: 'Edit dates', aria: `Edit dates of ${r.regNo}`, title: 'Edit dates (back-date)', icon: CalendarClock, run: () => setDating(r) }] : []),
     ...(canStatus && REG_TRANSITIONS[r.status].length > 0 && (r.status !== 'discontinued' || canReactivate) ? [{ key: 'status', label: 'Update status', aria: `Update status of ${r.regNo}`, title: 'Update status: active, on hold, discontinued', icon: RefreshCw, run: () => setEditing(r) }] : []),
@@ -103,6 +104,7 @@ export function RegistrationsPanel({
     ...(canShare(r) ? [{ key: 'share', label: 'Request Class', aria: `Request classes for ${r.regNo} in another branch`, title: 'Request class: also take classes in another branch (registration and fees stay here)', icon: Share2, run: () => setSharing(r) }] : []),
   ]
   const [dating, setDating] = useState<RegistrationRow | null>(null)
+  const [fixing, setFixing] = useState<RegistrationRow | null>(null)
   const [lettersFor, setLettersFor] = useState<RegistrationRow | null>(null)
   // A registered student is "inactive" until the first fee (at least the minimum) is received.
   const inactive = (r: RegistrationRow) => r.status === 'active' && r.settled < MIN_FIRST_PAYMENT
@@ -184,6 +186,7 @@ export function RegistrationsPanel({
           : <button key={a.key} type="button" className="button secondary" title={a.title} onClick={() => { setViewing(null); a.run!() }}><a.icon size={15} /> {a.label}</button>)}
         {canDelete && <DeleteButton label what={`Registration ${viewing.regNo}`} askReason text={REG_DELETE_TEXT(viewing.regNo)} run={(why) => deleteRegistrationAction(viewing.id, why)} onDone={() => { setViewing(null); router.refresh() }} />}
       </>} />}
+      {fixing && <StudentDetailsForm row={fixing} onClose={() => setFixing(null)} onDone={(m) => { setFixing(null); notify(m); router.refresh() }} />}
       {dating && <DatesForm row={dating} onClose={() => setDating(null)} onDone={(m) => { setDating(null); notify(m) }} />}
       {sharing && <ShareForm row={sharing} branches={shareBranches.filter((b) => b.id !== sharing.branchId)} onClose={() => setSharing(null)} onDone={(m) => { setSharing(null); notify(m) }} />}
       {moving && <TransferForm row={moving} branches={transferBranches.filter((b) => b.id !== moving.branchId)} onClose={() => setMoving(null)} onDone={(m) => { setMoving(null); notify(m) }} />}
