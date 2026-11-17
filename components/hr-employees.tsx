@@ -17,7 +17,8 @@ import type { EmployeeRow, ReaderRow } from '@/modules/hr/employees'
 import type { HrFileRow, Personal, PersonalInput } from '@/modules/hr/file'
 import { formatShift } from '@/modules/hr/days'
 
-type Can = { create: boolean; update: boolean; leave: boolean; active: boolean; readers: boolean; pii: boolean }
+export type HrCan = { create: boolean; update: boolean; leave: boolean; active: boolean; readers: boolean; pii: boolean }
+type Can = HrCan
 type Opt = { id: string; name: string }
 type Card = { cardUid: string; readerName: string | null; lastSeenAt: string; branchId: string | null }
 type Cand = { id: string; name: string; email: string }
@@ -50,14 +51,14 @@ export function HrEmployeesPanel({ tab, employees, cards, readers, today, isSupe
     <section className="page-container table-page col-page">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">HR / Employees</p>
-          <h1>Employees</h1>
-          <p className="subheading">One list of people: every staff login of a branch is an employee (add people, change roles or switch them off in Users &amp; Staff). Here: their code (typed at the kiosk), RFID card, shift and joining date. Cards tapped on a reader that belong to nobody wait under “Unassigned cards”.</p>
+          <p className="eyebrow">HR / Cards &amp; readers</p>
+          <h1>Cards &amp; readers</h1>
+          <p className="subheading">Cards tapped on a reader that belong to nobody yet, and the card readers. People (and each one’s code, card, shift and personal file) are in one list: <a href="/users">Users &amp; Staff</a>.</p>
         </div>
         <div className="row-actions">
           {isSuper && <label className="filter-button" style={{ gap: 6 }}>Branch<select value={branchFilter} onChange={(e) => go({ branch: e.target.value })} style={{ border: 0, background: 'transparent' }}><option value="">All branches</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
           <button type="button" className="filter-button" onClick={() => router.refresh()}><RefreshCw size={15} /> Refresh</button>
-          {can.create && <a className="button primary" href="/users?add=1"><Plus size={16} /> Add employee</a>}
+          {can.create && <a className="button primary" href="/users?add=1"><Plus size={16} /> Add a person</a>}
         </div>
       </div>
 
@@ -69,13 +70,11 @@ export function HrEmployeesPanel({ tab, employees, cards, readers, today, isSupe
       </div>
 
       <div className="cd-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === 'employees'} className={tab === 'employees' ? 'on' : ''} onClick={() => go({ tab: 'employees' })}>Employees<b>{employees.length}</b></button>
         <button type="button" role="tab" aria-selected={tab === 'cards'} className={tab === 'cards' ? 'on' : ''} onClick={() => go({ tab: 'cards' })}>Unassigned cards<b>{waiting.length}</b></button>
         {can.readers && <button type="button" role="tab" aria-selected={tab === 'readers'} className={tab === 'readers' ? 'on' : ''} onClick={() => go({ tab: 'readers' })}>Card readers<b>{readers.length}</b></button>}
       </div>
 
-      {tab === 'employees' && <EmployeesTable employees={employees} isSuper={isSuper && !branchFilter} can={can} today={today} onEdit={(row) => setForm({ row })} />}
-      {tab === 'cards' && <CardsTab cards={waiting} employees={employees} can={can} onNew={(card) => { window.location.href = `/users?add=1&card=${encodeURIComponent(card)}` }} />}
+            {tab === 'cards' && <CardsTab cards={waiting} employees={employees} can={can} onNew={(card) => { window.location.href = `/users?add=1&card=${encodeURIComponent(card)}` }} />}
       {tab === 'readers' && can.readers && <ReadersTab readers={readers} isSuper={isSuper} branchId={branchId} branches={branches} />}
 
       {form?.row && <EmployeeForm row={form.row} isSuper={isSuper} branchId={branchId} branches={branches} can={can}
@@ -84,63 +83,9 @@ export function HrEmployeesPanel({ tab, employees, cards, readers, today, isSupe
   )
 }
 
-function EmployeesTable({ employees, isSuper, can, today, onEdit }: { employees: EmployeeRow[]; isSuper: boolean; can: Can; today: string; onEdit: (r: EmployeeRow) => void }) {
-  const router = useNavRouter()
-  const notify = useNotify()
-  const [q, setQ] = useState('')
-  const [showOff, setShowOff] = useState(false)
-  const [shifts, setShifts] = useState<EmployeeRow | null>(null)
-  const [busy, start] = useTransition()
-  const rows = useMemo(() => {
-    const s = q.trim().toLowerCase()
-    return employees.filter((e) => (showOff || e.isActive) && (!s || [e.name, e.email, e.empCode, e.cardUid, e.designation, e.department].some((x) => String(x ?? '').toLowerCase().includes(s))))
-  }, [employees, q, showOff])
-  const toggle = (e: EmployeeRow) => start(async () => {
-    const r = await setEmployeeActiveAction(e.userId, !e.isActive)
-    if (!r.ok) return notify(r.error)
-    notify(e.isActive ? `${e.name} switched off: the card stops working` : `${e.name} switched on again`)
-    router.refresh()
-  })
-  return (
-    <div className="panel table-panel">
-      <div className="panel-header">
-        <div><h2>Employees</h2><span>{rows.length} shown. The login itself (password, roles) is managed in Users & Staff.</span></div>
-        <div className="row-actions">
-          <input className="filter-button" style={{ minWidth: 220 }} value={q} placeholder="Search name, code, card…" onChange={(e) => setQ(e.target.value)} />
-          <label className="filter-button" style={{ gap: 6 }}><input type="checkbox" checked={showOff} onChange={(e) => setShowOff(e.target.checked)} /> Logins switched off too</label>
-        </div>
-      </div>
-      <div className="table-scroll"><table>
-        <thead><tr><th>Employee</th><th>Code</th><th>Card</th><th>Designation</th>{isSuper && <th>Branch</th>}<th>Shift</th><th>Joined</th><th style={{ textAlign: 'right' }}>Paid leaves / year</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
-        <tbody>
-          {rows.map((e) => (
-            <tr key={e.userId} style={e.isActive ? undefined : { opacity: 0.55 }}>
-              <td><strong>{e.name}</strong><small>{e.email}{!e.loginActive && ' · login off'}{!e.isActive && ' · switched off'}</small></td>
-              <td className="mono">{e.empCode}</td>
-              <td className="mono">{e.cardUid ?? <span className="text-amber">No card</span>}</td>
-              <td>{e.designation ?? '—'}{e.department && <small>{e.department}</small>}</td>
-              {isSuper && <td>{e.branchName}</td>}
-              <td>{formatShift({ start: e.shiftStart, end: e.shiftEnd })}</td>
-              <td>{fmtDay(e.joiningDate)}</td>
-              <td style={{ textAlign: 'right' }}>{e.paidLeavesYear ?? <small>branch’s</small>}</td>
-              <td>
-                <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
-                  {(can.update || can.leave || can.pii) && <button type="button" className="filter-button icon-only" title="Edit profile, card and file" aria-label={`Edit ${e.name}`} onClick={() => onEdit(e)}><Pencil size={14} /></button>}
-                  {can.update && <button type="button" className="filter-button icon-only" title="Special-day shifts" aria-label={`Special shifts of ${e.name}`} onClick={() => setShifts(e)}><CalendarClock size={14} /></button>}
-                </div>
-              </td>
-            </tr>
-          ))}
-          {!rows.length && <tr><td colSpan={isSuper ? 9 : 8} style={muted}>No employees yet.{can.create ? ' Use “Add employee” (Users & Staff).' : ''}</td></tr>}
-        </tbody>
-      </table></div>
-      {shifts && <ShiftDays emp={shifts} today={today} onClose={() => setShifts(null)} />}
-    </div>
-  )
-}
 
-function EmployeeForm({ row, can, onClose, onDone }: {
-  row: EmployeeRow; isSuper: boolean; branchId: string; branches: Opt[]; can: Can; onClose: () => void; onDone: () => void
+export function EmployeeForm({ row, can, onClose, onDone }: {
+  row: EmployeeRow; isSuper?: boolean; branchId?: string; branches?: Opt[]; can: Can; onClose: () => void; onDone: () => void
 }) {
   const notify = useNotify()
   const [tab, setTab] = useState<'job' | 'personal'>(can.update || can.leave ? 'job' : 'personal')
@@ -265,7 +210,7 @@ function PersonalFile({ userId, name, onClose }: { userId: string; name: string;
   )
 }
 
-function ShiftDays({ emp, today, onClose }: { emp: EmployeeRow; today: string; onClose: () => void }) {
+export function ShiftDays({ emp, today, onClose }: { emp: EmployeeRow; today: string; onClose: () => void }) {
   const notify = useNotify()
   const [list, setList] = useState<{ day: string; shiftStart: string; shiftEnd: string }[] | null>(null)
   const [f, setF] = useState({ from: today, to: today, start: emp.shiftStart, end: emp.shiftEnd })

@@ -93,7 +93,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Settings', path: '/settings', group: 'Administration', allowed: () => true },
 ]
 /** What the menu and the breadcrumb show, where it differs from the key. */
-export const LABEL: Partial<Record<ModuleKey, string>> = { Enquiry: 'Visited Enquiry', Collection: 'Collections', Transfers: 'Transfer Requests', 'Shared Students': 'Class Requests' }
+export const LABEL: Partial<Record<ModuleKey, string>> = { Employees: 'Cards & Readers', Enquiry: 'Visited Enquiry', Collection: 'Collections', Transfers: 'Transfer Requests', 'Shared Students': 'Class Requests' }
 export const labelOf = (k: ModuleKey) => LABEL[k] ?? k
 /** What each page is for, shown as a tooltip on the menu. */
 export const ABOUT: Record<ModuleKey, string> = {
@@ -141,7 +141,7 @@ export const ABOUT: Record<ModuleKey, string> = {
   Announcements: 'Notices shown on the students’ notice board.',
   'Message Templates': 'The words of the e-mails the panel sends (birthday, certificate, help…).',
   'Bulk WhatsApp': 'Send a WhatsApp campaign to students or leads: by branch, course, status or lead category.',
-  'Users & Staff': 'Staff accounts: add people, set their role and branch.',
+  'Users & Staff': 'Everyone in one list: their login and roles, and (HR) their code, card, shift and personal file. ' + 'Staff accounts: add people, set their role and branch.',
   'Roles & Permissions': 'What each role is allowed to see and do.',
   Branches: 'Create a branch and complete its setup.',
   Logs: 'Who did what and when, across the panel.',
@@ -149,7 +149,7 @@ export const ABOUT: Record<ModuleKey, string> = {
   'My HR': 'Your attendance, time deducted, leave balance and leave applications, and your weekly report.',
   Tasks: 'Tasks given to you and by you; give a task to whoever the task chart allows.',
   'Weekly Reports': 'Everyone’s weekly reports, and who has not written theirs.',
-  Employees: 'Employees: their login, code, card, shift and joining date; card readers and cards waiting to be assigned.',
+  Employees: 'Cards tapped that belong to nobody yet, and the card readers. People are one list in Users & Staff.',
   'Staff Attendance': 'Who came in and when, late and early, time deducted, calendar and sheets; edit times and mark present (with a remark).',
   Leaves: 'Leave applications to approve, and everyone’s paid-leave balance.',
   'Recycle Bin': 'What you deleted, kept 30 days before it is removed for good.',

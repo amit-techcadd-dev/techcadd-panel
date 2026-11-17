@@ -19,6 +19,8 @@ export default async function Home() {
   if (s.role === 'campus_contact') redirect('/campus')
   // a branch's attendance kiosk login opens straight on the kiosk
   if (s.role !== 'student' && s.role !== 'super_admin' && actor.branchId && can(actor, 'create', 'kiosk')) redirect('/attendance')
+  // an employee with no other panel work: their one portal (attendance, leaves, tasks, weekly report)
+  if (s.role !== 'student' && (s.roles ?? []).length > 0 && (s.roles ?? []).every((r) => r === 'employee')) redirect('/my-hr')
   if (s.role !== 'student') redirect('/dashboard')
   // The database only returns this student's rows (student RLS), whatever this code asks for.
   const d = await withTenant(actor, async (tx) => ({

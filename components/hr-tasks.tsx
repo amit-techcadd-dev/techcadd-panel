@@ -251,3 +251,42 @@ function ChartEditor({ chart, onSaved }: { chart: TaskChart; onSaved: (m: string
     </div>
   )
 }
+
+/** My HR: the tasks given to me, open and in progress, with Start / Done and the full task (comments) one click away. */
+export function MyTasksCard({ tasks, me, today, can }: { tasks: TaskRow[]; me: string; today: string; can: Can }) {
+  const router = useNavRouter()
+  const notify = useNotify()
+  const [open, setOpen] = useState<TaskRow | null>(null)
+  const overdue = tasks.filter((t) => t.overdue).length
+  return (
+    <div className="panel table-panel" style={{ marginTop: 16 }}>
+      <div className="panel-header">
+        <div><h2>My tasks</h2><span>{tasks.length ? <>{overdue ? <span className="text-red">{overdue} overdue · </span> : null}{tasks.length} open, urgent first.</> : 'Nothing given to you right now.'}</span></div>
+        <a className="filter-button" href="/tasks">All tasks</a>
+      </div>
+      {tasks.length > 0 && (
+        <div className="table-scroll">
+          <table>
+            <thead><tr><th>Task</th><th>Given by</th><th>Due</th><th>Priority</th><th>Status</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
+            <tbody>
+              {tasks.map((t) => (
+                <tr key={t.id} style={t.overdue ? { background: 'rgba(239,68,68,0.06)' } : undefined}>
+                  <td><button type="button" className="link-button" style={{ textAlign: 'left', fontWeight: 600 }} onClick={() => setOpen(t)}>{t.title}</button></td>
+                  <td>{t.assignedByName}</td>
+                  <td>{t.dueOn ? <span className={t.overdue ? 'text-red' : ''}>{fmt(t.dueOn)}</span> : '—'}</td>
+                  <td><span className={t.priority === 'urgent' || t.priority === 'high' ? 'text-red' : ''}>{PRIORITY_LABEL[t.priority]}</span></td>
+                  <td><strong className={STATUS_CLASS[t.status]}>{STATUS_LABEL[t.status]}</strong></td>
+                  <td><div className="row-actions" style={{ justifyContent: 'flex-end' }}>
+                    {t.status === 'open' && <QuickStatus id={t.id} to="in_progress" label="Start" onDone={() => router.refresh()} />}
+                    <QuickStatus id={t.id} to="done" label="Done" onDone={() => { notify('Task marked done'); router.refresh() }} />
+                  </div></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {open && <TaskDetail task={open} me={me} can={can} receivers={[]} today={today} onClose={() => setOpen(null)} onChanged={(m) => { if (m) notify(m); router.refresh() }} />}
+    </div>
+  )
+}

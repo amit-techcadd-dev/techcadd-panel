@@ -1,7 +1,10 @@
 'use client'
+import { EmployeeForm, ShiftDays, type HrCan } from '@/components/hr-employees'
+import type { EmployeeRow } from '@/modules/hr/employees'
+import { formatShift } from '@/modules/hr/days'
 
 import { useState, useTransition } from 'react'
-import { Building2, KeyRound, Plus, Power, PowerOff, ShieldCheck, X } from 'lucide-react'
+import { Building2, KeyRound, Plus, Power, PowerOff, ShieldCheck, X, IdCard, CalendarClock } from 'lucide-react'
 import { createUserAction, deleteUserAction, resetUserPasswordAction, setHomeBranchAction, setStaffAccessAction, setUserActiveAction, setUserRolesAction, shareStaffAction, unshareStaffAction, type NewMember } from '@/app/actions'
 
 import { DeleteButton } from '@/components/delete-button'
@@ -19,7 +22,7 @@ import { bulkDeleteUsersAction } from '@/app/bulk-actions'
 /** A role this viewer may hand out (computed on the server: no privilege escalation). */
 export type RoleOpt = { key: string; name: string; kind: string; description: string | null; grantable: boolean; /** works without a branch */ noBranch?: boolean }
 
-export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canStaffLogins = canCreate, canHr = false, canLeave = false, openAdd = false, presetCard = '', canEdit, can = { roles: canEdit, password: canEdit, status: canEdit, delete: canEdit }, canBranches, currentUserId, actingBranchId, notify }: {
+export function UsersPanel({ rows, hr = [], hrCan, today = '', roles, branches, isSuper, canCreate, canStaffLogins = canCreate, canHr = false, canLeave = false, openAdd = false, presetCard = '', canEdit, can = { roles: canEdit, password: canEdit, status: canEdit, delete: canEdit }, canBranches, currentUserId, actingBranchId, notify }: {
   rows: StaffRow[]; roles: RoleOpt[]; branches: { id: string; code: string; name: string; status?: string }[]; isSuper: boolean; canCreate: boolean; canEdit: boolean
   /** each power over a login is its own tick (Users & staff) */
   can?: { roles: boolean; password: boolean; status: boolean; delete: boolean }
@@ -28,12 +31,18 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canStaff
   currentUserId: string; actingBranchId: string | null; notify: (m: string) => void
   /** "Add staff" (any role) vs only "Add employees" (HR: role Employee with an HR profile) */
   canStaffLogins?: boolean; canHr?: boolean; canLeave?: boolean
+  /** HR ("See" in HR): each person's employee profile, shown and edited in this same list */
+  hr?: EmployeeRow[]; hrCan?: HrCan; today?: string
   /** opened from HR → Employees (a tapped card): the Add staff form opens with the card filled in */
   openAdd?: boolean; presetCard?: string
 }) {
   const router = useNavRouter()
   const [adding, setAdding] = useState(openAdd && canCreate)
   const [editing, setEditing] = useState<StaffRow | null>(null)
+  const [hrEdit, setHrEdit] = useState<EmployeeRow | null>(null)
+  const [hrShifts, setHrShifts] = useState<EmployeeRow | null>(null)
+  const hrOf = new Map(hr.map((e) => [e.userId, e]))
+  const showHr = hr.length > 0
   const [branching, setBranching] = useState<StaffRow | null>(null)
   const [created, setCreated] = useState<NewMember | null>(null)
   const [pending, start] = useTransition()
@@ -81,7 +90,7 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canStaff
         {picks && <UsersBulk sel={sel} canExport={canExportPicked} canStatus={bulkStatus} del={bulkDel ? bulkDeleteUsersAction : undefined} label={(id) => rows.find((u) => u.id === id)?.name ?? ''} notify={notify} onDone={() => router.refresh()} />}
         <div className="table-scroll">
           <table>
-            <thead><tr>{picks && <SelectAllTh sel={sel} />}<SortTh list={list} k="name">Name</SortTh><SortTh list={list} k="email">Email</SortTh><th>Roles</th><SortTh list={list} k="branch">Branch</SortTh><SortTh list={list} k="status">Status</SortTh><th /></tr></thead>
+            <thead><tr>{picks && <SelectAllTh sel={sel} />}<SortTh list={list} k="name">Name</SortTh><SortTh list={list} k="email">Email</SortTh><th>Roles</th>{showHr && <th>Employee</th>}<SortTh list={list} k="branch">Branch</SortTh><SortTh list={list} k="status">Status</SortTh><th /></tr></thead>
             <tbody>
               {list.rows.map((u) => (
                 <tr key={u.id} className={sel.isOn(u.id) ? 'row-picked' : undefined}>
@@ -89,6 +98,11 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canStaff
                   <td><strong>{u.name}</strong>{u.phone && <small style={{ display: 'block' }}>{u.phone}</small>}</td>
                   <td>{u.email}</td>
                   <td style={{ whiteSpace: 'normal', maxWidth: 260 }}>{u.roles.map(label).join(', ')}</td>
+                  {showHr && <td style={{ whiteSpace: 'normal', maxWidth: 220 }}>{(() => { const e = hrOf.get(u.id); return e ? (<div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+                    <div><strong className="mono">{e.empCode}</strong>{e.cardUid ? <small style={{ display: 'block' }} className="mono">Card {e.cardUid}</small> : <small style={{ display: 'block', color: '#b45309' }}>No card</small>}<small style={{ display: 'block' }}>{formatShift({ start: e.shiftStart, end: e.shiftEnd })}{e.designation ? ` · ${e.designation}` : ''}</small></div>
+                    {hrCan && (hrCan.update || hrCan.leave || hrCan.pii) && <button type="button" className="filter-button icon-only" title="Employee details: code, card, shift, dates, personal file" aria-label={`Employee details of ${u.name}`} onClick={() => setHrEdit(e)}><IdCard size={14} /></button>}
+                    {hrCan?.update && <button type="button" className="filter-button icon-only" title="Special shifts on some days" aria-label={`Special shifts of ${u.name}`} onClick={() => setHrShifts(e)}><CalendarClock size={14} /></button>}
+                  </div>) : <small style={{ color: '#8b98aa' }}>—</small> })()}</td>}
                   <td style={{ whiteSpace: 'normal', maxWidth: 220 }}>
                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
                       <div>{branchOf(u)}{u.alsoBranches.length > 0 && <small style={{ display: 'block', marginTop: 3 }} title={u.alsoBranches.map((b) => `${b.code} — ${b.name}`).join(', ')}>Also works in: {u.alsoBranches.map((b) => b.code).join(', ')}</small>}</div>
@@ -105,7 +119,7 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canStaff
                   </div>)}</td>
                 </tr>
               ))}
-              {!list.rows.length && <tr><td colSpan={picks ? 7 : 6} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No staff match these filters.' : 'No staff yet.'}</td></tr>}
+              {!list.rows.length && <tr><td colSpan={(picks ? 7 : 6) + (showHr ? 1 : 0)} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No staff match these filters.' : 'No staff yet.'}</td></tr>}
             </tbody>
           </table>
         </div>
@@ -113,6 +127,8 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canStaff
       </div>
       {adding && <StaffForm roles={grantable} branches={branches} isSuper={isSuper} defaultBranch={actingBranchId} onClose={() => setAdding(false)} onCreated={(c) => { setAdding(false); setCreated(c) }} canStaffLogins={canStaffLogins} canHr={canHr} canLeave={canLeave} presetCard={presetCard} />}
       {branching && <BranchesForm user={branching} branches={branches} onClose={() => setBranching(null)} notify={notify} onChanged={() => router.refresh()} />}
+      {hrEdit && hrCan && <EmployeeForm row={hrEdit} can={hrCan} onClose={() => setHrEdit(null)} onDone={() => { setHrEdit(null); router.refresh() }} />}
+      {hrShifts && <ShiftDays emp={hrShifts} today={today} onClose={() => setHrShifts(null)} />}
       {editing && <RolesForm user={editing} roles={grantable} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
       {resetInfo && (
         <Modal title="Password reset" onClose={() => setResetInfo(null)}>
