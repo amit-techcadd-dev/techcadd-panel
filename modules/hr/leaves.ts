@@ -144,6 +144,10 @@ async function balancesOf(tx: Tx, emps: { userId: string; branchId: string; paid
   if (!emps.length) return out
   const ids = emps.map((e) => e.userId)
   const [now, before] = [await usage(tx, ids, year), await usage(tx, ids, year - 1)]
+  // a carry forward needs a last year: only employees whose HR profile existed before this year started carry anything
+  const since = new Map((await tx.select({ userId: hrEmployees.userId, createdAt: hrEmployees.createdAt }).from(hrEmployees).where(inArray(hrEmployees.userId, ids)))
+    .map((r) => [r.userId, r.createdAt]))
+  const yearStart = new Date(`${year}-01-01T00:00:00+05:30`)
   const rulesBy = new Map<string, HrRules>(), typesBy = new Map<string, LeaveType[]>()
   for (const e of emps) {
     if (!rulesBy.has(e.branchId)) { rulesBy.set(e.branchId, await branchRules(tx, e.branchId)); typesBy.set(e.branchId, await typesFor(tx, e.branchId)) }
@@ -152,7 +156,8 @@ async function balancesOf(tx: Tx, emps: { userId: string; branchId: string; paid
       const base = yearly(t, e, rules)
       const u = now.get(`${e.userId}|${t.id}`) ?? { used: 0, pending: 0 }
       let carried = 0
-      if (t.carryForward && base !== null) {
+      const hadLastYear = (since.get(e.userId) ?? new Date()) < yearStart
+      if (t.carryForward && base !== null && hadLastYear) {
         const p = before.get(`${e.userId}|${t.id}`) ?? { used: 0, pending: 0 }
         carried = Math.max(0, Math.min(t.carryMax ?? base, base - p.used))
       }
