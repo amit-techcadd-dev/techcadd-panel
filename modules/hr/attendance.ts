@@ -1,0 +1,394 @@
+// Staff attendance (HR): the day-by-day sheet of every employee (absent days too), changing recorded times (head
+// office), marking a leave / absent day present with a remark, marking in / out by hand, the branch's HR rules and
+// holidays, the CSV sheet, and the kiosk's tap. The database (RLS) has the last word on who sees and changes what.
+import { randomUUID } from 'node:crypto'
+import { and, between, eq, inArray, sql } from 'drizzle-orm'
+import { assertCan, can } from '@/lib/auth/permissions'
+import { audit } from '@/lib/audit'
+import { branches, hrAttendance, hrAttendancePhotos, hrEmployees, hrHolidays, hrLeaves, hrSettings, users } from '@/lib/db/schema'
+import type { Actor, Tx } from '@/lib/db/withTenant'
+import { todayIST } from '@/lib/ist'
+import { branchRules, findEmployee, holidaysBetween, leavesBetween, recordTap, shiftDaysBetween, type HrRules, type TapResult } from './core'
+import { ampm, daysBetween, dayInfo, duration, formatShift, inRemark, leaveDays, outRemark, shiftFor, weekday, type DayInfo, type LeaveOnDay, type Shift } from './days'
+
+const ISO = /^\d{4}-\d{2}-\d{2}$/
+const UUID = /^[0-9a-f-]{36}$/i
+/** At most this many days in one sheet (one row per employee per day). */
+export const MAX_DAYS = 62
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+
+export type HrEmployeeLite = { userId: string; branchId: string; branch: string; name: string; empCode: string; designation: string | null; department: string | null; cardUid: string | null; joiningDate: string | null; shiftStart: string; shiftEnd: string }
+
+export type AttRow = {
+  userId: string; name: string; empCode: string; department: string | null; branchId: string; branch: string
+  day: string; weekday: string; shift: Shift
+  checkIn: string | null; checkOut: string | null; inSource: string | null; outSource: string | null
+  inLoc: { lat: number; lng: number } | null; outLoc: { lat: number; lng: number } | null
+  inPhotoId: string | null; outPhotoId: string | null
+  markedPresent: boolean; presentReason: string | null; editReason: string | null; editedAt: string | null
+  leave: LeaveOnDay; holiday: string | null; info: DayInfo
+}
+
+export type AttSummary = { employees: number; days: number; present: number; late: number; absent: number; onLeave: number; off: number; deductionMins: number; workedMins: number }
+
+export type AttReport = {
+  from: string; to: string; today: string; branchId: string | null; userId: string | null; q: string
+  employees: HrEmployeeLite[]; rows: AttRow[]; summary: AttSummary
+  /** the rules and holidays of the branch the page is on (the HR rules form); null when head office looks at every branch */
+  rules: (HrRules & { branchId: string; holidays: { id: string; day: string; name: string; everyBranch: boolean }[] }) | null
+}
+
+const loc = (lat: number | null, lng: number | null) => (lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null)
+
+/** The active employees the actor may see (RLS: their branch; head office every branch, or the one picked). */
+export async function listEmployees(tx: Tx, actor: Actor, branchId: string | null): Promise<HrEmployeeLite[]> {
+  const rows = await tx.select({
+    userId: hrEmployees.userId, branchId: hrEmployees.branchId, branch: branches.name, name: users.name, empCode: hrEmployees.empCode,
+    designation: hrEmployees.designation, department: hrEmployees.department, cardUid: hrEmployees.cardUid, joiningDate: hrEmployees.joiningDate,
+    shiftStart: hrEmployees.shiftStart, shiftEnd: hrEmployees.shiftEnd,
+  }).from(hrEmployees).innerJoin(users, eq(users.id, hrEmployees.userId)).innerJoin(branches, eq(branches.id, hrEmployees.branchId))
+    .where(and(eq(hrEmployees.isActive, true), sql`${users.deletedAt} IS NULL`, branchId ? eq(hrEmployees.branchId, branchId) : undefined))
+    .orderBy(users.name)
+  return rows.map((r) => ({ ...r, joiningDate: r.joiningDate ? String(r.joiningDate) : null }))
+}
+
+function cleanPeriod(from?: string | null, to?: string | null) {
+  const today = todayIST()
+  const f = from && ISO.test(from) && from <= today ? from : today
+  let t = to && ISO.test(to) && to >= f ? to : f
+  if (t > today) t = today
+  const max = daysBetween(f, t, MAX_DAYS)
+  return { today, from: f, to: max[max.length - 1] ?? f }
+}
+
+/**
+ * Builds the rows of a set of employees over a period: their records, special shifts, approved leaves, the holidays
+ * and weekly off of their branch, through dayInfo().
+ */
+async function buildRows(tx: Tx, emps: HrEmployeeLite[], from: string, to: string, today: string): Promise<AttRow[]> {
+  if (!emps.length) return []
+  const ids = emps.map((e) => e.userId)
+  const recs = await tx.select().from(hrAttendance).where(and(inArray(hrAttendance.userId, ids), between(hrAttendance.day, from, to)))
+  const byKey = new Map(recs.map((r) => [`${r.userId}|${String(r.day)}`, r]))
+  const [leaves, specials] = await Promise.all([leavesBetween(tx, ids, from, to), shiftDaysBetween(tx, ids, from, to)])
+  const branchIds = [...new Set(emps.map((e) => e.branchId))]
+  const rules = new Map<string, HrRules>(), hols = new Map<string, Map<string, string>>()
+  for (const b of branchIds) { rules.set(b, await branchRules(tx, b)); hols.set(b, await holidaysBetween(tx, b, from, to)) }
+  const days = daysBetween(from, to, MAX_DAYS)
+  const rows: AttRow[] = []
+  for (const day of days) {
+    for (const e of emps) {
+      const r = byKey.get(`${e.userId}|${day}`)
+      const shift = shiftFor(e, specials.get(e.userId)?.get(day))
+      const leave = leaves.get(e.userId)?.get(day) ?? null
+      const holiday = hols.get(e.branchId)?.get(day) ?? null
+      const rec = r ? { checkIn: r.checkIn, checkOut: r.checkOut, markedPresent: r.markedPresent } : null
+      const info = dayInfo({ day, today, rec, shift, weeklyOff: rules.get(e.branchId)!.weeklyOff, holiday, leave, joined: e.joiningDate })
+      rows.push({
+        userId: e.userId, name: e.name, empCode: e.empCode, department: e.department, branchId: e.branchId, branch: e.branch,
+        day, weekday: WEEKDAYS[weekday(day)], shift,
+        checkIn: r?.checkIn ?? null, checkOut: r?.checkOut ?? null, inSource: r?.inSource ?? null, outSource: r?.outSource ?? null,
+        inLoc: r ? loc(r.inLat, r.inLng) : null, outLoc: r ? loc(r.outLat, r.outLng) : null, inPhotoId: r?.inPhotoId ?? null, outPhotoId: r?.outPhotoId ?? null,
+        markedPresent: !!r?.markedPresent, presentReason: r?.presentReason ?? null, editReason: r?.editReason ?? null, editedAt: r?.editedAt ? r.editedAt.toISOString() : null,
+        leave, holiday, info,
+      })
+    }
+  }
+  return rows.sort((a, b) => (a.day === b.day ? a.name.localeCompare(b.name) : b.day.localeCompare(a.day)))
+}
+
+function summarize(rows: AttRow[], employees: number, days: number): AttSummary {
+  const s: AttSummary = { employees, days, present: 0, late: 0, absent: 0, onLeave: 0, off: 0, deductionMins: 0, workedMins: 0 }
+  for (const r of rows) {
+    const t = r.info.type
+    if (r.checkIn || t === 'Marked Present') s.present++
+    if (r.info.timing.lateMins > 0) s.late++
+    if (t === 'Absent') s.absent++
+    if (r.info.tone === 'leave') s.onLeave++
+    if (r.info.tone === 'off') s.off++
+    s.deductionMins += r.info.deductionMins
+    s.workedMins += r.info.workedMins
+  }
+  return s
+}
+
+/** The Staff Attendance sheet (staff:read). Head office: one branch or all; a branch: its own. */
+export async function attendanceReport(tx: Tx, actor: Actor, p: { from?: string | null; to?: string | null; branchId?: string | null; userId?: string | null; q?: string | null }): Promise<AttReport> {
+  assertCan(actor, 'read', 'staff')
+  const { today, from, to } = cleanPeriod(p.from, p.to)
+  const isSuper = actor.role === 'super_admin'
+  const branchId = isSuper ? (p.branchId && UUID.test(p.branchId) ? p.branchId : null) : actor.branchId
+  const all = await listEmployees(tx, actor, branchId)
+  const q = String(p.q ?? '').trim().toLowerCase()
+  const userId = p.userId && UUID.test(p.userId) ? p.userId : null
+  const emps = all.filter((e) => (!userId || e.userId === userId) && (!q || `${e.name} ${e.empCode} ${e.department ?? ''} ${e.designation ?? ''}`.toLowerCase().includes(q)))
+  const rows = await buildRows(tx, emps, from, to, today)
+  const rulesBranch = branchId ?? (isSuper ? null : actor.branchId)
+  let rules: AttReport['rules'] = null
+  if (rulesBranch) {
+    const r = await branchRules(tx, rulesBranch)
+    const hol = await tx.select().from(hrHolidays).where(sql`(${hrHolidays.branchId} IS NULL OR ${hrHolidays.branchId} = ${rulesBranch}) AND ${hrHolidays.day} >= ${`${today.slice(0, 4)}-01-01`}`).orderBy(hrHolidays.day)
+    rules = { ...r, branchId: rulesBranch, holidays: hol.map((h) => ({ id: h.id, day: String(h.day), name: h.name, everyBranch: h.branchId === null })) }
+  }
+  return { from, to, today, branchId, userId, q: p.q ?? '', employees: all, rows, summary: summarize(rows, emps.length, daysBetween(from, to, MAX_DAYS).length), rules }
+}
+
+/** One employee's month (calendar): staff with "See", or the employee themself. */
+export async function employeeMonth(tx: Tx, actor: Actor, userId: string, ym: string) {
+  if (!UUID.test(userId) || !/^\d{4}-\d{2}$/.test(ym)) throw new Error('Pick an employee and a month')
+  if (userId !== actor.userId) assertCan(actor, 'read', 'staff')
+  const today = todayIST()
+  const [y, m] = ym.split('-').map(Number)
+  const from = `${ym}-01`, to = `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`
+  const emp = (await listEmployees(tx, actor, null)).find((e) => e.userId === userId)
+  if (!emp) throw new Error('Employee not found')
+  // dayInfo leaves future working days blank, and still shows a future weekly off, holiday or approved leave
+  const rows = (await buildRows(tx, [emp], from, to, today)).sort((a, b) => a.day.localeCompare(b.day))
+  return { employee: emp, ym, from, to, today, rows, summary: summarize(rows.filter((r) => r.day <= today), 1, rows.length) }
+}
+
+async function employeeOf(tx: Tx, userId: string) {
+  if (!UUID.test(userId)) throw new Error('Employee not found')
+  const [e] = await tx.select({ userId: hrEmployees.userId, branchId: hrEmployees.branchId, name: users.name, isActive: hrEmployees.isActive })
+    .from(hrEmployees).innerJoin(users, eq(users.id, hrEmployees.userId)).where(eq(hrEmployees.userId, userId))
+  if (!e) throw new Error('Employee not found')
+  return e
+}
+
+const cleanTime = (v: string | null | undefined, label: string) => {
+  const s = String(v ?? '').trim()
+  if (!s) return null
+  const m = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/.exec(s)
+  if (!m) throw new Error(`${label}: enter a time like 09:30`)
+  return `${m[1]}:${m[2]}:${m[3] ?? '00'}`
+}
+const cleanReason = (v: string | null | undefined) => {
+  const r = String(v ?? '').trim()
+  if (r.length < 3) throw new Error('Write a remark saying why (at least 3 letters)')
+  return r.slice(0, 500)
+}
+const cleanDay = (day: string) => {
+  if (!ISO.test(day)) throw new Error('Pick a day')
+  if (day > todayIST()) throw new Error('That day has not come yet')
+  return day
+}
+
+/**
+ * Changes (or clears) one day's check-in / check-out (staff:times, head office by default). A remark is required and
+ * kept with the day; the row is never deleted (clearing both times leaves an empty day).
+ */
+export async function editTimes(tx: Tx, actor: Actor, p: { userId: string; day: string; checkIn?: string | null; checkOut?: string | null; reason: string }) {
+  assertCan(actor, 'times', 'staff')
+  const day = cleanDay(p.day)
+  const reason = cleanReason(p.reason)
+  const checkIn = cleanTime(p.checkIn, 'Check-in'), checkOut = cleanTime(p.checkOut, 'Check-out')
+  if (checkOut && !checkIn) throw new Error('Set the check-in before the check-out')
+  const e = await employeeOf(tx, p.userId)
+  const [cur] = await tx.select().from(hrAttendance).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, day))).for('update')
+  if (!cur && !checkIn) throw new Error('Nothing to change: this day has no times')
+  const v = {
+    checkIn, checkOut,
+    inSource: checkIn ? (cur?.checkIn === checkIn ? cur.inSource : 'edit') : null,
+    outSource: checkOut ? (cur?.checkOut === checkOut ? cur.outSource : 'edit') : null,
+    editedBy: actor.userId, editedAt: new Date(), editReason: reason,
+  }
+  if (cur) await tx.update(hrAttendance).set(v).where(eq(hrAttendance.id, cur.id))
+  else await tx.insert(hrAttendance).values({ userId: e.userId, branchId: e.branchId, day, ...v })
+  await audit(tx, actor, { action: 'update', entity: 'hr_attendance_times', entityId: e.userId, before: cur ? { day, checkIn: cur.checkIn, checkOut: cur.checkOut } : { day }, after: { day, checkIn, checkOut, reason } })
+  return { name: e.name, day, checkIn, checkOut }
+}
+
+/**
+ * Marks a leave or absent day Present (staff:present), always with a remark. If an approved leave covers that day it
+ * is shortened in the same transaction (that day no longer counts), which also needs "Approve leaves". `undo` takes
+ * the mark back (with a remark too).
+ */
+export async function markPresent(tx: Tx, actor: Actor, p: { userId: string; day: string; reason: string; undo?: boolean }) {
+  assertCan(actor, 'present', 'staff')
+  const day = cleanDay(p.day)
+  const reason = cleanReason(p.reason)
+  const e = await employeeOf(tx, p.userId)
+  const [cur] = await tx.select().from(hrAttendance).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, day))).for('update')
+  if (p.undo) {
+    if (!cur?.markedPresent) throw new Error('This day is not marked present')
+    await tx.update(hrAttendance).set({ markedPresent: false, presentReason: `Undone: ${reason}`, presentBy: actor.userId }).where(eq(hrAttendance.id, cur.id))
+    await audit(tx, actor, { action: 'undo', entity: 'hr_marked_present', entityId: e.userId, before: { day, reason: cur.presentReason }, after: { day, reason } })
+    return { name: e.name, day, leaveChanged: false }
+  }
+  if (cur?.checkIn) throw new Error('This day already has a check-in: it counts as worked')
+  if (cur?.markedPresent) throw new Error('This day is already marked present')
+
+  // an approved leave covering the day gives the day back
+  const [leave] = await tx.select().from(hrLeaves).where(sql`${hrLeaves.userId} = ${e.userId} AND ${hrLeaves.status} = 'approved' AND ${hrLeaves.fromDay} <= ${day} AND ${hrLeaves.toDay} >= ${day}`).for('update')
+  let leaveChanged = false
+  if (leave) {
+    if (!can(actor, 'approve', 'staff')) throw new Error('This day is on an approved leave: marking it present changes the leave, which needs “Approve leaves” too')
+    const rules = await branchRules(tx, e.branchId)
+    const from = String(leave.fromDay), to = String(leave.toDay)
+    const note = `Marked present on ${day}: ${reason}`
+    const daysOf = async (f: string, t: string) => leaveDays(f, t, false, rules.weeklyOff, new Set((await holidaysBetween(tx, e.branchId, f, t)).keys()))
+    const shift = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) }
+    const before = { id: leave.id, from, to, days: leave.days, status: leave.status }
+    if (from === to || leave.halfDay) {
+      await tx.update(hrLeaves).set({ status: 'cancelled', decidedBy: actor.userId, decidedAt: new Date(), decisionNote: note }).where(eq(hrLeaves.id, leave.id))
+    } else {
+      const parts: [string, string][] = []
+      if (day > from) parts.push([from, shift(day, -1)])
+      if (day < to) parts.push([shift(day, 1), to])
+      const counted = await Promise.all(parts.map(async ([f, t]) => ({ f, t, days: await daysOf(f, t) })))
+      const keep = counted.filter((c) => c.days > 0)
+      const joined = [leave.decisionNote, note].filter(Boolean).join(' · ')
+      if (!keep.length) {
+        await tx.update(hrLeaves).set({ status: 'cancelled', decidedBy: actor.userId, decidedAt: new Date(), decisionNote: joined }).where(eq(hrLeaves.id, leave.id))
+      } else {
+        await tx.update(hrLeaves).set({ fromDay: keep[0].f, toDay: keep[0].t, days: keep[0].days, decisionNote: joined }).where(eq(hrLeaves.id, leave.id))
+        if (keep[1]) {
+          await tx.insert(hrLeaves).values({
+            userId: leave.userId, branchId: leave.branchId, fromDay: keep[1].f, toDay: keep[1].t, halfDay: false, kind: leave.kind, days: keep[1].days,
+            reason: leave.reason, status: 'approved', appliedBy: actor.userId, decidedBy: actor.userId, decidedAt: new Date(), decisionNote: `Rest of a leave split when ${note.charAt(0).toLowerCase()}${note.slice(1)}`,
+          })
+        }
+      }
+    }
+    leaveChanged = true
+    await audit(tx, actor, { action: 'shorten', entity: 'hr_leave', entityId: leave.id, before, after: { markedPresent: day, reason } })
+  }
+
+  if (cur) await tx.update(hrAttendance).set({ markedPresent: true, presentReason: reason, presentBy: actor.userId }).where(eq(hrAttendance.id, cur.id))
+  else await tx.insert(hrAttendance).values({ userId: e.userId, branchId: e.branchId, day, markedPresent: true, presentReason: reason, presentBy: actor.userId })
+  await audit(tx, actor, { action: 'create', entity: 'hr_marked_present', entityId: e.userId, after: { day, reason, leaveChanged } })
+  return { name: e.name, day, leaveChanged }
+}
+
+/** Marks an employee in (or out) now, typed by staff (staff:update): the same rules as a card tap. */
+export async function manualTap(tx: Tx, actor: Actor, userId: string): Promise<TapResult & { name: string }> {
+  assertCan(actor, 'update', 'staff')
+  const e = await employeeOf(tx, userId)
+  if (!e.isActive) throw new Error('This employee is switched off')
+  const r = await recordTap(tx, { userId: e.userId, branchId: e.branchId, source: 'manual' })
+  await audit(tx, actor, { action: 'tap', entity: 'hr_attendance', entityId: e.userId, after: { result: r.result, day: r.day, time: r.time, source: 'manual' } })
+  return { ...r, name: e.name }
+}
+
+/** The branch's weekly off days (staff:plan) and paid leaves a year (staff:leave). */
+export async function saveRules(tx: Tx, actor: Actor, p: { branchId: string; weeklyOff?: number[]; paidLeavesYear?: number }) {
+  const branchId = actor.role === 'super_admin' ? p.branchId : actor.branchId
+  if (!branchId || !UUID.test(branchId)) throw new Error('Pick a branch')
+  const cur = await branchRules(tx, branchId)
+  const next = { ...cur }
+  if (p.weeklyOff !== undefined) {
+    assertCan(actor, 'plan', 'staff')
+    const w = [...new Set(p.weeklyOff.map(Number))].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort()
+    if (w.length > 3) throw new Error('At most three weekly off days')
+    next.weeklyOff = w
+  }
+  if (p.paidLeavesYear !== undefined) {
+    assertCan(actor, 'leave', 'staff')
+    const n = Math.round(Number(p.paidLeavesYear) * 2) / 2
+    if (!Number.isFinite(n) || n < 0 || n > 365) throw new Error('Paid leaves a year: a number from 0 to 365')
+    next.paidLeavesYear = n
+  }
+  await tx.insert(hrSettings).values({ branchId, weeklyOff: next.weeklyOff, paidLeavesYear: next.paidLeavesYear, updatedBy: actor.userId })
+    .onConflictDoUpdate({ target: hrSettings.branchId, set: { weeklyOff: next.weeklyOff, paidLeavesYear: next.paidLeavesYear, updatedBy: actor.userId, updatedAt: new Date() } })
+  await audit(tx, actor, { action: 'update', entity: 'hr_settings', entityId: branchId, before: cur, after: next })
+  return next
+}
+
+/** Adds a holiday (staff:plan): the branch's own, or (head office) every branch's. */
+export async function addHoliday(tx: Tx, actor: Actor, p: { branchId: string | null; day: string; name: string; everyBranch?: boolean }) {
+  assertCan(actor, 'plan', 'staff')
+  if (!ISO.test(p.day)) throw new Error('Pick the day')
+  const name = String(p.name ?? '').trim().slice(0, 80)
+  if (!name) throw new Error('Name the holiday')
+  const every = actor.role === 'super_admin' && !!p.everyBranch
+  const branchId = every ? null : actor.role === 'super_admin' ? p.branchId : actor.branchId
+  if (!every && (!branchId || !UUID.test(branchId))) throw new Error('Pick a branch')
+  const clash = await tx.select({ id: hrHolidays.id }).from(hrHolidays).where(sql`coalesce(${hrHolidays.branchId}, '00000000-0000-0000-0000-000000000000'::uuid) = coalesce(${branchId}::uuid, '00000000-0000-0000-0000-000000000000'::uuid) AND ${hrHolidays.day} = ${p.day}`)
+  if (clash.length) throw new Error('There is already a holiday on that day')
+  const [h] = await tx.insert(hrHolidays).values({ branchId, day: p.day, name, createdBy: actor.userId }).returning()
+  await audit(tx, actor, { action: 'create', entity: 'hr_holiday', entityId: h.id, after: { day: p.day, name, branchId } })
+  return h
+}
+
+export async function deleteHoliday(tx: Tx, actor: Actor, id: string) {
+  assertCan(actor, 'plan', 'staff')
+  if (!UUID.test(id)) throw new Error('Holiday not found')
+  const [h] = await tx.delete(hrHolidays).where(eq(hrHolidays.id, id)).returning()
+  if (!h) throw new Error('Holiday not found (or not yours to remove)')
+  await audit(tx, actor, { action: 'delete', entity: 'hr_holiday', entityId: id, before: { day: h.day, name: h.name, branchId: h.branchId } })
+}
+
+/** A kiosk picture, if the actor may see it (RLS: the person, their branch's HR with "See", head office). */
+export async function getPhoto(tx: Tx, _actor: Actor, id: string) {
+  if (!UUID.test(id)) return null
+  const [p] = await tx.select({ mime: hrAttendancePhotos.mime, data: hrAttendancePhotos.data }).from(hrAttendancePhotos).where(eq(hrAttendancePhotos.id, id))
+  return p ?? null
+}
+
+// ---- CSV sheet --------------------------------------------------------------------------------------------------
+const SHEET_HEADER = ['Date', 'Day', 'Branch', 'Employee Code', 'Employee Name', 'Department', 'Shift', 'Shift Type', 'Check In', 'In Source', 'Check Out', 'Out Source',
+  'Status', 'Late (min)', 'Arrival', 'Early Leave (min)', 'Overtime (min)', 'Departure', 'Worked', 'Deduction (min)', 'Remark']
+
+function csvCell(v: unknown) {
+  let s = String(v ?? '')
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}` // keep spreadsheet apps from running text as a formula
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+}
+
+/** The period as a CSV sheet (staff:export): one line per employee per day, absent days too. */
+export async function attendanceSheet(tx: Tx, actor: Actor, p: Parameters<typeof attendanceReport>[2]) {
+  assertCan(actor, 'export', 'staff')
+  const r = await attendanceReport(tx, actor, p)
+  const lines = [...r.rows].sort((a, b) => (a.day === b.day ? a.name.localeCompare(b.name) : a.day.localeCompare(b.day))).map((x) => [
+    x.day, x.weekday, x.branch, x.empCode, x.name, x.department ?? '', formatShift(x.shift), x.shift.custom ? 'Special' : 'Default',
+    ampm(x.checkIn), x.inSource ?? '', ampm(x.checkOut), x.outSource ?? '', x.info.type || '',
+    x.info.timing.hasIn ? x.info.timing.lateMins : '', inRemark(x.info.timing), x.info.timing.hasOut ? x.info.timing.earlyLeaveMins : '', x.info.timing.hasOut ? x.info.timing.overtimeMins : '', outRemark(x.info.timing),
+    x.info.workedMins ? duration(x.info.workedMins) : '', x.info.deductionMins, [x.holiday, x.presentReason && `Present: ${x.presentReason}`, x.editReason && `Edited: ${x.editReason}`].filter(Boolean).join('; '),
+  ])
+  await audit(tx, actor, { action: 'export', entity: 'hr_attendance', after: { from: r.from, to: r.to, branchId: r.branchId, rows: lines.length } })
+  return { csv: '﻿' + [SHEET_HEADER, ...lines].map((l) => l.map(csvCell).join(',')).join('\r\n'), name: `staff-attendance_${r.from}_to_${r.to}.csv` }
+}
+
+// ---- Kiosk ------------------------------------------------------------------------------------------------------
+export type KioskResult = { ok: true; name: string; result: TapResult['result']; time: string; lateBy: string | null } | { ok: false; message: string }
+
+/**
+ * The kiosk's tap (kiosk:create): an employee of the kiosk's branch by code, card or e-mail, with their picture and,
+ * when allowed, the location. Returns only that person's name and result — never anyone else's data.
+ */
+export async function kioskTap(tx: Tx, actor: Actor, p: { who: string; photo: Buffer | null; mime: string | null; lat: number | null; lng: number | null }): Promise<KioskResult> {
+  assertCan(actor, 'create', 'kiosk')
+  if (!actor.branchId) throw new Error('This kiosk login has no branch')
+  const who = String(p.who ?? '').trim().slice(0, 120)
+  if (!who) return { ok: false, message: 'Type your employee code or tap your card' }
+  const e = await findEmployee(tx, actor.branchId, who)
+  if (!e) return { ok: false, message: 'Not found. Check your employee code (or card) and try again, or ask HR.' }
+  let photoId: string | null = null
+  if (p.photo) {
+    if (p.photo.length > 1024 * 1024) throw new Error('The picture is too large')
+    const mime = p.mime === 'image/webp' || p.mime === 'image/png' ? p.mime : 'image/jpeg'
+    // the kiosk may store a picture but not read pictures back (RLS), so no RETURNING: the id is made here
+    photoId = randomUUID()
+    await tx.insert(hrAttendancePhotos).values({ id: photoId, userId: e.userId, branchId: e.branchId, mime, data: p.photo })
+  }
+  const lat = p.lat != null && Number.isFinite(p.lat) && Math.abs(p.lat) <= 90 ? p.lat : null
+  const lng = p.lng != null && Number.isFinite(p.lng) && Math.abs(p.lng) <= 180 ? p.lng : null
+  const r = await recordTap(tx, { userId: e.userId, branchId: e.branchId, source: 'kiosk', lat: lat ?? null, lng: lat == null ? null : lng, photoId })
+  let lateBy: string | null = null
+  if (r.result === 'IN') {
+    const [emp] = await tx.select({ shiftStart: hrEmployees.shiftStart, shiftEnd: hrEmployees.shiftEnd }).from(hrEmployees).where(eq(hrEmployees.userId, e.userId))
+    const special = (await shiftDaysBetween(tx, [e.userId], r.day, r.day)).get(e.userId)?.get(r.day)
+    const t = dayInfo({ day: r.day, today: r.day, rec: { checkIn: r.time, checkOut: null }, shift: shiftFor(emp, special), weeklyOff: [] }).timing
+    if (t.lateMins > 0) lateBy = duration(t.lateMins)
+  }
+  await audit(tx, actor, { action: 'tap', entity: 'hr_attendance', entityId: e.userId, after: { result: r.result, day: r.day, time: r.time, source: 'kiosk', photo: !!photoId, located: lat != null } })
+  return { ok: true, name: e.name, result: r.result, time: r.time, lateBy }
+}
+
+/** The branch name of the kiosk (its header). */
+export async function kioskBranch(tx: Tx, actor: Actor) {
+  assertCan(actor, 'create', 'kiosk')
+  if (!actor.branchId) return null
+  const [b] = await tx.select({ name: branches.name }).from(branches).where(eq(branches.id, actor.branchId))
+  return b?.name ?? null
+}

@@ -8,6 +8,7 @@ import { escalatedToMe } from '@/modules/overdues/service'
 import { NOT_TRANSFERRED_IN } from '@/lib/report-filters'
 import { waitingToPrint } from '@/modules/certificates/printing'
 import { budgetStatus } from '@/modules/expenses/budgets'
+import { myTaskCounts } from '@/modules/hr/tasks'
 
 export type HomeTile = { label: string; value: string; tone: 'blue' | 'amber' | 'green' | 'violet' | 'red'; goTo: string }
 export type HomeSection = { title: string; tiles: HomeTile[] }
@@ -28,6 +29,17 @@ export async function myAlerts(tx: Tx, actor: Actor): Promise<Alert[]> {
     // head office: IPs the sign-in ladder blocked in the last day
     const r = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from ip_rules where kind = 'block' and auto and created_at > now() - interval '24 hours'`)).rows[0]
     if (Number(r?.n ?? 0) > 0) out.push({ label: 'IPs blocked for too many wrong passwords (last 24 h)', count: Number(r.n), tone: 'red', goTo: 'Sign-in Security' })
+  }
+  // HR: tasks given to this person, and leave applications waiting for whoever approves them
+  if (actor.role !== 'student') {
+    const t = await myTaskCounts(tx, actor)
+    if (t.overdue) out.push({ label: 'Your tasks past their due date', count: t.overdue, tone: 'red', goTo: 'Tasks' })
+    if (t.open - t.overdue > 0) out.push({ label: 'Tasks given to you, not done yet', count: t.open - t.overdue, tone: 'amber', goTo: 'Tasks' })
+  }
+  if (can(actor, 'approve', 'staff')) {
+    const all = actor.role === 'super_admin' && !actor.branchId
+    const r = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from hr_leaves where status = 'pending' and user_id <> ${actor.userId} and (${all} or branch_id = ${actor.branchId})`)).rows[0]
+    if (Number(r?.n ?? 0) > 0) out.push({ label: 'Leave applications waiting for approval', count: Number(r.n), tone: 'amber', goTo: 'Leaves' })
   }
   // overdue leads / fees that have climbed to this person (branch manager, head office)
   const up = await escalatedToMe(tx, actor)

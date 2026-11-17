@@ -1,0 +1,93 @@
+'use client'
+// One's own weekly report (My HR): write or change this week's until it is reviewed, and see the earlier weeks with
+// the reviewer's note. Props are exactly what modules/hr/reports.ts myReports() returns.
+import { useState, useTransition } from 'react'
+import { CheckCircle2, NotebookPen } from 'lucide-react'
+import { saveMyReportAction } from '@/app/hr-report-actions'
+import { Err } from '@/components/modal'
+import { useNavRouter } from '@/components/nav-progress'
+import type { WeeklyReportRow } from '@/modules/hr/reports'
+
+const weekLabel = (monday: string) => {
+  const a = new Date(`${monday}T00:00:00`), b = new Date(a)
+  b.setDate(b.getDate() + 6)
+  const f = (d: Date, y: boolean) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', ...(y ? { year: 'numeric' } : {}) })
+  return `${f(a, false)} – ${f(b, true)}`
+}
+
+export function WeeklyReportCard({ week, current, history }: { week: string; current: WeeklyReportRow | null; history: WeeklyReportRow[] }) {
+  const router = useNavRouter()
+  const [f, setF] = useState({ done: current?.done ?? '', nextPlan: current?.nextPlan ?? '', blockers: current?.blockers ?? '' })
+  const [editing, setEditing] = useState(!current)
+  const [err, setErr] = useState('')
+  const [saved, setSaved] = useState('')
+  const [pending, start] = useTransition()
+  const [openId, setOpenId] = useState<string | null>(null)
+  const locked = !!current?.reviewedAt
+  const save = () => start(async () => {
+    setErr(''); setSaved('')
+    const r = await saveMyReportAction({ week, ...f })
+    if (!r.ok) return setErr(r.error)
+    setSaved(current ? 'Report saved' : 'Report sent'); setEditing(false); router.refresh()
+  })
+
+  return (
+    <div className="panel" style={{ padding: 18 }}>
+      <div className="panel-header" style={{ padding: 0, marginBottom: 12 }}>
+        <div><h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><NotebookPen size={18} /> Weekly report</h2><span>This week: {weekLabel(week)}</span></div>
+        {current && !editing && !locked && <button type="button" className="filter-button" onClick={() => setEditing(true)}>Edit</button>}
+      </div>
+
+      {editing && !locked ? (
+        <form onSubmit={(e) => { e.preventDefault(); save() }}>
+          <div className="wl-form">
+            <label className="wide">What I did this week<span className="required-mark">*</span><textarea required minLength={3} rows={4} maxLength={8000} value={f.done} placeholder="The work done, results, numbers" onChange={(e) => setF({ ...f, done: e.target.value })} /></label>
+            <label className="wide">Plan for next week<textarea rows={3} maxLength={8000} value={f.nextPlan} onChange={(e) => setF({ ...f, nextPlan: e.target.value })} /></label>
+            <label className="wide">Anything in the way<textarea rows={2} maxLength={8000} value={f.blockers} placeholder="Help needed, problems" onChange={(e) => setF({ ...f, blockers: e.target.value })} /></label>
+          </div>
+          <Err msg={err} />
+          <div className="modal-actions">
+            {current && <button type="button" className="button secondary" onClick={() => { setEditing(false); setF({ done: current.done, nextPlan: current.nextPlan ?? '', blockers: current.blockers ?? '' }) }}>Cancel</button>}
+            <button className="button primary" disabled={pending}>{pending ? 'Saving…' : current ? 'Save report' : 'Send report'}</button>
+          </div>
+        </form>
+      ) : current ? (
+        <div style={{ display: 'grid', gap: 8, fontSize: 13.5 }}>
+          {saved && <p className="text-green" style={{ margin: 0, display: 'flex', gap: 6, alignItems: 'center' }}><CheckCircle2 size={15} /> {saved}</p>}
+          <ReportBody r={current} />
+          {locked ? <p className="section-hint" style={{ margin: 0 }}>Reviewed — it can no longer be changed.</p> : <p className="section-hint" style={{ margin: 0 }}>You can change it until it is reviewed.</p>}
+        </div>
+      ) : null}
+
+      {history.length > 0 && (
+        <div style={{ marginTop: 16 }}>
+          <h3 style={{ fontSize: 14, margin: '0 0 6px' }}>Earlier weeks</h3>
+          <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 6 }}>
+            {history.map((r) => (
+              <li key={r.id} style={{ border: '1px solid rgba(148,163,184,0.3)', borderRadius: 8, padding: '8px 10px' }}>
+                <button type="button" className="link-button" style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: 8 }} onClick={() => setOpenId(openId === r.id ? null : r.id)}>
+                  <span>{weekLabel(r.weekStart)}</span>
+                  <small className={r.reviewedAt ? 'text-green' : 'text-amber'}>{r.reviewedAt ? `Reviewed by ${r.reviewedByName ?? '—'}` : 'Not reviewed yet'}</small>
+                </button>
+                {openId === r.id && <div style={{ marginTop: 8, fontSize: 13.5, display: 'grid', gap: 6 }}><ReportBody r={r} /></div>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The three parts of a report and the reviewer's note (shared with the team view). */
+export function ReportBody({ r }: { r: WeeklyReportRow }) {
+  const part = (label: string, text: string | null) => (text ? <div><strong style={{ fontSize: 12.5, color: '#64748b' }}>{label}</strong><p style={{ whiteSpace: 'pre-wrap', margin: '2px 0 0' }}>{text}</p></div> : null)
+  return (
+    <>
+      {part('Done', r.done)}
+      {part('Next week', r.nextPlan)}
+      {part('In the way', r.blockers)}
+      {r.reviewedAt && <div style={{ background: 'rgba(34,197,94,0.08)', borderRadius: 8, padding: '6px 10px' }}><strong style={{ fontSize: 12.5 }}>Reviewed by {r.reviewedByName ?? '—'}</strong>{r.reviewNote && <p style={{ whiteSpace: 'pre-wrap', margin: '2px 0 0' }}>{r.reviewNote}</p>}</div>}
+    </>
+  )
+}

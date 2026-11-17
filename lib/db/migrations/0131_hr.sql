@@ -327,6 +327,24 @@ CREATE POLICY weekly_reports_update ON weekly_reports FOR UPDATE
 CREATE POLICY student_deny ON weekly_reports AS RESTRICTIVE FOR ALL USING (app_role() <> 'student');--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON weekly_reports TO techcadd_app;--> statement-breakpoint
 
+-- the review fields are set only by a reviewer (never on one's own report); a reviewed report no longer changes
+CREATE OR REPLACE FUNCTION weekly_reports_guard() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+  IF app_db_owner() THEN RETURN NEW; END IF;
+  IF NEW.user_id <> OLD.user_id OR NEW.week_start <> OLD.week_start OR NEW.branch_id <> OLD.branch_id THEN
+    RAISE EXCEPTION 'A weekly report stays with its person and week';
+  END IF;
+  IF (NEW.reviewed_by, NEW.reviewed_at, NEW.review_note) IS DISTINCT FROM (OLD.reviewed_by, OLD.reviewed_at, OLD.review_note)
+     AND (NOT app_has_perm('weeklyreport:approve') OR OLD.user_id = app_user()) THEN
+    RAISE EXCEPTION 'Only a reviewer can review a weekly report, and never their own';
+  END IF;
+  IF OLD.reviewed_at IS NOT NULL AND (NEW.done, NEW.next_plan, NEW.blockers) IS DISTINCT FROM (OLD.done, OLD.next_plan, OLD.blockers) THEN
+    RAISE EXCEPTION 'This report was reviewed and can no longer be changed';
+  END IF;
+  RETURN NEW;
+END $$;--> statement-breakpoint
+CREATE TRIGGER weekly_reports_guard BEFORE UPDATE ON weekly_reports FOR EACH ROW EXECUTE FUNCTION weekly_reports_guard();--> statement-breakpoint
+
 -- the card readers have no login: their taps are written by the system (lib/db withSystem), only on these three tables
 CREATE POLICY hr_readers_system ON hr_readers FOR ALL USING (app_role() = 'system') WITH CHECK (app_role() = 'system');--> statement-breakpoint
 CREATE POLICY hr_unknown_cards_system ON hr_unknown_cards FOR ALL USING (app_role() = 'system') WITH CHECK (app_role() = 'system');--> statement-breakpoint

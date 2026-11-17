@@ -1,6 +1,6 @@
 // HR building blocks used by every HR screen and by the card readers / kiosk: the branch's rules, finding an employee
 // by card, code or e-mail, and the one place a check-in / check-out is recorded (recordTap).
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { hrAttendance, hrEmployees, hrHolidays, hrLeaves, hrSettings, hrShiftDays, users } from '@/lib/db/schema'
 import type { Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
@@ -78,7 +78,7 @@ export async function leavesBetween(tx: Tx, userIds: string[], from: string, to:
   const out = new Map<string, Map<string, NonNullable<LeaveOnDay>>>()
   if (!userIds.length) return out
   const rows = await tx.select({ userId: hrLeaves.userId, fromDay: hrLeaves.fromDay, toDay: hrLeaves.toDay, kind: hrLeaves.kind, halfDay: hrLeaves.halfDay }).from(hrLeaves)
-    .where(sql`${hrLeaves.status} = 'approved' AND ${hrLeaves.userId} = ANY(${userIds}::uuid[]) AND ${hrLeaves.fromDay} <= ${to} AND ${hrLeaves.toDay} >= ${from}`)
+    .where(sql`${hrLeaves.status} = 'approved' AND ${inArray(hrLeaves.userId, userIds)} AND ${hrLeaves.fromDay} <= ${to} AND ${hrLeaves.toDay} >= ${from}`)
   for (const r of rows) {
     const m = out.get(r.userId) ?? new Map()
     for (const d of daysBetween(String(r.fromDay) < from ? from : String(r.fromDay), String(r.toDay) > to ? to : String(r.toDay))) m.set(d, { kind: r.kind as 'paid' | 'unpaid', halfDay: r.halfDay })
@@ -91,7 +91,7 @@ export async function leavesBetween(tx: Tx, userIds: string[], from: string, to:
 export async function shiftDaysBetween(tx: Tx, userIds: string[], from: string, to: string): Promise<Map<string, Map<string, { shiftStart: string; shiftEnd: string }>>> {
   const out = new Map<string, Map<string, { shiftStart: string; shiftEnd: string }>>()
   if (!userIds.length) return out
-  const rows = await tx.select().from(hrShiftDays).where(sql`${hrShiftDays.userId} = ANY(${userIds}::uuid[]) AND ${hrShiftDays.day} BETWEEN ${from} AND ${to}`)
+  const rows = await tx.select().from(hrShiftDays).where(sql`${inArray(hrShiftDays.userId, userIds)} AND ${hrShiftDays.day} BETWEEN ${from} AND ${to}`)
   for (const r of rows) {
     const m = out.get(r.userId) ?? new Map()
     m.set(String(r.day), { shiftStart: r.shiftStart, shiftEnd: r.shiftEnd })
@@ -108,7 +108,7 @@ export async function paidLeaveUsed(tx: Tx, userIds: string[], year: number): Pr
   const out = new Map<string, { used: number; pending: number }>()
   if (!userIds.length) return out
   const rows = await tx.select({ userId: hrLeaves.userId, status: hrLeaves.status, days: sql<number>`sum(${hrLeaves.days})::float` }).from(hrLeaves)
-    .where(sql`${hrLeaves.kind} = 'paid' AND ${hrLeaves.status} IN ('approved', 'pending') AND ${hrLeaves.userId} = ANY(${userIds}::uuid[]) AND extract(year FROM ${hrLeaves.fromDay}) = ${year}`)
+    .where(sql`${hrLeaves.kind} = 'paid' AND ${hrLeaves.status} IN ('approved', 'pending') AND ${inArray(hrLeaves.userId, userIds)} AND extract(year FROM ${hrLeaves.fromDay}) = ${year}`)
     .groupBy(hrLeaves.userId, hrLeaves.status)
   for (const r of rows) {
     const v = out.get(r.userId) ?? { used: 0, pending: 0 }
