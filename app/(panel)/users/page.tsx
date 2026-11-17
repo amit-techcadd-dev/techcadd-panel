@@ -15,7 +15,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ a
   const seesHr = ok('read', 'staff')
   const [staff, hr] = await withTenant(actor, async (tx) => [await listUsers(tx, actor), seesHr ? await listEmployees(tx, actor) : []] as const)
   return <Screen name="users" props={{
-    rows: staff, hr, hrCan, today: todayIST(), branches: b.branches, isSuper, canCreate: ok('create', 'user') || ok('create', 'staff'), canStaffLogins: ok('create', 'user'), canHr: ok('create', 'staff'), canLeave: ok('leave', 'staff'),
+    rows: staff, hr, hrCan, today: todayIST(), branches: b.branches, isSuper, canCreate: ok('create', 'user') || ok('create', 'staff') || ok('create', 'b2b'), canStaffLogins: ok('create', 'user'), canPartner: ok('create', 'b2b'), canHr: ok('create', 'staff'), canLeave: ok('leave', 'staff'),
     openAdd: sp.add === '1', presetCard: (sp.card ?? '').toUpperCase().replace(/[^A-F0-9]/g, '').slice(0, 32), canEdit: ok('update', 'user') || ok('roles', 'user') || ok('password', 'user') || ok('status', 'user') || ok('delete', 'user'),
     can: { roles: ok('roles', 'user'), password: ok('password', 'user'), status: ok('status', 'user'), delete: ok('delete', 'user') }, canBranches: ok('staff', 'branch'), currentUserId: actor.userId, actingBranchId: actor.branchId,
     roles: b.roleRows.map((r) => ({ key: r.key, name: r.name, kind: r.kind, description: r.description, noBranch: r.noBranch, grantable: mayGrant({ isSuper, perms: actor.perms ?? [] }, r) })),

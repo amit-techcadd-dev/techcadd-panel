@@ -1574,6 +1574,8 @@ export type NewMember = {
   status: "emailed" | "pending_activation" | "show";
   tempPassword?: string;
   error?: string;
+  /** a B2B partner added from Add staff (their portal login; never e-mailed) */
+  partner?: boolean;
 };
 
 /**
