@@ -5,8 +5,7 @@ import { getActor } from '@/lib/auth/current'
 import { withTenant } from '@/lib/db/withTenant'
 import { userMessage } from '@/lib/errors'
 import {
-  addHoliday, attendanceSheet, deleteHoliday, editTimes, employeeMonth, kioskTap, manualTap, markPresent, saveRules, type KioskResult,
-} from '@/modules/hr/attendance'
+  addHoliday, attendanceSheet, deleteHoliday, editTimes, employeeMonth, kioskTap, manualTap, markPresent, saveRules, type KioskResult, deleteDay } from '@/modules/hr/attendance'
 
 type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
@@ -19,9 +18,16 @@ async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
 }
 const fresh = () => { revalidatePath('/hr/attendance'); revalidatePath('/my-hr'); revalidatePath('/hr/leaves') }
 
-export async function editTimesAction(input: { userId: string; day: string; checkIn?: string | null; checkOut?: string | null; reason: string }) {
+export async function editTimesAction(input: { userId: string; day: string; checkIn?: string | null; checkOut?: string | null; reason?: string | null }) {
   const { actor } = await getActor()
   const r = await run(() => withTenant(actor, (tx) => editTimes(tx, actor, input)))
+  if (r.ok) fresh()
+  return r
+}
+
+export async function deleteDayAction(input: { userId: string; day: string }) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => deleteDay(tx, actor, input)))
   if (r.ok) fresh()
   return r
 }

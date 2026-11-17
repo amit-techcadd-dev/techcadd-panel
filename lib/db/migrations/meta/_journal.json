@@ -925,6 +925,13 @@
       "when": 1795500800000,
       "tag": "0131_hr",
       "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1795587200000,
+      "tag": "0132_hr_attendance_delete",
+      "breakpoints": true
     }
   ]
 }

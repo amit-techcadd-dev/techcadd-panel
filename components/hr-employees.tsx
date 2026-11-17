@@ -55,7 +55,8 @@ export function HrEmployeesPanel({ tab, employees, candidates, cards, readers, t
         <div className="row-actions">
           {isSuper && <label className="filter-button" style={{ gap: 6 }}>Branch<select value={branchFilter} onChange={(e) => go({ branch: e.target.value })} style={{ border: 0, background: 'transparent' }}><option value="">All branches</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
           <button type="button" className="filter-button" onClick={() => router.refresh()}><RefreshCw size={15} /> Refresh</button>
-          {can.create && <button type="button" className="button primary" onClick={() => setForm({ row: null })}><Plus size={16} /> Add employee</button>}
+          {can.create && <button type="button" className="filter-button" onClick={() => setForm({ row: null })}><UserPlus size={15} /> HR profile for existing staff</button>}
+          {can.create && <a className="button primary" href="/users?add=1"><Plus size={16} /> Add employee</a>}
         </div>
       </div>
 
@@ -73,7 +74,7 @@ export function HrEmployeesPanel({ tab, employees, candidates, cards, readers, t
       </div>
 
       {tab === 'employees' && <EmployeesTable employees={employees} isSuper={isSuper && !branchFilter} can={can} today={today} onEdit={(row) => setForm({ row })} />}
-      {tab === 'cards' && <CardsTab cards={waiting} employees={employees} can={can} onNew={(card) => setForm({ row: null, card })} />}
+      {tab === 'cards' && <CardsTab cards={waiting} employees={employees} can={can} onNew={(card) => { window.location.href = `/users?add=1&card=${encodeURIComponent(card)}` }} />}
       {tab === 'readers' && can.readers && <ReadersTab readers={readers} isSuper={isSuper} branchId={branchId} branches={branches} />}
 
       {form && <EmployeeForm row={form.row} card={form.card} candidates={candidates} isSuper={isSuper} branchId={branchId} branches={branches} can={can}
@@ -130,7 +131,7 @@ function EmployeesTable({ employees, isSuper, can, today, onEdit }: { employees:
               </td>
             </tr>
           ))}
-          {!rows.length && <tr><td colSpan={isSuper ? 9 : 8} style={muted}>No employees yet.{can.create ? ' Use “Add employee”.' : ''}</td></tr>}
+          {!rows.length && <tr><td colSpan={isSuper ? 9 : 8} style={muted}>No employees yet.{can.create ? ' Use “Add employee” (Users & Staff).' : ''}</td></tr>}
         </tbody>
       </table></div>
       {shifts && <ShiftDays emp={shifts} today={today} onClose={() => setShifts(null)} />}
@@ -142,7 +143,6 @@ function EmployeeForm({ row, card, candidates, isSuper, branchId, branches, can,
   row: EmployeeRow | null; card?: string; candidates: Cand[]; isSuper: boolean; branchId: string; branches: Opt[]; can: Can; onClose: () => void; onDone: () => void
 }) {
   const notify = useNotify()
-  const [mode, setMode] = useState<'new' | 'existing'>(candidates.length && !card ? 'existing' : 'new')
   const [f, setF] = useState({
     userId: '', name: '', email: '', phone: '', branchId,
     empCode: row?.empCode ?? '', cardUid: row?.cardUid ?? card ?? '', designation: row?.designation ?? '', department: row?.department ?? '',
@@ -163,7 +163,7 @@ function EmployeeForm({ row, card, candidates, isSuper, branchId, branches, can,
       return onDone()
     }
     const r = await createEmployeeAction({
-      userId: mode === 'existing' ? f.userId : null, newLogin: mode === 'new' ? { name: f.name, email: f.email, phone: f.phone } : null,
+      userId: f.userId || null, newLogin: null,
       branchId: isSuper ? f.branchId : null, profile,
     })
     if (!r.ok) return setErr(r.error)
@@ -180,22 +180,14 @@ function EmployeeForm({ row, card, candidates, isSuper, branchId, branches, can,
     </Modal>
   )
   return (
-    <Modal title={row ? `Edit ${row.name}` : 'Add employee'} onClose={onClose} wide>
+    <Modal title={row ? `Edit ${row.name}` : 'HR profile for a staff login'} onClose={onClose} wide>
       <form onSubmit={(e) => { e.preventDefault(); submit() }}>
         <div className="wl-form">
           {!row && <>
             {isSuper && <label className="wide">Branch<span className="required-mark">*</span><select required value={f.branchId} onChange={set('branchId')}><option value="">Choose…</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
-            <div className="wide" role="radiogroup" style={{ display: 'flex', gap: 16, fontSize: 13 }}>
-              <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="radio" checked={mode === 'new'} onChange={() => setMode('new')} /> New login (role Employee)</label>
-              <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}><input type="radio" checked={mode === 'existing'} disabled={!candidates.length} onChange={() => setMode('existing')} /> A staff member who already has a login{!candidates.length && ' (none without a profile)'}</label>
-            </div>
-            {mode === 'existing' ? (
+            {candidates.length ? (
               <label className="wide">Staff login<span className="required-mark">*</span><select required value={f.userId} onChange={set('userId')}><option value="">Choose…</option>{candidates.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.email}</option>)}</select></label>
-            ) : <>
-              <label>Full name<span className="required-mark">*</span><input required minLength={2} maxLength={100} value={f.name} onChange={set('name')} /></label>
-              <label>E-mail (their username)<span className="required-mark">*</span><input required type="email" value={f.email} onChange={set('email')} /></label>
-              <label>Mobile<input inputMode="tel" value={f.phone} placeholder="10 digits" onChange={set('phone')} /></label>
-            </>}
+            ) : <p className="wide subheading">Every staff login of this branch already has an HR profile. A new person is added in <a href="/users?add=1">Users &amp; Staff → Add staff</a> (tick “Employee”).</p>}
           </>}
           <label>Employee code<span className="required-mark">*</span><input required maxLength={30} value={f.empCode} disabled={!editFields} placeholder="e.g. EMP001" onChange={set('empCode')} /></label>
           <label>RFID card<input className="mono" maxLength={40} value={f.cardUid} disabled={!editFields} placeholder="Tap it on a reader, or type it" onChange={set('cardUid')} /></label>
@@ -207,7 +199,7 @@ function EmployeeForm({ row, card, candidates, isSuper, branchId, branches, can,
           {can.leave && <label>Paid leaves a year<input type="number" min={0} max={365} step={0.5} value={f.paidLeavesYear} placeholder="Branch’s number" onChange={set('paidLeavesYear')} /></label>}
         </div>
         <Err msg={err} />
-        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : row ? 'Save' : <><UserPlus size={15} /> Add employee</>}</button></div>
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : row ? 'Save' : <><UserPlus size={15} /> Add HR profile</>}</button></div>
       </form>
     </Modal>
   )

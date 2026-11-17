@@ -5,7 +5,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
 import { branches, hrAttendance, hrEmployees, hrLeaves, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
-import { addHoliday, attendanceReport, editTimes, employeeMonth, kioskTap, manualTap, markPresent, saveRules } from '../modules/hr/attendance'
+import { addHoliday, attendanceReport, deleteDay, editTimes, employeeMonth, kioskTap, manualTap, markPresent, saveRules } from '../modules/hr/attendance'
 
 if (!/127\.0\.0\.1:5544/.test(process.env.DATABASE_URL ?? '')) throw new Error('Refusing to run: DATABASE_URL is not the local dev database (127.0.0.1:5544)')
 process.env.MESSAGES = 'off'
@@ -67,7 +67,9 @@ async function main() {
       await as(tx, hr)
       await throws(tx, 'HR cannot edit recorded times (head office’s tick)', () => editTimes(tx, hr, { userId: u1.id, day: MON, checkIn: '09:00', reason: 'late card' }), /Forbidden/)
       await as(tx, head)
-      await throws(tx, 'editing times needs a remark', () => editTimes(tx, head, { userId: u1.id, day: MON, checkIn: '09:20', checkOut: '18:00', reason: ' ' }), /remark/)
+      await editTimes(tx, head, { userId: u1.id, day: MON, checkIn: '09:10', checkOut: '18:00', reason: ' ' })
+      const [m0] = await tx.select().from(hrAttendance).where(and(eq(hrAttendance.userId, u1.id), eq(hrAttendance.day, MON)))
+      check('head office edits times without a remark', m0?.checkIn === '09:10:00' && m0.editReason === null)
       await throws(tx, 'no check-out without a check-in', () => editTimes(tx, head, { userId: u1.id, day: MON, checkOut: '18:00', reason: 'reader off' }), /check-in/)
       await editTimes(tx, head, { userId: u1.id, day: MON, checkIn: '09:20', checkOut: '18:00', reason: 'Reader was off' })
       const [mon] = await tx.select().from(hrAttendance).where(and(eq(hrAttendance.userId, u1.id), eq(hrAttendance.day, MON)))
@@ -75,6 +77,12 @@ async function main() {
       await editTimes(tx, head, { userId: u1.id, day: MON, checkIn: '', checkOut: '', reason: 'Wrong day' })
       const [mon2] = await tx.select().from(hrAttendance).where(and(eq(hrAttendance.userId, u1.id), eq(hrAttendance.day, MON)))
       check('clearing both times keeps the row, empty', !!mon2 && mon2.checkIn === null && mon2.checkOut === null)
+      await as(tx, hr)
+      await throws(tx, 'HR cannot delete a day', () => deleteDay(tx, hr, { userId: u1.id, day: MON }), /Forbidden/)
+      await as(tx, head)
+      await deleteDay(tx, head, { userId: u1.id, day: MON })
+      const gone = await tx.select().from(hrAttendance).where(and(eq(hrAttendance.userId, u1.id), eq(hrAttendance.day, MON)))
+      check('head office deletes a day’s record', gone.length === 0)
       await editTimes(tx, head, { userId: u1.id, day: MON, checkIn: '09:20', checkOut: '18:00', reason: 'Reader was off' })
 
       // ---- rules, holidays, weekly off -----------------------------------------------------------------------------

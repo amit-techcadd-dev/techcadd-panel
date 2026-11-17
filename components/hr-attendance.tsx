@@ -6,7 +6,7 @@ import { useEffect, useState, useTransition } from 'react'
 import { usePathname } from 'next/navigation'
 import { CalendarDays, ChevronLeft, ChevronRight, Clock, Download, MapPin, Pencil, Settings2, Trash2, UserCheck, Undo2 } from 'lucide-react'
 import {
-  addHolidayAction, attendanceSheetAction, deleteHolidayAction, editTimesAction, employeeMonthAction, manualTapAction, markPresentAction, saveHrRulesAction,
+  addHolidayAction, attendanceSheetAction, deleteDayAction, deleteHolidayAction, editTimesAction, employeeMonthAction, manualTapAction, markPresentAction, saveHrRulesAction,
 } from '@/app/hr-attendance-actions'
 import { DateInput } from '@/components/date-input'
 import { Err, Modal } from '@/components/modal'
@@ -162,7 +162,7 @@ export function HrAttendancePanel({ report: r, branches, isSuper, can }: { repor
         {r.rows.length > shown && <div style={{ padding: 12, textAlign: 'center' }}><button type="button" className="filter-button" onClick={() => setShown((n) => n + PAGE)}>Show {Math.min(PAGE, r.rows.length - shown)} more of {r.rows.length - shown}</button></div>}
       </div>
 
-      {editing && <EditTimes row={editing} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m); router.refresh() }} />}
+      {editing && <EditTimes row={editing} isSuper={isSuper} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m); router.refresh() }} />}
       {presenting && <MarkPresent row={presenting.row} undo={presenting.undo} canApprove={can.approve} onClose={() => setPresenting(null)} onDone={(m) => { setPresenting(null); notify(m); router.refresh() }} />}
       {calendar && <MonthCalendar userId={calendar.userId} name={calendar.name} start={r.to.slice(0, 7)} onClose={() => setCalendar(null)} />}
       {rules && r.rules && <RulesForm rules={r.rules} isSuper={isSuper} can={can} onClose={() => setRules(false)} onChanged={() => router.refresh()} />}
@@ -182,28 +182,43 @@ function Where({ row: x }: { row: AttRow }) {
   return bits.length ? <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>{bits}</div> : <span style={{ color: '#94a3b8' }}>—</span>
 }
 
-function EditTimes({ row, onClose, onDone }: { row: AttRow; onClose: () => void; onDone: (m: string) => void }) {
+function EditTimes({ row, isSuper, onClose, onDone }: { row: AttRow; isSuper: boolean; onClose: () => void; onDone: (m: string) => void }) {
   const [inT, setIn] = useState(row.checkIn ?? '')
   const [outT, setOut] = useState(row.checkOut ?? '')
   const [reason, setReason] = useState('')
   const [err, setErr] = useState('')
+  const [sure, setSure] = useState(false)
   const [busy, start] = useTransition()
+  // head office may leave the remark out; anyone else given "Edit in / out times" writes why
+  const needReason = !isSuper
   const save = () => start(async () => {
     setErr('')
-    const res = await editTimesAction({ userId: row.userId, day: row.day, checkIn: inT || null, checkOut: outT || null, reason })
+    const res = await editTimesAction({ userId: row.userId, day: row.day, checkIn: inT || null, checkOut: outT || null, reason: reason.trim() || null })
     if (!res.ok) setErr(res.error)
     else onDone(`${row.name}, ${fmtDay(row.day)}: ${inT || outT ? `in ${ampm(inT) || '—'}, out ${ampm(outT) || '—'}` : 'times cleared'}.`)
   })
+  const del = () => start(async () => {
+    setErr('')
+    const res = await deleteDayAction({ userId: row.userId, day: row.day })
+    if (!res.ok) setErr(res.error)
+    else onDone(`${row.name}, ${fmtDay(row.day)}: record deleted.`)
+  })
+  const hasRecord = !!(row.checkIn || row.checkOut || row.markedPresent)
   return (
     <Modal title={`Edit times · ${row.name}`} onClose={onClose}>
-      <p className="section-hint" style={{ marginTop: 0 }}>{fmtDay(row.day)} · shift {formatShift(row.shift)}. The change and your remark are kept with the day and in the logs. Leave both empty to clear the day.</p>
-      <div className="form-grid">
+      <p className="section-hint" style={{ marginTop: 0 }}>{fmtDay(row.day)} · shift {formatShift(row.shift)}. The change{needReason ? ' and your remark are' : ' is'} kept in the logs. Leave both empty to clear the times.</p>
+      <div className="wl-form">
         <label>Check-in<input type="time" step={1} value={inT} onChange={(e) => setIn(e.target.value)} /></label>
         <label>Check-out<input type="time" step={1} value={outT} onChange={(e) => setOut(e.target.value)} /></label>
-        <label style={{ gridColumn: '1 / -1' }}>Remark (why) *<textarea rows={3} value={reason} maxLength={500} placeholder="e.g. Card reader was off; came in at 9:10 (seen by the branch manager)" onChange={(e) => setReason(e.target.value)} /></label>
+        <label className="wide">Remark (why){needReason ? <span className="required-mark">*</span> : <small> (optional)</small>}<textarea rows={3} value={reason} maxLength={500} placeholder="e.g. Card reader was off; came in at 9:10 (seen by the branch manager)" onChange={(e) => setReason(e.target.value)} /></label>
       </div>
       <Err msg={err} />
-      <div className="modal-actions"><button type="button" className="filter-button" onClick={onClose}>Cancel</button><button type="button" className="button primary" disabled={busy || reason.trim().length < 3} onClick={save}>{busy ? 'Saving…' : 'Save times'}</button></div>
+      <div className="modal-actions" style={{ justifyContent: 'space-between' }}>
+        <div>{isSuper && hasRecord && (sure
+          ? <button type="button" className="button danger" disabled={busy} onClick={del}><Trash2 size={14} /> Yes, delete this day's record</button>
+          : <button type="button" className="filter-button" disabled={busy} onClick={() => setSure(true)}><Trash2 size={14} /> Delete record</button>)}</div>
+        <div style={{ display: 'flex', gap: 8 }}><button type="button" className="filter-button" onClick={onClose}>Cancel</button><button type="button" className="button primary" disabled={busy || (needReason && reason.trim().length < 3)} onClick={save}>{busy ? 'Saving…' : 'Save times'}</button></div>
+      </div>
     </Modal>
   )
 }
@@ -227,7 +242,7 @@ function MarkPresent({ row, undo, canApprove, onClose, onDone }: { row: AttRow; 
         {' '}A remark saying why is required and kept.
       </p>
       {!undo && onLeave && !canApprove && <p className="text-red" style={{ fontSize: 12.5 }}>Changing a leave also needs “Approve leaves”; ask someone who has it.</p>}
-      <label className="form-grid" style={{ display: 'grid' }}>Remark (why) *<textarea rows={3} value={reason} maxLength={500} placeholder={undo ? 'e.g. Marked by mistake' : 'e.g. Was at the client site all day (approved by the branch manager)'} onChange={(e) => setReason(e.target.value)} /></label>
+      <label className="wl-form" style={{ display: 'grid', gap: 6 }}>Remark (why) *<textarea rows={3} value={reason} maxLength={500} placeholder={undo ? 'e.g. Marked by mistake' : 'e.g. Was at the client site all day (approved by the branch manager)'} onChange={(e) => setReason(e.target.value)} /></label>
       <Err msg={err} />
       <div className="modal-actions"><button type="button" className="filter-button" onClick={onClose}>Cancel</button><button type="button" className="button primary" disabled={busy || reason.trim().length < 3 || (!undo && onLeave && !canApprove)} onClick={save}>{busy ? 'Saving…' : undo ? 'Take back' : 'Mark present'}</button></div>
     </Modal>

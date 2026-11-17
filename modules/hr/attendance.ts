@@ -174,13 +174,14 @@ const cleanDay = (day: string) => {
 }
 
 /**
- * Changes (or clears) one day's check-in / check-out (staff:times, head office by default). A remark is required and
- * kept with the day; the row is never deleted (clearing both times leaves an empty day).
+ * Changes (or clears) one day's check-in / check-out (staff:times, head office by default). A remark is kept with the
+ * day; head office may leave it out, anyone else given the tick must write one.
  */
-export async function editTimes(tx: Tx, actor: Actor, p: { userId: string; day: string; checkIn?: string | null; checkOut?: string | null; reason: string }) {
+export async function editTimes(tx: Tx, actor: Actor, p: { userId: string; day: string; checkIn?: string | null; checkOut?: string | null; reason?: string | null }) {
   assertCan(actor, 'times', 'staff')
   const day = cleanDay(p.day)
-  const reason = cleanReason(p.reason)
+  // head office changes times without having to explain; anyone else given this tick writes why
+  const reason = actor.role === 'super_admin' && !String(p.reason ?? '').trim() ? null : cleanReason(p.reason)
   const checkIn = cleanTime(p.checkIn, 'Check-in'), checkOut = cleanTime(p.checkOut, 'Check-out')
   if (checkOut && !checkIn) throw new Error('Set the check-in before the check-out')
   const e = await employeeOf(tx, p.userId)
@@ -196,6 +197,19 @@ export async function editTimes(tx: Tx, actor: Actor, p: { userId: string; day: 
   else await tx.insert(hrAttendance).values({ userId: e.userId, branchId: e.branchId, day, ...v })
   await audit(tx, actor, { action: 'update', entity: 'hr_attendance_times', entityId: e.userId, before: cur ? { day, checkIn: cur.checkIn, checkOut: cur.checkOut } : { day }, after: { day, checkIn, checkOut, reason } })
   return { name: e.name, day, checkIn, checkOut }
+}
+
+/** Deletes one day's record altogether (head office only): its times, marked-present and edit history for that day. */
+export async function deleteDay(tx: Tx, actor: Actor, p: { userId: string; day: string }) {
+  if (actor.role !== 'super_admin') throw new Error('Forbidden: only head office deletes an attendance record')
+  assertCan(actor, 'times', 'staff')
+  if (!ISO.test(p.day)) throw new Error('Pick a day')
+  const e = await employeeOf(tx, p.userId)
+  const [cur] = await tx.select().from(hrAttendance).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, p.day))).for('update')
+  if (!cur) throw new Error('There is no record on this day')
+  await tx.delete(hrAttendance).where(eq(hrAttendance.id, cur.id))
+  await audit(tx, actor, { action: 'delete', entity: 'hr_attendance', entityId: e.userId, before: { day: p.day, checkIn: cur.checkIn, checkOut: cur.checkOut, inSource: cur.inSource, outSource: cur.outSource, markedPresent: cur.markedPresent, presentReason: cur.presentReason } })
+  return { name: e.name, day: p.day }
 }
 
 /**

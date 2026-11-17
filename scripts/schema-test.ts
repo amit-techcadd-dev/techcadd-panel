@@ -71,8 +71,8 @@ async function main() {
     // 20 before the delete buttons (0096: requests, tickets, unused categories and events, help requests), then a student's own
     // syllabus ticks (0097) and a test's files (0102), expenses with their proof and budgets (0110, 0112), each person's
     // menu and compare charts (0111, 0112), a college that never started with its logins, bookings and messages (0119), HR holidays, special-day shifts, card readers,
-    // unknown cards and the task chart (0131: employees and attendance are switched off / cleared, never deleted); money and history stay LOCKED above
-    check('DELETE is granted on few tables (where the code removes rows)', wide <= 49, `${wide} tables`)
+    // unknown cards and the task chart (0131: employees are switched off, never deleted), one day's attendance record by head office (0132); money and history stay LOCKED above
+    check('DELETE is granted on few tables (where the code removes rows)', wide <= 50, `${wide} tables`)
     console.log(`(${code.size} tables, ${[...code.values()].reduce((n, c) => n + c.columns.length, 0)} columns)`)
   } catch (e) { console.error(e); failed++ }
   await pool.end()

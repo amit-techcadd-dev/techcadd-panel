@@ -101,6 +101,7 @@ import {
   type UpdateBranchInput,
 } from "@/modules/branches/service";
 import { mailLogins, type Mailed } from "@/modules/branches/welcome";
+import { createEmployee, type ProfileInput } from "@/modules/hr/employees";
 import { eq, sql, type SQL } from "drizzle-orm";
 import {
   completeIfDone,
@@ -1582,41 +1583,46 @@ export type NewMember = {
  */
 export async function createUserAction(
   input: CreateUserInput,
+  /** Also an employee: their HR profile (code, card, shift…), saved with the login in one go. */
+  hr?: ProfileInput | null,
 ): Promise<ActionResult<NewMember>> {
   const gate = await branchEmailGate();
   if (gate) return gate;
   const { actor } = await getActor();
   const res = await run(() =>
     withTenant(actor, async (tx) => {
-      const r = await createUser(tx, actor, input);
-      const [b] = r.user.branchId
-        ? await tx
-            .select()
-            .from(branches)
-            .where(eq(branches.id, r.user.branchId))
+      let made: { id: string; name: string; email: string; branchId: string | null; tempPassword: string; roles: string[] };
+      if (!can(actor, "create", "user")) {
+        // HR ("Add employees" without "Add staff"): a login with the Employee role only, and its HR profile is required
+        if (!hr) throw new Error("Fill in the employee details (code and shift)");
+        const e = await createEmployee(tx, actor, {
+          newLogin: { name: input.name, email: input.email, phone: input.phone ?? null },
+          branchId: input.branchId ?? null,
+          profile: hr,
+        });
+        made = { id: e.userId, name: e.login!.name, email: e.login!.email, branchId: e.branchId, tempPassword: e.login!.password, roles: e.login!.roles };
+      } else {
+        const r = await createUser(tx, actor, input);
+        made = { id: r.user.id, name: r.user.name, email: r.user.email, branchId: r.user.branchId, tempPassword: r.tempPassword, roles: r.roles };
+        if (hr) {
+          if (!r.user.branchId) throw new Error("An employee needs a branch: pick one, or untick “Employee”");
+          await createEmployee(tx, actor, { userId: r.user.id, branchId: r.user.branchId, profile: hr });
+        }
+      }
+      const [b] = made.branchId
+        ? await tx.select().from(branches).where(eq(branches.id, made.branchId))
         : [null];
-      return { r, b, names: await roleNames(tx), roles: r.roles };
+      return { made, b, names: await roleNames(tx) };
     }),
   );
   if (!res.ok) return res;
   revalidatePath("/", "layout");
-  const { r, b, names, roles } = res.data!;
+  const { made, b, names } = res.data!;
   if (b && b.status !== "active")
-    return {
-      ok: true,
-      data: { email: r.user.email, status: "pending_activation" },
-    };
+    return { ok: true, data: { email: made.email, status: "pending_activation" } };
   const [m] = await mailLogins(
     b,
-    [
-      {
-        userId: r.user.id,
-        name: r.user.name,
-        email: r.user.email,
-        password: r.tempPassword,
-        roles,
-      },
-    ],
+    [{ userId: made.id, name: made.name, email: made.email, password: made.tempPassword, roles: made.roles }],
     names,
     await appOrigin(),
   );
@@ -1624,12 +1630,7 @@ export async function createUserAction(
     ok: true,
     data: m.emailed
       ? { email: m.email, status: "emailed" }
-      : {
-          email: m.email,
-          status: "show",
-          tempPassword: r.tempPassword,
-          error: m.error,
-        },
+      : { email: m.email, status: "show", tempPassword: made.tempPassword, error: m.error },
   };
 }
 
