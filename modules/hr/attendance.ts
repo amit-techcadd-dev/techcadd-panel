@@ -17,7 +17,9 @@ const UUID = /^[0-9a-f-]{36}$/i
 export const MAX_DAYS = 62
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
-export type HrEmployeeLite = { userId: string; branchId: string; branch: string; name: string; empCode: string; designation: string | null; department: string | null; cardUid: string | null; joiningDate: string | null; exitDate: string | null; shiftStart: string; shiftEnd: string }
+export type HrEmployeeLite = { userId: string; branchId: string; branch: string; name: string; empCode: string; designation: string | null; department: string | null; cardUid: string | null; joiningDate: string | null; exitDate: string | null; shiftStart: string; shiftEnd: string
+  /** the first day that counts: the joining date, else the day their HR profile was made (never absent before it) */
+  since: string }
 
 export type AttRow = {
   userId: string; name: string; empCode: string; department: string | null; branchId: string; branch: string
@@ -46,6 +48,7 @@ export async function listEmployees(tx: Tx, actor: Actor, branchId: string | nul
     userId: hrEmployees.userId, branchId: hrEmployees.branchId, branch: branches.name, name: users.name, empCode: hrEmployees.empCode,
     designation: hrEmployees.designation, department: hrEmployees.department, cardUid: hrEmployees.cardUid, joiningDate: hrEmployees.joiningDate, exitDate: hrEmployees.exitDate,
     shiftStart: hrEmployees.shiftStart, shiftEnd: hrEmployees.shiftEnd,
+    since: sql<string>`coalesce(${hrEmployees.joiningDate}, (${hrEmployees.createdAt} at time zone 'Asia/Kolkata')::date)::text`,
   }).from(hrEmployees).innerJoin(users, eq(users.id, hrEmployees.userId)).innerJoin(branches, eq(branches.id, hrEmployees.branchId))
     .where(and(eq(hrEmployees.isActive, true), sql`${users.deletedAt} IS NULL`, branchId ? eq(hrEmployees.branchId, branchId) : undefined))
     .orderBy(users.name)
@@ -83,7 +86,7 @@ export async function buildRows(tx: Tx, emps: HrEmployeeLite[], from: string, to
       const leave = leaves.get(e.userId)?.get(day) ?? null
       const holiday = hols.get(e.branchId)?.get(day) ?? null
       const rec = r ? { checkIn: r.checkIn, checkOut: r.checkOut, markedPresent: r.markedPresent } : null
-      const info = dayInfo({ day, today, rec, shift, weeklyOff: rules.get(e.branchId)!.weeklyOff, holiday, leave, joined: e.joiningDate, exited: e.exitDate })
+      const info = dayInfo({ day, today, rec, shift, weeklyOff: rules.get(e.branchId)!.weeklyOff, holiday, leave, joined: e.since, exited: e.exitDate })
       rows.push({
         userId: e.userId, name: e.name, empCode: e.empCode, department: e.department, branchId: e.branchId, branch: e.branch,
         day, weekday: WEEKDAYS[weekday(day)], shift,
