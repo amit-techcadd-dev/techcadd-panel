@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from 'react'
 import { Building2, KeyRound, Plus, Power, PowerOff, ShieldCheck, X } from 'lucide-react'
+import { createPartnerAction } from '@/app/b2b-actions'
 import { createUserAction, deleteUserAction, resetUserPasswordAction, setHomeBranchAction, setStaffAccessAction, setUserActiveAction, setUserRolesAction, shareStaffAction, unshareStaffAction, type NewMember } from '@/app/actions'
 
 import { DeleteButton } from '@/components/delete-button'
@@ -19,13 +20,15 @@ import { bulkDeleteUsersAction } from '@/app/bulk-actions'
 /** A role this viewer may hand out (computed on the server: no privilege escalation). */
 export type RoleOpt = { key: string; name: string; kind: string; description: string | null; grantable: boolean; /** works without a branch */ noBranch?: boolean }
 
-export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit, can = { roles: canEdit, password: canEdit, status: canEdit, delete: canEdit }, canBranches, currentUserId, actingBranchId, notify }: {
+export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canStaffLogins = canCreate, canPartner = false, canEdit, can = { roles: canEdit, password: canEdit, status: canEdit, delete: canEdit }, canBranches, currentUserId, actingBranchId, notify }: {
   rows: StaffRow[]; roles: RoleOpt[]; branches: { id: string; code: string; name: string; status?: string }[]; isSuper: boolean; canCreate: boolean; canEdit: boolean
   /** each power over a login is its own tick (Users & staff) */
   can?: { roles: boolean; password: boolean; status: boolean; delete: boolean }
   /** Head office: may add or remove the other branches a staff member works in. */
   canBranches: boolean
   currentUserId: string; actingBranchId: string | null; notify: (m: string) => void
+  /** "Add" (staff logins) and B2B "Onboard partners": a B2B partner can be added here too (made exactly as on the B2B Partners page) */
+  canStaffLogins?: boolean; canPartner?: boolean
 }) {
   const router = useNavRouter()
   const [adding, setAdding] = useState(false)
@@ -36,6 +39,8 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
   const [resetInfo, setResetInfo] = useState<{ email: string; tempPassword: string } | null>(null)
   const label = (k: string) => roles.find((r) => r.key === k)?.name ?? k
   const grantable = roles.filter((r) => r.grantable && r.kind !== 'student' && r.kind !== 'partner')
+  // the roles Add staff offers: staff roles (with "Add"), and the B2B partner for whoever onboards partners
+  const addable = [...(canStaffLogins ? grantable : []), ...roles.filter((r) => r.key === 'b2b_partner' && canPartner)]
   const branchOf = (u: StaffRow) => (u.branchCode ? `${u.branchCode} — ${u.branchName}` : 'Head office')
   // a branch changes only the logins made in the branch; head office's own (and those it made for the branch) stay locked
   const mayChange = (u: StaffRow) => isSuper || u.branchMade
@@ -107,7 +112,7 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
         </div>
         <Pager size={list.size} setSize={list.setSize} page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={false} setPage={list.setPage} noun="people" />
       </div>
-      {adding && <StaffForm roles={grantable} branches={branches} isSuper={isSuper} defaultBranch={actingBranchId} onClose={() => setAdding(false)} onCreated={(c) => { setAdding(false); setCreated(c) }} />}
+      {adding && <StaffForm roles={addable} branches={branches} isSuper={isSuper} defaultBranch={actingBranchId} onClose={() => setAdding(false)} onCreated={(c) => { setAdding(false); setCreated(c) }} />}
       {branching && <BranchesForm user={branching} branches={branches} onClose={() => setBranching(null)} notify={notify} onChanged={() => router.refresh()} />}
       {editing && <RolesForm user={editing} roles={grantable} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
       {resetInfo && (
@@ -121,7 +126,11 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canEdit,
         <Modal title="Team member added" onClose={() => setCreated(null)}>
           {created.status === 'emailed' && <p className="section-hint" style={{ margin: '-8px 0 12px' }}>Their login (sign-in link, username and one-time password) was e-mailed to <strong>{created.email}</strong>.</p>}
           {created.status === 'pending_activation' && <p className="section-hint" style={{ margin: '-8px 0 12px' }}>Their branch is still being set up. <strong>{created.email}</strong> gets their login by e-mail when the branch is activated.</p>}
-          {created.status === 'show' && (<>
+          {created.partner && (<>
+            <p className="section-hint" style={{ margin: '-8px 0 12px' }}>B2B partner added. Share their login now: <strong>{created.email}</strong> and this one-time password (shown only once). They sign in to the partner portal and are listed on B2B Partners.</p>
+            <div className="review-card" style={{ justifyContent: 'space-between' }}><code style={{ fontSize: 14, userSelect: 'all' }}>{created.tempPassword}</code></div>
+          </>)}
+          {created.status === 'show' && !created.partner && (<>
             <p className="section-hint" style={{ margin: '-8px 0 12px' }}>The e-mail could not be sent{created.error ? ` (${created.error})` : ''}. Share this one-time password with <strong>{created.email}</strong> now. It is shown only once.</p>
             <div className="review-card" style={{ justifyContent: 'space-between' }}><code style={{ fontSize: 14, userSelect: 'all' }}>{created.tempPassword}</code></div>
           </>)}
@@ -151,7 +160,15 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
   roles: RoleOpt[]; branches: { id: string; code: string; name: string }[]; isSuper: boolean; defaultBranch: string | null
   onClose: () => void; onCreated: (c: NewMember) => void
 }) {
-  const [picked, setPicked] = useState<string[]>([])
+  const [picked, setPickedRaw] = useState<string[]>([])
+  // B2B Partner is a role of its own: picking it drops the staff roles, picking a staff role drops it
+  const setPicked = (keys: string[]) => setPickedRaw((cur) => {
+    const added = keys.filter((k) => !cur.includes(k))
+    if (added.includes('b2b_partner')) return ['b2b_partner']
+    if (added.length && cur.includes('b2b_partner')) return keys.filter((k) => k !== 'b2b_partner')
+    return keys
+  })
+  const partner = picked.length === 1 && picked[0] === 'b2b_partner'
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   const superPicked = picked.some((k) => roles.find((r) => r.key === k)?.kind === 'super')
@@ -161,6 +178,15 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
     e.preventDefault()
     const fd = new FormData(e.currentTarget)
     if (!picked.length) return setError('Tick at least one role')
+    const g = (k: string) => String(fd.get(k) ?? '').trim()
+    if (partner) {
+      start(async () => {
+        const res = await createPartnerAction({ businessName: g('businessName'), contactPerson: g('name'), phone: g('phone'), email: g('email'), address: g('address') || null, city: g('city') || null, state: g('state') || null, gstNo: g('gstNo') || null, commissionPct: g('commissionPct') || null })
+        if (!res.ok) return setError(res.error)
+        onCreated({ email: res.data!.email, status: 'show', tempPassword: res.data!.password, partner: true })
+      })
+      return
+    }
     start(async () => {
       const res = await createUserAction({ name: String(fd.get('name') ?? ''), email: String(fd.get('email') ?? ''), phone: String(fd.get('phone') ?? '') || null, roles: picked, branchId: String(fd.get('branch') ?? '') || null })
       if (!res.ok) return setError(res.error)
@@ -174,13 +200,25 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
           <label>Full name<span className="required-mark">*</span><input name="name" required /></label>
           <label>Email<span className="required-mark">*</span><input name="email" type="email" required autoComplete="off" /></label>
           <label>Phone<input name="phone" type="tel" placeholder="10-digit mobile" /></label>
-          {isSuper && !superPicked && (branchFree ? (
+          {isSuper && !superPicked && !partner && (branchFree ? (
             <label key="free">Branch / centre <small>(not needed)</small><select name="branch" defaultValue=""><option value="">No branch: works for the whole institute</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</select></label>
           ) : (
             <label key="branch">Branch / centre<span className="required-mark">*</span><select name="branch" required defaultValue={defaultBranch ?? ''}><option value="" disabled>Select branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</select></label>
           ))}
           <RolePicks roles={roles} picked={picked} setPicked={setPicked} />
         </div>
+        {partner && (
+          <fieldset className="form-grid" style={{ marginTop: 14, border: '1px solid var(--line, #e5e7eb)', borderRadius: 12, padding: '10px 14px' }}>
+            <legend style={{ padding: '0 6px', fontWeight: 600 }}>B2B partner</legend>
+            <p className="subheading" style={{ gridColumn: '1 / -1', margin: 0 }}>Full name above is the contact person; the e-mail is their login to the partner portal. They are listed on B2B Partners (not in this staff list).</p>
+            <label>Business name<span className="required-mark">*</span><input name="businessName" required minLength={2} maxLength={150} /></label>
+            <label>GST no.<input name="gstNo" maxLength={30} /></label>
+            <label>City<input name="city" maxLength={80} /></label>
+            <label>State<input name="state" maxLength={80} /></label>
+            <label style={{ gridColumn: '1 / -1' }}>Address<input name="address" maxLength={300} /></label>
+            <label>Commission %<input name="commissionPct" type="number" min={0} max={100} step={0.5} placeholder="Default %" /></label>
+          </fieldset>
+        )}
         <Err msg={error} />
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Creating…' : 'Create account'}</button></div>
       </form>
