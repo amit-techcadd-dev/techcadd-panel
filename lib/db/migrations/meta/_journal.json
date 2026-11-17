@@ -939,6 +939,13 @@
       "when": 1795673600000,
       "tag": "0133_hr_ssot",
       "breakpoints": true
+    },
+    {
+      "idx": 134,
+      "version": "7",
+      "when": 1795760000000,
+      "tag": "0134_hr_corrections",
+      "breakpoints": true
     }
   ]
 }

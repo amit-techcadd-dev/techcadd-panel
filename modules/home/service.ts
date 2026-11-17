@@ -9,6 +9,7 @@ import { NOT_TRANSFERRED_IN } from '@/lib/report-filters'
 import { waitingToPrint } from '@/modules/certificates/printing'
 import { budgetStatus } from '@/modules/expenses/budgets'
 import { myTaskCounts } from '@/modules/hr/tasks'
+import { waitingCorrections } from '@/modules/hr/corrections'
 
 export type HomeTile = { label: string; value: string; tone: 'blue' | 'amber' | 'green' | 'violet' | 'red'; goTo: string }
 export type HomeSection = { title: string; tiles: HomeTile[] }
@@ -40,6 +41,10 @@ export async function myAlerts(tx: Tx, actor: Actor): Promise<Alert[]> {
     const all = actor.role === 'super_admin' && !actor.branchId
     const r = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from hr_leaves where status = 'pending' and user_id <> ${actor.userId} and (${all} or branch_id = ${actor.branchId})`)).rows[0]
     if (Number(r?.n ?? 0) > 0) out.push({ label: 'Leave applications waiting for approval', count: Number(r.n), tone: 'amber', goTo: 'Leaves' })
+  }
+  if (can(actor, 'correct', 'staff')) {
+    const n = await waitingCorrections(tx, actor)
+    if (n > 0) out.push({ label: 'Attendance corrections waiting', count: n, tone: 'amber', goTo: 'Staff Attendance' })
   }
   // overdue leads / fees that have climbed to this person (branch manager, head office)
   const up = await escalatedToMe(tx, actor)

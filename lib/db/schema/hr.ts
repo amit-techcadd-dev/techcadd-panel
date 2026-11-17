@@ -187,3 +187,19 @@ export const weeklyReports = pgTable('weekly_reports', {
   reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
   reviewNote: text('review_note'),
 }, (t) => [uniqueIndex('weekly_reports_user_week_uq').on(t.userId, t.weekStart), index('weekly_reports_branch_week_idx').on(t.branchId, t.weekStart)])
+
+// Attendance corrections asked for by the employee (migration 0134): approved -> the day's times are written.
+export const hrCorrections = pgTable('hr_corrections', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  day: date('day').notNull(),
+  checkIn: text('check_in'),
+  checkOut: text('check_out'),
+  reason: text('reason').notNull(),
+  status: text('status').notNull().default('pending'), // pending | approved | rejected | cancelled
+  requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+  decidedBy: uuid('decided_by').references(() => users.id),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  decisionNote: text('decision_note'),
+}, (t) => [uniqueIndex('hr_corrections_open_uq').on(t.userId, t.day).where(sql`status = 'pending'`), index('hr_corrections_branch_idx').on(t.branchId, t.status)])

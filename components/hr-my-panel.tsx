@@ -19,7 +19,7 @@ const fmtDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('en-I
 const shiftMonth = (ym: string, n: number) => { const [y, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7) }
 const monthName = (ym: string) => new Date(`${ym}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
 
-export function HrMyPanel({ d, report }: { d: MyHr; report?: React.ReactNode }) {
+export function HrMyPanel({ d, report, corrections }: { d: MyHr; report?: React.ReactNode; corrections?: React.ReactNode }) {
   const router = useNavRouter()
   const notify = useNotify()
   const path = usePathname()
@@ -134,6 +134,8 @@ export function HrMyPanel({ d, report }: { d: MyHr; report?: React.ReactNode }) 
           </tbody>
         </table></div>
       </div>
+
+      {corrections}
 
       {report}
 

@@ -65,7 +65,7 @@ function cleanPeriod(from?: string | null, to?: string | null) {
  * Builds the rows of a set of employees over a period: their records, special shifts, approved leaves, the holidays
  * and weekly off of their branch, through dayInfo().
  */
-async function buildRows(tx: Tx, emps: HrEmployeeLite[], from: string, to: string, today: string): Promise<AttRow[]> {
+export async function buildRows(tx: Tx, emps: HrEmployeeLite[], from: string, to: string, today: string): Promise<AttRow[]> {
   if (!emps.length) return []
   const ids = emps.map((e) => e.userId)
   const recs = await tx.select().from(hrAttendance).where(and(inArray(hrAttendance.userId, ids), between(hrAttendance.day, from, to)))
@@ -147,7 +147,7 @@ export async function employeeMonth(tx: Tx, actor: Actor, userId: string, ym: st
   return { employee: emp, ym, from, to, today, rows, summary: summarize(rows.filter((r) => r.day <= today), 1, rows.length) }
 }
 
-async function employeeOf(tx: Tx, userId: string) {
+export async function employeeOf(tx: Tx, userId: string) {
   if (!UUID.test(userId)) throw new Error('Employee not found')
   const [e] = await tx.select({ userId: hrEmployees.userId, branchId: hrEmployees.branchId, name: users.name, isActive: hrEmployees.isActive })
     .from(hrEmployees).innerJoin(users, eq(users.id, hrEmployees.userId)).where(eq(hrEmployees.userId, userId))
@@ -155,7 +155,7 @@ async function employeeOf(tx: Tx, userId: string) {
   return e
 }
 
-const cleanTime = (v: string | null | undefined, label: string) => {
+export const cleanTime = (v: string | null | undefined, label: string) => {
   const s = String(v ?? '').trim()
   if (!s) return null
   const m = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/.exec(s)
@@ -183,8 +183,16 @@ export async function editTimes(tx: Tx, actor: Actor, p: { userId: string; day: 
   // head office changes times without having to explain; anyone else given this tick writes why
   const reason = actor.role === 'super_admin' && !String(p.reason ?? '').trim() ? null : cleanReason(p.reason)
   const checkIn = cleanTime(p.checkIn, 'Check-in'), checkOut = cleanTime(p.checkOut, 'Check-out')
-  if (checkOut && !checkIn) throw new Error('Set the check-in before the check-out')
   const e = await employeeOf(tx, p.userId)
+  return applyTimes(tx, actor, e, day, checkIn, checkOut, reason)
+}
+
+/**
+ * Writes one day's times (the caller has checked who may): a changed time becomes source 'edit', the editor and the
+ * reason are kept. Used by Edit times and by an approved attendance correction.
+ */
+export async function applyTimes(tx: Tx, actor: Actor, e: { userId: string; branchId: string; name: string }, day: string, checkIn: string | null, checkOut: string | null, reason: string | null) {
+  if (checkOut && !checkIn) throw new Error('Set the check-in before the check-out')
   const [cur] = await tx.select().from(hrAttendance).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, day))).for('update')
   if (!cur && !checkIn) throw new Error('Nothing to change: this day has no times')
   const v = {

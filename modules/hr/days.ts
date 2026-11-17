@@ -4,7 +4,7 @@
 
 export type Shift = { start: string; end: string; custom: boolean }
 export type DayRecord = { checkIn: string | null; checkOut: string | null; markedPresent?: boolean } | null
-export type LeaveOnDay = { kind: 'paid' | 'unpaid'; halfDay: boolean } | null
+export type LeaveOnDay = { kind: 'paid' | 'unpaid'; halfDay: boolean; /** the leave type's name (Casual Leave…) */ typeName?: string } | null
 
 export const DEFAULT_SHIFT = { start: '09:00', end: '18:00' }
 /** A completed day is a Full Day when the hours worked are at most this far below the shift length. */
