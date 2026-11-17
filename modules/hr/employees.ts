@@ -1,6 +1,8 @@
 // HR → Employees: the HR profile of each employee (every one a panel login), their special-day shifts, cards tapped
 // that belong to nobody yet, and the ESP32 card readers (approved per branch). The readers' own API (no login) is at
 // the bottom: it runs as the system (withSystem) and only ever touches readers, unknown cards and attendance.
+import { auditLogs } from '@/lib/db/schema'
+import { todayIST } from '@/lib/ist'
 import { createHash, randomBytes } from 'crypto'
 import { and, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
@@ -318,4 +320,23 @@ export async function readerTap(sys: Tx, secret: string | null, rawCard: unknown
   if (!emp.active) return { status: 200, body: { result: 'INACTIVE', name: first } }
   const t = await recordTap(sys, { userId: emp.user_id, branchId: r.branchId, source: 'reader', readerId: r.id })
   return { status: 200, body: { result: t.result, name: first, time: t.time } }
+}
+
+/**
+ * Employees whose last working day has passed (India time) lose their login: it is switched off, exactly as "Switch
+ * off" in Users & Staff would (they can no longer sign in; their history stays). Runs as the system: the daily
+ * "Switch off leavers" job, and at once when HR saves a last working day that is already past. One person or everyone.
+ */
+export async function switchOffLeavers(sys: Tx, opts: { userId?: string } = {}) {
+  const today = todayIST()
+  const res = await sys.execute<{ id: string; email: string; exit_date: string }>(sql`
+    update users u set is_active = false
+    from hr_employees e
+    where e.user_id = u.id and e.exit_date is not null and e.exit_date < ${today}::date and u.is_active and u.deleted_at is null
+      ${opts.userId ? sql`and u.id = ${opts.userId}` : sql``}
+    returning u.id, u.email, e.exit_date::text as exit_date`)
+  for (const r of res.rows) {
+    await sys.insert(auditLogs).values({ userId: null, branchId: null, action: 'deactivate', entity: 'user', entityId: r.id, after: { reason: `Last working day ${r.exit_date} has passed`, by: 'hr_leavers' } as never })
+  }
+  return { switchedOff: res.rows.length }
 }

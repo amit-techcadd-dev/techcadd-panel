@@ -7,13 +7,12 @@ import { getActor } from '@/lib/auth/current'
 import { appOrigin } from '@/lib/app-url'
 import { branchEmailBlock } from '@/lib/config/store'
 import { branches, roles } from '@/lib/db/schema'
-import { withTenant } from '@/lib/db/withTenant'
+import { withSystem, withTenant } from '@/lib/db/withTenant'
 import { userMessage } from '@/lib/errors'
 import { mailLogins } from '@/modules/branches/welcome'
 import {
   approveReader, assignCard, createEmployee, dismissUnknownCard, listShiftDays, listUnknownCards, removeReader, renameReader, revokeReader,
-  setEmployeeActive, setShiftDays, updateEmployee, type NewLoginInput, type ProfileInput,
-} from '@/modules/hr/employees'
+  setEmployeeActive, setShiftDays, updateEmployee, type NewLoginInput, type ProfileInput, switchOffLeavers } from '@/modules/hr/employees'
 
 type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
@@ -51,6 +50,8 @@ export async function updateEmployeeAction(userId: string, profile: ProfileInput
   const { actor } = await getActor()
   const r = await run(() => withTenant(actor, (tx) => updateEmployee(tx, actor, userId, profile)))
   if (r.ok) fresh()
+  // a last working day already past: the login goes off now (the daily job would do it tonight)
+  if (r.ok) await withSystem((sys) => switchOffLeavers(sys, { userId })).catch(() => null)
   return r
 }
 

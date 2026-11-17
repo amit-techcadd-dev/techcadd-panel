@@ -8,7 +8,7 @@ import { db, pool } from '../lib/db/client'
 import { branches, hrAttendance, hrUnknownCards, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import {
-  approveReader, assignCard, createEmployee, saveProfile, dismissUnknownCard, listEmployees, listReaders, listUnknownCards, readerPing, readerTap,
+  approveReader, assignCard, createEmployee, saveProfile, switchOffLeavers, dismissUnknownCard, listEmployees, listReaders, listUnknownCards, readerPing, readerTap,
   registerReader, removeReader, revokeReader, setEmployeeActive, setShiftDays, listShiftDays, updateEmployee,
 } from '../modules/hr/employees'
 
@@ -154,6 +154,17 @@ async function main() {
 
       await as(tx, counselor)
       await throws(tx, 'someone without “Card readers” cannot list readers', () => listReaders(tx, counselor), /Forbidden/)
+
+      // ---- leavers: a last working day that has passed switches the login off ------------------------------------
+      await tx.execute(sql`reset role`)
+      await tx.execute(sql`update hr_employees set exit_date = (now() at time zone 'Asia/Kolkata')::date - 1 where user_id = ${e1.userId}`)
+      await tx.execute(sql`update hr_employees set exit_date = (now() at time zone 'Asia/Kolkata')::date + 5 where user_id = ${e2.userId}`)
+      await asSystem(tx)
+      const off = await switchOffLeavers(tx)
+      await tx.execute(sql`reset role`)
+      const st = (await tx.execute<{ id: string; is_active: boolean }>(sql`select id, is_active from users where id in (${e1.userId}, ${e2.userId})`)).rows
+      check('the daily job switches off a login whose last working day has passed', off.switchedOff >= 1 && st.find((x) => x.id === e1.userId)?.is_active === false)
+      check('…but not one leaving in the future', st.find((x) => x.id === e2.userId)?.is_active === true)
 
       throw new Rollback()
     })

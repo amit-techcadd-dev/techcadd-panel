@@ -12,6 +12,7 @@ import { reconcile } from '@/modules/ops/reconcile'
 import { purgeExpired } from '@/modules/ops/recycle'
 import { pruneLoginLog } from '@/modules/auth/guard'
 import { sendEscalationDigest } from '@/modules/overdues/digest'
+import { switchOffLeavers } from '@/modules/hr/employees'
 
 export const JOBS: Record<JobKey, { label: string; what: string; run: () => Promise<{ ok: boolean; summary: Record<string, unknown> }> }> = {
   reminders: {
@@ -44,6 +45,11 @@ export const JOBS: Record<JobKey, { label: string; what: string; run: () => Prom
     label: 'Overdue escalations',
     what: 'E-mails each branch manager the overdue leads and fees that have reached them, and head office what has reached head office (days set in Settings → Rules). The same lists are on the Overdues page.',
     run: () => sendEscalationDigest(),
+  },
+  leavers: {
+    label: 'Switch off leavers',
+    what: 'Switches off the login of every employee whose last working day (HR → Employees) has passed: they can no longer sign in; their attendance, leaves and history stay.',
+    async run() { return { ok: true, summary: await withSystem((tx) => switchOffLeavers(tx)) } },
   },
 }
 

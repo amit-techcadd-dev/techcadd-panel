@@ -3278,6 +3278,9 @@ const jobsSettings = z.object({
   escalations: z
     .object({ enabled: z.boolean(), time: hhmm })
     .default({ enabled: true, time: "10:00" }),
+  leavers: z
+    .object({ enabled: z.boolean(), time: hhmm })
+    .default({ enabled: true, time: "00:30" }),
 });
 export async function saveJobsAction(config: z.input<typeof jobsSettings>) {
   return run(async () => {
@@ -3288,12 +3291,12 @@ export async function saveJobsAction(config: z.input<typeof jobsSettings>) {
   });
 }
 export async function runJobNowAction(
-  job: "reminders" | "reconcile" | "purge" | "escalations",
+  job: "reminders" | "reconcile" | "purge" | "escalations" | "leavers",
 ) {
   return run(async () => {
     await headOffice();
     const r = await runNamedJob(
-      z.enum(["reminders", "reconcile", "purge", "escalations"]).parse(job),
+      z.enum(["reminders", "reconcile", "purge", "escalations", "leavers"]).parse(job),
     );
     revalidatePath("/settings");
     if (r.error) throw new Error(r.error);
