@@ -157,8 +157,10 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
   canStaffLogins?: boolean; canHr?: boolean; canLeave?: boolean; presetCard?: string
 }) {
   const [picked, setPicked] = useState<string[]>(canStaffLogins ? [] : ['employee'])
-  // also an employee (attendance, leaves, tasks, weekly report): on by default for whoever adds employees
-  const [isEmp, setIsEmp] = useState(canHr)
+  // one source of truth: every staff login of a branch is an employee (the database gives it its HR profile); only the
+  // kiosk's own login is not. The HR details below are filled in here, by whoever may add employees.
+  const kioskOnly = picked.length > 0 && picked.every((k) => k === 'attendance_kiosk')
+  const isEmp = canHr && !kioskOnly && !picked.some((k) => roles.find((r) => r.key === k)?.kind === 'super')
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   const superPicked = picked.some((k) => roles.find((r) => r.key === k)?.kind === 'super')
@@ -190,15 +192,11 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
           ))}
           {canStaffLogins ? <RolePicks roles={roles} picked={picked} setPicked={setPicked} /> : <p className="subheading" style={{ gridColumn: '1 / -1' }}>Role: <strong>Employee</strong> (their own attendance, leaves, tasks and weekly report). Other roles are given by someone who may add staff.</p>}
         </div>
-        {canHr && (
+        {canHr && picked.length > 0 && (
           <fieldset className="form-grid" style={{ marginTop: 14, border: '1px solid var(--line, #e5e7eb)', borderRadius: 12, padding: '10px 14px' }}>
-            <legend style={{ padding: '0 6px' }}>
-              <label style={{ display: 'inline-flex', gap: 8, alignItems: 'center', fontWeight: 600 }}>
-                <input type="checkbox" checked={isEmp} disabled={!canStaffLogins} onChange={(e) => setIsEmp(e.target.checked)} /> Employee (HR: attendance, card, shift, leaves)
-              </label>
-            </legend>
-            {isEmp && <>
-              <label>Employee code<span className="required-mark">*</span><input name="empCode" required placeholder="e.g. EMP001" /></label>
+            <legend style={{ padding: '0 6px', fontWeight: 600 }}>Employee (HR)</legend>
+            {!isEmp ? <p className="subheading" style={{ gridColumn: '1 / -1' }}>{kioskOnly ? 'The kiosk’s own login is not an employee.' : 'Head office logins are not employees of a branch.'}</p> : <>
+              <label>Employee code<input name="empCode" placeholder="Left empty: made for you, e.g. TST-004" /></label>
               <label>RFID card<input name="cardUid" defaultValue={presetCard} placeholder="Tap it on a reader, or type it" /></label>
               <label>Designation<input name="designation" /></label>
               <label>Department<input name="department" /></label>

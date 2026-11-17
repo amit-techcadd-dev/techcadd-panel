@@ -45,8 +45,10 @@ async function main() {
       const mgrB = await mk(B.id, 'ManagerB', 'branch_manager')
       const bee = await mk(B.id, 'Bee', 'employee')
       const head = await mk(null, 'Head', 'super_admin')
-      for (const [p, code] of [[alice, 'HTA1'], [bob, 'HTA2'], [hr, 'HTA3']] as const) await tx.insert(hrEmployees).values({ userId: p.userId, branchId: A.id, empCode: code })
-      await tx.insert(hrEmployees).values({ userId: bee.userId, branchId: B.id, empCode: 'HTB1' })
+      for (const [p, code] of [[alice, 'HTA1'], [bob, 'HTA2'], [hr, 'HTA3']] as const) await tx.insert(hrEmployees).values({ userId: p.userId, branchId: A.id, empCode: code }).onConflictDoUpdate({ target: hrEmployees.userId, set: { empCode: code } })
+      await tx.insert(hrEmployees).values({ userId: bee.userId, branchId: B.id, empCode: 'HTB1' }).onConflictDoUpdate({ target: hrEmployees.userId, set: { empCode: 'HTB1' } })
+      // carol stays a login without an HR profile (e.g. made before HR, profile removed): the database made one; take it away
+      await tx.execute(sql`delete from hr_employees where user_id = ${carol.userId}`)
 
       // ---- the task chart --------------------------------------------------------------------------------------------
       await as(tx, hr)

@@ -101,7 +101,7 @@ import {
   type UpdateBranchInput,
 } from "@/modules/branches/service";
 import { mailLogins, type Mailed } from "@/modules/branches/welcome";
-import { createEmployee, type ProfileInput } from "@/modules/hr/employees";
+import { createEmployee, saveProfile, type ProfileInput } from "@/modules/hr/employees";
 import { eq, sql, type SQL } from "drizzle-orm";
 import {
   completeIfDone,
@@ -1604,10 +1604,9 @@ export async function createUserAction(
       } else {
         const r = await createUser(tx, actor, input);
         made = { id: r.user.id, name: r.user.name, email: r.user.email, branchId: r.user.branchId, tempPassword: r.tempPassword, roles: r.roles };
-        if (hr) {
-          if (!r.user.branchId) throw new Error("An employee needs a branch: pick one, or untick “Employee”");
-          await createEmployee(tx, actor, { userId: r.user.id, branchId: r.user.branchId, profile: hr });
-        }
+        // every staff login of a branch is an employee (its profile is made by the database, migration 0133): the HR
+        // details given in the form are saved onto it
+        if (hr) await saveProfile(tx, actor, r.user.id, hr);
       }
       const [b] = made.branchId
         ? await tx.select().from(branches).where(eq(branches.id, made.branchId))

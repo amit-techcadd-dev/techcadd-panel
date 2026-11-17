@@ -27,7 +27,7 @@ const fresh = () => { revalidatePath('/hr/employees'); revalidatePath('/hr/atten
 
 export type NewEmployeeResult = { status: 'profile' | 'emailed' | 'show' | 'pending_activation'; email?: string; tempPassword?: string; error?: string }
 
-export async function createEmployeeAction(input: { userId?: string | null; newLogin?: NewLoginInput | null; branchId?: string | null; profile: ProfileInput }): Promise<ActionResult<NewEmployeeResult>> {
+export async function createEmployeeAction(input: { newLogin: NewLoginInput; branchId?: string | null; profile: ProfileInput }): Promise<ActionResult<NewEmployeeResult>> {
   const { actor } = await getActor()
   const block = await branchEmailBlock(actor)
   if (block) return { ok: false, error: block }

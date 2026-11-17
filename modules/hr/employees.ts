@@ -17,7 +17,8 @@ const ISO = /^\d{4}-\d{2}-\d{2}$/
 const opt = (max: number) => z.string().trim().max(max).optional().nullable().transform((v) => (v ? v : null))
 
 export const profileInput = z.object({
-  empCode: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9_/-]{0,29}$/, 'Employee code: letters, numbers, - _ / (up to 30)'),
+  // blank = keep the code the employee already has (every staff login gets one automatically, e.g. TST-004)
+  empCode: z.string().trim().optional().nullable().transform((v) => v || '').refine((v) => v === '' || /^[A-Za-z0-9][A-Za-z0-9_/-]{0,29}$/.test(v), 'Employee code: letters, numbers, - _ / (up to 30)'),
   cardUid: z.string().optional().nullable().transform((v) => normalizeCard(v) || null).refine((v) => v === null || (v.length >= 4 && v.length <= 32), 'Card number: 4 to 32 hex characters (0-9, A-F)'),
   designation: opt(80),
   department: opt(80),
@@ -60,29 +61,14 @@ export async function listEmployees(tx: Tx, actor: Actor, opts: { branchId?: str
       coalesce((select array_agg(ur.role::text order by ur.role) from user_roles ur where ur.user_id = u.id), '{}') as roles
     from hr_employees e join users u on u.id = e.user_id join branches b on b.id = e.branch_id
     where u.deleted_at is null ${branch ? sql`and e.branch_id = ${branch}` : sql``}
-    order by e.is_active desc, lower(u.name)`)
+    order by (e.is_active and u.is_active) desc, lower(u.name)`)
   return res.rows.map((r) => ({
     userId: String(r.user_id), name: String(r.name), email: String(r.email), phone: (r.phone as string) ?? null, loginActive: !!r.login_active,
     branchId: String(r.branch_id), branchName: String(r.branch_name), empCode: String(r.emp_code), cardUid: (r.card_uid as string) ?? null,
     designation: (r.designation as string) ?? null, department: (r.department as string) ?? null, joiningDate: (r.joining_date as string) ?? null,
     shiftStart: String(r.shift_start), shiftEnd: String(r.shift_end), paidLeavesYear: r.paid_leaves_year === null ? null : Number(r.paid_leaves_year),
-    isActive: !!r.is_active, roles: (r.roles as string[]) ?? [],
+    isActive: !!r.is_active && !!r.login_active, roles: (r.roles as string[]) ?? [],
   }))
-}
-
-/** Staff logins of the branch that have no HR profile yet (students, partners and college contacts never). */
-export async function candidateLogins(tx: Tx, actor: Actor, opts: { branchId?: string | null } = {}) {
-  assertCan(actor, 'create', 'staff')
-  const branch = actor.role === 'super_admin' ? opts.branchId || actor.branchId : actor.branchId
-  if (!branch) return []
-  const res = await tx.execute<{ id: string; name: string; email: string }>(sql`
-    select u.id, u.name, u.email from users u
-    where u.deleted_at is null and u.branch_id = ${branch}
-      and not exists (select 1 from hr_employees e where e.user_id = u.id)
-      and exists (select 1 from user_roles ur join roles ro on ro.key = ur.role where ur.user_id = u.id and ro.kind = 'staff')
-      and not exists (select 1 from user_roles ur join roles ro on ro.key = ur.role where ur.user_id = u.id and ro.kind in ('student', 'partner', 'super'))
-    order by lower(u.name)`)
-  return res.rows
 }
 
 async function assertFree(tx: Tx, p: { empCode: string; cardUid: string | null }, exceptUser?: string) {
@@ -107,35 +93,29 @@ function friendly(e: unknown): never {
 
 export type CreatedEmployee = { userId: string; branchId: string; login: { name: string; email: string; password: string; roles: string[] } | null }
 
-/** Adds an employee: an existing staff login of the branch, or a new login (role Employee) made here. */
-export async function createEmployee(tx: Tx, actor: Actor, input: { userId?: string | null; newLogin?: NewLoginInput | null; branchId?: string | null; profile: ProfileInput }): Promise<CreatedEmployee> {
+/**
+ * HR without "Add staff" adding a person (Users & Staff → Add staff): a login with the Employee role only. The database
+ * gives every staff login its HR profile (migration 0133); this then fills in the details from the form.
+ */
+export async function createEmployee(tx: Tx, actor: Actor, input: { newLogin: NewLoginInput; branchId?: string | null; profile: ProfileInput }): Promise<CreatedEmployee> {
   assertCan(actor, 'create', 'staff')
-  const profile = profileInput.parse(input.profile)
-  if (profile.paidLeavesYear !== null && !can(actor, 'leave', 'staff')) throw new Error('Forbidden: setting the paid leaves needs “Leave allowance”')
   const branchId = branchFor(actor, input.branchId)
-  await assertFree(tx, profile)
-  let userId: string, login: CreatedEmployee['login'] = null
-  if (input.userId) {
-    const cands = await candidateLogins(tx, actor, { branchId })
-    if (!cands.some((c) => c.id === input.userId)) throw new Error('Pick a staff login of this branch that has no HR profile yet')
-    userId = input.userId
-  } else {
-    if (!input.newLogin) throw new Error('Pick a staff login or fill in the new login')
-    const n = newLoginInput.parse(input.newLogin)
-    await assertEmailFree(tx, n.email)
-    const password = randomBytes(9).toString('base64url')
-    const [u] = await tx.insert(users).values({ name: n.name, email: n.email, phone: n.phone || null, branchId, passwordHash: await hashPassword(password), mustChangePassword: true, branchMade: actor.role !== 'super_admin' }).returning({ id: users.id })
-    await tx.insert(userRoles).values({ userId: u.id, role: 'employee' })
-    await audit(tx, actor, { action: 'create', entity: 'user', entityId: u.id, after: { email: n.email, roles: ['employee'], branchId, by: 'hr' } })
-    userId = u.id
-    login = { name: n.name, email: n.email, password, roles: ['employee'] }
-  }
-  try {
-    await tx.insert(hrEmployees).values({ userId, branchId, ...profile, createdBy: actor.userId, updatedBy: actor.userId })
-  } catch (e) { friendly(e) }
-  if (profile.cardUid) await tx.delete(hrUnknownCards).where(eq(hrUnknownCards.cardUid, profile.cardUid))
-  await audit(tx, actor, { action: 'create', entity: 'hr_employee', entityId: userId, after: profile })
-  return { userId, branchId, login }
+  const n = newLoginInput.parse(input.newLogin)
+  await assertEmailFree(tx, n.email)
+  const password = randomBytes(9).toString('base64url')
+  const [u] = await tx.insert(users).values({ name: n.name, email: n.email, phone: n.phone || null, branchId, passwordHash: await hashPassword(password), mustChangePassword: true, branchMade: actor.role !== 'super_admin' }).returning({ id: users.id })
+  await tx.insert(userRoles).values({ userId: u.id, role: 'employee' })
+  await audit(tx, actor, { action: 'create', entity: 'user', entityId: u.id, after: { email: n.email, roles: ['employee'], branchId, by: 'hr' } })
+  await saveProfile(tx, actor, u.id, input.profile)
+  return { userId: u.id, branchId, login: { name: n.name, email: n.email, password, roles: ['employee'] } }
+}
+
+/** The HR details given with a new login (Add staff): its profile already exists (the database made it). */
+export async function saveProfile(tx: Tx, actor: Actor, userId: string, raw: ProfileInput) {
+  const [e] = await tx.select({ userId: hrEmployees.userId }).from(hrEmployees).where(eq(hrEmployees.userId, userId))
+  if (!e) return false // not an employee (e.g. only the kiosk's login, or no branch)
+  await updateEmployee(tx, actor, userId, raw, { creating: true })
+  return true
 }
 
 async function profileOf(tx: Tx, userId: string) {
@@ -144,14 +124,15 @@ async function profileOf(tx: Tx, userId: string) {
   return e
 }
 
-export async function updateEmployee(tx: Tx, actor: Actor, userId: string, raw: ProfileInput) {
+export async function updateEmployee(tx: Tx, actor: Actor, userId: string, raw: ProfileInput, opts: { creating?: boolean } = {}) {
   const before = await profileOf(tx, userId)
   const profile = profileInput.parse(raw)
+  if (!profile.empCode) profile.empCode = before.empCode
   const leaveChanged = (profile.paidLeavesYear ?? null) !== (before.paidLeavesYear === null ? null : Number(before.paidLeavesYear))
   const rest = { ...profile, paidLeavesYear: undefined } as Record<string, unknown>
   delete rest.paidLeavesYear
   const restChanged = Object.entries(rest).some(([k, v]) => (v ?? null) !== ((before as Record<string, unknown>)[k] ?? null))
-  if (restChanged) assertCan(actor, 'update', 'staff')
+  if (restChanged) assertCan(actor, opts.creating ? 'create' : 'update', 'staff')
   if (leaveChanged) assertCan(actor, 'leave', 'staff')
   if (!restChanged && !leaveChanged) return
   await assertFree(tx, profile, userId)

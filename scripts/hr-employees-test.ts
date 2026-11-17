@@ -8,7 +8,7 @@ import { db, pool } from '../lib/db/client'
 import { branches, hrAttendance, hrUnknownCards, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import {
-  approveReader, assignCard, candidateLogins, createEmployee, dismissUnknownCard, listEmployees, listReaders, listUnknownCards, readerPing, readerTap,
+  approveReader, assignCard, createEmployee, saveProfile, dismissUnknownCard, listEmployees, listReaders, listUnknownCards, readerPing, readerTap,
   registerReader, removeReader, revokeReader, setEmployeeActive, setShiftDays, listShiftDays, updateEmployee,
 } from '../modules/hr/employees'
 
@@ -55,24 +55,24 @@ async function main() {
 
       // ---- adding employees --------------------------------------------------------------------------------------
       await as(tx, hrA)
-      const cands = await candidateLogins(tx, hrA)
-      check('staff logins of the branch without a profile are offered (not other branches)', cands.some((c) => c.id === counselorU.id) && !cands.some((c) => c.id === hrB.userId))
+      const auto = (await tx.execute<{ emp_code: string; branch_id: string }>(sql`select emp_code, branch_id from hr_employees where user_id = ${counselorU.id}`)).rows[0]
+      check('one source of truth: a staff login gets its HR profile from the database, with a code from the branch', !!auto && auto.branch_id === a.id && /-\d{3}$/.test(auto.emp_code))
       const e1 = await createEmployee(tx, hrA, { newLogin: { name: 'HR Test Asha', email: 'hr-test-asha@test.invalid', phone: '9876543210' }, profile: profile('HRT001', 'a1 b2 c3 d4') })
       check('HR adds an employee with a new login (role Employee, one-time password)', !!e1.login && e1.login.roles[0] === 'employee' && e1.login.password.length >= 10)
       const [mustChange] = (await tx.execute<{ m: boolean; role: string }>(sql`select u.must_change_password as m, ur.role from users u join user_roles ur on ur.user_id = u.id where u.id = ${e1.userId}`)).rows
       check('the new login must choose its own password, and holds only Employee', mustChange?.m === true && mustChange.role === 'employee')
-      const e2 = await createEmployee(tx, hrA, { userId: counselorU.id, profile: profile('HRT002') })
-      check('HR gives an existing staff login an HR profile (no new login)', e2.login === null)
+      const saved = await saveProfile(tx, hrA, counselorU.id, profile('HRT002'))
+      const e2 = { userId: counselorU.id }
+      check('Add staff saves the HR details onto that profile (no second profile)', saved && (await listEmployees(tx, hrA)).filter((x) => x.userId === counselorU.id).length === 1)
       const list = await listEmployees(tx, hrA)
-      check('the list shows both, card normalised to hex', list.length === 2 && list.find((x) => x.empCode === 'HRT001')?.cardUid === 'A1B2C3D4')
+      check('the list shows them, card normalised to hex', list.some((x) => x.empCode === 'HRT002') && list.find((x) => x.empCode === 'HRT001')?.cardUid === 'A1B2C3D4')
       await throws(tx, 'the same employee code is refused (any case)', () => createEmployee(tx, hrA, { newLogin: { name: 'HR Test Dup', email: 'hr-test-dup@test.invalid' }, profile: profile('hrt001') }), /code HRT001|already used/i)
       await throws(tx, 'the same card is refused', () => createEmployee(tx, hrA, { newLogin: { name: 'HR Test Dup', email: 'hr-test-dup2@test.invalid' }, profile: profile('HRT009', 'A1B2C3D4') }), /Card A1B2C3D4|already belongs/i)
-      await throws(tx, 'a login cannot get two profiles', () => createEmployee(tx, hrA, { userId: counselorU.id, profile: profile('HRT010') }), /Pick a staff login/)
       await throws(tx, 'a shift that starts and ends at the same time is refused', () => updateEmployee(tx, hrA, e1.userId, { ...profile('HRT001'), shiftEnd: '09:00' }), /same time/)
 
       // ---- branch isolation and ticks ----------------------------------------------------------------------------
       await as(tx, hrB)
-      check('another branch’s HR sees none of them', (await listEmployees(tx, hrB)).length === 0)
+      check('another branch’s HR sees none of them (only their own branch)', (await listEmployees(tx, hrB)).every((x) => x.branchId === b.id))
       await throws(tx, 'another branch cannot change them', () => updateEmployee(tx, hrB, e1.userId, profile('HRT001')), /not found/)
       await throws(tx, 'a card already used in another branch is refused there too', () => createEmployee(tx, hrB, { newLogin: { name: 'HR Test Bee', email: 'hr-test-bee@test.invalid' }, profile: profile('HRB001', 'A1B2C3D4') }), /card|hr_employees_card_uq/i)
       await as(tx, counselor)

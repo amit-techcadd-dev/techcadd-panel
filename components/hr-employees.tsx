@@ -24,8 +24,8 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-IN'
 const fmtDay = (k: string | null) => (k ? new Date(`${k}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const muted = { textAlign: 'center' as const, padding: 24, color: '#8b98aa' }
 
-export function HrEmployeesPanel({ tab, employees, candidates, cards, readers, today, isSuper, branchId, branchFilter, branches, can }: {
-  tab: string; employees: EmployeeRow[]; candidates: Cand[]; cards: Card[]; readers: ReaderRow[]; today: string
+export function HrEmployeesPanel({ tab, employees, cards, readers, today, isSuper, branchId, branchFilter, branches, can }: {
+  tab: string; employees: EmployeeRow[]; cards: Card[]; readers: ReaderRow[]; today: string
   isSuper: boolean; branchId: string; branchFilter: string; branches: Opt[]; can: Can
 }) {
   const router = useNavRouter()
@@ -50,12 +50,11 @@ export function HrEmployeesPanel({ tab, employees, candidates, cards, readers, t
         <div>
           <p className="eyebrow">HR / Employees</p>
           <h1>Employees</h1>
-          <p className="subheading">Every employee is a panel login with an HR profile: code (typed at the kiosk), RFID card, shift and joining date. Cards tapped on a reader that belong to nobody wait under “Unassigned cards”.</p>
+          <p className="subheading">One list of people: every staff login of a branch is an employee (add people, change roles or switch them off in Users &amp; Staff). Here: their code (typed at the kiosk), RFID card, shift and joining date. Cards tapped on a reader that belong to nobody wait under “Unassigned cards”.</p>
         </div>
         <div className="row-actions">
           {isSuper && <label className="filter-button" style={{ gap: 6 }}>Branch<select value={branchFilter} onChange={(e) => go({ branch: e.target.value })} style={{ border: 0, background: 'transparent' }}><option value="">All branches</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
           <button type="button" className="filter-button" onClick={() => router.refresh()}><RefreshCw size={15} /> Refresh</button>
-          {can.create && <button type="button" className="filter-button" onClick={() => setForm({ row: null })}><UserPlus size={15} /> HR profile for existing staff</button>}
           {can.create && <a className="button primary" href="/users?add=1"><Plus size={16} /> Add employee</a>}
         </div>
       </div>
@@ -77,7 +76,7 @@ export function HrEmployeesPanel({ tab, employees, candidates, cards, readers, t
       {tab === 'cards' && <CardsTab cards={waiting} employees={employees} can={can} onNew={(card) => { window.location.href = `/users?add=1&card=${encodeURIComponent(card)}` }} />}
       {tab === 'readers' && can.readers && <ReadersTab readers={readers} isSuper={isSuper} branchId={branchId} branches={branches} />}
 
-      {form && <EmployeeForm row={form.row} card={form.card} candidates={candidates} isSuper={isSuper} branchId={branchId} branches={branches} can={can}
+      {form?.row && <EmployeeForm row={form.row} isSuper={isSuper} branchId={branchId} branches={branches} can={can}
         onClose={() => setForm(null)} onDone={() => { setForm(null); router.refresh() }} />}
     </section>
   )
@@ -106,7 +105,7 @@ function EmployeesTable({ employees, isSuper, can, today, onEdit }: { employees:
         <div><h2>Employees</h2><span>{rows.length} shown. The login itself (password, roles) is managed in Users & Staff.</span></div>
         <div className="row-actions">
           <input className="filter-button" style={{ minWidth: 220 }} value={q} placeholder="Search name, code, card…" onChange={(e) => setQ(e.target.value)} />
-          <label className="filter-button" style={{ gap: 6 }}><input type="checkbox" checked={showOff} onChange={(e) => setShowOff(e.target.checked)} /> Switched off too</label>
+          <label className="filter-button" style={{ gap: 6 }}><input type="checkbox" checked={showOff} onChange={(e) => setShowOff(e.target.checked)} /> Logins switched off too</label>
         </div>
       </div>
       <div className="table-scroll"><table>
@@ -126,7 +125,6 @@ function EmployeesTable({ employees, isSuper, can, today, onEdit }: { employees:
                 <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
                   {(can.update || can.leave) && <button type="button" className="filter-button icon-only" title="Edit profile and card" aria-label={`Edit ${e.name}`} onClick={() => onEdit(e)}><Pencil size={14} /></button>}
                   {can.update && <button type="button" className="filter-button icon-only" title="Special-day shifts" aria-label={`Special shifts of ${e.name}`} onClick={() => setShifts(e)}><CalendarClock size={14} /></button>}
-                  {can.active && <button type="button" className="filter-button icon-only" disabled={busy} title={e.isActive ? 'Switch off (left the job)' : 'Switch on again'} aria-label={e.isActive ? `Switch off ${e.name}` : `Switch on ${e.name}`} onClick={() => toggle(e)}><Power size={14} /></button>}
                 </div>
               </td>
             </tr>
@@ -139,13 +137,13 @@ function EmployeesTable({ employees, isSuper, can, today, onEdit }: { employees:
   )
 }
 
-function EmployeeForm({ row, card, candidates, isSuper, branchId, branches, can, onClose, onDone }: {
-  row: EmployeeRow | null; card?: string; candidates: Cand[]; isSuper: boolean; branchId: string; branches: Opt[]; can: Can; onClose: () => void; onDone: () => void
+function EmployeeForm({ row, isSuper, branchId, branches, can, onClose, onDone }: {
+  row: EmployeeRow; isSuper: boolean; branchId: string; branches: Opt[]; can: Can; onClose: () => void; onDone: () => void
 }) {
   const notify = useNotify()
   const [f, setF] = useState({
     userId: '', name: '', email: '', phone: '', branchId,
-    empCode: row?.empCode ?? '', cardUid: row?.cardUid ?? card ?? '', designation: row?.designation ?? '', department: row?.department ?? '',
+    empCode: row?.empCode ?? '', cardUid: row?.cardUid ?? '', designation: row?.designation ?? '', department: row?.department ?? '',
     joiningDate: row?.joiningDate ?? '', shiftStart: row?.shiftStart ?? '09:00', shiftEnd: row?.shiftEnd ?? '18:00', paidLeavesYear: row?.paidLeavesYear == null ? '' : String(row.paidLeavesYear),
   })
   const [err, setErr] = useState('')
@@ -156,20 +154,9 @@ function EmployeeForm({ row, card, candidates, isSuper, branchId, branches, can,
   const editFields = !row || can.update
   const submit = () => start(async () => {
     setErr('')
-    if (row) {
-      const r = await updateEmployeeAction(row.userId, profile)
-      if (!r.ok) return setErr(r.error)
-      notify(`${row.name} saved`)
-      return onDone()
-    }
-    const r = await createEmployeeAction({
-      userId: f.userId || null, newLogin: null,
-      branchId: isSuper ? f.branchId : null, profile,
-    })
+    const r = await updateEmployeeAction(row.userId, profile)
     if (!r.ok) return setErr(r.error)
-    const d = r.data!
-    if (d.status === 'show') return setMade(d)
-    notify(d.status === 'emailed' ? `Employee added; their login was e-mailed to ${d.email}` : d.status === 'pending_activation' ? `Employee added; the login is e-mailed once the branch is activated` : 'Employee added')
+    notify(`${row.name} saved`)
     onDone()
   })
   if (made) return (
@@ -183,12 +170,6 @@ function EmployeeForm({ row, card, candidates, isSuper, branchId, branches, can,
     <Modal title={row ? `Edit ${row.name}` : 'HR profile for a staff login'} onClose={onClose} wide>
       <form onSubmit={(e) => { e.preventDefault(); submit() }}>
         <div className="wl-form">
-          {!row && <>
-            {isSuper && <label className="wide">Branch<span className="required-mark">*</span><select required value={f.branchId} onChange={set('branchId')}><option value="">Choose…</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
-            {candidates.length ? (
-              <label className="wide">Staff login<span className="required-mark">*</span><select required value={f.userId} onChange={set('userId')}><option value="">Choose…</option>{candidates.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.email}</option>)}</select></label>
-            ) : <p className="wide subheading">Every staff login of this branch already has an HR profile. A new person is added in <a href="/users?add=1">Users &amp; Staff → Add staff</a> (tick “Employee”).</p>}
-          </>}
           <label>Employee code<span className="required-mark">*</span><input required maxLength={30} value={f.empCode} disabled={!editFields} placeholder="e.g. EMP001" onChange={set('empCode')} /></label>
           <label>RFID card<input className="mono" maxLength={40} value={f.cardUid} disabled={!editFields} placeholder="Tap it on a reader, or type it" onChange={set('cardUid')} /></label>
           <label>Designation<input maxLength={80} value={f.designation} disabled={!editFields} onChange={set('designation')} /></label>
