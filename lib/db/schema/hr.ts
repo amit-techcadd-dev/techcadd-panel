@@ -1,0 +1,189 @@
+import { sql } from 'drizzle-orm'
+import { boolean, customType, date, doublePrecision, index, numeric, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+import { branches, users } from './core'
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' })
+const created = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+
+// HR (migration 0131): employees (a panel login + an HR profile), staff attendance from the card readers and the kiosk,
+// leaves, tasks and weekly reports. Times of day are India time, "HH:MM" (shifts) or "HH:MM:SS" (check-in / out).
+
+// A branch's HR rules. No row: Sunday off, 12 paid leaves a year.
+export const hrSettings = pgTable('hr_settings', {
+  branchId: uuid('branch_id').primaryKey().references(() => branches.id, { onDelete: 'cascade' }),
+  weeklyOff: smallint('weekly_off').array().notNull().default(sql`'{0}'::smallint[]`), // 0 = Sunday … 6 = Saturday
+  paidLeavesYear: numeric('paid_leaves_year', { precision: 5, scale: 1, mode: 'number' }).notNull().default(12),
+  updatedBy: uuid('updated_by').references(() => users.id),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+// Holidays: a branch's own, or every branch's (branch_id null, head office).
+export const hrHolidays = pgTable('hr_holidays', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  branchId: uuid('branch_id').references(() => branches.id, { onDelete: 'cascade' }),
+  day: date('day').notNull(),
+  name: text('name').notNull(),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: created(),
+}, (t) => [uniqueIndex('hr_holidays_uq').on(sql`coalesce(branch_id, '00000000-0000-0000-0000-000000000000'::uuid)`, t.day)])
+
+// The HR profile of an employee. Every employee is a panel login (users); the profile adds the code, card and shift.
+export const hrEmployees = pgTable('hr_employees', {
+  userId: uuid('user_id').primaryKey().references(() => users.id),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  empCode: text('emp_code').notNull(), // e.g. EMP001: typed at the kiosk
+  cardUid: text('card_uid'), // RFID card, upper-case hex; null = no card
+  designation: text('designation'),
+  department: text('department'),
+  joiningDate: date('joining_date'),
+  shiftStart: text('shift_start').notNull().default('09:00'),
+  shiftEnd: text('shift_end').notNull().default('18:00'),
+  paidLeavesYear: numeric('paid_leaves_year', { precision: 5, scale: 1, mode: 'number' }), // null = the branch's
+  isActive: boolean('is_active').notNull().default(true),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: created(),
+  updatedBy: uuid('updated_by').references(() => users.id),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('hr_employees_code_uq').on(sql`lower(emp_code)`),
+  uniqueIndex('hr_employees_card_uq').on(t.cardUid).where(sql`card_uid IS NOT NULL`),
+  index('hr_employees_branch_idx').on(t.branchId),
+])
+
+// A different shift on one day (one row per employee per day).
+export const hrShiftDays = pgTable('hr_shift_days', {
+  userId: uuid('user_id').notNull().references(() => hrEmployees.userId, { onDelete: 'cascade' }),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  day: date('day').notNull(),
+  shiftStart: text('shift_start').notNull(),
+  shiftEnd: text('shift_end').notNull(),
+}, (t) => [primaryKey({ columns: [t.userId, t.day] })])
+
+// The kiosk's pictures, taken at check-in / check-out.
+export const hrAttendancePhotos = pgTable('hr_attendance_photos', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  mime: text('mime').notNull(),
+  data: bytea('data').notNull(),
+  takenAt: timestamp('taken_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('hr_attendance_photos_user_idx').on(t.userId)])
+
+// One row per employee per day. source: reader | kiosk | manual (staff typed it) | edit (times changed by an admin).
+export const hrAttendance = pgTable('hr_attendance', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  day: date('day').notNull(),
+  checkIn: text('check_in'), // HH:MM:SS India time
+  checkOut: text('check_out'),
+  inSource: text('in_source'),
+  outSource: text('out_source'),
+  inReaderId: uuid('in_reader_id'),
+  outReaderId: uuid('out_reader_id'),
+  inLat: doublePrecision('in_lat'),
+  inLng: doublePrecision('in_lng'),
+  outLat: doublePrecision('out_lat'),
+  outLng: doublePrecision('out_lng'),
+  inPhotoId: uuid('in_photo_id').references(() => hrAttendancePhotos.id),
+  outPhotoId: uuid('out_photo_id').references(() => hrAttendancePhotos.id),
+  // Present by decision on a leave / absent day (HR with "Mark present", or head office), always with the reason.
+  markedPresent: boolean('marked_present').notNull().default(false),
+  presentReason: text('present_reason'),
+  presentBy: uuid('present_by').references(() => users.id),
+  // the last change of the times by an admin, and why
+  editedBy: uuid('edited_by').references(() => users.id),
+  editedAt: timestamp('edited_at', { withTimezone: true }),
+  editReason: text('edit_reason'),
+  createdAt: created(),
+}, (t) => [uniqueIndex('hr_attendance_user_day_uq').on(t.userId, t.day), index('hr_attendance_branch_day_idx').on(t.branchId, t.day)])
+
+// ESP32 card readers. Each one signs up by itself (Pending) and gets a secret it keeps; staff approve it for a branch.
+export const hrReaders = pgTable('hr_readers', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  branchId: uuid('branch_id').references(() => branches.id), // set when approved
+  tokenHash: text('token_hash').notNull(), // sha256 of the reader's secret
+  status: text('status').notNull().default('pending'), // pending | approved | revoked
+  requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+  approvedBy: uuid('approved_by').references(() => users.id),
+  approvedAt: timestamp('approved_at', { withTimezone: true }),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+  lastIp: text('last_ip'),
+}, (t) => [uniqueIndex('hr_readers_token_uq').on(t.tokenHash)])
+
+// Cards tapped on an approved reader that belong to nobody yet: listed live so HR can assign them.
+export const hrUnknownCards = pgTable('hr_unknown_cards', {
+  cardUid: text('card_uid').primaryKey(),
+  branchId: uuid('branch_id').references(() => branches.id, { onDelete: 'cascade' }),
+  readerId: uuid('reader_id').references(() => hrReaders.id, { onDelete: 'set null' }),
+  readerName: text('reader_name'),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+// Leave applications. days: working days covered (weekly off and holidays not counted), 0.5 for a half day.
+export const hrLeaves = pgTable('hr_leaves', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  fromDay: date('from_day').notNull(),
+  toDay: date('to_day').notNull(),
+  halfDay: boolean('half_day').notNull().default(false),
+  kind: text('kind').notNull().default('paid'), // paid | unpaid
+  days: numeric('days', { precision: 5, scale: 1, mode: 'number' }).notNull(),
+  reason: text('reason').notNull(),
+  status: text('status').notNull().default('pending'), // pending | approved | rejected | cancelled
+  appliedBy: uuid('applied_by').references(() => users.id),
+  appliedAt: timestamp('applied_at', { withTimezone: true }).notNull().defaultNow(),
+  decidedBy: uuid('decided_by').references(() => users.id),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  decisionNote: text('decision_note'),
+}, (t) => [index('hr_leaves_user_idx').on(t.userId, t.fromDay), index('hr_leaves_branch_idx').on(t.branchId, t.status)])
+
+// The task chart: giver may give tasks to receiver.
+export const taskGivers = pgTable('task_givers', {
+  giverId: uuid('giver_id').notNull().references(() => users.id),
+  receiverId: uuid('receiver_id').notNull().references(() => users.id),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: created(),
+}, (t) => [primaryKey({ columns: [t.giverId, t.receiverId] }), index('task_givers_branch_idx').on(t.branchId)])
+
+export const tasks = pgTable('tasks', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  branchId: uuid('branch_id').notNull().references(() => branches.id), // the receiver's branch
+  title: text('title').notNull(),
+  details: text('details'),
+  assignedBy: uuid('assigned_by').notNull().references(() => users.id),
+  assignedTo: uuid('assigned_to').notNull().references(() => users.id),
+  dueOn: date('due_on'),
+  priority: text('priority').notNull().default('normal'), // low | normal | high | urgent
+  status: text('status').notNull().default('open'), // open | in_progress | done | cancelled
+  createdAt: created(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  doneAt: timestamp('done_at', { withTimezone: true }),
+}, (t) => [index('tasks_to_idx').on(t.assignedTo, t.status), index('tasks_by_idx').on(t.assignedBy), index('tasks_branch_idx').on(t.branchId, t.status)])
+
+export const taskComments = pgTable('task_comments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  taskId: uuid('task_id').notNull().references(() => tasks.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  body: text('body').notNull(),
+  createdAt: created(),
+}, (t) => [index('task_comments_task_idx').on(t.taskId)])
+
+// One report per person per week (week_start = that week's Monday).
+export const weeklyReports = pgTable('weekly_reports', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  weekStart: date('week_start').notNull(),
+  done: text('done').notNull(),
+  nextPlan: text('next_plan'),
+  blockers: text('blockers'),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  reviewedBy: uuid('reviewed_by').references(() => users.id),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  reviewNote: text('review_note'),
+}, (t) => [uniqueIndex('weekly_reports_user_week_uq').on(t.userId, t.weekStart), index('weekly_reports_branch_week_idx').on(t.branchId, t.weekStart)])

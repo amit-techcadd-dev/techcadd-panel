@@ -7,6 +7,7 @@ export const RESOURCES = [
   'call', 'enquiry', 'lead', 'weblead', 'registration', 'document', 'reglink', 'transfer', 'share', 'fee', 'receipt',
   'batch', 'attendance', 'assessment', 'teaching', 'certificate', 'internship', 'report', 'audit',
   'expense', 'b2b', 'helpdesk', 'announcement', 'template', 'overdue', 'branchmail', 'recycle', 'broadcast', 'event', 'certdesign', 'printing', 'campus', 'collegelead', 'lettertemplate',
+  'staff', 'task', 'weeklyreport', 'kiosk',
 ] as const
 export type Resource = (typeof RESOURCES)[number]
 /** Every kind of tick. Each area offers only the ones that make sense for it (SPEC below). */
@@ -14,7 +15,7 @@ export const ACTIONS = [
   'read', 'pii', 'money', 'idproof', 'all', 'create', 'update', 'followup', 'fee', 'status', 'backdate', 'members', 'trainer', 'plan', 'discount', 'request',
   'approve', 'reject', 'complete', 'clear', 'assign', 'activate', 'staff', 'roles', 'password', 'numbering', 'refund', 'cancel', 'print', 'campaigns',
   'security', 'integrations', 'letters', 'categories', 'budget', 'import', 'maintenance', 'payout', 'commission', 'export', 'restore', 'delete', 'course',
-  'channels', 'whatsapp', 'sms',
+  'channels', 'whatsapp', 'sms', 'present', 'times', 'leave',
 ] as const
 export type Action = (typeof ACTIONS)[number]
 export type Perm = `${Resource}:${Action}`
@@ -309,6 +310,31 @@ const SPEC: Record<Resource, Spec> = {
     update: ['Download to print', 'Download a certificate to print; the download marks it printed.'],
     complete: ['Mark printed', 'Mark certificates printed without downloading them (printed elsewhere): the ones picked, or every one waiting.'],
   } },
+  staff: { label: 'HR: employees & attendance', about: 'Employees (each one a panel login with an HR profile: code, card, shift, joining date), staff attendance from the card readers and the kiosk, leaves and the HR rules. Everyone sees and does their own (My HR) without any tick.', actions: {
+    read: ['See', 'Open Employees, Staff Attendance and Leaves: every employee of the branch, their cards, shifts, in / out times, deductions and leave balances.'],
+    create: ['Add employees', 'Add an employee: make their login (or pick a staff member who has one) and their HR profile.'],
+    update: ['Edit employees', 'Change an employee’s code, designation, department, shift, special-day shifts and card (assign a tapped card).'],
+    assign: ['Card readers', 'Approve, rename, switch off and remove the card readers (ESP32) of the branch, and clear unknown cards.'],
+    approve: ['Approve leaves', 'Approve or turn down leave applications, and apply a leave for someone.'],
+    present: ['Mark present', 'Mark an employee Present on a leave or absent day. A remark saying why is always asked for and kept.'],
+    times: ['Edit in / out times', 'Change or clear anyone’s recorded check-in and check-out times (with a remark). Head office by default.'],
+    leave: ['Leave allowance', 'Set the paid leaves a year (the branch’s and one employee’s).'],
+    plan: ['Weekly off & holidays', 'Choose the branch’s weekly off days and keep its holiday list (those days are never Absent).'],
+    export: ['Download', 'Download the attendance sheets (Excel / CSV).'],
+    delete: ['Switch off', 'Switch an employee’s HR profile off (they leave): their card stops working and they drop out of attendance; their history stays. Their login is managed in Users & Staff.'],
+  } },
+  task: { label: 'Tasks', about: 'Tasks given from one person to another. Everyone sees the tasks given to them and by them; who may give tasks to whom follows the task chart.', actions: {
+    read: ['See every task', 'See all the tasks of the branch, not only one’s own.'],
+    assign: ['Give tasks to anyone', 'Give a task to anyone in the branch (head office: anyone), whatever the task chart says.'],
+    plan: ['Task chart', 'Tick who may give tasks to whom (A → B, B → C, managers to each other).'],
+  } },
+  weeklyreport: { label: 'Weekly reports', about: 'Everyone with an HR profile writes a short report each week: what was done, what is next, what is in the way.', actions: {
+    read: ['See everyone’s', 'See every weekly report of the branch and who has not written theirs.'],
+    approve: ['Review', 'Mark reports as seen and add a comment for the person.'],
+  } },
+  kiosk: { label: 'Attendance kiosk', about: 'The shared screen at the entrance (/attendance): an employee types their code or card number, the camera takes their picture and the location is recorded.', actions: {
+    create: ['Run the kiosk', 'This login opens the attendance kiosk and marks check-in / check-out for the employees of its branch. Give it only to the kiosk’s own login.'],
+  } },
 }
 /** The short label of each tick (the Roles & Permissions grid). */
 export const CATALOG = Object.fromEntries(RESOURCES.map((r) => [r, { label: SPEC[r].label, actions: Object.fromEntries(Object.entries(SPEC[r].actions).map(([a, v]) => [a, v![0]])) }])) as Record<Resource, { label: string; actions: Partial<Record<Action, string>> }>
@@ -325,6 +351,7 @@ export const PERM_GROUPS: { title: string; hint: string; areas: Resource[] }[] =
   { title: 'Students & messages', hint: 'Help desk, notices, e-mail wording, the branch mailbox and bulk WhatsApp', areas: ['helpdesk', 'announcement', 'template', 'branchmail', 'broadcast'] },
   { title: 'Events & colleges', hint: 'Seminars, workshops and webinars; the colleges’ portal and the leads that come from them', areas: ['event', 'certdesign', 'campus', 'collegelead'] },
   { title: 'Administration', hint: 'People, branches and how the panel is set up', areas: ['branch', 'user', 'role', 'catalog', 'setting', 'recycle'] },
+  { title: 'HR & team', hint: 'Employees, staff attendance, leaves, tasks and weekly reports', areas: ['staff', 'task', 'weeklyreport', 'kiosk'] },
   { title: 'Oversight', hint: 'Numbers, escalations and history', areas: ['report', 'overdue', 'audit'] },
 ]
 
@@ -347,7 +374,7 @@ const HEAD_OFFICE: Perm[] = [...p('branch', 'read', 'create', 'update', 'activat
   ...p('teaching', 'approve'), ...p('certificate', 'delete'), ...p('expense', 'categories'), ...p('b2b', 'read', 'create', 'update', 'assign', 'payout', 'commission', 'import', 'export'), ...p('recycle', 'read', 'update', 'delete'),
   ...p('campus', 'read', 'staff', 'approve', 'assign', 'complete', 'update', 'create', 'plan', 'export', 'delete'), ...p('collegelead', 'assign', 'import'), ...p('lettertemplate', 'read', 'create', 'update', 'delete')]
 /** A branch manager runs the branch but does not teach (is not listed as a trainer). */
-const NOT_MANAGER: Perm[] = [...HEAD_OFFICE, ...p('teaching', 'read')]
+const NOT_MANAGER: Perm[] = [...HEAD_OFFICE, ...p('teaching', 'read'), ...p('staff', 'times'), ...p('kiosk', 'create')]
 export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'super_admin', name: 'Super Admin', kind: 'super', locked: true, description: 'Head office. Everything, in every branch.', perms: ALL_PERMS },
   { key: 'branch_manager', name: 'Branch Manager', kind: 'staff', locked: false, description: 'Branch head: everything a super admin can do, inside their own branch.', perms: ALL_PERMS.filter((x) => !NOT_MANAGER.includes(x)) },
@@ -370,9 +397,12 @@ export const DEFAULT_ROLES: RoleDef[] = [
     ...p('catalog', 'read'), ...p('enquiry', 'read', 'export'), ...p('registration', 'read', 'money', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'),
     ...p('fee', 'read', 'discount', 'plan', 'update', 'clear', 'approve', 'refund', 'export', 'import'), ...p('announcement', 'read'), ...p('receipt', 'read', 'print'),
     ...p('certificate', 'read', 'clear', 'approve', 'reject', 'export'), ...p('printing', 'read'), ...p('report', 'read', 'money', 'export'), ...p('expense', 'read', 'create', 'update', 'delete', 'export', 'import', 'budget')] },
-  { key: 'hr', name: 'HR', kind: 'staff', locked: false, description: 'People: the staff list and their contacts, and the interns, whose selection letters and completion certificates they issue.', perms: [
+  { key: 'hr', name: 'HR', kind: 'staff', locked: false, description: 'People: employees and their logins, cards, shifts, staff attendance, leaves, the task chart and weekly reports; and the interns, whose selection letters and completion certificates they issue.', perms: [
     ...p('catalog', 'read'), ...p('user', 'read', 'update', 'export'), ...p('registration', 'read', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'),
-    ...p('internship', 'read', 'create', 'update', 'approve', 'cancel', 'delete'), ...p('announcement', 'read')] },
+    ...p('internship', 'read', 'create', 'update', 'approve', 'cancel', 'delete'), ...p('announcement', 'read'),
+    ...p('staff', 'read', 'create', 'update', 'assign', 'approve', 'present', 'leave', 'plan', 'export', 'delete'), ...p('task', 'read', 'plan'), ...p('weeklyreport', 'read', 'approve')] },
+  { key: 'employee', name: 'Employee', kind: 'staff', locked: false, description: 'An employee with no other panel work: their own attendance, leaves, tasks and weekly report (My HR, Tasks).', perms: [...p('catalog', 'read'), ...p('announcement', 'read')] },
+  { key: 'attendance_kiosk', name: 'Attendance Kiosk', kind: 'staff', locked: false, description: 'The login of the shared attendance screen (/attendance) of a branch: employees mark in / out there with their code or card and a picture.', perms: [...p('catalog', 'read'), ...p('kiosk', 'create')] },
   { key: 'printing', name: 'Printing', kind: 'staff', locked: false, description: 'Prints the certificates: each one issued shows up in their queue; downloading it marks it printed.', perms: [
     ...p('printing', 'read', 'update', 'complete')] },
   { key: 'trainer', name: 'Trainer', kind: 'staff', locked: false, description: 'Their own batches: classes and syllabus, notes, attendance, tests and marks, capstone sign-off and students’ project help.', perms: [

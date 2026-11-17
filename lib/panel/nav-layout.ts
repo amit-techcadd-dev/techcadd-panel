@@ -7,7 +7,7 @@ import { MODULES, type ModuleKey } from './modules'
 export type NavLayout = { groups: { title: string; items: string[] }[]; hidden: string[] }
 export type NavGroup = { title: string; items: ModuleKey[] }
 
-export const DEFAULT_GROUPS = ['Overview', 'Admissions', 'Documents', 'Events', 'Reports', 'Management', 'Administration']
+export const DEFAULT_GROUPS = ['Overview', 'HR', 'Admissions', 'Documents', 'Events', 'Reports', 'Management', 'Administration']
 const KEYS = new Set<string>(MODULES.map((m) => m.key))
 export const MAX_GROUPS = 20
 

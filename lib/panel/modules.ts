@@ -5,6 +5,7 @@ type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
   | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Class Management' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'B2B Partners' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students' | 'Student Requests'
   | 'Fees' | 'Collection' | 'Expenses' | 'Students' | 'Courses' | 'Reports' | 'Graphs' | 'Compare' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Print Certificates' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Seminars & Workshops' | 'Campus Connect' | 'College Leads' | 'Certificate Designs' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Bulk WhatsApp' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Old System Import' | 'Bulk Upload' | 'Settings'
+  | 'My HR' | 'Tasks' | 'Weekly Reports' | 'Employees' | 'Staff Attendance' | 'Leaves'
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
   { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
@@ -50,6 +51,13 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Campus Connect', path: '/campus-connect', group: 'Events', allowed: (ok) => ok('read', 'campus') },
   { key: 'College Leads', path: '/college-leads', group: 'Events', allowed: (ok) => ok('read', 'collegelead') },
   { key: 'Certificate Designs', path: '/certificate-designs', group: 'Events', allowed: (ok) => ok('read', 'certdesign') },
+  // HR & team: everyone's own attendance, leaves and weekly report (My HR) and tasks; HR's employees, attendance and leaves
+  { key: 'My HR', path: '/my-hr', group: 'HR', allowed: () => true },
+  { key: 'Tasks', path: '/tasks', group: 'HR', allowed: () => true },
+  { key: 'Weekly Reports', path: '/weekly-reports', group: 'HR', allowed: (ok) => ok('read', 'weeklyreport') },
+  { key: 'Employees', path: '/hr/employees', group: 'HR', allowed: (ok) => ok('read', 'staff') },
+  { key: 'Staff Attendance', path: '/hr/attendance', group: 'HR', allowed: (ok) => ok('read', 'staff') },
+  { key: 'Leaves', path: '/hr/leaves', group: 'HR', allowed: (ok) => ok('read', 'staff') || ok('approve', 'staff') },
   // Reports: the numbers, charts and the day-by-day calendar of the admissions work.
   { key: 'Collection', path: '/collection', group: 'Reports', allowed: (ok) => ok('read', 'fee') },
   // money going out (by branch and category, with proof); collections minus expenses = net profit
@@ -138,6 +146,12 @@ export const ABOUT: Record<ModuleKey, string> = {
   Branches: 'Create a branch and complete its setup.',
   Logs: 'Who did what and when, across the panel.',
   'Sign-in Security': 'Sign-in history, locked accounts and allowed IP addresses.',
+  'My HR': 'Your attendance, time deducted, leave balance and leave applications, and your weekly report.',
+  Tasks: 'Tasks given to you and by you; give a task to whoever the task chart allows.',
+  'Weekly Reports': 'Everyone’s weekly reports, and who has not written theirs.',
+  Employees: 'Employees: their login, code, card, shift and joining date; card readers and cards waiting to be assigned.',
+  'Staff Attendance': 'Who came in and when, late and early, time deducted, calendar and sheets; edit times and mark present (with a remark).',
+  Leaves: 'Leave applications to approve, and everyone’s paid-leave balance.',
   'Recycle Bin': 'What you deleted, kept 30 days before it is removed for good.',
   'Bulk Upload': 'Upload many calls, leads, students, payments, discounts, expenses, courses, staff, batches or attendance at once: pick the columns, download the sample, fill it, upload.',
   'Old System Import': 'Bring a branch’s students and payments over from the old techcadd system; run again to sync.',
