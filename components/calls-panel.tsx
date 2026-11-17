@@ -1,5 +1,6 @@
 'use client'
 
+import { CourseSelect } from '@/components/course-hint'
 import { AddButton } from '@/components/branch-gate'
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { BranchMatches, fillForm } from '@/components/branch-matches'
@@ -247,7 +248,7 @@ function CallForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClose: 
           <label>College / school name<input name="college" placeholder="Optional" /></label>
           <p className="form-legend">Interested in</p>
           <label>Department<select value={deptId} onChange={(e) => setDeptId(e.target.value)}><option value="">Select department</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
-          <label>Course<select name="courseId" defaultValue=""><option value="">Select course</option>{catalogs.courses.filter((c) => !deptId || c.departmentId === deptId).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
+          <label>Course<CourseSelect courses={catalogs.courses.filter((c) => !deptId || c.departmentId === deptId)} placeholder="Select course" /></label>
           <label>Proposed fee (₹)<input name="fee" type="number" min="0" placeholder="0" /></label>
           <p className="form-legend">Call outcome</p>
           <LeadGrid lead={lead} set={setLead} categories={catalogs.leadCategories} />
@@ -379,7 +380,7 @@ function CallEdit({ row, catalogs, onClose, onDone }: { row: CallRow; catalogs: 
         <div className="form-grid">
           <QuickDate label="Call date & time" required time value={calledAt} onChange={setCalledAt} picks={[-2, -1, 0]} max={localInput(new Date())} />
           <label>Department<select value={deptId} onChange={(e) => setDeptId(e.target.value)}><option value="">—</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
-          <label>Course<select name="courseId" defaultValue={row.courseId ?? ''}><option value="">—</option>{catalogs.courses.filter((c) => !deptId || c.departmentId === deptId).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
+          <label>Course<CourseSelect courses={catalogs.courses.filter((c) => !deptId || c.departmentId === deptId)} defaultValue={row.courseId ?? ''} /></label>
           <label>Proposed fee (₹)<input name="fee" type="number" min="0" defaultValue={row.proposedFee ? row.proposedFee / 100 : ''} /></label>
           <LeadGrid lead={lead} set={setLead} categories={catalogs.leadCategories} />
           {!isDead(lead) && <QuickDate label="Next follow-up date" value={followUp} onChange={setFollowUp} picks={[0, 1, 3, 7]} />}

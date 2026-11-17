@@ -1,5 +1,6 @@
 'use client'
 
+import { CourseHint } from '@/components/course-hint'
 import { AddButton } from '@/components/branch-gate'
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { BranchMatches, fillForm } from '@/components/branch-matches'
@@ -366,6 +367,7 @@ export function LeadForm({ row, catalogs, tabs, onClose, onDone }: { row: Enquir
             </label>
             <label>Course
               <select value={b.courseId} onChange={(e) => { const c = catalogs.courses.find((x) => x.id === e.target.value); setB({ ...b, courseId: e.target.value, departmentId: c?.departmentId ?? b.departmentId, actual: c?.baseFee ? String(c.baseFee / 100) : b.actual }) }}><option value="">{courses.length ? '—' : 'No courses defined yet'}</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select>
+              <CourseHint course={catalogs.courses.find((c) => c.id === b.courseId)} />
             </label>
             <label>Actual fee (₹)<input type="number" min="0" step="1" value={b.actual} onChange={(e) => setB({ ...b, actual: e.target.value })} placeholder="Full course fee" /></label>
             <label>Discounted / proposed fee (₹)<input type="number" min="0" step="1" value={b.offer} onChange={(e) => setB({ ...b, offer: e.target.value })} placeholder="Fee offered to the student" />
@@ -544,7 +546,7 @@ function EnquiryForm({ asLead, catalogs, onClose, onDone }: { asLead: boolean; c
           <label>Department{!asLead && <span className="required-mark">*</span>}
             <select value={deptId} onChange={(e) => { setDeptId(e.target.value); setCourseId('') }} required={!asLead}><option value="" disabled={!asLead}>{asLead ? '—' : 'Select department'}</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
           </label>
-          <label>Course<select name="courseId" value={courseId} onChange={(e) => { const c = courses.find((x) => x.id === e.target.value); setCourseId(e.target.value); if (c?.baseFee) setActual(String(c.baseFee / 100)) }}><option value="">{courses.length ? '—' : 'No courses defined yet'}</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
+          <label>Course<select name="courseId" value={courseId} onChange={(e) => { const c = courses.find((x) => x.id === e.target.value); setCourseId(e.target.value); if (c?.baseFee) setActual(String(c.baseFee / 100)) }}><option value="">{courses.length ? '—' : 'No courses defined yet'}</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select><CourseHint course={courses.find((c) => c.id === courseId)} /></label>
           <label>Actual fee (₹)<input name="courseFee" type="number" min="0" step="1" value={actual} onChange={(e) => setActual(e.target.value)} placeholder="Full course fee" /></label>
           <label>Discounted / proposed fee (₹)<input name="proposedFee" type="number" min="0" step="1" value={offer} onChange={(e) => setOffer(e.target.value)} placeholder="Fee offered to the student" />
             {actual && offer && Number(actual) >= Number(offer) && <small style={{ color: 'var(--muted)', fontWeight: 400 }}>Discount: ₹{(Number(actual) - Number(offer)).toLocaleString('en-IN')}{Number(actual) > 0 ? ` (${Math.round(((Number(actual) - Number(offer)) / Number(actual)) * 100)}%)` : ''}</small>}

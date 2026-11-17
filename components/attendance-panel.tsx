@@ -1,5 +1,6 @@
 'use client'
 
+import { CourseSelect } from '@/components/course-hint'
 import { UploadButton } from '@/components/upload-button'
 import { AddButton } from '@/components/branch-gate'
 import { useEffect, useState, useTransition } from 'react'
@@ -174,7 +175,7 @@ function BatchForm({ catalogs, trainers, onClose, onDone }: { catalogs: Catalogs
         <div className="form-grid">
           <label>Batch name<span className="required-mark">*</span><input name="name" required placeholder="e.g. CSE Morning" /></label>
           <label>Department<span className="required-mark">*</span><select value={deptId} onChange={(e) => setDeptId(e.target.value)} required><option value="" disabled>Select department</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
-          <label>Course<select name="courseId" defaultValue=""><option value="">—</option>{catalogs.courses.filter((c) => !deptId || c.departmentId === deptId).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
+          <label>Course<CourseSelect courses={catalogs.courses.filter((c) => !deptId || c.departmentId === deptId)} /></label>
           <label>Trainer<select name="trainerId" defaultValue=""><option value="">{trainers.length ? '—' : 'No trainers yet'}</option>{trainers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
           <div style={{ gridColumn: '1 / -1' }}><span style={{ fontSize: 10, fontWeight: 600, color: '#58677c' }}>Class days (for the timetable)</span><DayPicks /></div>
           <label>Starts at<input name="startTime" type="time" /></label>
