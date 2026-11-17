@@ -3,6 +3,7 @@
 // (/registrations/new, or /registrations/new?enquiry=<id> to start from a lead or visited enquiry.)
 // Step 1 is the office's: find the student's enquiry (their details are then fetched), the course and the fee. The
 // tablet can then be handed to the student for their profile, contact numbers and photo; the last step is a check.
+import { CourseHint } from '@/components/course-hint'
 import { useEffect, useState, useTransition } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -466,6 +467,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
                 {custom.on
                   ? <input name="customTitle" required minLength={2} maxLength={120} value={custom.title} placeholder="Name of the customized course" autoComplete="off" onChange={(e) => setCustom((c) => ({ ...c, title: e.target.value }))} />
                   : <select name="courseId" value={f.courseId} required onChange={(e) => { const c = courses.find((x) => x.id === e.target.value); set({ courseId: e.target.value, ...(c ? { deptId: c.departmentId } : {}) /* a course picked from the whole list brings its department */, ...(c?.baseFee ? { courseFee: String(c.baseFee / 100), offerFee: '' } : {}) }) }}><option value="" disabled>{courses.length ? 'Select course' : 'No courses defined yet'}</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select>}
+                {!custom.on && <CourseHint course={course} />}
                 <button type="button" className="link-button reg-custom-toggle" onClick={() => { setCustom((c) => ({ ...c, on: !c.on })); set({ courseId: '', offerFee: '', ...(custom.on ? {} : { courseFee: '' }) }) }}>
                   {custom.on ? <><X size={14} /> Choose from the course list instead</> : <><ListPlus size={14} /> Course not in the list? Make a customized course</>}
                 </button>
