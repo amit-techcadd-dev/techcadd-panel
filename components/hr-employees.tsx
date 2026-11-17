@@ -181,7 +181,7 @@ function EmployeeForm({ row, can, onClose, onDone }: {
             <label>Joining date<DateInput type="date" value={f.joiningDate} disabled={!editFields} onChange={set('joiningDate')} /></label>
             <label>Probation ends<DateInput type="date" value={f.probationEnd} disabled={!editFields} onChange={set('probationEnd')} /></label>
             <label>Confirmed on<DateInput type="date" value={f.confirmedOn} disabled={!editFields} onChange={set('confirmedOn')} /></label>
-            <label>Last working day<DateInput type="date" value={f.exitDate} disabled={!editFields} onChange={set('exitDate')} /><small className="reg-note">Leaving: attendance stops after this day. Switch the login off in Users &amp; Staff.</small></label>
+            <label>Last working day<DateInput type="date" value={f.exitDate} disabled={!editFields} onChange={set('exitDate')} /><small className="reg-note">Leaving: attendance stops after this day, and the login is switched off automatically once it has passed.</small></label>
             {f.exitDate && <label className="wide">Why they left<input maxLength={500} value={f.exitReason} disabled={!editFields} placeholder="e.g. Resigned, better offer" onChange={set('exitReason')} /></label>}
           </div>
           <Err msg={err} />
