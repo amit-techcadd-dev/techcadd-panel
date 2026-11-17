@@ -100,7 +100,7 @@ async function main() {
 
       // ---- mark present: remark, and a covering leave is shortened ---------------------------------------------------
       await owner(tx)
-      const [lv] = await tx.insert(hrLeaves).values({ userId: u2.id, branchId: a.id, fromDay: MON, toDay: WED, kind: 'paid', days: 3, reason: 'Family function', status: 'approved', appliedBy: u2.id }).returning()
+      const [lv] = await tx.insert(hrLeaves).values({ userId: u2.id, branchId: a.id, fromDay: MON, toDay: WED, kind: 'paid', leaveTypeId: sql`(select id from hr_leave_types where branch_id is null and key = 'casual')` as unknown as string, days: 3, reason: 'Family function', status: 'approved', appliedBy: u2.id }).returning()
       await as(tx, hr)
       const before = await attendanceReport(tx, hr, { from: TUE, to: TUE })
       check('a day on approved leave shows as Paid Leave', before.rows.find((r) => r.userId === u2.id)?.info.type === 'Paid Leave')

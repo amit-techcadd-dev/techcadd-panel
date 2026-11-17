@@ -114,7 +114,7 @@ export function HrMyPanel({ d, report, corrections }: { d: MyHr; report?: React.
 
       <div className="panel table-panel">
         <div className="panel-header">
-          <div><h2>Leaves</h2><span>{d.balance ? `Paid leaves ${d.month.slice(0, 4)}: ${d.balance.allowance} a year · ${d.balance.used} taken · ${d.balance.pending} waiting · ` : ''}{d.balance && <strong className={d.balance.left <= 0 ? 'text-red' : 'text-green'}>{d.balance.left} left</strong>}</span></div>
+          <div><h2>Leaves</h2><span>{d.balance ? d.balance.types.filter((t) => t.allowance !== null).map((t, i) => <span key={t.typeId}>{i ? ' · ' : `${d.month.slice(0, 4)}: `}{t.name} <strong className={t.left !== null && t.left <= 0 ? 'text-red' : 'text-green'}>{t.left} left</strong> of {t.allowance}{t.pending ? ` (${t.pending} waiting)` : ''}</span>) : null}</span></div>
           {p.isActive && <button type="button" className="filter-button" onClick={() => setApplying(true)}><CalendarPlus size={14} /> Apply</button>}
         </div>
         <div className="table-scroll"><table>
@@ -123,7 +123,7 @@ export function HrMyPanel({ d, report, corrections }: { d: MyHr; report?: React.
             {d.leaves.map((l) => (
               <tr key={l.id}>
                 <td>{leaveDates(l)}</td>
-                <td>{l.kind === 'paid' ? 'Paid' : 'Unpaid'}</td>
+                <td>{l.typeName}</td>
                 <td style={{ textAlign: 'right' }}>{l.days}</td>
                 <td className="cal-remark" style={{ maxWidth: 280 }}>{l.reason}{!l.appliedBySelf && l.appliedBy && <small>Applied by {l.appliedBy}</small>}</td>
                 <td><span className={STATUS_TONE[l.status]}>{STATUS_LABEL[l.status]}</span>{l.decisionNote && <small>“{l.decisionNote}”</small>}</td>
@@ -139,7 +139,7 @@ export function HrMyPanel({ d, report, corrections }: { d: MyHr; report?: React.
 
       {report}
 
-      {applying && <LeaveApplyForm today={d.today} left={d.balance?.left ?? null} onClose={() => setApplying(false)} onDone={(m) => { setApplying(false); notify(m); router.refresh() }} />}
+      {applying && <LeaveApplyForm today={d.today} types={d.leaveTypes} onClose={() => setApplying(false)} onDone={(m) => { setApplying(false); notify(m); router.refresh() }} />}
     </section>
   )
 }

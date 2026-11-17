@@ -2,12 +2,12 @@
 // leaves, marked present and special-day shifts all counted, days before joining blank), the month's totals, the
 // paid-leave balance and their leave applications. Needs no tick: only one's own rows are read (RLS).
 import { and, eq, sql } from 'drizzle-orm'
-import { hrAttendance, hrEmployees, hrLeaves, hrShiftDays, users } from '@/lib/db/schema'
+import { hrAttendance, hrEmployees, hrLeaves, hrLeaveTypes, hrShiftDays, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
 import { branchRules, holidaysBetween } from './core'
 import { dayInfo, daysBetween, shiftFor, type DayInfo, type LeaveOnDay, type Shift } from './days'
-import { leaveBalances, listLeaves, type Balance, type LeaveRow } from './leaves'
+import { leaveBalances, listLeaves, typesFor, type Balance, type LeaveRow } from './leaves'
 
 export type MyDay = DayInfo & { day: string; checkIn: string | null; checkOut: string | null; shift: Shift; presentReason: string | null }
 export type MyTotals = { full: number; half: number; short: number; absent: number; leave: number; late: number; deductionMins: number; workedMins: number; present: number }
@@ -17,6 +17,8 @@ export type MyHr = {
   todayRec: { checkIn: string | null; checkOut: string | null } | null
   days: MyDay[]; totals: MyTotals; weeklyOff: number[]
   balance: Balance | null; leaves: LeaveRow[]
+  /** the kinds of leave one may apply for, with one's own days left of each */
+  leaveTypes: { id: string; name: string; paid: boolean; left: number | null }[]
 }
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
@@ -38,13 +40,14 @@ export async function myHr(tx: Tx, actor: Actor, month?: string | null): Promise
   const recs = await tx.select({ day: hrAttendance.day, checkIn: hrAttendance.checkIn, checkOut: hrAttendance.checkOut, markedPresent: hrAttendance.markedPresent, presentReason: hrAttendance.presentReason })
     .from(hrAttendance).where(and(eq(hrAttendance.userId, actor.userId), sql`${hrAttendance.day} BETWEEN ${from} AND ${to}`))
   const hol = await holidaysBetween(tx, p.branchId, from, to)
-  const leaves = await tx.select({ fromDay: hrLeaves.fromDay, toDay: hrLeaves.toDay, kind: hrLeaves.kind, halfDay: hrLeaves.halfDay }).from(hrLeaves)
+  const leaves = await tx.select({ fromDay: hrLeaves.fromDay, toDay: hrLeaves.toDay, kind: hrLeaves.kind, halfDay: hrLeaves.halfDay, typeName: hrLeaveTypes.name }).from(hrLeaves)
+    .innerJoin(hrLeaveTypes, eq(hrLeaveTypes.id, hrLeaves.leaveTypeId))
     .where(and(eq(hrLeaves.userId, actor.userId), eq(hrLeaves.status, 'approved'), sql`${hrLeaves.fromDay} <= ${to} AND ${hrLeaves.toDay} >= ${from}`))
   const specials = await tx.select({ day: hrShiftDays.day, shiftStart: hrShiftDays.shiftStart, shiftEnd: hrShiftDays.shiftEnd }).from(hrShiftDays)
     .where(and(eq(hrShiftDays.userId, actor.userId), sql`${hrShiftDays.day} BETWEEN ${from} AND ${to}`))
   const byDay = new Map(recs.map((r) => [String(r.day), r]))
   const myLeaves = new Map<string, NonNullable<LeaveOnDay>>()
-  for (const l of leaves) for (const d of daysBetween(String(l.fromDay) < from ? from : String(l.fromDay), String(l.toDay) > to ? to : String(l.toDay))) myLeaves.set(d, { kind: l.kind as 'paid' | 'unpaid', halfDay: l.halfDay })
+  for (const l of leaves) for (const d of daysBetween(String(l.fromDay) < from ? from : String(l.fromDay), String(l.toDay) > to ? to : String(l.toDay))) myLeaves.set(d, { kind: l.kind as 'paid' | 'unpaid', halfDay: l.halfDay, typeName: l.typeName })
   const mySpecial = new Map(specials.map((s) => [String(s.day), { shiftStart: s.shiftStart, shiftEnd: s.shiftEnd }]))
   const joined = p.joiningDate ? String(p.joiningDate) : null
 
@@ -72,6 +75,7 @@ export async function myHr(tx: Tx, actor: Actor, month?: string | null): Promise
   const self: Actor = { ...actor, perms: [] }
   const [balance] = await leaveBalances(tx, self, y)
   const leaves2 = await listLeaves(tx, self, {})
+  const types = await typesFor(tx, p.branchId)
 
   return {
     profile: { name: p.name, email: p.email, empCode: p.empCode, cardUid: p.cardUid, designation: p.designation, department: p.department, joiningDate: joined, shift: shiftFor(p, null), isActive: p.isActive },
@@ -79,5 +83,6 @@ export async function myHr(tx: Tx, actor: Actor, month?: string | null): Promise
     todayRec: todayRow ? { checkIn: todayRow.checkIn, checkOut: todayRow.checkOut } : null,
     days, totals, weeklyOff: rules.weeklyOff,
     balance: balance ?? null, leaves: leaves2,
+    leaveTypes: types.map((t) => ({ id: t.id, name: t.name, paid: t.paid, left: balance?.types.find((b) => b.typeId === t.id)?.left ?? null })),
   }
 }

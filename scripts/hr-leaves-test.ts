@@ -7,7 +7,7 @@ import { db, pool } from '../lib/db/client'
 import { branches, hrEmployees, hrHolidays, hrLeaves, hrSettings, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { weekday } from '../modules/hr/days'
-import { applyLeave, cancelLeave, decideLeave, leaveBalances, leaveEmployees, listLeaves } from '../modules/hr/leaves'
+import { applyLeave, cancelLeave, decideLeave, leaveBalances, leaveEmployees, listLeaves, listLeaveTypes, saveLeaveType, whoIsOff } from '../modules/hr/leaves'
 import { myHr } from '../modules/hr/my'
 
 if (!/127\.0\.0\.1:5544|localhost:5544/.test(process.env.DATABASE_URL ?? '')) throw new Error('Refusing to run: DATABASE_URL is not the local dev database (127.0.0.1:5544)')
@@ -55,7 +55,7 @@ async function main() {
 
       // ---- applying -----------------------------------------------------------------------------------------------
       await as(tx, e1)
-      await throws(tx, 'a paid week (5 working days) over a 3-day allowance is refused, suggesting unpaid', () => applyLeave(tx, e1, { fromDay: mon, toDay: sun, kind: 'paid', reason: 'family trip' }), /Only 3 paid leaves left.*unpaid/)
+      await throws(tx, 'a paid week (5 working days) over a 3-day allowance is refused, suggesting unpaid', () => applyLeave(tx, e1, { fromDay: mon, toDay: sun, kind: 'paid', reason: 'family trip' }), /Only 3 days of Casual Leave left.*unpaid/)
       const week = await applyLeave(tx, e1, { fromDay: mon, toDay: sun, kind: 'unpaid', reason: 'family trip' })
       check('Sunday (weekly off) and the holiday are not counted: Mon-Sun = 5 days', week.days === 5, String(week.days))
       await throws(tx, 'an overlapping leave is refused', () => applyLeave(tx, e1, { fromDay: add(mon, 1), toDay: add(mon, 1), kind: 'paid', reason: 'again' }), /already has|already have/)
@@ -115,6 +115,37 @@ async function main() {
       check('My HR: own leaves and balance only', !!me && me.leaves.every((l) => l.userId === uE1.id) && me.balance?.userId === uE1.id && me.balance.left === 2)
       await as(tx, { userId: uHead.id, role: 'employee', branchId: a.id })
       check('My HR without an HR profile: nothing (the page shows the "ask HR" note)', (await myHr(tx, { userId: uHead.id, role: 'employee', branchId: a.id })) === null)
+
+      // ---- leave types --------------------------------------------------------------------------------------------------
+      await as(tx, e2)
+      const types = await listLeaveTypes(tx, e2)
+      const T = (k: string) => types.find((t) => t.key === k)!
+      check('every branch has Casual, Sick, Earned and Unpaid Leave', ['casual', 'sick', 'earned', 'unpaid'].every((k) => !!types.find((t) => t.key === k)))
+      const casualBefore = (await leaveBalances(tx, e2, 2031))[0].types.find((t) => t.key === 'casual')!.pending
+      const sick = await applyLeave(tx, e2, { fromDay: add(mon, 42), toDay: add(mon, 43), leaveTypeId: T('sick').id, reason: 'fever' })
+      const bal2 = (await leaveBalances(tx, e2, 2031))[0]
+      const tb = (k: string) => bal2.types.find((t) => t.key === k)!
+      check('each kind has its own balance: Sick 6 a year, 2 waiting; Casual untouched', tb('sick').allowance === 6 && tb('sick').pending === sick.days && tb('casual').pending === casualBefore, JSON.stringify(bal2.types.map((t) => [t.key, t.allowance, t.pending])))
+      await throws(tx, 'more Sick Leave than the year has is refused', () => applyLeave(tx, e2, { fromDay: add(mon, 49), toDay: add(mon, 55), leaveTypeId: T('sick').id, reason: 'long illness' }), /Sick Leave/)
+      check('Unpaid Leave has no limit', tb('unpaid').allowance === null && tb('unpaid').left === null)
+      // earned leave carries forward: last year's unused (15 - 5 taken = 10) comes along, within the max (30)
+      await tx.execute(sql`reset role`)
+      await tx.insert(hrLeaves).values({ userId: uE2.id, branchId: a.id, fromDay: '2030-05-06', toDay: '2030-05-10', kind: 'paid', leaveTypeId: T('earned').id, days: 5, reason: 'HR Test old leave', status: 'approved', appliedBy: uE2.id })
+      await as(tx, e2)
+      const earned = (await leaveBalances(tx, e2, 2031))[0].types.find((t) => t.key === 'earned')!
+      check('Earned Leave: 15 a year + 10 carried from last year', earned.carried === 10 && earned.allowance === 25, JSON.stringify(earned))
+      await throws(tx, 'an employee cannot add leave types', () => saveLeaveType(tx, e2, { name: 'Free Days', paid: true, daysAYear: 99 }), /Forbidden/)
+      await as(tx, hr)
+      const ownType = await saveLeaveType(tx, hr, { name: 'HR Test Study Leave', paid: true, daysAYear: 4 })
+      check('HR adds a kind of leave for the branch', ownType.branchId === a.id && (await listLeaveTypes(tx, hr)).some((t) => t.id === ownType.id))
+      await throws(tx, 'HR cannot change every branch’s types', () => saveLeaveType(tx, hr, { id: T('sick').id, name: 'Sick Leave', paid: true, daysAYear: 30 }), /head office/)
+      await throws(tx, 'an unpaid kind is never carried forward', () => saveLeaveType(tx, hr, { name: 'HR Test Odd', paid: false, carryForward: true }), /carried forward/)
+      await as(tx, mgrB)
+      check('another branch does not see this branch’s own kind', !(await listLeaveTypes(tx, mgrB)).some((t) => t.id === ownType.id))
+      // who is off
+      await as(tx, hr)
+      const offs = await whoIsOff(tx, hr, add(mon, 7).slice(0, 7))
+      check('who is off: the approved leave shows on its working days only', offs.some((d) => d.people.some((p) => p.userId === uE1.id)) && offs.every((d) => weekday(d.day) !== 0 || !d.people.length))
 
       throw new Rollback()
     })

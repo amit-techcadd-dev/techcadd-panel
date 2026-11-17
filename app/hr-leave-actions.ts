@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { getActor } from '@/lib/auth/current'
 import { withTenant } from '@/lib/db/withTenant'
 import { userMessage } from '@/lib/errors'
-import { applyLeave, cancelLeave, decideLeave, type LeaveInput } from '@/modules/hr/leaves'
+import { applyLeave, cancelLeave, decideLeave, saveLeaveType, type LeaveInput, type LeaveTypeInput } from '@/modules/hr/leaves'
 
 type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
@@ -35,6 +35,13 @@ export async function cancelLeaveAction(id: string) {
 export async function decideLeaveAction(id: string, approve: boolean, note?: string | null) {
   const { actor } = await getActor()
   const r = await run(() => withTenant(actor, (tx) => decideLeave(tx, actor, id, approve, note)))
+  if (r.ok) fresh()
+  return r
+}
+
+export async function saveLeaveTypeAction(input: LeaveTypeInput) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => saveLeaveType(tx, actor, input)))
   if (r.ok) fresh()
   return r
 }

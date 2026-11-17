@@ -1,7 +1,7 @@
 // HR building blocks used by every HR screen and by the card readers / kiosk: the branch's rules, finding an employee
 // by card, code or e-mail, and the one place a check-in / check-out is recorded (recordTap).
 import { and, eq, inArray, sql } from 'drizzle-orm'
-import { hrAttendance, hrEmployees, hrHolidays, hrLeaves, hrSettings, hrShiftDays, users } from '@/lib/db/schema'
+import { hrAttendance, hrEmployees, hrHolidays, hrLeaves, hrLeaveTypes, hrSettings, hrShiftDays, users } from '@/lib/db/schema'
 import type { Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
 import { daysBetween, normalizeCard, TAP_GAP_SECONDS, type LeaveOnDay } from './days'
@@ -77,11 +77,12 @@ export async function recordTap(tx: Tx, p: {
 export async function leavesBetween(tx: Tx, userIds: string[], from: string, to: string): Promise<Map<string, Map<string, NonNullable<LeaveOnDay>>>> {
   const out = new Map<string, Map<string, NonNullable<LeaveOnDay>>>()
   if (!userIds.length) return out
-  const rows = await tx.select({ userId: hrLeaves.userId, fromDay: hrLeaves.fromDay, toDay: hrLeaves.toDay, kind: hrLeaves.kind, halfDay: hrLeaves.halfDay }).from(hrLeaves)
+  const rows = await tx.select({ userId: hrLeaves.userId, fromDay: hrLeaves.fromDay, toDay: hrLeaves.toDay, kind: hrLeaves.kind, halfDay: hrLeaves.halfDay, typeName: hrLeaveTypes.name }).from(hrLeaves)
+    .innerJoin(hrLeaveTypes, eq(hrLeaveTypes.id, hrLeaves.leaveTypeId))
     .where(sql`${hrLeaves.status} = 'approved' AND ${inArray(hrLeaves.userId, userIds)} AND ${hrLeaves.fromDay} <= ${to} AND ${hrLeaves.toDay} >= ${from}`)
   for (const r of rows) {
     const m = out.get(r.userId) ?? new Map()
-    for (const d of daysBetween(String(r.fromDay) < from ? from : String(r.fromDay), String(r.toDay) > to ? to : String(r.toDay))) m.set(d, { kind: r.kind as 'paid' | 'unpaid', halfDay: r.halfDay })
+    for (const d of daysBetween(String(r.fromDay) < from ? from : String(r.fromDay), String(r.toDay) > to ? to : String(r.toDay))) m.set(d, { kind: r.kind as 'paid' | 'unpaid', halfDay: r.halfDay, typeName: r.typeName })
     out.set(r.userId, m)
   }
   return out

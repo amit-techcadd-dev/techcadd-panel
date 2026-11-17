@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { boolean, customType, date, doublePrecision, index, numeric, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+import { boolean, customType, date, doublePrecision, index, integer, numeric, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { branches, users } from './core'
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' })
@@ -121,6 +121,22 @@ export const hrUnknownCards = pgTable('hr_unknown_cards', {
   lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
+// Leave types (migration 0135): every branch's (branch_id null) and a branch's own. days_a_year null = no limit.
+export const hrLeaveTypes = pgTable('hr_leave_types', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  branchId: uuid('branch_id').references(() => branches.id, { onDelete: 'cascade' }),
+  key: text('key').notNull(),
+  name: text('name').notNull(),
+  paid: boolean('paid').notNull().default(true),
+  daysAYear: numeric('days_a_year', { precision: 5, scale: 1, mode: 'number' }),
+  carryForward: boolean('carry_forward').notNull().default(false),
+  carryMax: numeric('carry_max', { precision: 5, scale: 1, mode: 'number' }),
+  sortOrder: integer('sort_order').notNull().default(0),
+  isActive: boolean('is_active').notNull().default(true),
+  updatedBy: uuid('updated_by').references(() => users.id),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('hr_leave_types_key_uq').on(sql`coalesce(branch_id, '00000000-0000-0000-0000-000000000000'::uuid)`, t.key)])
+
 // Leave applications. days: working days covered (weekly off and holidays not counted), 0.5 for a half day.
 export const hrLeaves = pgTable('hr_leaves', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -129,7 +145,8 @@ export const hrLeaves = pgTable('hr_leaves', {
   fromDay: date('from_day').notNull(),
   toDay: date('to_day').notNull(),
   halfDay: boolean('half_day').notNull().default(false),
-  kind: text('kind').notNull().default('paid'), // paid | unpaid
+  kind: text('kind').notNull().default('paid'), // paid | unpaid (follows the type)
+  leaveTypeId: uuid('leave_type_id').notNull().references(() => hrLeaveTypes.id),
   days: numeric('days', { precision: 5, scale: 1, mode: 'number' }).notNull(),
   reason: text('reason').notNull(),
   status: text('status').notNull().default('pending'), // pending | approved | rejected | cancelled
@@ -138,7 +155,7 @@ export const hrLeaves = pgTable('hr_leaves', {
   decidedBy: uuid('decided_by').references(() => users.id),
   decidedAt: timestamp('decided_at', { withTimezone: true }),
   decisionNote: text('decision_note'),
-}, (t) => [index('hr_leaves_user_idx').on(t.userId, t.fromDay), index('hr_leaves_branch_idx').on(t.branchId, t.status)])
+}, (t) => [index('hr_leaves_user_idx').on(t.userId, t.fromDay), index('hr_leaves_branch_idx').on(t.branchId, t.status), index('hr_leaves_type_idx').on(t.leaveTypeId)])
 
 // The task chart: giver may give tasks to receiver.
 export const taskGivers = pgTable('task_givers', {

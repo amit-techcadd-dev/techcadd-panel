@@ -946,6 +946,13 @@
       "when": 1795760000000,
       "tag": "0134_hr_corrections",
       "breakpoints": true
+    },
+    {
+      "idx": 135,
+      "version": "7",
+      "when": 1795846400000,
+      "tag": "0135_hr_leave_types",
+      "breakpoints": true
     }
   ]
 }

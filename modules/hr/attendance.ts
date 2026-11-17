@@ -266,7 +266,7 @@ export async function markPresent(tx: Tx, actor: Actor, p: { userId: string; day
         await tx.update(hrLeaves).set({ fromDay: keep[0].f, toDay: keep[0].t, days: keep[0].days, decisionNote: joined }).where(eq(hrLeaves.id, leave.id))
         if (keep[1]) {
           await tx.insert(hrLeaves).values({
-            userId: leave.userId, branchId: leave.branchId, fromDay: keep[1].f, toDay: keep[1].t, halfDay: false, kind: leave.kind, days: keep[1].days,
+            userId: leave.userId, branchId: leave.branchId, fromDay: keep[1].f, toDay: keep[1].t, halfDay: false, kind: leave.kind, leaveTypeId: leave.leaveTypeId, days: keep[1].days,
             reason: leave.reason, status: 'approved', appliedBy: actor.userId, decidedBy: actor.userId, decidedAt: new Date(), decisionNote: `Rest of a leave split when ${note.charAt(0).toLowerCase()}${note.slice(1)}`,
           })
         }
