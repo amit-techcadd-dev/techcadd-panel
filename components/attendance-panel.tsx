@@ -5,10 +5,11 @@ import { UploadButton } from '@/components/upload-button'
 import { AddButton } from '@/components/branch-gate'
 import { useEffect, useState, useTransition } from 'react'
 
-import { ArrowLeftRight, Plus, UserCog, UserMinus } from 'lucide-react'
+import { ArrowLeftRight, Pencil, Plus, UserCog, UserMinus } from 'lucide-react'
 import { DayPicks } from '@/components/timetable'
 import { DeleteButton } from '@/components/delete-button'
-import { deleteBatchAction } from '@/app/actions'
+import { batchForEditAction, deleteBatchAction, updateBatchAction } from '@/app/actions'
+import type { BatchEdit } from '@/modules/academics/service'
 import { addBatchMemberAction, removeBatchMemberAction, setBatchTrainerAction, addCapstoneAction, addGradeAction, findStudentsAction, approveCapstoneAction, cancelTrainerRequestAction, createBatchAction, decideTrainerRequestAction, loadRosterAction, otherBranchTrainersAction, requestTrainerAction, saveAttendanceAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import { Picker } from '@/components/picker'
@@ -29,10 +30,10 @@ export type TrainerOpt = { id: string; name: string }
 const today = () => todayIST()
 
 export function AttendancePanel({
-  batches, catalogs, trainers, canCreateBatch, canDeleteBatch = false, canAddMember = canCreateBatch, canTakeOut = canCreateBatch, canSetTrainer = canCreateBatch, canMark, canGrade = canMark, canApproveCapstone, needsBranch, notify, top, canAskTrainer = false, requestsOut = [], requestsIn = [],
+  batches, catalogs, trainers, canCreateBatch, canDeleteBatch = false, canEditBatch = false, canAddMember = canCreateBatch, canTakeOut = canCreateBatch, canSetTrainer = canCreateBatch, canMark, canGrade = canMark, canApproveCapstone, needsBranch, notify, top, canAskTrainer = false, requestsOut = [], requestsIn = [],
 }: {
   batches: BatchRow[]; catalogs: Catalogs; trainers: TrainerOpt[]
-  canCreateBatch: boolean; canDeleteBatch?: boolean; /** put a student in the batch: the academic manager, or the counselor who admitted them */ canAddMember?: boolean; /** take students out (Batches → Add / remove students) */ canTakeOut?: boolean; /** Batches → Set the trainer */ canSetTrainer?: boolean; canMark: boolean; /** marks and capstone submissions (Tests, marks & capstone → Give marks) */ canGrade?: boolean; canApproveCapstone: boolean; needsBranch: boolean; notify: (m: string) => void
+  canCreateBatch: boolean; canDeleteBatch?: boolean; /** Batches → Edit batches */ canEditBatch?: boolean; /** put a student in the batch: the academic manager, or the counselor who admitted them */ canAddMember?: boolean; /** take students out (Batches → Add / remove students) */ canTakeOut?: boolean; /** Batches → Set the trainer */ canSetTrainer?: boolean; canMark: boolean; /** marks and capstone submissions (Tests, marks & capstone → Give marks) */ canGrade?: boolean; canApproveCapstone: boolean; needsBranch: boolean; notify: (m: string) => void
   /** Asking a trainer of another branch to take a batch (academic manager), the requests waiting, and those to answer (trainer). */
   canAskTrainer?: boolean; requestsOut?: OutgoingTrainerRequest[]; requestsIn?: IncomingTrainerRequest[]
   /** The Students page's tabs, shown above the heading. */
@@ -45,6 +46,7 @@ export function AttendancePanel({
   const [roster, setRoster] = useState<RosterRow[]>([])
   const [marks, setMarks] = useState<Record<string, boolean>>({})
   const [adding, setAdding] = useState(false)
+  const [editingBatch, setEditingBatch] = useState<BatchEdit | null>(null)
   const [memberPick, setMemberPick] = useState('')
   const [grading, setGrading] = useState<RosterRow | null>(null)
   const [project, setProject] = useState<RosterRow | null>(null)
@@ -105,6 +107,7 @@ export function AttendancePanel({
             {batch && canAskTrainer && !batch.otherBranch && (waiting
               ? <span className="trainer-waiting">Waiting for {waiting.trainer} to accept <button type="button" className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await cancelTrainerRequestAction(waiting.id); notify(r.ok ? 'Request cancelled' : r.error); if (r.ok) router.refresh() })}>Cancel</button></span>
               : <button type="button" className="filter-button" onClick={() => setAsking(true)} title="Ask a trainer of another branch to take this batch"><ArrowLeftRight size={14} /> Trainer from another branch</button>)}
+            {batch && canEditBatch && !batch.otherBranch && <button type="button" className="filter-button" disabled={pending} title="Change the batch's name, course, days and times, room, start date, capacity, or close it" onClick={() => start(async () => { const r = await batchForEditAction(batch.id); if (r.ok) setEditingBatch(r.data!); else notify(r.error) })}><Pencil size={14} /> Edit batch</button>}
             {batch && canDeleteBatch && !batch.otherBranch && <DeleteButton what={`Batch ${batch.name}`} run={() => deleteBatchAction(batch.id)} onDone={() => router.refresh()} />}
           </div>
           {canAddMember && (
@@ -147,12 +150,14 @@ export function AttendancePanel({
       {grading && <GradeForm row={grading} onClose={() => setGrading(null)} onDone={(m) => { setGrading(null); notify(m); void refresh() }} />}
       {asking && batch && <AskTrainer batch={batch} onClose={() => setAsking(false)} onDone={(m) => { setAsking(false); notify(m); router.refresh() }} />}
       {adding && <BatchForm catalogs={catalogs} trainers={trainers} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
+      {editingBatch && <BatchForm edit={editingBatch} catalogs={catalogs} trainers={trainers} onClose={() => setEditingBatch(null)} onDone={(m) => { setEditingBatch(null); notify(m); router.refresh() }} />}
     </section>
   )
 }
 
-function BatchForm({ catalogs, trainers, onClose, onDone }: { catalogs: Catalogs; trainers: TrainerOpt[]; onClose: () => void; onDone: (m: string) => void }) {
-  const [deptId, setDeptId] = useState('')
+function BatchForm({ catalogs, trainers, edit, onClose, onDone }: { catalogs: Catalogs; trainers: TrainerOpt[]; edit?: BatchEdit; onClose: () => void; onDone: (m: string) => void }) {
+  const [deptId, setDeptId] = useState(edit?.departmentId ?? '')
+  const [active, setActive] = useState(edit?.isActive ?? true)
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   const g = (fd: FormData, k: string) => { const v = String(fd.get(k) ?? '').trim(); return v || null }
@@ -161,32 +166,34 @@ function BatchForm({ catalogs, trainers, onClose, onDone }: { catalogs: Catalogs
     const fd = new FormData(e.currentTarget)
     start(async () => {
       const days = fd.getAll('days').map(Number)
-      const res = await createBatchAction({
+      const input = {
         name: g(fd, 'name') ?? '', departmentId: deptId, courseId: g(fd, 'courseId'), trainerId: g(fd, 'trainerId'), timing: g(fd, 'timing'), startDate: g(fd, 'startDate'),
         capacity: g(fd, 'capacity') ? Number(g(fd, 'capacity')) : null, days: days.length ? days : null, startTime: g(fd, 'startTime'), endTime: g(fd, 'endTime'), room: g(fd, 'room'),
-      })
+      }
+      const res = edit ? await updateBatchAction(edit.id, { ...input, isActive: active }) : await createBatchAction(input)
       if (!res.ok) return setError(res.error)
-      onDone('Batch created')
+      onDone(edit ? 'Batch saved' : 'Batch created')
     })
   }
   return (
-    <Modal title="New batch" onClose={onClose}>
+    <Modal title={edit ? `Edit batch — ${edit.name}` : 'New batch'} onClose={onClose}>
       <form onSubmit={submit}>
         <div className="form-grid">
-          <label>Batch name<span className="required-mark">*</span><input name="name" required placeholder="e.g. CSE Morning" /></label>
+          <label>Batch name<span className="required-mark">*</span><input name="name" required placeholder="e.g. CSE Morning" defaultValue={edit?.name} /></label>
           <label>Department<span className="required-mark">*</span><select value={deptId} onChange={(e) => setDeptId(e.target.value)} required><option value="" disabled>Select department</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
-          <label>Course<CourseSelect courses={catalogs.courses.filter((c) => !deptId || c.departmentId === deptId)} /></label>
-          <label>Trainer<select name="trainerId" defaultValue=""><option value="">{trainers.length ? '—' : 'No trainers yet'}</option>{trainers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
-          <div style={{ gridColumn: '1 / -1' }}><span style={{ fontSize: 10, fontWeight: 600, color: '#58677c' }}>Class days (for the timetable)</span><DayPicks /></div>
-          <label>Starts at<input name="startTime" type="time" /></label>
-          <label>Ends at<input name="endTime" type="time" /></label>
-          <label>Room<input name="room" placeholder="e.g. Lab 2" /></label>
-          <label>Timing note<input name="timing" placeholder="optional, e.g. alternate Saturdays" /></label>
-          <label>Start date<DateInput name="startDate" type="date" /></label>
-          <label>Capacity<input name="capacity" type="number" min="1" /></label>
+          <label>Course<CourseSelect courses={catalogs.courses.filter((c) => !deptId || c.departmentId === deptId)} defaultValue={edit?.courseId ?? ''} /></label>
+          {!edit && <label>Trainer<select name="trainerId" defaultValue=""><option value="">{trainers.length ? '—' : 'No trainers yet'}</option>{trainers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
+          <div style={{ gridColumn: '1 / -1' }}><span style={{ fontSize: 10, fontWeight: 600, color: '#58677c' }}>Class days (for the timetable)</span><DayPicks value={edit?.days} /></div>
+          <label>Starts at<input name="startTime" type="time" defaultValue={edit?.startTime ?? ''} /></label>
+          <label>Ends at<input name="endTime" type="time" defaultValue={edit?.endTime ?? ''} /></label>
+          <label>Room<input name="room" placeholder="e.g. Lab 2" defaultValue={edit?.room ?? ''} /></label>
+          <label>Timing note<input name="timing" placeholder="optional, e.g. alternate Saturdays" defaultValue={edit?.timing ?? ''} /></label>
+          <label>Start date<DateInput name="startDate" type="date" defaultValue={edit?.startDate ?? ''} /></label>
+          <label>Capacity<input name="capacity" type="number" min="1" defaultValue={edit?.capacity ?? ''} /></label>
+          {edit && <label>Status<select value={active ? 'on' : 'off'} onChange={(e) => setActive(e.target.value === 'on')}><option value="on">Running</option><option value="off">Closed (course over)</option></select></label>}
         </div>
         <Err msg={error} />
-        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Create batch'}</button></div>
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : edit ? 'Save batch' : 'Create batch'}</button></div>
       </form>
     </Modal>
   )

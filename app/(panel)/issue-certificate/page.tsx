@@ -1,4 +1,5 @@
 export const dynamic = 'force-dynamic'
+import { mayCorrectLocked } from '@/modules/certificates/edit'
 import { CertificateDesk } from '@/components/certificate-desk'
 import { requirePage } from '@/lib/panel/base'
 import { withTenant } from '@/lib/db/withTenant'
@@ -14,6 +15,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
   const data = await withTenant(actor, (tx) => certificateDesk(tx, actor, { list: 'issue', ...filters, today: todayIST(), branchId: actor.branchId }))
   return (
     <CertificateDesk list="issue" data={data} filters={filters} showBranch={isSuper && !actor.branchId}
-      can={{ request: ok('create', 'certificate'), clear: ok('clear', 'certificate'), issue: ok('approve', 'certificate'), reject: ok('reject', 'certificate'), skipAccounts: ok('approve', 'certificate') && skipsAccounts(actor), revoke: mayRevokeCertificate(actor) }} />
+      can={{ request: ok('create', 'certificate'), clear: ok('clear', 'certificate'), issue: ok('approve', 'certificate'), reject: ok('reject', 'certificate'), skipAccounts: ok('approve', 'certificate') && skipsAccounts(actor), revoke: mayRevokeCertificate(actor), correctLocked: mayCorrectLocked(actor) }} />
   )
 }

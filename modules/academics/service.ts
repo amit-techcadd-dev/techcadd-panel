@@ -1,5 +1,5 @@
 // Batches, sessions, attendance and assessments. Attendance % itself lives only in v_attendance_pct (P6).
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
@@ -55,6 +55,32 @@ export async function createBatch(tx: Tx, actor: Actor, raw: CreateBatchInput) {
   const [b] = await tx.insert(batches).values({ ...input, days, room: input.room || null, branchId }).returning()
   await audit(tx, actor, { action: 'create', entity: 'batch', entityId: b.id, after: input })
   return b
+}
+
+export type BatchEdit = { id: string; name: string; departmentId: string; courseId: string | null; timing: string | null; startDate: string | null; capacity: number | null; days: number[] | null; startTime: string | null; endTime: string | null; room: string | null; isActive: boolean }
+
+/** A batch as the edit form shows it. */
+export async function batchForEdit(tx: Tx, actor: Actor, id: string): Promise<BatchEdit> {
+  assertCan(actor, 'update', 'batch')
+  const [b] = await tx.select().from(batches).where(eq(batches.id, uuid.parse(id)))
+  if (!b || b.deletedAt) throw new Error('Batch not found')
+  return { id: b.id, name: b.name, departmentId: b.departmentId, courseId: b.courseId, timing: b.timing, startDate: b.startDate, capacity: b.capacity, days: b.days, startTime: b.startTime?.slice(0, 5) ?? null, endTime: b.endTime?.slice(0, 5) ?? null, room: b.room, isActive: b.isActive }
+}
+
+/** Batches → Edit batches: its name, department and course, class days and times, room, start date, capacity, running or closed (the trainer has its own tick). */
+export async function updateBatch(tx: Tx, actor: Actor, id: string, raw: CreateBatchInput & { isActive?: boolean }) {
+  assertCan(actor, 'update', 'batch')
+  const before = await batchForEdit(tx, actor, id)
+  const { trainerId: _ignored, ...input } = createBatchInput.parse(raw)
+  const isActive = raw.isActive ?? before.isActive
+  const days = input.days?.length ? [...new Set(input.days)].sort() : null
+  const [cur] = await tx.select({ trainerId: batches.trainerId }).from(batches).where(eq(batches.id, before.id))
+  if (days && isActive) await assertNoClash(tx, { days, startTime: input.startTime!, endTime: input.endTime!, trainerId: cur?.trainerId ?? null, room: input.room || null, exceptBatch: before.id })
+  const [dup] = await tx.select({ id: batches.id }).from(batches).where(and(eq(batches.name, input.name), sql`${batches.id} <> ${before.id}`, sql`${batches.branchId} = (select branch_id from batches where id = ${before.id})`, isNull(batches.deletedAt)))
+  if (dup) throw new Error('Another batch of this branch already has this name')
+  const after = { name: input.name, departmentId: input.departmentId, courseId: input.courseId ?? null, timing: input.timing ?? null, startDate: input.startDate ?? null, capacity: input.capacity ?? null, days, startTime: input.startTime ?? null, endTime: input.endTime ?? null, room: input.room || null, isActive }
+  await tx.update(batches).set(after).where(eq(batches.id, before.id))
+  await audit(tx, actor, { action: 'update', entity: 'batch', entityId: before.id, before, after })
 }
 
 /** A trainer, or a room, cannot hold two active batches that meet on the same day at overlapping times. */

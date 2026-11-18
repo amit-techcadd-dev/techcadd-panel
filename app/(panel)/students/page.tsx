@@ -36,7 +36,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
       canCreateLogin: ok('create', 'user'), canResetLogin: ok('password', 'user'), canToggleLogin: ok('status', 'user'), canSeeAttendance: ok('read', 'attendance'), canComplete: ok('complete', 'registration'),
     } : null,
     batchesView: d.batches ? {
-      batches: d.batches, catalogs: d.catalogs, trainers: d.trainers, canCreateBatch: ok('create', 'batch'), canDeleteBatch: ok('delete', 'batch'), canAddMember: ok('members', 'batch') || ok('update', 'registration'), canTakeOut: ok('members', 'batch'), canSetTrainer: ok('trainer', 'batch'), canMark: ok('create', 'attendance'), canGrade: ok('create', 'assessment'), canApproveCapstone: ok('approve', 'assessment'), needsBranch,
+      batches: d.batches, catalogs: d.catalogs, trainers: d.trainers, canCreateBatch: ok('create', 'batch'), canDeleteBatch: ok('delete', 'batch'), canEditBatch: ok('update', 'batch'), canAddMember: ok('members', 'batch') || ok('update', 'registration'), canTakeOut: ok('members', 'batch'), canSetTrainer: ok('trainer', 'batch'), canMark: ok('create', 'attendance'), canGrade: ok('create', 'assessment'), canApproveCapstone: ok('approve', 'assessment'), needsBranch,
       canAskTrainer: ok('trainer', 'batch'), requestsOut: d.requestsOut, requestsIn: d.requestsIn,
     } : null,
   }} />

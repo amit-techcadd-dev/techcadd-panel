@@ -36,7 +36,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
   filters: { q: string; stage: string; fee: string; period: string }
   /** skipAccounts: head office / branch manager, who issue without waiting for accounts. revoke, fix: head office only
    *  (fix: sets the course end date, attendance and capstone project itself, and issues). */
-  can: { request: boolean; clear: boolean; issue: boolean; reject?: boolean; skipAccounts: boolean; revoke?: boolean; fix?: boolean }
+  can: { request: boolean; clear: boolean; issue: boolean; reject?: boolean; skipAccounts: boolean; revoke?: boolean; fix?: boolean; /** head office: correct a printed (locked) one */ correctLocked?: boolean }
   showBranch: boolean
   /** head office: what a scanned certificate QR code shows */
   scanPage?: 'simple' | 'full'
@@ -217,7 +217,8 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
                       {can.fix && r.stage !== 'issued' && <button className="button secondary small" disabled={pending} title="Head office: set what is missing (course end date, attendance, project), the course name and the issue date, then issue" onClick={() => setFixing(r)}><Wrench size={14} /> {r.blockers.length ? 'Complete & issue' : 'Issue (name / date)'}</button>}
                       {r.stage === 'issued' && !r.locked && can.issue && <button className="filter-button" disabled={pending} title="Not printed yet: correct the course name, tools, issue date, course dates or hours" onClick={() => setEditing(r)}><Pencil size={14} /> Edit</button>}
                       {r.stage === 'issued' && !r.locked && can.issue && <button className="filter-button" disabled={pending} title="Lock it: nothing it prints can change after this (printing locks it by itself). To change a locked one, revoke it and issue again." onClick={() => act(r.certificateId!, () => lockCertificateAction(r.certificateId!), `Certificate ${r.certNo} locked`)}><Lock size={14} /> Lock</button>}
-                      {r.stage === 'issued' && r.locked && <span className="status-badge status-slate" title="Printed or locked: to change it, revoke it and issue again"><Lock size={11} /> Locked</span>}
+                      {r.stage === 'issued' && r.locked && <span className="status-badge status-slate" title={can.correctLocked ? 'Printed or locked: head office can still correct it (print it again after)' : 'Printed or locked: head office can correct it, or revoke it and issue again'}><Lock size={11} /> Locked</span>}
+                      {r.stage === 'issued' && r.locked && can.correctLocked && <button className="filter-button" disabled={pending} title="Head office: correct this printed certificate (same number and QR); print it again after" onClick={() => setEditing(r)}><Pencil size={14} /> Correct</button>}
                       {r.stage === 'issued' && can.revoke && <button className="filter-button" disabled={pending} title="Head office: the certificate stops being valid and the student no longer sees it" onClick={() => setRevoking(r)}><Ban size={14} /> Revoke</button>}
                       {r.verificationHash && <a className="filter-button" href={`/verify/${r.verificationHash}/certificate`} target="_blank" rel="noreferrer">{r.revoked ? 'View revoked' : 'Print / verify'}</a>}
                       {r.verificationHash && !r.revoked && r.projectCertificate && <a className="filter-button" href={`/verify/${r.verificationHash}/certificate?kind=project`} target="_blank" rel="noreferrer">Project certificate</a>}
@@ -260,7 +261,7 @@ function EditCertModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: ()
           if (!res.ok) return setErr(res.error)
           notify(`Certificate ${row.certNo} corrected`); onDone()
         }) }}>
-          <p className="section-hint" style={{ margin: '-8px 0 14px' }}>Not printed yet, so it can still be corrected. The number and the QR link stay the same. Once printed (or locked) it cannot change: revoke it and issue again.</p>
+          <p className="section-hint" style={{ margin: '-8px 0 14px' }}>{c.locked ? 'Already printed (locked): head office is correcting it. The number and the QR link stay the same; print it again after saving.' : 'Not printed yet, so it can still be corrected. The number and the QR link stay the same. Once printed (locked) only head office can correct it.'}</p>
           <div className="form-grid">
             <label style={{ gridColumn: '1 / -1' }}>Course name printed<span className="required-mark">*</span><input required minLength={2} maxLength={150} value={c.courseTitle} onChange={(e) => set({ courseTitle: e.target.value })} /></label>
             <label>Issue date<span className="required-mark">*</span><input type="date" required value={c.issuedOn} max={new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)} onChange={(e) => set({ issuedOn: e.target.value })} /></label>

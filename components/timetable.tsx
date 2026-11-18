@@ -40,8 +40,8 @@ export function WeekGrid({ entries, showTrainer = true }: { entries: TimetableEn
 }
 
 /** Day checkboxes for the batch form (posts `days` = 1..7). */
-export function DayPicks() {
-  return <div className={css.dayPicks}>{WEEKDAYS.map((d, i) => <label key={d}><input type="checkbox" name="days" value={i + 1} />{d}</label>)}</div>
+export function DayPicks({ value }: { value?: number[] | null } = {}) {
+  return <div className={css.dayPicks}>{WEEKDAYS.map((d, i) => <label key={d}><input type="checkbox" name="days" value={i + 1} defaultChecked={!!value?.includes(i + 1)} />{d}</label>)}</div>
 }
 
 export function TimetablePanel({ entries, isTrainer }: { entries: TimetableEntry[]; isTrainer: boolean }) {

@@ -194,7 +194,8 @@ const SPEC: Record<Resource, Spec> = {
     read: ['See', 'See students’ certificates and requests (their fees only with “See their fees”).'],
     create: ['Request', 'Request a certificate for a student.'],
     clear: ['Clear fees', 'Confirm the student’s fees are cleared (accounts). Someone who can both request and clear skips the accounts step.'],
-    approve: ['Issue', 'Issue a course or project certificate.'],
+    approve: ['Issue', 'Issue a course or project certificate, and correct it (course name, tools, dates, hours) until it is printed.'],
+    update: ['Correct after printing', 'Head office: correct a certificate already printed (locked) - course name, tools, issue date, course dates, hours. Same number and QR link; print it again.'],
     reject: ['Reject', 'Turn down a certificate request (with a reason).'],
     export: ['Download list', 'Download the students’ certificate list (Excel / CSV).'],
     delete: ['Revoke', 'Revoke a certificate already issued.'],
@@ -349,7 +350,7 @@ const p = (r: Resource, ...a: Action[]) => a.map((x) => `${r}:${x}` as Perm)
 /** Shared by every branch (the branch list, roles, courses, global rules and connections), so only head office holds these. */
 const HEAD_OFFICE: Perm[] = [...p('branch', 'read', 'create', 'update', 'activate', 'staff', 'numbering', 'delete'), ...p('role', 'read', 'update'), ...p('catalog', 'update', 'approve', 'delete'),
   ...p('setting', 'update', 'security', 'integrations', 'channels', 'letters', 'maintenance'), ...p('weblead', 'assign', 'import'), ...p('broadcast', 'campaigns'),
-  ...p('teaching', 'approve'), ...p('certificate', 'delete'), ...p('expense', 'categories'), ...p('b2b', 'read', 'create', 'update', 'assign', 'payout', 'commission', 'import', 'export'), ...p('recycle', 'read', 'update', 'delete'),
+  ...p('teaching', 'approve'), ...p('certificate', 'delete', 'update'), ...p('expense', 'categories'), ...p('b2b', 'read', 'create', 'update', 'assign', 'payout', 'commission', 'import', 'export'), ...p('recycle', 'read', 'update', 'delete'),
   ...p('campus', 'read', 'staff', 'approve', 'assign', 'complete', 'update', 'create', 'plan', 'export', 'delete'), ...p('collegelead', 'assign', 'import'), ...p('lettertemplate', 'read', 'create', 'update', 'delete')]
 /** A branch manager runs the branch but does not teach (is not listed as a trainer). */
 const NOT_MANAGER: Perm[] = [...HEAD_OFFICE, ...p('teaching', 'read')]

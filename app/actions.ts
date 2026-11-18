@@ -1211,6 +1211,8 @@ import {
   submitMyProject,
   type ProjectInput,
   createBatch,
+  batchForEdit,
+  updateBatch,
   createSession,
   markAttendance,
   removeBatchMember,
@@ -1263,6 +1265,20 @@ export async function decideCourseAction(
   const res = await run(() =>
     withTenant(actor, (tx) => decideCourse(tx, actor, id, approve, reason)),
   );
+  if (res.ok) revalidatePath("/", "layout");
+  return res;
+}
+
+export async function batchForEditAction(id: string) {
+  const { actor } = await getActor();
+  return run(() => withTenant(actor, (tx) => batchForEdit(tx, actor, id)));
+}
+
+export async function updateBatchAction(id: string, input: CreateBatchInput & { isActive?: boolean }) {
+  const gate = await branchEmailGate();
+  if (gate) return gate;
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => updateBatch(tx, actor, id, input)));
   if (res.ok) revalidatePath("/", "layout");
   return res;
 }

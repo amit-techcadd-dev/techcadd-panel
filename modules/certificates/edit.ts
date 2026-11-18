@@ -47,17 +47,21 @@ export const certEditInput = z.object({
   .refine((v) => !v.endedOn || v.endedOn >= v.joinedOn, { message: 'The course cannot end before it started', path: ['endedOn'] })
 export type CertEditInput = z.input<typeof certEditInput>
 
-/** Corrects what an unlocked certificate prints. */
+/** Head office's "Correct after printing": a locked certificate can still be corrected (and printed again). */
+export const mayCorrectLocked = (actor: Actor) => can(actor, 'update', 'certificate') && actor.role === 'super_admin'
+
+/** Corrects what a certificate prints: until it is locked, whoever issues; after, head office only. */
 export async function editCertificate(tx: Tx, actor: Actor, id: string, raw: CertEditInput) {
-  assertCan(actor, 'approve', 'certificate')
   const v = certEditInput.parse(raw)
   const before = await certificateForEdit(tx, actor, id)
   if (before.revoked) throw new Error('This certificate was revoked')
-  if (before.locked) throw new Error('This certificate is locked (printed): revoke it and issue it again to change it')
+  if (before.locked) {
+    if (!mayCorrectLocked(actor)) throw new Error('This certificate is locked (printed): head office can correct it, or revoke it and issue it again')
+  } else assertCan(actor, 'approve', 'certificate')
   await tx.execute(sql`update certificates set course_title = ${v.courseTitle}, tools = ${v.tools.length ? sql`${`{${v.tools.map((t) => `"${t.replace(/["\\]/g, '')}"`).join(',')}}`}::text[]` : sql`null`},
     tools_label = ${v.toolsLabel}, issued_on = ${v.issuedOn}::date, joined_on = ${v.joinedOn}::date, ended_on = ${v.endedOn}::date, hours = ${v.hours}
     where id = ${before.id}`)
-  await audit(tx, actor, { action: 'correct', entity: 'certificate', entityId: before.id, before: { courseTitle: before.courseTitle, tools: before.tools, issuedOn: before.issuedOn, joinedOn: before.joinedOn, endedOn: before.endedOn, hours: before.hours }, after: v })
+  await audit(tx, actor, { action: before.locked ? 'correct_after_print' : 'correct', entity: 'certificate', entityId: before.id, before: { courseTitle: before.courseTitle, tools: before.tools, issuedOn: before.issuedOn, joinedOn: before.joinedOn, endedOn: before.endedOn, hours: before.hours }, after: v })
 }
 
 export const mayLockCertificate = (actor: Actor) => can(actor, 'approve', 'certificate') || can(actor, 'update', 'printing')
