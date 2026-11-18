@@ -56,7 +56,7 @@ export function CollectionPanel({ report: r, today, branchId, modeId, paymentMod
   const path = usePathname()
   const go = (patch: Partial<{ from: string; to: string; branch: string; mode: string; page: string; size: string }>) => {
     // a new period or filter starts at the first page; the rows per page stay
-    const q = { from: r.from, to: r.to, branch: branchId, mode: modeId, size: String(r.size), ...('page' in patch ? {} : { page: '' }), ...patch }
+    const q = { from: r.from, to: r.to, branch: branches.length ? branchId || 'all' : '', mode: modeId, size: String(r.size), ...('page' in patch ? {} : { page: '' }), ...patch }
     const sp = new URLSearchParams(Object.entries(q).filter(([, v]) => v))
     router.push(`${path}?${sp}`)
   }
@@ -93,7 +93,7 @@ export function CollectionPanel({ report: r, today, branchId, modeId, paymentMod
         <div className="col-controls">
           <label>From<DateInput type="date" value={r.from} max={today} onChange={(e) => e.target.value && go({ from: e.target.value, to: e.target.value > r.to ? e.target.value : r.to })} /></label>
           <label>To<DateInput type="date" value={r.to} min={r.from} max={today} onChange={(e) => e.target.value && go({ to: e.target.value })} /></label>
-          {branches.length > 0 && <label>Branch<select value={branchId} onChange={(e) => go({ branch: e.target.value })}><option value="">All branches</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
+          {branches.length > 0 && <label>Branch<select value={branchId || 'all'} onChange={(e) => go({ branch: e.target.value })}><option value="all">All branches</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
           <label>Mode of payment<select value={modeId} onChange={(e) => go({ mode: e.target.value })}><option value="">All modes</option>{paymentModes.map((m) => <option key={m.id} value={m.id}>{m.value}</option>)}</select></label>
         </div>
       </div>
@@ -109,7 +109,7 @@ export function CollectionPanel({ report: r, today, branchId, modeId, paymentMod
       {/* money out and what is left: with Expenses → See */}
       {r.expenses && (
         <div className="panel col-business">
-          <div className="panel-header"><div><h2>Net profit</h2><span>Fees collected minus the expenses entered for {single ? 'this day' : 'this period'}{branches.length ? (branchId ? ' in this branch' : ' in every branch and head office') : ' in this branch'}{modeId ? ' (collection of this mode only; expenses of every mode)' : ''}. <a href={`/expenses?${new URLSearchParams(Object.entries({ from: r.from, to: r.to, branch: branchId }).filter(([, v]) => v))}`}>See the expenses</a></span></div></div>
+          <div className="panel-header"><div><h2>Net profit</h2><span>Fees collected minus the expenses entered for {single ? 'this day' : 'this period'}{branches.length ? (branchId ? ' in this branch' : ' in every branch and head office') : ' in this branch'}{modeId ? ' (collection of this mode only; expenses of every mode)' : ''}. <a href={`/expenses?${new URLSearchParams(Object.entries({ from: r.from, to: r.to, branch: branchId || 'all' }).filter(([, v]) => v))}`}>See the expenses</a></span></div></div>
           <div className="table-summary">
             <div><strong className="text-green">{inr(r.total)}</strong><span>Collected</span></div>
             <div><strong className="text-red">{inr(r.expenses.total)}</strong><span>Expenses</span></div>

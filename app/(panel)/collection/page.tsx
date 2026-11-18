@@ -20,7 +20,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const from = sp.from && ISO.test(sp.from) ? sp.from : t
   const to = sp.to && ISO.test(sp.to) && sp.to >= from ? sp.to : from > t ? from : sp.to && ISO.test(sp.to) ? from : t
   // Head office sees every branch and may narrow to one; branch staff always see their own.
-  const branchId = isSuper ? sp.branch || null : null
+  // Working in one branch (top bar), the page opens on it; "All branches" is ?branch=all.
+  const branchId = isSuper ? (sp.branch === 'all' ? null : sp.branch || actor.branchId || null) : null
   const d = await withTenant(actor, async (tx) => ({ report: await collectionReport(tx, actor, { from, to, branchId, modeId: sp.mode || null, page: Math.max(0, Number(sp.page ?? 1) - 1), size: Number(sp.size ?? (await cookies()).get(ROWS_COOKIE)?.value ?? 25) }), catalogs: await cachedCatalogs(tx) }))
   return (
     <CollectionPanel

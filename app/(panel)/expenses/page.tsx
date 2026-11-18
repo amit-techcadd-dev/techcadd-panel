@@ -20,7 +20,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const from = sp.from && ISO.test(sp.from) && sp.from <= t ? sp.from : `${t.slice(0, 8)}01`
   const to = sp.to && ISO.test(sp.to) && sp.to >= from && sp.to <= t ? sp.to : t
   // head office: every branch (and its own expenses) or one; branch staff: their own branch
-  const branchId = isSuper ? sp.branch || null : null
+  // Working in one branch (top bar), the page opens on it; "All branches" is ?branch=all.
+  const branchId = isSuper ? (sp.branch === 'all' ? null : sp.branch || actor.branchId || null) : null
   // rows per page: the address, else the browser's choice (cookie), else 25
   const size = pageSize({ size: Number(sp.size ?? (await cookies()).get(ROWS_COOKIE)?.value ?? 25) })
   const d = await withTenant(actor, async (tx) => ({
@@ -28,9 +29,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
     categories: await listExpenseCategories(tx, actor),
     catalogs: await cachedCatalogs(tx),
     // this month's budgets: one branch picked (head office) or the person's branch; head office over all: every one
-    budgets: await budgetStatus(tx, actor, { branchId: isSuper ? sp.branch || undefined : undefined }),
+    budgets: await budgetStatus(tx, actor, { branchId: isSuper ? branchId ?? undefined : undefined }),
     // the "Set budgets" form: head office may pick any branch, so it gets every branch's budgets
-    allBudgets: isSuper && sp.branch ? await budgetStatus(tx, actor) : null,
+    allBudgets: isSuper && branchId ? await budgetStatus(tx, actor) : null,
   }))
   return (
     <ExpensesPanel

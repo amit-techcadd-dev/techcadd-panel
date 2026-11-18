@@ -385,6 +385,13 @@ export async function updateCall(tx: Tx, actor: Actor, raw: UpdateCallInput) {
   await audit(tx, actor, { action: 'update', entity: 'call', entityId: id, before: { calledAt: before.calledAt, departmentId: before.departmentId, courseId: before.courseId, proposedFee: before.proposedFee, status: before.status, remarks: before.remarks, followUpDate: before.followUpDate }, after })
 }
 
+/**
+ * Head office with a working branch picked (top bar) sees that branch's leads and calls only, as registrations and
+ * fees already do; "All branches" shows every one. Branch staff are kept to their branch by the database itself
+ * (and see leads assigned to them in other branches), so this is null for them.
+ */
+export const workingBranch = (actor: Actor) => (actor.role === 'super_admin' ? actor.branchId ?? null : null)
+
 const ENQ_STATUSES = ['new', 'contacted', 'follow_up', 'demo', 'joined', 'not_joined', 'dead'] as const
 
 /** Shared by the follow-up filters of enquiries and calls. */
@@ -420,6 +427,7 @@ export async function listEnquiries(
   const name = sql<string>`trim(${persons.firstName} || ' ' || coalesce(${persons.lastName}, ''))`
   // base: every condition but the dates (the Visited enquiries cards count registrations by their own date)
   const base = and(
+    workingBranch(actor) ? eq(enquiries.branchId, workingBranch(actor)!) : undefined, // head office working in one branch
     status ? eq(enquiries.status, status) : undefined,
     opts.mine ? eq(enquiries.assignedTo, actor.userId) : undefined, // "My leads": only what is assigned to me (any branch)
     c.like
@@ -589,6 +597,7 @@ function callsWhere(actor: Actor, query: ListQuery) {
     c,
     name,
     where: and(
+      workingBranch(actor) ? eq(calls.branchId, workingBranch(actor)!) : undefined, // head office working in one branch
       c.like
         ? or(ilike(persons.firstName, c.like), ilike(persons.lastName, c.like), ilike(persons.phone, c.like),
             sql`${name} ilike ${c.like}`, ilike(calls.status, c.like), ilike(calls.remarks, c.like))

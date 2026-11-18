@@ -224,11 +224,14 @@ export type Summaries = {
 export async function summaries(tx: Tx, actor: Actor): Promise<Summaries> {
   const one = async (q: ReturnType<typeof sql>) => (await tx.execute<Record<string, number>>(q)).rows[0]
   const n = (v: unknown) => Number(v ?? 0)
+  // head office working in one branch: that branch's leads and calls (as the lists below the cards)
+  const wb = actor.role === 'super_admin' ? actor.branchId ?? null : null
+  const inWb = (col: ReturnType<typeof sql>) => sql`(${wb}::uuid is null or ${col} = ${wb}::uuid)`
   const e = await one(sql`select count(*)::int as total, count(*) filter (where status = 'new')::int as "new",
-    count(*) filter (where status = 'follow_up')::int as follow_up, count(*) filter (where status = 'joined')::int as joined from enquiries`)
+    count(*) filter (where status = 'follow_up')::int as follow_up, count(*) filter (where status = 'joined')::int as joined from enquiries where ${inWb(sql`branch_id`)}`)
   const r = await one(sql`select count(*)::int as total, count(*) filter (where status = 'active')::int as active,
     count(*) filter (where status = 'on_hold')::int as on_hold from registrations where app_branch() is null or branch_id = app_branch()`)
-  const conv = await one(sql`select count(*)::int as n from enquiries e where e.status <> 'dead' and not exists (select 1 from registrations r where r.enquiry_id = e.id)`)
+  const conv = await one(sql`select count(*)::int as n from enquiries e where ${inWb(sql`e.branch_id`)} and e.status <> 'dead' and not exists (select 1 from registrations r where r.enquiry_id = e.id)`)
   const f = await one(sql`select coalesce(sum(amount), 0)::bigint as collected from v_live_payments where app_branch() is null or branch_id = app_branch()`)
   // pending: what students still studying owe; dead: what discontinued students left unpaid (not expected to come in)
   const f2 = await one(sql`select coalesce(sum(v.balance) filter (where v.balance > 0 and r.status <> 'discontinued'), 0)::bigint as pending,
@@ -236,7 +239,7 @@ export async function summaries(tx: Tx, actor: Actor): Promise<Summaries> {
       count(*) filter (where v.balance > 0 and r.status = 'discontinued')::int as dead_regs, count(*)::int as regs
     from v_fee_balance v join registrations r on r.id = v.registration_id where app_branch() is null or v.branch_id = app_branch()`)
   const od = await one(sql`select count(*)::int as n from v_dues where (app_branch() is null or branch_id = app_branch()) and days_overdue > 0 and registration_id in (select id from registrations where status in ('active', 'on_hold'))`)
-  const c = await one(sql`select count(*)::int as total, count(*) filter (where enquiry_id is not null)::int as converted from calls`)
+  const c = await one(sql`select count(*)::int as total, count(*) filter (where enquiry_id is not null)::int as converted from calls where ${inWb(sql`branch_id`)}`)
   const st = await one(sql`select count(*)::int as total,
       count(*) filter (where e.registration_status in ('active','completed') and e.fee_balance <= 0 and e.sessions_total > 0
                          and e.attendance_pct >= e.min_attendance_pct and e.capstone_ok and e.course_ended and e.syllabus_done

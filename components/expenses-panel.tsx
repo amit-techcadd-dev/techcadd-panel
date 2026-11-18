@@ -52,7 +52,7 @@ export function ExpensesPanel({ report: r, budgets, allBudgets, month, today, br
   const path = usePathname()
   const go = (patch: Partial<{ from: string; to: string; branch: string; category: string; q: string; page: string; size: string }>) => {
     // a new period, filter or search starts at the first page; the rows per page stay
-    const v = { from: r.from, to: r.to, branch: branchId, category: categoryId, q, size: String(r.size), ...('page' in patch ? {} : { page: '' }), ...patch }
+    const v = { from: r.from, to: r.to, branch: isSuper ? branchId || 'all' : '', category: categoryId, q, size: String(r.size), ...('page' in patch ? {} : { page: '' }), ...patch }
     router.push(`${path}?${new URLSearchParams(Object.entries(v).filter(([, x]) => x))}`)
   }
   const [search, setSearch] = useState(q)
@@ -105,7 +105,7 @@ export function ExpensesPanel({ report: r, budgets, allBudgets, month, today, br
         <div className="col-controls">
           <label>From<DateInput type="date" value={r.from} max={today} onChange={(e) => e.target.value && go({ from: e.target.value, to: e.target.value > r.to ? e.target.value : r.to })} /></label>
           <label>To<DateInput type="date" value={r.to} min={r.from} max={today} onChange={(e) => e.target.value && go({ to: e.target.value })} /></label>
-          {isSuper && <label>Branch<select value={branchId} onChange={(e) => go({ branch: e.target.value })}><option value="">All branches</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
+          {isSuper && <label>Branch<select value={branchId || 'all'} onChange={(e) => go({ branch: e.target.value })}><option value="all">All branches</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
           <label>Category<select value={categoryId} onChange={(e) => go({ category: e.target.value })}><option value="">All categories</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}{c.isActive ? '' : ' (off)'}</option>)}</select></label>
           <form onSubmit={(e) => { e.preventDefault(); go({ q: search.trim() }) }}><label>Search<input value={search} placeholder="Remark, paid to…" onChange={(e) => setSearch(e.target.value)} onBlur={() => search.trim() !== q && go({ q: search.trim() })} /></label></form>
         </div>
