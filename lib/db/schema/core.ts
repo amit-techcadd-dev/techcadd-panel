@@ -196,6 +196,7 @@ export const leadCategories = pgTable('lead_categories', {
   name: text('name').notNull(),
   sortOrder: integer('sort_order').notNull().default(0),
   isActive: boolean('is_active').notNull().default(true),
+  campaignId: uuid('campaign_id'), // the AiSensy campaign (wa_campaigns) sent to whoever is put in this category (migration 0130d)
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 },
   (t) => [uniqueIndex('lead_categories_name_uq').on(sql`lower(name)`)])

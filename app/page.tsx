@@ -5,6 +5,7 @@ import { getActor } from '@/lib/auth/current'
 import { withTenant } from '@/lib/db/withTenant'
 import { myPortal, myProfile } from '@/modules/portal/service'
 import { myStudy } from '@/modules/portal/study'
+import { myTodayRatings } from '@/modules/academics/class-ratings'
 import { HELP_KINDS, listHelp, listNotes } from '@/modules/teaching/service'
 import { listAnnouncements, listTickets, TICKET_CATEGORIES } from '@/modules/support/service'
 
@@ -21,7 +22,7 @@ export default async function Home() {
   const d = await withTenant(actor, async (tx) => ({
     items: await myPortal(tx, actor), study: await myStudy(tx, actor), profile: await myProfile(tx, actor),
     announcements: await listAnnouncements(tx, actor), tickets: await listTickets(tx, actor),
-    notes: await listNotes(tx, actor), help: await listHelp(tx, actor),
+    notes: await listNotes(tx, actor), help: await listHelp(tx, actor), ratings: await myTodayRatings(tx, actor),
   }))
   return <StudentPortal name={s.name} email={s.email} {...d} categories={TICKET_CATEGORIES.map((c) => ({ key: c.key, label: c.label }))} helpKinds={HELP_KINDS.map((k) => ({ key: k.key, label: k.label }))} />
 }

@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { cached } from '@/lib/cache'
-import { courses, departments, leadCategories, lookups } from '@/lib/db/schema'
+import { courses, departments, leadCategories, lookups, waCampaigns } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { canRequestCategory } from '@/modules/catalog/categories'
 import { DURATION_UNITS, weeksOf } from '@/lib/course-duration'
@@ -197,42 +197,57 @@ export async function mergeCourses(tx: Tx, actor: Actor, raw: { keepId: string; 
   return { kept: keep.title, merged: dups.length, moved }
 }
 
-export type LeadCategoryRow = { id: string; name: string; isActive: boolean }
+export type LeadCategoryRow = { id: string; name: string; isActive: boolean; campaignId: string | null; campaign: string | null }
 
 /** Every lead category, including the ones switched off (for the Settings screen). */
 export async function listLeadCategories(tx: Tx): Promise<LeadCategoryRow[]> {
-  return tx.select({ id: leadCategories.id, name: leadCategories.name, isActive: leadCategories.isActive }).from(leadCategories).orderBy(asc(leadCategories.sortOrder), asc(leadCategories.name))
+  return tx.select({ id: leadCategories.id, name: leadCategories.name, isActive: leadCategories.isActive, campaignId: leadCategories.campaignId, campaign: waCampaigns.label })
+    .from(leadCategories).leftJoin(waCampaigns, eq(waCampaigns.id, leadCategories.campaignId)).orderBy(asc(leadCategories.sortOrder), asc(leadCategories.name))
 }
 
-/** Add a lead category. A name that was switched off earlier is switched back on instead of being added twice. */
-export async function addLeadCategory(tx: Tx, actor: Actor, rawName: string) {
+/**
+ * The AiSensy campaign a category sends (Bulk WhatsApp -> Set up campaigns): one that is switched on, meant for leads,
+ * and whose every {{n}} the panel can fill by itself (a "Typed when sending" one cannot go out on its own).
+ */
+async function checkCategoryCampaign(tx: Tx, id: string) {
+  const [w] = await tx.select().from(waCampaigns).where(eq(waCampaigns.id, z.string().uuid('Choose the WhatsApp campaign').parse(id)))
+  if (!w || !w.isActive) throw new Error('Choose a WhatsApp campaign that is switched on')
+  if (w.audience === 'students') throw new Error(`"${w.label}" is set up for students only: choose one for leads`)
+  if (w.params.some((p) => p.field === 'text' || p.field === 'reg_no' || p.field === 'balance')) throw new Error(`"${w.label}" needs details a lead does not have (typed text, registration no or fee): choose a campaign that uses only the name, branch and course`)
+  return w.id
+}
+
+/** Add a lead category, with the WhatsApp campaign sent to whoever is put in it. A name that was switched off earlier is switched back on instead of being added twice. */
+export async function addLeadCategory(tx: Tx, actor: Actor, rawName: string, rawCampaignId: string) {
   assertCan(actor, 'update', 'catalog')
   const name = z.string().trim().min(2, 'Type the category name').max(60).parse(rawName)
+  const campaignId = await checkCategoryCampaign(tx, rawCampaignId)
   const [dup] = await tx.select().from(leadCategories).where(sql`lower(${leadCategories.name}) = lower(${name})`)
   if (dup?.isActive) throw new Error('This category already exists')
   if (dup) {
-    await tx.update(leadCategories).set({ isActive: true }).where(eq(leadCategories.id, dup.id))
+    await tx.update(leadCategories).set({ isActive: true, campaignId }).where(eq(leadCategories.id, dup.id))
     return dup.id
   }
   const [{ n }] = await tx.select({ n: sql<number>`coalesce(max(${leadCategories.sortOrder}), 0)::int` }).from(leadCategories)
-  const [c] = await tx.insert(leadCategories).values({ name, sortOrder: n + 1 }).returning()
-  await audit(tx, actor, { action: 'create', entity: 'lead_category', entityId: c.id, after: { name } })
+  const [c] = await tx.insert(leadCategories).values({ name, sortOrder: n + 1, campaignId }).returning()
+  await audit(tx, actor, { action: 'create', entity: 'lead_category', entityId: c.id, after: { name, campaignId } })
   return c.id
 }
 
-/** Rename a category, or switch it off/on. Switched off = no longer offered; records that already carry it keep it. */
-export async function updateLeadCategory(tx: Tx, actor: Actor, raw: { id: string; name?: string; isActive?: boolean }) {
+/** Rename a category, change its WhatsApp campaign, or switch it off/on. Switched off = no longer offered; records that already carry it keep it. */
+export async function updateLeadCategory(tx: Tx, actor: Actor, raw: { id: string; name?: string; isActive?: boolean; campaignId?: string }) {
   assertCan(actor, 'update', 'catalog')
-  const input = z.object({ id: z.string().uuid(), name: z.string().trim().min(2).max(60).optional(), isActive: z.boolean().optional() }).parse(raw)
+  const input = z.object({ id: z.string().uuid(), name: z.string().trim().min(2).max(60).optional(), isActive: z.boolean().optional(), campaignId: z.string().optional() }).parse(raw)
+  const campaignId = input.campaignId === undefined ? undefined : await checkCategoryCampaign(tx, input.campaignId)
   const [before] = await tx.select().from(leadCategories).where(eq(leadCategories.id, input.id))
   if (!before) throw new Error('Category not found')
   if (input.name) {
     const [dup] = await tx.select().from(leadCategories).where(sql`lower(${leadCategories.name}) = lower(${input.name}) and ${leadCategories.id} <> ${input.id}`)
     if (dup) throw new Error('Another category already has this name')
   }
-  const after = { name: input.name ?? before.name, isActive: input.isActive ?? before.isActive }
+  const after = { name: input.name ?? before.name, isActive: input.isActive ?? before.isActive, campaignId: campaignId ?? before.campaignId }
   await tx.update(leadCategories).set(after).where(eq(leadCategories.id, input.id))
-  await audit(tx, actor, { action: 'update', entity: 'lead_category', entityId: input.id, before: { name: before.name, isActive: before.isActive }, after })
+  await audit(tx, actor, { action: 'update', entity: 'lead_category', entityId: input.id, before: { name: before.name, isActive: before.isActive, campaignId: before.campaignId }, after })
 }
 
 export type LeadCategoryCount = LeadCategoryRow & { calls: number; leads: number; visited: number; total: number }
@@ -242,13 +257,13 @@ export type LeadCategoryCount = LeadCategoryRow & { calls: number; leads: number
  * A call that became an enquiry is counted once, as that enquiry.
  */
 export async function leadCategoryCounts(tx: Tx): Promise<LeadCategoryCount[]> {
-  const res = await tx.execute<{ id: string; name: string; is_active: boolean; calls: number; leads: number; visited: number }>(sql`
-    select c.id, c.name, c.is_active,
+  const res = await tx.execute<{ id: string; name: string; is_active: boolean; campaign_id: string | null; campaign: string | null; calls: number; leads: number; visited: number }>(sql`
+    select c.id, c.name, c.is_active, c.campaign_id, (select w.label from wa_campaigns w where w.id = c.campaign_id) as campaign,
       (select count(*)::int from calls k where k.category_id = c.id and k.enquiry_id is null) as calls,
       (select count(*)::int from enquiries e where e.category_id = c.id and not e.visited) as leads,
       (select count(*)::int from enquiries e where e.category_id = c.id and e.visited) as visited
     from lead_categories c order by c.sort_order, c.name`)
-  return res.rows.map((r) => ({ id: r.id, name: r.name, isActive: r.is_active, calls: r.calls, leads: r.leads, visited: r.visited, total: r.calls + r.leads + r.visited }))
+  return res.rows.map((r) => ({ id: r.id, name: r.name, isActive: r.is_active, campaignId: r.campaign_id, campaign: r.campaign, calls: r.calls, leads: r.leads, visited: r.visited, total: r.calls + r.leads + r.visited }))
 }
 
 export type LeadCategoryMember = {
@@ -257,7 +272,7 @@ export type LeadCategoryMember = {
 }
 
 /** One category and everyone in it (random calls, leads, visited enquiries), newest first. Null when the category does not exist. */
-export async function leadCategoryMembers(tx: Tx, rawId: string): Promise<{ category: LeadCategoryRow; members: LeadCategoryMember[] } | null> {
+export async function leadCategoryMembers(tx: Tx, rawId: string): Promise<{ category: Pick<LeadCategoryRow, 'id' | 'name' | 'isActive'>; members: LeadCategoryMember[] } | null> {
   const id = z.string().uuid().safeParse(rawId)
   if (!id.success) return null
   const [category] = await tx.select({ id: leadCategories.id, name: leadCategories.name, isActive: leadCategories.isActive }).from(leadCategories).where(eq(leadCategories.id, id.data))

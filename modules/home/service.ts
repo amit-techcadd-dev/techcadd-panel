@@ -8,6 +8,7 @@ import { escalatedToMe } from '@/modules/overdues/service'
 import { NOT_TRANSFERRED_IN } from '@/lib/report-filters'
 import { waitingToPrint } from '@/modules/certificates/printing'
 import { budgetStatus } from '@/modules/expenses/budgets'
+import { lowRatingsToday } from '@/modules/academics/class-ratings'
 
 export type HomeTile = { label: string; value: string; tone: 'blue' | 'amber' | 'green' | 'violet' | 'red'; goTo: string }
 export type HomeSection = { title: string; tiles: HomeTile[] }
@@ -45,6 +46,12 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
   const one = async (q: ReturnType<typeof sql>) => (await tx.execute<Record<string, number>>(q)).rows[0] ?? {}
   const n = (v: unknown) => Number(v ?? 0)
   const out: HomeSection[] = []
+
+  // class ratings: today's classes students rated under 4 stars (branch manager and head office)
+  if (can(actor, 'read', 'classrating')) {
+    const low = await lowRatingsToday(tx, actor)
+    out.push({ title: 'Class ratings', tiles: [{ label: 'Classes rated under 4 stars today', value: String(low), tone: low ? 'red' : 'green', goTo: 'Class Ratings' }] })
+  }
 
   // the help desk comes first (head office sees every branch's questions; a branch, its own)
   if (canAnswerTickets(actor)) {

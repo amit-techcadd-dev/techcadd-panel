@@ -8,7 +8,8 @@ import { notifications } from '@/lib/db/schema'
 import type { Tx } from '@/lib/db/withTenant'
 import { log } from '@/lib/log'
 import { todayIST } from '@/lib/ist'
-import { branchWord, waParams, waText, WA_MESSAGES, type WaEventKey } from '@/lib/notify/whatsapp'
+import { branchWord, campaignText, waParams, waText, WA_MESSAGES, type WaCampaignParam, type WaEventKey } from '@/lib/notify/whatsapp'
+import { paramsFor, type Recipient } from '@/modules/notifications/broadcasts'
 
 export type WaEvent = {
   branchId: string
@@ -136,5 +137,47 @@ export async function alertNewWebLead(tx: Tx, lead: { id: string; name: string; 
   } catch (err) {
     log.warn('whatsapp.lead_alert_failed', { error: err instanceof Error ? err.message : String(err) })
     return 0
+  }
+}
+
+/** Whether WhatsApp goes out for this branch at all (head office's account, or the branch's own when it has one). */
+async function waEnabled(branchId: string) {
+  try {
+    if ((await getBranchChannels(branchId)).whatsapp === 'own') return !!(await getBranchWhatsapp(branchId)).config.enabled
+    return !!(await getConfig('whatsapp')).config.enabled
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The lead category's own WhatsApp message (Lead Categories → AiSensy campaign): sent the moment a random call or a
+ * lead is saved in that category, or moved into it. Once per person and category, whatever happens after.
+ * Never fails the save: a problem is logged and the save goes on.
+ */
+export async function sendCategoryMessage(tx: Tx, e: { categoryId: string | null | undefined; branchId: string; personId: string | null | undefined; courseId?: string | null; departmentId?: string | null }) {
+  try {
+    if (!e.categoryId || !e.personId) return false
+    const [c] = (await tx.execute<{ campaign: string; params: WaCampaignParam[]; body: string | null; media_url: string | null; media_name: string | null }>(sql`
+      select w.campaign, w.params, w.body, w.media_url, w.media_name from lead_categories c join wa_campaigns w on w.id = c.campaign_id
+      where c.id = ${e.categoryId} and c.is_active and w.is_active`)).rows
+    if (!c || !(await waEnabled(e.branchId))) return false
+    const [r] = (await tx.execute<Recipient>(sql`
+      select p.id as person_id, ${e.branchId}::uuid as branch_id, null::uuid as registration_id, p.phone, p.first_name, p.last_name, b.name as branch,
+        (select coalesce((select title from courses where id = ${e.courseId ?? null}::uuid), (select name from departments where id = ${e.departmentId ?? null}::uuid))) as course,
+        null::text as reg_no, null::int as balance
+      from persons p, branches b where p.id = ${e.personId} and b.id = ${e.branchId}`)).rows
+    if (!r?.phone?.replace(/\D/g, '')) return false
+    const params = paramsFor(c, r, [])
+    const media = c.media_url ? { url: c.media_url, filename: c.media_name || c.media_url.split('/').pop()?.split('?')[0] || 'file' } : null
+    const rows = await tx.transaction((sp) => sp.insert(notifications).values({
+      branchId: e.branchId, personId: e.personId, channel: 'whatsapp', template: 'lead_category', toAddress: r.phone,
+      body: campaignText(c.body, params, c.campaign), params, campaign: c.campaign, media,
+      dedupeKey: `cat:${e.categoryId}:${e.personId}`,
+    }).onConflictDoNothing({ target: notifications.dedupeKey }).returning({ id: notifications.id }))
+    return rows.length > 0
+  } catch (err) {
+    log.warn('whatsapp.category_failed', { error: err instanceof Error ? err.message : String(err) })
+    return false
   }
 }

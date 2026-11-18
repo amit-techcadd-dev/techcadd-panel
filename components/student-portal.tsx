@@ -12,8 +12,8 @@ import { useSearchParams } from 'next/navigation'
 import {
   ArrowRight, Award, BadgeCheck, BookMarked, BookOpen, Briefcase, ExternalLink, HandHelping, Link2, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock,
   FileText, GraduationCap, Home, IdCard, LifeBuoy, LogOut, Mail, MapPin, Megaphone, MoreHorizontal, Phone, Pin, Printer, Receipt,
-  Send, ShieldCheck, Sparkles, User, Wallet, X, Lock } from 'lucide-react'
-import { askHelpAction, chooseHelperAction, closeHelpAction, closeTicketAction, markMyTopicsAction, raiseTicketAction, replyTicketAction, requestCertificateAction, submitMyProjectAction, ticketMessagesAction } from '@/app/actions'
+  Send, ShieldCheck, Sparkles, Star, User, Wallet, X, Lock } from 'lucide-react'
+import { askHelpAction, chooseHelperAction, closeHelpAction, closeTicketAction, markMyTopicsAction, raiseTicketAction, rateMyClassAction, replyTicketAction, requestCertificateAction, submitMyProjectAction, ticketMessagesAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
 import { ChangePasswordForm } from '@/components/change-password'
 import { Err } from '@/components/modal'
@@ -25,6 +25,7 @@ import type { Study } from '@/modules/portal/study'
 import { namedProject } from '@/lib/project-title'
 import type { Announcement, TicketMessage, TicketRow } from '@/modules/support/service'
 import type { HelpRequest, NoteRow } from '@/modules/teaching/service'
+import type { MyRating } from '@/modules/academics/class-ratings'
 import { useNavRouter } from '@/components/nav-progress'
 
 const inr = (paise: number) => '₹' + Math.round(paise / 100).toLocaleString('en-IN')
@@ -51,6 +52,8 @@ type Props = {
   name: string; email: string; items: PortalItem[]; study: Study[]; profile: MyProfile | null
   announcements: Announcement[]; tickets: TicketRow[]; categories: { key: string; label: string }[]
   notes: NoteRow[]; help: HelpRequest[]; helpKinds: { key: string; label: string }[]
+  /** today's class ratings already given (one per course) */
+  ratings?: MyRating[]
 }
 
 export function StudentPortal(p: Props) {
@@ -329,6 +332,8 @@ function HomeTab({ p, s, item, go, say }: { p: Props; s: Study; item: PortalItem
           </div>
         </Card>
       </div>
+      {/* today's class: stars, and a remark under 4 (seen by the branch manager and head office, not the trainer) */}
+      {s.batches.length > 0 && <RateClassCard key={s.registrationId} s={s} given={p.ratings?.find((r) => r.registrationId === s.registrationId) ?? null} say={say} />}
       {/* the capstone project: named here, approved by the trainer (or the academic manager), printed on the project certificate */}
       <ProjectCard s={s} say={say} />
     </>
@@ -614,6 +619,61 @@ function GradesTab({ s, say }: { s: Study; say: (m: string) => void }) {
  * The capstone project: the student names it (and what it was built with); the trainer checks and approves it, and the
  * project certificate prints it. Fixed once approved.
  */
+const STAR_WORDS = ['', 'Poor', 'Not good', 'Okay', 'Good', 'Excellent']
+
+/** "Rate today's class": 1-5 stars; under 4 a remark is needed. Can be changed the same day. */
+function RateClassCard({ s, given, say }: { s: Study; given: MyRating | null; say: (m: string) => void }) {
+  const [stars, setStars] = useState(given?.stars ?? 0)
+  const [remark, setRemark] = useState(given?.remark ?? '')
+  const [editing, setEditing] = useState(!given)
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  const needRemark = stars > 0 && stars < 4
+  const save = () => start(async () => {
+    setError('')
+    if (needRemark && remark.trim().length < 3) return setError('Under 4 stars, please tell us what went wrong')
+    const r = await rateMyClassAction({ registrationId: s.registrationId, stars, remark: remark.trim() || null })
+    if (!r.ok) return setError(r.error)
+    setEditing(false); say('Thank you! Your rating was sent')
+  })
+  const row = (value: number, onPick?: (n: number) => void) => (
+    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }} role={onPick ? 'radiogroup' : undefined} aria-label="Stars">
+      {[1, 2, 3, 4, 5].map((n) => {
+        const icon = <Star size={30} fill={n <= value ? '#f5a524' : 'none'} color={n <= value ? '#f5a524' : '#c3c9d6'} />
+        return onPick
+          ? <button key={n} type="button" role="radio" aria-checked={value === n} aria-label={`${n} star${n > 1 ? 's' : ''}`} onClick={() => onPick(n)} style={{ background: 'none', border: 0, padding: 2, cursor: 'pointer' }}>{icon}</button>
+          : <span key={n}>{icon}</span>
+      })}
+      {value > 0 && <strong style={{ marginLeft: 6 }}>{STAR_WORDS[value]}</strong>}
+    </div>
+  )
+  if (!editing && given) return (
+    <Card title="Today’s class" icon={Star} aside={<Pill tone="green">Rated</Pill>}>
+      {row(given.stars)}
+      {given.remark && <p className="pt-note" style={{ marginTop: 8 }}>{given.remark}</p>}
+      <div className="pt-form-act"><button type="button" className="pt-btn ghost" onClick={() => setEditing(true)}>Change</button></div>
+    </Card>
+  )
+  return (
+    <Card title="Rate today’s class" icon={Star}>
+      <p className="pt-note">How was your class today? Your rating goes to your branch manager, not to your trainer.</p>
+      {row(stars, (n) => { setStars(n); setError('') })}
+      {stars > 0 && (
+        <div className="pt-form" style={{ marginTop: 10 }}>
+          <label>{needRemark ? 'What went wrong? (needed under 4 stars)' : 'Remark (optional)'}
+            <textarea value={remark} maxLength={1000} rows={3} required={needRemark} placeholder={needRemark ? 'e.g. The class started late, the topic was not clear…' : 'Anything you want to tell us'} onChange={(e) => setRemark(e.target.value)} />
+          </label>
+        </div>
+      )}
+      <Err msg={error} />
+      <div className="pt-form-act">
+        {given && <button type="button" className="pt-btn ghost" onClick={() => { setStars(given.stars); setRemark(given.remark ?? ''); setEditing(false) }}>Cancel</button>}
+        <button type="button" className="pt-btn" disabled={pending || !stars || (needRemark && remark.trim().length < 3)} onClick={save}><Send size={15} /> {pending ? 'Sending…' : 'Send rating'}</button>
+      </div>
+    </Card>
+  )
+}
+
 function ProjectCard({ s, say }: { s: Study; say: (m: string) => void }) {
   const cap = s.grades.find((g) => g.kind === 'capstone') // the latest (grades come newest first)
   const named = namedProject(cap?.title)

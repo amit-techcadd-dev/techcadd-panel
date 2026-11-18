@@ -932,6 +932,20 @@
       "when": 1795414520000,
       "tag": "0130c_lead_group_size",
       "breakpoints": true
+    },
+    {
+      "idx": 133,
+      "version": "7",
+      "when": 1795414580000,
+      "tag": "0130d_lead_category_campaign",
+      "breakpoints": true
+    },
+    {
+      "idx": 134,
+      "version": "7",
+      "when": 1795414640000,
+      "tag": "0130e_class_ratings",
+      "breakpoints": true
     }
   ]
 }

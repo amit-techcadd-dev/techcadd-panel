@@ -6,7 +6,7 @@ export const RESOURCES = [
   'branch', 'user', 'role', 'catalog', 'setting',
   'call', 'enquiry', 'lead', 'weblead', 'registration', 'document', 'reglink', 'transfer', 'share', 'fee', 'receipt',
   'batch', 'attendance', 'assessment', 'teaching', 'certificate', 'internship', 'report', 'audit',
-  'expense', 'b2b', 'helpdesk', 'announcement', 'template', 'overdue', 'branchmail', 'recycle', 'broadcast', 'event', 'certdesign', 'printing', 'campus', 'collegelead', 'lettertemplate',
+  'expense', 'b2b', 'helpdesk', 'announcement', 'template', 'overdue', 'branchmail', 'recycle', 'broadcast', 'event', 'certdesign', 'printing', 'campus', 'collegelead', 'lettertemplate', 'classrating',
 ] as const
 export type Resource = (typeof RESOURCES)[number]
 /** Every kind of tick. Each area offers only the ones that make sense for it (SPEC below). */
@@ -175,6 +175,9 @@ const SPEC: Record<Resource, Spec> = {
     update: ['Change earlier days', 'Change attendance already marked on an earlier day.'],
     import: ['Bulk upload', 'Mark the attendance of many students and days at once from an Excel / CSV sheet (Bulk Upload).'],
   } },
+  classrating: { label: 'Class ratings', about: 'The stars (and remarks) students give each day’s class from their portal.', actions: {
+    read: ['See class ratings', 'See the stars and remarks students give their classes (Class Ratings page and the dashboard tile). Trainers are not given this by default: it is how head office and the branch manager hear about the classes.'],
+  } },
   assessment: { label: 'Tests, marks & capstone', about: 'Grades, tests with marks, and the capstone project.', actions: {
     read: ['See', 'See grades and marks.'],
     create: ['Give marks', 'Add grades, create tests and enter marks (with the answer-sheet photo).'],
@@ -322,7 +325,7 @@ export const ALL_PERMS: Perm[] = RESOURCES.flatMap((r) => (ACTIONS.filter((a) =>
 export const PERM_GROUPS: { title: string; hint: string; areas: Resource[] }[] = [
   { title: 'Leads & admissions', hint: 'From the first call to an admitted student', areas: ['call', 'enquiry', 'lead', 'weblead', 'b2b', 'registration', 'document', 'reglink', 'transfer', 'share'] },
   { title: 'Fees & expenses', hint: 'Money coming in and going out', areas: ['fee', 'receipt', 'expense'] },
-  { title: 'Academics', hint: 'Classes, teaching, grades and certificates', areas: ['batch', 'attendance', 'assessment', 'teaching', 'certificate', 'printing', 'internship', 'lettertemplate'] },
+  { title: 'Academics', hint: 'Classes, teaching, grades and certificates', areas: ['batch', 'attendance', 'classrating', 'assessment', 'teaching', 'certificate', 'printing', 'internship', 'lettertemplate'] },
   { title: 'Students & messages', hint: 'Help desk, notices, e-mail wording, the branch mailbox and bulk WhatsApp', areas: ['helpdesk', 'announcement', 'template', 'branchmail', 'broadcast'] },
   { title: 'Events & colleges', hint: 'Seminars, workshops and webinars; the colleges’ portal and the leads that come from them', areas: ['event', 'certdesign', 'campus', 'collegelead'] },
   { title: 'Administration', hint: 'People, branches and how the panel is set up', areas: ['branch', 'user', 'role', 'catalog', 'setting', 'recycle'] },

@@ -2,7 +2,7 @@
 import { eq, sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
 import { can, mayGrant } from '../lib/auth/permissions'
-import { branches, departments, enquiries, roles, userRoles, users } from '../lib/db/schema'
+import { branches, departments, enquiries, roles, userRoles, users, waCampaigns } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { loadUserStateIn } from '../modules/auth/account'
 import { createEnquiry, followUpCall, listCallsPage, listEnquiries, logCall, transitionEnquiry } from '../modules/enquiries/service'
@@ -109,7 +109,8 @@ async function main() {
       check('telecallers list: everyone whose roles can work leads, any branch (not plain counselors)', [uMulti.id, uTelB.id, uHeadA.id].every((id) => people.some((p) => p.id === id)) && !people.some((p) => p.id === uCouA.id))
       const poolA = await leadPool(tx, sup, { branchId: A.id, statuses: ['new'], unassignedOnly: true })
       check('pool counts the unassigned new leads', poolA.available >= 5, String(poolA.available))
-      const catId = await addLeadCategory(tx, sup, 'Rbac Hot')
+      const [wc] = await tx.insert(waCampaigns).values({ label: 'Rbac test', campaign: 'rbac_test_campaign', params: [], audience: 'leads' }).returning()
+      const catId = await addLeadCategory(tx, sup, 'Rbac Hot', wc.id)
       await tx.execute(sql`update enquiries set category_id = ${catId} where id = ${leads[0].id}`)
       const inCat = await leadPool(tx, sup, { branchId: A.id, categoryId: catId, statuses: ['new'], unassignedOnly: true })
       const noCat = await leadPool(tx, sup, { branchId: A.id, categoryId: 'none', statuses: ['new'], unassignedOnly: true })

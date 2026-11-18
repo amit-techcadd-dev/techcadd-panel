@@ -1,7 +1,7 @@
 // List screens: search, filters, date range and sort, against the real DB inside ONE transaction that is rolled back.
 import { sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
-import { branches, departments, lookups, users } from '../lib/db/schema'
+import { branches, departments, lookups, users, waCampaigns } from '../lib/db/schema'
 import { applyTenant, type Actor } from '../lib/db/withTenant'
 import type { ListQuery } from '../lib/list-query'
 import { visitSummary, callFollowUps, createEnquiry, deleteCall, deleteLead, enquiryTimeline, followUpCall, followUpLead, leadRecord, listCallsPage, listDeleted, restoreDeleted, listEnquiries, logCall, promoteCall, transitionEnquiry } from '../modules/enquiries/service'
@@ -74,10 +74,15 @@ async function main() {
       // Lead categories: head office keeps the list; calls, leads and visited enquiries carry one.
       const hq: Actor = { userId: u.id, role: 'super_admin', branchId: a.id }
       await applyTenant(tx, hq)
-      const catId = await addLeadCategory(tx, hq, 'Walk-in Promise')
-      check('category: no duplicate name (any case)', await fails(() => addLeadCategory(tx, hq, 'walk-in promise')))
+      // every category sends a WhatsApp campaign (Lead Categories): one for leads, filled by the panel itself
+      const [wc] = await tx.insert(waCampaigns).values({ label: 'Lists test', campaign: 'lists_test_campaign', params: [{ field: 'first_name' }], audience: 'leads' }).returning()
+      const [wcText] = await tx.insert(waCampaigns).values({ label: 'Lists test typed', campaign: 'lists_test_typed', params: [{ field: 'text', label: 'Offer' }], audience: 'any' }).returning()
+      check('category: a campaign is needed', await fails(() => addLeadCategory(tx, hq, 'No Campaign', '')))
+      check('category: a campaign with typed text is refused', await fails(() => addLeadCategory(tx, hq, 'Typed', wcText.id)))
+      const catId = await addLeadCategory(tx, hq, 'Walk-in Promise', wc.id)
+      check('category: no duplicate name (any case)', await fails(() => addLeadCategory(tx, hq, 'walk-in promise', wc.id)))
       await applyTenant(tx, act)
-      check('category: branch staff cannot add one', await fails(() => addLeadCategory(tx, act, 'Mine')))
+      check('category: branch staff cannot add one', await fails(() => addLeadCategory(tx, act, 'Mine', wc.id)))
       check('category: offered in the dropdowns', (await loadCatalogs(tx)).leadCategories.some((c) => c.id === catId))
       const c3 = await logCall(tx, act, { person: { firstName: 'Ishan', phone: '9811100009' }, departmentId: d1.id, categoryId: catId })
       check('category: saved on a call and filterable', (await calls({ f: { category: catId } })).rows.map((r) => `${r.name}:${r.category}`).join() === 'Ishan:Walk-in Promise')

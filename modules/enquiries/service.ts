@@ -1,6 +1,6 @@
 // The ONLY place enquiries are written. Callers pass an open tenant transaction (withTenant).
 import { emitLead } from '@/modules/integrations/webhooks'
-import { thankForEnquiry, thankForVisit } from '@/modules/notifications/whatsapp-events'
+import { sendCategoryMessage, thankForEnquiry, thankForVisit } from '@/modules/notifications/whatsapp-events'
 import { and, desc, eq, ilike, isNotNull, isNull, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import { audit } from '@/lib/audit'
@@ -130,6 +130,8 @@ export async function createEnquiry(tx: Tx, actor: Actor, raw: CreateEnquiryInpu
   // quiet (bulk imports): no thank-you message and no "new lead" webhook for each row
   if (!opts.quiet) await emitLead(tx, enq.id, 'panel')
   if (!opts.quiet) await (enq.visited ? thankForVisit : thankForEnquiry)(tx, branchId, person.id)
+  // the lead category's own WhatsApp campaign, sent as it is added
+  if (!opts.quiet) await sendCategoryMessage(tx, { categoryId: enq.categoryId, branchId, personId: person.id, courseId: enq.courseId, departmentId: enq.departmentId })
   return { enquiry: enq, person, personWasExisting: !created }
 }
 
@@ -193,6 +195,8 @@ export async function updateLead(tx: Tx, actor: Actor, raw: UpdateLeadInput) {
     after: { ...after, ...(b && { basics: b }) },
   })
   if (!enq.visited && after.visited) await thankForVisit(tx, enq.branchId, enq.personId)
+  // moved into a category: that category's WhatsApp campaign
+  if (after.categoryId && after.categoryId !== enq.categoryId) await sendCategoryMessage(tx, { categoryId: after.categoryId, branchId: enq.branchId, personId: enq.personId, courseId: b ? b.courseId : enq.courseId, departmentId: b ? b.departmentId : enq.departmentId })
 }
 
 /** A follow-up call on a lead: kept in the enquiry history; the lead takes the new call details and the next follow-up date. */
@@ -216,6 +220,7 @@ export async function followUpLead(tx: Tx, actor: Actor, raw: FollowUpLeadInput,
     updatedAt: new Date(),
   }).where(eq(enquiries.id, enq.id))
   await audit(tx, actor, { action: 'follow_up', entity: 'enquiry', entityId: enq.id, before: { status: enq.status, nextFollowUp: enq.nextFollowUp }, after: { status: 'follow_up', nextFollowUp: input.nextFollowUp } })
+  if (!opts.byUser && input.categoryId && input.categoryId !== enq.categoryId) await sendCategoryMessage(tx, { categoryId: input.categoryId, branchId: enq.branchId, personId: enq.personId, courseId: enq.courseId, departmentId: enq.departmentId })
 }
 
 /** The history of an enquiry or lead (status changes and follow-up calls), newest first. */
@@ -336,6 +341,7 @@ export async function followUpCall(tx: Tx, actor: Actor, raw: FollowUpCallInput,
   })
   await tx.update(calls).set({ ...lead, remarks: input.remarks ?? call.remarks, ...(input.categoryId === undefined ? {} : { categoryId: input.categoryId }) }).where(eq(calls.id, call.id))
   await audit(tx, actor, { action: 'follow_up', entity: 'call', entityId: call.id, before: { status: call.status, followUpDate: call.followUpDate }, after: { status: lead.status, followUpDate: lead.followUpDate } })
+  if (!opts.byUser && input.categoryId && input.categoryId !== call.categoryId) await sendCategoryMessage(tx, { categoryId: input.categoryId, branchId: call.branchId, personId: call.personId, courseId: call.courseId, departmentId: call.departmentId })
 }
 
 /** The follow-up history of a call, newest first. */
@@ -371,6 +377,7 @@ export async function logCall(tx: Tx, actor: Actor, raw: LogCallInput, opts: { q
     .returning()
   await audit(tx, actor, { action: 'create', entity: 'call', entityId: call.id })
   if (!opts.quiet) await thankForEnquiry(tx, branchId, person.id) // quiet: a bulk upload sends nothing
+  if (!opts.quiet) await sendCategoryMessage(tx, { categoryId: call.categoryId, branchId, personId: person.id, courseId: call.courseId, departmentId: call.departmentId })
   return { call, person }
 }
 
@@ -382,6 +389,7 @@ export async function updateCall(tx: Tx, actor: Actor, raw: UpdateCallInput) {
   if (!before) throw new Error('Call not found')
   const after = { departmentId: input.departmentId ?? null, courseId: input.courseId ?? null, proposedFee: input.proposedFee ?? null, remarks: input.remarks ?? null, categoryId: input.categoryId ?? null, ...(input.groupSize === undefined ? {} : { groupSize: input.groupSize }), ...callLeadColumns(input, input.followUpDate), ...(input.calledAt ? { calledAt: new Date(input.calledAt) } : {}) }
   await tx.update(calls).set(after).where(eq(calls.id, id))
+  if (after.categoryId && after.categoryId !== before.categoryId) await sendCategoryMessage(tx, { categoryId: after.categoryId, branchId: before.branchId, personId: before.personId, courseId: after.courseId, departmentId: after.departmentId })
   await audit(tx, actor, { action: 'update', entity: 'call', entityId: id, before: { calledAt: before.calledAt, departmentId: before.departmentId, courseId: before.courseId, proposedFee: before.proposedFee, status: before.status, remarks: before.remarks, followUpDate: before.followUpDate }, after })
 }
 

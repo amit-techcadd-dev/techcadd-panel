@@ -15,14 +15,17 @@ const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', {
 const KIND: Record<LeadCategoryMember['kind'], [string, string]> = { call: ['Random call', 'status-blue'], lead: ['Lead', 'status-amber'], visited: ['Visited enquiry', 'status-green'] }
 
 /** The lead categories with how many calls, leads and visited enquiries sit in each. Head office adds and switches them off. */
-export function LeadCategoriesPanel({ categories, canEdit, notify }: { categories: LeadCategoryCount[]; canEdit: boolean; notify: (m: string) => void }) {
+/** A WhatsApp campaign a category can send (Bulk WhatsApp -> Set up campaigns). */
+export type CategoryCampaign = { id: string; label: string; campaign: string }
+
+export function LeadCategoriesPanel({ categories, campaigns = [], canEdit, notify }: { categories: LeadCategoryCount[]; campaigns?: CategoryCampaign[]; canEdit: boolean; notify: (m: string) => void }) {
   const [adding, setAdding] = useState(false)
   const [pending, start] = useTransition()
   const total = categories.reduce((n, c) => n + c.total, 0)
   return (
     <section className="page-container table-page">
       <div className="page-heading">
-        <div><p className="eyebrow">Overview / Lead categories</p><h1>Lead categories</h1><p className="subheading">Each random call, lead or visited enquiry sits in one category at a time. Open View to see everyone in a category.</p></div>
+        <div><p className="eyebrow">Overview / Lead categories</p><h1>Lead categories</h1><p className="subheading">Each random call, lead or visited enquiry sits in one category at a time. Open View to see everyone in a category. When a random call or lead is saved in a category (or moved into it), that category&apos;s WhatsApp campaign goes to the person at once, once per category.</p></div>
         <div className="heading-actions">{canEdit && <button className="button primary" onClick={() => setAdding(true)}><Plus size={17} /> Add category</button>}</div>
       </div>
       <div className="table-summary">
@@ -32,12 +35,22 @@ export function LeadCategoriesPanel({ categories, canEdit, notify }: { categorie
       <div className="panel table-panel">
         <div className="table-scroll">
           <table>
-            <thead><tr><th>S.No.</th><th>Category</th><th>Random calls</th><th>Leads</th><th>Visited enquiries</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th>S.No.</th><th>Category</th><th>WhatsApp campaign</th><th>Random calls</th><th>Leads</th><th>Visited enquiries</th><th>Total</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               {categories.map((c, i) => (
                 <tr key={c.id}>
                   <td>{i + 1}</td>
                   <td><strong>{c.name}</strong></td>
+                  <td>
+                    {canEdit ? (
+                      <select className={`toolbar-select${c.campaignId ? ' is-set' : ''}`} value={c.campaignId ?? ''} disabled={pending} aria-label={`WhatsApp campaign of ${c.name}`}
+                        onChange={(e) => { const v = e.target.value; if (v) start(async () => { const res = await updateLeadCategoryAction({ id: c.id, campaignId: v }); notify(res.ok ? `${c.name}: WhatsApp campaign changed` : res.error) }) }}>
+                        {!c.campaignId && <option value="">Not set: choose one</option>}
+                        {c.campaignId && !campaigns.some((w) => w.id === c.campaignId) && <option value={c.campaignId}>{c.campaign ?? 'Current campaign'} (switched off)</option>}
+                        {campaigns.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}
+                      </select>
+                    ) : c.campaign ?? <span className="text-amber">Not set</span>}
+                  </td>
                   <td>{c.calls}</td>
                   <td>{c.leads}</td>
                   <td>{c.visited}</td>
@@ -52,24 +65,25 @@ export function LeadCategoriesPanel({ categories, canEdit, notify }: { categorie
                   </td>
                 </tr>
               ))}
-              {!categories.length && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{canEdit ? 'No lead categories yet. Click Add category to make the first one.' : 'No lead categories yet. Head office adds them.'}</td></tr>}
+              {!categories.length && <tr><td colSpan={9} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{canEdit ? 'No lead categories yet. Click Add category to make the first one.' : 'No lead categories yet. Head office adds them.'}</td></tr>}
             </tbody>
           </table>
         </div>
       </div>
-      {adding && <AddCategory onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
+      {adding && <AddCategory campaigns={campaigns} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
     </section>
   )
 }
 
-function AddCategory({ onClose, onDone }: { onClose: () => void; onDone: (m: string) => void }) {
+function AddCategory({ campaigns, onClose, onDone }: { campaigns: CategoryCampaign[]; onClose: () => void; onDone: (m: string) => void }) {
   const [name, setName] = useState('')
+  const [campaignId, setCampaignId] = useState('')
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   function submit(e: React.FormEvent) {
     e.preventDefault()
     start(async () => {
-      const res = await addLeadCategoryAction(name)
+      const res = await addLeadCategoryAction(name, campaignId)
       if (!res.ok) return setError(res.error)
       onDone(`Lead category "${name.trim()}" added`)
     })
@@ -80,6 +94,13 @@ function AddCategory({ onClose, onDone }: { onClose: () => void; onDone: (m: str
         <p className="section-hint" style={{ margin: '-8px 0 14px' }}>Staff can then pick this category on random calls, leads and visited enquiries.</p>
         <div className="form-grid" style={{ gridTemplateColumns: '1fr' }}>
           <label>Category name<span className="required-mark">*</span><input value={name} autoFocus required minLength={2} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="e.g. Hot lead" /></label>
+          <label>AiSensy WhatsApp campaign<span className="required-mark">*</span>
+            <select required value={campaignId} onChange={(e) => setCampaignId(e.target.value)}>
+              <option value="" disabled>{campaigns.length ? 'Choose the campaign sent to this category' : 'No campaign yet: add one under Bulk WhatsApp -> Set up campaigns'}</option>
+              {campaigns.map((w) => <option key={w.id} value={w.id}>{w.label} ({w.campaign})</option>)}
+            </select>
+            <small className="reg-note">Sent on WhatsApp to each person the moment a random call or lead is saved in this category (once per person). Only campaigns that use the name, branch and course are offered.</small>
+          </label>
         </div>
         <Err msg={error} />
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save category'}</button></div>

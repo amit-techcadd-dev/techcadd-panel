@@ -1155,6 +1155,7 @@ import {
   otherBranchTrainers,
   requestTrainer,
 } from "@/modules/academics/trainer-requests";
+import { rateMyClass, type RatingInput } from "@/modules/academics/class-ratings";
 import {
   addAssessment,
   addBatchMember,
@@ -1648,12 +1649,12 @@ export async function setUserActiveAction(userId: string, active: boolean) {
   return res;
 }
 
-export async function addLeadCategoryAction(name: string) {
+export async function addLeadCategoryAction(name: string, campaignId: string) {
   const gate = await branchEmailGate();
   if (gate) return gate;
   const { actor } = await getActor();
   const res = await run(() =>
-    withTenant(actor, (tx) => addLeadCategory(tx, actor, name)),
+    withTenant(actor, (tx) => addLeadCategory(tx, actor, name, campaignId)),
   );
   if (res.ok) revalidatePath("/", "layout");
   return res;
@@ -1663,6 +1664,7 @@ export async function updateLeadCategoryAction(input: {
   id: string;
   name?: string;
   isActive?: boolean;
+  campaignId?: string;
 }) {
   const gate = await branchEmailGate();
   if (gate) return gate;
@@ -2375,6 +2377,15 @@ export async function queryMyLeadsAction(query: ListQuery, page: number) {
 }
 
 /** Student portal: names their capstone project (title and tools) for the trainer to check. */
+export async function rateMyClassAction(input: RatingInput) {
+  const { actor } = await getActor();
+  const res = await run(async () => {
+    await withTenant(actor, (tx) => rateMyClass(tx, actor, input));
+  });
+  if (res.ok) revalidatePath("/");
+  return res;
+}
+
 export async function submitMyProjectAction(
   registrationId: string,
   project: ProjectInput,
