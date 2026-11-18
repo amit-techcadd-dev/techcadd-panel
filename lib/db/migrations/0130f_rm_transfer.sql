@@ -3,7 +3,7 @@
 -- (Settings → Rules: the day, the hour, and the later days after a hold). The counselor may hold it twice (to day 7,
 -- then day 10); after that it goes. Registered, dead (and not joined) ones never go. A counselor can also send one
 -- now, and ask for one back after it went (the RM team says yes or no). Every step is kept in lead_handovers.
--- Only records added from the day this was switched on (settings rm.since) are moved by themselves.
+-- Only records added on or after 15 Nov 2026 (settings rm.since) are moved by themselves; older ones never are.
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS rm_at timestamptz;--> statement-breakpoint
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS rm_from uuid REFERENCES users(id);--> statement-breakpoint
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS hold_count smallint NOT NULL DEFAULT 0;--> statement-breakpoint
@@ -41,6 +41,6 @@ CREATE POLICY lead_handovers_write ON lead_handovers FOR INSERT WITH CHECK (app_
 CREATE POLICY lead_handovers_decide ON lead_handovers FOR UPDATE USING (app_is_super() OR branch_id = app_branch()) WITH CHECK (app_is_super() OR branch_id = app_branch());--> statement-breakpoint
 CREATE POLICY student_deny ON lead_handovers AS RESTRICTIVE FOR ALL USING (app_role() <> 'student');--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ON lead_handovers TO techcadd_app;--> statement-breakpoint
--- the day the moving starts: older calls and leads are left where they are
-INSERT INTO settings (key, value) SELECT 'rm.since', to_jsonb(to_char(now() at time zone 'Asia/Kolkata', 'YYYY-MM-DD'))
-WHERE NOT EXISTS (SELECT 1 FROM settings WHERE branch_id IS NULL AND key = 'rm.since');
+-- the day the moving starts: calls and leads that came before 15 Nov 2026 are left where they are
+DELETE FROM settings WHERE branch_id IS NULL AND key = 'rm.since';--> statement-breakpoint
+INSERT INTO settings (key, value) VALUES ('rm.since', '"2026-11-15"');

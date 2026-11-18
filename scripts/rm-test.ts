@@ -88,6 +88,17 @@ async function main() {
       check('the history has the whole story', ['Random call taken', 'Moved to the RM team', 'Asked to get it back', 'Given back'].every((w) => hist.some((h) => h.what.startsWith(w))), hist.map((h) => h.what).join(' | '))
       const lh = await leadHistory(tx, m, { kind: 'enquiry', id: kept.enquiry.id })
       check('holds are in the history with their remarks', lh.filter((h) => h.what.startsWith('Held')).length === 2 && lh.some((h) => h.note === 'Coming Saturday'))
+
+      // only what came on or after the start day (rm.since) moves: an older one stays, however old
+      await applyTenant(tx, c)
+      const before = await logCall(tx, c, { person: { firstName: 'Before', phone: '9000000306' }, calledAt: daysAgo(8).toISOString() })
+      const after = await logCall(tx, c, { person: { firstName: 'After', phone: '9000000307' }, calledAt: daysAgo(5).toISOString() })
+      await tx.execute(sql`reset role`)
+      await tx.execute(sql`update settings set value = to_jsonb(to_char(now() at time zone 'Asia/Kolkata' - interval '6 days', 'YYYY-MM-DD')) where branch_id is null and key = 'rm.since'`)
+      await transferDueIn(tx)
+      await applyTenant(tx, c)
+      check('a call from before the start day never moves', !(await rmAt('calls', before.call.id)).rm_at)
+      check('one from after the start day does', !!(await rmAt('calls', after.call.id)).rm_at)
       throw new Rollback()
     })
   } catch (e) { if (!(e instanceof Rollback)) { console.error(e); failed++ } }

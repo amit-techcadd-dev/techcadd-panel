@@ -5,6 +5,7 @@
 //   - A counselor may send one now ("Transfer to RM"), and ask for one back after it went; the RM team says yes or no.
 //   - The RM team gives each to a telecaller here or under Lead Distribution (they are unassigned once with the RM team).
 // Every step (moved, held, asked back, returned, given to) is kept in lead_handovers with its remark.
+// Only calls and leads that came on or after settings rm.since (15 Nov 2026) move by themselves; older ones never do.
 import { sql, type SQL } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
