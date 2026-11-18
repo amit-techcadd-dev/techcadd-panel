@@ -1,4 +1,5 @@
 'use client'
+import Link from 'next/link'
 
 import { useState, useTransition } from 'react'
 import { Building2, KeyRound, Plus, Power, PowerOff, ShieldCheck, X } from 'lucide-react'
@@ -20,7 +21,9 @@ import { bulkDeleteUsersAction } from '@/app/bulk-actions'
 /** A role this viewer may hand out (computed on the server: no privilege escalation). */
 export type RoleOpt = { key: string; name: string; kind: string; description: string | null; grantable: boolean; /** works without a branch */ noBranch?: boolean }
 
-export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canStaffLogins = canCreate, canPartner = false, canEdit, can = { roles: canEdit, password: canEdit, status: canEdit, delete: canEdit }, canBranches, currentUserId, actingBranchId, notify }: {
+export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canStaffLogins = canCreate, canPartner = false, canEdit, can = { roles: canEdit, password: canEdit, status: canEdit, delete: canEdit }, canBranches, currentUserId, actingBranchId, canProfile = false, notify }: {
+  /** "See staff performance": the name opens the person's page */
+  canProfile?: boolean
   rows: StaffRow[]; roles: RoleOpt[]; branches: { id: string; code: string; name: string; status?: string }[]; isSuper: boolean; canCreate: boolean; canEdit: boolean
   /** each power over a login is its own tick (Users & staff) */
   can?: { roles: boolean; password: boolean; status: boolean; delete: boolean }
@@ -87,7 +90,7 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canStaff
               {list.rows.map((u) => (
                 <tr key={u.id} className={sel.isOn(u.id) ? 'row-picked' : undefined}>
                   {picks && <SelectTd sel={sel} id={u.id} label={u.name} disabled={!sel.canPick(u)} />}
-                  <td><strong>{u.name}</strong>{u.phone && <small style={{ display: 'block' }}>{u.phone}</small>}</td>
+                  <td>{canProfile && !u.roles.includes('student') ? <Link href={`/users/${u.id}`} prefetch={false} className="lead-name-link" title="Open: everything this person did (leads, admissions, classes, students…)"><strong>{u.name}</strong></Link> : <strong>{u.name}</strong>}{u.phone && <small style={{ display: 'block' }}>{u.phone}</small>}</td>
                   <td>{u.email}</td>
                   <td style={{ whiteSpace: 'normal', maxWidth: 260 }}>{u.roles.map(label).join(', ')}</td>
                   <td style={{ whiteSpace: 'normal', maxWidth: 220 }}>

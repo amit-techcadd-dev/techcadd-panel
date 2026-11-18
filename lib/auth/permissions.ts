@@ -236,6 +236,7 @@ const SPEC: Record<Resource, Spec> = {
   report: { label: 'Dashboard & reports', about: 'The dashboard numbers, the reports and the graphs.', actions: {
     read: ['See', 'See the dashboard, reports and graphs: leads, admissions, students (money only with “See money”).'],
     money: ['See money', 'See fees collected, dues and money by branch, course and payment mode.'],
+    staff: ['See staff performance', 'Open a staff member from Users & Staff: their leads, admissions, sent to the RM team, classes, syllabus, project help and students, for any month (money only with “See money”, ratings only with “See class ratings”).'],
     export: ['Download', 'Download reports and leaderboards (Excel / CSV).'],
   } },
   audit: { label: 'Logs', about: 'The record of who did what, and when.', actions: {

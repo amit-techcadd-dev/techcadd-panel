@@ -11,7 +11,7 @@ export default async function Page() {
   const staff = await withTenant(actor, (tx) => listUsers(tx, actor))
   return <Screen name="users" props={{
     rows: staff, branches: b.branches, isSuper, canCreate: ok('create', 'user') || ok('create', 'b2b'), canStaffLogins: ok('create', 'user'), canPartner: ok('create', 'b2b'), canEdit: ok('update', 'user') || ok('roles', 'user') || ok('password', 'user') || ok('status', 'user') || ok('delete', 'user'),
-    can: { roles: ok('roles', 'user'), password: ok('password', 'user'), status: ok('status', 'user'), delete: ok('delete', 'user') }, canBranches: ok('staff', 'branch'), currentUserId: actor.userId, actingBranchId: actor.branchId,
+    can: { roles: ok('roles', 'user'), password: ok('password', 'user'), status: ok('status', 'user'), delete: ok('delete', 'user') }, canBranches: ok('staff', 'branch'), currentUserId: actor.userId, canProfile: ok('staff', 'report'), actingBranchId: actor.branchId,
     roles: b.roleRows.map((r) => ({ key: r.key, name: r.name, kind: r.kind, description: r.description, noBranch: r.noBranch, grantable: mayGrant({ isSuper, perms: actor.perms ?? [] }, r) })),
   }} />
 }
