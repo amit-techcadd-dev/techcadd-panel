@@ -33,8 +33,10 @@ async function main() {
       const [tel] = await tx.insert(users).values({ branchId: a.id, name: 'RM Telecaller', email: 'rmt@test.invalid', passwordHash: 'x' }).returning()
       await tx.execute(sql`insert into user_roles (user_id, role) values (${tel.id}, 'telecaller'), (${cou.id}, 'counselor')`)
       const [mgr] = await tx.insert(users).values({ branchId: a.id, name: 'RM Head', email: 'rmh@test.invalid', passwordHash: 'x' }).returning()
+      // the branch's RM Team user: what moves lands in their login
+      await tx.execute(sql`insert into user_roles (user_id, role) values (${mgr.id}, 'rm_team')`)
       const c: Actor = { userId: cou.id, role: 'counselor', branchId: a.id }
-      const m: Actor = { userId: mgr.id, role: 'branch_manager', branchId: a.id }
+      const m: Actor = { userId: mgr.id, role: 'rm_team', branchId: a.id }
       await applyTenant(tx, c)
       // a call 5 days old (due), one 1 day old (not yet), a lead 5 days old that is dead, one registered-like (joined), one held
       const old = await logCall(tx, c, { person: { firstName: 'Old', phone: '9000000301' }, calledAt: daysAgo(5).toISOString() })
@@ -57,7 +59,8 @@ async function main() {
       const rmAt = async (t: 'calls' | 'enquiries', id: string) => (await tx.execute<{ rm_at: string | null; assigned_to: string | null; rm_from: string | null }>(sql`select rm_at::text, assigned_to, rm_from from ${sql.raw(t)} where id = ${id}`)).rows[0]
       check('the 5-day-old call went to the RM team', !!(await rmAt('calls', old.call.id)).rm_at, JSON.stringify(moved))
       check('...taken from the counselor', (await rmAt('calls', old.call.id)).rm_from === cou.id)
-      check('the 5-day-old lead went, and is nobody’s now', !!(await rmAt('enquiries', lead5.enquiry.id)).rm_at && (await rmAt('enquiries', lead5.enquiry.id)).assigned_to === null)
+      check('the 5-day-old lead went to the RM user’s login', !!(await rmAt('enquiries', lead5.enquiry.id)).rm_at && (await rmAt('enquiries', lead5.enquiry.id)).assigned_to === mgr.id)
+      check('...and so did the call', (await rmAt('calls', old.call.id)).assigned_to === mgr.id)
       check('a fresh call stays', !(await rmAt('calls', fresh.call.id)).rm_at)
       check('a dead lead stays', !(await rmAt('enquiries', dead.enquiry.id)).rm_at)
       check('a held lead stays', !(await rmAt('enquiries', kept.enquiry.id)).rm_at)
@@ -68,13 +71,18 @@ async function main() {
       // the counselor sends the fresh one now
       await throws(tx, 'sending needs a remark', () => transferToRm(tx, c, { items: [{ kind: 'call', id: fresh.call.id }], note: '' }), /why/)
       await transferToRm(tx, c, { items: [{ kind: 'call', id: fresh.call.id }], note: 'Not picking up' })
-      check('sent now with a remark', !!(await rmAt('calls', fresh.call.id)).rm_at)
+      check('sent now with a remark, to the RM user', !!(await rmAt('calls', fresh.call.id)).rm_at && (await rmAt('calls', fresh.call.id)).assigned_to === mgr.id)
+      await applyTenant(tx, m)
+      const pool = await listTransferred(tx, m, { state: 'pool' })
+      check('the RM user sees them as not given out yet', pool.some((x) => x.id === lead5.enquiry.id && x.withId === mgr.id && !x.given))
+      await applyTenant(tx, c)
 
       // the RM team gives the lead to the telecaller; the counselor asks the call back; the RM team gives it back
       await applyTenant(tx, m)
       await throws(tx, 'a counselor cannot give out RM leads', () => assignFromRm(tx, c, { items: [{ kind: 'enquiry', id: lead5.enquiry.id }], userId: tel.id }), /Forbidden/)
       await assignFromRm(tx, m, { items: [{ kind: 'enquiry', id: lead5.enquiry.id }], userId: tel.id, note: 'Call today' })
       check('given to the telecaller', (await rmAt('enquiries', lead5.enquiry.id)).assigned_to === tel.id)
+      check('...and then counts as given out', (await listTransferred(tx, m, { state: 'given' })).some((x) => x.id === lead5.enquiry.id && x.given))
       await applyTenant(tx, c)
       await requestBack(tx, c, { kind: 'call', id: old.call.id, note: 'He called me back' })
       await throws(tx, 'asking twice is refused', () => requestBack(tx, c, { kind: 'call', id: old.call.id, note: 'again' }), /Already asked/)
@@ -99,6 +107,12 @@ async function main() {
       await applyTenant(tx, c)
       check('a call from before the start day never moves', !(await rmAt('calls', before.call.id)).rm_at)
       check('one from after the start day does', !!(await rmAt('calls', after.call.id)).rm_at)
+      await tx.execute(sql`reset role`)
+      await tx.execute(sql`delete from user_roles where user_id = ${mgr.id} and role = 'rm_team'`)
+      await applyTenant(tx, c)
+      const lone = await logCall(tx, c, { person: { firstName: 'Lone', phone: '9000000308' } })
+      await transferToRm(tx, c, { items: [{ kind: 'call', id: lone.call.id }], note: 'No answer' })
+      check('no RM user in the branch: it waits unassigned', !!(await rmAt('calls', lone.call.id)).rm_at && (await rmAt('calls', lone.call.id)).assigned_to === null)
       throw new Rollback()
     })
   } catch (e) { if (!(e instanceof Rollback)) { console.error(e); failed++ } }

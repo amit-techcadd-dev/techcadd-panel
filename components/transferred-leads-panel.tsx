@@ -12,7 +12,7 @@ import type { HistoryItem, TransferredRow } from '@/modules/leads/rm'
 type Person = { id: string; name: string; branch: string | null; open: number }
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 const day = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—')
-const STATES: [string, string][] = [['all', 'All'], ['pool', 'Not given out yet'], ['given', 'Given to someone'], ['requests', 'Asked back'], ['mine', 'Mine (from me / to me)']]
+const STATES: [string, string][] = [['all', 'All'], ['pool', 'With RM (not given to a telecaller yet)'], ['given', 'Given to a telecaller'], ['requests', 'Asked back'], ['mine', 'Mine (from me / to me)']]
 
 export function TransferredLeadsPanel({ rows, people, state, q, isRm, me, showBranch }: { rows: TransferredRow[]; people: Person[]; state: string; q: string; isRm: boolean; me: string; showBranch: boolean }) {
   const router = useNavRouter()
@@ -27,6 +27,7 @@ export function TransferredLeadsPanel({ rows, people, state, q, isRm, me, showBr
   useEffect(() => { setPicked([]) }, [rows])
   const key = (r: TransferredRow) => `${r.kind}:${r.id}`
   const pool = rows.filter((r) => !r.registered)
+  // the RM user's own: what is with them and not given out yet comes first for them
   const say = (m: string) => { setModal(null); notifyToast(m); router.refresh() }
   return (
     <section className="page-container table-page">
@@ -37,7 +38,7 @@ export function TransferredLeadsPanel({ rows, people, state, q, isRm, me, showBr
       </div>
       <div className="table-summary">
         <div><strong>{rows.length}</strong><span>Shown</span></div>
-        <div><strong className="text-amber">{rows.filter((r) => !r.withId).length}</strong><span>Not given out yet</span></div>
+        <div><strong className="text-amber">{rows.filter((r) => !r.given).length}</strong><span>With RM, not given out yet</span></div>
         <div><strong className="text-red">{rows.filter((r) => r.request).length}</strong><span>Asked back</span></div>
         <div><strong className="text-green">{rows.filter((r) => r.registered).length}</strong><span>Registered</span></div>
       </div>
@@ -60,7 +61,7 @@ export function TransferredLeadsPanel({ rows, people, state, q, isRm, me, showBr
                   {showBranch && <td>{r.branch}</td>}
                   <td>{when(r.rmAt)}<small>{r.how === 'auto' ? 'By itself (not closed in time)' : r.how === 'manual' ? 'Sent by the counselor' : ''}</small></td>
                   <td>{r.from ?? '—'}</td>
-                  <td>{r.withName ? <strong>{r.withName}</strong> : <span className="status-badge status-amber"><span className="status-dot" />RM team (not given out)</span>}
+                  <td>{r.given ? <strong>{r.withName ?? '—'}</strong> : <span className="status-badge status-amber" title="Not given to a telecaller yet"><span className="status-dot" />{r.withName ? `RM: ${r.withName}` : 'RM team (no RM user in the branch)'}</span>}
                     {r.request && <small className="text-red" title={r.request.note ?? ''}>{r.request.by ?? 'Counselor'} asked it back: {r.request.note}</small>}</td>
                   <td>{r.registered ? <span className="status-badge status-green"><span className="status-dot" />Registered</span> : (r.status ?? '—').replace('_', ' ')}{r.nextFollowUp && <small>Next {day(r.nextFollowUp)}</small>}{r.remark && <small className="lead-remark" title={r.remark}>{r.remark}</small>}</td>
                   <td>

@@ -3,7 +3,9 @@
 //     team by itself at the hour set (12:00) on day 4 after it came (Settings → Rules). The counselor may hold it:
 //     the first hold keeps it to day 7, the second to day 10; then it goes. Registered, dead and not-joined ones stay.
 //   - A counselor may send one now ("Transfer to RM"), and ask for one back after it went; the RM team says yes or no.
-//   - The RM team gives each to a telecaller here or under Lead Distribution (they are unassigned once with the RM team).
+//   - It goes to the RM Team user of its branch (the role "RM Team"; with several, the one with the fewest open RM leads),
+//     in their own login (My leads, Transferred Leads), who gives it to a telecaller. A branch with no RM Team user:
+//     it waits unassigned for the branch manager / head office (anyone who may hand out leads).
 // Every step (moved, held, asked back, returned, given to) is kept in lead_handovers with its remark.
 // Only calls and leads that came on or after settings rm.since (15 Nov 2026) move by themselves; older ones never do.
 import { sql, type SQL } from 'drizzle-orm'
@@ -89,11 +91,20 @@ export async function transferDueIn(tx: Tx): Promise<{ calls: number; enquiries:
       update calls k set rm_at = now(), rm_from = due.owner, assigned_to = null from due where k.id = due.id
       returning k.id, k.branch_id, due.owner`)).rows
     const note = 'Not closed in time: moved to the RM team by itself'
-    for (const x of enq) await handover(tx, { kind: 'enquiry', id: x.id, branchId: x.branch_id, action: 'transfer_auto', from: x.owner, by: null, note })
-    for (const x of calls) await handover(tx, { kind: 'call', id: x.id, branchId: x.branch_id, action: 'transfer_auto', from: x.owner, by: null, note })
+    for (const x of enq) await handover(tx, { kind: 'enquiry', id: x.id, branchId: x.branch_id, action: 'transfer_auto', from: x.owner, to: await toRmUser(tx, 'enquiry', x.id, x.branch_id), by: null, note })
+    for (const x of calls) await handover(tx, { kind: 'call', id: x.id, branchId: x.branch_id, action: 'transfer_auto', from: x.owner, to: await toRmUser(tx, 'call', x.id, x.branch_id), by: null, note })
     if (enq.length || calls.length) log.info('rm.transfer', { enquiries: enq.length, calls: calls.length })
     return { calls: calls.length, enquiries: enq.length }
   }
+}
+
+/** Puts a record just moved to the RM team in its branch's RM Team user's hands (their login); null when the branch has none. */
+async function toRmUser(tx: Tx, kind: LeadKind, id: string, branchId: string): Promise<string | null> {
+  const rm = (await tx.execute<{ id: string | null }>(sql`select app_rm_user_for(${branchId}::uuid) as id`)).rows[0]?.id ?? null
+  if (rm) await tx.execute(kind === 'enquiry'
+    ? sql`update enquiries set assigned_to = ${rm}, assigned_at = now(), updated_at = now() where id = ${id}`
+    : sql`update calls set assigned_to = ${rm}, assigned_at = now() where id = ${id}`)
+  return rm
 }
 
 type Handover = { kind: LeadKind; id: string; branchId: string; action: 'transfer_auto' | 'transfer_manual' | 'hold' | 'return_request' | 'returned' | 'assigned'; from?: string | null; to?: string | null; by: string | null; note?: string | null; status?: 'pending' | null }
@@ -135,7 +146,7 @@ export async function transferToRm(tx: Tx, actor: Actor, raw: { items: { kind: L
     if (!r.open) throw new Error('A registered, dead or not-joined lead is not sent to the RM team')
     if (it.kind === 'enquiry') await tx.execute(sql`update enquiries set rm_at = now(), rm_from = ${r.owner}, assigned_to = null, updated_at = now() where id = ${r.id}`)
     else await tx.execute(sql`update calls set rm_at = now(), rm_from = ${r.owner}, assigned_to = null where id = ${r.id}`)
-    await handover(tx, { kind: it.kind, id: r.id, branchId: r.branch_id, action: 'transfer_manual', from: r.owner, by: actor.userId, note: v.note })
+    await handover(tx, { kind: it.kind, id: r.id, branchId: r.branch_id, action: 'transfer_manual', from: r.owner, to: await toRmUser(tx, it.kind, r.id, r.branch_id), by: actor.userId, note: v.note })
     moved++
   }
   await audit(tx, actor, { action: 'rm_transfer', entity: 'lead', after: { items: v.items, note: v.note } })
@@ -212,6 +223,8 @@ export async function decideReturn(tx: Tx, actor: Actor, raw: { requestId: strin
 export type TransferredRow = {
   kind: LeadKind; id: string; ref: string | null; name: string; phone: string | null; course: string | null; branch: string
   rmAt: string; how: 'auto' | 'manual' | null; from: string | null; fromId: string | null; withName: string | null; withId: string | null
+  /** given to a telecaller (or back to the counselor) by the RM team; false = still with the RM team (its RM user, or nobody yet) */
+  given: boolean
   status: string | null; nextFollowUp: string | null; remark: string | null; registered: boolean
   request: { id: string; by: string | null; byId: string; note: string | null; at: string } | null
 }
@@ -235,20 +248,22 @@ export async function listTransferred(tx: Tx, actor: Actor, opts: { state?: stri
     )
     select x.*, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, b.name as branch, uf.name as from_name, ua.name as with_name,
       (select h.action from lead_handovers h where (h.call_id = x.id or h.enquiry_id = x.id) and h.action in ('transfer_auto', 'transfer_manual') order by h.created_at desc limit 1) as how,
-      rq.id as rq_id, rq.note as rq_note, rq.created_at::text as rq_at, rq.to_user as rq_by_id, urq.name as rq_by
+      rq.id as rq_id, rq.note as rq_note, rq.created_at::text as rq_at, rq.to_user as rq_by_id, urq.name as rq_by,
+      exists (select 1 from lead_handovers g where (g.call_id = x.id or g.enquiry_id = x.id) and g.action in ('assigned', 'returned') and g.created_at >= x.rm_at) as given
     from x join persons p on p.id = x.person_id join branches b on b.id = x.branch_id
       left join users uf on uf.id = x.rm_from left join users ua on ua.id = x.assigned_to
       left join lateral (select h.* from lead_handovers h where (h.call_id = x.id or h.enquiry_id = x.id) and h.status = 'pending' order by h.created_at desc limit 1) rq on true
       left join users urq on urq.id = rq.to_user
     where (${wb}::uuid is null or x.branch_id = ${wb}::uuid)
-      and (${st} = 'all' or (${st} = 'pool' and x.assigned_to is null) or (${st} = 'given' and x.assigned_to is not null)
+      and (${st} = 'all' or (${st} = 'pool' and not exists (select 1 from lead_handovers g where (g.call_id = x.id or g.enquiry_id = x.id) and g.action in ('assigned', 'returned') and g.created_at >= x.rm_at))
+        or (${st} = 'given' and exists (select 1 from lead_handovers g where (g.call_id = x.id or g.enquiry_id = x.id) and g.action in ('assigned', 'returned') and g.created_at >= x.rm_at))
         or (${st} = 'requests' and rq.id is not null) or (${st} = 'mine' and (x.rm_from = ${actor.userId} or x.assigned_to = ${actor.userId})))
       and (${like}::text is null or p.first_name ilike ${like} or p.last_name ilike ${like} or p.phone ilike ${like} or x.ref ilike ${like})
-    order by (rq.id is null), (x.assigned_to is not null), x.rm_at desc limit 500`)).rows
+    order by (rq.id is null), x.rm_at desc limit 500`)).rows
   return rows.map((r: Record<string, never>): TransferredRow => ({
     kind: r.kind, id: r.id, ref: r.ref, name: r.name, phone: r.phone, course: r.course, branch: r.branch,
     rmAt: new Date(r.rm_at).toISOString(), how: r.how === 'transfer_auto' ? 'auto' : r.how === 'transfer_manual' ? 'manual' : null,
-    from: r.from_name, fromId: r.rm_from, withName: r.with_name, withId: r.assigned_to, status: r.status, nextFollowUp: r.next_follow_up, remark: r.remark, registered: !!r.registered,
+    from: r.from_name, fromId: r.rm_from, withName: r.with_name, withId: r.assigned_to, given: !!r.given, status: r.status, nextFollowUp: r.next_follow_up, remark: r.remark, registered: !!r.registered,
     request: r.rq_id ? { id: r.rq_id, by: r.rq_by, byId: r.rq_by_id, note: r.rq_note, at: new Date(r.rq_at).toISOString() } : null,
   }))
 }
@@ -266,7 +281,7 @@ export async function leadHistory(tx: Tx, actor: Actor, raw: { kind: LeadKind; i
     where ${v.kind === 'call' ? sql`h.call_id` : sql`h.enquiry_id`} = ${v.id}`)).rows
   const out: HistoryItem[] = hand.map((h) => ({
     at: new Date(h.at).toISOString(),
-    what: `${ACT[h.action] ?? h.action}${h.action === 'assigned' && h.to ? ` ${h.to}` : ''}${h.from && h.action.startsWith('transfer') ? ` (from ${h.from})` : ''}${h.status === 'pending' ? ' · waiting for the RM team' : h.status === 'approved' ? ' · given back' : h.status === 'rejected' ? ' · refused' : ''}`,
+    what: `${ACT[h.action] ?? h.action}${h.action === 'assigned' && h.to ? ` ${h.to}` : ''}${h.from && h.action.startsWith('transfer') ? ` (from ${h.from})` : ''}${h.to && h.action.startsWith('transfer') ? `: with ${h.to} (RM)` : ''}${h.status === 'pending' ? ' · waiting for the RM team' : h.status === 'approved' ? ' · given back' : h.status === 'rejected' ? ' · refused' : ''}`,
     by: h.by ?? (h.action === 'transfer_auto' ? 'Panel' : null), note: [h.note, h.decision && `RM team: ${h.decision}`].filter(Boolean).join('\n') || null,
   }))
   if (v.kind === 'call') {
