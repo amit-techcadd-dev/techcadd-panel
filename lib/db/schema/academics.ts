@@ -134,6 +134,10 @@ export const certificates = pgTable(
     courseTitle: text('course_title'),
     tools: text('tools').array(),
     toolsLabel: text('tools_label'), // 'Tools' or 'Modules'
+    // corrections before it is locked (migration 0130g): what it prints instead (null = the issue date / the registration's own)
+    issuedOn: date('issued_on'), joinedOn: date('joined_on'), endedOn: date('ended_on'), hours: integer('hours'),
+    lockedAt: ts('locked_at'), // printed (or locked by hand): nothing printed changes after this
+    lockedBy: uuid('locked_by').references(() => users.id),
   },
   (t) => [
     uniqueIndex('certificates_live_uq').on(t.registrationId).where(sql`NOT is_revoked`),

@@ -426,8 +426,10 @@ export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verific
       order by approved_at desc limit 1`)).rows
     return {
       found: true, revoked: c.isRevoked, revokedReason: c.revokedReason, certNo: c.certNo,
-      name: `${row.first} ${row.last ?? ''}`.trim(), course: (row.mergedName ? row.course : c.courseTitle) ?? row.course ?? row.dept, branch: row.branch, issuedAt: c.issuedAt.toISOString(),
-      projectCertificate: row.project, department: row.dept, joined: row.joined, ended: row.ended, durationWeeks: row.weeks, hours: row.hours, durationLabel: durationLabel(row.durValue, row.durUnit),
+      // corrected before it was locked (modules/certificates/edit.ts): the issue date, course dates and hours it prints
+      name: `${row.first} ${row.last ?? ''}`.trim(), course: (row.mergedName ? row.course : c.courseTitle) ?? row.course ?? row.dept, branch: row.branch,
+      issuedAt: c.issuedOn ? new Date(`${c.issuedOn}T12:00:00+05:30`).toISOString() : c.issuedAt.toISOString(),
+      projectCertificate: row.project, department: row.dept, joined: c.joinedOn ?? row.joined, ended: c.endedOn ?? row.ended, durationWeeks: row.weeks, hours: c.hours ?? row.hours, durationLabel: durationLabel(row.durValue, row.durUnit),
       modules: c.tools?.length ? c.tools : wording?.tools ?? [],
       toolsLabel: c.tools?.length ? c.toolsLabel ?? 'Tools' : wording?.toolsLabel ?? 'Tools',
       project: cap ? { title: namedProject(cap.title), tools: cap.tools ? cap.tools.split(',').map((t) => t.trim()).filter(Boolean) : [] } : null,

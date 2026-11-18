@@ -7,7 +7,9 @@
 // Filters and search live in the address, so a view can be bookmarked.
 import { useEffect, useState, useTransition } from 'react'
 import { usePathname } from 'next/navigation'
-import { AlertTriangle, Ban, CheckCircle2, FileBadge, QrCode, RotateCcw, Search, Send, ShieldCheck, Wrench, X } from 'lucide-react'
+import { AlertTriangle, Ban, CheckCircle2, FileBadge, Lock, Pencil, QrCode, RotateCcw, Search, Send, ShieldCheck, Wrench, X } from 'lucide-react'
+import { certificateForEditAction, editCertificateAction, lockCertificateAction } from '@/app/actions'
+import type { CertEdit } from '@/modules/certificates/edit'
 import { approveCertificateAction, bulkIssueCertificatesAction, certificateWordingAction, clearCertificateFeesAction, fixAndIssueCertificateAction, setVerifyPageModeAction, rejectCertificateAction, removeRecordAction, requestCertificateAction, revokeCertificateAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
 import { Stat } from '@/components/summary-cards'
@@ -49,6 +51,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
   const [busy, setBusy] = useState<string | null>(null)
   const [rejecting, setRejecting] = useState<CertDeskRow | null>(null)
   const [revoking, setRevoking] = useState<CertDeskRow | null>(null)
+  const [editing, setEditing] = useState<CertDeskRow | null>(null)
   const [asking, setAsking] = useState<CertDeskRow | null>(null) // the request form: the course name and tools to print
   const [fixing, setFixing] = useState<CertDeskRow | null>(null) // head office: complete what is missing and issue
   const [picked, setPicked] = useState<Set<string>>(new Set()) // head office: students ticked for bulk issue
@@ -212,6 +215,9 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
                         ? <button className="button primary small" disabled={pending || r.blockers.length > 0} title={r.blockers.length ? `Not yet: ${r.blockers.join(' · ')}` : 'Request a new certificate (a new number); then issue it as usual'} onClick={() => setAsking(r)}><RotateCcw size={14} /> Issue again</button>
                         : <small>The branch can request it again</small>)}
                       {can.fix && r.stage !== 'issued' && <button className="button secondary small" disabled={pending} title="Head office: set what is missing (course end date, attendance, project), the course name and the issue date, then issue" onClick={() => setFixing(r)}><Wrench size={14} /> {r.blockers.length ? 'Complete & issue' : 'Issue (name / date)'}</button>}
+                      {r.stage === 'issued' && !r.locked && can.issue && <button className="filter-button" disabled={pending} title="Not printed yet: correct the course name, tools, issue date, course dates or hours" onClick={() => setEditing(r)}><Pencil size={14} /> Edit</button>}
+                      {r.stage === 'issued' && !r.locked && can.issue && <button className="filter-button" disabled={pending} title="Lock it: nothing it prints can change after this (printing locks it by itself). To change a locked one, revoke it and issue again." onClick={() => act(r.certificateId!, () => lockCertificateAction(r.certificateId!), `Certificate ${r.certNo} locked`)}><Lock size={14} /> Lock</button>}
+                      {r.stage === 'issued' && r.locked && <span className="status-badge status-slate" title="Printed or locked: to change it, revoke it and issue again"><Lock size={11} /> Locked</span>}
                       {r.stage === 'issued' && can.revoke && <button className="filter-button" disabled={pending} title="Head office: the certificate stops being valid and the student no longer sees it" onClick={() => setRevoking(r)}><Ban size={14} /> Revoke</button>}
                       {r.verificationHash && <a className="filter-button" href={`/verify/${r.verificationHash}/certificate`} target="_blank" rel="noreferrer">{r.revoked ? 'View revoked' : 'Print / verify'}</a>}
                       {r.verificationHash && !r.revoked && r.projectCertificate && <a className="filter-button" href={`/verify/${r.verificationHash}/certificate?kind=project`} target="_blank" rel="noreferrer">Project certificate</a>}
@@ -226,6 +232,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
       </div>
 
       {revoking && <RevokeModal row={revoking} onClose={() => setRevoking(null)} onDone={() => { setRevoking(null); router.refresh() }} />}
+      {editing && <EditCertModal row={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); router.refresh() }} />}
       {rejecting && <RejectModal row={rejecting} onClose={() => setRejecting(null)} onDone={() => { setRejecting(null); router.refresh() }} />}
       {bulk && <BulkModal rows={d.rows.filter((r) => picked.has(r.registrationId))} onClose={() => setBulk(false)} onDone={(m) => { setBulk(false); setPicked(new Set()); notify(m); router.refresh() }} />}
       {fixing && <FixModal row={fixing} onClose={() => setFixing(null)} onDone={(m) => { setFixing(null); notify(m); router.refresh() }} />}
@@ -235,6 +242,43 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
 }
 
 /** Head office revokes an issued certificate, with the reason (shown on its verify page). */
+/** Corrects an issued certificate that is not printed (locked) yet. */
+function EditCertModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () => void; onDone: () => void }) {
+  const notify = useNotify()
+  const [c, setC] = useState<CertEdit | null>(null)
+  const [tools, setTools] = useState('')
+  const [err, setErr] = useState('')
+  const [pending, start] = useTransition()
+  useEffect(() => { certificateForEditAction(row.certificateId!).then((r) => { if (!r.ok) return setErr(r.error); setC(r.data!); setTools(r.data!.tools.join(', ')) }) }, [row.certificateId])
+  const set = (p: Partial<CertEdit>) => setC((x) => (x ? { ...x, ...p } : x))
+  return (
+    <Modal title={`Edit certificate ${row.certNo} — ${row.name}`} onClose={onClose}>
+      {!c && !err && <p className="section-hint">Loading…</p>}
+      {c && (
+        <form onSubmit={(e) => { e.preventDefault(); start(async () => {
+          const res = await editCertificateAction(c.id, { courseTitle: c.courseTitle, tools: tools.split(',').map((t) => t.trim()).filter(Boolean), toolsLabel: c.toolsLabel === 'Modules' ? 'Modules' : 'Tools', issuedOn: c.issuedOn, joinedOn: c.joinedOn, endedOn: c.endedOn || null, hours: c.hours || null })
+          if (!res.ok) return setErr(res.error)
+          notify(`Certificate ${row.certNo} corrected`); onDone()
+        }) }}>
+          <p className="section-hint" style={{ margin: '-8px 0 14px' }}>Not printed yet, so it can still be corrected. The number and the QR link stay the same. Once printed (or locked) it cannot change: revoke it and issue again.</p>
+          <div className="form-grid">
+            <label style={{ gridColumn: '1 / -1' }}>Course name printed<span className="required-mark">*</span><input required minLength={2} maxLength={150} value={c.courseTitle} onChange={(e) => set({ courseTitle: e.target.value })} /></label>
+            <label>Issue date<span className="required-mark">*</span><input type="date" required value={c.issuedOn} max={new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)} onChange={(e) => set({ issuedOn: e.target.value })} /></label>
+            <label>Hours<input type="number" min={1} max={10000} value={c.hours ?? ''} onChange={(e) => set({ hours: e.target.value ? Number(e.target.value) : null })} placeholder="Not printed" /></label>
+            <label>Course from<span className="required-mark">*</span><input type="date" required value={c.joinedOn} onChange={(e) => set({ joinedOn: e.target.value })} /></label>
+            <label>Course to<input type="date" value={c.endedOn ?? ''} min={c.joinedOn} onChange={(e) => set({ endedOn: e.target.value || null })} /></label>
+            <label>Listed as<select value={c.toolsLabel} onChange={(e) => set({ toolsLabel: e.target.value })}><option>Tools</option><option>Modules</option></select></label>
+            <label style={{ gridColumn: '1 / -1' }}>{c.toolsLabel} (comma separated)<input value={tools} maxLength={1500} onChange={(e) => setTools(e.target.value)} placeholder="e.g. AutoCAD, Revit, 3ds Max" /></label>
+          </div>
+          <Err msg={err} />
+          <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save corrections'}</button></div>
+        </form>
+      )}
+      {!c && <Err msg={err} />}
+    </Modal>
+  )
+}
+
 function RevokeModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () => void; onDone: () => void }) {
   const notify = useNotify()
   const [reason, setReason] = useState('')

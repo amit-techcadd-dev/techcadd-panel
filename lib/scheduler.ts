@@ -23,6 +23,8 @@ async function tick() {
     const { deliverMessages, deliverWebhooks, runNamedJob } = await import('@/lib/job-registry')
     await deliverWebhooks().catch((e) => log.warn('scheduler.webhooks', { error: String(e) }))
     await deliverMessages().catch((e) => log.warn('scheduler.messages', { error: String(e) }))
+    // calls and leads whose time with the counselor is up go to the RM team (Settings → Rules)
+    await import('@/modules/leads/rm').then((m) => m.transferDueLeads()).catch((e) => log.warn('scheduler.rm', { error: String(e) }))
     const cfg = (await getConfig('jobs')).config
     if (cfg.scheduler !== 'panel') return
     const now = ist()

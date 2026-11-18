@@ -9,6 +9,7 @@ import { NOT_TRANSFERRED_IN } from '@/lib/report-filters'
 import { waitingToPrint } from '@/modules/certificates/printing'
 import { budgetStatus } from '@/modules/expenses/budgets'
 import { lowRatingsToday } from '@/modules/academics/class-ratings'
+import { pendingReturns } from '@/modules/leads/rm'
 
 export type HomeTile = { label: string; value: string; tone: 'blue' | 'amber' | 'green' | 'violet' | 'red'; goTo: string }
 export type HomeSection = { title: string; tiles: HomeTile[] }
@@ -31,6 +32,9 @@ export async function myAlerts(tx: Tx, actor: Actor): Promise<Alert[]> {
     if (Number(r?.n ?? 0) > 0) out.push({ label: 'IPs blocked for too many wrong passwords (last 24 h)', count: Number(r.n), tone: 'red', goTo: 'Sign-in Security' })
   }
   // overdue leads / fees that have climbed to this person (branch manager, head office)
+  // the RM team: counselors asking for a lead back
+  const back = await pendingReturns(tx, actor)
+  if (back) out.push({ label: 'Counselors asking for a lead back (RM team)', count: back, tone: 'amber', goTo: 'Transferred Leads' })
   const up = await escalatedToMe(tx, actor)
   if (up.leads) out.push({ label: 'Overdue leads escalated to you', count: up.leads, tone: 'red', goTo: 'Overdues' })
   if (up.fees) out.push({ label: 'Overdue fees escalated to you', count: up.fees, tone: 'red', goTo: 'Overdues' })

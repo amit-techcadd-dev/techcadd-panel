@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { type AnyPgColumn, boolean, date, index, integer, jsonb, numeric, pgEnum, pgTable, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+import { type AnyPgColumn, boolean, date, index, integer, jsonb, numeric, pgEnum, pgTable, smallint, text, timestamp, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { branches, courses, departments, leadCategories, lookups, users } from './core'
 import { b2bPartners } from './b2b'
 
@@ -82,6 +82,9 @@ export const calls = pgTable(
     assignedTo: uuid('assigned_to').references(() => users.id), // lead distribution: who follows this call up (may be in another branch)
     assignedAt: timestamp('assigned_at', { withTimezone: true }),
     groupSize: integer('group_size'), // a group of students: how many (null = one person; migration 0130c)
+    rmAt: timestamp('rm_at', { withTimezone: true }), // went to the RM team (modules/leads/rm.ts; migration 0130f)
+    rmFrom: uuid('rm_from').references(() => users.id), // who had it when it went
+    holdCount: smallint('hold_count').notNull().default(0), // times the counselor held it back
     deletedAt: timestamp('deleted_at', { withTimezone: true }), // deleted calls are hidden by the database (policy not_deleted)
     deletedBy: uuid('deleted_by').references(() => users.id),
     createdAt: createdAt(),
@@ -145,6 +148,9 @@ export const enquiries = pgTable(
     interestedBranchId: uuid('interested_branch_id').references(() => branches.id), // the branch they want to join
     categoryId: uuid('category_id').references(() => leadCategories.id), // lead category
     groupSize: integer('group_size'), // a group of students: how many (null = one person; migration 0130c)
+    rmAt: timestamp('rm_at', { withTimezone: true }), // went to the RM team (modules/leads/rm.ts; migration 0130f)
+    rmFrom: uuid('rm_from').references(() => users.id), // who had it when it went
+    holdCount: smallint('hold_count').notNull().default(0), // times the counselor held it back
     deletedAt: timestamp('deleted_at', { withTimezone: true }), // deleted leads are hidden by the database (policy not_deleted)
     deletedBy: uuid('deleted_by').references(() => users.id),
     b2bPartnerId: uuid('b2b_partner_id').references((): AnyPgColumn => b2bPartners.id), // a lead sent by a B2B partner (migration 0116)

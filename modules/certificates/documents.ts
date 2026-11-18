@@ -26,6 +26,8 @@ export type CertDeskRow = {
   issuedBy: string | null
   /** the course certificate was downloaded to print (Print Certificates): the latest time */
   printedAt: string | null
+  /** printed or locked by hand: what it prints can no longer be corrected (revoke and issue again) */
+  locked: boolean
   /** the latest certificate was revoked (by head office): why, when, by whom */
   revoked: { reason: string | null; at: string | null; by: string | null } | null
   blockers: string[] // what still stops the certificate being issued (fees, attendance, capstone, course not finished)
@@ -103,7 +105,7 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
       ${stageSql} as stage, rq.id as request_id, rq.requested_at::text as requested_at, rb.name as requested_by,
       rq.fee_cleared_at::text as cleared_at, cb.name as cleared_by, rq.rejection_reason, rq.cert_course_title, rq.cert_tools,
       ce.id as certificate_id, ce.cert_no, ce.issued_at::text as issued_at, ce.verification_hash, ib.name as issued_by,
-      ce.is_revoked, ce.revoked_reason, ce.revoked_at::text as revoked_at, vb.name as revoked_by, pr.at as printed_at,
+      ce.is_revoked, ce.revoked_reason, ce.revoked_at::text as revoked_at, (ce.locked_at is not null) as locked, vb.name as revoked_by, pr.at as printed_at,
       r.status::text as reg_status, el.sessions_total, el.attendance_pct, el.min_attendance_pct, el.capstone_ok, el.syllabus_done, el.syllabus_covered, el.syllabus_total
     ${FROM} where ${filtered}
     order by ${q.list === 'issue' ? sql`(case when ${ready} then 0 when ${pending} then 1 else 2 end),` : sql``} ${q.period ? sql`r.expected_end_date asc,` : sql``} coalesce(ce.issued_at, rq.requested_at, r.created_at) desc
@@ -169,6 +171,7 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
         certificateId: (r.certificate_id as string) ?? null, certNo: (r.cert_no as string) ?? null, issuedAt: (r.issued_at as string) ?? null, verificationHash: (r.verification_hash as string) ?? null,
         issuedBy: (r.issued_by as string) ?? null,
         printedAt: (r.printed_at as string) ?? null,
+        locked: !!r.locked,
         revoked: r.is_revoked ? { reason: (r.revoked_reason as string) ?? null, at: (r.revoked_at as string) ?? null, by: (r.revoked_by as string) ?? null } : null,
         blockers,
       }

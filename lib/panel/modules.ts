@@ -3,7 +3,7 @@ import type { Action, Resource } from '@/lib/auth/permissions'
 
 type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
-  | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Class Management' | 'Class Ratings' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'B2B Partners' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students' | 'Student Requests'
+  | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Class Management' | 'Class Ratings' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'B2B Partners' | 'Lead Categories' | 'Transferred Leads' | 'Team Progress' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students' | 'Student Requests'
   | 'Fees' | 'Collection' | 'Expenses' | 'Students' | 'Courses' | 'Reports' | 'Graphs' | 'Compare' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Print Certificates' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Seminars & Workshops' | 'Campus Connect' | 'College Leads' | 'Certificate Designs' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Bulk WhatsApp' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Old System Import' | 'Bulk Upload' | 'Settings'
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
@@ -26,6 +26,9 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   // business partners who send leads for a commission: partners, the B2B inbox, earnings and payouts
   { key: 'B2B Partners', path: '/b2b', group: 'Overview', allowed: (ok) => ok('read', 'b2b') },
   { key: 'Lead Categories', path: '/lead-categories', group: 'Overview', allowed: (ok) => ok('read', 'enquiry') || ok('read', 'call') },
+  // calls and leads that went to the RM team (modules/leads/rm.ts): counselors and telecallers of the branch, and the RM team
+  { key: 'Transferred Leads', path: '/transferred-leads', group: 'Overview', allowed: (ok) => ok('read', 'enquiry') || ok('read', 'call') || ok('read', 'lead') },
+  { key: 'Team Progress', path: '/team-progress', group: 'Overview', allowed: (ok) => ok('read', 'report') || ok('assign', 'lead') },
   { key: 'My Leads', path: '/my-leads', group: 'Admissions', allowed: (ok) => ok('read', 'lead') },
   { key: 'Lead Distribution', path: '/lead-distribution', group: 'Admissions', allowed: (ok) => ok('assign', 'lead') },
   { key: 'Enquiry', path: '/enquiries', group: 'Admissions', allowed: (ok) => ok('read', 'enquiry') },
@@ -103,6 +106,8 @@ export const ABOUT: Record<ModuleKey, string> = {
   'Web Leads': 'Leads that came from the website and online forms.',
   'B2B Partners': 'Business partners who send leads for a commission: their logins, the B2B inbox, their students, earnings and payouts.',
   'Lead Categories': 'The categories calls, leads and enquiries sit in, and who is in each.',
+  'Transferred Leads': 'Calls and leads that went to the RM team: who has them now, their follow-ups and history, and requests to get one back.',
+  'Team Progress': 'Counselors and telecallers ranked on their leads: registered, within 3 days, sent to the RM team.',
   'My Leads': 'The leads given to you to call and follow up.',
   'Lead Distribution': 'Share out new leads among the counselors and telecallers.',
   Enquiry: 'People who visited the branch: record and follow up their enquiry.',

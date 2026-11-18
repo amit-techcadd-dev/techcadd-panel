@@ -59,6 +59,7 @@
     "test:pdf": "dotenv -e .env.local -- tsx --conditions react-server scripts/pdf-test.ts",
     "test:branches": "dotenv -e .env.local -- tsx scripts/branches-test.ts",
     "test:rbac": "dotenv -e .env.local -- tsx scripts/rbac-test.ts",
+    "test:rm": "dotenv -e .env.local -- tsx scripts/rm-test.ts",
     "test:lists": "dotenv -e .env.local -- tsx --conditions react-server scripts/lists-test.ts",
     "test:webleads": "dotenv -e .env.local -- tsx scripts/web-leads-test.ts",
     "test:student": "dotenv -e .env.local -- tsx --conditions react-server scripts/student-test.ts",

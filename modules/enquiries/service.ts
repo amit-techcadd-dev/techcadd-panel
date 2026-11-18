@@ -21,6 +21,7 @@ import {
 
 export { TRANSITIONS } from './status'
 import { TRANSITIONS } from './status'
+import { rmRules, rmStateOf } from '../leads/rm'
 
 const needBranch = (actor: Actor) => {
   if (!actor.branchId) throw new Error('Choose a branch first (super admin must act inside a branch)')
@@ -484,6 +485,7 @@ export async function listEnquiries(
       source: src.value,
       sourceUrl: enquiries.sourceUrl, collegeName: enquiries.collegeName,
       staff: users.name,
+      rmAt: sql<string | null>`${enquiries.rmAt}::text`, holdCount: enquiries.holdCount, handedOutAt: sql<string | null>`${enquiries.assignedAt}::text`,
       visited: enquiries.visited, visitedAt: enquiries.visitedAt, groupSize: enquiries.groupSize, interested: enquiries.interested, interestPct: enquiries.interestPct, callDone: enquiries.callDone, callAt: enquiries.callAt, callRemark: enquiries.callRemark,
       location: enquiries.location, interestedBranchId: enquiries.interestedBranchId,
       categoryId: enquiries.categoryId, category: leadCategories.name,
@@ -534,7 +536,10 @@ export async function listEnquiries(
       .where(and(base, inRange(registrations.createdAt, c.from, c.to)))
     summary.visits = { visited: n, registered: Number(g.registered), registeredFromEarlier: Number(g.earlier), notRegistered: Number(k.notRegistered) }
   }
-  return { rows, total: n, summary }
+  // the RM team: when each one goes there by itself (or that it went)
+  const rules = await rmRules(tx)
+  const withRm = rows.map(({ handedOutAt, ...r }) => ({ ...r, rm: rmStateOf(rules, { added: r.createdAt, rmAt: r.rmAt, holds: r.holdCount, handedOut: !!handedOutAt, open: !['joined', 'not_joined', 'dead'].includes(r.status) && !r.registeredAt }) }))
+  return { rows: withRm, total: n, summary }
 }
 
 export type VisitSummary = { visited: number; registered: number; registeredFromEarlier: number; notRegistered: number }
@@ -627,8 +632,9 @@ function callsWhere(actor: Actor, query: ListQuery) {
 export async function listCalls(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number; query?: ListQuery } = {}) {
   assertCan(actor, 'read', 'call')
   const { c, name, where } = callsWhere(actor, { ...opts.query, q: opts.query?.q ?? opts.q })
-  return tx
+  const rows = await tx
     .select({
+      rmAt: sql<string | null>`${calls.rmAt}::text`, holdCount: calls.holdCount, handedOutAt: sql<string | null>`${calls.assignedAt}::text`,
       id: calls.id, calledAt: calls.calledAt, status: calls.status, remarks: calls.remarks, followUpDate: calls.followUpDate,
       proposedFee: calls.proposedFee, enquiryId: calls.enquiryId, departmentId: calls.departmentId, courseId: calls.courseId,
       name, phone: persons.phone, altPhone: persons.altPhone,
@@ -649,6 +655,9 @@ export async function listCalls(tx: Tx, actor: Actor, opts: { q?: string; limit?
     .orderBy(orderFrom({ date: calls.calledAt, name: sql`lower(${name})`, followup: calls.followUpDate, fee: calls.proposedFee, interest: calls.interestPct }, c.sort, c.dir, 'date', calls.id))
     .limit(opts.limit ?? 25)
     .offset(opts.offset ?? 0)
+  // the RM team: when each one goes there by itself (or that it went)
+  const rules = await rmRules(tx)
+  return rows.map(({ handedOutAt, ...r }) => ({ ...r, rm: rmStateOf(rules, { added: r.calledAt, rmAt: r.rmAt, holds: r.holdCount, handedOut: !!handedOutAt, open: !r.enquiryId && r.status !== 'Dead lead' }) }))
 }
 
 export async function listCallsPage(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number; query?: ListQuery } = {}) {

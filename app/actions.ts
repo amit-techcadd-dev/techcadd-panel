@@ -331,6 +331,43 @@ async function branchEmailGate(): Promise<{ ok: false; error: string } | null> {
 }
 
 /** Super admin: any branch (or none). Staff serving several branches: one of their own. */
+// ---- Leads to the RM team (modules/leads/rm.ts) ----
+type RmKind = "call" | "enquiry";
+export async function transferToRmAction(input: { items: { kind: RmKind; id: string }[]; note: string }) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => rmTransferToRm(tx, actor, input)));
+  if (res.ok) revalidatePath("/", "layout");
+  return res;
+}
+export async function holdLeadAction(input: { kind: RmKind; id: string; note: string }) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => rmHoldLead(tx, actor, input)));
+  if (res.ok) revalidatePath("/", "layout");
+  return res;
+}
+export async function requestLeadBackAction(input: { kind: RmKind; id: string; note: string }) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => rmRequestBack(tx, actor, input)));
+  if (res.ok) revalidatePath("/", "layout");
+  return res;
+}
+export async function assignFromRmAction(input: { items: { kind: RmKind; id: string }[]; userId: string; note?: string | null }) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => rmAssignFromRm(tx, actor, input)));
+  if (res.ok) revalidatePath("/", "layout");
+  return res;
+}
+export async function decideLeadReturnAction(input: { requestId: string; approve: boolean; note?: string | null }) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => rmDecideReturn(tx, actor, input)));
+  if (res.ok) revalidatePath("/", "layout");
+  return res;
+}
+export async function leadHistoryAction(input: { kind: RmKind; id: string }) {
+  const { actor } = await getActor();
+  return run(() => withTenant(actor, (tx) => rmLeadHistory(tx, actor, input)));
+}
+
 export async function setActingBranchAction(branchId: string) {
   const { session, myBranches } = await getActor();
   if (
@@ -1156,6 +1193,15 @@ import {
   requestTrainer,
 } from "@/modules/academics/trainer-requests";
 import { rateMyClass, type RatingInput } from "@/modules/academics/class-ratings";
+import { certificateForEdit, editCertificate, lockCertificate, type CertEditInput } from "@/modules/certificates/edit";
+import {
+  assignFromRm as rmAssignFromRm,
+  decideReturn as rmDecideReturn,
+  holdLead as rmHoldLead,
+  leadHistory as rmLeadHistory,
+  requestBack as rmRequestBack,
+  transferToRm as rmTransferToRm,
+} from "@/modules/leads/rm";
 import {
   addAssessment,
   addBatchMember,
@@ -1498,6 +1544,25 @@ export async function rejectCertificateAction(
   const res = await run(() =>
     withTenant(actor, (tx) => rejectCertificate(tx, actor, requestId, reason)),
   );
+  if (res.ok) revalidatePath("/", "layout");
+  return res;
+}
+
+export async function certificateForEditAction(certificateId: string) {
+  const { actor } = await getActor();
+  return run(() => withTenant(actor, (tx) => certificateForEdit(tx, actor, certificateId)));
+}
+
+export async function editCertificateAction(certificateId: string, input: CertEditInput) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => editCertificate(tx, actor, certificateId, input)));
+  if (res.ok) revalidatePath("/", "layout");
+  return res;
+}
+
+export async function lockCertificateAction(certificateId: string) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => lockCertificate(tx, actor, certificateId)));
   if (res.ok) revalidatePath("/", "layout");
   return res;
 }

@@ -946,6 +946,20 @@
       "when": 1795414640000,
       "tag": "0130e_class_ratings",
       "breakpoints": true
+    },
+    {
+      "idx": 135,
+      "version": "7",
+      "when": 1795414700000,
+      "tag": "0130f_rm_transfer",
+      "breakpoints": true
+    },
+    {
+      "idx": 136,
+      "version": "7",
+      "when": 1795414760000,
+      "tag": "0130g_certificate_edit_lock",
+      "breakpoints": true
     }
   ]
 }

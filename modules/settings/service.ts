@@ -13,6 +13,11 @@ export const RULES = {
   'escalation.lead_head_office_days': { label: 'Overdue lead: days before it goes to head office', min: 1, max: 120, fallback: 3 },
   'escalation.fee_manager_days': { label: 'Overdue fee: days before it goes to the branch manager', min: 1, max: 90, fallback: 7 },
   'escalation.fee_head_office_days': { label: 'Overdue fee: days before it goes to head office', min: 1, max: 180, fallback: 30 },
+  // Leads to the RM team (modules/leads/rm.ts): a random call or lead not closed goes by itself on these days, at the hour
+  'rm.first_day': { label: 'Lead to the RM team: the day it goes by itself (0 = never by itself)', min: 0, max: 60, fallback: 4 },
+  'rm.second_day': { label: 'Lead to the RM team: the day it goes after one hold', min: 1, max: 90, fallback: 7 },
+  'rm.last_day': { label: 'Lead to the RM team: the day it goes after the second (last) hold', min: 1, max: 120, fallback: 10 },
+  'rm.hour': { label: 'Lead to the RM team: the hour it goes that day (0-23, India time)', min: 0, max: 23, fallback: 12 },
 } as const
 export type RuleKey = keyof typeof RULES
 

@@ -20,6 +20,8 @@ import { SelectAllTh, SelectTd } from '@/components/bulk-bar'
 import { SimpleBulk, useBulkAllowed } from '@/components/list-bulk'
 import { bulkDeleteCallsAction } from '@/app/bulk-actions'
 import { GroupChip, GroupToggle, groupSizeOf } from '@/components/group-toggle'
+import { RmChip, TransferToRmButton } from '@/components/rm-controls'
+import type { RmState } from '@/modules/leads/rm'
 
 export type CallRow = {
   id: string; calledAt: string; status: string | null; remarks: string | null; followUpDate: string | null; proposedFee: number | null
@@ -29,6 +31,7 @@ export type CallRow = {
   followUps: number // follow-up calls made so far
   categoryId: string | null; category: string | null // lead category
   groupSize?: number | null // a group of students: how many (null = one person)
+  rm?: RmState | null // the RM team: when it goes there by itself, or that it went
 }
 
 /** The usual outcomes of a call; anything else can be typed in. */
@@ -139,7 +142,10 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
     <section className="page-container table-page">
       <div className="page-heading">
         <div><p className="eyebrow">Overview / Random call</p><h1>Random calls</h1><p className="subheading">Log every call and its follow-ups. Open View to add a follow-up or mark the visit.</p></div>
-        <div className="heading-actions">{canCreate && <AddButton needsBranch={needsBranch} branches={catalogs.branches} onGo={() => setAdding(true)}><Plus size={17} /> Log call</AddButton>}</div>
+        <div className="heading-actions">
+          {canEdit && <TransferToRmButton kind="call" rows={list.rows.map((r) => ({ id: r.id, name: r.name ?? '—', sub: r.phone, rm: r.rm }))} notify={notify} />}
+          {canCreate && <AddButton needsBranch={needsBranch} branches={catalogs.branches} onGo={() => setAdding(true)}><Plus size={17} /> Log call</AddButton>}
+        </div>
       </div>
       <div className="table-summary">
         <Stat {...cards('total')} label="Calls logged" />
@@ -178,7 +184,7 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
                   <td>{fmt(r.calledAt)}</td>
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span><GroupChip n={r.groupSize} /></div></td>
                   <td>{r.course ?? r.department ?? '—'}{r.proposedFee ? <small>₹{(r.proposedFee / 100).toLocaleString('en-IN')} proposed</small> : null}</td>
-                  <td>{r.enquiryId ? <span className="status-badge status-green"><span className="status-dot" />Visited · enquiry</span> : r.status ?? '—'}{r.expectedVisitDate && <small>Visit on {fmt(r.expectedVisitDate)}</small>}{r.deadReason && <small className="lead-remark" title={r.deadReason}>{r.deadReason}</small>}{r.remarks ? <small>{r.remarks}</small> : null}</td>
+                  <td>{r.enquiryId ? <span className="status-badge status-green"><span className="status-dot" />Visited · enquiry</span> : r.status ?? '—'}{r.expectedVisitDate && <small>Visit on {fmt(r.expectedVisitDate)}</small>}{r.deadReason && <small className="lead-remark" title={r.deadReason}>{r.deadReason}</small>}{r.remarks ? <small>{r.remarks}</small> : null}<RmChip kind="call" id={r.id} name={r.name ?? 'Call'} rm={r.rm} canHold={canEdit} notify={notify} /></td>
                   <td><Interest r={r} />{r.category && <small><strong>{r.category}</strong></small>}{r.callRemark && <small className="lead-remark" title={r.callRemark}>{r.callRemark}</small>}</td>
                   <td>{fmt(r.followUpDate)}{r.followUps > 0 && <small>{r.followUps} follow-up{r.followUps > 1 ? 's' : ''} done</small>}</td>
                   <td>{r.receivedBy ?? '—'}</td>

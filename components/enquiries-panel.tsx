@@ -10,6 +10,8 @@ import { createEnquiryAction, deleteLeadAction, enquiryTimelineAction, followUpL
 import { FOLLOW, ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { ConfirmDelete, Modal, QuickDate } from '@/components/modal'
 import { GroupChip, GroupToggle, groupSizeOf } from '@/components/group-toggle'
+import { RmChip, TransferToRmButton } from '@/components/rm-controls'
+import type { RmState } from '@/modules/leads/rm'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
 import { cardCounts, Stat } from '@/components/summary-cards'
@@ -60,6 +62,7 @@ export type EnquiryRow = {
   interestedBranch: string | null // branch code
   categoryId: string | null
   groupSize?: number | null // a group of students: how many (null = one person)
+  rm?: RmState | null // the RM team: when it goes there by itself, or that it went
   category: string | null // lead category
   registeredAt: string | null // when the admission was made (null = not registered)
   regNo: string | null
@@ -161,6 +164,7 @@ export function EnquiriesPanel({
           <p className="subheading">{mode === 'update' ? 'Search by phone number, then update the status.' : mode === 'mine' ? 'Leads assigned to you (any branch). Call, then record the outcome.' : mode === 'leads' ? 'People who reached you through the website, e-mail or another source and have not visited yet. Open View to add a follow-up or mark the visit.' : 'People who came to the office. Open View to see every follow-up and add the next one until they register.'}</p>
         </div>
         <div className="heading-actions">
+          {canUpdate && mode !== 'update' && <TransferToRmButton kind="enquiry" rows={list.rows.map((r) => ({ id: r.id, name: r.name, sub: `${r.enquiryNo} · ${r.phone}`, rm: r.rm }))} notify={notify} />}
           {canCreate && (
             <AddButton needsBranch={needsBranch} branches={catalogs.branches} onGo={() => setAdding(true)}><Plus size={17} /> {mode === 'leads' ? 'Add lead' : 'Add visited enquiry'}</AddButton>
           )}
@@ -230,7 +234,7 @@ export function EnquiriesPanel({
                   <td><Interest r={r} />{r.category && <small><strong>{r.category}</strong></small>}{r.interestedBranch && <small>Wants {r.interestedBranch}</small>}</td>
                   <td><span className={`status-badge ${r.callDone ? 'status-green' : 'status-amber'}`}><PhoneCall size={11} /> {r.callDone ? 'Done' : 'Pending'}</span>{r.callAt && <small>{fmtDateTime(r.callAt)}</small>}{r.callRemark && <small className="lead-remark" title={r.callRemark}>{r.callRemark}</small>}</td>
                   <td>{r.staff ?? '—'}</td>
-                  <td><Badge status={r.status} />{r.registeredAt && <small className="text-green" title={r.regNo ?? ''}>Registered {fmtDate(r.registeredAt)}</small>}{(mode === 'mine' || mode === 'update') && <small className={r.visited ? 'text-green' : ''}>{r.visited ? 'Visited' : 'Not visited yet'}</small>}</td>
+                  <td><Badge status={r.status} />{r.registeredAt && <small className="text-green" title={r.regNo ?? ''}>Registered {fmtDate(r.registeredAt)}</small>}{(mode === 'mine' || mode === 'update') && <small className={r.visited ? 'text-green' : ''}>{r.visited ? 'Visited' : 'Not visited yet'}</small>}<RmChip kind="enquiry" id={r.id} name={r.name} rm={r.rm} canHold={canUpdate} notify={notify} /></td>
                   <td>{fmtDate(r.nextFollowUp)}</td>
                   <td>
                     <div className="row-actions">
