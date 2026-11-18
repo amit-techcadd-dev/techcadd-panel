@@ -19,6 +19,7 @@ import { useSelection } from '@/components/use-selection'
 import { SelectAllTh, SelectTd } from '@/components/bulk-bar'
 import { SimpleBulk, useBulkAllowed } from '@/components/list-bulk'
 import { bulkDeleteCallsAction } from '@/app/bulk-actions'
+import { GroupChip, GroupToggle, groupSizeOf } from '@/components/group-toggle'
 
 export type CallRow = {
   id: string; calledAt: string; status: string | null; remarks: string | null; followUpDate: string | null; proposedFee: number | null
@@ -27,6 +28,7 @@ export type CallRow = {
   callRemark: string | null; interested: boolean | null; interestPct: number | null; expectedVisitDate: string | null; deadReason: string | null
   followUps: number // follow-up calls made so far
   categoryId: string | null; category: string | null // lead category
+  groupSize?: number | null // a group of students: how many (null = one person)
 }
 
 /** The usual outcomes of a call; anything else can be typed in. */
@@ -174,7 +176,7 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
                   <td>{list.page * list.size + i + 1}</td>
                   {showBranch && <td title={r.branchName ?? ''}><strong className="id-text">{r.branchCode ?? '—'}</strong></td>}
                   <td>{fmt(r.calledAt)}</td>
-                  <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span></div></td>
+                  <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.phone}</span><GroupChip n={r.groupSize} /></div></td>
                   <td>{r.course ?? r.department ?? '—'}{r.proposedFee ? <small>₹{(r.proposedFee / 100).toLocaleString('en-IN')} proposed</small> : null}</td>
                   <td>{r.enquiryId ? <span className="status-badge status-green"><span className="status-dot" />Visited · enquiry</span> : r.status ?? '—'}{r.expectedVisitDate && <small>Visit on {fmt(r.expectedVisitDate)}</small>}{r.deadReason && <small className="lead-remark" title={r.deadReason}>{r.deadReason}</small>}{r.remarks ? <small>{r.remarks}</small> : null}</td>
                   <td><Interest r={r} />{r.category && <small><strong>{r.category}</strong></small>}{r.callRemark && <small className="lead-remark" title={r.callRemark}>{r.callRemark}</small>}</td>
@@ -213,6 +215,7 @@ function CallForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClose: 
   const [followUp, setFollowUp] = useState('')
   const [calledAt, setCalledAt] = useState(localInput(new Date())) // when the call came: back-dated when it is entered later
   const [phone, setPhone] = useState('')
+  const [group, setGroup] = useState<string | null>(null) // group of students: how many ('' = not typed yet)
   const formRef = useRef<HTMLFormElement>(null)
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
@@ -225,7 +228,7 @@ function CallForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClose: 
         person: { firstName: g(fd, 'firstName') ?? '', lastName: g(fd, 'lastName'), phone: g(fd, 'phone') ?? '', altPhone: g(fd, 'altPhone') },
         qualification: g(fd, 'qualification'), collegeName: g(fd, 'college'),
         departmentId: deptId || null, courseId: g(fd, 'courseId'), proposedFee: fee ? Math.round(Number(fee) * 100) : null,
-        ...leadPayload(lead), remarks: g(fd, 'remarks'), followUpDate: followUp || null,
+        ...leadPayload(lead), groupSize: groupSizeOf(group), remarks: g(fd, 'remarks'), followUpDate: followUp || null,
         calledAt: calledAt ? new Date(calledAt).toISOString() : null,
       })
       if (!res.ok) return setError(res.error)
@@ -246,6 +249,7 @@ function CallForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClose: 
           <BranchMatches phone={phone} onUse={(m) => fillForm(formRef.current, { firstName: m.firstName, lastName: m.lastName, altPhone: m.altPhone })} />
           <label>Qualification<input name="qualification" placeholder="e.g. B.Tech, 12th" /></label>
           <label>College / school name<input name="college" placeholder="Optional" /></label>
+          <GroupToggle size={group} onChange={setGroup} />
           <p className="form-legend">Interested in</p>
           <label>Department<select value={deptId} onChange={(e) => setDeptId(e.target.value)}><option value="">Select department</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
           <label>Course<CourseSelect courses={catalogs.courses.filter((c) => !deptId || c.departmentId === deptId)} placeholder="Select course" /></label>
@@ -281,6 +285,7 @@ function CallView({ row, canEdit, canFollowUp, canPromote, onEdit, onFollowUp, o
     ['Caller', row.name ?? '—'], ['Contact no.', row.phone ?? '—'], ['Alternate no.', row.altPhone ?? '—'],
     ['Branch', row.branchCode ? `${row.branchCode} — ${row.branchName}` : '—'], ['Call date', fmt(row.calledAt)], ['Taken by', row.receivedBy ?? '—'],
     ['Department', row.department ?? '—'], ['Course', row.course ?? '—'], ['Proposed fee', row.proposedFee ? `₹${(row.proposedFee / 100).toLocaleString('en-IN')}` : '—'],
+    ['Group of students', row.groupSize ? `Yes — ${row.groupSize} students` : 'No'],
     ['Status', row.status ?? '—'], ['Interest', <Interest key="i" r={row} />], ['Next follow-up', fmt(row.followUpDate)],
     ...(row.expectedVisitDate ? [['Expected visit', fmt(row.expectedVisitDate)] as [string, React.ReactNode]] : []),
     ['Lead category', row.category ?? '—'], ['Visited', row.enquiryId ? 'Yes — now an enquiry' : 'Not visited yet'],
@@ -357,6 +362,7 @@ function CallEdit({ row, catalogs, onClose, onDone }: { row: CallRow; catalogs: 
   const [lead, setLead] = useState<Lead>(leadOf(row))
   const [followUp, setFollowUp] = useState(row.followUpDate ?? '')
   const [calledAt, setCalledAt] = useState(localInput(new Date(row.calledAt)))
+  const [group, setGroup] = useState<string | null>(row.groupSize ? String(row.groupSize) : null)
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -366,7 +372,7 @@ function CallEdit({ row, catalogs, onClose, onDone }: { row: CallRow; catalogs: 
     start(async () => {
       const res = await updateCallAction({
         id: row.id, departmentId: deptId || null, courseId: g(fd, 'courseId'), proposedFee: fee ? Math.round(Number(fee) * 100) : null,
-        ...leadPayload(lead), remarks: g(fd, 'remarks'), followUpDate: followUp || null,
+        ...leadPayload(lead), groupSize: groupSizeOf(group), remarks: g(fd, 'remarks'), followUpDate: followUp || null,
         calledAt: calledAt ? new Date(calledAt).toISOString() : null,
       })
       if (!res.ok) return setError(res.error)
@@ -382,6 +388,7 @@ function CallEdit({ row, catalogs, onClose, onDone }: { row: CallRow; catalogs: 
           <label>Department<select value={deptId} onChange={(e) => setDeptId(e.target.value)}><option value="">—</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
           <label>Course<CourseSelect courses={catalogs.courses.filter((c) => !deptId || c.departmentId === deptId)} defaultValue={row.courseId ?? ''} /></label>
           <label>Proposed fee (₹)<input name="fee" type="number" min="0" defaultValue={row.proposedFee ? row.proposedFee / 100 : ''} /></label>
+          <GroupToggle size={group} onChange={setGroup} />
           <LeadGrid lead={lead} set={setLead} categories={catalogs.leadCategories} />
           {!isDead(lead) && <QuickDate label="Next follow-up date" value={followUp} onChange={setFollowUp} picks={[0, 1, 3, 7]} />}
         </div>

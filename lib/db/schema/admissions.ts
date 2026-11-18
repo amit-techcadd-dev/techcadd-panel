@@ -81,6 +81,7 @@ export const calls = pgTable(
     categoryId: uuid('category_id').references(() => leadCategories.id), // lead category
     assignedTo: uuid('assigned_to').references(() => users.id), // lead distribution: who follows this call up (may be in another branch)
     assignedAt: timestamp('assigned_at', { withTimezone: true }),
+    groupSize: integer('group_size'), // a group of students: how many (null = one person; migration 0130c)
     deletedAt: timestamp('deleted_at', { withTimezone: true }), // deleted calls are hidden by the database (policy not_deleted)
     deletedBy: uuid('deleted_by').references(() => users.id),
     createdAt: createdAt(),
@@ -143,6 +144,7 @@ export const enquiries = pgTable(
     location: text('location'), // where the person is (area / city)
     interestedBranchId: uuid('interested_branch_id').references(() => branches.id), // the branch they want to join
     categoryId: uuid('category_id').references(() => leadCategories.id), // lead category
+    groupSize: integer('group_size'), // a group of students: how many (null = one person; migration 0130c)
     deletedAt: timestamp('deleted_at', { withTimezone: true }), // deleted leads are hidden by the database (policy not_deleted)
     deletedBy: uuid('deleted_by').references(() => users.id),
     b2bPartnerId: uuid('b2b_partner_id').references((): AnyPgColumn => b2bPartners.id), // a lead sent by a B2B partner (migration 0116)

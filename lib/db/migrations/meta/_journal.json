@@ -925,6 +925,13 @@
       "when": 1795414460000,
       "tag": "0130b_student_details_tick",
       "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1795414520000,
+      "tag": "0130c_lead_group_size",
+      "breakpoints": true
     }
   ]
 }

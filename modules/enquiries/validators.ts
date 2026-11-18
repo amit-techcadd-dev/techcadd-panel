@@ -6,6 +6,8 @@ const optUuid = z.string().uuid().optional().nullable()
 const optText = z.string().trim().max(500).optional().nullable()
 const paise = z.number().int().nonnegative().optional().nullable()
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+/** A group of students: how many (null = one person; absent on an update = unchanged). */
+const groupSize = z.number().int().min(2, 'A group has at least 2 students').max(1000, 'A group can have at most 1000 students').optional().nullable()
 /** A date + time that already happened (a call, a visit, the day a lead came): may be back-dated, never in the future. */
 export const pastAt = z.string().datetime({ offset: true })
   .refine((v) => new Date(v).getTime() <= Date.now() + 5 * 60_000, 'The date cannot be in the future')
@@ -43,6 +45,7 @@ export const leadInput = z.object({
   location: z.string().trim().max(200).optional().nullable(),
   interestedBranchId: optUuid,
   categoryId: optUuid, // lead category
+  groupSize,
 }).refine((l) => l.interested !== true || l.interestPct != null, 'Enter how interested the lead is (percentage)')
 export type LeadInput = z.input<typeof leadInput>
 
@@ -112,6 +115,7 @@ export type FollowUpCallInput = z.infer<typeof followUpCallInput>
 export const logCallInput = z.object({
   person: personInput,
   ...callLead,
+  groupSize,
   qualification: optText,
   collegeName: optText,
   departmentId: optUuid,
@@ -128,6 +132,7 @@ export type LogCallInput = z.infer<typeof logCallInput>
 export const updateCallInput = z.object({
   id: z.string().uuid(),
   ...callLead,
+  groupSize,
   departmentId: optUuid,
   courseId: optUuid,
   proposedFee: paise,

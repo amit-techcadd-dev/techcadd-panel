@@ -9,6 +9,7 @@ import { Eye, Globe, MapPin, Pencil, PhoneCall, Plus, Trash2, X } from 'lucide-r
 import { createEnquiryAction, deleteLeadAction, enquiryTimelineAction, followUpLeadAction, queryAllEnquiriesAction, queryEnquiriesAction, queryLeadsAction, queryMyLeadsAction, transitionEnquiryAction, updateLeadAction } from '@/app/actions'
 import { FOLLOW, ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { ConfirmDelete, Modal, QuickDate } from '@/components/modal'
+import { GroupChip, GroupToggle, groupSizeOf } from '@/components/group-toggle'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
 import { cardCounts, Stat } from '@/components/summary-cards'
@@ -58,6 +59,7 @@ export type EnquiryRow = {
   interestedBranchId: string | null
   interestedBranch: string | null // branch code
   categoryId: string | null
+  groupSize?: number | null // a group of students: how many (null = one person)
   category: string | null // lead category
   registeredAt: string | null // when the admission was made (null = not registered)
   regNo: string | null
@@ -65,8 +67,8 @@ export type EnquiryRow = {
 
 /** The lead details as the form holds them. */
 /** addedAt / visitedAt: the day the lead came and the day they visited, as datetime-local text (back-dated when entered later). */
-type Lead = { visited: boolean; interested: boolean | null; interestPct: number; callDone: boolean; callAt: string; callRemark: string; location: string; interestedBranchId: string; categoryId: string; addedAt: string; visitedAt: string }
-const NEW_LEAD: Lead = { visited: false, interested: null, interestPct: 50, callDone: false, callAt: '', callRemark: '', location: '', interestedBranchId: '', categoryId: '', addedAt: '', visitedAt: '' }
+type Lead = { visited: boolean; interested: boolean | null; interestPct: number; callDone: boolean; callAt: string; callRemark: string; location: string; interestedBranchId: string; categoryId: string; addedAt: string; visitedAt: string; group: string | null }
+const NEW_LEAD: Lead = { visited: false, interested: null, interestPct: 50, callDone: false, callAt: '', callRemark: '', location: '', interestedBranchId: '', categoryId: '', addedAt: '', visitedAt: '', group: null }
 const isoOf = (local: string) => (local ? new Date(local).toISOString() : null)
 const localOf = (iso: string | null | undefined) => (iso && !Number.isNaN(new Date(iso).getTime()) ? localInput(new Date(iso)) : '')
 const leadPayload = (l: Lead) => ({
@@ -74,6 +76,7 @@ const leadPayload = (l: Lead) => ({
   interested: l.interested, interestPct: l.interested ? l.interestPct : null, callDone: l.callDone,
   callAt: l.callDone && l.callAt ? new Date(l.callAt).toISOString() : null,
   callRemark: l.callRemark.trim() || null, location: l.location.trim() || null, interestedBranchId: l.interestedBranchId || null, categoryId: l.categoryId || null,
+  groupSize: groupSizeOf(l.group),
 })
 /** Hot / warm / cold, from the percentage. */
 export const heat = (pct: number) => (pct >= 70 ? ['Hot', 'status-green'] : pct >= 40 ? ['Warm', 'status-amber'] : ['Cold', 'status-slate'])
@@ -221,7 +224,7 @@ export function EnquiriesPanel({
                   <td>{mode === 'update'
                     ? <><strong className="id-text">{r.enquiryNo}</strong>{r.regNo && <small className="text-green" title="Student ID">{r.regNo}</small>}</>
                     : <strong className="id-text" title={r.enquiryNo}>{r.enquiryNo.slice(-4)}</strong>}<small>{fmtDateTime(r.createdAt)}</small></td>
-                  <td><div><Link href={`/lead-cycle/${r.id}`} className="lead-name-link" title="Open the lead cycle: everything that happened, start to end"><strong>{r.name}</strong></Link><span style={{ display: 'block' }}>{r.phone}</span>{r.location && <small className="lead-loc"><MapPin size={11} /> {r.location}</small>}</div></td>
+                  <td><div><Link href={`/lead-cycle/${r.id}`} className="lead-name-link" title="Open the lead cycle: everything that happened, start to end"><strong>{r.name}</strong></Link><span style={{ display: 'block' }}>{r.phone}</span>{r.location && <small className="lead-loc"><MapPin size={11} /> {r.location}</small>}<GroupChip n={r.groupSize} /></div></td>
                   <td>{r.course ?? r.department ?? '—'}</td>
                   <td>{r.source ?? '—'}{r.collegeName && <small style={{ display: 'block' }}>{r.collegeName}</small>}{r.sourceUrl && <SiteChip url={r.sourceUrl} />}</td>
                   <td><Interest r={r} />{r.category && <small><strong>{r.category}</strong></small>}{r.interestedBranch && <small>Wants {r.interestedBranch}</small>}</td>
@@ -281,6 +284,7 @@ function LeadFields({ lead, set, catalogs, withVisit }: { lead: Lead; set: (l: L
         <QuickDate label={lead.visited ? 'Enquiry date & time' : 'Lead date & time'} required time value={lead.addedAt} onChange={(addedAt) => set({ ...lead, addedAt })} picks={[-2, -1, 0]} max={now} />
         {withVisit && lead.visited && <QuickDate label="Visit date & time" required time value={lead.visitedAt} onChange={(visitedAt) => set({ ...lead, visitedAt })} picks={[-2, -1, 0]} max={now} />}
       </div>
+      <GroupToggle size={lead.group} onChange={(group) => set({ ...lead, group })} />
       <div className="lead-q">
         <span>Interested?</span>
         <div className="seg">{choice('Yes', lead.interested === true, () => set({ ...lead, interested: true }))}{choice('No', lead.interested === false, () => set({ ...lead, interested: false }))}{choice('Not asked yet', lead.interested === null, () => set({ ...lead, interested: null }))}</div>
@@ -316,7 +320,7 @@ function LeadFields({ lead, set, catalogs, withVisit }: { lead: Lead; set: (l: L
 
 /** Edit a lead: who the person is, the course and fee (a website form brings only a name and a phone), and the lead details. */
 export function LeadForm({ row, catalogs, tabs, onClose, onDone }: { row: EnquiryRow; catalogs: Catalogs; tabs?: React.ReactNode; onClose: () => void; onDone: (m: string) => void }) {
-  const [lead, setLead] = useState<Lead>({ visited: row.visited, interested: row.interested, interestPct: row.interestPct ?? 50, callDone: row.callDone, callAt: row.callAt ? localInput(new Date(row.callAt)) : '', callRemark: row.callRemark ?? '', location: row.location ?? '', interestedBranchId: row.interestedBranchId ?? '', categoryId: row.categoryId ?? '', addedAt: localOf(row.createdAt), visitedAt: localOf(row.visitedAt ?? (row.visited ? row.createdAt : null)) })
+  const [lead, setLead] = useState<Lead>({ visited: row.visited, interested: row.interested, interestPct: row.interestPct ?? 50, callDone: row.callDone, callAt: row.callAt ? localInput(new Date(row.callAt)) : '', callRemark: row.callRemark ?? '', location: row.location ?? '', interestedBranchId: row.interestedBranchId ?? '', categoryId: row.categoryId ?? '', addedAt: localOf(row.createdAt), visitedAt: localOf(row.visitedAt ?? (row.visited ? row.createdAt : null)), group: row.groupSize ? String(row.groupSize) : null })
   const rupees = (p: number | null) => (p != null ? String(p / 100) : '')
   const [b, setB] = useState({
     firstName: row.firstName ?? row.name, lastName: row.lastName ?? '', phone: row.phone, altPhone: row.altPhone ?? '',
@@ -402,6 +406,7 @@ function LeadView({ row, canUpdate, can, onClose, onEdit, onFollowUp, onStatus, 
   }, [row.id])
   const items: [string, React.ReactNode][] = [
     ['Name', row.name], ['Contact no.', row.phone], [row.visited ? 'Enquiry no.' : 'Lead no.', row.enquiryNo],
+    ['Group of students', row.groupSize ? `Yes — ${row.groupSize} students` : 'No'],
     ['Added on', fmtDateTime(row.createdAt)], ['Came from', row.sourceUrl ? <span key="src">{row.source ?? 'Website'}{row.collegeName ? ` · ${row.collegeName}` : ''}<SiteChip url={row.sourceUrl} /></span> : row.collegeName ? `${row.source ?? 'College'} · ${row.collegeName}` : row.source ?? '—'], ['Assigned to', row.staff ?? '—'],
     ['Course', row.course ?? row.department ?? '—'], ['Actual fee', money(row.courseFee)], ['Discounted / proposed fee', money(row.proposedFee)],
     ['Status', <Badge key="s" status={row.status} />],

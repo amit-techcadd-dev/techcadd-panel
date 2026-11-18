@@ -55,6 +55,19 @@ async function main() {
       const call = await logCall(tx, actA, { person: { firstName: 'Random', phone: '9000000001' }, remarks: 'asked fees' })
       check('random call logged against a person', !!call.call.personId)
 
+      // a group of students: kept on the call, left alone when an edit does not send it, carried to the enquiry
+      const grp = await logCall(tx, actA, { person: { firstName: 'Group', phone: '9000000009' }, groupSize: 6 })
+      check('call keeps the group size', grp.call.groupSize === 6)
+      await throws(tx, 'a group of one is rejected', () => logCall(tx, actA, { person: { firstName: 'G1', phone: '9000000008' }, groupSize: 1 }), /at least 2/)
+      await updateCall(tx, actA, { id: grp.call.id, remarks: 'edited' })
+      check('an edit without the size keeps it', (await tx.select().from(calls).where(eq(calls.id, grp.call.id)))[0].groupSize === 6)
+      const grpEnq = await promoteCall(tx, actA, grp.call.id, { departmentId: dept.id })
+      check('the enquiry made from the call is the same group', grpEnq.groupSize === 6)
+      const grpLead = await createEnquiry(tx, actA, { person: { firstName: 'Lead Group', phone: '9000000007' }, lead: { visited: false, callDone: false, groupSize: 12 } })
+      check('a lead keeps the group size', grpLead.enquiry.groupSize === 12)
+      await updateLead(tx, actA, { enquiryId: grpLead.enquiry.id, lead: { visited: false, callDone: false, groupSize: null } })
+      check('turning the toggle off clears it', (await tx.select().from(enquiries).where(eq(enquiries.id, grpLead.enquiry.id)))[0].groupSize === null)
+
       // back-dating: a call that came on an earlier day, entered today; corrected later; then the visit, also back-dated
       const d13 = new Date(Date.now() - 3 * 86400_000), d14 = new Date(Date.now() - 2 * 86400_000), d15 = new Date(Date.now() - 86400_000)
       const old = await logCall(tx, actA, { person: { firstName: 'Late', phone: '9000000002' }, calledAt: d14.toISOString() })
