@@ -6,8 +6,8 @@ import { useEffect, useRef, useState, useTransition } from 'react'
 import { BranchMatches, fillForm } from '@/components/branch-matches'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
-import { Eye, Globe, MapPin, Pencil, PhoneCall, Plus, Trash2, X } from 'lucide-react'
-import { createEnquiryAction, deleteLeadAction, enquiryTimelineAction, followUpLeadAction, queryAllEnquiriesAction, queryEnquiriesAction, queryLeadsAction, queryMyLeadsAction, transitionEnquiryAction, updateLeadAction } from '@/app/actions'
+import { Eye, Globe, Hand, MapPin, Pencil, PhoneCall, Plus, Trash2, UserPlus, X } from 'lucide-react'
+import { createEnquiryAction, deleteLeadAction, enquiryTimelineAction, followUpLeadAction, queryAllEnquiriesAction, queryEnquiriesAction, queryLeadsAction, queryMyLeadsAction, takeLeadAction, transitionEnquiryAction, updateLeadAction } from '@/app/actions'
 import { FOLLOW, ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { ConfirmDelete, Modal, QuickDate } from '@/components/modal'
 import { GroupChip, GroupToggle, groupSizeOf } from '@/components/group-toggle'
@@ -121,7 +121,7 @@ const val = (fd: FormData, k: string) => {
 }
 
 export function EnquiriesPanel({
-  rows, total, summary, visits, catalogs, canCreate, canUpdate, canDelete = false, can = { followup: canUpdate, status: canUpdate, register: true, reqreg: false }, needsBranch, mode, notify, webForms,
+  rows, total, summary, visits, catalogs, canCreate, canUpdate, canDelete = false, can = { followup: canUpdate, status: canUpdate, register: true, reqreg: false, take: false }, needsBranch, mode, notify, webForms,
 }: {
   rows: EnquiryRow[]
   total: number
@@ -132,7 +132,7 @@ export function EnquiriesPanel({
   canUpdate: boolean
   canDelete?: boolean // leads only: a lead that has not visited can be deleted
   /** follow-ups, status changes, registering and asking for a registration are ticks of their own */
-  can?: { followup: boolean; status: boolean; register: boolean; reqreg?: boolean }
+  can?: { followup: boolean; status: boolean; register: boolean; reqreg?: boolean; take?: boolean }
   needsBranch: boolean
   /** Leads, with the Website leads tick: the website forms that are not a lead yet are listed above the leads */
   webForms?: { branches: { id: string; code: string; name: string }[]; canAssign: boolean; canEdit: boolean; canDelete: boolean } | null
@@ -152,6 +152,11 @@ export function EnquiriesPanel({
   const markVisited = (r: EnquiryRow) => start(async () => {
     const res = await updateLeadAction({ enquiryId: r.id, lead: { visited: true, interested: r.interested, interestPct: r.interestPct, callDone: r.callDone, callAt: r.callAt, callRemark: r.callRemark, location: r.location, interestedBranchId: r.interestedBranchId, categoryId: r.categoryId } })
     notify(res.ok ? `${r.name} visited: ${r.enquiryNo} is now a visited enquiry` : res.error)
+  })
+  // Leads → Take: a lead nobody holds yet goes into my My Leads
+  const take = (r: EnquiryRow) => start(async () => {
+    const res = await takeLeadAction(r.id)
+    notify(res.ok ? `${r.name} (${r.enquiryNo}) is now yours — find it in My Leads` : res.error)
   })
   const [adding, setAdding] = useState(false)
   // One Edit dialog with two tabs: the lead details, and the status.
@@ -253,6 +258,11 @@ export function EnquiriesPanel({
                   <td>
                     <div className="row-actions">
                       <button className="filter-button icon-only" onClick={() => setViewing(r)} title="View" aria-label={`View ${r.name}`}><Eye size={15} /></button>
+                      {/* everything a lead needs, on the row: take it, follow up (call, next date, remark), register or ask for it */}
+                      {can.take && !r.staff && !r.registeredAt && r.status !== 'dead' && <button className="filter-button icon-only" disabled={pending} onClick={() => take(r)} title="Take this lead: it goes into your My Leads" aria-label={`Take ${r.name}`}><Hand size={15} /></button>}
+                      {can.followup && r.status !== 'joined' && <button className="filter-button icon-only" onClick={() => setFollowing(r)} title="Follow up: the call, the next date and a remark" aria-label={`Follow up ${r.name}`}><PhoneCall size={15} /></button>}
+                      {can.register && !r.registeredAt && r.status !== 'dead' && <Link className="filter-button icon-only" href={`/registrations/new?enquiry=${r.id}`} prefetch={false} title="Register this student" aria-label={`Register ${r.name}`}><UserPlus size={15} /></Link>}
+                      {!can.register && can.reqreg && !r.registeredAt && r.status !== 'dead' && !r.regRequestBy && <button className="filter-button icon-only" onClick={() => setRequesting(r)} title="Request registration: ask a counselor to register this student" aria-label={`Request registration for ${r.name}`}><UserPlus size={15} /></button>}
                       {canUpdate && <button className="filter-button icon-only" onClick={() => setEdit({ row: r, tab: mode === 'update' && manualNext(r.status).length ? 'status' : 'details' })} title="Edit" aria-label={`Edit ${r.name}`}><Pencil size={15} /></button>}
                       {mode === 'leads' && canDelete && <button className="filter-button icon-only danger" onClick={() => setDeleting(r)} title="Delete" aria-label={`Delete lead ${r.name}`}><Trash2 size={15} /></button>}
                     </div>

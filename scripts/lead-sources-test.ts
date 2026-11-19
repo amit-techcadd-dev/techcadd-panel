@@ -5,7 +5,7 @@ import { branches, departments, lookups, roles, userRoles, users } from '../lib/
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { createEnquiry, listEnquiries } from '../modules/enquiries/service'
 import { setRoleLeadSources } from '../modules/roles/service'
-import { distributeLeads, leadPool, poolList } from '../modules/leads/service'
+import { distributeLeads, leadPool, poolList, takeLead } from '../modules/leads/service'
 
 class Rollback extends Error {}
 let failed = 0
@@ -86,6 +86,22 @@ async function main() {
       const out = await distributeLeads(tx, S, { ...base, telecallerIds: [cou.id], perPerson: 50 })
       const got = (await tx.execute<{ id: string }>(sql`select id from enquiries where assigned_to = ${cou.id} and id in (${eWeb}, ${w2}, ${w3}, ${k2}, ${eWalk})`)).rows.map((r) => r.id)
       check('assigning gives exactly those leads to the person', out.total === 2 && got.length === 2 && got.includes(eWeb) && got.includes(w2), JSON.stringify(out))
+
+      // ---- Leads → Take ----
+      const T: Actor = { userId: cou.id, role: 'telecaller', roles: ['ls_test_role'], perms: [...perms, 'lead:take'], branchId: a.id }
+      await applyTenant(tx, T)
+      await throws(tx, 'without the tick a lead cannot be taken', () => takeLead(tx, C, k2), /Forbidden: take lead/)
+      await applyTenant(tx, S)
+      await tx.execute(sql`update enquiries set assigned_to = null where id = ${eWalk}`)
+      await applyTenant(tx, T)
+      await takeLead(tx, T, eWalk)
+      const [tk] = (await tx.execute<{ a: string | null }>(sql`select assigned_to as a from enquiries where id = ${eWalk}`)).rows
+      check('Take puts the lead in their My Leads', tk.a === cou.id)
+      await throws(tx, 'taking it again says it is already theirs', () => takeLead(tx, T, eWalk), /already yours/)
+      await applyTenant(tx, S)
+      await tx.execute(sql`update enquiries set assigned_to = ${other.id} where id = ${eWeb}`)
+      await applyTenant(tx, T)
+      await throws(tx, 'a lead someone holds cannot be taken', () => takeLead(tx, T, eWeb), /already with LS Other|Lead not found/)
 
       await applyTenant(tx, S)
       await throws(tx, 'an empty pick is refused', () => setRoleLeadSources(tx, S, 'ls_test_role', []), /at least one/)

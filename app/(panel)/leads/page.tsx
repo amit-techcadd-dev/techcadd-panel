@@ -13,7 +13,7 @@ export default async function Page() {
   const d = await withTenant(actor, async (tx) => ({ list: await listEnquiries(tx, actor, { limit: 25, visited: false }), catalogs: await cachedCatalogs(tx), sums: await summaries(tx, actor) }))
   return <Screen name="enquiries" props={{
     mode: 'leads', rows: d.list.rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString(), nextFollowUp: r.nextFollowUp ?? null, callAt: r.callAt?.toISOString() ?? null, visitedAt: r.visitedAt?.toISOString() ?? null })), total: d.list.total, summary: d.sums.enquiries, catalogs: d.catalogs,
-    canCreate: ok('create', 'enquiry'), canUpdate: ok('update', 'enquiry'), can: { followup: ok('followup', 'enquiry'), status: ok('status', 'enquiry'), register: ok('create', 'registration'), reqreg: ok('reqreg', 'enquiry') }, canDelete: ok('delete', 'enquiry'), needsBranch,
+    canCreate: ok('create', 'enquiry'), canUpdate: ok('update', 'enquiry'), can: { followup: ok('followup', 'enquiry'), status: ok('status', 'enquiry'), register: ok('create', 'registration'), reqreg: ok('reqreg', 'enquiry'), take: ok('take', 'lead') }, canDelete: ok('delete', 'enquiry'), needsBranch,
     // with the Website leads tick, the website forms that did not become a lead are shown here too (as on Web Leads)
     webForms: ok('read', 'weblead') ? { branches: branches.filter((b) => b.status === 'active').map((b) => ({ id: b.id, code: b.code, name: b.name })), canAssign: ok('assign', 'weblead'), canEdit: ok('update', 'weblead'), canDelete: ok('delete', 'weblead') } : null,
   }} />

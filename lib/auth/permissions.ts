@@ -14,7 +14,7 @@ export const ACTIONS = [
   'read', 'pii', 'money', 'idproof', 'all', 'create', 'update', 'followup', 'fee', 'status', 'backdate', 'members', 'trainer', 'plan', 'discount', 'request',
   'approve', 'reject', 'complete', 'clear', 'assign', 'activate', 'staff', 'roles', 'password', 'numbering', 'refund', 'cancel', 'print', 'campaigns',
   'security', 'integrations', 'letters', 'categories', 'budget', 'import', 'maintenance', 'payout', 'commission', 'export', 'restore', 'delete', 'course',
-  'channels', 'whatsapp', 'sms', 'details', 'reqreg',
+  'channels', 'whatsapp', 'sms', 'details', 'reqreg', 'take',
 ] as const
 export type Action = (typeof ACTIONS)[number]
 export type Perm = `${Resource}:${Action}`
@@ -91,6 +91,7 @@ const SPEC: Record<Resource, Spec> = {
   lead: { label: 'Lead distribution', about: 'Sharing leads out to telecallers, and each telecaller’s own queue.', actions: {
     read: ['Work own queue', 'Work the leads given to this person (My Leads).'],
     assign: ['Hand out leads', 'Share leads out among telecallers and counselors.'],
+    take: ['Take leads', 'Take a lead nobody holds yet from the Leads page (the “Take” button): it goes into this person’s My Leads to call and follow up, and counts for them.'],
   } },
   weblead: { label: 'Website leads', about: 'Forms sent on the institute websites.', actions: {
     read: ['See', 'Open Web Leads and see the website leads of this branch (head office: of every website).'],
@@ -371,10 +372,10 @@ export const DEFAULT_ROLES: RoleDef[] = [
     ...p('fee', 'read', 'create', 'backdate', 'discount', 'request', 'export'), ...p('receipt', 'read', 'print'),
     ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read', 'create', 'approve', 'reject', 'export'), ...p('internship', 'read', 'create', 'update'), ...p('event', 'read'), ...p('report', 'read'), ...p('announcement', 'read')] },
   { key: 'telecaller', name: 'Telecaller', kind: 'staff', locked: false, description: 'Calls the leads assigned to them (from any branch), records the outcome and the next follow-up, and sends a registration link to those who join.', perms: [
-    ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export'), ...p('lead', 'read'),
+    ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export'), ...p('lead', 'read', 'take'),
     ...p('weblead', 'read'), ...p('collegelead', 'read'), ...p('reglink', 'read', 'create'), ...p('enquiry', 'reqreg'), ...p('announcement', 'read')] },
   { key: 'rm_team', name: 'RM Team', kind: 'staff', locked: false, description: 'Telecaller head: gets the calls and leads counselors did not close in time (Transferred Leads), gives them to telecallers, answers requests to get one back, and follows the team (Team Progress, Lead Distribution). No money.', perms: [
-    ...p('catalog', 'read'), ...p('call', 'read', 'update', 'followup'), ...p('enquiry', 'read', 'update', 'followup', 'status', 'reqreg'), ...p('lead', 'read', 'assign'), ...p('announcement', 'read')] },
+    ...p('catalog', 'read'), ...p('call', 'read', 'update', 'followup'), ...p('enquiry', 'read', 'update', 'followup', 'status', 'reqreg'), ...p('lead', 'read', 'assign', 'take'), ...p('announcement', 'read')] },
   { key: 'accountant', name: 'Accountant', kind: 'staff', locked: false, description: 'Accounts: checks the fees admissions collects (remarks to fix), approves fee changes and discounts, reverses wrong entries and records refunds; clears fees and issues certificates; keeps expenses and budgets.', perms: [
     ...p('catalog', 'read'), ...p('enquiry', 'read', 'export'), ...p('registration', 'read', 'money', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'),
     ...p('fee', 'read', 'discount', 'plan', 'update', 'clear', 'approve', 'refund', 'export', 'import'), ...p('announcement', 'read'), ...p('receipt', 'read', 'print'),

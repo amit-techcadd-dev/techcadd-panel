@@ -51,6 +51,14 @@ export function RolesPanel({ roles, canEdit, sources = [], notify }: { roles: Ro
     setDrafts((d) => { const { [r.key]: _old, ...rest } = d; return same ? rest : { ...rest, [r.key]: next } })
   }
 
+  // one click for a whole area: every tick of it on (or all off)
+  const setArea = (r: RoleRow, res: Resource, on: boolean) => {
+    const area = actionsOf(res).map((a) => `${res}:${a}`)
+    const next = on ? withRequired([...new Set([...permsOf(r), ...area])]) : permsOf(r).filter((p) => !p.startsWith(`${res}:`))
+    const same = next.length === r.permissions.length && next.every((p) => r.permissions.includes(p))
+    setDrafts((d) => { const { [r.key]: _old, ...rest } = d; return same ? rest : { ...rest, [r.key]: next } })
+  }
+
   const saveTicks = () => start(async () => {
     for (const r of changed) {
       const res = await saveRoleAction({ key: r.key, name: r.name, description: r.description ?? '', permissions: drafts[r.key] })
@@ -153,6 +161,7 @@ export function RolesPanel({ roles, canEdit, sources = [], notify }: { roles: Ro
                         {CATALOG[res].label}
                         <button type="button" className="rp-info" aria-expanded={help === res} aria-label={`What is ${CATALOG[res].label}?`} title="What is this?" onClick={() => setHelp(help === res ? null : res)}><Info size={15} /></button>
                         <small>{ticked} of {actions.length}</small>
+                        {!locked && <button type="button" className="rp-info" style={{ fontSize: 11, width: 'auto', padding: '0 6px' }} disabled={pending} title={ticked === actions.length ? 'Take every tick of this area away' : 'Give every tick of this area at once'} onClick={() => setArea(role, res, ticked !== actions.length)}>{ticked === actions.length ? 'Clear' : 'Tick all'}</button>}
                       </div>
                       <div className="rp-ticks">
                         {actions.map((a) => {

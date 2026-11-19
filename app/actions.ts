@@ -613,6 +613,14 @@ export async function followUpLeadAction(input: FollowUpLeadInput) {
   return res;
 }
 
+// ---- Take a lead (Leads → Take): it goes into the person's My Leads
+export async function takeLeadAction(enquiryId: string) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => takeLead(tx, actor, enquiryId)));
+  if (res.ok) revalidatePath("/", "layout");
+  return res;
+}
+
 // ---- Request registration (modules/enquiries/reg-requests.ts): a telecaller asks a counselor to register a student
 export async function requestRegistrationFormAction(enquiryId: string) {
   const { actor } = await getActor();
@@ -2437,6 +2445,7 @@ import {
   leadPool,
   personLeads,
   poolList,
+  takeLead,
   type DistributeInput,
   type PoolInput,
 } from "@/modules/leads/service";

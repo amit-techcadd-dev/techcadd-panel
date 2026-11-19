@@ -246,3 +246,23 @@ export async function personLeads(tx: Tx, actor: Actor, rawUserId: string): Prom
     ].sort((a, b) => (a.at < b.at ? 1 : -1)),
   }
 }
+
+/**
+ * A telecaller takes a lead nobody holds yet (Leads → Take): it is assigned to them, so it is in their My Leads to call
+ * and follow up, and counts for them in Team Progress. Not a lead someone already holds, nor a joined or dead one.
+ */
+export async function takeLead(tx: Tx, actor: Actor, enquiryId: string) {
+  assertCan(actor, 'take', 'lead')
+  const id = z.string().uuid('Lead not found').parse(enquiryId)
+  const [e] = (await tx.execute<{ assigned_to: string | null; holder: string | null; status: string; enquiry_no: string }>(sql`
+    select e.assigned_to, u.name as holder, e.status::text as status, e.enquiry_no from enquiries e left join users u on u.id = e.assigned_to
+    where e.id = ${id} for update of e`)).rows
+  if (!e) throw new Error('Lead not found')
+  if (e.assigned_to === actor.userId) throw new Error('This lead is already yours (My Leads)')
+  if (e.assigned_to) throw new Error(`This lead is already with ${e.holder ?? 'someone else'}`)
+  if (e.status === 'joined' || e.status === 'dead') throw new Error(e.status === 'joined' ? 'This person has already joined' : 'This lead is marked dead')
+  const done = await tx.execute(sql`update enquiries set assigned_to = ${actor.userId}::uuid, assigned_at = now(), updated_at = now() where id = ${id} and assigned_to is null returning id`)
+  if (!done.rows.length) throw new Error('This lead cannot be taken by you')
+  await audit(tx, actor, { action: 'take_lead', entity: 'enquiry', entityId: id })
+  return { enquiryNo: e.enquiry_no }
+}
