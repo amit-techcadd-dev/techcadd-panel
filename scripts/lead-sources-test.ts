@@ -5,6 +5,7 @@ import { branches, departments, lookups, roles, userRoles, users } from '../lib/
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { createEnquiry, listEnquiries } from '../modules/enquiries/service'
 import { setRoleLeadSources } from '../modules/roles/service'
+import { distributeLeads, leadPool, poolList } from '../modules/leads/service'
 
 class Rollback extends Error {}
 let failed = 0
@@ -64,6 +65,27 @@ async function main() {
       s = await seen(C)
       check('a person with another role that has no limit sees every lead', s.has(eWeb))
       await tx.delete(userRoles).where(and(eq(userRoles.userId, cou.id), eq(userRoles.role, 'counselor')))
+
+      // ---- Lead distribution: pick branches, sources and follow-up, and only those leads are handed out ----
+      await applyTenant(tx, S)
+      const [b2] = await tx.insert(branches).values({ code: 'LS2', name: 'Lead Sources Test 2' }).returning()
+      const [b3] = await tx.insert(branches).values({ code: 'LS3', name: 'Lead Sources Test 3' }).returning()
+      const inB = async (br: string, n: string, phone: string, sourceId: string) => { const O2: Actor = { userId: other.id, role: 'counselor', branchId: br }; await applyTenant(tx, O2); const id = (await createEnquiry(tx, O2, { person: { firstName: n, phone }, departmentId: dept.id, sourceId, proposedFee: 100000, lead: { visited: false, callDone: false } })).enquiry.id; await tx.execute(sql`update enquiries set assigned_to = null where id = ${id}`); return id }
+      const w2 = await inB(b2.id, 'WebB', '9000000711', web.id), w3 = await inB(b3.id, 'WebC', '9000000712', web.id), k2 = await inB(b2.id, 'WalkB', '9000000713', walk.id)
+      await applyTenant(tx, S)
+      await tx.execute(sql`update enquiries set assigned_to = null where id in (${eWalk}, ${eWeb})`)
+      const base = { kind: 'lead' as const, statuses: ['new' as const], branchIds: [a.id, b2.id], sourceIds: [web.id] }
+      const ids = new Set((await poolList(tx, S, base)).map((r) => r.id))
+      check(`branches A + B, only ${web.value}: just those leads`, ids.has(eWeb) && ids.has(w2) && !ids.has(w3) && !ids.has(k2) && !ids.has(eWalk), JSON.stringify([...ids].length))
+      const pool = await leadPool(tx, S, base)
+      check('the count matches, by branch', pool.available === 2 && pool.byBranch.some((x) => x.code === 'LS2' && x.n === 1), JSON.stringify(pool.byBranch))
+      await tx.execute(sql`update enquiries set next_follow_up = current_date - 1 where id = ${w2}`)
+      const due = new Set((await poolList(tx, S, { ...base, followUp: 'due' })).map((r) => r.id))
+      const none = new Set((await poolList(tx, S, { ...base, followUp: 'none' })).map((r) => r.id))
+      check('follow-up due today or overdue / none set', due.has(w2) && !due.has(eWeb) && none.has(eWeb) && !none.has(w2))
+      const out = await distributeLeads(tx, S, { ...base, telecallerIds: [cou.id], perPerson: 50 })
+      const got = (await tx.execute<{ id: string }>(sql`select id from enquiries where assigned_to = ${cou.id} and id in (${eWeb}, ${w2}, ${w3}, ${k2}, ${eWalk})`)).rows.map((r) => r.id)
+      check('assigning gives exactly those leads to the person', out.total === 2 && got.length === 2 && got.includes(eWeb) && got.includes(w2), JSON.stringify(out))
 
       await applyTenant(tx, S)
       await throws(tx, 'an empty pick is refused', () => setRoleLeadSources(tx, S, 'ls_test_role', []), /at least one/)

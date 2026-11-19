@@ -21,12 +21,16 @@ const pct = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0)
 
 type Pool = { available: number; byBranch: { code: string; n: number }[]; byCategory: { name: string; n: number }[] }
 
-export function LeadDistribution({ telecallers, progress, branches, categories, isSuper, notify }: {
+export function LeadDistribution({ telecallers, progress, branches, categories, sources = [], isSuper, notify }: {
   telecallers: Telecaller[]; progress: LeadProgress[]; branches: { id: string; code: string; name: string }[]; categories: { id: string; value: string }[]
+  /** lead sources (Website, Direct visit…): hand out only leads from the ones picked */
+  sources?: { id: string; value: string }[]
   isSuper: boolean; notify: (m: string) => void
 }) {
   const [kind, setKind] = useState<'all' | 'lead' | 'visited' | 'call'>('all')
-  const [branchId, setBranchId] = useState('')
+  const [branchIds, setBranchIds] = useState<string[]>([]) // super admin: none = all branches
+  const [sourceIds, setSourceIds] = useState<string[]>([]) // none = every source
+  const [followUp, setFollowUp] = useState<'any' | 'due' | 'none'>('any')
   const [categoryId, setCategoryId] = useState('')
   const [statuses, setStatuses] = useState<St[]>(['new', 'follow_up', 'not_joined'])
   const [unassignedOnly, setUnassignedOnly] = useState(true)
@@ -43,7 +47,7 @@ export function LeadDistribution({ telecallers, progress, branches, categories, 
   const [result, setResult] = useState<{ total: number; result: { name: string; assigned: number }[] } | null>(null)
   const [viewing, setViewing] = useState<LeadProgress | null>(null)
   const [pending, start] = useTransition()
-  const filters = { kind, branchId: branchId || null, categoryId: categoryId || null, statuses, unassignedOnly, olderThanDays }
+  const filters = { kind, branchIds, sourceIds: kind === 'call' ? [] : sourceIds, followUp, categoryId: categoryId || null, statuses, unassignedOnly, olderThanDays }
 
   useEffect(() => {
     let live = true
@@ -53,7 +57,7 @@ export function LeadDistribution({ telecallers, progress, branches, categories, 
     // The list always shows assigned leads too (with their owner), so they can be ticked and transferred.
     poolListAction({ ...payload, unassignedOnly: false }).then((r) => { if (!live || !r.ok) return; const list = r.data ?? []; setRows(list); setSel((cur) => cur.filter((id) => list.some((x) => x.id === id))) })
     return () => { live = false }
-  }, [kind, branchId, categoryId, statuses.join(), unassignedOnly, olderThanDays, result]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [kind, branchIds.join(), sourceIds.join(), followUp, categoryId, statuses.join(), unassignedOnly, olderThanDays, result]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const shown = useMemo(() => {
     const q = find.trim().toLowerCase()
@@ -80,7 +84,7 @@ export function LeadDistribution({ telecallers, progress, branches, categories, 
     <section className="page-container table-page">
       <div className="page-heading">
         <div><p className="eyebrow">Admissions / Lead distribution</p><h1>Lead distribution</h1>
-          <p className="subheading">Choose leads by branch and lead category, then send them to your team, oldest first. Each person sees them under “My Leads”.</p></div>
+          <p className="subheading">Choose leads by branch (one or several), where they came from (e.g. only website leads), follow-up and lead category, then send them to your team, oldest first. Each person sees them under “My Leads”.</p></div>
       </div>
 
       <div className="ld-grid">
@@ -92,8 +96,27 @@ export function LeadDistribution({ telecallers, progress, branches, categories, 
               <button type="button" key={k} className={kind === k ? 'on' : ''} aria-pressed={kind === k} onClick={() => setKind(k)}>{label}</button>
             ))}
           </div>
+          {isSuper && <>
+            <p className="ld-label" style={{ marginTop: 0 }}>Branches <small style={{ fontWeight: 400 }}>{branchIds.length ? `${branchIds.length} picked` : 'all branches'}</small></p>
+            <div className="quick-picks" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
+              <button type="button" className={!branchIds.length ? 'on' : ''} aria-pressed={!branchIds.length} onClick={() => setBranchIds([])}>All branches</button>
+              {branches.map((b) => <button type="button" key={b.id} title={b.name} className={branchIds.includes(b.id) ? 'on' : ''} aria-pressed={branchIds.includes(b.id)} onClick={() => setBranchIds(branchIds.includes(b.id) ? branchIds.filter((x) => x !== b.id) : [...branchIds, b.id])}>{b.code}</button>)}
+            </div>
+          </>}
+          {kind !== 'call' && sources.length > 0 && <>
+            <p className="ld-label" style={{ marginTop: 0 }}>Where the lead came from <small style={{ fontWeight: 400 }}>{sourceIds.length ? `${sourceIds.length} picked` : 'every source'}</small></p>
+            <div className="quick-picks" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
+              <button type="button" className={!sourceIds.length ? 'on' : ''} aria-pressed={!sourceIds.length} onClick={() => setSourceIds([])}>All sources</button>
+              {sources.map((x) => <button type="button" key={x.id} className={sourceIds.includes(x.id) ? 'on' : ''} aria-pressed={sourceIds.includes(x.id)} onClick={() => setSourceIds(sourceIds.includes(x.id) ? sourceIds.filter((y) => y !== x.id) : [...sourceIds, x.id])}>{x.value}</button>)}
+            </div>
+          </>}
+          <p className="ld-label" style={{ marginTop: 0 }}>Follow-up</p>
+          <div className="seg" style={{ marginBottom: 16, flexWrap: 'wrap' }}>
+            {([['any', 'Any'], ['due', 'Due today or overdue'], ['none', 'No follow-up set']] as const).map(([k, label]) => (
+              <button type="button" key={k} className={followUp === k ? 'on' : ''} aria-pressed={followUp === k} onClick={() => setFollowUp(k)}>{label}</button>
+            ))}
+          </div>
           <div className="form-grid">
-            {isSuper && <label>Branch<select value={branchId} onChange={(e) => setBranchId(e.target.value)} aria-label="Lead branch"><option value="">All branches</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</select></label>}
             <label>Lead category<select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} aria-label="Lead category"><option value="">All categories</option><option value="none">No category yet</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.value}</option>)}</select></label>
             <label>Untouched for at least (days)<input type="number" min={0} value={olderThanDays} onChange={(e) => setOlderThanDays(Math.max(0, Number(e.target.value) || 0))} aria-label="Untouched days" /></label>
           </div>

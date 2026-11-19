@@ -1,5 +1,5 @@
-// Lead distribution: head office (all branches) or a branch head (own branch, by RLS) hands cold/unworked enquiries
-// to telecallers, evenly, oldest first. A telecaller then works them from "My leads", even across branches
+// Lead distribution: head office (all branches, or the ones picked) or a branch head (own branch, by RLS) hands
+// cold/unworked enquiries - of the sources picked (e.g. only website leads) and by follow-up - to telecallers, evenly, oldest first. A telecaller then works them from "My leads", even across branches
 // (see the lead policies in migration 0027).
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
@@ -30,6 +30,12 @@ export const poolInput = z.object({
   /** all = leads and visited enquiries · lead = not visited yet · visited = came to the office · call = random calls that have not visited */
   kind: z.enum(['all', 'lead', 'visited', 'call']).default('all'),
   branchId: z.string().uuid().optional().nullable(), // super admin: one branch or all (null)
+  /** super admin: several branches at once (e.g. A and B); empty / left out = as branchId says */
+  branchIds: z.array(z.string().uuid()).max(200).optional(),
+  /** only leads from these sources (e.g. Website, Direct visit); empty / left out = every source. Not for random calls. */
+  sourceIds: z.array(z.string().uuid()).max(100).optional(),
+  /** any · due = next follow-up today or earlier · none = no follow-up date set */
+  followUp: z.enum(['any', 'due', 'none']).default('any'),
   categoryId: z.union([z.string().uuid(), z.literal('none')]).optional().nullable(), // a lead category, 'none' = no category yet, null = any
   statuses: z.array(z.enum(LEAD_STATUSES)).min(1, 'Pick at least one status'),
   unassignedOnly: z.boolean().default(true),
@@ -37,10 +43,17 @@ export const poolInput = z.object({
 })
 export type PoolInput = z.input<typeof poolInput>
 
+/** a Postgres array literal of checked uuids (or null = no filter) */
+const uuids = (xs?: string[]) => (xs?.length ? `{${[...new Set(xs)].join(',')}}` : null)
+const today = sql`(now() at time zone 'Asia/Kolkata')::date`
+
 const poolWhere = (i: z.infer<typeof poolInput>, actor: Actor) => sql`
   e.status = any(${`{${i.statuses.join(',')}}`}::enquiry_status[])
   and (${i.kind !== 'lead'} or not e.visited) and (${i.kind !== 'visited'} or e.visited)
   and (${i.branchId ?? null}::uuid is null or e.branch_id = ${i.branchId ?? null})
+  and (${uuids(i.branchIds)}::uuid[] is null or e.branch_id = any(${uuids(i.branchIds)}::uuid[]))
+  and (${uuids(i.sourceIds)}::uuid[] is null or e.source_id = any(${uuids(i.sourceIds)}::uuid[]))
+  and (${i.followUp !== 'due'} or e.next_follow_up <= ${today}) and (${i.followUp !== 'none'} or e.next_follow_up is null)
   and (${i.categoryId == null} or (${i.categoryId === 'none'} and e.category_id is null) or e.category_id = ${i.categoryId && i.categoryId !== 'none' ? i.categoryId : null}::uuid)
   and (${actor.role === 'super_admin'} or e.branch_id = ${actor.branchId})
   and (${!i.unassignedOnly} or e.assigned_to is null)
@@ -50,6 +63,8 @@ const poolWhere = (i: z.infer<typeof poolInput>, actor: Actor) => sql`
 const callPoolWhere = (i: z.infer<typeof poolInput>, actor: Actor) => sql`
   k.enquiry_id is null and coalesce(k.status, '') <> 'Dead lead'
   and (${i.branchId ?? null}::uuid is null or k.branch_id = ${i.branchId ?? null})
+  and (${uuids(i.branchIds)}::uuid[] is null or k.branch_id = any(${uuids(i.branchIds)}::uuid[]))
+  and (${i.followUp !== 'due'} or k.follow_up_date <= ${today}) and (${i.followUp !== 'none'} or k.follow_up_date is null)
   and (${i.categoryId == null} or (${i.categoryId === 'none'} and k.category_id is null) or k.category_id = ${i.categoryId && i.categoryId !== 'none' ? i.categoryId : null}::uuid)
   and (${actor.role === 'super_admin'} or k.branch_id = ${actor.branchId})
   and (${!i.unassignedOnly} or k.assigned_to is null)
@@ -125,7 +140,7 @@ export async function distributeLeads(tx: Tx, actor: Actor, raw: DistributeInput
     counts[p.id] = (counts[p.id] ?? 0) + 1
   }
   const result = chosen.map((p) => ({ id: p!.id, name: p!.name, assigned: counts[p!.id] ?? 0 }))
-  await audit(tx, actor, { action: 'distribute_leads', entity: i.kind === 'call' ? 'call' : 'enquiry', after: { filters: { kind: i.kind, branchId: i.branchId ?? 'all', categoryId: i.categoryId ?? 'all', statuses: i.statuses, unassignedOnly: i.unassignedOnly, olderThanDays: i.olderThanDays }, result } })
+  await audit(tx, actor, { action: 'distribute_leads', entity: i.kind === 'call' ? 'call' : 'enquiry', after: { filters: { kind: i.kind, branchId: i.branchId ?? 'all', branchIds: i.branchIds ?? [], sourceIds: i.kind === 'call' ? [] : i.sourceIds ?? [], followUp: i.followUp, categoryId: i.categoryId ?? 'all', statuses: i.statuses, unassignedOnly: i.unassignedOnly, olderThanDays: i.olderThanDays }, result } })
   return { total: leads.length, result }
 }
 
