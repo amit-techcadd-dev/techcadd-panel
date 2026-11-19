@@ -234,7 +234,8 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
               <div className="navy"><strong>{data.registrations.total.toLocaleString('en-IN')}</strong><span>Total registrations</span></div>
               <div className="green"><strong>{data.students.toLocaleString('en-IN')}</strong><span>Active students</span></div>
               <div className="navy"><strong>{data.completed.total.toLocaleString('en-IN')}</strong><span>Courses completed</span></div>
-              {data.money && <div className="amber"><strong>{inr(data.pendingDues)}</strong><span>Pending dues</span></div>}
+              {data.money && <div className="amber"><strong>{inr(data.pendingDues)}</strong><span>Pending dues (live students)</span></div>}
+              {data.money && <div className="red"><strong>{inr(data.deadDues)}</strong><span>Dead fees (discontinued)</span></div>}
             </div>
           </div>
 
@@ -303,6 +304,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
             <div className="db-rate-legend">
               <div><i style={{ background: '#4a4af4' }} />Collected<strong>{inr(data.feesCollected.total)}</strong></div>
               <div><i style={{ background: '#cfd3f5' }} />Pending<strong>{inr(data.pendingDues)}</strong></div>
+              <div><i style={{ background: '#e5484d' }} />Dead (discontinued)<strong>{inr(data.deadDues)}</strong></div>
               <div><i style={{ background: '#c9f74a' }} />In this period<strong>{inr(data.feesCollected.value)}</strong></div>
             </div>
             <div className="db-rate-actions">

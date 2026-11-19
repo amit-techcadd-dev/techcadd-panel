@@ -101,7 +101,8 @@ export type PartnerFigures = {
 export async function partnerFigures(tx: Tx, partnerId?: string): Promise<Map<string, PartnerFigures>> {
   const rows = (await tx.execute<Record<string, string>>(sql`
     with s as (
-      select e.b2b_partner_id as pid, r.id, e.b2b_pct as pct, b.charged - b.discounted as fee, b.balance,
+      select e.b2b_partner_id as pid, r.id, e.b2b_pct as pct, b.charged - b.discounted as fee,
+        case when r.status = 'discontinued' then 0 else b.balance end as balance, -- a discontinued student's fees are dead, not pending
         coalesce((select sum(p.amount) from v_live_payments p where p.registration_id = r.id), 0) as paid
       from registrations r join enquiries e on e.id = r.enquiry_id join v_fee_balance b on b.registration_id = r.id
       where e.b2b_partner_id is not null and r.deleted_at is null and (${partnerId ?? null}::uuid is null or e.b2b_partner_id = ${partnerId ?? null}::uuid)

@@ -575,7 +575,9 @@ const FEES_FROM = sql`
     ) nx on true`
 
 /**
- * Filters (query.f): balance (due|cleared|overdue), status (registration), dept. Date range = next installment due date.
+ * Filters (query.f): balance (due|cleared|overdue|dead), status (registration), dept. Date range = next installment due date.
+ * Pending and dead never mix: "due" / "overdue" (and a "Due in" month) are students still studying, unless Discontinued
+ * is picked as the registration status; "dead" is what discontinued students left unpaid.
  * Sort: due, balance, paid, total, name, reg, enrolled. Default: newest first (with a "Due in" month: by due date).
  */
 function feesWhere(query: ListQuery) {
@@ -583,17 +585,20 @@ function feesWhere(query: ListQuery) {
   // the branch's own students only: a student shared INTO this branch for some classes is not one of its registrations
   const parts = [sql`(app_branch() is null or r.branch_id = app_branch())`]
   if (c.like) parts.push(sql`(p.first_name ilike ${c.like} or p.last_name ilike ${c.like} or trim(p.first_name || ' ' || coalesce(p.last_name, '')) ilike ${c.like} or p.phone ilike ${c.like} or r.reg_no ilike ${c.like})`)
-  const bal = c.one(['due', 'cleared', 'overdue'] as const, 'balance')
-  if (bal === 'due') parts.push(sql`b.balance > 0`)
-  if (bal === 'cleared') parts.push(sql`b.balance <= 0`)
-  if (bal === 'overdue') parts.push(sql`b.balance > 0 and nx.due_date < current_date`)
+  const bal = c.one(['due', 'cleared', 'overdue', 'dead'] as const, 'balance')
   const status = c.one(['active', 'on_hold', 'discontinued', 'completed', 'transferred'] as const, 'status')
+  const live = status === 'discontinued' ? sql`true` : sql`r.status <> 'discontinued'`
+  if (bal === 'due') parts.push(sql`b.balance > 0 and ${live}`)
+  if (bal === 'cleared') parts.push(sql`b.balance <= 0`)
+  if (bal === 'overdue') parts.push(sql`b.balance > 0 and nx.due_date < current_date and ${live}`)
+  if (bal === 'dead') parts.push(sql`b.balance > 0 and r.status = 'discontinued'`)
   if (status) parts.push(sql`r.status = ${status}`)
   if (c.id('dept')) parts.push(sql`r.department_id = ${c.id('dept')}`)
   const range = inRange(sql`nx.due_date`, c.from, c.to)
   if (range) parts.push(range)
   const month = dueMonth(c)
-  if (month) parts.push(sql`exists (select 1 from installments i where i.registration_id = r.id and i.status = 'scheduled' and ${month})`)
+  // as the Due in cards count them: students still studying (active / on hold)
+  if (month) parts.push(sql`r.status in ('active', 'on_hold') and exists (select 1 from installments i where i.registration_id = r.id and i.status = 'scheduled' and ${month})`)
   return { c, where: sql.join(parts, sql` and `) }
 }
 

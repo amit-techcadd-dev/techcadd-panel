@@ -86,8 +86,8 @@ export function FeesPanel({
         <div className="is-link" role="button" tabIndex={0} title="Show students still studying who owe fees"
           onClick={() => list.setFilters({ status: '', balance: 'due' })} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); list.setFilters({ status: '', balance: 'due' }) } }}>
           <strong className="text-amber">{inr(cards('pending').value)}</strong><Of v={cards('pending').of} format={inr} /><span>Pending dues (live students)</span></div>
-        <div className={`is-link dead-fees${list.filter('status') === 'discontinued' && list.filter('balance') === 'due' ? ' on' : ''}`} role="button" tabIndex={0} title="Show the discontinued students who left fees unpaid"
-          onClick={() => list.setFilters({ status: 'discontinued', balance: 'due' })} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); list.setFilters({ status: 'discontinued', balance: 'due' }) } }}>
+        <div className={`is-link dead-fees${list.filter('balance') === 'dead' ? ' on' : ''}`} role="button" tabIndex={0} title="Show the discontinued students who left fees unpaid"
+          onClick={() => list.setFilters({ status: '', balance: 'dead' })} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); list.setFilters({ status: '', balance: 'dead' }) } }}>
           <strong>{inr(cards('dead').value)}</strong><Of v={cards('dead').of} format={inr} /><span>Dead fees · {cards('deadRegistrations').value.toLocaleString('en-IN')} discontinued</span></div>
         <Stat {...cards('overdue')} tone="text-red" label="Overdue installments" />
         <Stat {...cards('registrations')} label="Registrations" />
@@ -99,7 +99,7 @@ export function FeesPanel({
         <ListToolbar list={list} exportList={'fees'} placeholder="Search by registration ID, name or phone…" dateLabel="Next due" dateFuture
           filters={[
             { key: 'month', label: 'Due in', options: dues.map((m) => ({ value: m.key, label: monthName(m.key) })) },
-            { key: 'balance', label: 'Balance', options: [{ value: 'due', label: 'Has dues' }, { value: 'overdue', label: 'Overdue' }, { value: 'cleared', label: 'Cleared' }] },
+            { key: 'balance', label: 'Balance', options: [{ value: 'due', label: 'Pending (live students)' }, { value: 'overdue', label: 'Overdue (live students)' }, { value: 'cleared', label: 'Cleared' }, { value: 'dead', label: 'Dead (discontinued)' }] },
             { key: 'status', label: 'Registration', options: [{ value: 'active', label: 'Active' }, { value: 'on_hold', label: 'On hold' }, { value: 'discontinued', label: 'Discontinued' }, { value: 'completed', label: 'Completed' }, { value: 'transferred', label: 'Transferred' }] },
             { key: 'dept', label: 'Department', options: opts(departments, (d) => d.id, (d) => d.name) },
           ]}

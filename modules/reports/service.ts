@@ -24,7 +24,9 @@ export type Dashboard = {
   completed: Delta & { total: number }
   followUpsDue: number
   feesCollected: Delta & { total: number } // paise
-  pendingDues: number // paise
+  /** what students still studying owe (paise); discontinued students' unpaid fees are in deadDues, never here */
+  pendingDues: number
+  deadDues: number // paise
   /** no range picked: the last 12 months; a picked range: by day (up to 62 days) or by month, oldest first */
   series: { label: string; enquiries: number; registrations: number }[]
   seriesBy: 'day' | 'month'
@@ -78,12 +80,14 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
       (select count(*)::int from enquiries where next_follow_up <= current_date and status not in ('joined', 'dead') and ${inBranch()}) as due`)
 
   // collected = payments that stand (a reversed one is not money in), on the day they were PAID (India time)
-  const [money] = await one<{ total: number; cur: number; prev: number; pending: number }>(sql`
+  // pending: what students still studying owe; dead: what discontinued students left unpaid (never mixed into pending)
+  const [money] = await one<{ total: number; cur: number; prev: number; pending: number; dead: number }>(sql`
     select
       coalesce(sum(amount), 0)::bigint as total,
       coalesce(sum(amount) filter (where ${within(sql`paid_at`, from, to)}), 0)::bigint as cur,
       coalesce(sum(amount) filter (where ${within(sql`paid_at`, prevFrom, prevTo)}), 0)::bigint as prev,
-      (select coalesce(sum(balance) filter (where balance > 0), 0)::bigint from v_fee_balance where ${inBranch()}) as pending
+      (select coalesce(sum(v.balance) filter (where v.balance > 0 and r.status <> 'discontinued'), 0)::bigint from v_fee_balance v join registrations r on r.id = v.registration_id where ${inBranch(sql`v.branch_id`)}) as pending,
+      (select coalesce(sum(v.balance) filter (where v.balance > 0 and r.status = 'discontinued'), 0)::bigint from v_fee_balance v join registrations r on r.id = v.registration_id where ${inBranch(sql`v.branch_id`)}) as dead
     from v_live_payments where ${inBranch()}`)
 
   // the trend: the last 12 months, or the picked range by day (up to 62 days) or by month
@@ -146,6 +150,7 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
     followUpsDue: n(counts.due),
     feesCollected: { total: n(money.total), value: n(money.cur), changePct: pct(n(money.cur), n(money.prev)) },
     pendingDues: n(money.pending),
+    deadDues: n(money.dead),
     series: series.map((s) => ({ label: s.label, enquiries: n(s.enquiries), registrations: n(s.registrations) })),
     seriesBy,
     byDepartment: byDepartment.map((d) => ({ name: d.name, count: n(d.count) })),
@@ -193,7 +198,7 @@ export async function reports(tx: Tx, actor: Actor, branchId: string | null): Pr
       (select count(*)::int from enquiries e where e.branch_id = br.id) as enquiries,
       (select count(*)::int from registrations r where r.branch_id = br.id and ${NOT_TRANSFERRED_IN}) as registrations,
       (select coalesce(sum(p.amount), 0)::bigint from v_live_payments p where p.branch_id = br.id) as collected,
-      (select coalesce(sum(v.balance) filter (where v.balance > 0), 0)::bigint from v_fee_balance v where v.branch_id = br.id) as pending
+      (select coalesce(sum(v.balance) filter (where v.balance > 0 and r.status <> 'discontinued'), 0)::bigint from v_fee_balance v join registrations r on r.id = v.registration_id where v.branch_id = br.id) as pending
     from branches br where br.is_active and (${b}::uuid is null or br.id = ${b}) order by br.name`)
 
   const sources = await rows<{ source: string; enquiries: number; joined: number }>(sql`

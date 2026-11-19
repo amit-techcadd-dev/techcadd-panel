@@ -4,7 +4,7 @@ import { can } from '@/lib/auth/permissions'
 import type { Actor } from '@/lib/db/withTenant'
 
 /** The keys that hold money (paise) in these reports; `total` only inside the payment-mode list. */
-const MONEY_KEYS = new Set(['collected', 'fee', 'fees', 'due', 'lost', 'amount', 'pending', 'onHoldDue', 'discontinuedDue', 'feesCollected', 'pendingDues', 'spent', 'netProfit', 'profit'])
+const MONEY_KEYS = new Set(['collected', 'fee', 'fees', 'due', 'lost', 'amount', 'pending', 'onHoldDue', 'discontinuedDue', 'feesCollected', 'pendingDues', 'deadDues', 'spent', 'netProfit', 'profit'])
 
 /** A copy with every money value set to 0 (nested lists and objects too). */
 export function zeroMoney<T>(value: T, extra: string[] = []): T {
