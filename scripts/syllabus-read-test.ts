@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 import { toXlsx, zip } from '@/lib/export/formats'
-import { readSyllabusTopics } from '@/lib/import/syllabus'
+import { readSyllabusTopics, SYLLABUS_SAMPLE, syllabusSampleCsv, syllabusSampleXlsx } from '@/lib/import/syllabus'
 
 const lines = ['AutoCAD Course Syllabus', 'Module 1: Introduction', '1. Interface and workspace', '2. Drawing units', 'Module 2: Drawing', '• Lines and polylines', '• Circles, arcs', 'Page 1 of 2']
 const expected = [
@@ -33,6 +33,12 @@ async function main() {
   const doc = `<?xml version="1.0"?><w:document xmlns:w="x"><w:body>${p('AutoCAD Course')}${h('Introduction')}${li('Interface and workspace')}${li('Drawing units')}${h('Drawing')}${li('Lines and polylines')}${li('Circles, arcs')}</w:body></w:document>`
   const docx = zip([{ name: '[Content_Types].xml', data: Buffer.from('<Types/>') }, { name: 'word/document.xml', data: Buffer.from(doc) }])
   check('docx', await readSyllabusTopics('s.docx', docx), expected.map((t) => ({ ...t, module: t.module.replace(/^Module \d: /, '') })))
+
+  // the sample sheets read back as their own rows
+  let mod = ''
+  const want = SYLLABUS_SAMPLE.rows.map(([m, t]) => { if (m) mod = String(m); return { module: mod, title: String(t) } })
+  check('sample xlsx', await readSyllabusTopics('syllabus-sample.xlsx', syllabusSampleXlsx()), want)
+  check('sample csv', await readSyllabusTopics('syllabus-sample.csv', syllabusSampleCsv()), want)
 
   await assert.rejects(readSyllabusTopics('p.png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0])), /picture/)
   console.log('syllabus-read: all passed')

@@ -2,6 +2,7 @@ import 'server-only'
 // Reading a syllabus someone already has (PDF, Word .docx, Excel .xlsx / .csv or plain text) into the syllabus sheet:
 // modules and their topics, in order. Nothing is saved here: the editor fills its rows and the person checks them
 // before saving. Pictures (and scanned PDFs) have no text to read.
+import { toCsv, toXlsx, type Sheet } from '@/lib/export/formats'
 import { readCsv, readXlsx, unzip } from '@/lib/import/workbook'
 
 export type ReadTopic = { module: string | null; title: string }
@@ -137,3 +138,23 @@ export async function readSyllabusTopics(fileName: string, bytes: Buffer): Promi
   if (!topics.length) throw new Error('No topics could be read from this file (a scanned PDF has no text). Type the topics, or upload a PDF, Word or Excel file with text')
   return topics
 }
+
+/** The sample sheet for "Fill from a file": a Module and a Topic column, one topic per row (a blank module keeps the one above). */
+export const SYLLABUS_SAMPLE: Sheet = {
+  title: 'Syllabus: one topic per row. Module can be left blank under the first topic of a module. Replace these rows with your course.',
+  columns: [{ label: 'Module', width: 34 }, { label: 'Topic', width: 60 }],
+  rows: [
+    ['Module 1: Introduction', 'Interface, workspace and settings'],
+    ['', 'Drawing units and limits'],
+    ['', 'Opening, saving and templates'],
+    ['Module 2: Drawing tools', 'Lines, polylines and rectangles'],
+    ['', 'Circles, arcs and ellipses'],
+    ['', 'Object snaps and tracking'],
+    ['Module 3: Editing', 'Move, copy, rotate and scale'],
+    ['', 'Trim, extend, fillet and chamfer'],
+    ['', 'Arrays and mirror'],
+    ['Module 4: Project', 'Final project drawing'],
+  ],
+}
+export const syllabusSampleXlsx = () => toXlsx(SYLLABUS_SAMPLE)
+export const syllabusSampleCsv = () => toCsv(SYLLABUS_SAMPLE)

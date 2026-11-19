@@ -91,7 +91,7 @@ export function SyllabusEditor({ courseId, course, canEdit, fresh, onClose, onSa
         <>
           <div className="syl-file" style={{ marginTop: 0, marginBottom: 12 }}>
             <Sparkles size={16} />
-            <span>{reading ? 'Reading the file…' : 'Have the syllabus already? Upload it (PDF, Word, Excel or CSV) and its modules and topics fill the sheet below.'}</span>
+            <span>{reading ? 'Reading the file…' : <>Have the syllabus already? Upload it (PDF, Word, Excel or CSV) and its modules and topics fill the sheet below. Sample sheet: <a href="/api/syllabus/sample" download>Excel</a> · <a href="/api/syllabus/sample?format=csv" download>CSV</a></>}</span>
             <label className="filter-button" style={{ marginLeft: 'auto', cursor: reading ? 'wait' : 'pointer', whiteSpace: 'nowrap' }}><Upload size={14} /> Fill from a file
               <input type="file" hidden disabled={reading} accept=".pdf,.docx,.xlsx,.csv,.txt,application/pdf,image/*" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void readFile(f) }} /></label>
           </div>
