@@ -1,10 +1,11 @@
 // Website leads: arrival, matching to a branch (website, place, head office), duplicates, who sees what. One rolled-back transaction.
 import { and, eq, sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
-import { branches, enquiries, enquiryEvents, lookups, userRoles, users, webLeads } from '../lib/db/schema'
+import { branches, enquiries, enquiryEvents, lookups, roles, userRoles, users, webLeads } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { createBranch, updateBranch, type CreateBranchInput } from '../modules/branches/service'
 import { isMobile } from '../modules/people/phone'
+import { listEnquiries } from '../modules/enquiries/service'
 import { assignWebLead, editWebLead, ingestWebLead, listWebLeads, siteHostOf } from '../modules/web-leads/service'
 
 class Rollback extends Error {}
@@ -111,6 +112,23 @@ async function main() {
       await updateBranch(tx, sup, { id: b.id, name: bb.name, address: bb.address!, state: bb.state!, pincode: bb.pincode!, phone: bb.phone!, email: bb.email!, certCode: bb.certCode })
       const [bk] = await tx.select().from(branches).where(eq(branches.id, b.id))
       check('saving a branch without the website field keeps the website', bk.websiteHost === 'later-site.example')
+
+      // ---- a branch shared for own work only: Leads shows its website leads to whoever has Web Leads ----
+      await tx.insert(roles).values([{ key: 'wl_t_web', name: 'WL T Web', kind: 'staff', permissions: ['enquiry:read', 'weblead:read'] }, { key: 'wl_t_plain', name: 'WL T Plain', kind: 'staff', permissions: ['enquiry:read'] }])
+      const [sw] = await tx.insert(users).values({ branchId: b.id, name: 'WL Shared', email: `wls${stamp}@test.invalid`, passwordHash: 'x' }).returning()
+      await tx.insert(userRoles).values({ userId: sw.id, role: 'wl_t_web' })
+      const ownWeb: Actor = { userId: sw.id, role: 'wl_t_web' as never, perms: ['enquiry:read', 'weblead:read'], branchId: a.id, ownOnly: true }
+      await applyTenant(tx, ownWeb)
+      const seenOwn = (await listEnquiries(tx, ownWeb, { limit: 200, visited: false })).rows.map((r) => r.id)
+      check('own-work-only branch, with Web Leads: its website leads show on Leads', seenOwn.includes(e1.id))
+      await applyTenant(tx, sup)
+      const [sp] = await tx.insert(users).values({ branchId: b.id, name: 'WL Shared 2', email: `wlp${stamp}@test.invalid`, passwordHash: 'x' }).returning()
+      await tx.insert(userRoles).values({ userId: sp.id, role: 'wl_t_plain' })
+      const ownPlain: Actor = { userId: sp.id, role: 'wl_t_plain' as never, perms: ['enquiry:read'], branchId: a.id, ownOnly: true }
+      await applyTenant(tx, ownPlain)
+      const seenPlain = (await listEnquiries(tx, ownPlain, { limit: 200, visited: false })).rows.map((r) => r.id)
+      check('…without Web Leads they stay hidden (own work only)', !seenPlain.includes(e1.id))
+      await applyTenant(tx, sup)
 
       // ---- not a lead yet: shown on the Leads page too (state notlead) ----
       const notLead = await listWebLeads(tx, sup, { state: 'notlead', limit: 200 })
