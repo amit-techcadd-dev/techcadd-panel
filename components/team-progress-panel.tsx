@@ -28,7 +28,7 @@ export function TeamProgressPanel({ rows, people, from, to, role, user }: { rows
     <section className="page-container table-page">
       <div className="page-heading">
         <div><p className="eyebrow">Overview / Team progress</p><h1>Team progress</h1>
-          <p className="subheading">Each counselor&apos;s and telecaller&apos;s random calls and leads in the period (taken by them, given to them, or moved from them to the RM team), how many registered, how many within 3 days, and how many went to the RM team. Ranked by registrations, then conversion.</p></div>
+          <p className="subheading">Each counselor&apos;s and telecaller&apos;s random calls and leads in the period (taken by them, given to them, or moved from them to the RM team), how many registered, how many within 3 days, and how many went to the RM team. A registration a telecaller or the RM team asked for (Request registration) counts for them, not for the counselor who registered it. Ranked by registrations, then conversion.</p></div>
       </div>
       <div className="table-summary">
         <div><strong>{sum.leads}</strong><span>Calls &amp; leads</span></div>
@@ -48,7 +48,7 @@ export function TeamProgressPanel({ rows, people, from, to, role, user }: { rows
               <DateInput type="date" value={to} min={from} onChange={(e) => e.target.value && go({ to: e.target.value })} aria-label="To" />
             </span>
             <select className={`toolbar-select${role !== 'all' ? ' is-set' : ''}`} value={role} onChange={(e) => go({ role: e.target.value, user: '' })} aria-label="Role">
-              <option value="all">Role: all</option><option value="counselor">Role: Counselors</option><option value="telecaller">Role: Telecallers</option>
+              <option value="all">Role: all</option><option value="counselor">Role: Counselors</option><option value="telecaller">Role: Telecallers</option><option value="rm_team">Role: RM Team</option>
             </select>
             <select className={`toolbar-select${user ? ' is-set' : ''}`} value={user} onChange={(e) => go({ user: e.target.value })} aria-label="Person">
               <option value="">Person: everyone</option>
@@ -58,7 +58,7 @@ export function TeamProgressPanel({ rows, people, from, to, role, user }: { rows
         </div>
         <div className="table-scroll">
           <table>
-            <thead><tr><th>Rank</th><th>Name</th><th>Leads</th><th>Random calls</th><th>Registered</th><th>Conversion</th><th>In 3 days</th><th>To RM team</th><th>Dead</th><th>Follow-ups</th></tr></thead>
+            <thead><tr><th>Rank</th><th>Name</th><th>Leads</th><th>Random calls</th><th>Registered</th><th title="Registrations they asked a counselor for (Request registration): registered / asked">Reg. requested</th><th>Conversion</th><th>In 3 days</th><th>To RM team</th><th>Dead</th><th>Follow-ups</th></tr></thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.userId}>
@@ -67,6 +67,7 @@ export function TeamProgressPanel({ rows, people, from, to, role, user }: { rows
                   <td>{r.leads}</td>
                   <td>{r.calls}</td>
                   <td><strong className="text-green">{r.registered}</strong></td>
+                  <td>{r.requested ? <span title={`${r.requestedDone} of ${r.requested} registered`}>{r.requestedDone} / {r.requested}</span> : '—'}</td>
                   <td>{r.conversion}%</td>
                   <td>{r.inThreeDays}</td>
                   <td>{r.toRm ? <span className="text-amber">{r.toRm}</span> : 0}</td>
@@ -74,7 +75,7 @@ export function TeamProgressPanel({ rows, people, from, to, role, user }: { rows
                   <td>{r.followUps}</td>
                 </tr>
               ))}
-              {!rows.length && <tr><td colSpan={10} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>No calls or leads in this period.</td></tr>}
+              {!rows.length && <tr><td colSpan={11} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>No calls or leads in this period.</td></tr>}
             </tbody>
           </table>
         </div>

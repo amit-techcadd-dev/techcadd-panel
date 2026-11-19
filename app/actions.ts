@@ -28,6 +28,7 @@ import {
 } from "@/modules/letters/service";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
+import { cancelRegistrationRequest, listRegistrationRequests, requestRegistration, requestRegistrationForm } from "@/modules/enquiries/reg-requests";
 import { alertSyllabusChange, alertTicketEscalated } from "@/modules/notifications/head-office-alert";
 import { clientIpFrom } from "@/lib/client-ip";
 import { ACTING_BRANCH_COOKIE, getActor } from "@/lib/auth/current";
@@ -610,6 +611,28 @@ export async function followUpLeadAction(input: FollowUpLeadInput) {
   );
   if (res.ok) revalidatePath("/", "layout");
   return res;
+}
+
+// ---- Request registration (modules/enquiries/reg-requests.ts): a telecaller asks a counselor to register a student
+export async function requestRegistrationFormAction(enquiryId: string) {
+  const { actor } = await getActor();
+  return run(() => withTenant(actor, (tx) => requestRegistrationForm(tx, actor, enquiryId)));
+}
+export async function requestRegistrationAction(input: { enquiryId: string; counselorId?: string | null; note?: string | null }) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => requestRegistration(tx, actor, input)));
+  if (res.ok) revalidatePath("/", "layout");
+  return res;
+}
+export async function cancelRegistrationRequestAction(enquiryId: string) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => cancelRegistrationRequest(tx, actor, enquiryId)));
+  if (res.ok) revalidatePath("/", "layout");
+  return res;
+}
+export async function registrationRequestsAction() {
+  const { actor } = await getActor();
+  return run(() => withTenant(actor, (tx) => listRegistrationRequests(tx, actor)));
 }
 
 export async function visitSummaryAction(from?: string, to?: string) {

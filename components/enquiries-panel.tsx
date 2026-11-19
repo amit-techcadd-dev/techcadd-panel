@@ -11,6 +11,7 @@ import { FOLLOW, ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { ConfirmDelete, Modal, QuickDate } from '@/components/modal'
 import { GroupChip, GroupToggle, groupSizeOf } from '@/components/group-toggle'
 import { RmChip, TransferToRmButton } from '@/components/rm-controls'
+import { cancelRegistrationRequest, RegistrationRequestsButton, RequestRegistrationForm } from '@/components/reg-requests'
 import type { RmState } from '@/modules/leads/rm'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
@@ -66,6 +67,11 @@ export type EnquiryRow = {
   category: string | null // lead category
   registeredAt: string | null // when the admission was made (null = not registered)
   regNo: string | null
+  // "Request registration": who asked a counselor to register them, whom (null = any), whether it was me, the note
+  regRequestBy?: string | null
+  regRequestTo?: string | null
+  regRequestMine?: boolean
+  regRequestNote?: string | null
 }
 
 /** The lead details as the form holds them. */
@@ -112,7 +118,7 @@ const val = (fd: FormData, k: string) => {
 }
 
 export function EnquiriesPanel({
-  rows, total, summary, visits, catalogs, canCreate, canUpdate, canDelete = false, can = { followup: canUpdate, status: canUpdate, register: true }, needsBranch, mode, notify,
+  rows, total, summary, visits, catalogs, canCreate, canUpdate, canDelete = false, can = { followup: canUpdate, status: canUpdate, register: true, reqreg: false }, needsBranch, mode, notify,
 }: {
   rows: EnquiryRow[]
   total: number
@@ -122,8 +128,8 @@ export function EnquiriesPanel({
   canCreate: boolean
   canUpdate: boolean
   canDelete?: boolean // leads only: a lead that has not visited can be deleted
-  /** follow-ups, status changes and registering are ticks of their own */
-  can?: { followup: boolean; status: boolean; register: boolean }
+  /** follow-ups, status changes, registering and asking for a registration are ticks of their own */
+  can?: { followup: boolean; status: boolean; register: boolean; reqreg?: boolean }
   needsBranch: boolean
   /** list = visited enquiries · leads = not visited yet (web, e-mail, other) · update = search any by phone · mine = assigned to me */
   mode: 'list' | 'leads' | 'update' | 'mine'
@@ -148,6 +154,7 @@ export function EnquiriesPanel({
   const [viewing, setViewing] = useState<EnquiryRow | null>(null)
   const [following, setFollowing] = useState<EnquiryRow | null>(null)
   const [deleting, setDeleting] = useState<EnquiryRow | null>(null)
+  const [requesting, setRequesting] = useState<EnquiryRow | null>(null)
   // ticking rows for a bulk action: export, status, delete (leads)
   const exportList = mode === 'mine' ? 'my-leads' : mode === 'leads' ? 'leads' : mode === 'update' ? 'enquiry-update' : 'enquiries'
   const sel = useSelection(list.rows, (r) => r.id, [list.query, list.page])
@@ -164,6 +171,7 @@ export function EnquiriesPanel({
           <p className="subheading">{mode === 'update' ? 'Search by phone number, then update the status.' : mode === 'mine' ? 'Leads assigned to you (any branch). Call, then record the outcome.' : mode === 'leads' ? 'People who reached you through the website, e-mail or another source and have not visited yet. Open View to add a follow-up or mark the visit.' : 'People who came to the office. Open View to see every follow-up and add the next one until they register.'}</p>
         </div>
         <div className="heading-actions">
+          {can.register && <RegistrationRequestsButton />}
           {canUpdate && mode !== 'update' && <TransferToRmButton kind="enquiry" rows={list.rows.map((r) => ({ id: r.id, name: r.name, sub: `${r.enquiryNo} · ${r.phone}`, rm: r.rm }))} notify={notify} />}
           {canCreate && (
             <AddButton needsBranch={needsBranch} branches={catalogs.branches} onGo={() => setAdding(true)}><Plus size={17} /> {mode === 'leads' ? 'Add lead' : 'Add visited enquiry'}</AddButton>
@@ -234,7 +242,7 @@ export function EnquiriesPanel({
                   <td><Interest r={r} />{r.category && <small><strong>{r.category}</strong></small>}{r.interestedBranch && <small>Wants {r.interestedBranch}</small>}</td>
                   <td><span className={`status-badge ${r.callDone ? 'status-green' : 'status-amber'}`}><PhoneCall size={11} /> {r.callDone ? 'Done' : 'Pending'}</span>{r.callAt && <small>{fmtDateTime(r.callAt)}</small>}{r.callRemark && <small className="lead-remark" title={r.callRemark}>{r.callRemark}</small>}</td>
                   <td>{r.staff ?? '—'}</td>
-                  <td><Badge status={r.status} />{r.registeredAt && <small className="text-green" title={r.regNo ?? ''}>Registered {fmtDate(r.registeredAt)}</small>}{(mode === 'mine' || mode === 'update') && <small className={r.visited ? 'text-green' : ''}>{r.visited ? 'Visited' : 'Not visited yet'}</small>}<RmChip kind="enquiry" id={r.id} name={r.name} rm={r.rm} canHold={canUpdate} notify={notify} /></td>
+                  <td><Badge status={r.status} />{r.registeredAt && <small className="text-green" title={r.regNo ?? ''}>Registered {fmtDate(r.registeredAt)}</small>}{(mode === 'mine' || mode === 'update') && <small className={r.visited ? 'text-green' : ''}>{r.visited ? 'Visited' : 'Not visited yet'}</small>}<RmChip kind="enquiry" id={r.id} name={r.name} rm={r.rm} canHold={canUpdate} notify={notify} />{r.regRequestBy && !r.registeredAt && <small className="text-amber" title={r.regRequestNote ?? ''}>Reg. requested by {r.regRequestMine ? 'you' : r.regRequestBy}</small>}</td>
                   <td>{fmtDate(r.nextFollowUp)}</td>
                   <td>
                     <div className="row-actions">
@@ -255,7 +263,10 @@ export function EnquiriesPanel({
       {adding && <EnquiryForm asLead={mode === 'leads'} catalogs={catalogs} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
       {viewing && <LeadView row={viewing} canUpdate={canUpdate} can={can} onClose={() => setViewing(null)}
         onEdit={() => { setEdit({ row: viewing, tab: 'details' }); setViewing(null) }} onFollowUp={() => { setFollowing(viewing); setViewing(null) }}
-        onStatus={() => { setEdit({ row: viewing, tab: 'status' }); setViewing(null) }} onVisited={() => { markVisited(viewing); setViewing(null) }} />}
+        onStatus={() => { setEdit({ row: viewing, tab: 'status' }); setViewing(null) }} onVisited={() => { markVisited(viewing); setViewing(null) }}
+        onRequestReg={() => { setRequesting(viewing); setViewing(null) }}
+        onCancelReg={() => { const r = viewing; setViewing(null); start(async () => { const res = await cancelRegistrationRequest(r.id); notify(res.ok ? `Registration request for ${r.name} taken back` : res.error) }) }} />}
+      {requesting && <RequestRegistrationForm enquiryId={requesting.id} name={requesting.name} onClose={() => setRequesting(null)} onDone={(m) => { setRequesting(null); notify(m) }} />}
       {following && <LeadFollowUpForm row={following} onClose={() => setFollowing(null)} onDone={(m) => { setFollowing(null); notify(m) }} />}
       {deleting && <ConfirmDelete title={`Delete lead — ${deleting.enquiryNo}`} text={`${deleting.name} (${deleting.phone}) will be removed from every list and report.`} onClose={() => setDeleting(null)}
         onConfirm={async () => { const res = await deleteLeadAction(deleting.id); if (!res.ok) return res.error; setDeleting(null); notify(`Lead ${deleting.enquiryNo} deleted`) }} />}
@@ -398,8 +409,9 @@ export function LeadForm({ row, catalogs, tabs, onClose, onDone }: { row: Enquir
 type TimelineRow = { id: string; at: string; by: string | null; fromStatus: EnquiryStatus | null; toStatus: EnquiryStatus; followUpDate: string | null; note: string | null }
 
 /** Everything about one lead, its follow-up history, and what can be done next. */
-function LeadView({ row, canUpdate, can, onClose, onEdit, onFollowUp, onStatus, onVisited }: {
-  row: EnquiryRow; canUpdate: boolean; can: { followup: boolean; status: boolean; register: boolean }; onClose: () => void; onEdit: () => void; onFollowUp: () => void; onStatus: () => void; onVisited: () => void
+function LeadView({ row, canUpdate, can, onClose, onEdit, onFollowUp, onStatus, onVisited, onRequestReg, onCancelReg }: {
+  row: EnquiryRow; canUpdate: boolean; can: { followup: boolean; status: boolean; register: boolean; reqreg?: boolean }; onClose: () => void; onEdit: () => void; onFollowUp: () => void; onStatus: () => void; onVisited: () => void
+  onRequestReg: () => void; onCancelReg: () => void
 }) {
   const [history, setHistory] = useState<TimelineRow[] | null>(null)
   const [error, setError] = useState('')
@@ -418,6 +430,7 @@ function LeadView({ row, canUpdate, can, onClose, onEdit, onFollowUp, onStatus, 
     ['Location', row.location ?? '—'], ['Wants branch', row.interestedBranch ?? '—'], ['Visited', row.visited ? (row.visitedAt ? `Yes — ${fmtDateTime(row.visitedAt)}` : 'Yes') : 'Not visited yet'],
     ['Registered', row.registeredAt ? `${fmtDate(row.registeredAt)}${row.regNo ? ` · ${row.regNo}` : ''}` : 'Not registered'],
     ['Lead category', row.category ?? '—'],
+    ...(row.regRequestBy && !row.registeredAt ? [['Registration requested', `By ${row.regRequestMine ? 'you' : row.regRequestBy}${row.regRequestTo ? ` · for ${row.regRequestTo}` : ' · any counselor'}${row.regRequestNote ? ` · ${row.regRequestNote}` : ''}`] as [string, React.ReactNode]] : []),
   ]
   return (
     <Modal title={`${row.visited ? 'Visited enquiry' : 'Lead'} — ${row.name}`} onClose={onClose}>
@@ -437,6 +450,8 @@ function LeadView({ row, canUpdate, can, onClose, onEdit, onFollowUp, onStatus, 
         {canUpdate && <button type="button" className="button secondary" onClick={onEdit}><Pencil size={14} /> Edit</button>}
         {can.status && manualNext(row.status).length > 0 && <button type="button" className="button secondary" onClick={onStatus}>Change status</button>}
         {canUpdate && !row.visited && <button type="button" className="button secondary" title="The person came to the office: make this a visited enquiry" onClick={onVisited}>Mark visited</button>}
+        {can.reqreg && !row.registeredAt && row.status !== 'dead' && !row.regRequestBy && <button type="button" className="button secondary" onClick={onRequestReg} title="Ask a counselor to register this student; it counts for you in Team Progress">Request registration</button>}
+        {!row.registeredAt && row.regRequestMine && <button type="button" className="button secondary" onClick={onCancelReg} title="Take your registration request back">Take request back</button>}
         {can.register && !row.registeredAt && row.status !== 'dead' && <Link className="button secondary" href={`/registrations/new?enquiry=${row.id}`} prefetch={false} title="Open the registration page with this person's details filled in">Register</Link>}
         {can.followup && row.status !== 'joined' && <button type="button" className="button primary" onClick={onFollowUp}><PhoneCall size={14} /> Add follow-up</button>}
       </div>

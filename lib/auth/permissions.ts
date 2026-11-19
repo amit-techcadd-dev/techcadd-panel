@@ -14,7 +14,7 @@ export const ACTIONS = [
   'read', 'pii', 'money', 'idproof', 'all', 'create', 'update', 'followup', 'fee', 'status', 'backdate', 'members', 'trainer', 'plan', 'discount', 'request',
   'approve', 'reject', 'complete', 'clear', 'assign', 'activate', 'staff', 'roles', 'password', 'numbering', 'refund', 'cancel', 'print', 'campaigns',
   'security', 'integrations', 'letters', 'categories', 'budget', 'import', 'maintenance', 'payout', 'commission', 'export', 'restore', 'delete', 'course',
-  'channels', 'whatsapp', 'sms', 'details',
+  'channels', 'whatsapp', 'sms', 'details', 'reqreg',
 ] as const
 export type Action = (typeof ACTIONS)[number]
 export type Perm = `${Resource}:${Action}`
@@ -82,6 +82,7 @@ const SPEC: Record<Resource, Spec> = {
     fee: ['Set fees', 'Set the course fee and the fee offered to a lead (the discount talked about).'],
     followup: ['Follow up', 'Record follow-ups and the next follow-up date.'],
     status: ['Change status', 'Move a lead on: contacted, demo, joined, not joined or dead.'],
+    reqreg: ['Request registration', 'Ask a counselor to register a student this person brought in (the “Request registration” button on a lead). The admission then counts for this person in Team Progress, not for the counselor.'],
     export: ['Download list', 'Download leads and enquiries (Excel / CSV).'],
     import: ['Bulk upload', 'Upload many leads and enquiries at once from an Excel / CSV sheet, with their follow-ups and status (Bulk Upload). Nothing is sent to them.'],
     restore: ['Restore', 'Bring back a deleted lead (Logs).'],
@@ -371,9 +372,9 @@ export const DEFAULT_ROLES: RoleDef[] = [
     ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read', 'create', 'approve', 'reject', 'export'), ...p('internship', 'read', 'create', 'update'), ...p('event', 'read'), ...p('report', 'read'), ...p('announcement', 'read')] },
   { key: 'telecaller', name: 'Telecaller', kind: 'staff', locked: false, description: 'Calls the leads assigned to them (from any branch), records the outcome and the next follow-up, and sends a registration link to those who join.', perms: [
     ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export'), ...p('lead', 'read'),
-    ...p('weblead', 'read'), ...p('collegelead', 'read'), ...p('reglink', 'read', 'create'), ...p('announcement', 'read')] },
+    ...p('weblead', 'read'), ...p('collegelead', 'read'), ...p('reglink', 'read', 'create'), ...p('enquiry', 'reqreg'), ...p('announcement', 'read')] },
   { key: 'rm_team', name: 'RM Team', kind: 'staff', locked: false, description: 'Telecaller head: gets the calls and leads counselors did not close in time (Transferred Leads), gives them to telecallers, answers requests to get one back, and follows the team (Team Progress, Lead Distribution). No money.', perms: [
-    ...p('catalog', 'read'), ...p('call', 'read', 'update', 'followup'), ...p('enquiry', 'read', 'update', 'followup', 'status'), ...p('lead', 'read', 'assign'), ...p('announcement', 'read')] },
+    ...p('catalog', 'read'), ...p('call', 'read', 'update', 'followup'), ...p('enquiry', 'read', 'update', 'followup', 'status', 'reqreg'), ...p('lead', 'read', 'assign'), ...p('announcement', 'read')] },
   { key: 'accountant', name: 'Accountant', kind: 'staff', locked: false, description: 'Accounts: checks the fees admissions collects (remarks to fix), approves fee changes and discounts, reverses wrong entries and records refunds; clears fees and issues certificates; keeps expenses and budgets.', perms: [
     ...p('catalog', 'read'), ...p('enquiry', 'read', 'export'), ...p('registration', 'read', 'money', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'),
     ...p('fee', 'read', 'discount', 'plan', 'update', 'clear', 'approve', 'refund', 'export', 'import'), ...p('announcement', 'read'), ...p('receipt', 'read', 'print'),

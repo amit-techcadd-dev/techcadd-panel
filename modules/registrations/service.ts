@@ -42,6 +42,7 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
   let classModeId = input.classModeId ?? null
   let totalFee = input.totalFee ?? null
   let enquiryId: string | null = null
+  let creditTo: string | null = null // the one who requested this registration (Team Progress counts it for them)
 
   if (input.enquiryId) {
     // Convert an enquiry: everything already captured is reused, nothing is retyped (P2).
@@ -51,6 +52,7 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
     const [already] = await tx.select({ id: registrations.id }).from(registrations).where(eq(registrations.enquiryId, enq.id))
     if (already) throw new Error('This enquiry already has a registration')
     enquiryId = enq.id
+    creditTo = enq.regRequestBy ?? null
     personId = enq.personId
     departmentId ??= enq.departmentId
     courseId ??= enq.courseId
@@ -104,7 +106,7 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
   const [reg] = await tx
     .insert(registrations)
     .values({
-      regNo, branchId, personId, enquiryId, kind: input.kind, previousRegistrationId: input.previousRegistrationId ?? null,
+      regNo, branchId, personId, enquiryId, creditTo, kind: input.kind, previousRegistrationId: input.previousRegistrationId ?? null,
       departmentId, courseId, classModeId,
       customCourseTitle: custom?.title ?? null,
       customCourse: custom ? { durationWeeks: custom.durationWeeks ?? null, feeMode: custom.feeMode, modules: custom.modules.map((m) => ({ name: m.name, fee: m.fee ?? null })) } : null,

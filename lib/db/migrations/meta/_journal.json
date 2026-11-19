@@ -981,6 +981,13 @@
       "when": 1795414940000,
       "tag": "0130j_certificate_admin_correct",
       "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1795415000000,
+      "tag": "0130k_registration_requests",
+      "breakpoints": true
     }
   ]
 }

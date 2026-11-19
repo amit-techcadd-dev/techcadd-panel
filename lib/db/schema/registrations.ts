@@ -54,6 +54,7 @@ export const registrations = pgTable(
     priorCapstoneOk: boolean('prior_capstone_ok').notNull().default(false),
     legacyRegNo: text('legacy_reg_no'), // ID from the old records (Excel/paper), kept as-is on import (insti.md §11)
     legacyData: jsonb('legacy_data'), // the student's whole row from the old system, as it was (no password)
+    creditTo: uuid('credit_to').references(() => users.id), // who it counts for in Team Progress: the one who requested it (migration 0130k)
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp('deleted_at', { withTimezone: true }), // in the Recycle Bin (hidden by the database, policy not_deleted)

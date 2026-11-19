@@ -492,6 +492,11 @@ export async function listEnquiries(
       // Registered = an admission exists for this enquiry. The date is when it was registered (not when the person visited).
       registeredAt: sql<string | null>`(select to_char(r.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') from registrations r where r.enquiry_id = ${enquiries.id})`,
       regNo: sql<string | null>`(select r.reg_no from registrations r where r.enquiry_id = ${enquiries.id})`,
+      // "Request registration": who asked (name), whom, and whether it was this user
+      regRequestBy: sql<string | null>`(select ux.name from users ux where ux.id = ${enquiries.regRequestBy})`,
+      regRequestTo: sql<string | null>`(select ux.name from users ux where ux.id = ${enquiries.regRequestTo})`,
+      regRequestMine: sql<boolean>`coalesce(${enquiries.regRequestBy} = ${actor.userId}::uuid, false)`,
+      regRequestNote: enquiries.regRequestNote,
       interestedBranch: sql<string | null>`(select bo.code from branch_options() bo where bo.id = ${enquiries.interestedBranchId})`,
     })
     .from(enquiries)

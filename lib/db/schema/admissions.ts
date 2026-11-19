@@ -151,6 +151,11 @@ export const enquiries = pgTable(
     rmAt: timestamp('rm_at', { withTimezone: true }), // went to the RM team (modules/leads/rm.ts; migration 0130f)
     rmFrom: uuid('rm_from').references(() => users.id), // who had it when it went
     holdCount: smallint('hold_count').notNull().default(0), // times the counselor held it back
+    // "Request registration" (migration 0130k): who asked a counselor to register this person, when, whom, and a note
+    regRequestBy: uuid('reg_request_by').references(() => users.id),
+    regRequestAt: timestamp('reg_request_at', { withTimezone: true }),
+    regRequestTo: uuid('reg_request_to').references(() => users.id),
+    regRequestNote: text('reg_request_note'),
     deletedAt: timestamp('deleted_at', { withTimezone: true }), // deleted leads are hidden by the database (policy not_deleted)
     deletedBy: uuid('deleted_by').references(() => users.id),
     b2bPartnerId: uuid('b2b_partner_id').references((): AnyPgColumn => b2bPartners.id), // a lead sent by a B2B partner (migration 0116)
@@ -170,7 +175,8 @@ export const enquiries = pgTable(
     index('enquiries_person_idx').on(t.personId),
     index('enquiries_assigned_idx').on(t.assignedTo, t.status),
     index('enquiries_created_idx').on(t.branchId, t.createdAt.desc()),
-    index('enquiries_course_idx').on(t.courseId)],
+    index('enquiries_course_idx').on(t.courseId),
+    index('enquiries_reg_request_idx').on(t.branchId, t.regRequestAt).where(sql`reg_request_at IS NOT NULL`)],
 )
 
 // Append-only history (P5): covers Followups and the "Enquiry update" screen.

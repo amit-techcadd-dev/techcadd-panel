@@ -35,6 +35,13 @@ export async function myAlerts(tx: Tx, actor: Actor): Promise<Alert[]> {
   // the RM team: counselors asking for a lead back
   const back = await pendingReturns(tx, actor)
   if (back) out.push({ label: 'Counselors asking for a lead back (RM team)', count: back, tone: 'amber', goTo: 'Transferred Leads' })
+  // counselors: students a telecaller / the RM team asked to have registered (Leads → Registration requests)
+  if (can(actor, 'create', 'registration') && can(actor, 'read', 'enquiry')) {
+    const r = (await tx.execute<{ n: number; mine: number }>(sql`select count(*)::int as n, count(*) filter (where e.reg_request_to = ${actor.userId}::uuid)::int as mine
+      from enquiries e where e.reg_request_at is not null and e.status <> 'dead' and not exists (select 1 from registrations r where r.enquiry_id = e.id)
+        and (${actor.branchId ?? null}::uuid is null or e.branch_id = ${actor.branchId ?? null}::uuid)`)).rows[0]
+    if (Number(r?.n ?? 0) > 0) out.push({ label: `Registration requests from telecallers${Number(r.mine) ? ` (${r.mine} to you)` : ''}`, count: Number(r.n), tone: 'red', goTo: 'Leads' })
+  }
   const up = await escalatedToMe(tx, actor)
   if (up.leads) out.push({ label: 'Overdue leads escalated to you', count: up.leads, tone: 'red', goTo: 'Overdues' })
   if (up.fees) out.push({ label: 'Overdue fees escalated to you', count: up.fees, tone: 'red', goTo: 'Overdues' })
