@@ -12,7 +12,9 @@ import type { WaEventKey, WaMessageKey } from '@/lib/notify/whatsapp'
 
 export type Channel = 'whatsapp' | 'sms' | 'email'
 
-export type EmailConfig = { enabled: boolean; host: string; port: number; security: 'ssl' | 'starttls' | 'none'; user: string; fromName: string; fromAddress: string; replyTo: string; alertEmail: string }
+export type EmailConfig = { enabled: boolean; host: string; port: number; security: 'ssl' | 'starttls' | 'none'; user: string; fromName: string; fromAddress: string; replyTo: string; alertEmail: string
+  /** Head office: the e-mails that get every escalation (syllabus changes to approve, tickets and overdues escalated to head office). */
+  escalationEmails?: string[] }
 export type EmailSecrets = { password?: string }
 /** `aisensy`: AiSensy API campaigns (lib/notify/whatsapp.ts names them). `meta`: the WhatsApp Cloud API directly. */
 export type WhatsAppConfig = {
@@ -24,6 +26,8 @@ export type WhatsAppConfig = {
   phoneNumberId: string; businessAccountId: string; apiVersion: string; reminderTemplate: string; language: string
   /** Head office: the staff mobile numbers told of every new website lead (the "New lead alert" message). */
   leadAlertNumbers?: string[]
+  /** Head office: the mobile numbers that get every escalation on WhatsApp (the "Head office alert" message). */
+  escalationNumbers?: string[]
 }
 export type WhatsAppSecrets = { token?: string; apiKey?: string }
 export type SmsConfig = { enabled: boolean; provider: 'msg91'; templateId: string; senderId: string; countryCode: string }

@@ -1,11 +1,13 @@
 // The daily escalation mail (job "escalations"): each branch manager gets what has reached them in their branch
-// (overdue leads and fees at level 1+), head office (every active super admin) what has reached head office (level 2)
+// (overdue leads and fees at level 1+), head office (every active super admin and the escalation e-mails / WhatsApp
+// numbers in Settings) what has reached head office (level 2)
 // across the branches. Nothing escalated: no mail. The same lists are on the Overdues page.
 import { sql } from 'drizzle-orm'
 import { appOrigin } from '@/lib/app-url'
 import { withSystem } from '@/lib/db/withTenant'
 import { log } from '@/lib/log'
 import { providerFor } from '@/lib/notify/providers'
+import { alertHeadOffice, escalationContacts } from '@/modules/notifications/head-office-alert'
 import { overdueFeesSql, overdueLeadsSql, thresholds } from './service'
 
 const SHOW = 15
@@ -57,7 +59,27 @@ export async function sendEscalationDigest(): Promise<{ ok: boolean; summary: Re
     mails.push({ to: m.email, ...build(m.name, leads[0]?.branch ?? fees[0]?.branch ?? 'your branch', leads, fees, false) })
   }
   const hoLeads = data.leads.filter((l) => Number(l.level) === 2), hoFees = data.fees.filter((f) => Number(f.level) === 2)
-  if (hoLeads.length || hoFees.length) for (const h of data.heads) mails.push({ to: h.email, ...build(h.name, 'head office, all branches', hoLeads, hoFees, true) })
+  const contacts = await escalationContacts().catch(() => ({ emails: [] as string[], numbers: [] as string[] }))
+  let whatsapp = 0
+  if (hoLeads.length || hoFees.length) {
+    // every super admin, and the escalation e-mails in Settings → E-mail (each address once)
+    const seen = new Set<string>()
+    for (const h of [...data.heads, ...contacts.emails.map((e) => ({ email: e, name: 'Head office' }))]) {
+      if (!h.email || seen.has(h.email.toLowerCase())) continue
+      seen.add(h.email.toLowerCase())
+      mails.push({ to: h.email, ...build(h.name, 'head office, all branches', hoLeads, hoFees, true) })
+    }
+    // the escalation numbers in Settings → WhatsApp: one summary a day
+    if (contacts.numbers.length) {
+      const amount = hoFees.reduce((s, f) => s + Number(f.overdue), 0)
+      const r = await alertHeadOffice({
+        key: `overdues:${new Date().toISOString().slice(0, 10)}`,
+        subject: `Escalated to head office: ${hoLeads.length} overdue lead${hoLeads.length === 1 ? '' : 's'}, ${hoFees.length} overdue fee${hoFees.length === 1 ? '' : 's'} (${inr(amount)})`,
+        lines: ['Across all branches'], link: { label: 'Open Overdues', url: link }, emails: false,
+      })
+      whatsapp = r.whatsapp
+    }
+  }
 
   let sent = 0, failed = 0
   if (email) {
@@ -69,6 +91,6 @@ export async function sendEscalationDigest(): Promise<{ ok: boolean; summary: Re
   }
   return {
     ok: failed === 0,
-    summary: { escalatedLeads: data.leads.length, escalatedFees: data.fees.length, toHeadOffice: hoLeads.length + hoFees.length, mails: mails.length, sent, failed, emailNotSetUp: email ? null : 'Settings → E-mail is not set up: nothing was sent' },
+    summary: { escalatedLeads: data.leads.length, escalatedFees: data.fees.length, toHeadOffice: hoLeads.length + hoFees.length, mails: mails.length, sent, failed, whatsapp, emailNotSetUp: email ? null : 'Settings → E-mail is not set up: nothing was sent' },
   }
 }

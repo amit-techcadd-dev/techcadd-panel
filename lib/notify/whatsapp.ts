@@ -94,6 +94,18 @@ export const WA_MESSAGES = {
     params: ['name', 'phone', 'details'],
     maxAgeHours: 6,
   },
+  head_office_alert: {
+    label: 'Head office alert (escalations)',
+    when: 'Something waits for head office (a syllabus change to approve, a ticket or overdues escalated): sent to each number under “Escalation numbers”',
+    covers: ['head_office_alert'],
+    campaign: 'techcadd_head_office_alert',
+    template: {
+      name: 'techcadd_head_office_alert', category: 'UTILITY', language: 'en',
+      body: '⚠️ Head office alert\n\n{{1}}\n\n{{2}}\n\nPlease open the Techcadd panel to act on it.',
+    },
+    params: ['subject', 'details'],
+    maxAgeHours: 24,
+  },
 } as const satisfies Record<string, WaMessage>
 
 export type WaMessageKey = keyof typeof WA_MESSAGES

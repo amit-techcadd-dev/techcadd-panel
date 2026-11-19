@@ -5,7 +5,7 @@ import { saveB2bDefaultPctAction } from '@/app/b2b-actions'
 // WhatsApp & SMS (its own accounts) · Branch channels (head office: central or the branch's own, per channel) · E-mail · WhatsApp & SMS · WhatsApp campaigns (Bulk WhatsApp) · Reminders · Scheduled jobs ·
 // Integrations (webhooks for n8n / Zapier / Make) · API access (keys for Power BI, Excel, n8n). The tab sits in the
 // address (?tab=). Head office only, except Business rules and Certificates. Your own password is under My account.
-import { useState, useTransition } from 'react'
+import { useEffect, useState, useTransition } from 'react'
 
 import { BadgeCheck, BellRing, Building2, Check, Clock3, Copy, KeyRound, Mail, Megaphone, MessageCircle, Plug, Plus, Send, SlidersHorizontal, Smartphone, Trash2, Webhook, X, Wrench, Power, Handshake } from 'lucide-react'
 import {
@@ -228,6 +228,12 @@ function EmailTab({ d, branch }: { d: NonNullable<SettingsData['admin']>['email'
           <label>Reply-to (optional)<input value={c.replyTo} onChange={(e) => set({ replyTo: e.target.value })} placeholder="admissions@techcadd.com" /></label>
           {!branch && <label>Alert e-mail (optional)<input value={c.alertEmail} onChange={(e) => set({ alertEmail: e.target.value })} placeholder="Gets an e-mail when a daily job fails" /></label>}
         </div>
+        {!branch && (
+          <label className="full-label" style={{ marginTop: 12 }}>Escalation e-mails (head office)
+            <ListBox value={c.escalationEmails ?? []} onChange={(v) => set({ escalationEmails: v })} placeholder={'One e-mail per line, e.g.\ndirector@techcadd.com\naccounts@techcadd.com'} />
+            <small className="reg-note">Every super admin already gets these; each address here gets them too: a branch sends a syllabus change for approval, a ticket is escalated to head office, and the daily mail of overdue leads and fees that reached head office.</small>
+          </label>
+        )}
         <Err msg={error} />
         <div className="modal-actions"><button type="button" className="button primary" disabled={pending} onClick={save}>{pending ? 'Saving…' : 'Save e-mail settings'}</button></div>
       </Section>
@@ -300,9 +306,14 @@ function WhatsAppSection({ wa, branch }: { wa: WaData; branch?: string }) {
         </div>
         {!branch && (
           <label className="full-label" style={{ marginTop: 12 }}>New lead alert numbers
-            <textarea rows={3} value={(w.leadAlertNumbers ?? []).join('\n')} placeholder={'One mobile number per line, e.g.\n98xxxxxxxx\n97xxxxxxxx'}
-              onChange={(e) => setW({ ...w, leadAlertNumbers: e.target.value.split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean) })} />
+            <ListBox value={w.leadAlertNumbers ?? []} onChange={(v) => setW({ ...w, leadAlertNumbers: v })} placeholder={'One mobile number per line, e.g.\n98xxxxxxxx\n97xxxxxxxx'} />
             <small className="reg-note">Every lead that comes from a website is sent to each of these numbers on WhatsApp (name, phone, course, location, branch and website), through the “{w.campaigns?.lead_alert || WA_MESSAGES.lead_alert.campaign}” campaign. Switch it off above with “{WA_MESSAGES.lead_alert.label}”.</small>
+          </label>
+        )}
+        {!branch && (
+          <label className="full-label" style={{ marginTop: 12 }}>Escalation numbers (head office)
+            <ListBox value={w.escalationNumbers ?? []} onChange={(v) => setW({ ...w, escalationNumbers: v })} placeholder={'One mobile number per line, e.g.\n98xxxxxxxx\n97xxxxxxxx'} />
+            <small className="reg-note">Each of these numbers gets a WhatsApp whenever something is escalated to head office: a branch sends a syllabus change for approval, a ticket is escalated to head office, and the daily summary of overdue leads and fees that reached head office. Sent through the “{w.campaigns?.head_office_alert || WA_MESSAGES.head_office_alert.campaign}” campaign (template “{WA_MESSAGES.head_office_alert.template.name}”: create it in AiSensy once). Switch it off above with “{WA_MESSAGES.head_office_alert.label}”.</small>
           </label>
         )}
         <Err msg={error} />
@@ -887,4 +898,14 @@ function B2bTab({ pct }: { pct: number }) {
       <div className="row-actions"><button type="button" className="button primary" disabled={pending} onClick={() => start(async () => { const r = await saveB2bDefaultPctAction(Number(v)); if (!r.ok) return setErr(r.error); setErr(''); notify('Commission % saved'); router.refresh() })}>{pending ? 'Saving…' : 'Save'}</button></div>
     </div>
   )
+}
+
+/** Several e-mails / numbers, one per line (commas work too). Keeps what is typed, so Enter starts the next line. */
+function ListBox({ value, onChange, placeholder }: { value: string[]; onChange: (v: string[]) => void; placeholder: string }) {
+  const [text, setText] = useState(value.join('\n'))
+  const parse = (t: string) => t.split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean)
+  const joined = value.join('\n')
+  // a change from outside (saved, reset): show it, unless it is what is already typed
+  useEffect(() => { if (parse(text).join('\n') !== joined) setText(joined) }, [joined]) // eslint-disable-line react-hooks/exhaustive-deps
+  return <textarea rows={3} value={text} placeholder={placeholder} onChange={(e) => { setText(e.target.value); onChange(parse(e.target.value)) }} />
 }

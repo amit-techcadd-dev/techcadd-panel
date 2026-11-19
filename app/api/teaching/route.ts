@@ -1,4 +1,7 @@
 import { revalidatePath } from 'next/cache'
+import { after } from 'next/server'
+import { appOrigin } from '@/lib/app-url'
+import { alertSyllabusChange } from '@/modules/notifications/head-office-alert'
 import { getActor } from '@/lib/auth/current'
 import { branchEmailBlock } from '@/lib/config/store'
 import { withTenant } from '@/lib/db/withTenant'
@@ -35,7 +38,9 @@ export async function POST(req: Request) {
       return Response.json({ ok: true, data })
     } else if (what === 'syllabus') {
       if (!file) throw new Error('Choose the syllabus file')
-      await withTenant(actor, (tx) => setSyllabusFile(tx, actor, text('courseId') ?? '', file))
+      const r = await withTenant(actor, (tx) => setSyllabusFile(tx, actor, text('courseId') ?? '', file))
+      // sent for approval: tell head office (one alert covers the topics and the file sent together)
+      if (r.pending) { const origin = await appOrigin(), courseId = text('courseId') ?? ''; after(() => alertSyllabusChange(courseId, actor.userId, origin)) }
     } else if (what === 'note') {
       const input = {
         batchId: text('batchId'), title: text('title') ?? '', body: text('body'), url: text('url'),

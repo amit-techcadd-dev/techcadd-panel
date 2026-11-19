@@ -28,6 +28,7 @@ import {
 } from "@/modules/letters/service";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
+import { alertSyllabusChange, alertTicketEscalated } from "@/modules/notifications/head-office-alert";
 import { clientIpFrom } from "@/lib/client-ip";
 import { ACTING_BRANCH_COOKIE, getActor } from "@/lib/auth/current";
 import { withSystem, withTenant, type Actor } from "@/lib/db/withTenant";
@@ -2976,6 +2977,13 @@ const emailSettings = z.object({
   fromAddress: optEmail("The sender address is not an e-mail"),
   replyTo: optEmail("Reply-to is not an e-mail"),
   alertEmail: optEmail("The alert address is not an e-mail"),
+  // head office: who gets every escalation by e-mail (several, each once)
+  escalationEmails: z
+    .array(z.string())
+    .max(25, "At most 25 escalation e-mails")
+    .default([])
+    .transform((xs) => [...new Set(xs.map((x) => x.trim().toLowerCase()).filter(Boolean))])
+    .refine((xs) => xs.every((x) => z.string().email().safeParse(x).success), "Each escalation e-mail must be an e-mail address"),
 });
 export async function saveEmailSettingsAction(
   config: z.input<typeof emailSettings>,
@@ -3033,7 +3041,7 @@ export async function saveBranchEmailAction(
     const a = await branchEmailOwner();
     if ((await getBranchChannels(a.branchId)).email !== "own")
       throw new Error(CENTRAL_NOTE.email);
-    const c = emailSettings.parse({ ...config, alertEmail: "" });
+    const c = emailSettings.parse({ ...config, alertEmail: "", escalationEmails: [] });
     // a branch's mail server: a public one, on a mail port, with the password always sent encrypted
     if (![25, 465, 587, 2525].includes(c.port))
       throw new Error("Use a mail port: 465 (SSL) or 587 (STARTTLS)");
@@ -3112,6 +3120,13 @@ const waSettings = z.object({
     .default([])
     .transform((xs) => [...new Set(xs.map((x) => x.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "")).filter(Boolean))])
     .refine((xs) => xs.every((x) => /^[6-9]\d{9}$/.test(x)), "Each alert number must be a 10-digit mobile"),
+  // head office: who gets every escalation on WhatsApp
+  escalationNumbers: z
+    .array(z.string())
+    .max(25, "At most 25 numbers")
+    .default([])
+    .transform((xs) => [...new Set(xs.map((x) => x.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "")).filter(Boolean))])
+    .refine((xs) => xs.every((x) => /^[6-9]\d{9}$/.test(x)), "Each escalation number must be a 10-digit mobile"),
 });
 /**
  * Empty secrets keep the ones saved before. Switching WhatsApp on also adds it to the fee reminders' channels (once, on
@@ -3728,6 +3743,10 @@ export async function escalateTicketAction(ticketId: string, note: string) {
     withTenant(actor, (tx) => escalateTicket(tx, actor, ticketId, note)),
   );
   if (res.ok) revalidatePath("/", "layout");
+  if (res.ok) {
+    const origin = await appOrigin();
+    after(() => alertTicketEscalated(ticketId, note, origin));
+  }
   return res;
 }
 export async function rateTicketAction(
@@ -3808,6 +3827,11 @@ export async function saveSyllabusAction(
     withTenant(actor, (tx) => saveSyllabus(tx, actor, courseId, topics)),
   );
   if (res.ok) revalidatePath("/", "layout");
+  // sent for approval: tell head office (super admins + the escalation e-mails and numbers in Settings)
+  if (res.ok && res.data?.pending) {
+    const origin = await appOrigin();
+    after(() => alertSyllabusChange(courseId, actor.userId, origin));
+  }
   return res;
 }
 export async function removeSyllabusFileAction(courseId: string) {
