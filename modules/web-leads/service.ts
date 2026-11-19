@@ -9,7 +9,7 @@ import { z } from 'zod'
 import { assertCan } from '@/lib/auth/permissions'
 import { auditLogs, branches, webLeads } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
-import { placeWebEnquiry } from '../enquiries/service'
+import { placeWebEnquiry, workingBranch } from '../enquiries/service'
 import { log } from '@/lib/log'
 import { isMobile, normalizePhone } from '../people/phone'
 
@@ -121,7 +121,7 @@ export type WebLeadRow = {
 export type WebSite = { host: string; total: number; waiting: number; branchName: string | null }
 
 /**
- * Website leads, newest first. Filters: site (host), state (waiting | placed | problem), q (name / phone / email).
+ * Website leads, newest first. Filters: site (host), state (waiting | placed | problem | notlead), q (name / phone / email).
  * Head office sees every website; a branch sees what was given to it (RLS).
  */
 /** max: the most rows at once (the screen pages by 200 at most; a download takes them all). */
@@ -132,6 +132,13 @@ export async function listWebLeads(tx: Tx, actor: Actor, opts: { site?: string; 
   if (opts.state === 'waiting') parts.push(isNull(webLeads.branchId))
   if (opts.state === 'placed') parts.push(isNotNull(webLeads.enquiryId))
   if (opts.state === 'problem') parts.push(isNotNull(webLeads.problem))
+  // not a lead yet (waiting for a branch, no valid mobile, or it failed): shown on the Leads page too. Head office
+  // working in one branch sees that branch's (as Leads does); the ones with no branch only when not in a branch.
+  if (opts.state === 'notlead') {
+    parts.push(isNull(webLeads.enquiryId))
+    const wb = workingBranch(actor)
+    if (wb) parts.push(eq(webLeads.branchId, wb))
+  }
   const q = opts.q?.trim()
   if (q) {
     const like = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`
@@ -195,7 +202,14 @@ export async function editWebLead(tx: Tx, actor: Actor, raw: z.input<typeof edit
   const after = { name: v.name, phone: v.phone ?? null, phoneNorm: v.phone ? normalizePhone(v.phone) : null, email: v.email?.toLowerCase() ?? null, course: v.course ?? null, location: v.location ?? null } // the message stays as the website sent it
   await tx.update(webLeads).set({ ...after, problem: lead.problem === NO_MOBILE && isMobile(after.phone) ? null : lead.problem }).where(eq(webLeads.id, v.id))
   await tx.insert(auditLogs).values({ userId: actor.userId, branchId: lead.branchId, action: 'update', entity: 'web_lead', entityId: v.id, before: { name: lead.name, phone: lead.phone, email: lead.email, course: lead.course, location: lead.location } as never, after: after as never })
-  return { isLead: !!lead.enquiryId }
+  // it had a branch but no valid mobile: with the number corrected it becomes a lead there now (it would otherwise
+  // stay a form with a branch and no lead, which Send does not offer)
+  if (!lead.enquiryId && lead.branchId && lead.problem === NO_MOBILE && isMobile(after.phone)) {
+    const by = lead.matchedBy === 'website' || lead.matchedBy === 'location' ? lead.matchedBy : 'manual'
+    const { placed, problem } = await placeIn(tx, { ...lead, ...after }, lead.branchId, by, actor.userId)
+    return { isLead: false, madeLead: !!placed, existing: !!placed?.existing, problem }
+  }
+  return { isLead: !!lead.enquiryId, madeLead: false, existing: false, problem: null as string | null }
 }
 
 /** Head office removes a website lead that is spam or a duplicate. Only while it is not a lead yet. */

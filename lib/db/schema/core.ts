@@ -94,6 +94,7 @@ export const roles = pgTable('roles', {
   permissions: text('permissions').array().notNull().default([]), // "resource:action"
   isSystem: boolean('is_system').notNull().default(false),
   noBranch: boolean('no_branch').notNull().default(false), // works for the whole institute: a login with only such roles needs no branch
+  leadSources: uuid('lead_sources').array(), // which leads it sees by source (null = all); policy lead_sources (migration 0130l)
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
 

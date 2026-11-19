@@ -1,19 +1,21 @@
 // Roles & permissions administration. Only a super admin (role:update) changes roles; RLS on `roles` enforces it too.
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { ALL_PERMS, assertCan, withRequired } from '@/lib/auth/permissions'
-import { roles, userRoles } from '@/lib/db/schema'
+import { lookups, roles, userRoles } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 
-export type RoleRow = { key: string; name: string; description: string | null; kind: string; locked: boolean; isSystem: boolean; noBranch: boolean; permissions: string[]; users: number }
+export type RoleRow = { key: string; name: string; description: string | null; kind: string; locked: boolean; isSystem: boolean; noBranch: boolean; permissions: string[]; users: number
+  /** which leads it sees, by source id (null = every source) */
+  leadSources: string[] | null }
 
 export async function listRoles(tx: Tx): Promise<RoleRow[]> {
-  const res = await tx.execute<{ key: string; name: string; description: string | null; kind: string; locked: boolean; is_system: boolean; no_branch: boolean; permissions: string[]; users: number }>(sql`
-    select r.key, r.name, r.description, r.kind, r.locked, r.is_system, r.no_branch, r.permissions,
+  const res = await tx.execute<{ key: string; name: string; description: string | null; kind: string; locked: boolean; is_system: boolean; no_branch: boolean; permissions: string[]; users: number; lead_sources: string[] | null }>(sql`
+    select r.key, r.name, r.description, r.kind, r.locked, r.is_system, r.no_branch, r.permissions, r.lead_sources::text[] as lead_sources,
       (select count(*)::int from user_roles ur join users u on u.id = ur.user_id where ur.role = r.key and u.deleted_at is null and u.is_active) as users
     from roles r order by r.is_system desc, r.name`)
-  return res.rows.map((r) => ({ key: r.key, name: r.name, description: r.description, kind: r.kind, locked: r.locked, isSystem: r.is_system, noBranch: r.no_branch, permissions: r.permissions, users: Number(r.users) }))
+  return res.rows.map((r) => ({ key: r.key, name: r.name, description: r.description, kind: r.kind, locked: r.locked, isSystem: r.is_system, noBranch: r.no_branch, permissions: r.permissions, users: Number(r.users), leadSources: r.lead_sources ?? null }))
 }
 
 const VALID = new Set<string>(ALL_PERMS)
@@ -55,6 +57,24 @@ export async function saveRole(tx: Tx, actor: Actor, raw: SaveRoleInput) {
   await tx.insert(roles).values({ key, name: input.name, description: input.description ?? null, kind: 'staff', permissions: perms, noBranch: input.noBranch ?? false })
   await audit(tx, actor, { action: 'create', entity: 'role', entityId: key, after: { name: input.name, permissions: perms } })
   return key
+}
+
+/**
+ * Which leads a role sees, by source: null = every source; a list = only leads from those sources (a lead given to the
+ * person or added by them is always theirs). The database enforces it (policy lead_sources, migration 0130l).
+ */
+export async function setRoleLeadSources(tx: Tx, actor: Actor, key: string, sources: string[] | null) {
+  assertCan(actor, 'update', 'role')
+  const list = sources === null ? null : z.array(z.string().uuid()).min(1, 'Pick at least one source, or choose All leads').parse([...new Set(sources)])
+  const [r] = await tx.select().from(roles).where(eq(roles.key, key))
+  if (!r) throw new Error('Role not found')
+  if (r.locked || r.kind !== 'staff') throw new Error(`${r.name} cannot be changed`)
+  if (list) {
+    const known = await tx.select({ id: lookups.id }).from(lookups).where(and(eq(lookups.kind, 'enquiry_source'), inArray(lookups.id, list)))
+    if (known.length !== list.length) throw new Error('Unknown lead source')
+  }
+  await tx.update(roles).set({ leadSources: list, updatedAt: new Date() }).where(eq(roles.key, key))
+  await audit(tx, actor, { action: 'update', entity: 'role', entityId: key, before: { leadSources: r.leadSources }, after: { leadSources: list } })
 }
 
 /** Custom roles only, and only when nobody holds them. */

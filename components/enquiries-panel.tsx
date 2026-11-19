@@ -5,6 +5,7 @@ import { AddButton } from '@/components/branch-gate'
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { BranchMatches, fillForm } from '@/components/branch-matches'
 import Link from 'next/link'
+import dynamic from 'next/dynamic'
 import { Eye, Globe, MapPin, Pencil, PhoneCall, Plus, Trash2, X } from 'lucide-react'
 import { createEnquiryAction, deleteLeadAction, enquiryTimelineAction, followUpLeadAction, queryAllEnquiriesAction, queryEnquiriesAction, queryLeadsAction, queryMyLeadsAction, transitionEnquiryAction, updateLeadAction } from '@/app/actions'
 import { FOLLOW, ListToolbar, opts, SortTh } from '@/components/list-toolbar'
@@ -12,6 +13,8 @@ import { ConfirmDelete, Modal, QuickDate } from '@/components/modal'
 import { GroupChip, GroupToggle, groupSizeOf } from '@/components/group-toggle'
 import { RmChip, TransferToRmButton } from '@/components/rm-controls'
 import { cancelRegistrationRequest, RegistrationRequestsButton, RequestRegistrationForm } from '@/components/reg-requests'
+// loaded only on Leads for whoever has the Website leads tick (it uses the Web Leads windows, which use this file's forms)
+const WebFormsNotLead = dynamic(() => import('@/components/web-forms-pending').then((m) => m.WebFormsNotLead), { ssr: false })
 import type { RmState } from '@/modules/leads/rm'
 import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
@@ -118,7 +121,7 @@ const val = (fd: FormData, k: string) => {
 }
 
 export function EnquiriesPanel({
-  rows, total, summary, visits, catalogs, canCreate, canUpdate, canDelete = false, can = { followup: canUpdate, status: canUpdate, register: true, reqreg: false }, needsBranch, mode, notify,
+  rows, total, summary, visits, catalogs, canCreate, canUpdate, canDelete = false, can = { followup: canUpdate, status: canUpdate, register: true, reqreg: false }, needsBranch, mode, notify, webForms,
 }: {
   rows: EnquiryRow[]
   total: number
@@ -131,6 +134,8 @@ export function EnquiriesPanel({
   /** follow-ups, status changes, registering and asking for a registration are ticks of their own */
   can?: { followup: boolean; status: boolean; register: boolean; reqreg?: boolean }
   needsBranch: boolean
+  /** Leads, with the Website leads tick: the website forms that are not a lead yet are listed above the leads */
+  webForms?: { branches: { id: string; code: string; name: string }[]; canAssign: boolean; canEdit: boolean; canDelete: boolean } | null
   /** list = visited enquiries · leads = not visited yet (web, e-mail, other) · update = search any by phone · mine = assigned to me */
   mode: 'list' | 'leads' | 'update' | 'mine'
   notify: (m: string) => void
@@ -180,6 +185,7 @@ export function EnquiriesPanel({
       </div>
 
 
+      {mode === 'leads' && webForms && <WebFormsNotLead {...webForms} canOpenLead notify={notify} />}
       {mode === 'list' && v && (
         <>
           <div className="table-summary">

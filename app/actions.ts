@@ -1637,6 +1637,7 @@ import {
 import {
   deleteRole,
   saveRole,
+  setRoleLeadSources,
   type SaveRoleInput,
 } from "@/modules/roles/service";
 import {
@@ -2397,6 +2398,16 @@ export async function setUserRolesAction(userId: string, roles: string[]) {
   const { actor } = await getActor();
   const res = await run(() =>
     withTenant(actor, (tx) => setUserRoles(tx, actor, userId, roles)),
+  );
+  if (res.ok) revalidatePath("/", "layout");
+  return res;
+}
+
+/** Which leads a role sees, by source (null = all). */
+export async function setRoleLeadSourcesAction(key: string, sources: string[] | null) {
+  const { actor } = await getActor();
+  const res = await run(() =>
+    withTenant(actor, (tx) => setRoleLeadSources(tx, actor, key, sources)),
   );
   if (res.ok) revalidatePath("/", "layout");
   return res;

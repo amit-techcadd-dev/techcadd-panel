@@ -5,7 +5,7 @@ import { branches, enquiries, enquiryEvents, lookups, userRoles, users, webLeads
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { createBranch, updateBranch, type CreateBranchInput } from '../modules/branches/service'
 import { isMobile } from '../modules/people/phone'
-import { assignWebLead, ingestWebLead, listWebLeads, siteHostOf } from '../modules/web-leads/service'
+import { assignWebLead, editWebLead, ingestWebLead, listWebLeads, siteHostOf } from '../modules/web-leads/service'
 
 class Rollback extends Error {}
 let failed = 0
@@ -111,6 +111,17 @@ async function main() {
       await updateBranch(tx, sup, { id: b.id, name: bb.name, address: bb.address!, state: bb.state!, pincode: bb.pincode!, phone: bb.phone!, email: bb.email!, certCode: bb.certCode })
       const [bk] = await tx.select().from(branches).where(eq(branches.id, b.id))
       check('saving a branch without the website field keeps the website', bk.websiteHost === 'later-site.example')
+
+      // ---- not a lead yet: shown on the Leads page too (state notlead) ----
+      const notLead = await listWebLeads(tx, sup, { state: 'notlead', limit: 200 })
+      check('"not a lead yet" has the waiting one and the one with no mobile, not the leads', notLead.rows.some((r) => r.id === nomob.id) && notLead.rows.some((r) => r.id === bad.id) && !notLead.rows.some((r) => r.id === r1.id || r.id === r3.id))
+      const inA = await listWebLeads(tx, { ...sup, branchId: a.id }, { state: 'notlead', limit: 200 })
+      check('head office working in one branch sees that branch’s only', inA.rows.some((r) => r.id === bad.id) && inA.rows.every((r) => r.branchId === a.id))
+      // a number corrected on a form that has a branch makes it a lead there
+      const fixed = await editWebLead(tx, sup, { id: bad.id!, name: 'No Phone', phone: '92000' + s.slice(0, 5), email: 'x@example.com' })
+      const [wf] = await tx.select().from(webLeads).where(eq(webLeads.id, bad.id!))
+      check('correcting the number makes it a lead in its branch', fixed.madeLead && !!wf.enquiryId && wf.branchId === a.id && !wf.problem, JSON.stringify(fixed))
+      check('…and it leaves "not a lead yet"', !(await listWebLeads(tx, sup, { state: 'notlead', limit: 200 })).rows.some((r) => r.id === bad.id))
 
       await throws(tx, 'a lead without a name is refused', () => ingestWebLead(tx, { site: site1, name: ' ', phone: '9811111111' }), /name/)
       await throws(tx, 'a lead without its website is refused', () => ingestWebLead(tx, { name: 'X', phone: '9811111111' }), /site/)

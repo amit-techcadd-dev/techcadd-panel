@@ -174,7 +174,7 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canEdit
                         ? canEditLead && <button type="button" className="filter-button icon-only" title="Edit the lead" aria-label={`Edit ${r.name}`} disabled={pending} onClick={() => openLead(r, 'edit')}><Pencil size={15} /></button>
                         : canEdit && <button type="button" className="filter-button icon-only" title="Edit the form as it arrived" aria-label={`Edit ${r.name}`} onClick={() => setOpen({ row: r, mode: 'edit' })}><Pencil size={15} /></button>}
                       {r.enquiryNo && canEditLead && <button type="button" className="filter-button icon-only" title="Follow up: the call and what was said" aria-label={`Follow up ${r.name}`} disabled={pending} onClick={() => openLead(r, 'follow')}><PhoneCall size={15} /></button>}
-                      {!r.enquiryNo && canAssign && isMobile(r.phone) && (!r.branchId || r.problem) && <button type="button" className="filter-button icon-only wl-go" title="Send to Leads: choose the branch it goes to" aria-label={`Send ${r.name} to leads`} onClick={() => setOpen({ row: r, mode: 'view' })}><UserPlus size={15} /></button>}
+                      {!r.enquiryNo && canAssign && isMobile(r.phone) && <button type="button" className="filter-button icon-only wl-go" title="Send to Leads: choose the branch it goes to" aria-label={`Send ${r.name} to leads`} onClick={() => setOpen({ row: r, mode: 'view' })}><UserPlus size={15} /></button>}
                     </div>
                   </td>
                 </tr>
@@ -205,7 +205,7 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canEdit
 }
 
 /** Everything about one website lead, with what can be done next: send it to a branch, edit, delete, or close. */
-function ViewModal({ r, branches, canAssign, canEdit, canDelete, canOpenLead, pick, setPick, sending, onSend, onEdit, onDelete, onClose }: {
+export function ViewModal({ r, branches, canAssign, canEdit, canDelete, canOpenLead, pick, setPick, sending, onSend, onEdit, onDelete, onClose }: {
   r: WebLeadRow; branches: Branch[]; canAssign: boolean; canEdit: boolean; canDelete: boolean; canOpenLead: boolean
   pick: string; setPick: (v: string) => void; sending: boolean; onSend: () => void
   onEdit: () => void; onDelete: () => void; onClose: () => void
@@ -218,7 +218,8 @@ function ViewModal({ r, branches, canAssign, canEdit, canDelete, canOpenLead, pi
     ['Branch', r.branchName ? `${r.branchName} (${MATCHED[r.matchedBy ?? ''] ?? 'set'})` : 'Not set yet — waiting for head office'],
     ['Lead', r.enquiryNo ? (canOpenLead ? <Link key="l" href={`/enquiries/update?q=${encodeURIComponent(r.enquiryNo)}`} className="id-text">{r.enquiryNo}</Link> : r.enquiryNo) : 'Not a lead yet'],
   ]
-  const canSend = canAssign && !r.enquiryNo && isMobile(r.phone) && (!r.branchId || !!r.problem)
+  // any form that is not a lead yet (no branch, failed, or a number corrected before this was automatic)
+  const canSend = canAssign && !r.enquiryNo && isMobile(r.phone)
   return (
     <Modal title={`Website lead — ${r.name}`} onClose={onClose}>
       <dl className="wl-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
@@ -244,7 +245,7 @@ function ViewModal({ r, branches, canAssign, canEdit, canDelete, canOpenLead, pi
   )
 }
 
-function EditModal({ r, onClose, onSaved, notify }: { r: WebLeadRow; onClose: () => void; onSaved: () => void; notify: (m: string) => void }) {
+export function EditModal({ r, onClose, onSaved, notify }: { r: WebLeadRow; onClose: () => void; onSaved: () => void; notify: (m: string) => void }) {
   const [f, setF] = useState({ name: r.name, phone: r.phone ?? '', email: r.email ?? '', course: r.course ?? '', location: r.location ?? '', message: r.message ?? '' })
   const [err, setErr] = useState('')
   const [pending, start] = useTransition()
@@ -254,7 +255,7 @@ function EditModal({ r, onClose, onSaved, notify }: { r: WebLeadRow; onClose: ()
       <form onSubmit={(e) => { e.preventDefault(); start(async () => {
         const res = await editWebLeadAction({ id: r.id, ...f })
         if (!res.ok) return setErr(res.error)
-        notify(res.data?.isLead ? 'Saved. It is already a lead: change the lead itself in Enquiry Update.' : 'Website lead saved')
+        notify(res.data?.isLead ? 'Saved. It is already a lead: change the lead itself in Enquiry Update.' : res.data?.madeLead ? (res.data.existing ? 'Saved. The number already had a lead in the branch: the form was added to it' : 'Saved, and it is now a lead in its branch') : res.data?.problem && res.data.problem !== r.problem ? `Saved, but: ${res.data.problem}` : 'Website lead saved')
         onSaved()
       }) }}>
         <p className="section-hint">Correct the form as it arrived — a typo in the name or number, a missing course.{r.enquiryNo ? ' It is already a lead: this does not change the lead.' : ''}</p>
@@ -269,7 +270,7 @@ function EditModal({ r, onClose, onSaved, notify }: { r: WebLeadRow; onClose: ()
   )
 }
 
-function DeleteModal({ r, onClose, onDone, notify }: { r: WebLeadRow; onClose: () => void; onDone: () => void; notify: (m: string) => void }) {
+export function DeleteModal({ r, onClose, onDone, notify }: { r: WebLeadRow; onClose: () => void; onDone: () => void; notify: (m: string) => void }) {
   const [err, setErr] = useState('')
   const [pending, start] = useTransition()
   return (

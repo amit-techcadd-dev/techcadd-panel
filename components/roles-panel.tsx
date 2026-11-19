@@ -3,7 +3,7 @@
 import { DeleteButton } from '@/components/delete-button'
 import { useState, useTransition } from 'react'
 import { Info, Lock, Pencil, Plus, Trash2, Users } from 'lucide-react'
-import { deleteRoleAction, saveRoleAction } from '@/app/actions'
+import { deleteRoleAction, saveRoleAction, setRoleLeadSourcesAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import { ACTIONS, CATALOG, PERM_GROUPS, PERM_HELP, withRequired, type Resource } from '@/lib/auth/permissions'
 import type { RoleRow } from '@/modules/roles/service'
@@ -27,7 +27,7 @@ const PORTAL: Record<string, { where: string; gets: string[] }> = {
     'Never: other partners’ leads, other students, or anything of the staff panel'] },
 }
 
-export function RolesPanel({ roles, canEdit, notify }: { roles: RoleRow[]; canEdit: boolean; notify: (m: string) => void }) {
+export function RolesPanel({ roles, canEdit, sources = [], notify }: { roles: RoleRow[]; canEdit: boolean; sources?: { id: string; value: string }[]; notify: (m: string) => void }) {
   // Unsaved ticks, per role key. A role is only in here once one of its boxes was changed.
   const [drafts, setDrafts] = useState<Record<string, string[]>>({})
   const [selected, setSelected] = useState<string | undefined>(() => (roles.find((r) => !r.locked) ?? roles[0])?.key)
@@ -165,6 +165,7 @@ export function RolesPanel({ roles, canEdit, notify }: { roles: RoleRow[]; canEd
                           )
                         })}
                       </div>
+                      {res === 'enquiry' && role.kind === 'staff' && has(role, 'enquiry:read') && <LeadSources key={role.key} role={role} sources={sources} locked={locked} notify={notify} />}
                       {help === res && (
                         <div className="rp-help">
                           <p>{PERM_HELP[res].about}</p>
@@ -213,5 +214,50 @@ export function RolesPanel({ roles, canEdit, notify }: { roles: RoleRow[]; canEd
         </Modal>
       )}
     </section>
+  )
+}
+
+/**
+ * Leads & enquiries → Which leads: every lead of the branch, or only leads from the sources picked (e.g. only Walk-in,
+ * only Website). A lead given to the person or added by them is always theirs. Saved at once; the database enforces it.
+ */
+function LeadSources({ role, sources, locked, notify }: { role: RoleRow; sources: { id: string; value: string }[]; locked: boolean; notify: (m: string) => void }) {
+  const [picked, setPicked] = useState<string[] | null>(role.leadSources)
+  const [err, setErr] = useState('')
+  const [pending, start] = useTransition()
+  const same = (a: string[] | null, b: string[] | null) => (a === null || b === null ? a === b : a.length === b.length && a.every((x) => b.includes(x)))
+  const dirty = !same(picked, role.leadSources)
+  const save = () => start(async () => {
+    setErr('')
+    const res = await setRoleLeadSourcesAction(role.key, picked)
+    if (!res.ok) return setErr(res.error)
+    notify(picked ? `${role.name} now sees only leads from: ${sources.filter((x) => picked.includes(x.id)).map((x) => x.value).join(', ')}` : `${role.name} now sees every lead`)
+  })
+  const flip = (id: string, on: boolean) => setPicked((p) => { const cur = p ?? []; return on ? [...cur, id] : cur.filter((x) => x !== id) })
+  return (
+    <div className="rp-help" style={{ marginTop: 8 }}>
+      <p style={{ margin: '0 0 6px' }}><strong>Which leads this role sees</strong> — by where the lead came from. A lead given to the person or added by them is always shown.</p>
+      <div className="rp-ticks">
+        <label className={`rp-tick${picked === null ? ' on' : ''}`}><input type="radio" name={`ls-${role.key}`} checked={picked === null} disabled={locked || pending} onChange={() => setPicked(null)} /> All leads</label>
+        <label className={`rp-tick${picked !== null ? ' on' : ''}`}><input type="radio" name={`ls-${role.key}`} checked={picked !== null} disabled={locked || pending} onChange={() => setPicked(role.leadSources ?? [])} /> Only these sources</label>
+      </div>
+      {picked !== null && (
+        <div className="rp-ticks" style={{ marginTop: 6 }}>
+          {sources.map((x) => (
+            <label key={x.id} className={`rp-tick${picked.includes(x.id) ? ' on' : ''}`}>
+              <input type="checkbox" checked={picked.includes(x.id)} disabled={locked || pending} onChange={(e) => flip(x.id, e.target.checked)} /> {x.value}
+            </label>
+          ))}
+          {!sources.length && <small>No lead sources yet (Settings → Lookups).</small>}
+        </div>
+      )}
+      {err && <p className="text-red" style={{ fontSize: 12, margin: '6px 0 0' }}>{err}</p>}
+      {dirty && !locked && (
+        <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+          <button type="button" className="button secondary small" disabled={pending} onClick={() => { setPicked(role.leadSources); setErr('') }}>Undo</button>
+          <button type="button" className="button primary small" disabled={pending || (picked !== null && !picked.length)} onClick={save}>{pending ? 'Saving…' : 'Save which leads'}</button>
+        </div>
+      )}
+    </div>
   )
 }
