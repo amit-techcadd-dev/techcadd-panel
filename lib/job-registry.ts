@@ -12,6 +12,7 @@ import { reconcile } from '@/modules/ops/reconcile'
 import { purgeExpired } from '@/modules/ops/recycle'
 import { pruneLoginLog } from '@/modules/auth/guard'
 import { sendEscalationDigest } from '@/modules/overdues/digest'
+import { sendDailyMoneyReport } from '@/modules/reports/daily-money'
 
 export const JOBS: Record<JobKey, { label: string; what: string; run: () => Promise<{ ok: boolean; summary: Record<string, unknown> }> }> = {
   reminders: {
@@ -44,6 +45,11 @@ export const JOBS: Record<JobKey, { label: string; what: string; run: () => Prom
     label: 'Overdue escalations',
     what: 'E-mails each branch manager the overdue leads and fees that have reached them, and head office what has reached head office (days set in Settings → Rules). The same lists are on the Overdues page.',
     run: () => sendEscalationDigest(),
+  },
+  daily_report: {
+    label: 'Daily money report',
+    what: 'Mails yesterday’s total collection, expenses and net, branch-wise and by mode of payment, to the “Daily report e-mails” (Settings → E-mail), and sends it on WhatsApp to the “Daily report numbers” (Settings → WhatsApp).',
+    run: () => sendDailyMoneyReport(),
   },
 }
 

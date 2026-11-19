@@ -234,6 +234,12 @@ function EmailTab({ d, branch }: { d: NonNullable<SettingsData['admin']>['email'
             <small className="reg-note">Every super admin already gets these; each address here gets them too: a branch sends a syllabus change for approval, a ticket is escalated to head office, and the daily mail of overdue leads and fees that reached head office.</small>
           </label>
         )}
+        {!branch && (
+          <label className="full-label" style={{ marginTop: 12 }}>Daily report e-mails (head office)
+            <ListBox value={c.reportEmails ?? []} onChange={(v) => set({ reportEmails: v })} placeholder={'One e-mail per line, e.g.\ndirector@techcadd.com\naccounts@techcadd.com'} />
+            <small className="reg-note">Every morning (Settings → Scheduled jobs → Daily money report, 10:00 by default) each address gets yesterday’s total collection, expenses and net, branch-wise and by mode of payment.</small>
+          </label>
+        )}
         <Err msg={error} />
         <div className="modal-actions"><button type="button" className="button primary" disabled={pending} onClick={save}>{pending ? 'Saving…' : 'Save e-mail settings'}</button></div>
       </Section>
@@ -314,6 +320,12 @@ function WhatsAppSection({ wa, branch }: { wa: WaData; branch?: string }) {
           <label className="full-label" style={{ marginTop: 12 }}>Escalation numbers (head office)
             <ListBox value={w.escalationNumbers ?? []} onChange={(v) => setW({ ...w, escalationNumbers: v })} placeholder={'One mobile number per line, e.g.\n98xxxxxxxx\n97xxxxxxxx'} />
             <small className="reg-note">Each of these numbers gets a WhatsApp whenever something is escalated to head office: a branch sends a syllabus change for approval, a ticket is escalated to head office, and the daily summary of overdue leads and fees that reached head office. Sent through the “{w.campaigns?.head_office_alert || WA_MESSAGES.head_office_alert.campaign}” campaign (template “{WA_MESSAGES.head_office_alert.template.name}”: create it in AiSensy once). Switch it off above with “{WA_MESSAGES.head_office_alert.label}”.</small>
+          </label>
+        )}
+        {!branch && (
+          <label className="full-label" style={{ marginTop: 12 }}>Daily report numbers (head office)
+            <ListBox value={w.reportNumbers ?? []} onChange={(v) => setW({ ...w, reportNumbers: v })} placeholder={'One mobile number per line, e.g.\n98xxxxxxxx\n97xxxxxxxx'} />
+            <small className="reg-note">Every morning (Settings → Scheduled jobs → Daily money report) each number gets yesterday’s collection, expenses, net and the branch-wise collection on WhatsApp, through the “{w.campaigns?.daily_report || WA_MESSAGES.daily_report.campaign}” campaign (template “{WA_MESSAGES.daily_report.template.name}”: create it in AiSensy once). Switch it off above with “{WA_MESSAGES.daily_report.label}”.</small>
           </label>
         )}
         <Err msg={error} />
@@ -567,7 +579,7 @@ function JobsTab({ cfg, info, runs, cronSecretSet, origin }: { cfg: JobsConfig; 
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   const save = () => start(async () => { const r = await saveJobsAction(c); if (!r.ok) return setError(r.error); setError(''); notify('Schedule saved'); router.refresh() })
-  const runNow = (job: 'reminders' | 'reconcile' | 'purge' | 'escalations') => start(async () => { const r = await runJobNowAction(job); notify(r.ok ? `${info[job].label}: done — ${Object.entries(r.data ?? {}).filter(([, v]) => v != null && typeof v !== 'object').map(([k, v]) => `${k} ${v}`).join(', ')}` : r.error); router.refresh() })
+  const runNow = (job: 'reminders' | 'reconcile' | 'purge' | 'escalations' | 'daily_report') => start(async () => { const r = await runJobNowAction(job); notify(r.ok ? `${info[job].label}: done — ${Object.entries(r.data ?? {}).filter(([, v]) => v != null && typeof v !== 'object').map(([k, v]) => `${k} ${v}`).join(', ')}` : r.error); router.refresh() })
   const last = (job: string) => runs.find((r) => r.job === job)
   return (
     <>
@@ -577,7 +589,7 @@ function JobsTab({ cfg, info, runs, cronSecretSet, origin }: { cfg: JobsConfig; 
           <label className={`set-check${c.scheduler === 'external' ? ' on' : ''}`}><input type="radio" name="sched" checked={c.scheduler === 'external'} onChange={() => setC({ ...c, scheduler: 'external' })} /><span><b>An outside scheduler</b> (Coolify Scheduled Task or cron) calls the job addresses below.</span></label>
         </div>
       </Section>
-      {(['reminders', 'reconcile', 'purge', 'escalations'] as const).map((job) => {
+      {(['reminders', 'reconcile', 'purge', 'escalations', 'daily_report'] as const).map((job) => {
         const l = last(job)
         return (
           <Section key={job} title={info[job].label} about={info[job].what}

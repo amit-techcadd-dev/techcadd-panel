@@ -2984,6 +2984,13 @@ const emailSettings = z.object({
     .default([])
     .transform((xs) => [...new Set(xs.map((x) => x.trim().toLowerCase()).filter(Boolean))])
     .refine((xs) => xs.every((x) => z.string().email().safeParse(x).success), "Each escalation e-mail must be an e-mail address"),
+  // head office: who gets the daily money report by e-mail
+  reportEmails: z
+    .array(z.string())
+    .max(25, "At most 25 daily report e-mails")
+    .default([])
+    .transform((xs) => [...new Set(xs.map((x) => x.trim().toLowerCase()).filter(Boolean))])
+    .refine((xs) => xs.every((x) => z.string().email().safeParse(x).success), "Each daily report e-mail must be an e-mail address"),
 });
 export async function saveEmailSettingsAction(
   config: z.input<typeof emailSettings>,
@@ -3041,7 +3048,7 @@ export async function saveBranchEmailAction(
     const a = await branchEmailOwner();
     if ((await getBranchChannels(a.branchId)).email !== "own")
       throw new Error(CENTRAL_NOTE.email);
-    const c = emailSettings.parse({ ...config, alertEmail: "", escalationEmails: [] });
+    const c = emailSettings.parse({ ...config, alertEmail: "", escalationEmails: [], reportEmails: [] });
     // a branch's mail server: a public one, on a mail port, with the password always sent encrypted
     if (![25, 465, 587, 2525].includes(c.port))
       throw new Error("Use a mail port: 465 (SSL) or 587 (STARTTLS)");
@@ -3127,6 +3134,13 @@ const waSettings = z.object({
     .default([])
     .transform((xs) => [...new Set(xs.map((x) => x.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "")).filter(Boolean))])
     .refine((xs) => xs.every((x) => /^[6-9]\d{9}$/.test(x)), "Each escalation number must be a 10-digit mobile"),
+  // head office: who gets the daily money report on WhatsApp
+  reportNumbers: z
+    .array(z.string())
+    .max(25, "At most 25 numbers")
+    .default([])
+    .transform((xs) => [...new Set(xs.map((x) => x.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "")).filter(Boolean))])
+    .refine((xs) => xs.every((x) => /^[6-9]\d{9}$/.test(x)), "Each daily report number must be a 10-digit mobile"),
 });
 /**
  * Empty secrets keep the ones saved before. Switching WhatsApp on also adds it to the fee reminders' channels (once, on
@@ -3394,6 +3408,9 @@ const jobsSettings = z.object({
   escalations: z
     .object({ enabled: z.boolean(), time: hhmm })
     .default({ enabled: true, time: "10:00" }),
+  daily_report: z
+    .object({ enabled: z.boolean(), time: hhmm })
+    .default({ enabled: true, time: "10:00" }),
 });
 export async function saveJobsAction(config: z.input<typeof jobsSettings>) {
   return run(async () => {
@@ -3404,12 +3421,12 @@ export async function saveJobsAction(config: z.input<typeof jobsSettings>) {
   });
 }
 export async function runJobNowAction(
-  job: "reminders" | "reconcile" | "purge" | "escalations",
+  job: "reminders" | "reconcile" | "purge" | "escalations" | "daily_report",
 ) {
   return run(async () => {
     await headOffice();
     const r = await runNamedJob(
-      z.enum(["reminders", "reconcile", "purge", "escalations"]).parse(job),
+      z.enum(["reminders", "reconcile", "purge", "escalations", "daily_report"]).parse(job),
     );
     revalidatePath("/settings");
     if (r.error) throw new Error(r.error);

@@ -106,6 +106,18 @@ export const WA_MESSAGES = {
     params: ['subject', 'details'],
     maxAgeHours: 24,
   },
+  daily_report: {
+    label: 'Daily money report (to staff)',
+    when: 'Every morning (Settings → Scheduled jobs): yesterday’s collection, expenses and the branch-wise split, to each number under “Daily report numbers”',
+    covers: ['daily_report'],
+    campaign: 'techcadd_daily_report',
+    template: {
+      name: 'techcadd_daily_report', category: 'UTILITY', language: 'en',
+      body: '📊 Daily report: {{1}}\n\n{{2}}\n\nBranch-wise: {{3}}\n\nDetails are in the Techcadd panel → Collection.',
+    },
+    params: ['day', 'totals', 'branches'],
+    maxAgeHours: 12,
+  },
 } as const satisfies Record<string, WaMessage>
 
 export type WaMessageKey = keyof typeof WA_MESSAGES

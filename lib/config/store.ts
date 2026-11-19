@@ -14,7 +14,9 @@ export type Channel = 'whatsapp' | 'sms' | 'email'
 
 export type EmailConfig = { enabled: boolean; host: string; port: number; security: 'ssl' | 'starttls' | 'none'; user: string; fromName: string; fromAddress: string; replyTo: string; alertEmail: string
   /** Head office: the e-mails that get every escalation (syllabus changes to approve, tickets and overdues escalated to head office). */
-  escalationEmails?: string[] }
+  escalationEmails?: string[]
+  /** Head office: who gets the daily money report (yesterday's collection, expenses, branch-wise) by e-mail. */
+  reportEmails?: string[] }
 export type EmailSecrets = { password?: string }
 /** `aisensy`: AiSensy API campaigns (lib/notify/whatsapp.ts names them). `meta`: the WhatsApp Cloud API directly. */
 export type WhatsAppConfig = {
@@ -28,6 +30,8 @@ export type WhatsAppConfig = {
   leadAlertNumbers?: string[]
   /** Head office: the mobile numbers that get every escalation on WhatsApp (the "Head office alert" message). */
   escalationNumbers?: string[]
+  /** Head office: who gets the daily money report on WhatsApp. */
+  reportNumbers?: string[]
 }
 export type WhatsAppSecrets = { token?: string; apiKey?: string }
 export type SmsConfig = { enabled: boolean; provider: 'msg91'; templateId: string; senderId: string; countryCode: string }
@@ -47,7 +51,7 @@ export type MaintenanceConfig = { on: boolean; message: string; until: string | 
 export type B2bConfig = { defaultPct: number }
 /** Campus Connect: how many college activities can run on one day. */
 export type CampusConfig = { dailyCapacity: number }
-export type JobKey = 'reminders' | 'reconcile' | 'purge' | 'escalations'
+export type JobKey = 'reminders' | 'reconcile' | 'purge' | 'escalations' | 'daily_report'
 export type JobsConfig = Record<JobKey, { enabled: boolean; time: string }> & { scheduler: 'panel' | 'external' }
 
 export type ConfigMap = {
@@ -88,7 +92,7 @@ export const DEFAULTS: { [K in ConfigKey]: ConfigMap[K]['config'] } = {
   b2b: { defaultPct: 20 },
   campus: { dailyCapacity: 3 },
   maintenance: { on: false, message: 'The panel is being updated. It will be back shortly.', until: null, startedAt: null, startedBy: null },
-  jobs: { scheduler: 'panel', reminders: { enabled: true, time: '09:00' }, reconcile: { enabled: true, time: '02:00' }, purge: { enabled: true, time: '03:00' }, escalations: { enabled: true, time: '10:00' } },
+  jobs: { scheduler: 'panel', reminders: { enabled: true, time: '09:00' }, reconcile: { enabled: true, time: '02:00' }, purge: { enabled: true, time: '03:00' }, escalations: { enabled: true, time: '10:00' }, daily_report: { enabled: true, time: '10:00' } },
 }
 const ENV_SECRETS: { [K in ConfigKey]: ConfigMap[K]['secrets'] } = {
   email: env.EMAIL_PASS ? { password: env.EMAIL_PASS } : {},
