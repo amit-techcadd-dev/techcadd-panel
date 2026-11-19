@@ -1,11 +1,12 @@
 'use client'
 // A course's syllabus: modules and their topics, in teaching order, plus an optional syllabus file (PDF).
+// "Fill from a file" reads an existing syllabus (PDF, Word, Excel / CSV, text) into the sheet to check before saving.
 // Trainers tick topics off it as they teach; students of every branch see it with what is done. It is shared by all
 // branches: an academic manager or branch manager sends a change for head office to approve (only then does it go
 // live); head office's own edits apply at once, and head office reviews the waiting change here.
 import { DeleteButton } from '@/components/delete-button'
 import { useEffect, useState, useTransition } from 'react'
-import { ArrowDown, ArrowUp, Check, Clock, FileText, Plus, Trash2, Upload, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, Clock, FileText, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react'
 import { decideSyllabusChangeAction, removeSyllabusFileAction, saveSyllabusAction, syllabusAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import type { Syllabus, SyllabusChange } from '@/modules/teaching/service'
@@ -22,6 +23,9 @@ export function SyllabusEditor({ courseId, course, canEdit, fresh, onClose, onSa
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   const [file, setFile] = useState<File | null>(null)
+  const [reading, setReading] = useState(false)
+  const [readNote, setReadNote] = useState('')
+  const [read, setRead] = useState<{ name: string; topics: { module: string | null; title: string }[] } | null>(null) // waits: replace or add?
   const load = () => syllabusAction(courseId).then((r) => {
     if (!r.ok) return setError(r.error)
     setData(r.data!)
@@ -32,6 +36,26 @@ export function SyllabusEditor({ courseId, course, canEdit, fresh, onClose, onSa
   useEffect(() => { void load() }, [courseId]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = (i: number, p: Partial<Row>) => setRows(rows.map((r, k) => (k === i ? { ...r, ...p } : r)))
   const move = (i: number, d: -1 | 1) => { const j = i + d; if (j < 0 || j >= rows.length) return; const n = [...rows]; [n[i], n[j]] = [n[j], n[i]]; setRows(n) }
+  // Fill from a file: the server reads its modules and topics; a PDF / picture also becomes the downloadable syllabus file
+  const typed = rows.filter((r) => r.title.trim()).length
+  const fill = (topics: { module: string | null; title: string }[], how: 'replace' | 'add', name: string) => {
+    const next = topics.map((t) => ({ ...blank(t.module ?? ''), title: t.title }))
+    setRows(how === 'replace' ? next : [...rows.filter((r) => r.title.trim()), ...next])
+    setRead(null)
+    const mods = new Set(topics.map((t) => t.module).filter(Boolean)).size
+    setReadNote(`${topics.length} topic${topics.length === 1 ? '' : 's'}${mods ? ` in ${mods} module${mods === 1 ? '' : 's'}` : ''} filled in from ${name}. Check them below (edit, move or remove any), then save.`)
+  }
+  const readFile = async (f: File) => {
+    setError(''); setReadNote(''); setRead(null)
+    if (f.type === 'application/pdf' || f.type.startsWith('image/')) setFile(f)
+    setReading(true)
+    const fd = new FormData(); fd.set('what', 'syllabus-read'); fd.set('file', f)
+    const r = await fetch('/api/teaching', { method: 'POST', body: fd }).then((x) => x.json()).catch(() => ({ ok: false, error: 'The file could not be sent' }))
+    setReading(false)
+    if (!r.ok) return setError(r.error)
+    const topics = r.data.topics as { module: string | null; title: string }[]
+    if (typed) setRead({ name: f.name, topics }); else fill(topics, 'replace', f.name)
+  }
   const save = () => start(async () => {
     setError('')
     const list = rows.filter((r) => r.title.trim())
@@ -65,6 +89,23 @@ export function SyllabusEditor({ courseId, course, canEdit, fresh, onClose, onSa
         </div>
       ) : (
         <>
+          <div className="syl-file" style={{ marginTop: 0, marginBottom: 12 }}>
+            <Sparkles size={16} />
+            <span>{reading ? 'Reading the file…' : 'Have the syllabus already? Upload it (PDF, Word, Excel or CSV) and its modules and topics fill the sheet below.'}</span>
+            <label className="filter-button" style={{ marginLeft: 'auto', cursor: reading ? 'wait' : 'pointer', whiteSpace: 'nowrap' }}><Upload size={14} /> Fill from a file
+              <input type="file" hidden disabled={reading} accept=".pdf,.docx,.xlsx,.csv,.txt,application/pdf,image/*" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void readFile(f) }} /></label>
+          </div>
+          {read && (
+            <div className="fee-note" style={{ marginBottom: 12, display: 'grid', gap: 8 }}>
+              <span>{read.topics.length} topic{read.topics.length === 1 ? '' : 's'} read from {read.name}. The sheet already has {typed} topic{typed === 1 ? '' : 's'}:</span>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="button primary" onClick={() => fill(read.topics, 'replace', read.name)}>Replace them</button>
+                <button type="button" className="button secondary" onClick={() => fill(read.topics, 'add', read.name)}>Add below them</button>
+                <button type="button" className="link-button" onClick={() => setRead(null)}>Cancel</button>
+              </div>
+            </div>
+          )}
+          {readNote && <p className="section-hint" style={{ margin: '0 0 10px', color: '#047857' }}>{readNote}</p>}
           <datalist id="syl-modules">{modules.map((m) => <option key={m} value={m} />)}</datalist>
           <div className="syl-rows">
             <div className="syl-head"><span>#</span><span>Module (optional)</span><span>Topic</span><span /></div>

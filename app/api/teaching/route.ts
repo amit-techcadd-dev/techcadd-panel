@@ -2,12 +2,14 @@ import { revalidatePath } from 'next/cache'
 import { getActor } from '@/lib/auth/current'
 import { branchEmailBlock } from '@/lib/config/store'
 import { withTenant } from '@/lib/db/withTenant'
-import { addTestFile, createNote, setSyllabusFile, updateNote, uploadAnswerSheet } from '@/modules/teaching/service'
+import { readSyllabusTopics } from '@/lib/import/syllabus'
+import { addTestFile, canEditSyllabus, createNote, setSyllabusFile, updateNote, uploadAnswerSheet } from '@/modules/teaching/service'
 import { userMessage } from '@/lib/errors'
 
 export const dynamic = 'force-dynamic'
 
-// Teaching uploads (multipart), as a route so files up to 10 MB fit: `what` = syllabus (courseId + file),
+// Teaching uploads (multipart), as a route so files up to 10 MB fit: `what` = syllabus (courseId + file), syllabus-read
+// (file: its modules and topics, read for the editor, not saved),
 // note (batchId, title, body, url, shareStudents, shareTrainers + optional file; noteId: change that note), testfile
 // (testId + file: a test's question paper, answer key…) or sheet (testId, registrationId + file).
 export async function POST(req: Request) {
@@ -25,7 +27,13 @@ export async function POST(req: Request) {
     const file = f instanceof File && f.size > 0 ? { fileName: f.name, bytes: Buffer.from(await f.arrayBuffer()) } : null
     const what = text('what')
     let data: unknown = null
-    if (what === 'syllabus') {
+    if (what === 'syllabus-read') {
+      // read the topics out of a syllabus file for the editor to fill its sheet: nothing is saved
+      if (!canEditSyllabus(actor)) throw new Error('Only head office, a branch manager or the academic manager sets the syllabus')
+      if (!file) throw new Error('Choose the syllabus file')
+      data = { topics: await readSyllabusTopics(file.fileName, file.bytes) }
+      return Response.json({ ok: true, data })
+    } else if (what === 'syllabus') {
       if (!file) throw new Error('Choose the syllabus file')
       await withTenant(actor, (tx) => setSyllabusFile(tx, actor, text('courseId') ?? '', file))
     } else if (what === 'note') {
