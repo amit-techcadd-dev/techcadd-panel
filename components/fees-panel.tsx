@@ -121,7 +121,9 @@ export function FeesPanel({
                   <td>{r.course}<small>{planLabel(r.plan)}{r.plan && r.scheduled > 0 ? ` · ${r.scheduled} to come` : ''}</small></td>
                   <td>{inr(r.charged - r.discounted)}{r.discounted > 0 && <small>after {inr(r.discounted)} discount</small>}</td>
                   <td>{inr(r.paid)}</td>
-                  <td><strong className={r.balance > 0 ? 'text-amber' : 'text-green'}>{r.balance > 0 ? inr(r.balance) : 'Cleared'}</strong></td>
+                  <td>{r.balance <= 0 ? <strong className="text-green">Cleared</strong>
+                    : r.status === 'discontinued' ? <><strong className="text-red" title="Discontinued: not counted in pending dues">{inr(r.balance)}</strong><small className="text-red">Dead fee</small></>
+                    : <><strong className="text-amber">{inr(r.balance)}</strong><small>Pending</small></>}</td>
                   <td>{r.nextDue ? <span className={r.daysOverdue > 0 ? 'due-text' : ''}>{fmt(r.nextDue)} · {inr(r.nextDueAmount ?? 0)}{r.daysOverdue > 0 ? ` · ${r.daysOverdue}d overdue` : ''}</span> : '—'}
                     {list.filter('month') && r.monthDue ? <small className="month-due">{list.filter('month') === 'overdue' ? 'Overdue in all' : `Due in ${monthName(list.filter('month'))}`}: <strong>{inr(r.monthDue)}</strong></small> : null}</td>
                   <td><span className={`status-badge ${REG_STYLE[r.status as RegistrationStatus] ?? 'status-slate'}`}><span className="status-dot" />{REG_STATUS_LABEL[r.status as RegistrationStatus] ?? r.status}</span></td>
