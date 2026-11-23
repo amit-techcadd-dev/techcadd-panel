@@ -71,7 +71,7 @@ export async function myStudy(tx: Tx, actor: Actor): Promise<Study[]> {
   const topics = courseIds.length ? (await tx.execute<{ id: string; course_id: string; module: string | null; title: string }>(sql`
     select id, course_id, module, title from course_topics where course_id in (${sql.join(courseIds.map((c) => sql`${c}::uuid`), sql`, `)}) order by sort_order, created_at`)).rows : []
   const covered = (await tx.execute<{ topic_id: string; covered_on: string; registration_id: string }>(sql`
-    select bt.topic_id, bt.covered_on::text, m.registration_id from batch_topics bt join batch_members m on m.batch_id = bt.batch_id`)).rows
+    select topic_id, min(covered_on)::text as covered_on, registration_id from v_trainer_topics group by topic_id, registration_id`)).rows
   const mine = (await tx.execute<{ topic_id: string; registration_id: string; done_at: string }>(sql`select topic_id, registration_id, done_at from student_topics`)).rows // the student rule: theirs
   // tests of the student's batches (student rule: their batches), their own marks, and each test's files
   const tests = (await tx.execute<{ id: string; title: string; test_date: string; max_score: number; registration_id: string; score: number | null }>(sql`
@@ -85,7 +85,8 @@ export async function myStudy(tx: Tx, actor: Actor): Promise<Study[]> {
   const out: Study[] = []
   for (const r of regs) {
     const b = hidden.branches.find((x) => x.id === r.branch_id)
-    const classes = hidden.classes.filter((c) => c.registration_id === r.id).map((c) => ({ date: c.date, present: c.present, topic: c.topic, batch: c.batch }))
+    const from = r.joining_date ?? r.enrollment_date // attendance counts from the joining date
+    const classes = hidden.classes.filter((c) => c.registration_id === r.id && c.date >= from).map((c) => ({ date: c.date, present: c.present, topic: c.topic, batch: c.batch }))
     const present = classes.filter((c) => c.present).length
     const sched = await feeSchedule(tx, actor, r.id).catch(() => null)
     out.push({

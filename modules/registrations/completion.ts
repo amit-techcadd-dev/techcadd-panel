@@ -30,10 +30,10 @@ type Row = {
 const rowsFor = (tx: Tx, ids: string[]) => tx.execute<Row>(sql`
   select r.id, r.status::text as status, r.project_certificate as project,
     (select count(*)::int from course_topics t where t.course_id = r.course_id) as total,
-    coalesce((select max(n) from (select count(distinct bt.topic_id)::int as n from batch_members m
-      join batch_topics bt on bt.batch_id = m.batch_id join course_topics t on t.id = bt.topic_id and t.course_id = r.course_id
-      join student_topics st on st.registration_id = r.id and st.topic_id = bt.topic_id
-      where m.registration_id = r.id group by m.batch_id) x), 0) as covered,
+    -- ticked by the trainer (for the batch or for this student: v_trainer_topics) and by the student
+    (select count(distinct vt.topic_id)::int from v_trainer_topics vt join course_topics t on t.id = vt.topic_id and t.course_id = r.course_id
+      join student_topics st on st.registration_id = r.id and st.topic_id = vt.topic_id
+      where vt.registration_id = r.id) as covered,
     exists (select 1 from certificates c where c.registration_id = r.id and not c.is_revoked) as cert,
     r.internship_offer as wants_offer, r.internship_completion as wants_completion,
     it.id is not null as intern, coalesce(it.offer_issued_at is not null, false) as offer_issued, coalesce(it.completed_at is not null, false) as completion_issued

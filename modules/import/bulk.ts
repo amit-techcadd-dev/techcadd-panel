@@ -574,6 +574,8 @@ const ROW: Record<Kind, (c: Ctx) => Promise<Done>> = {
     const p = c.need('present').trim().toLowerCase()
     const present = p === 'p' ? true : p === 'a' ? false : toYes(p, c.lbl('present'))
     const reg = await studentOf(c)
+    const [joined] = (await tx.execute<{ start: string }>(sql`select coalesce(joining_date, enrollment_date)::text as start from registrations where id = ${reg.id}`)).rows
+    if (joined && day < joined.start) throw new Error(`Before the student's joining date (${joined.start}): attendance counts from the day they joined`)
     const [before] = (await tx.execute<{ present: boolean }>(sql`select a.present from attendance a join class_sessions s on s.id = a.session_id
       where s.batch_id = ${batch.id} and s.session_date = ${day}::date and a.registration_id = ${reg.id} limit 1`)).rows
     if (before && before.present === present) return 'skipped'

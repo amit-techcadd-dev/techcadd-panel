@@ -174,6 +174,8 @@ import {
 import {
   askForHelp,
   batchTeaching,
+  batchStudentSyllabus,
+  setStudentTopics,
   chooseHelper,
   closeHelp,
   courseSyllabus,
@@ -3915,6 +3917,7 @@ export async function saveClassAction(
   marks: { registrationId: string; present: boolean }[],
   topicIds: string[],
   extra: string | null,
+  forStudents?: string[] | null,
 ) {
   const gate = await branchEmailGate();
   if (gate) return gate;
@@ -3928,6 +3931,7 @@ export async function saveClassAction(
         date,
         topicIds,
         extra,
+        forStudents ?? null,
       );
       if (marks.length) await markAttendance(tx, actor, sessionId, marks);
       return batchRoster(tx, actor, batchId, date);
@@ -3956,6 +3960,30 @@ export async function setTopicCoveredAction(
       actor,
       sql`select registration_id as id from batch_members where batch_id = ${batchId}::uuid`,
     );
+  return res;
+}
+/** Each student of the batch with the syllabus of their own course (ticked for them, or for the whole batch). */
+export async function batchStudentSyllabusAction(batchId: string) {
+  const { actor } = await getActor();
+  return run(() =>
+    withTenant(actor, (tx) => batchStudentSyllabus(tx, actor, batchId)),
+  );
+}
+/** The trainer ticks (or unticks, coveredOn null) syllabus topics for one student of the batch. */
+export async function setStudentTopicsAction(
+  batchId: string,
+  registrationId: string,
+  topicIds: string[],
+  coveredOn: string | null,
+) {
+  const { actor } = await getActor();
+  const res = await run(() =>
+    withTenant(actor, (tx) =>
+      setStudentTopics(tx, actor, batchId, registrationId, topicIds, coveredOn),
+    ),
+  );
+  if (res.ok && coveredOn)
+    await completeCoursesOf(actor, sql`select ${registrationId}::uuid as id`);
   return res;
 }
 /** A whole module of the syllabus ticked at once (its topics not ticked yet), today. */

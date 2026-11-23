@@ -64,6 +64,8 @@ export const attendance = pgTable(
     branchId: uuid('branch_id').notNull().references(() => branches.id),
     present: boolean('present').notNull(),
     markedBy: uuid('marked_by').references(() => users.id),
+    /** the class day (copied from the session by a trigger): attendance counts from the student's joining date */
+    sessionDate: date('session_date'),
   },
   (t) => [primaryKey({ columns: [t.sessionId, t.registrationId] }), index('attendance_registration_idx').on(t.registrationId)],
 )

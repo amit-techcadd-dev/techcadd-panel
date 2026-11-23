@@ -1009,6 +1009,13 @@
       "when": 1795415180000,
       "tag": "0130n_own_only_web_leads",
       "breakpoints": true
+    },
+    {
+      "idx": 144,
+      "version": "7",
+      "when": 1795415240000,
+      "tag": "0130o_class_management",
+      "breakpoints": true
     }
   ]
 }

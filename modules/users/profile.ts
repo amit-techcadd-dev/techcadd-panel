@@ -182,11 +182,11 @@ export async function studentProgress(actor: Actor, rawId: string): Promise<Stud
     const batches = (await s.execute<{ name: string; trainer: string | null }>(sql`select b.name, u.name as trainer from batch_members m join batches b on b.id = m.batch_id left join users u on u.id = b.trainer_id where m.registration_id = ${id} order by b.name`)).rows
     const days = (await s.execute<{ date: string; batch: string; present: boolean; topic: string | null }>(sql`
       select cs.session_date::text as date, b.name as batch, a.present, cs.topic from attendance a join class_sessions cs on cs.id = a.session_id join batches b on b.id = cs.batch_id
-      where a.registration_id = ${id} order by cs.session_date desc limit 400`)).rows
+      where a.registration_id = ${id} and cs.session_date >= (select coalesce(r.joining_date, r.enrollment_date) from registrations r where r.id = ${id}) order by cs.session_date desc limit 400`)).rows
     const present = days.filter((d) => d.present).length
     const syllabus = (await s.execute<{ module: string | null; title: string; covered_on: string | null; done: boolean }>(sql`
       select ct.module, ct.title,
-        (select min(bt.covered_on)::text from batch_topics bt join batch_members m on m.batch_id = bt.batch_id where m.registration_id = ${id} and bt.topic_id = ct.id) as covered_on,
+        (select min(vt.covered_on)::text from v_trainer_topics vt where vt.registration_id = ${id} and vt.topic_id = ct.id) as covered_on,
         exists (select 1 from student_topics st where st.registration_id = ${id} and st.topic_id = ct.id) as done
       from course_topics ct where ct.course_id = ${r.course_id}::uuid order by ct.sort_order, ct.title`)).rows
     const tests = (await s.execute<{ date: string; title: string; score: number | null; max: number }>(sql`

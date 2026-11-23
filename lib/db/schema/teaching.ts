@@ -190,6 +190,21 @@ export const studentTopics = pgTable(
   (t) => [primaryKey({ columns: [t.registrationId, t.topicId] }), index('student_topics_topic_idx').on(t.topicId)],
 )
 
+// The trainer's tick on a topic for one student (every student of a batch can be at a different topic); with
+// batch_topics it makes v_trainer_topics.
+export const studentTopicMarks = pgTable(
+  'student_topic_marks',
+  {
+    registrationId: uuid('registration_id').notNull().references(() => registrations.id, { onDelete: 'cascade' }),
+    topicId: uuid('topic_id').notNull().references(() => courseTopics.id, { onDelete: 'cascade' }),
+    branchId: uuid('branch_id').notNull().references(() => branches.id),
+    batchId: uuid('batch_id').references(() => batches.id, { onDelete: 'set null' }),
+    coveredOn: date('covered_on').notNull(),
+    markedBy: uuid('marked_by').references(() => users.id),
+  },
+  (t) => [primaryKey({ name: 'student_topic_marks_pk', columns: [t.registrationId, t.topicId] }), index('student_topic_marks_topic_idx').on(t.topicId)],
+)
+
 // Files of a test (question paper, answer key…), as many as needed; the students of its batch download them.
 export const testFiles = pgTable(
   'test_files',

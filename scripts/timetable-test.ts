@@ -38,7 +38,8 @@ async function main() {
       check('back-to-back slots for the same trainer and room are fine', true)
       await createBatch(tx, mgr, { ...base, name: 'Tuesday', trainerId: ut1.id, days: [2], startTime: '10:30', endTime: '11:30', room: 'Lab 1' })
       check('same time on a different day is fine', true)
-      await throws(tx, 'trainer double-booked is refused', () => createBatch(tx, mgr, { ...base, name: 'Clash T', trainerId: ut1.id, days: [5], startTime: '11:00', endTime: '13:00' }), /already teaches "Morning"/)
+      const both = await createBatch(tx, mgr, { ...base, name: 'Same time T', trainerId: ut1.id, days: [5], startTime: '11:00', endTime: '13:00', room: 'Lab 1' })
+      check('one trainer may teach two batches at the same time (same room too)', !!both.id)
       await throws(tx, 'room double-booked is refused (case-insensitive)', () => createBatch(tx, mgr, { ...base, name: 'Clash R', trainerId: ut2.id, days: [3], startTime: '09:00', endTime: '10:30', room: 'lab 1' }), /Room lab 1 is already used by "Morning"/)
       const other = await createBatch(tx, mgr, { ...base, name: 'Other trainer', trainerId: ut2.id, days: [1], startTime: '10:00', endTime: '12:00', room: 'Lab 2' })
       check('another trainer in another room at the same time is fine', !!other.id)
@@ -53,9 +54,9 @@ async function main() {
 
       await as(tx, mgr)
       const all = await timetable(tx, mgr)
-      check('manager timetable lists every active batch, ordered by start time', all.length === 5 && all[0].start === '10:00' && all.at(-1)!.name === 'Unscheduled', all.map((e) => `${e.name}@${e.start}`).join(','))
+      check('manager timetable lists every active batch, ordered by start time', all.length === 6 && all[0].start === '10:00' && all.at(-1)!.name === 'Unscheduled', all.map((e) => `${e.name}@${e.start}`).join(','))
       const mine = await timetable(tx, t1)
-      check('a trainer sees only their own batches', mine.length === 3 && mine.every((e) => e.trainer === 'trainer1'))
+      check('a trainer sees only their own batches', mine.length === 4 && mine.every((e) => e.trainer === 'trainer1'))
 
       // ---- students: read their own batches, nothing else, write nothing --------------------------
       const r1 = await createRegistration(tx, { ...mgr, role: 'counselor' }, { person: { firstName: 'Stu', lastName: 'One', phone: '9888800001' }, departmentId: dept.id, totalFee: 100000, enrollmentDate: '2026-10-01' })

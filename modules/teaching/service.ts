@@ -225,8 +225,11 @@ export async function batchTeaching(tx: Tx, actor: Actor, batchId: string) {
   }
 }
 
-/** The day's class: its session (made if needed), the topics taught ticked off the syllabus, and the topic line. */
-export async function setDayTopics(tx: Tx, actor: Actor, batchId: string, date: string, topicIds: string[], extra?: string | null) {
+/**
+ * The day's class: its session (made if needed), the topics taught ticked off the syllabus, and the topic line.
+ * forStudents: the topics were taught only to these students (ticked for each of them, not for the whole batch).
+ */
+export async function setDayTopics(tx: Tx, actor: Actor, batchId: string, date: string, topicIds: string[], extra?: string | null, forStudents?: string[] | null) {
   const b = await teachBatch(tx, actor, batchId)
   const d = isoDate.parse(date)
   const ids = z.array(uuid).max(50).parse(topicIds)
@@ -236,6 +239,12 @@ export async function setDayTopics(tx: Tx, actor: Actor, batchId: string, date: 
   const [s] = (await tx.execute<{ id: string }>(sql`
     insert into class_sessions (batch_id, branch_id, session_date, topic, created_by) values (${b.id}, ${b.branch_id}, ${d}, ${line}, ${actor.userId})
     on conflict (batch_id, session_date) do update set topic = excluded.topic returning id`)).rows
+  if (forStudents) {
+    const who = z.array(uuid).max(500).parse(forStudents)
+    if (ids.length && !who.length) throw new Error('Pick the students this topic was taught to')
+    for (const rid of who) await setStudentTopics(tx, actor, b.id, rid, ids, d, true)
+    return s.id
+  }
   // the day's ticks: what was ticked for this day before and is no longer ticked is un-ticked (unless a student confirmed it: locked)
   const locked = await lockedTopics(tx, b.id)
   await tx.execute(sql`delete from batch_topics where batch_id = ${b.id} and covered_on = ${d} ${ids.length ? sql`and topic_id not in (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)})` : sql``}
@@ -264,6 +273,88 @@ export async function setTopicCovered(tx: Tx, actor: Actor, batchId: string, top
   await tx.execute(sql`
     insert into batch_topics (batch_id, topic_id, branch_id, covered_on, marked_by) select ${b.id}, t.id, ${b.branch_id}, ${isoDate.parse(coveredOn)}, ${actor.userId} from course_topics t where t.id = ${uuid.parse(topicId)} and t.course_id = ${b.course_id}::uuid
     on conflict (batch_id, topic_id) do update set covered_on = excluded.covered_on, marked_by = excluded.marked_by`)
+}
+
+// ---- syllabus per student: in one batch every student can be at a different topic (or on a different course)
+
+export type StudentTopic = Topic & {
+  /** the trainer ticked it for this student (or for the whole batch), on this day */
+  coveredOn: string | null
+  /** 'batch': ticked for the whole batch (untick it there); 'student': ticked for this student only */
+  by: 'batch' | 'student' | null
+  /** the student ticked it too in their portal */
+  confirmed: boolean
+  /** ticked by both: complete, cannot be unticked */
+  locked: boolean
+}
+export type StudentSyllabus = { registrationId: string; name: string; regNo: string; course: string | null; topics: StudentTopic[]; done: number; complete: number }
+
+/** Each student of the batch with the syllabus of their own course: what the trainer ticked for them and what they confirmed. */
+export async function batchStudentSyllabus(tx: Tx, actor: Actor, batchId: string): Promise<StudentSyllabus[]> {
+  const b = await teachBatch(tx, actor, batchId)
+  const studs = (await tx.execute<{ id: string; name: string; reg_no: string; course_id: string | null; course: string | null }>(sql`
+    select r.id, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, r.reg_no, r.course_id, c.title as course
+    from batch_members m join registrations r on r.id = m.registration_id join persons p on p.id = r.person_id left join courses c on c.id = r.course_id
+    where m.batch_id = ${b.id} order by name`)).rows
+  if (!studs.length) return []
+  const courseIds = [...new Set(studs.map((x) => x.course_id ?? b.course_id).filter(Boolean))] as string[]
+  const topics = courseIds.length ? (await tx.execute<{ id: string; course_id: string; module: string | null; title: string; details: string | null; sort_order: number }>(sql`
+    select id, course_id, module, title, details, sort_order from course_topics where course_id in (${sql.join(courseIds.map((c) => sql`${c}::uuid`), sql`, `)}) order by sort_order, created_at`)).rows : []
+  const ids = sql.join(studs.map((x) => sql`${x.id}::uuid`), sql`, `)
+  const own = (await tx.execute<{ registration_id: string; topic_id: string; covered_on: string }>(sql`
+    select registration_id, topic_id, covered_on::text from student_topic_marks where registration_id in (${ids})`)).rows
+  const byBatch = (await tx.execute<{ registration_id: string; topic_id: string; covered_on: string }>(sql`
+    select m.registration_id, bt.topic_id, min(bt.covered_on)::text as covered_on from batch_members m join batch_topics bt on bt.batch_id = m.batch_id
+    where m.registration_id in (${ids}) group by m.registration_id, bt.topic_id`)).rows
+  const conf = new Set((await tx.execute<{ k: string }>(sql`select registration_id || ':' || topic_id as k from student_topics where registration_id in (${ids})`)).rows.map((r) => r.k))
+  return studs.map((st) => {
+    const cid = st.course_id ?? b.course_id
+    const list: StudentTopic[] = topics.filter((t) => t.course_id === cid).map((t) => {
+      const bt = byBatch.find((x) => x.registration_id === st.id && x.topic_id === t.id)
+      const mine = own.find((x) => x.registration_id === st.id && x.topic_id === t.id)
+      const coveredOn = bt?.covered_on ?? mine?.covered_on ?? null
+      const confirmed = conf.has(`${st.id}:${t.id}`)
+      return { id: t.id, module: t.module, title: t.title, details: t.details, sort: t.sort_order, coveredOn, by: bt ? 'batch' : mine ? 'student' : null, confirmed, locked: !!coveredOn && confirmed }
+    })
+    return { registrationId: st.id, name: st.name, regNo: st.reg_no, course: st.course, topics: list, done: list.filter((x) => x.coveredOn).length, complete: list.filter((x) => x.locked).length }
+  })
+}
+
+/** The trainer ticks topics (on a day) or unticks them (coveredOn null) for one student of the batch. Complete topics stay. */
+export async function setStudentTopics(tx: Tx, actor: Actor, batchId: string, registrationId: string, topicIds: string[], coveredOn: string | null, skipOtherCourse = false) {
+  const b = await teachBatch(tx, actor, batchId)
+  const rid = uuid.parse(registrationId)
+  let ids = z.array(uuid).max(300).parse(topicIds)
+  if (!ids.length) return 0
+  const [r] = (await tx.execute<{ id: string; branch_id: string; course_id: string | null }>(sql`
+    select r.id, r.branch_id, r.course_id from batch_members m join registrations r on r.id = m.registration_id where m.batch_id = ${b.id} and r.id = ${rid}`)).rows
+  if (!r) throw new Error('This student is not in this batch')
+  const course = r.course_id ?? b.course_id
+  const ok = (await tx.execute<{ id: string }>(sql`select id from course_topics where course_id = ${course}::uuid and id in (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)})`)).rows
+  if (ok.length !== ids.length) {
+    // the day's class: a student on another course simply does not get the batch course's topics
+    if (!skipOtherCourse) throw new Error('A topic is not in this student’s course syllabus')
+    ids = ok.map((x) => x.id)
+    if (!ids.length) return 0
+  }
+  const list = sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)
+  if (!coveredOn) {
+    const locked = (await tx.execute(sql`select 1 from student_topic_marks s join student_topics st on st.registration_id = s.registration_id and st.topic_id = s.topic_id
+      where s.registration_id = ${rid} and s.topic_id in (${list}) limit 1`)).rows
+    if (locked.length) throw new Error('Locked: you and the student both marked this topic complete')
+    await tx.execute(sql`delete from student_topic_marks where registration_id = ${rid} and topic_id in (${list})`)
+    await audit(tx, actor, { action: 'untick_student_topics', entity: 'registration', entityId: rid, before: { topicIds: ids, batchId: b.id } })
+    return ids.length
+  }
+  const d = isoDate.parse(coveredOn)
+  // a topic the student already confirmed and the trainer ticked keeps its day
+  await tx.execute(sql`
+    insert into student_topic_marks (registration_id, topic_id, branch_id, batch_id, covered_on, marked_by)
+    select ${rid}, t.id, ${r.branch_id}, ${b.id}, ${d}, ${actor.userId} from course_topics t where t.id in (${list})
+    on conflict (registration_id, topic_id) do update set covered_on = excluded.covered_on, batch_id = excluded.batch_id, marked_by = excluded.marked_by
+      where not exists (select 1 from student_topics st where st.registration_id = student_topic_marks.registration_id and st.topic_id = student_topic_marks.topic_id)`)
+  await audit(tx, actor, { action: 'tick_student_topics', entity: 'registration', entityId: rid, after: { topicIds: ids, coveredOn: d, batchId: b.id } })
+  return ids.length
 }
 
 const testInput = z.object({ title: z.string().trim().min(2, 'Give the test a title').max(150), date: isoDate, maxScore: z.number().int().min(1, 'Total marks must be at least 1').max(1000) })
@@ -377,8 +468,7 @@ export async function markMyTopic(tx: Tx, actor: Actor, registrationId: string, 
   if (!r) throw new Error('Registration not found')
   const [t] = (await tx.execute(sql`select 1 from course_topics where id = ${uuid.parse(topicId)} and course_id = ${r.course_id}::uuid`)).rows
   if (!t) throw new Error('This topic is not in your course')
-  const [byTrainer] = (await tx.execute(sql`
-    select 1 from batch_topics bt join batch_members m on m.batch_id = bt.batch_id where m.registration_id = ${r.id} and bt.topic_id = ${topicId}`)).rows
+  const [byTrainer] = (await tx.execute(sql`select 1 from v_trainer_topics where registration_id = ${r.id} and topic_id = ${topicId} limit 1`)).rows
   const [mine] = (await tx.execute(sql`select 1 from student_topics where registration_id = ${r.id} and topic_id = ${topicId}`)).rows
   if (!done) {
     if (mine && byTrainer) throw new Error('Locked: you and your trainer both marked this topic complete')

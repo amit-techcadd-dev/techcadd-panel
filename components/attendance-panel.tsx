@@ -126,7 +126,7 @@ export function AttendancePanel({
                       {canTakeOut && !batch?.otherBranch && <DeleteButton word="Take out" icon={<UserMinus size={14} />} what={`${r.name} from the batch`} text={`${r.name} leaves this batch. Their attendance and marks stay on their record.`} done={`${r.name} taken out of the batch`} run={() => removeBatchMemberAction(batchId, r.registrationId)} onDone={() => router.refresh()} />}</div></td>
                     <td>{r.pct}%</td>
                     <td>{r.avgScore != null ? `${r.avgScore}%` : '—'}{r.graded > 0 && <small>{r.graded} graded</small>}{canGrade && <button className="filter-button" style={{ marginLeft: 6 }} onClick={() => setGrading(r)}>Grade</button>}</td>
-                    <td><input type="checkbox" disabled={!canMark} checked={marks[r.registrationId] ?? true} onChange={(e) => setMarks((m) => ({ ...m, [r.registrationId]: e.target.checked }))} aria-label={`Present: ${r.name}`} /></td>
+                    <td>{r.notJoined ? <small title="Attendance counts from the joining date">Joins {r.joinedOn}</small> : <input type="checkbox" disabled={!canMark} checked={marks[r.registrationId] ?? true} onChange={(e) => setMarks((m) => ({ ...m, [r.registrationId]: e.target.checked }))} aria-label={`Present: ${r.name}`} />}</td>
                     <td>
                       {r.capstoneApproved ? <span className="status-badge status-green"><span className="status-dot" />Approved</span>
                         : r.capstoneId ? (canApproveCapstone ? <button className="filter-button" disabled={pending} onClick={() => setProject(r)}>Check &amp; approve</button> : 'Submitted')
@@ -141,7 +141,7 @@ export function AttendancePanel({
           </div>
           {canMark && roster.length > 0 && (
             <div className="modal-actions" style={{ padding: 16 }}>
-              <button className="button primary" disabled={pending} onClick={() => act(() => saveAttendanceAction(batchId, date, roster.map((r) => ({ registrationId: r.registrationId, present: marks[r.registrationId] ?? true }))), `Attendance saved for ${date}`)}>Save attendance</button>
+              <button className="button primary" disabled={pending} onClick={() => act(() => saveAttendanceAction(batchId, date, roster.filter((r) => !r.notJoined).map((r) => ({ registrationId: r.registrationId, present: marks[r.registrationId] ?? true }))), `Attendance saved for ${date}`)}>Save attendance</button>
             </div>
           )}
         </div>

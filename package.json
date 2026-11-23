@@ -60,6 +60,7 @@
     "web-leads:import": "dotenv -e .env.local -- tsx scripts/web-leads-import.ts",
     "test:import": "dotenv -e .env.local -- tsx scripts/import-test.ts",
     "test:timetable": "dotenv -e .env.local -- tsx scripts/timetable-test.ts",
+    "test:class-management": "dotenv -e .env.local -- tsx --conditions react-server scripts/class-management-test.ts",
     "test:pdf": "dotenv -e .env.local -- tsx --conditions react-server scripts/pdf-test.ts",
     "test:branches": "dotenv -e .env.local -- tsx scripts/branches-test.ts",
     "test:rbac": "dotenv -e .env.local -- tsx scripts/rbac-test.ts",

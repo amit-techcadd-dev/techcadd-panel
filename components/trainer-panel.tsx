@@ -5,17 +5,17 @@
 // trainers), Calendar (every class held) and Students (attendance and average score).
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { BookOpen, Camera, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardCheck, ExternalLink, FileText, Link2, NotebookPen, Lock, Pencil, Plus, Trash2, Users } from 'lucide-react'
+import { BookOpen, Camera, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardCheck, ExternalLink, FileText, Link2, NotebookPen, Lock, Pencil, Plus, UserCheck, UserX, Users } from 'lucide-react'
 import {
   batchTeachingAction, createTestAction, deleteNoteAction, deleteTestAction, deleteTestFileAction, listNotesAction, loadRosterAction, saveClassAction, saveTestMarksAction,
-  approveCapstoneAction, setModuleCoveredAction, setTopicCoveredAction, teachingCalendarAction,
+  approveCapstoneAction, batchStudentSyllabusAction, setModuleCoveredAction, setStudentTopicsAction, setTopicCoveredAction, teachingCalendarAction,
 } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import { WEEKDAYS } from '@/components/timetable'
 import type { RosterRow } from '@/modules/academics/service'
-import type { BatchTopic, CalendarDay, NoteRow, TestRow } from '@/modules/teaching/service'
+import type { BatchTopic, CalendarDay, NoteRow, StudentSyllabus, TestRow } from '@/modules/teaching/service'
 
 type Batch = { id: string; name: string; course: string | null; department: string; members: number; timing: string | null; otherBranch: string | null; trainer?: string | null }
 type Teaching = { courseId: string | null; syllabusFile: string | null; topics: BatchTopic[]; tests: TestRow[] }
@@ -93,40 +93,103 @@ export function TrainerPanel({ batches, name, manage = false }: { batches: Batch
   )
 }
 
+/** "Everyone present" is the start: the trainer taps only who is absent. A student who joined after the day is left out. */
 function TodayTab({ batchId, t, onSaved }: { batchId: string; t: Teaching; onSaved: (m: string) => void }) {
   const [date, setDate] = useState(todayIso())
   const [rows, setRows] = useState<RosterRow[] | null>(null)
   const [marks, setMarks] = useState<Record<string, boolean>>({})
   const [picked, setPicked] = useState<string[]>([])
   const [extra, setExtra] = useState('')
+  const [some, setSome] = useState(false) // the topics were taught only to some students
+  const [taughtTo, setTaughtTo] = useState<string[]>([])
+  const [q, setQ] = useState('')
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   useEffect(() => {
-    setRows(null)
+    setRows(null); setError('')
     loadRosterAction(batchId, date).then((r) => {
       if (!r.ok) return setError(r.error)
       setRows(r.data!.rows)
       setMarks(Object.fromEntries(r.data!.rows.map((x) => [x.registrationId, x.present ?? true])))
+      setTaughtTo(r.data!.rows.filter((x) => !x.notJoined).map((x) => x.registrationId))
     })
     setPicked(t.topics.filter((x) => x.coveredOn === date).map((x) => x.id))
   }, [batchId, date, t])
   const next = t.topics.filter((x) => !x.coveredOn || x.coveredOn === date)
-  const present = rows?.filter((r) => marks[r.registrationId]).length ?? 0
+  const joined = (rows ?? []).filter((r) => !r.notJoined)
+  const later = (rows ?? []).filter((r) => r.notJoined)
+  const present = joined.filter((r) => marks[r.registrationId]).length
+  const absent = joined.length - present
+  const saved = joined.some((r) => r.present != null)
+  const shown = q.trim() ? joined.filter((r) => `${r.name} ${r.regNo}`.toLowerCase().includes(q.trim().toLowerCase())) : joined
+  const setAll = (v: boolean) => setMarks(Object.fromEntries(joined.map((x) => [x.registrationId, v])))
+  const mark = (id: string, v: boolean) => setMarks((m) => ({ ...m, [id]: v }))
+  const shift = (d: number) => { const x = new Date(`${date}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + d); const iso = x.toISOString().slice(0, 10); if (iso <= todayIso()) setDate(iso) }
   const save = () => start(async () => {
     setError('')
-    const r = await saveClassAction(batchId, date, (rows ?? []).map((x) => ({ registrationId: x.registrationId, present: marks[x.registrationId] ?? true })), picked, extra || null)
+    if (some && picked.length && !taughtTo.length) return setError('Pick the students the topic was taught to')
+    const r = await saveClassAction(batchId, date, joined.map((x) => ({ registrationId: x.registrationId, present: marks[x.registrationId] ?? true })), picked, extra || null, some ? taughtTo : null)
     if (!r.ok) return setError(r.error)
-    onSaved(`Class of ${fmt(date)} saved: ${present}/${rows?.length ?? 0} present${picked.length ? `, ${picked.length} topic${picked.length === 1 ? '' : 's'} ticked` : ''}`)
+    onSaved(`Class of ${fmt(date)} saved: ${present} present, ${absent} absent${picked.length ? `, ${picked.length} topic${picked.length === 1 ? '' : 's'} ticked${some ? ` for ${taughtTo.length} student${taughtTo.length === 1 ? '' : 's'}` : ''}` : ''}`)
   })
+  const initials = (n: string) => n.split(' ').map((w) => w[0]).slice(0, 2).join('')
   return (
     <div className="tp-today">
       <div className="tp-today-top">
-        <label>Class date<input type="date" value={date} max={todayIso()} onChange={(e) => setDate(e.target.value)} /></label>
-        <div className="tp-count"><strong>{present}</strong>/{rows?.length ?? 0} present</div>
+        <div className="tp-date">
+          <button type="button" className="filter-button icon-only" onClick={() => shift(-1)} aria-label="Day before"><ChevronLeft size={15} /></button>
+          <input type="date" value={date} max={todayIso()} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="Class date" />
+          <button type="button" className="filter-button icon-only" onClick={() => shift(1)} disabled={date >= todayIso()} aria-label="Next day"><ChevronRight size={15} /></button>
+          {date !== todayIso() && <button type="button" className="link-button" onClick={() => setDate(todayIso())}>Today</button>}
+        </div>
+        <div className="tp-tally">
+          <span className="p"><strong>{present}</strong> present</span>
+          <span className="a"><strong>{absent}</strong> absent</span>
+          {later.length > 0 && <span className="n"><strong>{later.length}</strong> not joined yet</span>}
+        </div>
       </div>
+      {saved && <p className="tp-note-line">Attendance of {fmt(date)} is already saved: change it below and save again.</p>}
       <div className="tp-cols">
+        <div className="tp-att">
+          <div className="tp-att-head">
+            <h3>Attendance</h3>
+            <div className="tp-att-all">
+              <button type="button" className="filter-button" onClick={() => setAll(true)} disabled={!joined.length}><UserCheck size={14} /> All present</button>
+              <button type="button" className="filter-button" onClick={() => setAll(false)} disabled={!joined.length}><UserX size={14} /> All absent</button>
+            </div>
+          </div>
+          <p className="section-hint tp-hint">Everyone starts as present: tap a student (or A) to mark them absent. Attendance counts from each student&apos;s joining date.</p>
+          {joined.length > 8 && <input className="tp-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a student…" aria-label="Find a student" />}
+          {!rows ? <p className="section-hint">Loading…</p> : !rows.length ? <p className="section-hint">No students in this batch yet.</p> : (
+            <div className="tp-roll">
+              {shown.map((r) => {
+                const on = !!marks[r.registrationId]
+                return (
+                  <div key={r.registrationId} className={`tp-roll-row ${on ? 'p' : 'a'}`}>
+                    <button type="button" className="tp-roll-who" onClick={() => mark(r.registrationId, !on)} aria-label={`${r.name}: ${on ? 'present, tap for absent' : 'absent, tap for present'}`}>
+                      <span className="tp-init">{initials(r.name)}</span>
+                      <span><strong>{r.name}</strong><small>{r.regNo} · {r.pct}%{r.course ? ` · ${r.course}` : ''}</small></span>
+                    </button>
+                    <div className="tp-pa" role="group" aria-label={`Attendance of ${r.name}`}>
+                      <button type="button" className={on ? 'on p' : ''} aria-pressed={on} onClick={() => mark(r.registrationId, true)}>P</button>
+                      <button type="button" className={!on ? 'on a' : ''} aria-pressed={!on} onClick={() => mark(r.registrationId, false)}>A</button>
+                    </div>
+                  </div>
+                )
+              })}
+              {q && !shown.length && <p className="section-hint">No student matches “{q}”.</p>}
+              {later.map((r) => (
+                <div key={r.registrationId} className="tp-roll-row n" title="Attendance counts from the joining date">
+                  <div className="tp-roll-who"><span className="tp-init">{initials(r.name)}</span>
+                    <span><strong>{r.name}</strong><small>{r.regNo} · joins {fmt(r.joinedOn)}</small></span></div>
+                  <em>Not joined</em>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
         <div>
-          <h3>1. Topic taught</h3>
+          <h3>Topic taught</h3>
           {!t.topics.length ? <p className="section-hint">This course has no syllabus yet. Type the topic below; the academic manager can add the syllabus on Courses.</p> : (
             <div className="tp-topics">
               {next.slice(0, 12).map((x) => (
@@ -135,35 +198,59 @@ function TodayTab({ batchId, t, onSaved }: { batchId: string; t: Teaching; onSav
                   <span><strong>{x.title}</strong>{x.module && <small>{x.module}</small>}</span>
                 </label>
               ))}
-              {next.length === 0 && <p className="section-hint">Every syllabus topic is done. 🎉</p>}
+              {next.length === 0 && <p className="section-hint">Every syllabus topic is done for the whole batch. Use Syllabus → Each student to tick topics one by one.</p>}
+            </div>
+          )}
+          {picked.length > 0 && joined.length > 0 && (
+            <div className="tp-to">
+              <span>Taught to</span>
+              <div className="seg tp-seg" role="radiogroup" aria-label="Taught to">
+                <button type="button" role="radio" aria-checked={!some} className={!some ? 'on' : ''} onClick={() => setSome(false)}>Whole batch</button>
+                <button type="button" role="radio" aria-checked={some} className={some ? 'on' : ''} onClick={() => { setSome(true); setTaughtTo(joined.filter((r) => marks[r.registrationId]).map((r) => r.registrationId)) }}>Only some students</button>
+              </div>
+              {some && (
+                <div className="tp-to-list">
+                  {joined.map((r) => (
+                    <label key={r.registrationId} className={taughtTo.includes(r.registrationId) ? 'on' : ''}>
+                      <input type="checkbox" checked={taughtTo.includes(r.registrationId)} onChange={(e) => setTaughtTo(e.target.checked ? [...taughtTo, r.registrationId] : taughtTo.filter((x) => x !== r.registrationId))} />{r.name}
+                    </label>
+                  ))}
+                </div>
+              )}
             </div>
           )}
           <label className="tp-extra">Anything else taught (optional)<input value={extra} maxLength={200} placeholder="e.g. revision, doubt session, quiz" onChange={(e) => setExtra(e.target.value)} /></label>
         </div>
-        <div>
-          <h3>2. Attendance <button type="button" className="link-button" onClick={() => setMarks(Object.fromEntries((rows ?? []).map((x) => [x.registrationId, true])))}>all present</button></h3>
-          {!rows ? <p className="section-hint">Loading…</p> : !rows.length ? <p className="section-hint">No students in this batch yet.</p> : (
-            <div className="tp-roll">
-              {rows.map((r) => (
-                <button key={r.registrationId} type="button" className={marks[r.registrationId] ? 'p' : 'a'} onClick={() => setMarks({ ...marks, [r.registrationId]: !marks[r.registrationId] })}>
-                  <span className="tp-init">{r.name.split(' ').map((w) => w[0]).slice(0, 2).join('')}</span>
-                  <span><strong>{r.name}</strong><small>{r.regNo} · {r.pct}% attendance</small></span>
-                  <em>{marks[r.registrationId] ? 'Present' : 'Absent'}</em>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
       </div>
       <Err msg={error} />
-      <div className="modal-actions"><button type="button" className="button primary" disabled={pending || !rows} onClick={save}><Check size={15} /> {pending ? 'Saving…' : 'Save class'}</button></div>
+      <div className="tp-savebar">
+        <span><strong>{present}</strong>/{joined.length} present</span>
+        <button type="button" className="button primary" disabled={pending || !rows} onClick={save}><Check size={15} /> {pending ? 'Saving…' : saved ? 'Update class' : 'Save class'}</button>
+      </div>
     </div>
   )
 }
 
 // A topic is complete when the trainer ticked it AND the student ticked it in their portal; once a student confirmed a
-// topic the trainer ticked, it is locked (neither side can untick it). "Mark module done" ticks a whole module today.
+// topic the trainer ticked, it is locked (neither side can untick it). Whole batch: one tick for everyone; Each student:
+// every student has their own syllabus (their own course, their own pace).
 function SyllabusTab({ batchId, t, onChanged }: { batchId: string; t: Teaching; onChanged: () => void }) {
+  const [mode, setMode] = useState<'batch' | 'student'>('batch')
+  return (
+    <div className="tp-syl">
+      <div className="tp-syl-mode">
+        <div className="seg tp-seg" role="radiogroup" aria-label="Mark the syllabus for">
+          <button type="button" role="radio" aria-checked={mode === 'batch'} className={mode === 'batch' ? 'on' : ''} onClick={() => setMode('batch')}><Users size={13} /> Whole batch</button>
+          <button type="button" role="radio" aria-checked={mode === 'student'} className={mode === 'student' ? 'on' : ''} onClick={() => setMode('student')}><UserCheck size={13} /> Each student</button>
+        </div>
+        <small>{mode === 'batch' ? 'One tick marks the topic done for every student of the batch.' : 'Every student has their own syllabus: tick what you taught each one.'}</small>
+      </div>
+      {mode === 'batch' ? <BatchSyllabus batchId={batchId} t={t} onChanged={onChanged} /> : <StudentsSyllabus batchId={batchId} onChanged={onChanged} />}
+    </div>
+  )
+}
+
+function BatchSyllabus({ batchId, t, onChanged }: { batchId: string; t: Teaching; onChanged: () => void }) {
   const notify = useNotify()
   const [pending, start] = useTransition()
   if (!t.topics.length) return <p className="section-hint">This course has no syllabus yet. Head office, the branch manager or the academic manager sets it on Courses → Syllabus.</p>
@@ -172,7 +259,7 @@ function SyllabusTab({ batchId, t, onChanged }: { batchId: string; t: Teaching; 
   const moduleOf = (m: string | null) => t.topics.filter((x) => x.module === m)
   const complete = t.topics.filter((x) => x.locked).length
   return (
-    <div className="tp-syl">
+    <>
       <p className="section-hint" style={{ margin: '0 0 8px' }}>Tick a topic when you have taught it; each student ticks it too in their portal. When both have, it is complete and locked. {complete} of {t.topics.length} topics complete.</p>
       {t.syllabusFile && t.courseId && <a className="filter-button" href={`/api/syllabus/${t.courseId}`} style={{ marginBottom: 10 }}><FileText size={14} /> {t.syllabusFile}</a>}
       {t.topics.map((x, i) => {
@@ -180,7 +267,7 @@ function SyllabusTab({ batchId, t, onChanged }: { batchId: string; t: Teaching; 
         const left = moduleOf(x.module).filter((y) => !y.coveredOn)
         return (
           <div key={x.id}>
-            {first && x.module && <h4 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>{x.module}
+            {first && x.module && <h4>{x.module}
               {left.length > 0 && <button type="button" className="link-button" disabled={pending} onClick={() => run(() => setModuleCoveredAction(batchId, left.map((y) => y.id)), `${x.module}: ${left.length} topic${left.length === 1 ? '' : 's'} marked done`)}><Check size={12} /> Mark module done</button>}</h4>}
             <div className={`tp-syl-row${x.coveredOn ? ' done' : ''}`}>
               <button type="button" disabled={pending || x.locked} onClick={() => toggle(x)} title={x.locked ? 'Locked: you and your students both marked it complete' : undefined} aria-label={x.locked ? 'Locked' : x.coveredOn ? 'Mark not done' : 'Mark done today'}>{x.locked ? <Lock size={12} /> : x.coveredOn ? <Check size={13} /> : i + 1}</button>
@@ -190,6 +277,70 @@ function SyllabusTab({ batchId, t, onChanged }: { batchId: string; t: Teaching; 
           </div>
         )
       })}
+    </>
+  )
+}
+
+/** Each student's own syllabus (of their own course): the trainer ticks what they taught that student. */
+function StudentsSyllabus({ batchId, onChanged }: { batchId: string; onChanged: () => void }) {
+  const notify = useNotify()
+  const [list, setList] = useState<StudentSyllabus[] | null>(null)
+  const [who, setWho] = useState<string | null>(null)
+  const [q, setQ] = useState('')
+  const [pending, start] = useTransition()
+  const load = () => batchStudentSyllabusAction(batchId).then((r) => {
+    if (!r.ok) { notify(r.error); setList([]); return }
+    setList(r.data!); setWho((w) => w ?? r.data![0]?.registrationId ?? null)
+  })
+  useEffect(() => { setList(null); setWho(null); void load() }, [batchId]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!list) return <p className="section-hint">Loading…</p>
+  if (!list.length) return <p className="section-hint">No students in this batch yet.</p>
+  const s = list.find((x) => x.registrationId === who) ?? list[0]
+  const run = (ids: string[], on: boolean, msg?: string) => start(async () => {
+    const r = await setStudentTopicsAction(batchId, s.registrationId, ids, on ? todayIso() : null)
+    if (!r.ok) { notify(r.error); return }
+    if (msg) notify(msg)
+    await load(); onChanged()
+  })
+  const pct = (x: StudentSyllabus) => (x.topics.length ? Math.round((x.done / x.topics.length) * 100) : 0)
+  const shown = q.trim() ? list.filter((x) => `${x.name} ${x.regNo}`.toLowerCase().includes(q.trim().toLowerCase())) : list
+  return (
+    <div className="tp-ss">
+      <div className="tp-ss-side">
+        {list.length > 8 && <input className="tp-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a student…" aria-label="Find a student" />}
+        <div className="tp-ss-list" role="tablist" aria-label="Students">
+          {shown.map((x) => (
+            <button key={x.registrationId} type="button" role="tab" aria-selected={x.registrationId === s.registrationId} className={x.registrationId === s.registrationId ? 'on' : ''} onClick={() => setWho(x.registrationId)}>
+              <span><strong>{x.name}</strong><small>{x.done}/{x.topics.length} topics{x.course ? ` · ${x.course}` : ''}</small></span>
+              <i className="tp-ss-bar"><b style={{ width: `${pct(x)}%` }} /></i>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="tp-ss-body">
+        <div className="tp-ss-head">
+          <div><strong>{s.name}</strong><small>{s.regNo}{s.course ? ` · ${s.course}` : ''} · {s.done} of {s.topics.length} taught · {s.complete} complete</small></div>
+          {s.topics.some((x) => !x.coveredOn) && <button type="button" className="filter-button" disabled={pending} onClick={() => { const ids = s.topics.filter((x) => !x.coveredOn).map((x) => x.id); run(ids, true, `${s.name}: all ${ids.length} topics marked taught`) }}><Check size={13} /> Mark all taught</button>}
+        </div>
+        {!s.topics.length ? <p className="section-hint">This student&apos;s course has no syllabus yet.</p> : s.topics.map((x, i) => {
+          const first = i === 0 || s.topics[i - 1].module !== x.module
+          const left = s.topics.filter((y) => y.module === x.module && !y.coveredOn)
+          const fixed = x.locked || x.by === 'batch'
+          return (
+            <div key={x.id}>
+              {first && x.module && <h4>{x.module}
+                {left.length > 0 && <button type="button" className="link-button" disabled={pending} onClick={() => run(left.map((y) => y.id), true, `${s.name} · ${x.module}: ${left.length} topic${left.length === 1 ? '' : 's'} marked`)}><Check size={12} /> Mark module done</button>}</h4>}
+              <div className={`tp-syl-row${x.coveredOn ? ' done' : ''}`}>
+                <button type="button" disabled={pending || fixed} onClick={() => run([x.id], !x.coveredOn)}
+                  title={x.locked ? 'Locked: you and the student both marked it complete' : x.by === 'batch' ? 'Ticked for the whole batch: untick it under Whole batch' : undefined}
+                  aria-label={x.locked ? 'Locked' : x.coveredOn ? 'Mark not taught' : 'Mark taught today'}>{x.locked ? <Lock size={12} /> : x.coveredOn ? <Check size={13} /> : i + 1}</button>
+                <span>{x.title}</span>
+                <small>{x.coveredOn ? `Taught ${fmt(x.coveredOn)}${x.by === 'batch' ? ' (whole batch)' : ''}` : 'Not yet'} · {x.confirmed ? 'Student: done' : 'Student: not yet'}{x.locked ? ' · Locked' : ''}</small>
+              </div>
+            </div>
+          )
+        })}
+      </div>
     </div>
   )
 }
@@ -439,10 +590,11 @@ function StudentsTab({ roster, onChanged }: { roster: RosterRow[]; onChanged: (m
   return (
     <>
       <div className="table-scroll"><table>
-        <thead><tr><th>Student</th><th>Attendance</th><th>Average score</th><th>Capstone project</th><th /></tr></thead>
+        <thead><tr><th>Student</th><th>Joined</th><th>Attendance</th><th>Average score</th><th>Capstone project</th><th /></tr></thead>
         <tbody>{roster.map((r) => (
           <tr key={r.registrationId}>
-            <td><strong>{r.name}</strong><small style={{ display: 'block' }}>{r.regNo}</small></td>
+            <td><strong>{r.name}</strong><small style={{ display: 'block' }}>{r.regNo}{r.course ? ` · ${r.course}` : ''}</small></td>
+            <td title="Attendance counts from this day">{fmt(r.joinedOn)}</td>
             <td><span className={`status-badge status-${r.pct >= 80 ? 'green' : r.pct >= 60 ? 'amber' : 'red'}`}><span className="status-dot" />{r.pct}%</span></td>
             <td>{r.avgScore == null ? '—' : `${r.avgScore}% (${r.graded} graded)`}</td>
             <td>{r.capstoneId ? <><strong>{r.capstoneTitle ?? 'Untitled'}</strong>{r.capstoneTools && <small style={{ display: 'block' }}>{r.capstoneTools}</small>}</> : <small>Not sent yet</small>}</td>

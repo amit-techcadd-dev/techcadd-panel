@@ -547,7 +547,7 @@ async function main() {
 
     // (the staff Timetable screen was removed; the student portal step below checks the class days and times)
 
-    await ok('a clashing batch for the same trainer is refused', async () => {
+    await ok('the same trainer may take a second batch at the same time', async () => {
       await batches(mp)
       await mp.getByRole('button', { name: 'New batch' }).click()
       const m = mp.locator('.modal-card')
@@ -557,8 +557,7 @@ async function main() {
       await m.getByLabel('Wed', { exact: true }).check()
       await m.getByLabel('Starts at').fill('11:00'); await m.getByLabel('Ends at').fill('13:00')
       await m.getByRole('button', { name: 'Create batch' }).click()
-      await m.getByText(`This trainer already teaches "Morning ${RUN}" at that time`).waitFor()
-      await m.getByRole('button', { name: 'Cancel' }).click()
+      await m.waitFor({ state: 'detached' })
     }, mp)
 
     // ============ TRAINER: attendance, grade, capstone ============

@@ -1,0 +1,109 @@
+// Class Management: one trainer on two batches at the same time, the syllabus ticked per student (a student on
+// another course than the batch's), and attendance counted from each student's joining date — against the real DB
+// in ONE rolled-back transaction, each step as the person doing it (row-level security on).
+import { sql } from 'drizzle-orm'
+import { db, pool } from '../lib/db/client'
+import { branches, courses, departments, users } from '../lib/db/schema'
+import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
+import { addBatchMember, batchRoster, createBatch, createSession, markAttendance, setBatchTrainer } from '../modules/academics/service'
+import { createRegistration } from '../modules/registrations/service'
+import { batchStudentSyllabus, markMyTopic, setDayTopics, setStudentTopics } from '../modules/teaching/service'
+import { myStudy } from '../modules/portal/study'
+
+class Rollback extends Error {}
+let failed = 0
+const check = (n: string, ok: boolean, x = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? ' - ' + x : ''}`); if (!ok) failed++ }
+async function throws(tx: Tx, name: string, fn: () => Promise<unknown>, match: RegExp) {
+  await tx.execute(sql`savepoint sp`)
+  try { await fn(); check(name, false, 'expected error') }
+  catch (e) { await tx.execute(sql`rollback to savepoint sp`); check(name, match.test(String(e)), String(e).slice(0, 110)) }
+}
+const as = async (tx: Tx, a: Actor) => { await tx.execute(sql`reset role`); await applyTenant(tx, a) }
+
+async function main() {
+  try {
+    await db.transaction(async (tx) => {
+      const [b] = await tx.insert(branches).values({ code: 'CMT', name: 'Class mgmt test', status: 'active' }).returning()
+      const mk = async (name: string) => (await tx.insert(users).values({ branchId: b.id, name, email: `${name}@cm.test.invalid`, passwordHash: 'x' }).returning())[0]
+      const [ua, ut, us1] = [await mk('am'), await mk('tr'), await mk('st1')]
+      await tx.execute(sql`insert into user_roles (user_id, role) values (${ut.id}, 'trainer')`)
+      const [dept] = await tx.select().from(departments).limit(1)
+      const [cA] = await tx.insert(courses).values({ departmentId: dept.id, title: 'CM ABC tech', fee: 1000 } as never).returning()
+      const [cB] = await tx.insert(courses).values({ departmentId: dept.id, title: 'CM CDA tech', fee: 1000 } as never).returning()
+      const topic = async (c: string, t: string, n: number) => (await tx.execute<{ id: string }>(sql`insert into course_topics (course_id, title, sort_order) values (${c}, ${t}, ${n}) returning id`)).rows[0].id
+      const a1 = await topic(cA.id, 'A1', 1), a2 = await topic(cA.id, 'A2', 2), b1 = await topic(cB.id, 'B1', 1)
+      const am: Actor = { userId: ua.id, role: 'academic_manager', branchId: b.id }
+      const trainer: Actor = { userId: ut.id, role: 'trainer', branchId: b.id }
+      const counselor: Actor = { userId: ua.id, role: 'counselor', branchId: b.id }
+
+      // one trainer, two batches, same days and time
+      await as(tx, am)
+      const x = await createBatch(tx, am, { name: 'ABC 9-11', departmentId: dept.id, courseId: cA.id, trainerId: ut.id, days: [1, 2, 3, 4, 5], startTime: '09:00', endTime: '11:00', room: 'Lab 1' })
+      const y = await createBatch(tx, am, { name: 'CDA 9-11', departmentId: dept.id, courseId: cB.id, days: [1, 2, 3, 4, 5], startTime: '09:00', endTime: '11:00', room: 'Lab 2' })
+      await setBatchTrainer(tx, am, y.id, ut.id)
+      check('a trainer can be given a second batch at the same time', true)
+      await throws(tx, 'another trainer still cannot take a room in use', () => createBatch(tx, am, { name: 'Clash room', departmentId: dept.id, trainerId: ua.id, days: [1], startTime: '10:00', endTime: '12:00', room: 'lab 1' }), /Room lab 1 is already used/)
+
+      // students: early on ABC, late on ABC (joins 2026-10-10), one on CDA sitting in the ABC batch
+      await as(tx, counselor)
+      const reg = (n: string, p: string, c: string, join: string) => createRegistration(tx, counselor, { person: { firstName: n, phone: p }, departmentId: dept.id, courseId: c, totalFee: 1000, enrollmentDate: '2026-09-01', joiningDate: join } as never)
+      const r1 = await reg('Early', '9877700001', cA.id, '2026-09-01')
+      const r2 = await reg('Late', '9877700002', cA.id, '2026-10-10')
+      const r3 = await reg('Other', '9877700003', cB.id, '2026-09-01')
+      await as(tx, am)
+      for (const r of [r1, r2, r3]) await addBatchMember(tx, am, x.id, r.id)
+
+      // attendance from the joining date
+      await as(tx, trainer)
+      const s = await createSession(tx, trainer, { batchId: x.id, sessionDate: '2026-10-05' })
+      const ro = await batchRoster(tx, trainer, x.id, '2026-10-05')
+      check('the roster shows who had not joined on that day', ro.rows.find((r) => r.registrationId === r2.id)?.notJoined === true && ro.rows.find((r) => r.registrationId === r1.id)?.notJoined === false)
+      await markAttendance(tx, trainer, s.id, [r1, r2, r3].map((r) => ({ registrationId: r.id, present: false })))
+      const n2 = (await tx.execute<{ n: number }>(sql`select count(*)::int n from attendance where registration_id = ${r2.id}`)).rows[0].n
+      check('no mark is saved for a class before the student joined', n2 === 0)
+      const s2 = await createSession(tx, trainer, { batchId: x.id, sessionDate: '2026-10-12' })
+      await markAttendance(tx, trainer, s2.id, [r1, r2, r3].map((r) => ({ registrationId: r.id, present: true })))
+      const pct = async (id: string) => (await tx.execute<{ pct: number; sessions_total: number }>(sql`select pct, sessions_total from v_attendance_pct where registration_id = ${id}`)).rows[0]
+      check('late joiner: 1 class, 100%', (await pct(r2.id)).sessions_total === 1 && (await pct(r2.id)).pct === 100, JSON.stringify(await pct(r2.id)))
+      check('early joiner: 2 classes, 50%', (await pct(r1.id)).sessions_total === 2 && (await pct(r1.id)).pct === 50, JSON.stringify(await pct(r1.id)))
+      // a mark from before the joining date that is already there (old data) does not count
+      await tx.execute(sql`reset role`)
+      await tx.execute(sql`insert into attendance (session_id, registration_id, branch_id, present) values (${s.id}, ${r2.id}, ${b.id}, false)`)
+      check('an old mark before the joining date is left out of the %', (await pct(r2.id)).pct === 100)
+
+      // syllabus per student
+      await as(tx, trainer)
+      await setStudentTopics(tx, trainer, x.id, r1.id, [a1], '2026-10-12')
+      await setStudentTopics(tx, trainer, x.id, r3.id, [b1], '2026-10-12')
+      await throws(tx, 'a topic of another course is refused for a student', () => setStudentTopics(tx, trainer, x.id, r3.id, [a2], '2026-10-12'), /not in this student/)
+      const list = await batchStudentSyllabus(tx, trainer, x.id)
+      const of = (id: string) => list.find((l) => l.registrationId === id)!
+      check('each student sees their own course syllabus', of(r3.id).topics.map((t) => t.title).join() === 'B1' && of(r1.id).topics.length === 2)
+      check('the tick is for that student only', of(r1.id).done === 1 && of(r2.id).done === 0 && of(r1.id).topics[0].by === 'student')
+      // the day's class taught to some students: r2 only; r3 (other course) is skipped silently
+      await setDayTopics(tx, trainer, x.id, '2026-10-12', [a2], null, [r2.id, r3.id])
+      const l2 = await batchStudentSyllabus(tx, trainer, x.id)
+      check('the day class ticks the topic only for the chosen students', l2.find((l) => l.registrationId === r2.id)!.topics.find((t) => t.id === a2)!.coveredOn === '2026-10-12' && !l2.find((l) => l.registrationId === r1.id)!.topics.find((t) => t.id === a2)!.coveredOn)
+
+      // the student confirms: locked, and counted for completion
+      await tx.execute(sql`reset role`)
+      const pid = (await tx.execute<{ id: string }>(sql`update persons set user_id = ${us1.id} from registrations r where r.id = ${r1.id} and persons.id = r.person_id returning persons.id`)).rows[0].id
+      const st: Actor = { userId: us1.id, role: 'student', branchId: b.id, personId: pid } as Actor
+      await as(tx, st)
+      await markMyTopic(tx, st, r1.id, a1, true)
+      await throws(tx, 'the student cannot untick a topic both ticked', () => markMyTopic(tx, st, r1.id, a1, false), /Locked/)
+      const study = (await myStudy(tx, st)).find((z) => z.registrationId === r1.id)!
+      check('the portal shows the trainer’s tick for the student', !!study.syllabus.find((t) => t.id === a1)?.coveredOn && !study.syllabus.find((t) => t.id === a2)?.coveredOn)
+      await as(tx, trainer)
+      await throws(tx, 'the trainer cannot untick it either', () => setStudentTopics(tx, trainer, x.id, r1.id, [a1], null), /Locked/)
+      await tx.execute(sql`reset role`)
+      const el = (await tx.execute<{ syllabus_covered: number; syllabus_total: number }>(sql`select syllabus_covered, syllabus_total from v_certificate_eligibility where registration_id = ${r1.id}`)).rows[0]
+      check('certificate eligibility counts the per-student tick', el.syllabus_covered === 1 && el.syllabus_total === 2, JSON.stringify(el))
+      throw new Rollback()
+    })
+  } catch (e) { if (!(e instanceof Rollback)) { console.error(e); failed++ } }
+  await pool.end()
+  console.log(failed ? `\n${failed} FAILED` : '\nall checks passed (rolled back, DB untouched)')
+  process.exit(failed ? 1 : 0)
+}
+main()

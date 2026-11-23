@@ -83,18 +83,22 @@ export async function updateBatch(tx: Tx, actor: Actor, id: string, raw: CreateB
   await audit(tx, actor, { action: 'update', entity: 'batch', entityId: before.id, before, after })
 }
 
-/** A trainer, or a room, cannot hold two active batches that meet on the same day at overlapping times. */
+/**
+ * A trainer may teach several batches at the same time (e.g. 9-11 a batch of one course and one of another course,
+ * in the same lab): that is not a clash. A room is: two active batches of different trainers cannot use the same
+ * room on the same day at overlapping times (batches of the same trainer may share their room).
+ */
 async function assertNoClash(tx: Tx, s: { days: number[]; startTime: string; endTime: string; trainerId: string | null; room: string | null; exceptBatch?: string }) {
-  if (!s.trainerId && !s.room) return
-  const res = await tx.execute<{ name: string; who: string }>(sql`
-    select b.name, case when ${s.trainerId}::uuid is not null and b.trainer_id = ${s.trainerId}::uuid then 'trainer' else 'room' end as who
-    from batches b
+  if (!s.room) return
+  const res = await tx.execute<{ name: string }>(sql`
+    select b.name from batches b
     where b.is_active and b.days && ${`{${s.days.join(',')}}`}::int[] and b.id <> ${s.exceptBatch ?? '00000000-0000-0000-0000-000000000000'}::uuid
       and b.start_time < ${s.endTime}::time and ${s.startTime}::time < b.end_time
-      and ((${s.trainerId}::uuid is not null and b.trainer_id = ${s.trainerId}::uuid) or (${s.room}::text is not null and lower(b.room) = lower(${s.room}::text)))
+      and lower(b.room) = lower(${s.room}::text)
+      and (${s.trainerId}::uuid is null or b.trainer_id is distinct from ${s.trainerId}::uuid)
     limit 1`)
   const c = res.rows[0]
-  if (c) throw new Error(c.who === 'trainer' ? `This trainer already teaches "${c.name}" at that time` : `Room ${s.room} is already used by "${c.name}" at that time`)
+  if (c) throw new Error(`Room ${s.room} is already used by "${c.name}" at that time`)
 }
 
 /** Puts a student in a batch (with its trainer): the academic manager / branch, or the counselor who admitted them. */
@@ -122,7 +126,7 @@ export async function setBatchTrainer(tx: Tx, actor: Actor, batchId: string, tra
   const b = await assertBatchAccess(tx, actor, uuid.parse(batchId))
   const id = trainerId ? uuid.parse(trainerId) : null
   if (id && !(await listTrainers(tx)).some((t) => t.id === id)) throw new Error('Pick an active trainer')
-  if (id && b.days?.length && b.startTime && b.endTime) await assertNoClash(tx, { days: b.days, startTime: b.startTime, endTime: b.endTime, trainerId: id, room: null, exceptBatch: b.id })
+  // a trainer may teach several batches at the same time: no clash check on the trainer
   await tx.update(batches).set({ trainerId: id }).where(eq(batches.id, b.id))
   await audit(tx, actor, { action: 'set_trainer', entity: 'batch', entityId: b.id, before: { trainerId: b.trainerId }, after: { trainerId: id } })
 }
@@ -148,6 +152,7 @@ export async function createSession(tx: Tx, actor: Actor, input: { batchId: stri
 
 export async function markAttendance(tx: Tx, actor: Actor, sessionId: string, marks: { registrationId: string; present: boolean }[]) {
   assertCan(actor, 'create', 'attendance')
+  if (!marks.length) return
   const [s] = await tx.select().from(classSessions).where(eq(classSessions.id, sessionId))
   if (!s) throw new Error('Session not found')
   // attendance is for a class that has happened: marking days ahead would lift attendance % (and certificate eligibility)
@@ -156,6 +161,12 @@ export async function markAttendance(tx: Tx, actor: Actor, sessionId: string, ma
   const ids = marks.map((m) => m.registrationId)
   const members = await tx.select({ id: batchMembers.registrationId }).from(batchMembers).where(and(eq(batchMembers.batchId, s.batchId), inArray(batchMembers.registrationId, ids)))
   if (members.length !== new Set(ids).size) throw new Error('Attendance can only be marked for members of this batch')
+  // attendance counts from the student's joining date: a class before they joined is not theirs (skipped)
+  const notYet = new Set((await tx.execute<{ id: string }>(sql`
+    select r.id from registrations r where r.id in (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)})
+      and coalesce(r.joining_date, r.enrollment_date) > ${String(s.sessionDate)}::date`)).rows.map((r) => r.id))
+  marks = marks.filter((m) => !notYet.has(m.registrationId))
+  if (!marks.length) return
   // changing a mark already given on an earlier day needs its own tick (Attendance → Change); the same day it can be corrected
   if (String(s.sessionDate) < todayIST() && !can(actor, 'update', 'attendance')) {
     const before = await tx.select({ id: attendance.registrationId, present: attendance.present }).from(attendance).where(eq(attendance.sessionId, sessionId))
@@ -258,6 +269,12 @@ export async function listBatches(tx: Tx, actor: Actor, scope: 'mine' | 'others'
 }
 
 export type RosterRow = { registrationId: string; regNo: string; name: string; pct: number; avgScore: number | null; graded: number; present: boolean | null; capstoneId: string | null; capstoneApproved: boolean
+  /** attendance counts from this day (joining date, else registration date) */
+  joinedOn: string
+  /** the student had not joined yet on the day asked for: no attendance for them that day */
+  notJoined: boolean
+  /** the student's own course (may differ from the batch's) */
+  course: string | null
   /** the project's title and tools as the student (or trainer) gave them */
   capstoneTitle: string | null; capstoneTools: string | null }
 
@@ -267,8 +284,9 @@ export async function batchRoster(tx: Tx, actor: Actor, batchId: string, date?: 
   await assertBatchAccess(tx, actor, batchId) // a trainer: their own batches' rosters only
   const d = date ? isoDate.parse(date) : null
   const [session] = d ? await tx.select().from(classSessions).where(and(eq(classSessions.batchId, batchId), eq(classSessions.sessionDate, d))) : []
-  const res = await tx.execute<{ registration_id: string; reg_no: string; name: string; pct: number; avg_score: number | null; graded: number; present: boolean | null; capstone_id: string | null; capstone_approved: boolean | null; capstone_title: string | null; capstone_tools: string | null }>(sql`
+  const res = await tx.execute<{ registration_id: string; reg_no: string; name: string; pct: number; avg_score: number | null; graded: number; present: boolean | null; capstone_id: string | null; capstone_approved: boolean | null; capstone_title: string | null; capstone_tools: string | null; joined_on: string; course: string | null }>(sql`
     select m.registration_id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, a.pct, sc.avg_score, coalesce(sc.graded, 0) as graded,
+      coalesce(r.joining_date, r.enrollment_date)::text as joined_on, (select c.title from courses c where c.id = r.course_id) as course,
       (select t.present from attendance t where t.session_id = ${session?.id ?? null}::uuid and t.registration_id = r.id) as present,
       cap.id as capstone_id, (cap.approved_at is not null) as capstone_approved, cap.title as capstone_title, cap.tools as capstone_tools
     from batch_members m join registrations r on r.id = m.registration_id join persons p on p.id = r.person_id
@@ -278,7 +296,7 @@ export async function batchRoster(tx: Tx, actor: Actor, batchId: string, date?: 
     where m.batch_id = ${batchId} order by name`)
   return {
     sessionId: session?.id ?? null,
-    rows: res.rows.map((r) => ({ registrationId: r.registration_id, regNo: r.reg_no, name: r.name, pct: r.pct, avgScore: r.avg_score, graded: r.graded, present: r.present, capstoneId: r.capstone_id, capstoneApproved: !!r.capstone_approved, capstoneTitle: r.capstone_title, capstoneTools: r.capstone_tools })),
+    rows: res.rows.map((r) => ({ registrationId: r.registration_id, regNo: r.reg_no, name: r.name, pct: r.pct, avgScore: r.avg_score, graded: r.graded, present: r.present, capstoneId: r.capstone_id, capstoneApproved: !!r.capstone_approved, capstoneTitle: r.capstone_title, capstoneTools: r.capstone_tools, joinedOn: r.joined_on, notJoined: !!d && r.joined_on > d, course: r.course })),
   }
 }
 
@@ -353,12 +371,12 @@ export async function studentAttendance(tx: Tx, actor: Actor, registrationId: st
     select s.session_date::text as date, a.present, b.name as batch, u.name as trainer, s.topic, mb.name as marked_by
     from attendance a join class_sessions s on s.id = a.session_id join batches b on b.id = s.batch_id
     left join users u on u.id = b.trainer_id left join users mb on mb.id = a.marked_by
-    where a.registration_id = ${id} and s.session_date >= ${m + '-01'}::date and s.session_date < ${m + '-01'}::date + interval '1 month'
+    where a.registration_id = ${id} and s.session_date >= ${who.start}::date and s.session_date >= ${m + '-01'}::date and s.session_date < ${m + '-01'}::date + interval '1 month'
     order by s.session_date`)).rows
   const [t] = (await tx.execute<{ sessions: number; present: number; pct: number }>(sql`
     select count(*)::int as sessions, count(*) filter (where a.present)::int as present,
       coalesce(round(100.0 * count(*) filter (where a.present) / nullif(count(*), 0)), 0)::int as pct
-    from attendance a where a.registration_id = ${id}`)).rows
+    from attendance a where a.registration_id = ${id} and (a.session_date is null or a.session_date >= ${who.start}::date)`)).rows
   const days: AttendanceDay[] = marks.map((r) => ({ date: r.date, present: r.present, batch: r.batch, trainer: r.trainer, topic: r.topic, markedBy: r.marked_by }))
   // class days of the student's batches (up to today) that the trainer has not marked yet
   const today = todayIST()
