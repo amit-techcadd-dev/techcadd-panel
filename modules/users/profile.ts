@@ -4,6 +4,7 @@
 // ratings") and their students, active and finished. Plus every other thing they did (the log).
 // Only "See staff performance" (report:staff: head office and branch managers). A branch sees its own branch's work;
 // head office every branch, or the working one. Read with an explicit branch filter.
+import { courseAttendance } from '@/modules/academics/course-attendance'
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { assertCan, can } from '@/lib/auth/permissions'
@@ -184,6 +185,7 @@ export async function studentProgress(actor: Actor, rawId: string): Promise<Stud
       select cs.session_date::text as date, b.name as batch, a.present, cs.topic from attendance a join class_sessions cs on cs.id = a.session_id join batches b on b.id = cs.batch_id
       where a.registration_id = ${id} and cs.session_date >= (select coalesce(r.joining_date, r.enrollment_date) from registrations r where r.id = ${id}) order by cs.session_date desc limit 400`)).rows
     const present = days.filter((d) => d.present).length
+    const whole = (await courseAttendance(s, [id])).get(id)
     const syllabus = (await s.execute<{ module: string | null; title: string; covered_on: string | null; done: boolean }>(sql`
       select ct.module, ct.title,
         (select min(vt.covered_on)::text from v_trainer_topics vt where vt.registration_id = ${id} and vt.topic_id = ct.id) as covered_on,
@@ -202,7 +204,8 @@ export async function studentProgress(actor: Actor, rawId: string): Promise<Stud
       where ev.registration_id = ${id} order by ev.at desc limit 200`)).rows
     return {
       student: { registrationId: r.id, name: r.name, regNo: r.reg_no, course: r.course, branch: r.branch, status: r.status, start: r.start, end: r.end, batches },
-      attendance: { sessions: days.length, present, pct: days.length ? Math.round((present / days.length) * 100) : null, days },
+      // the whole course so far (course-attendance.ts): a class day not marked counts as not present
+      attendance: whole ? { sessions: whole.classDays, present: whole.presentDays, pct: whole.classDays ? whole.pct : null, days } : { sessions: days.length, present, pct: days.length ? Math.round((present / days.length) * 100) : null, days },
       syllabus: syllabus.map((x) => ({ module: x.module, title: x.title, coveredOn: x.covered_on, doneByStudent: x.done })),
       tests, ratings,
       help: help.map((h) => ({ ...h, at: new Date(h.at).toISOString() })),

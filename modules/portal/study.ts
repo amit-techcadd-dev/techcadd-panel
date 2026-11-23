@@ -3,6 +3,7 @@
 // rule (it returns only theirs); details the student rule hides (trainer contact, class topics, letters) are then read
 // on the server's own connection, for exactly those registrations and nothing else.
 import { sql } from 'drizzle-orm'
+import { courseAttendance } from '@/modules/academics/course-attendance'
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
 import { feeSchedule } from '../fees/service'
 import { UUID } from '@/lib/auth/acting'
@@ -82,6 +83,7 @@ export async function myStudy(tx: Tx, actor: Actor): Promise<Study[]> {
     select id, test_id, file_name from test_files where test_id in (${sql.join([...new Set(tests.map((t) => t.id))].map((x) => sql`${x}::uuid`), sql`, `)}) order by uploaded_at`)).rows : []
   const files = courseIds.length ? (await tx.execute<{ course_id: string }>(sql`select course_id from course_syllabus_files where course_id in (${sql.join(courseIds.map((c) => sql`${c}::uuid`), sql`, `)})`)).rows.map((f) => f.course_id) : []
 
+  const att = await courseAttendance(tx, regs.map((r) => r.id))
   const out: Study[] = []
   for (const r of regs) {
     const b = hidden.branches.find((x) => x.id === r.branch_id)
@@ -95,7 +97,8 @@ export async function myStudy(tx: Tx, actor: Actor): Promise<Study[]> {
       branch: { name: b?.name ?? '', address: b?.address ?? null, city: b?.city ?? null, phone: b?.phone ?? null, email: b?.email ?? null },
       batches: hidden.batches.filter((x) => x.registration_id === r.id).map((x) => ({ name: x.name, days: x.days, start: x.start, end: x.end, timing: x.timing, room: x.room, trainer: x.trainer, trainerEmail: x.trainer_email })),
       classes,
-      attendance: { sessions: classes.length, present, pct: classes.length ? Math.round((present / classes.length) * 100) : 0 },
+      // the whole course so far: every class day from joining, a day not marked counts as not present (course-attendance.ts)
+      attendance: (() => { const t = att.get(r.id); return t ? { sessions: t.classDays, present: t.presentDays, pct: t.pct } : { sessions: classes.length, present, pct: classes.length ? Math.round((present / classes.length) * 100) : 0 } })(),
       grades: grades.filter((g) => g.registration_id === r.id).map((g) => ({ kind: g.kind, title: g.title, score: g.score, maxScore: g.max_score, approved: !!g.approved_at, at: new Date(g.created_at).toISOString(), sheetDocId: g.sheet_doc_id, tools: g.tools })),
       courseId: r.course_id, syllabusFile: !!r.course_id && files.includes(r.course_id),
       syllabus: topics.filter((t) => t.course_id === r.course_id).map((t) => {

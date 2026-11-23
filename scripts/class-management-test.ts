@@ -101,6 +101,7 @@ async function main() {
       await markMyTopic(tx, st, r1.id, a1, true)
       await throws(tx, 'the student cannot untick a topic both ticked', () => markMyTopic(tx, st, r1.id, a1, false), /Locked/)
       const study = (await myStudy(tx, st)).find((z) => z.registrationId === r1.id)!
+      check('the portal shows the same whole-course attendance as the trainer', study.attendance.sessions === early.classDays && study.attendance.present === early.presentDays && study.attendance.pct === early.pct, JSON.stringify(study.attendance))
       check('the portal shows the trainer’s tick for the student', !!study.syllabus.find((t) => t.id === a1)?.coveredOn && !study.syllabus.find((t) => t.id === a2)?.coveredOn)
       await as(tx, trainer)
       await throws(tx, 'the trainer cannot untick it either', () => setStudentTopics(tx, trainer, x.id, r1.id, [a1], null), /Locked/)

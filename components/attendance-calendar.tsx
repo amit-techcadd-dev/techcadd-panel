@@ -48,7 +48,7 @@ export function AttendanceCalendar({ registrationId, title, onClose }: { registr
               ? d.batches.map((b) => <div key={b.name} className="att-batch"><strong>{b.name}</strong> · Trainer: {b.trainer ?? 'not set'}{b.days?.length ? ` · ${b.days.map((x) => WEEK[x - 1]).join(', ')}` : ''}{b.time ? ` · ${b.time}` : ''}</div>)
               : <div className="att-batch">Not in a batch yet: the academic manager adds students to a batch, and its trainer marks attendance.</div>}
           </div>
-          <div className="att-total"><strong>{d.total.pct}%</strong><span>{d.total.present} of {d.total.sessions} classes overall</span></div>
+          <div className="att-total" title={`Whole course: ${d.total.from} to ${d.total.to}. A class day not marked counts as not present.`}><strong>{d.total.sessions ? `${d.total.pct}%` : '—'}</strong><span>{d.total.present} of {d.total.sessions} class days · whole course{d.total.sessions > d.total.marked ? ` · ${d.total.sessions - d.total.marked} not marked` : ''}</span></div>
         </div>
       )}
       <div className="att-nav">

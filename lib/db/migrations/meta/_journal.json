@@ -1030,6 +1030,13 @@
       "when": 1795415360000,
       "tag": "0130q_branch_websites",
       "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "7",
+      "when": 1795415420000,
+      "tag": "0130r_course_attendance",
+      "breakpoints": true
     }
   ]
 }
