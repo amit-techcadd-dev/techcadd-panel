@@ -8,7 +8,7 @@ import { passwordProblem } from '@/lib/auth/validity'
 import { codeForCity, nextFreeCode } from '@/lib/branch-code'
 import { peekRegNo, REG_DEFAULT_FORMAT, regFormatProblem, renderRegNo, setRegCounter } from '@/lib/numbering'
 import { emailOwner, emailTakenMessage } from '@/lib/email-taken'
-import { branches, certificates, roles, userBranches, userRoles, users } from '@/lib/db/schema'
+import { branchWebsites, branches, certificates, roles, userBranches, userRoles, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { claimSiteLeads, siteHostOf } from '../web-leads/service'
 
@@ -28,6 +28,10 @@ const details = {
   certCode: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{2,10}$/, 'Certificate code: 2-10 letters/digits').optional().nullable(), // defaults to the branch code
   // The branch's own website: the leads its forms send come to this branch (modules/web-leads).
   websiteUrl: z.string().trim().max(300).optional().nullable().transform((v) => v || null).refine((v) => !v || !!siteHostOf(v), 'Enter the website address, e.g. https://techcaddludhiana.com'),
+  // All its websites (the first is the main one); when sent, it replaces websiteUrl. Leads from any of them come here.
+  websiteUrls: z.array(z.string().trim().max(300)).max(20, 'Up to 20 websites').optional()
+    .transform((l) => l?.filter(Boolean))
+    .refine((l) => !l || l.every((v) => !!siteHostOf(v)), 'Enter each website address, e.g. https://techcaddludhiana.com'),
 }
 export const createBranchInput = z.object({
   ...details,
@@ -47,13 +51,34 @@ export const generatePassword = () => `Tc${randomBytes(9).toString('base64url')}
 
 export type Login = { userId: string; name: string; email: string; password: string; roles: string[] }
 
-/** The website's address as stored, and its host (what leads are matched on). One website belongs to one branch. */
-async function websiteOf(tx: Tx, url: string | null | undefined, exceptId?: string) {
-  const host = siteHostOf(url)
-  if (!host) return { websiteUrl: null, websiteHost: null }
-  const [clash] = await tx.select({ name: branches.name }).from(branches).where(and(eq(branches.websiteHost, host), exceptId ? ne(branches.id, exceptId) : undefined))
-  if (clash) throw new Error(`The website ${host} is already set on ${clash.name}`)
-  return { websiteUrl: /^https?:\/\//i.test(url!.trim()) ? url!.trim() : `https://${url!.trim()}`, websiteHost: host }
+/** The branch's websites as stored (one per host, in order), checked: none may belong to another branch. */
+async function websitesOf(tx: Tx, urls: string[], exceptId?: string) {
+  const seen = new Set<string>()
+  const out: { host: string; url: string }[] = []
+  for (const u of urls) {
+    const host = siteHostOf(u)
+    if (!host || seen.has(host)) continue
+    seen.add(host)
+    const [clash] = (await tx.execute<{ name: string }>(sql`
+      select b.name from branches b where b.id is distinct from ${exceptId ?? null}::uuid
+        and (b.website_host = ${host} or exists (select 1 from branch_websites w where w.branch_id = b.id and w.host = ${host})) limit 1`)).rows
+    if (clash) throw new Error(`The website ${host} is already set on ${clash.name}`)
+    out.push({ host, url: /^https?:\/\//i.test(u.trim()) ? u.trim() : `https://${u.trim()}` })
+  }
+  return out
+}
+
+/** Saves the branch's list of websites; what the newly added ones already sent (and was waiting) comes to the branch. */
+async function saveWebsites(tx: Tx, branchId: string, list: { host: string; url: string }[], byUser: string) {
+  const before = (await tx.select({ host: branchWebsites.host }).from(branchWebsites).where(eq(branchWebsites.branchId, branchId))).map((w) => w.host)
+  await tx.delete(branchWebsites).where(eq(branchWebsites.branchId, branchId))
+  for (const [i, w] of list.entries()) await tx.insert(branchWebsites).values({ host: w.host, branchId, url: w.url, sort: i })
+  for (const w of list) if (!before.includes(w.host)) await claimSiteLeads(tx, branchId, w.host, byUser)
+}
+
+/** Every website of a branch, main one first. */
+export async function branchWebsiteList(tx: Tx, branchId: string) {
+  return (await tx.select({ host: branchWebsites.host, url: branchWebsites.url }).from(branchWebsites).where(eq(branchWebsites.branchId, branchId)).orderBy(branchWebsites.sort, branchWebsites.createdAt))
 }
 
 async function assertCertCodeFree(tx: Tx, certCode: string, exceptId?: string) {
@@ -82,9 +107,10 @@ export async function createBranch(tx: Tx, actor: Actor, raw: CreateBranchInput)
   const code = nextFreeCode(base, all.map((b) => b.code))
   const certCode = input.certCode || code
   await assertCertCodeFree(tx, certCode)
-  const values = { code, certCode, name: input.name, city, address: input.address, state: titleCase(input.state), pincode: input.pincode, phone: input.phone, email: input.email, status: 'setup', ...(await websiteOf(tx, input.websiteUrl)) }
+  const sites = await websitesOf(tx, input.websiteUrls ?? (input.websiteUrl ? [input.websiteUrl] : []))
+  const values = { code, certCode, name: input.name, city, address: input.address, state: titleCase(input.state), pincode: input.pincode, phone: input.phone, email: input.email, status: 'setup', websiteUrl: sites[0]?.url ?? null, websiteHost: sites[0]?.host ?? null }
   const [b] = await tx.insert(branches).values(values).returning()
-  if (b.websiteHost) await claimSiteLeads(tx, b.id, b.websiteHost, actor.userId)
+  await saveWebsites(tx, b.id, sites, actor.userId)
   const admin = await ensureBranchAdmin(tx, { id: b.id, name: b.name, email: input.email }, input.adminName)
   await audit(tx, actor, { action: 'create', entity: 'branch', entityId: b.id, after: { ...values, adminUserId: admin.id } })
   return { branch: b, adminUserId: admin.id }
@@ -102,8 +128,11 @@ export async function updateBranch(tx: Tx, actor: Actor, raw: UpdateBranchInput)
     if (issued) throw new Error('The certificate code cannot change after certificates have been issued')
     await assertCertCodeFree(tx, certCode, b.id)
   }
+  // the websites: the list when sent, else the one website field when sent, else unchanged
+  const sites = input.websiteUrls !== undefined ? await websitesOf(tx, input.websiteUrls, b.id)
+    : raw.websiteUrl !== undefined ? await websitesOf(tx, input.websiteUrl ? [input.websiteUrl] : [], b.id) : null
   const after = { name: input.name, address: input.address, state: titleCase(input.state), pincode: input.pincode, phone: input.phone, email: input.email, certCode,
-    ...(raw.websiteUrl === undefined ? { websiteUrl: b.websiteUrl, websiteHost: b.websiteHost } : await websiteOf(tx, input.websiteUrl, b.id)) } // not sent = unchanged
+    ...(sites ? { websiteUrl: sites[0]?.url ?? null, websiteHost: sites[0]?.host ?? null } : { websiteUrl: b.websiteUrl, websiteHost: b.websiteHost }), websites: sites?.map((w) => w.url) }
   // The branch admin login follows the branch e-mail until that admin has signed in for the first time.
   if (b.email && input.email !== b.email) {
     const [old] = await tx.select().from(users).where(and(eq(users.email, b.email), eq(users.branchId, b.id)))
@@ -111,10 +140,10 @@ export async function updateBranch(tx: Tx, actor: Actor, raw: UpdateBranchInput)
     if (owner) throw new Error(`${emailTakenMessage(input.email, owner)} The branch admin login needs the branch's own e-mail.`)
     if (old && !old.lastLoginAt) await tx.update(users).set({ email: input.email }).where(eq(users.id, old.id))
   }
-  await tx.update(branches).set(after).where(eq(branches.id, b.id))
+  const { websites: _w, ...row } = after
+  await tx.update(branches).set(row).where(eq(branches.id, b.id))
+  if (sites) await saveWebsites(tx, b.id, sites, actor.userId)
   await ensureBranchAdmin(tx, { id: b.id, name: input.name, email: input.email })
-  // A website newly set on the branch: what it already sent and was waiting comes to the branch now.
-  if (after.websiteHost && after.websiteHost !== b.websiteHost) await claimSiteLeads(tx, b.id, after.websiteHost, actor.userId)
   await audit(tx, actor, { action: 'update', entity: 'branch', entityId: b.id, before: { name: b.name, address: b.address, state: b.state, pincode: b.pincode, phone: b.phone, email: b.email, certCode: b.certCode, websiteUrl: b.websiteUrl }, after })
   return after
 }

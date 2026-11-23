@@ -191,6 +191,8 @@ export async function listRegistrations(
       // Paid so far (anything that brought the balance down other than a discount). Below the minimum the student is not active yet.
       settled: sql<number>`coalesce((select b.charged - b.discounted - b.balance from v_fee_balance b where b.registration_id = ${registrations.id}), 0)::int`,
       feeRequest: sql<boolean>`exists (select 1 from fee_change_requests q where q.registration_id = ${registrations.id} and q.status = 'pending')`,
+      // on hold / discontinued: the reason given with that change
+      statusNote: sql<string | null>`case when ${registrations.status} in ('on_hold', 'discontinued') then (select e2.note from registration_events e2 where e2.registration_id = ${registrations.id} and e2.to_status = ${registrations.status} and e2.from_status is distinct from e2.to_status order by e2.at desc limit 1) end`,
       name,
       phone: persons.phone, department: departments.name, course: sql<string | null>`coalesce(${courses.title}, ${registrations.customCourseTitle})`, mode: mode.value,
     })
@@ -427,6 +429,8 @@ export type RegistrationDetails = {
   // certificates and internship letters
   projectCertificate: boolean
   letters: RegistrationLettersView
+  /** every status change (on hold, discontinued, back to active, completed…) with its reason and who made it, newest first */
+  statusHistory: { at: string; from: string | null; to: string; note: string | null; by: string | null }[]
 }
 
 /** Everything about one registration and its student: the details view of the registrations table and the ID card. */
@@ -457,6 +461,9 @@ export async function registrationDetails(tx: Tx, actor: Actor, rawId: string): 
   const person = personOf(r)
   const hidden = pii ? {} : { aadhaarNo: null, altPhone: null, guardianPhone: null, fatherName: null, motherName: null, address: null }
   const letters = await lettersView(tx, rawId)
+  const hist = (await tx.execute<{ at: string; from_status: string | null; to_status: string; note: string | null; by: string | null }>(sql`
+    select e.at::text, e.from_status::text, e.to_status::text, e.note, u.name as by from registration_events e left join users u on u.id = e.by_user
+    where e.registration_id = ${rawId} order by e.at desc limit 50`)).rows
   return {
     ...person, ...hidden, sees: { pii, money }, id: r.id, personId: r.person_id, regNo: r.reg_no, status: r.status, kind: r.kind, active: (r.paid as number) >= MIN_FIRST_PAYMENT,
     branch: r.branch, branchCity: r.branch_city, name: [r.first_name, r.last_name].filter(Boolean).join(' '),
@@ -467,6 +474,7 @@ export async function registrationDetails(tx: Tx, actor: Actor, rawId: string): 
     feePlan: money ? r.fee_plan : null, installments: money ? inst.rows.map((i) => ({ dueDate: i.due_date, amount: i.amount, status: i.status })) : [],
     enquiryNo: r.enquiry_no, upgradedFrom: r.upgraded_from, photoId: r.photo_id, createdBy: r.created_by, createdAt: new Date(r.created_at).toISOString(),
     projectCertificate: !!r.project_certificate,
+    statusHistory: hist.map((h) => ({ at: new Date(h.at).toISOString(), from: h.from_status, to: h.to_status, note: h.note, by: h.by })),
     letters: { ...letters, intern: can(actor, 'read', 'internship') ? letters.intern : null, certificate: can(actor, 'read', 'certificate') ? letters.certificate : null },
   }
 }

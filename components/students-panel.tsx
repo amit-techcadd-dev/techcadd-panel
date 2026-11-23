@@ -2,7 +2,8 @@
 
 import { useEffect, useState, useTransition } from 'react'
 
-import { BadgeCheck, CalendarCheck, CalendarDays, Eye, GraduationCap, HandHelping, KeyRound, Power } from 'lucide-react'
+import { BadgeCheck, CalendarCheck, CalendarDays, Eye, GraduationCap, HandHelping, KeyRound, PauseCircle, Power } from 'lucide-react'
+import { StudentStatus, StudentStatusModal } from '@/components/student-status'
 import { AttendancePanel } from '@/components/attendance-panel'
 import { AttendanceCalendar } from '@/components/attendance-calendar'
 import { completionStatusAction, createStudentLoginAction, markCompletedAction, queryStudentsAction, resetUserPasswordAction, setUserActiveAction, studentHelpAction } from '@/app/actions'
@@ -37,7 +38,9 @@ function Documents({ r }: { r: CertOverviewRow }) {
 }
 
 type BatchesView = Omit<React.ComponentProps<typeof AttendancePanel>, 'notify' | 'top'>
-type ListProps = { rows: CertOverviewRow[]; total: number; summary: Summaries['students']; departments: { id: string; name: string }[]; canCreateLogin: boolean; canResetLogin?: boolean; canToggleLogin?: boolean; canSeeAttendance: boolean; /** Admissions → Mark completed */ canComplete?: boolean }
+type ListProps = { rows: CertOverviewRow[]; total: number; summary: Summaries['students']; departments: { id: string; name: string }[]; canCreateLogin: boolean; canResetLogin?: boolean; canToggleLogin?: boolean; canSeeAttendance: boolean; /** Admissions → Mark completed */ canComplete?: boolean
+  /** Admissions → status: on hold / discontinued / back to active (with a reason); canReactivate: a discontinued one back */
+  canStatus?: boolean; canReactivate?: boolean }
 
 /**
  * Students, with a second tab for Batches & attendance (the academic manager puts students in a batch with a
@@ -59,7 +62,7 @@ export function StudentsPanel({ list, batchesView, initialTab, notify }: { list:
   return list ? <StudentsList {...list} notify={notify} top={top} /> : null
 }
 
-function StudentsList({ rows, total, summary, departments, canCreateLogin, canResetLogin, canToggleLogin, canSeeAttendance, canComplete, notify, top }: ListProps & { notify?: (m: string) => void; top?: React.ReactNode }) {
+function StudentsList({ rows, total, summary, departments, canCreateLogin, canResetLogin, canToggleLogin, canSeeAttendance, canComplete, canStatus, canReactivate, notify, top }: ListProps & { notify?: (m: string) => void; top?: React.ReactNode }) {
   const list = usePagedList({ rows, total }, queryStudentsAction)
   const cards = cardCounts(summary, list.summary) // the cards recount for the search and filters, with the original under them
   const [loginFor, setLoginFor] = useState<CertOverviewRow | null>(null)
@@ -67,6 +70,7 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canRe
   const [manage, setManage] = useState<{ row: CertOverviewRow; mode: 'reset' | 'toggle' } | null>(null)
   const [completing, setCompleting] = useState<CertOverviewRow | null>(null)
   const refresher = useNavRouter()
+  const [statusFor, setStatusFor] = useState<CertOverviewRow | null>(null)
   const [viewing, setViewing] = useState<CertOverviewRow | null>(null)
   const [attendanceFor, setAttendanceFor] = useState<CertOverviewRow | null>(null)
   const [helpFor, setHelpFor] = useState<CertOverviewRow | null>(null)
@@ -99,7 +103,7 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canRe
             <tbody>
               {list.rows.map((r) => (
                 <tr key={r.registrationId}>
-                  <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.regNo}</span></div></td>
+                  <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.regNo}</span>{(r.status === 'on_hold' || r.status === 'discontinued') && <StudentStatus status={r.status} note={r.statusNote} />}</div></td>
                   <td>{r.course}</td>
                   <td>{day(r.joined)}</td>
                   <td>{day(r.ends)}</td>
@@ -116,6 +120,7 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canRe
                       {r.status === 'completed'
                         ? <span className="status-badge status-blue" title="The course is completed"><span className="status-dot" />Completed</span>
                         : canComplete && (r.status === 'active' || r.status === 'on_hold') && <button type="button" className="filter-button" title="Mark the course completed" onClick={() => setCompleting(r)}><BadgeCheck size={14} /> Mark completed</button>}
+                      {canStatus && (r.status === 'active' || r.status === 'on_hold' || (r.status === 'discontinued' && canReactivate)) && <button type="button" className="filter-button icon-only" title="Status: put on hold, discontinue or bring back (with the reason)" aria-label={`Status of ${r.name}`} onClick={() => setStatusFor(r)}><PauseCircle size={15} /></button>}
                       {canSeeAttendance && <button type="button" className="filter-button icon-only" title="Attendance: the calendar marked by the trainer" aria-label={`Attendance of ${r.name}`} onClick={() => setAttendanceFor(r)}><CalendarCheck size={15} /></button>}
                       <button type="button" className="filter-button icon-only" title="Project help: what the student asked and the trainer who helped" aria-label={`Help requests of ${r.name}`} onClick={() => setHelpFor(r)}><HandHelping size={15} /></button>
                       <button type="button" className="filter-button icon-only" title="View the full profile" aria-label={`View ${r.name}`} onClick={() => setViewing(r)}><Eye size={15} /></button>
@@ -133,6 +138,7 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canRe
       {manage && <ManageLoginModal row={manage.row} mode={manage.mode} onClose={() => setManage(null)} onDone={(m) => { setManage(null); notify?.(m) }} />}
       {attendanceFor && <AttendanceCalendar registrationId={attendanceFor.registrationId} title={`${attendanceFor.name} (${attendanceFor.regNo})`} onClose={() => setAttendanceFor(null)} />}
       {helpFor && <HelpModal row={helpFor} onClose={() => setHelpFor(null)} />}
+      {statusFor && <StudentStatusModal row={statusFor} canReactivate={!!canReactivate} onClose={() => setStatusFor(null)} onDone={(m) => { setStatusFor(null); notify?.(m); refresher.refresh() }} />}
       {completing && <CompleteForm row={completing} onClose={() => setCompleting(null)} onDone={(m) => { setCompleting(null); notify?.(m); refresher.refresh() }} />}
       {viewing && <DetailsModal row={{ id: viewing.registrationId, regNo: viewing.regNo, name: viewing.name }} onClose={() => setViewing(null)} />}
     </section>

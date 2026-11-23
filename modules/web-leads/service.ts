@@ -38,7 +38,9 @@ type LeadRow = typeof webLeads.$inferSelect
 
 /** The branch a website lead belongs to, and how that was decided; null when no branch can be told. */
 export async function matchBranch(tx: Tx, host: string, location: string | null): Promise<{ branchId: string; by: 'website' | 'location' } | null> {
-  const [own] = await tx.select({ id: branches.id }).from(branches).where(and(eq(branches.websiteHost, host), eq(branches.isActive, true)))
+  // any of the branch's websites (branch_websites; the main one is also branches.website_host)
+  const [own] = (await tx.execute<{ id: string }>(sql`
+    select b.id from branches b where b.is_active and (b.website_host = ${host} or exists (select 1 from branch_websites w where w.branch_id = b.id and w.host = ${host})) limit 1`)).rows
   if (own) return { branchId: own.id, by: 'website' }
   // By place: exactly one branch's city IS the site's name (techcaddludhiana.com, techcadd-ludhiana.in, ludhiana.techcadd.com)
   // or is a whole word of the lead's location ("Model Town, Ludhiana"). Whole words only: "Zirakpur" is not "Zira".
@@ -156,7 +158,7 @@ export async function listWebLeads(tx: Tx, actor: Actor, opts: { site?: string; 
   // Every website seen so far, with the branch it belongs to (when one has it set).
   const sites = await tx.execute<{ host: string; total: number; waiting: number; branch_name: string | null }>(sql`
     select w.site_host as host, count(*)::int as total, count(*) filter (where w.branch_id is null)::int as waiting, min(b.name) as branch_name
-    from web_leads w left join branches b on b.website_host = w.site_host group by w.site_host order by w.site_host`)
+    from web_leads w left join branch_websites bw on bw.host = w.site_host left join branches b on b.id = coalesce(bw.branch_id, (select b2.id from branches b2 where b2.website_host = w.site_host)) group by w.site_host order by w.site_host`)
   return {
     total: n,
     rows: rows.rows.map((r): WebLeadRow => ({

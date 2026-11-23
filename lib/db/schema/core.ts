@@ -9,6 +9,7 @@ import {
   pgEnum,
   pgTable,
   primaryKey,
+  smallint,
   text,
   timestamp,
   type AnyPgColumn,
@@ -58,6 +59,19 @@ export const branches = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex('branches_code_uq').on(t.code), uniqueIndex('branches_cert_code_uq').on(t.certCode), uniqueIndex('branches_website_host_uq').on(t.websiteHost).where(sql`website_host IS NOT NULL`)],
+)
+
+// A branch's websites (one or more): leads from any of their forms come to the branch. The first is branches.website_*.
+export const branchWebsites = pgTable(
+  'branch_websites',
+  {
+    host: text('host').primaryKey(),
+    branchId: uuid('branch_id').notNull().references(() => branches.id, { onDelete: 'cascade' }),
+    url: text('url').notNull(),
+    sort: smallint('sort').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('branch_websites_branch_idx').on(t.branchId, t.sort)],
 )
 
 // ---- Users ----------------------------------------------------------------

@@ -32,7 +32,7 @@ export async function integrations(tx: Tx, actor: Actor): Promise<IntegrationsDa
     ? (await rows<{ host: string; total: number; waiting: number; last: string | null; branch: string | null }>(sql`
         select w.site_host as host, count(*)::int as total, count(*) filter (where w.branch_id is null)::int as waiting,
           max(w.submitted_at)::text as last, min(b.name) as branch
-        from web_leads w left join branches b on b.website_host = w.site_host group by w.site_host order by w.site_host`))
+        from web_leads w left join branch_websites bw on bw.host = w.site_host left join branches b on b.id = coalesce(bw.branch_id, (select b2.id from branches b2 where b2.website_host = w.site_host)) group by w.site_host order by w.site_host`))
         .map((s) => ({ ...s, total: Number(s.total), waiting: Number(s.waiting), last: when(s.last) }))
     : []
   const jobs = isSuper

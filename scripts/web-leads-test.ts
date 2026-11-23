@@ -112,6 +112,20 @@ async function main() {
       await updateBranch(tx, sup, { id: b.id, name: bb.name, address: bb.address!, state: bb.state!, pincode: bb.pincode!, phone: bb.phone!, email: bb.email!, certCode: bb.certCode })
       const [bk] = await tx.select().from(branches).where(eq(branches.id, b.id))
       check('saving a branch without the website field keeps the website', bk.websiteHost === 'later-site.example')
+      // ---- several websites: a lead from any of them comes to the branch ----
+      const extra = `second-${s}.example`
+      const waitingExtra = await ingestWebLead(tx, { site: extra, name: 'Extra Site', phone: '98222' + s.slice(0, 5).padEnd(5, '1') })
+      check('a site not set on any branch waits', waitingExtra.status !== 'placed' || waitingExtra.matchedBy !== 'website')
+      await updateBranch(tx, sup, { id: b.id, name: bb.name, address: bb.address!, state: bb.state!, pincode: bb.pincode!, phone: bb.phone!, email: bb.email!, certCode: bb.certCode, websiteUrls: ['later-site.example', `https://www.${extra}/`] })
+      const [bk2] = await tx.select().from(branches).where(eq(branches.id, b.id))
+      check('the first website stays the main one', bk2.websiteHost === 'later-site.example')
+      const r5 = await ingestWebLead(tx, { site: extra, name: 'Second Site', phone: '98333' + s.slice(0, 5).padEnd(5, '2') })
+      check('a lead from the second website comes to the branch', r5.branchId === b.id && r5.matchedBy === 'website', JSON.stringify(r5))
+      if (waitingExtra.status !== 'placed') { const [we] = await tx.select().from(webLeads).where(eq(webLeads.id, waitingExtra.id!)); check('adding a website brings its waiting leads to the branch', we.branchId === b.id) }
+      await throws(tx, 'the second website cannot be set on another branch too', () => updateBranch(tx, sup, { id: a.id, name: a.name, address: a.address!, state: a.state!, pincode: a.pincode!, phone: a.phone!, email: a.email!, certCode: a.certCode, websiteUrls: [site1, extra] }), /already set on/)
+      await updateBranch(tx, sup, { id: b.id, name: bb.name, address: bb.address!, state: bb.state!, pincode: bb.pincode!, phone: bb.phone!, email: bb.email!, certCode: bb.certCode, websiteUrls: ['later-site.example'] })
+      const r6 = await ingestWebLead(tx, { site: extra, name: 'After Removal', phone: '98444' + s.slice(0, 5).padEnd(5, '3') })
+      check('a removed website no longer sends leads to the branch', r6.matchedBy !== 'website', JSON.stringify(r6))
 
       // ---- a branch shared for own work only: Leads shows its website leads to whoever has Web Leads ----
       await tx.insert(roles).values([{ key: 'wl_t_web', name: 'WL T Web', kind: 'staff', permissions: ['enquiry:read', 'weblead:read'] }, { key: 'wl_t_plain', name: 'WL T Plain', kind: 'staff', permissions: ['enquiry:read'] }])

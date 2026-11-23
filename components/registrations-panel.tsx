@@ -44,6 +44,7 @@ export type RegistrationRow = {
   settled: number
   /** A fee change is waiting with accounts. */
   feeRequest: boolean
+  statusNote?: string | null // on hold / discontinued: the reason given
   name: string
   phone: string
   department: string
@@ -162,6 +163,7 @@ export function RegistrationsPanel({
                     {inactive(r)
                       ? <span className="status-badge status-slate" title={`Becomes active when at least ₹${MIN_FIRST_PAYMENT / 100} of the fee is received`}><span className="status-dot" />Inactive</span>
                       : <span className={`status-badge ${STYLE[r.status]}`}><span className="status-dot" />{REG_STATUS_LABEL[r.status]}</span>}
+                    {r.statusNote && <small className="status-remark" title={`Reason: ${r.statusNote}`}>{r.statusNote}</small>}
                     {r.feeRequest && <small>Fee change with accounts</small>}
                   </td>
                   <td><div className="row-actions">

@@ -2707,3 +2707,21 @@ tbody tr.row-picked td, .table-scroll tbody tr.row-picked td:last-child { backgr
 .lead-support-form .section-hint { margin: 0 0 8px; }
 .lead-support-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 @media (max-width: 560px) { .lead-support-head small { margin-left: 0; flex-basis: 100%; } .lead-support-actions .filter-button { flex: 1 1 auto; justify-content: center; } }
+
+/* A student's hold / discontinue reason and status history (registration details, Students, Registrations) */
+.reg-status-note { margin: 8px 0; padding: 8px 12px; border-radius: 10px; font-size: 13px; line-height: 1.45; }
+.reg-status-note.on_hold { background: #fffbeb; color: #92400e; }
+.reg-status-note.discontinued { background: #fef2f2; color: #991b1b; }
+.reg-status-note small { display: block; margin-top: 2px; opacity: .8; font-size: 11.5px; }
+.reg-status-history { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.reg-status-history li { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.reg-status-history p { margin: 6px 0 2px; color: var(--text); font-size: 13px; white-space: pre-line; }
+.reg-status-history small { color: var(--muted); font-size: 11.5px; }
+.status-remark { display: block; max-width: 220px; margin-top: 3px; overflow: hidden; color: var(--muted); font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; cursor: help; }
+
+/* Branch form: its websites, one per line (components/branch-admin.tsx) */
+.branch-sites { display: grid; gap: 8px; }
+.branch-sites > span { color: var(--text); font-size: 12.5px; font-weight: 600; }
+.branch-site-row { display: flex; align-items: center; gap: 8px; }
+.branch-site-row input { flex: 1; min-width: 0; }
+.branch-sites > .filter-button { justify-self: start; }

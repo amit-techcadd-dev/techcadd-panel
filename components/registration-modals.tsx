@@ -26,6 +26,9 @@ const Section = ({ title, rows }: { title: string; rows: [string, React.ReactNod
 )
 
 /** Everything on record about the student and this registration. */
+const STATUS_TONE: Record<string, string> = { active: 'status-green', on_hold: 'status-amber', discontinued: 'status-red', completed: 'status-blue', transferred: 'status-slate' }
+const fmtAt = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
+
 export function DetailsModal({ row, onClose, actions }: { row: Pick<RegistrationRow, 'id' | 'regNo' | 'name'>; onClose: () => void; actions?: React.ReactNode }) {
   const [d, setD] = useState<RegistrationDetails | null>(null)
   const [error, setError] = useState('')
@@ -47,6 +50,8 @@ export function DetailsModal({ row, onClose, actions }: { row: Pick<Registration
                 {d.kind === 'upgrade' && <span className="status-badge status-blue">Upgrade{d.upgradedFrom ? ` from ${d.upgradedFrom}` : ''}</span>}
                 {d.enquiryNo && <span className="status-badge status-slate">From {d.enquiryNo}</span>}
               </div>
+              {(() => { const last = d.statusHistory.find((h) => h.to === d.status && h.from !== h.to && h.note); return (d.status === 'on_hold' || d.status === 'discontinued') && last
+                ? <p className={`reg-status-note ${d.status}`}><strong>{d.status === 'on_hold' ? 'On hold' : 'Discontinued'}:</strong> {last.note}<small>{fmtAt(last.at)}{last.by ? ` · by ${last.by}` : ''}</small></p> : null })()}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {actions ?? <>
                   <a className="button secondary" href={`/registrations/${d.id}/id-card`} target="_blank" rel="noreferrer"><IdCard size={15} /> ID card</a>
@@ -87,6 +92,14 @@ export function DetailsModal({ row, onClose, actions }: { row: Pick<Registration
             </dl>
             {(d.letters.offer || d.letters.completion) && !d.letters.intern && <p className="section-hint" style={{ margin: '8px 0 0' }}>Set up the letters in Documents → Internship Requests → From registrations.</p>}
           </section>
+          {d.statusHistory.some((h) => h.from !== h.to) && (
+            <section className="reg-view-block"><h3>Status history</h3>
+              <ol className="reg-status-history">{d.statusHistory.filter((h) => h.from !== h.to).map((h, k) => (
+                <li key={k}><span className={`status-badge ${STATUS_TONE[h.to] ?? 'status-slate'}`}><span className="status-dot" />{h.from ? `${REG_STATUS_LABEL[h.from as RegistrationStatus] ?? h.from} → ` : ''}{REG_STATUS_LABEL[h.to as RegistrationStatus] ?? h.to}</span>
+                  <p>{h.note || <em>No remark</em>}</p><small>{fmtAt(h.at)}{h.by ? ` · ${h.by}` : ''}</small></li>
+              ))}</ol>
+            </section>
+          )}
           {d.status === 'active' && !d.active && <p className="section-hint" style={{ margin: 0 }}>This student becomes active once at least {inr(MIN_FIRST_PAYMENT)} of the fee is received.</p>}
         </div>
       )}

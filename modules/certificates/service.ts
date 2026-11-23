@@ -200,6 +200,8 @@ export type CertOverviewRow = {
   registrationId: string; regNo: string; name: string; course: string
   /** the registration's status: active, on hold, discontinued, completed, transferred */
   status: string
+  /** on hold / discontinued: the reason given */
+  statusNote: string | null
   eligibility: Eligibility
   requestId: string | null; requestStatus: string | null; feeCleared: boolean
   certificateId: string | null; certNo: string | null; verificationHash: string | null; revoked: boolean
@@ -259,6 +261,7 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
     cert_id: string | null; cert_no: string | null; hash: string | null; revoked: boolean | null; user_id: string | null; login_active: boolean | null; email: string | null
     joined: string; ends: string | null; project_certificate: boolean; internship_offer: boolean; internship_completion: boolean
     offer_issued: boolean; completion_issued: boolean; completion_requested: boolean; has_intern: boolean; wants_offer: boolean | null
+    status_note: string | null
   }>(sql`
     select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, coalesce(c.title, r.custom_course_title, d.name) as course,
       e.fee_balance, e.attendance_pct, e.min_attendance_pct, e.sessions_total, e.capstone_ok, e.registration_status,
@@ -266,7 +269,9 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
       rq.id as req_id, rq.status as req_status, rq.cleared as req_cleared, ce.id as cert_id, ce.cert_no, ce.verification_hash as hash, ce.is_revoked as revoked,
       p.user_id, (select lu.is_active from users lu where lu.id = p.user_id) as login_active, p.email, coalesce(r.joining_date, r.enrollment_date)::text as joined, r.expected_end_date::text as ends,
       r.project_certificate, r.internship_offer, r.internship_completion, it.status is not null as has_intern, it.wants_offer,
-      it.offer_issued_at is not null as offer_issued, it.completed_at is not null as completion_issued, it.status = 'completion_requested' as completion_requested
+      it.offer_issued_at is not null as offer_issued, it.completed_at is not null as completion_issued, it.status = 'completion_requested' as completion_requested,
+      -- why it is on hold / discontinued (the remark given with the latest change to the current status)
+      case when r.status in ('on_hold', 'discontinued') then (select e2.note from registration_events e2 where e2.registration_id = r.id and e2.to_status = r.status and e2.from_status is distinct from e2.to_status order by e2.at desc limit 1) end as status_note
     ${CERT_FROM}
     where ${where}
     order by ${order}
@@ -289,7 +294,7 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
     total: n,
     ...(opts.summary ? { summary: { total: n, eligible: Number(counted.eligible ?? 0), awaiting: Number(counted.awaiting ?? 0), issued: Number(counted.issued ?? 0) } } : {}),
     rows: res.rows.map((r) => ({
-      registrationId: r.id, regNo: r.reg_no, name: r.name, course: r.course, status: r.registration_status,
+      registrationId: r.id, regNo: r.reg_no, name: r.name, course: r.course, status: r.registration_status, statusNote: r.status_note,
       // the fee amount only with "See their fees": otherwise 1 when something is due (the reasons just say "Fees pending")
       eligibility: money ? eligibilityFrom(r.id, r) : { ...eligibilityFrom(r.id, { ...r, fee_balance: r.fee_balance > 0 ? 1 : 0 }), reasons: eligibilityFrom(r.id, r).reasons.map((x) => (x.startsWith('Fees:') ? 'Fees pending' : x)) },
       requestId: r.req_id, requestStatus: r.req_status, feeCleared: !!r.req_cleared, certificateId: r.cert_id, certNo: r.cert_no, verificationHash: r.hash, revoked: r.revoked ?? false,

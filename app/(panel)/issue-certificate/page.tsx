@@ -7,11 +7,11 @@ import { certificateDesk } from '@/modules/certificates/documents'
 import { mayRevokeCertificate, skipsAccounts } from '@/modules/certificates/service'
 import { todayIST } from '@/modules/fees/plan'
 
-// Documents / Issue Certificate. Filters in the address: ?q=&stage=&fee=
-export default async function Page({ searchParams }: { searchParams: Promise<{ q?: string; stage?: string; fee?: string; period?: string }> }) {
+// Documents / Issue Certificate. Filters in the address: ?q=&stage=&fee=&period=&from=&to=&course=&dept=
+export default async function Page({ searchParams }: { searchParams: Promise<{ q?: string; stage?: string; fee?: string; period?: string; from?: string; to?: string; course?: string; dept?: string }> }) {
   const { actor, ok, isSuper } = await requirePage('Issue Certificate')
   const sp = await searchParams
-  const filters = { q: (sp.q ?? '').slice(0, 80), stage: sp.stage ?? '', fee: sp.fee ?? '', period: sp.period === 'this' || sp.period === 'next' ? sp.period : '' }
+  const filters = { q: (sp.q ?? '').slice(0, 80), stage: sp.stage ?? '', fee: sp.fee ?? '', period: sp.period === 'this' || sp.period === 'next' ? sp.period : '', from: (sp.from ?? '').slice(0, 10), to: (sp.to ?? '').slice(0, 10), course: (sp.course ?? '').slice(0, 36), dept: (sp.dept ?? '').slice(0, 36) }
   const data = await withTenant(actor, (tx) => certificateDesk(tx, actor, { list: 'issue', ...filters, today: todayIST(), branchId: actor.branchId }))
   return (
     <CertificateDesk list="issue" data={data} filters={filters} showBranch={isSuper && !actor.branchId}

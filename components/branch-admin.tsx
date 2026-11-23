@@ -15,6 +15,8 @@ import { useLocalList } from '@/components/use-local-list'
 export type BranchOpt = {
   id: string; code: string; name: string; city: string | null; address: string | null; phone: string | null
   state: string | null; pincode: string | null; email: string | null; certCode: string | null; websiteUrl: string | null; status: string; setupPct: number
+  /** all its websites, main one first (leads from any of them come here) */
+  websites?: string[]
 }
 
 const STATES = ['Punjab', 'Chandigarh', 'Haryana', 'Himachal Pradesh', 'Delhi', 'Jammu and Kashmir', 'Rajasthan', 'Uttar Pradesh', 'Uttarakhand']
@@ -92,11 +94,30 @@ function DetailsFields({ b, cityLocked, preview, certCode, setCertCode }: { b?: 
         <label>PIN code<span className="required-mark">*</span><input name="pincode" required inputMode="numeric" maxLength={6} pattern="[1-9][0-9]{5}" defaultValue={b?.pincode ?? ''} placeholder="141001" /></label>
         <label>Phone<span className="required-mark">*</span><input name="phone" type="tel" required defaultValue={b?.phone ?? ''} placeholder="10-digit mobile" /></label>
         <label>Branch e-mail (branch admin login)<span className="required-mark">*</span><input name="email" type="email" required defaultValue={b?.email ?? ''} placeholder="ludhiana@techcadd.com" /></label>
-        <label>Branch website<input name="websiteUrl" inputMode="url" autoComplete="off" defaultValue={b?.websiteUrl ?? ''} placeholder="https://…" />
-          <small className="reg-note">Leads sent from this website&apos;s forms come to this branch (Web Leads).</small></label>
       </div>
+      <WebsitesField initial={b?.websites?.length ? b.websites : b?.websiteUrl ? [b.websiteUrl] : []} />
       <label className="full-label">Full address<span className="required-mark">*</span><textarea name="address" required defaultValue={b?.address ?? ''} placeholder="Building, street, area" /></label>
     </>
+  )
+}
+
+/** The branch's websites: as many as it has (the first is the main one). Leads from any of their forms come here. */
+function WebsitesField({ initial }: { initial: string[] }) {
+  const [list, setList] = useState<string[]>(initial.length ? initial : [''])
+  return (
+    <div className="full-label branch-sites">
+      <span>Branch websites</span>
+      {list.map((v, i) => (
+        <div key={i} className="branch-site-row">
+          <input name="websiteUrls" inputMode="url" autoComplete="off" value={v} placeholder={i === 0 ? 'https://techcaddludhiana.com (main)' : 'https://another-site.com'} aria-label={`Website ${i + 1}`}
+            onChange={(e) => setList(list.map((x, k) => (k === i ? e.target.value : x)))} />
+          {i === 0 && list.length > 1 && <small className="status-badge status-blue" title="Shown where one website is shown">Main</small>}
+          {(list.length > 1 || v) && <button type="button" className="filter-button icon-only" aria-label={`Remove website ${i + 1}`} title="Remove this website" onClick={() => setList(list.length > 1 ? list.filter((_, k) => k !== i) : [''])}><X size={14} /></button>}
+        </div>
+      ))}
+      {list.length < 20 && <button type="button" className="filter-button" onClick={() => setList([...list, ''])}><Plus size={14} /> Add another website</button>}
+      <small className="reg-note">Leads sent from any of these websites&apos; forms come to this branch (Web Leads). A website can belong to one branch only.</small>
+    </div>
   )
 }
 
@@ -111,7 +132,7 @@ function NewBranchForm({ branches, onDone, onCancel }: { branches: BranchOpt[]; 
     e.preventDefault()
     const fd = new FormData(e.currentTarget)
     start(async () => {
-      const r = await createBranchAction({ name: g(fd, 'name') ?? '', city, address: g(fd, 'address') ?? '', state: g(fd, 'state') ?? '', pincode: g(fd, 'pincode') ?? '', phone: g(fd, 'phone') ?? '', email: g(fd, 'email') ?? '', certCode: certCode.trim() || null, websiteUrl: g(fd, 'websiteUrl') })
+      const r = await createBranchAction({ name: g(fd, 'name') ?? '', city, address: g(fd, 'address') ?? '', state: g(fd, 'state') ?? '', pincode: g(fd, 'pincode') ?? '', phone: g(fd, 'phone') ?? '', email: g(fd, 'email') ?? '', certCode: certCode.trim() || null, websiteUrls: fd.getAll('websiteUrls').map(String).map((v) => v.trim()).filter(Boolean) })
       if (!r.ok) return setError(r.error)
       onDone(r.data!.id, r.data!.code)
     })
@@ -180,7 +201,7 @@ function BranchDetail({ branch, roles, notify, onBack }: { branch: BranchOpt; ro
     e.preventDefault()
     const fd = new FormData(e.currentTarget)
     start(async () => {
-      const r = await updateBranchAction({ id: branch.id, name: g(fd, 'name') ?? '', address: g(fd, 'address') ?? '', state: g(fd, 'state') ?? '', pincode: g(fd, 'pincode') ?? '', phone: g(fd, 'phone') ?? '', email: g(fd, 'email') ?? '', certCode: certCode.trim() || null, websiteUrl: g(fd, 'websiteUrl') })
+      const r = await updateBranchAction({ id: branch.id, name: g(fd, 'name') ?? '', address: g(fd, 'address') ?? '', state: g(fd, 'state') ?? '', pincode: g(fd, 'pincode') ?? '', phone: g(fd, 'phone') ?? '', email: g(fd, 'email') ?? '', certCode: certCode.trim() || null, websiteUrls: fd.getAll('websiteUrls').map(String).map((v) => v.trim()).filter(Boolean) })
       if (!r.ok) return setError(r.error)
       setError(''); notify('Branch details saved'); await load()
     })

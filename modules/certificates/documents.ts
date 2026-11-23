@@ -37,12 +37,19 @@ export type CertDesk = {
   rows: CertDeskRow[]; total: number; /** amounts hidden (no "See their fees"): balance is 1 when something is due */ feesHidden: boolean; counts: Record<CertStage | 'due' | 'clear' | 'ready' | 'pending' | 'thisMonth' | 'nextMonth' | 'all', number>
   /** Only with a search, tab or filter on: the cards counted for what the list shows, and without any filter. */
   cards?: { filtered: Record<CardKey, number>; all: Record<CardKey, number> }
+  /** what the course and department filters offer: those of the students in this list */
+  options: { courses: { id: string; title: string }[]; departments: { id: string; name: string }[] }
 }
+
+/** The desk's filters: search, step, fees, completion month, and the issue date (from-to), course and department. */
+export type CertDeskQuery = { list: 'requests' | 'issue'; q?: string; stage?: string; fee?: string; period?: string; from?: string; to?: string; course?: string; dept?: string; today: string; branchId: string | null }
+const DAY = /^\d{4}-\d{2}-\d{2}$/
+const UUID = /^[0-9a-f-]{36}$/i
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const LIMIT = 300
 
-export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests' | 'issue'; q?: string; stage?: string; fee?: string; period?: string; today: string; branchId: string | null }): Promise<CertDesk> {
+export async function certificateDesk(tx: Tx, actor: Actor, q: CertDeskQuery): Promise<CertDesk> {
   assertCan(actor, 'read', 'certificate')
   const b = q.branchId
   const term = q.q?.trim()
@@ -80,6 +87,12 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
   if (q.stage === 'pending') filters.push(pending)
   if (q.fee === 'due') filters.push(sql`coalesce(fb.balance, 0) > 0`)
   if (q.fee === 'clear') filters.push(sql`coalesce(fb.balance, 0) <= 0`)
+  // the issue date as printed (a corrected one, else the day it was issued, India time): only issued certificates match
+  const issuedOn = sql`coalesce(ce.issued_on, (ce.issued_at at time zone 'Asia/Kolkata')::date)`
+  if (q.from && DAY.test(q.from)) filters.push(sql`ce.id is not null and ${issuedOn} >= ${q.from}::date`)
+  if (q.to && DAY.test(q.to)) filters.push(sql`ce.id is not null and ${issuedOn} <= ${q.to}::date`)
+  if (q.course && UUID.test(q.course)) filters.push(sql`r.course_id = ${q.course}::uuid`)
+  if (q.dept && UUID.test(q.dept)) filters.push(sql`r.department_id = ${q.dept}::uuid`)
   const filtered = sql.join(filters, sql` and `)
 
   const FROM = sql`
@@ -143,9 +156,17 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: { list: 'requests
     cards = { filtered: pick('now'), all: pick('all') }
   }
 
+  // the courses and departments of the students in this list (branch and list only), for the filters
+  const opts = (await tx.execute<{ kind: string; id: string; label: string }>(sql`
+    select distinct 'course' as kind, co.id::text as id, co.title as label ${FROM} where ${sql.join(where.slice(0, 2).concat(q.list === 'issue' ? [sql`${stageSql} in ('issued', 'revoked', 'approved', 'waiting')`] : []), sql` and `)} and co.id is not null
+    union
+    select distinct 'dept', d.id::text, d.name ${FROM} join departments d on d.id = r.department_id where ${sql.join(where.slice(0, 2).concat(q.list === 'issue' ? [sql`${stageSql} in ('issued', 'revoked', 'approved', 'waiting')`] : []), sql` and `)}
+    order by 3`)).rows
+  const options = { courses: opts.filter((o) => o.kind === 'course').map((o) => ({ id: o.id, title: o.label })), departments: opts.filter((o) => o.kind === 'dept').map((o) => ({ id: o.id, name: o.label })) }
+
   return {
     feesHidden: !money,
-    cards,
+    cards, options,
     total: num(c?.total),
     counts: { none: num(c?.none), waiting: num(c?.waiting), approved: num(c?.approved), rejected: num(c?.rejected), issued: num(c?.issued), revoked: num(c?.revoked), due: num(c?.due), clear: num(c?.clear), ready: num(c?.ready), pending: num(c?.pending), thisMonth: num(t?.this_month), nextMonth: num(t?.next_month), all: num(t?.all) },
     rows: rows.map((r): CertDeskRow => {

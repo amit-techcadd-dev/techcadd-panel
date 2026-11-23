@@ -33,7 +33,7 @@ const STAGE: Record<CertStage, { label: string; tone: string; what: string }> = 
 export function CertificateDesk({ list, data: d, filters, can, showBranch, scanPage }: {
   list: 'requests' | 'issue'
   data: CertDesk
-  filters: { q: string; stage: string; fee: string; period: string }
+  filters: { q: string; stage: string; fee: string; period: string; from: string; to: string; course: string; dept: string }
   /** skipAccounts: head office / branch manager, who issue without waiting for accounts. revoke, fix: head office only
    *  (fix: sets the course end date, attendance and capstone project itself, and issues). */
   can: { request: boolean; clear: boolean; issue: boolean; reject?: boolean; skipAccounts: boolean; revoke?: boolean; fix?: boolean; /** head office: correct a printed (locked) one */ correctLocked?: boolean }
@@ -128,6 +128,11 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
         <div className="col-controls">
           <form onSubmit={(e) => { e.preventDefault(); go({ q }) }}><label>Search<span className="cd-search"><Search size={15} /><input value={q} placeholder="Name, phone or registration no." onChange={(e) => setQ(e.target.value)} /></span></label></form>
           <label>Fees<select value={filters.fee} onChange={(e) => go({ fee: e.target.value })}><option value="">All</option><option value="clear">Fees clear</option><option value="due">Fees due</option></select></label>
+          <label>Course<select value={filters.course} onChange={(e) => go({ course: e.target.value })}><option value="">All courses</option>{d.options.courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
+          <label>Department<select value={filters.dept} onChange={(e) => go({ dept: e.target.value })}><option value="">All departments</option>{d.options.departments.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+          <label title="The date printed on the certificate; only issued certificates match">Issued from<input type="date" value={filters.from} max={filters.to || undefined} onChange={(e) => go({ from: e.target.value, ...(e.target.value && !filters.stage ? { stage: 'issued' } : {}) })} /></label>
+          <label title="The date printed on the certificate; only issued certificates match">Issued to<input type="date" value={filters.to} min={filters.from || undefined} onChange={(e) => go({ to: e.target.value, ...(e.target.value && !filters.stage ? { stage: 'issued' } : {}) })} /></label>
+          {(filters.course || filters.dept || filters.from || filters.to || filters.fee || filters.q) && <button type="button" className="filter-button" style={{ alignSelf: 'flex-end' }} onClick={() => { setQ(''); go({ q: '', fee: '', course: '', dept: '', from: '', to: '' }) }}>Clear filters</button>}
         </div>
       </div>
 
