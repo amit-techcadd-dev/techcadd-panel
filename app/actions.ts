@@ -15,6 +15,8 @@ import {
   deleteTemplate,
   issueCompletion,
   issueOffer,
+  lockInternLetter,
+  deleteInternLetter,
   listTemplates,
   registrationLetters,
   requestCompletion,
@@ -2619,6 +2621,20 @@ export async function updateInternshipAction(id: string, input: InternInput) {
     withTenant(actor, (tx) => updateInternship(tx, actor, id, input)),
   );
   if (res.ok) revalidatePath("/internships");
+  return res;
+}
+/** Lock an issued internship letter (it no longer changes with the template or the details). */
+export async function lockInternLetterAction(id: string, kind: "internship_offer" | "internship_completion") {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => lockInternLetter(tx, actor, id, kind)));
+  if (res.ok) { revalidatePath("/internships"); revalidatePath("/internship-complete"); }
+  return res;
+}
+/** Delete an issued internship letter so it can be issued again (with why). */
+export async function deleteInternLetterAction(id: string, kind: "internship_offer" | "internship_completion", reason: string) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => deleteInternLetter(tx, actor, id, kind, reason)));
+  if (res.ok) { revalidatePath("/internships"); revalidatePath("/internship-complete"); }
   return res;
 }
 export async function issueOfferAction(id: string) {

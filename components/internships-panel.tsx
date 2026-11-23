@@ -6,8 +6,8 @@
 import { useState, useTransition } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { Ban, FileBadge, FileText, Pencil, Plus, Search, Send } from 'lucide-react'
-import { cancelInternshipAction, createInternshipAction, issueCompletionAction, issueOfferAction, removeRecordAction, requestCompletionAction, updateInternshipAction } from '@/app/actions'
+import { Ban, FileBadge, FileText, Lock, Pencil, Plus, Search, Send } from 'lucide-react'
+import { cancelInternshipAction, createInternshipAction, deleteInternLetterAction, issueCompletionAction, issueOfferAction, lockInternLetterAction, removeRecordAction, requestCompletionAction, updateInternshipAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
@@ -126,7 +126,16 @@ export function InternshipsPanel({ page, data, fromReg, templates, companies, fi
                     <div className="row-actions" style={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
                       <Link className="filter-button" href={`/letters/${r.id}/internship_offer`} target="_blank" title={r.offerIssuedAt ? `Issued ${day(r.offerIssuedAt)}` : 'A draft until it is issued'}><FileText size={14} /> Selection letter</Link>
                       {(r.status === 'completion_requested' || r.status === 'completed') && <Link className="filter-button" href={`/letters/${r.id}/internship_completion`} target="_blank" title={r.completedAt ? `Issued ${day(r.completedAt)}` : 'A draft until it is issued'}><FileBadge size={14} /> Completion</Link>}
-                      {open && (can.edit ?? can.request) && <button type="button" className="filter-button icon-only" title="Edit the intern's details" aria-label={`Edit ${r.name}`} onClick={() => setForm({ row: r })}><Pencil size={14} /></button>}
+                      {(open || (r.status === 'completed' && !r.completionLocked)) && (can.edit ?? can.request) && <button type="button" className="filter-button icon-only" title={r.offerIssuedAt && !r.offerLocked ? 'Edit the details or the letter template: the issued letters (not locked) are made again' : "Edit the intern's details"} aria-label={`Edit ${r.name}`} onClick={() => setForm({ row: r })}><Pencil size={14} /></button>}
+                      {/* an issued letter: Lock it (then it no longer changes), or once locked, delete it to issue it again */}
+                      {r.offerIssuedAt && (r.offerLocked
+                        ? <span className="status-badge status-slate" title="Selection letter locked: it no longer changes. To change it, delete it and issue it again."><Lock size={11} /> Selection locked</span>
+                        : can.issue && <button type="button" className="filter-button" disabled={pending} title="Lock the selection letter: after this it no longer changes with the template or the details" onClick={() => act(r.id, () => lockInternLetterAction(r.id, 'internship_offer'), `Selection letter of ${r.name} locked`)}><Lock size={14} /> Lock selection</button>)}
+                      {r.offerIssuedAt && r.offerLocked && r.status === 'offer_issued' && can.issue && <DeleteButton askReason word="Delete & re-issue" what={`the selection letter of ${r.name}`} text="The issued selection letter is deleted; the intern goes back to “selection letter to issue”. Correct the details or template, then issue it again." done="Selection letter deleted: issue it again" run={(why) => deleteInternLetterAction(r.id, 'internship_offer', why)} onDone={() => router.refresh()} />}
+                      {r.completedAt && (r.completionLocked
+                        ? <span className="status-badge status-slate" title="Completion certificate locked: it no longer changes. To change it, delete it and issue it again."><Lock size={11} /> Completion locked</span>
+                        : can.issue && <button type="button" className="filter-button" disabled={pending} title="Lock the completion certificate: after this it no longer changes with the template or the details" onClick={() => act(r.id, () => lockInternLetterAction(r.id, 'internship_completion'), `Completion certificate of ${r.name} locked`)}><Lock size={14} /> Lock completion</button>)}
+                      {r.completedAt && r.completionLocked && can.issue && <DeleteButton askReason word="Delete & re-issue" what={`the completion certificate of ${r.name}`} text="The issued completion certificate is deleted; it goes back to “completion requested”. Correct the details or template, then issue it again." done="Completion certificate deleted: issue it again" run={(why) => deleteInternLetterAction(r.id, 'internship_completion', why)} onDone={() => router.refresh()} />}
                       {r.status === 'offer_requested' && can.issue && <button type="button" className="button primary small" disabled={pending} onClick={() => act(r.id, () => issueOfferAction(r.id), `Selection letter issued to ${r.name}`)}>{busy === r.id ? 'Issuing…' : 'Issue selection letter'}</button>}
                       {r.status === 'offer_issued' && can.request && <button type="button" className="button primary small" disabled={pending} onClick={() => setCompleting(r)}><Send size={13} /> Request completion</button>}
                       {r.status === 'completion_requested' && can.issue && <button type="button" className="button primary small" disabled={pending} onClick={() => act(r.id, () => issueCompletionAction(r.id), `Completion certificate issued to ${r.name}`)}>{busy === r.id ? 'Issuing…' : 'Issue completion certificate'}</button>}
@@ -172,7 +181,10 @@ function InternForm({ row, prefill, templates, companies, onClose, onDone }: { r
         const input = { ...f, companyId, stipend: paid && stipend.trim() ? Math.round(Number(stipend) * 100) : null }
         const res = row ? await updateInternshipAction(row.id, input) : await createInternshipAction(input)
         if (!res.ok) return setErr(res.error)
-        onDone(row ? 'Intern saved' : `Intern added (${(res as { data?: string }).data}). The selection letter is ready to issue.`)
+        const made = row ? (res as { data?: { remade: string[]; locked: string[] } }).data : undefined
+        onDone(row
+          ? `Intern saved${made?.remade.length ? `: the issued ${made.remade.join(' and ')} made again` : ''}${made?.locked.length ? `. The ${made.locked.join(' and ')} is locked and did not change (delete it and issue it again)` : ''}`
+          : `Intern added (${(res as { data?: string }).data}). The selection letter is ready to issue.`)
       }) }}>
         <p className="section-hint">{prefill ? 'Filled in from the registration; add the role, stipend, hours and place the letter needs.' : 'Everything here fills the letters by itself.'} Fields left empty show as a gap in the letter, so fill what the letter needs.</p>
         <div className="wl-form" style={{ marginBottom: 12 }}>

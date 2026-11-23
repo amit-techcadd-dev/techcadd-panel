@@ -6,7 +6,7 @@ import { eq, sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
 import { branches, internships, users } from '../lib/db/schema'
 import { applyTenant, type Actor } from '../lib/db/withTenant'
-import { companyArt, createInternship, createTemplate, deleteTemplate, issueOffer, letterFor, lettersFromRegistrations, listCompanies, listTemplates, resetTemplate, saveCompany, saveTemplate, setRegistrationLetters, templateBody } from '../modules/letters/service'
+import { companyArt, createInternship, createTemplate, deleteInternLetter, deleteTemplate, issueOffer, letterFor, lockInternLetter, updateInternship, lettersFromRegistrations, listCompanies, listTemplates, resetTemplate, saveCompany, saveTemplate, setRegistrationLetters, templateBody } from '../modules/letters/service'
 import { createRegistration } from '../modules/registrations/service'
 import { departments } from '../lib/db/schema'
 
@@ -97,6 +97,29 @@ async function main() {
       await issueOffer(tx, manager, intern.id)
       const [issued] = await tx.select({ text: internships.offerText }).from(internships).where(eq(internships.id, intern.id))
       check('issuing freezes the company\'s wording', !!issued.text?.includes('welcome to Syntax Developer'))
+
+      // an issued letter, not locked yet: a new template or new details make it again (with its issue date)
+      await applyTenant(tx, head)
+      const tpl2 = await createTemplate(tx, head, 'internship_offer', 'Second wording', syntax.id)
+      await saveTemplate(tx, head, 'internship_offer', tpl2, '# SECOND {{name}} as {{designation}} on {{date}}', 'Second wording', syntax.id)
+      await applyTenant(tx, manager)
+      const text = async () => (await tx.select({ t: internships.offerText, s: internships.status }).from(internships).where(eq(internships.id, intern.id)))[0]
+      const before = await text()
+      const r1 = await updateInternship(tx, manager, intern.id, { ...base, companyId: syntax.id, offerTemplateId: tpl2 })
+      const after1 = await text()
+      check('changing the template of an issued (not locked) letter makes it again', !!after1.t?.startsWith('# SECOND Ira Intern as Web Intern') && r1.remade.includes('selection letter') && after1.t !== before.t, after1.t?.slice(0, 80))
+      await updateInternship(tx, manager, intern.id, { ...base, designation: 'Design Intern', companyId: syntax.id, offerTemplateId: tpl2 })
+      check('editing the details changes it too', !!(await text()).t?.includes('as Design Intern'))
+      await lockInternLetter(tx, manager, intern.id, 'internship_offer')
+      const r2 = await updateInternship(tx, manager, intern.id, { ...base, designation: 'Other Intern', companyId: syntax.id, offerTemplateId: synTpl })
+      const after2 = await text()
+      check('a locked letter no longer changes (and says so)', !!after2.t?.includes('as Design Intern') && r2.locked.includes('selection letter') && !r2.remade.length)
+      await throws('deleting needs a reason', () => deleteInternLetter(tx, manager, intern.id, 'internship_offer', ''), /why/)
+      await deleteInternLetter(tx, manager, intern.id, 'internship_offer', 'Wrong role printed')
+      const gone = await text()
+      check('delete: back to waiting for the selection letter, text removed', gone.s === 'offer_requested' && gone.t === null)
+      await issueOffer(tx, manager, intern.id)
+      check('issued again with the current template and details', !!(await text()).t?.includes('welcome to Syntax Developer') && (await text()).s === 'offer_issued')
 
       // a registration says which company its letters come from; setting up the intern takes it over
       const [dept] = await tx.select().from(departments).limit(1)

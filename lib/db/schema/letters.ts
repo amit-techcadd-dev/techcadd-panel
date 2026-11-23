@@ -80,6 +80,11 @@ export const internships = pgTable('internships', {
   completedBy: uuid('completed_by').references(() => users.id),
   completedAt: timestamp('completed_at', { withTimezone: true }),
   completionText: text('completion_text'), // the certificate as issued (frozen)
+  // locked: the issued letter no longer changes with its template or the details (delete it and issue again to change it)
+  offerLockedAt: timestamp('offer_locked_at', { withTimezone: true }),
+  offerLockedBy: uuid('offer_locked_by').references(() => users.id),
+  completionLockedAt: timestamp('completion_locked_at', { withTimezone: true }),
+  completionLockedBy: uuid('completion_locked_by').references(() => users.id),
   cancelReason: text('cancel_reason'),
 },
   (t) => [index('internships_branch_idx').on(t.branchId, t.status, t.toDate), uniqueIndex('internships_ref_uq').on(t.refNo), uniqueIndex('internships_registration_uq').on(t.registrationId).where(sql`registration_id IS NOT NULL AND status <> 'cancelled'`)])

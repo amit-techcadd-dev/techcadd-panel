@@ -322,21 +322,92 @@ export async function createInternship(tx: Tx, actor: Actor, raw: InternInput) {
   return row
 }
 
-/** Corrects an intern's details; an issued letter keeps its frozen text. */
+/**
+ * Corrects an intern's details (and the letter templates). An issued letter that is not locked is made again from the
+ * new template and details, with its own issue date; a locked one keeps its text (delete it and issue it again).
+ * Returns which issued letters were made again and which are locked.
+ */
 export async function updateInternship(tx: Tx, actor: Actor, id: string, raw: InternInput) {
   assertCan(actor, 'update', 'internship')
   const v = internInput.parse(raw)
   const [cur] = await tx.select().from(internships).where(eq(internships.id, id)).for('update')
   if (!cur) throw new Error('Intern not found')
-  if (cur.status === 'completed' || cur.status === 'cancelled') throw new Error(`This internship is ${cur.status}`)
+  if (cur.status === 'cancelled') throw new Error('This internship is cancelled')
+  if (cur.status === 'completed' && cur.completionLockedAt) throw new Error('The completion certificate is locked: delete it and issue it again to change anything')
   const { wantsOffer: _w, registrationId: _r, ...rest } = v
   const companyId = await companyOr(tx, v.companyId)
   await checkTemplates(tx, companyId, [v.offerTemplateId, v.completionTemplateId])
   await tx.update(internships).set({ ...rest, companyId, gender: v.gender ?? null }).where(eq(internships.id, id))
-  await audit(tx, actor, { action: 'update', entity: 'internship', entityId: id })
+  const remade = await remakeIssued(tx, id)
+  await audit(tx, actor, { action: 'update', entity: 'internship', entityId: id, after: { remade: remade.remade, locked: remade.locked } })
+  return remade
 }
 
-async function render(tx: Tx, i: InternRow, kind: LetterKind) {
+/** The day (India) a letter was issued: the date it prints. */
+const issuedDay = (d: Date | null) => (d ? new Date(d.getTime() + 5.5 * 3600_000).toISOString().slice(0, 10) : todayIST())
+const missing = (text: string) => text.includes('\u27e6')
+
+/** Makes the issued letters that are not locked again from their template and the details (keeping their issue date). */
+async function remakeIssued(tx: Tx, id: string) {
+  const [i] = await tx.select().from(internships).where(eq(internships.id, id))
+  const remade: string[] = [], locked: string[] = []
+  if (i.offerText) {
+    if (i.offerLockedAt) locked.push('selection letter')
+    else {
+      const text = await render(tx, i, 'internship_offer', issuedDay(i.offerIssuedAt))
+      if (missing(text)) throw new Error('The selection letter is issued: fill in every detail its template needs')
+      await tx.update(internships).set({ offerText: text }).where(eq(internships.id, id))
+      remade.push('selection letter')
+    }
+  }
+  if (i.completionText) {
+    if (i.completionLockedAt) locked.push('completion certificate')
+    else {
+      const text = await render(tx, i, 'internship_completion', issuedDay(i.completedAt))
+      if (missing(text)) throw new Error('The completion certificate is issued: fill in every detail its template needs')
+      await tx.update(internships).set({ completionText: text }).where(eq(internships.id, id))
+      remade.push('completion certificate')
+    }
+  }
+  return { remade, locked }
+}
+
+/** Locks an issued letter: it no longer changes with the template or the details. */
+export async function lockInternLetter(tx: Tx, actor: Actor, id: string, rawKind: string) {
+  assertCan(actor, 'approve', 'internship')
+  const kind = kindOf(rawKind)
+  const i = await lock(tx, id)
+  if (kind === 'internship_offer') {
+    if (!i.offerText) throw new Error('The selection letter is not issued yet')
+    if (!i.offerLockedAt) await tx.update(internships).set({ offerLockedAt: new Date(), offerLockedBy: actor.userId }).where(eq(internships.id, id))
+  } else {
+    if (!i.completionText) throw new Error('The completion certificate is not issued yet')
+    if (!i.completionLockedAt) await tx.update(internships).set({ completionLockedAt: new Date(), completionLockedBy: actor.userId }).where(eq(internships.id, id))
+  }
+  await audit(tx, actor, { action: 'lock_letter', entity: 'internship', entityId: id, after: { kind } })
+}
+
+/**
+ * Deletes an issued letter so it can be issued again: the selection letter goes back to "waiting to be issued" (only
+ * before the completion is asked for), the completion certificate back to "completion requested". Why is asked.
+ */
+export async function deleteInternLetter(tx: Tx, actor: Actor, id: string, rawKind: string, reason: string) {
+  assertCan(actor, 'approve', 'internship')
+  const kind = kindOf(rawKind)
+  if ((reason ?? '').trim().length < 3) throw new Error('Write why it is deleted')
+  const i = await lock(tx, id)
+  if (kind === 'internship_offer') {
+    if (!i.offerText) throw new Error('The selection letter is not issued')
+    if (i.status !== 'offer_issued') throw new Error('The completion certificate is already asked for: the selection letter can no longer be deleted')
+    await tx.update(internships).set({ status: 'offer_requested', offerText: null, offerIssuedAt: null, offerIssuedBy: null, offerLockedAt: null, offerLockedBy: null }).where(eq(internships.id, id))
+  } else {
+    if (i.status !== 'completed' || !i.completionText) throw new Error('The completion certificate is not issued')
+    await tx.update(internships).set({ status: 'completion_requested', completionText: null, completedAt: null, completedBy: null, completionLockedAt: null, completionLockedBy: null }).where(eq(internships.id, id))
+  }
+  await audit(tx, actor, { action: 'delete_letter', entity: 'internship', entityId: id, before: { kind, text: kind === 'internship_offer' ? i.offerText : i.completionText }, after: { reason: reason.trim() } })
+}
+
+async function render(tx: Tx, i: InternRow, kind: LetterKind, letterDate = todayIST()) {
   const [b] = await tx.select({ name: branches.name, address: branches.address, city: branches.city }).from(branches).where(eq(branches.id, i.branchId))
   const body = await templateBody(tx, kind, kind === 'internship_offer' ? i.offerTemplateId : i.completionTemplateId, i.companyId)
   const [co] = await tx.select({ name: letterCompanies.name, legalName: letterCompanies.legalName, contactPhone: letterCompanies.contactPhone, contactEmail: letterCompanies.contactEmail }).from(letterCompanies).where(eq(letterCompanies.id, i.companyId))
@@ -346,7 +417,7 @@ async function render(tx: Tx, i: InternRow, kind: LetterKind) {
   // training and working location not set on the intern follow the branch
   const place = b ? branchPlace(b) : null
   const withDates = place ? { ...dated, trainingLocation: dated.trainingLocation || place.training || null, workLocation: dated.workLocation || place.work || null } : dated
-  return fill(body, variablesFor(withDates as InternRow, `techcadd ${(b?.name ?? '').replace(/^techcadd\s*/i, '')}`.trim(), todayIST(), c, co))
+  return fill(body, variablesFor(withDates as InternRow, `techcadd ${(b?.name ?? '').replace(/^techcadd\s*/i, '')}`.trim(), letterDate, c, co))
 }
 
 const lock = async (tx: Tx, id: string) => {
@@ -404,6 +475,8 @@ export type InternListRow = {
   id: string; refNo: string; name: string; phone: string | null; designation: string; branch: string; company: string
   fromDate: string; toDate: string; daysLeft: number; status: string; stipend: number | null
   offerIssuedAt: string | null; completionRequestedAt: string | null; completedAt: string | null; cancelReason: string | null
+  /** issued letters locked (they no longer change; delete and issue again to change) */
+  offerLocked: boolean; completionLocked: boolean
   input: InternInput // to edit the details
 }
 
@@ -441,6 +514,7 @@ export async function listInternships(tx: Tx, actor: Actor, q: { tab: string; q?
       id: String(r.id), refNo: String(r.ref_no), name: String(r.name), phone: (r.phone as string) ?? null, designation: String(r.designation), branch: String(r.branch_name), company: String(r.company_name),
       fromDate: d(r.from_date)!, toDate: d(r.to_date)!, daysLeft: Number(r.days_left), status: String(r.status), stipend: r.stipend == null ? null : Number(r.stipend),
       offerIssuedAt: ts(r.offer_issued_at), completionRequestedAt: ts(r.completion_requested_at), completedAt: ts(r.completed_at), cancelReason: (r.cancel_reason as string) ?? null,
+      offerLocked: !!r.offer_locked_at, completionLocked: !!r.completion_locked_at,
       input: {
         name: String(r.name), gender: (r.gender as 'male' | 'female' | 'other') ?? null, phone: r.phone as string, email: r.email as string, address: r.address as string,
         designation: String(r.designation), domain: r.domain as string, trainingFrom: d(r.training_from), trainingTo: d(r.training_to), trainingLocation: (r.training_location as string) || branchPlace({ name: r.branch_name as string, address: r.branch_address as string, city: r.branch_city as string }).training,
