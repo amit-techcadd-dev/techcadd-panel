@@ -275,6 +275,10 @@ export type RosterRow = { registrationId: string; regNo: string; name: string; p
   notJoined: boolean
   /** the student's own course (may differ from the batch's) */
   course: string | null
+  /** attendance in this batch from the joining date to today: class days in that time (the batch's class days, and any
+   * other day a class was held), present on how many, and how many the trainer has marked. pct = present / class days,
+   * so a day not marked counts as not present. */
+  classDays: number; presentDays: number; markedDays: number
   /** the project's title and tools as the student (or trainer) gave them */
   capstoneTitle: string | null; capstoneTools: string | null }
 
@@ -284,19 +288,34 @@ export async function batchRoster(tx: Tx, actor: Actor, batchId: string, date?: 
   await assertBatchAccess(tx, actor, batchId) // a trainer: their own batches' rosters only
   const d = date ? isoDate.parse(date) : null
   const [session] = d ? await tx.select().from(classSessions).where(and(eq(classSessions.batchId, batchId), eq(classSessions.sessionDate, d))) : []
-  const res = await tx.execute<{ registration_id: string; reg_no: string; name: string; pct: number; avg_score: number | null; graded: number; present: boolean | null; capstone_id: string | null; capstone_approved: boolean | null; capstone_title: string | null; capstone_tools: string | null; joined_on: string; course: string | null }>(sql`
-    select m.registration_id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, a.pct, sc.avg_score, coalesce(sc.graded, 0) as graded,
+  const today = todayIST()
+  const res = await tx.execute<{ registration_id: string; reg_no: string; name: string; avg_score: number | null; graded: number; present: boolean | null; capstone_id: string | null; capstone_approved: boolean | null; capstone_title: string | null; capstone_tools: string | null; joined_on: string; course: string | null; class_days: number; present_days: number; marked_days: number }>(sql`
+    select m.registration_id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, sc.avg_score, coalesce(sc.graded, 0) as graded,
+      cd.n as class_days, coalesce(pa.present, 0) as present_days, coalesce(pa.marked, 0) as marked_days,
       coalesce(r.joining_date, r.enrollment_date)::text as joined_on, (select c.title from courses c where c.id = r.course_id) as course,
       (select t.present from attendance t where t.session_id = ${session?.id ?? null}::uuid and t.registration_id = r.id) as present,
       cap.id as capstone_id, (cap.approved_at is not null) as capstone_approved, cap.title as capstone_title, cap.tools as capstone_tools
     from batch_members m join registrations r on r.id = m.registration_id join persons p on p.id = r.person_id
-    join v_attendance_pct a on a.registration_id = r.id
+    join batches b on b.id = m.batch_id
+    -- from the joining date (not before the batch started) up to today
+    cross join lateral (select greatest(coalesce(r.joining_date, r.enrollment_date), coalesce(b.start_date, coalesce(r.joining_date, r.enrollment_date))) as start) st
+    -- class days in that time: the batch's weekdays, plus any day a class of the batch was actually held
+    cross join lateral (select count(*)::int as n from (
+        select g::date as d from generate_series(st.start, ${today}::date, interval '1 day') g
+          where b.days is not null and extract(isodow from g)::int = any(b.days)
+        union
+        select s.session_date from class_sessions s where s.batch_id = b.id and s.session_date between st.start and ${today}::date
+      ) x) cd
+    left join lateral (select count(*) filter (where t.present)::int as present, count(*)::int as marked
+      from attendance t join class_sessions s on s.id = t.session_id
+      where t.registration_id = r.id and s.batch_id = b.id and s.session_date between st.start and ${today}::date) pa on true
     left join lateral (select round(100.0 * avg(g.score::numeric / g.max_score))::int as avg_score, count(*)::int as graded from assessments g where g.registration_id = r.id and g.kind <> 'capstone' and g.max_score > 0) sc on true
     left join lateral (select x.id, x.approved_at, x.title, x.tools from assessments x where x.registration_id = r.id and x.kind = 'capstone' order by x.created_at desc limit 1) cap on true
     where m.batch_id = ${batchId} order by name`)
   return {
     sessionId: session?.id ?? null,
-    rows: res.rows.map((r) => ({ registrationId: r.registration_id, regNo: r.reg_no, name: r.name, pct: r.pct, avgScore: r.avg_score, graded: r.graded, present: r.present, capstoneId: r.capstone_id, capstoneApproved: !!r.capstone_approved, capstoneTitle: r.capstone_title, capstoneTools: r.capstone_tools, joinedOn: r.joined_on, notJoined: !!d && r.joined_on > d, course: r.course })),
+    rows: res.rows.map((r) => ({ registrationId: r.registration_id, regNo: r.reg_no, name: r.name, pct: r.class_days ? Math.round((100 * r.present_days) / r.class_days) : 0,
+      classDays: r.class_days, presentDays: r.present_days, markedDays: r.marked_days, avgScore: r.avg_score, graded: r.graded, present: r.present, capstoneId: r.capstone_id, capstoneApproved: !!r.capstone_approved, capstoneTitle: r.capstone_title, capstoneTools: r.capstone_tools, joinedOn: r.joined_on, notJoined: !!d && r.joined_on > d, course: r.course })),
   }
 }
 

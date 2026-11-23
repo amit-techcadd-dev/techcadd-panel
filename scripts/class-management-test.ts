@@ -6,6 +6,7 @@ import { db, pool } from '../lib/db/client'
 import { branches, courses, departments, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { addBatchMember, batchRoster, createBatch, createSession, markAttendance, setBatchTrainer } from '../modules/academics/service'
+import { todayIST } from '../lib/ist'
 import { createRegistration } from '../modules/registrations/service'
 import { batchStudentSyllabus, markMyTopic, setDayTopics, setStudentTopics } from '../modules/teaching/service'
 import { myStudy } from '../modules/portal/study'
@@ -66,6 +67,13 @@ async function main() {
       const pct = async (id: string) => (await tx.execute<{ pct: number; sessions_total: number }>(sql`select pct, sessions_total from v_attendance_pct where registration_id = ${id}`)).rows[0]
       check('late joiner: 1 class, 100%', (await pct(r2.id)).sessions_total === 1 && (await pct(r2.id)).pct === 100, JSON.stringify(await pct(r2.id)))
       check('early joiner: 2 classes, 50%', (await pct(r1.id)).sessions_total === 2 && (await pct(r1.id)).pct === 50, JSON.stringify(await pct(r1.id)))
+      // the batch's roster: from the joining date to today, every class day counts (a day not marked = not present)
+      const weekdays = (from: string) => { let n = 0; for (let d = new Date(`${from}T00:00:00Z`); d.toISOString().slice(0, 10) <= todayIST(); d.setUTCDate(d.getUTCDate() + 1)) if (d.getUTCDay() >= 1 && d.getUTCDay() <= 5) n++; return n }
+      const roll = (await batchRoster(tx, trainer, x.id)).rows
+      const early = roll.find((r) => r.registrationId === r1.id)!, late = roll.find((r) => r.registrationId === r2.id)!
+      check('class days run from the joining date to today (Mon-Fri batch)', early.classDays === weekdays('2026-09-01') && late.classDays === weekdays('2026-10-10'), `${early.classDays}/${weekdays('2026-09-01')} ${late.classDays}/${weekdays('2026-10-10')}`)
+      check('the % is present ÷ class days, so a few marked days do not show 100%', late.presentDays === 1 && late.pct === Math.round(100 / late.classDays) && late.pct < 100, JSON.stringify({ p: late.pct, d: late.classDays }))
+      check('the days not marked yet are counted', early.markedDays === 2 && early.classDays - early.markedDays > 0)
       // a mark from before the joining date that is already there (old data) does not count
       await tx.execute(sql`reset role`)
       await tx.execute(sql`insert into attendance (session_id, registration_id, branch_id, present) values (${s.id}, ${r2.id}, ${b.id}, false)`)

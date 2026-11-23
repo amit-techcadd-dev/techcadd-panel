@@ -14,6 +14,7 @@ import { addBatchMemberAction, removeBatchMemberAction, setBatchTrainerAction, a
 import { Err, Modal } from '@/components/modal'
 import { Picker } from '@/components/picker'
 import type { RosterRow } from '@/modules/academics/service'
+import { AttendanceCell } from '@/components/trainer-panel'
 import { namedProject } from '@/lib/project-title'
 import type { Catalogs } from '@/modules/catalog/service'
 import type { IncomingTrainerRequest, OutgoingTrainerRequest, TrainerOption } from '@/modules/academics/trainer-requests'
@@ -124,7 +125,7 @@ export function AttendancePanel({
                   <tr key={r.registrationId}>
                     <td><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.regNo}</span></div>
                       {canTakeOut && !batch?.otherBranch && <DeleteButton word="Take out" icon={<UserMinus size={14} />} what={`${r.name} from the batch`} text={`${r.name} leaves this batch. Their attendance and marks stay on their record.`} done={`${r.name} taken out of the batch`} run={() => removeBatchMemberAction(batchId, r.registrationId)} onDone={() => router.refresh()} />}</div></td>
-                    <td>{r.pct}%</td>
+                    <td><AttendanceCell r={r} /></td>
                     <td>{r.avgScore != null ? `${r.avgScore}%` : '—'}{r.graded > 0 && <small>{r.graded} graded</small>}{canGrade && <button className="filter-button" style={{ marginLeft: 6 }} onClick={() => setGrading(r)}>Grade</button>}</td>
                     <td>{r.notJoined ? <small title="Attendance counts from the joining date">Joins {r.joinedOn}</small> : <input type="checkbox" disabled={!canMark} checked={marks[r.registrationId] ?? true} onChange={(e) => setMarks((m) => ({ ...m, [r.registrationId]: e.target.checked }))} aria-label={`Present: ${r.name}`} />}</td>
                     <td>

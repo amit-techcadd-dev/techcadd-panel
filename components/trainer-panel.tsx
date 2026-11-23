@@ -595,7 +595,7 @@ function StudentsTab({ roster, onChanged }: { roster: RosterRow[]; onChanged: (m
           <tr key={r.registrationId}>
             <td><strong>{r.name}</strong><small style={{ display: 'block' }}>{r.regNo}{r.course ? ` · ${r.course}` : ''}</small></td>
             <td title="Attendance counts from this day">{fmt(r.joinedOn)}</td>
-            <td><span className={`status-badge status-${r.pct >= 80 ? 'green' : r.pct >= 60 ? 'amber' : 'red'}`}><span className="status-dot" />{r.pct}%</span></td>
+            <td><AttendanceCell r={r} /></td>
             <td>{r.avgScore == null ? '—' : `${r.avgScore}% (${r.graded} graded)`}</td>
             <td>{r.capstoneId ? <><strong>{r.capstoneTitle ?? 'Untitled'}</strong>{r.capstoneTools && <small style={{ display: 'block' }}>{r.capstoneTools}</small>}</> : <small>Not sent yet</small>}</td>
             <td>{r.capstoneApproved ? <span className="status-badge status-green"><span className="status-dot" />Approved</span>
@@ -605,6 +605,18 @@ function StudentsTab({ roster, onChanged }: { roster: RosterRow[]; onChanged: (m
       </table></div>
       {checking && <ApproveProject r={checking} onClose={() => setChecking(null)} onDone={() => { setChecking(null); onChanged(`${checking.name}’s project approved: it prints on the project certificate`) }} />}
     </>
+  )
+}
+
+/** Attendance from the joining date to today: the %, then "present of class days" and how many days are not marked yet. */
+export function AttendanceCell({ r }: { r: Pick<RosterRow, 'pct' | 'classDays' | 'presentDays' | 'markedDays' | 'joinedOn'> }) {
+  const unmarked = Math.max(0, r.classDays - r.markedDays)
+  const tip = `From the joining date (${fmt(r.joinedOn)}) to today: ${r.classDays} class day${r.classDays === 1 ? '' : 's'}, present on ${r.presentDays}, absent on ${r.markedDays - r.presentDays}${unmarked ? `, ${unmarked} not marked yet (counted as not present)` : ''}.`
+  return (
+    <span title={tip} style={{ cursor: 'help' }}>
+      <span className={`status-badge status-${r.pct >= 80 ? 'green' : r.pct >= 60 ? 'amber' : 'red'}`}><span className="status-dot" />{r.classDays ? `${r.pct}%` : '—'}</span>
+      <small style={{ display: 'block', marginTop: 3 }}>{r.classDays ? `${r.presentDays} of ${r.classDays} days` : 'No class day yet'}{unmarked ? <span className="text-amber"> · {unmarked} not marked</span> : null}</small>
+    </span>
   )
 }
 
