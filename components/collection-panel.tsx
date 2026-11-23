@@ -34,6 +34,33 @@ function presets(today: string): [string, string, string][] {
   ]
 }
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const pad = (n: number) => String(n).padStart(2, '0')
+const lastDay = (y: number, m: number) => new Date(y, m, 0).getDate() // m: 1-12
+/**
+ * The Month / Year filters over the From-To dates. Year "2026" = Jan-Dec 2026, "fy:2026" = financial year Apr 2026 -
+ * Mar 2027; a month with a year = that month. The end never goes past today. What the current From-To matches is shown.
+ */
+function monthYear(from: string, to: string, today: string) {
+  const [fy, fm] = from.split('-').map(Number)
+  const [ty, tm] = to.split('-').map(Number)
+  const cap = (d: string) => (d > today ? today : d)
+  const isMonth = fy === ty && fm === tm && from.endsWith('-01') && (to === cap(`${ty}-${pad(tm)}-${pad(lastDay(ty, tm))}`))
+  const isYear = from === `${fy}-01-01` && to === cap(`${fy}-12-31`)
+  const isFy = from === `${fy}-04-01` && to === cap(`${fy + 1}-03-31`)
+  return { month: isMonth ? String(fm) : '', year: isMonth || isYear ? String(fy) : isFy ? `fy:${fy}` : '', cap }
+}
+function rangeOf(year: string, month: string, today: string): [string, string] | null {
+  const cap = (d: string) => (d > today ? today : d)
+  if (!year) return null
+  if (year.startsWith('fy:')) { const y = Number(year.slice(3)); return month ? null : [`${y}-04-01`, cap(`${y + 1}-03-31`)] }
+  const y = Number(year)
+  if (!month) return [`${y}-01-01`, cap(`${y}-12-31`)]
+  const m = Number(month)
+  const start = `${y}-${pad(m)}-01`
+  return start > today ? null : [start, cap(`${y}-${pad(m)}-${pad(lastDay(y, m))}`)]
+}
+
 /** What the "per day / month" chart can show: the money collected, or the students who stopped and their unpaid fees. */
 const SHOW = [
   { key: 'total', label: 'Money collected', money: true },
@@ -91,6 +118,24 @@ export function CollectionPanel({ report: r, today, branchId, modeId, paymentMod
           {ps.map(([label, f, t]) => <button key={label} type="button" className={active === label ? 'on' : ''} onClick={() => go({ from: f, to: t })}>{label}</button>)}
         </div>
         <div className="col-controls">
+          {(() => {
+            const now = Number(today.slice(0, 4))
+            const years = Array.from({ length: 7 }, (_, k) => now - k)
+            const sel = monthYear(r.from, r.to, today)
+            const pick = (year: string, month: string) => { const x = rangeOf(year, month, today); if (x) go({ from: x[0], to: x[1] }) }
+            const yearOfMonth = sel.year && !sel.year.startsWith('fy:') ? sel.year : String(now)
+            return (<>
+              <label>Month<select value={sel.month} onChange={(e) => (e.target.value ? pick(yearOfMonth, e.target.value) : pick(yearOfMonth, ''))} aria-label="Month">
+                <option value="">{sel.month ? 'Whole year' : 'Any month'}</option>
+                {MONTHS.map((m, k) => <option key={m} value={k + 1} disabled={`${yearOfMonth}-${pad(k + 1)}-01` > today}>{m}</option>)}
+              </select></label>
+              <label>Year<select value={sel.year} onChange={(e) => pick(e.target.value, e.target.value.startsWith('fy:') ? '' : sel.month)} aria-label="Year">
+                <option value="" disabled>Pick a year</option>
+                <optgroup label="Calendar year (Jan–Dec)">{years.map((y) => <option key={y} value={y}>{y}</option>)}</optgroup>
+                <optgroup label="Financial year (Apr–Mar)">{years.map((y) => <option key={`fy${y}`} value={`fy:${y}`} disabled={`${y}-04-01` > today}>FY {y}-{String(y + 1).slice(2)}</option>)}</optgroup>
+              </select></label>
+            </>)
+          })()}
           <label>From<DateInput type="date" value={r.from} max={today} onChange={(e) => e.target.value && go({ from: e.target.value, to: e.target.value > r.to ? e.target.value : r.to })} /></label>
           <label>To<DateInput type="date" value={r.to} min={r.from} max={today} onChange={(e) => e.target.value && go({ to: e.target.value })} /></label>
           {branches.length > 0 && <label>Branch<select value={branchId || 'all'} onChange={(e) => go({ branch: e.target.value })}><option value="all">All branches</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
