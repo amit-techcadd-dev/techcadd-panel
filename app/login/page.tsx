@@ -30,6 +30,7 @@ export default function LoginPage() {
         {state?.error && <p role="alert" className="login-error">{state.error}</p>}
         <button className="login-submit" disabled={pending}>{pending ? 'Signing in…' : 'Sign In'}</button>
       </form>
+      <p className="login-college">New student? <Link href="/student-guide">Read the student guide</Link> — e-mail, one-time password, uploads and every screen.</p>
       <p className="login-college">From a college? <Link href="/campus/signup">Sign up for Campus Connect</Link></p>
     </AuthShell>
   )

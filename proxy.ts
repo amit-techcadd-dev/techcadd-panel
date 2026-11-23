@@ -15,6 +15,8 @@ function csp(nonce: string) {
     "img-src 'self' data: blob:",
     "font-src 'self' data:",
     `connect-src 'self'${dev ? ' ws: wss:' : ''}`,
+    "worker-src 'self'", // the service worker (public/sw.js) that makes the panel installable
+    "manifest-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
@@ -34,11 +36,12 @@ function withCsp(req: NextRequest, res?: (headers: Headers) => NextResponse) {
   return out
 }
 
-// Route guard: everything except /login, /login/* (forgot / reset password), /support (public help page), /verify/* (public certificate check),
+// Route guard: everything except /login, /login/* (forgot / reset password), /support (public help page), /student-guide (public how-to for students), /verify/* (public certificate check),
 // /e/* (public event sign-up and event certificates), /join/* (one-time registration links),
 // webhooks, the student app's API (app/api/app: Bearer tokens, checked by each route) and static assets needs a valid session.
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl
+  if (pathname === '/manifest.webmanifest' || pathname === '/sw.js') return NextResponse.next() // installing the panel as an app: no data in them
   if (pathname.startsWith('/guides/')) return NextResponse.next() // the how-to PDFs, linked from e-mails: no data in them
   if (pathname === '/verify' || pathname.startsWith('/verify/')) return withCsp(req) // public certificate and receipt checks, and the search
   // Maintenance mode (Settings → Maintenance): everyone but head office sees the maintenance page, the student app gets
@@ -58,7 +61,7 @@ export async function proxy(req: NextRequest) {
   if (pathname === '/campus/signup') return withCsp(req) // the open sign-up link of college TPOs and staff (head office verifies them)
   const session = await readSession(req.cookies.get(SESSION_COOKIE)?.value)
   if (pathname === '/login') return session ? NextResponse.redirect(new URL('/', req.url)) : withCsp(req)
-  if (pathname.startsWith('/login/') || pathname === '/support') return withCsp(req)
+  if (pathname.startsWith('/login/') || pathname === '/support' || pathname === '/student-guide') return withCsp(req) // the public home page and the Student guide
   // Visitors who are not signed in get the public landing page at the home address.
   if (!session && pathname === '/') return withCsp(req, (headers) => NextResponse.rewrite(new URL('/support', req.url), { request: { headers } }))
   if (!session) return NextResponse.redirect(new URL('/login', req.url))

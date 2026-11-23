@@ -8,11 +8,12 @@ import Image from 'next/image'
 import { BirthdayCelebration } from '@/components/birthday-celebration'
 import { Rate } from '@/components/ticket-rating'
 import { InterviewPrep } from '@/components/interview-prep'
+import { InstallBanner, InstallCard } from '@/components/install-app'
 import { useSearchParams } from 'next/navigation'
 import {
-  ArrowRight, Award, BadgeCheck, BookMarked, BookOpen, Briefcase, ExternalLink, HandHelping, Link2, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock,
+  ArrowRight, Award, Download, BadgeCheck, BookMarked, BookOpen, Briefcase, ExternalLink, HandHelping, Link2, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock,
   FileText, GraduationCap, Home, IdCard, LifeBuoy, LogOut, Mail, MapPin, Megaphone, MoreHorizontal, Phone, Pin, Printer, Receipt,
-  Send, ShieldCheck, Sparkles, Star, User, Wallet, X, Lock } from 'lucide-react'
+  Send, ShieldCheck, Smartphone, Sparkles, Star, User, Wallet, X, Lock } from 'lucide-react'
 import { askHelpAction, chooseHelperAction, closeHelpAction, closeTicketAction, markMyTopicsAction, raiseTicketAction, rateMyClassAction, replyTicketAction, requestCertificateAction, submitMyProjectAction, ticketMessagesAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
 import { ChangePasswordForm } from '@/components/change-password'
@@ -128,6 +129,7 @@ export function StudentPortal(p: Props) {
         </header>
 
         <main className="pt-content">
+          <InstallBanner />
           {toast && <div role="status" className="pt-toast"><Check size={16} /> {toast}<button type="button" onClick={() => setToast('')} aria-label="Close"><X size={14} /></button></div>}
           {!s || !item ? (
             <div className="pt-card pt-empty"><span className="pt-empty-ic"><GraduationCap size={30} /></span><h2>No enrolment yet</h2><p>We could not find a course on your account. Please contact your branch office.</p></div>
@@ -278,7 +280,7 @@ function HomeTab({ p, s, item, go, say }: { p: Props; s: Study; item: PortalItem
         <button type="button" className="pt-task" onClick={() => go('documents')}>
           <span className="pt-task-ic"><ShieldCheck size={20} /></span>
           <span className="pt-task-txt"><strong>Complete your profile</strong><small>The institute still needs {todo.length} thing{todo.length === 1 ? '' : 's'} for your ID card and records.</small>
-            <span className="pt-task-steps">{(['photo', 'aadhaarNo', 'aadhaarCard'] as const).filter((k) => k !== 'aadhaarNo' || todo.includes(k)).map((k) => <em key={k} className={todo.includes(k) ? '' : 'done'}>{todo.includes(k) ? null : <Check size={11} />}{k === 'photo' ? 'Photo' : k === 'aadhaarNo' ? 'Aadhaar no.' : 'Aadhaar card'}</em>)}</span>
+            <span className="pt-task-steps">{(['photo', 'aadhaarNo', 'aadhaarCard'] as const).map((k) => <em key={k} className={todo.includes(k) ? '' : 'done'}>{todo.includes(k) ? null : <Check size={11} />}{k === 'photo' ? 'Photo' : k === 'aadhaarNo' ? 'Aadhaar no.' : 'Aadhaar card'}</em>)}</span>
           </span>
           <span className="pt-task-go">Finish now <ArrowRight size={15} /></span>
         </button>
@@ -741,7 +743,9 @@ function DocumentsTab({ p, s, item, say }: { p: Props; s: Study; item: PortalIte
           {certReady ? <>
             <p>{c!.revoked ? 'This certificate was revoked.' : `Issued · ${c!.certNo}`}</p>
             <div className="pt-doc-act"><a className="pt-btn" href={`/verify/${c!.verificationHash}/certificate`} target="_blank" rel="noreferrer"><Printer size={15} /> View</a>
-              {c!.projectCertificate && <a className="pt-btn ghost" href={`/verify/${c!.verificationHash}/certificate?kind=project`} target="_blank" rel="noreferrer">Project</a>}</div>
+              <a className="pt-btn ghost" href={`/verify/${c!.verificationHash}/certificate/pdf`} download><Download size={15} /> PDF</a></div>
+            {c!.projectCertificate && <div className="pt-doc-act"><a className="pt-btn ghost" href={`/verify/${c!.verificationHash}/certificate?kind=project`} target="_blank" rel="noreferrer"><Printer size={15} /> Project certificate</a>
+              <a className="pt-btn ghost" href={`/verify/${c!.verificationHash}/certificate/pdf?kind=project`} download><Download size={15} /> PDF</a></div>}
           </> : c?.requestStatus === 'pending' ? <p>Requested. It appears here once the branch issues it.</p>
             : el?.eligible ? <>
               <p>Everything is complete. You can ask for it now.</p>
@@ -752,9 +756,9 @@ function DocumentsTab({ p, s, item, say }: { p: Props; s: Study; item: PortalIte
           <span className="pt-doc-ic"><FileText size={24} /></span>
           <strong>Internship letters</strong>
           {!issued.length ? <p>{s.letters.length ? 'Being prepared. They appear here once issued.' : 'No internship letters on this enrolment.'}</p> : issued.map((l) => (
-            <div key={l.id} className="pt-doc-act">
-              {l.offerIssuedAt && <a className="pt-btn" href={`/letters/${l.id}/internship_offer`} target="_blank" rel="noreferrer">Selection letter</a>}
-              {l.completedAt && <a className="pt-btn ghost" href={`/letters/${l.id}/internship_completion`} target="_blank" rel="noreferrer">Completion</a>}
+            <div key={l.id} style={{ display: 'grid', gap: 8 }}>
+              {l.offerIssuedAt && <div className="pt-doc-act"><a className="pt-btn" href={`/letters/${l.id}/internship_offer`} target="_blank" rel="noreferrer"><FileText size={15} /> Selection letter</a><a className="pt-btn ghost" href={`/letters/${l.id}/internship_offer/pdf`} download><Download size={15} /> PDF</a></div>}
+              {l.completedAt && <div className="pt-doc-act"><a className="pt-btn" href={`/letters/${l.id}/internship_completion`} target="_blank" rel="noreferrer"><FileText size={15} /> Completion letter</a><a className="pt-btn ghost" href={`/letters/${l.id}/internship_completion/pdf`} download><Download size={15} /> PDF</a></div>}
             </div>
           ))}
         </div>
@@ -879,7 +883,10 @@ function AccountTab({ p, s, avatar }: { p: Props; s: Study; avatar: React.ReactN
         <p className="pt-note">To correct your name, phone or e-mail, ask your branch on the Help desk.</p>
         <form action={logoutAction}><button className="pt-btn ghost wide" type="submit"><LogOut size={15} /> Sign out</button></form>
       </section>
-      <Card title="Change password" icon={ShieldCheck}><ChangePasswordForm /></Card>
+      <div style={{ display: 'grid', gap: 16, alignContent: 'start', minWidth: 0 }}>
+        <Card title="The techcadd app" icon={Smartphone}><p className="pt-note" style={{ marginTop: 0 }}>Install the panel on your phone: it opens from your home screen like an app.</p><InstallCard /></Card>
+        <Card title="Change password" icon={ShieldCheck}><ChangePasswordForm /></Card>
+      </div>
     </div>
   )
 }

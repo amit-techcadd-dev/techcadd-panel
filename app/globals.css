@@ -1928,9 +1928,10 @@ html:has(.sp) { scroll-behavior: smooth; }
   .pt-card { padding: 18px; border-radius: 18px; }
   .pt-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .pt-actions a, .pt-actions button { padding: 12px 4px; font-size: 11.5px; }
-  .pt-batch { grid-template-columns: 1fr; }
+  .pt-batch { grid-template-columns: minmax(0, 1fr); }
   .pt-fees, .pt-att { justify-content: center; }
-  .pt-fees-nums, .pt-att-nums { grid-template-columns: 1fr 1fr 1fr; gap: 8px; min-width: 0; width: 100%; }
+  .pt-fees-nums, .pt-att-nums { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; min-width: 0; width: 100%; flex-basis: 100%; }
+  .pt-fees-nums > div, .pt-att-nums > div { min-width: 0; overflow-wrap: anywhere; }
   .pt-fees-nums > div, .pt-att-nums > div { padding: 10px; }
   .pt-fees-nums strong, .pt-att-nums strong { font-size: 16px; }
   .pt-docs { grid-template-columns: 1fr; }
@@ -2725,3 +2726,31 @@ tbody tr.row-picked td, .table-scroll tbody tr.row-picked td:last-child { backgr
 .branch-site-row { display: flex; align-items: center; gap: 8px; }
 .branch-site-row input { flex: 1; min-width: 0; }
 .branch-sites > .filter-button { justify-self: start; }
+
+/* FitWidth (components/fit-width.tsx): a fixed-size page scaled down to the screen; full size on paper */
+.fit-width-box { width: 100%; min-width: 0; display: grid; justify-items: center; }
+.fit-width { zoom: var(--fit, 1); }
+@media print { .fit-width { zoom: 1 !important; } .fit-width-box { display: block; } }
+/* the letter page on a phone: no sideways scrolling, the buttons wrap */
+@media (max-width: 860px) { .lt-page { padding: 12px 8px; overflow-x: hidden; } .lt-bar { flex-wrap: wrap; justify-content: center; } .lt-doc { gap: 10px; } }
+
+/* Student portal: "Install the techcadd app" (components/install-app.tsx) */
+.pt-install { position: relative; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; padding: 14px 44px 14px 14px; border-radius: 16px; background: linear-gradient(120deg, #10186a, #4a4af4); color: #fff; box-shadow: 0 16px 32px -22px #10186acc; }
+.pt-install-ic { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 12px; background: #ffffff1f; }
+.pt-install-text { flex: 1 1 220px; min-width: 0; }
+.pt-install strong { display: block; font-size: 14.5px; }
+.pt-install p { margin: 2px 0 0; color: #dfe3ff; font-size: 12.5px; line-height: 1.5; }
+.pt-install p svg { vertical-align: -2px; }
+.pt-install-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.pt-install .pt-btn { background: #c9f74a; color: #10186a; box-shadow: none; }
+.pt-install .pt-btn.ghost { background: transparent; color: #fff; border: 1px solid #ffffff55; }
+.pt-install-x { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 8px; background: #ffffff1a; color: #fff; cursor: pointer; }
+@media (max-width: 520px) { .pt-install-btns { width: 100%; } .pt-install-btns .pt-btn { flex: 1; } }
+
+/* Student portal on a phone: nothing wider than the screen (long e-mails, topic names and amounts wrap) */
+.pt-card, .pt-batch, .pt-batch > *, .pt-cols > * { min-width: 0; }
+.pt-content { overflow-wrap: break-word; }
+.pt-content a[href^='mailto:'], .pt-content small, .pt-content em { overflow-wrap: anywhere; }
+@media (max-width: 380px) { .pt-fees-nums strong, .pt-att-nums strong { font-size: 14px; } }
+/* the profile pop-up on a phone: its buttons (Later / Save) stay in sight at the bottom while the step scrolls */
+@media (max-width: 640px) { .pt-pop .pf-foot { position: sticky; bottom: -22px; z-index: 2; margin: 16px -22px -22px; padding: 12px 22px calc(14px + env(safe-area-inset-bottom)); background: #f4f5fbf2; backdrop-filter: blur(6px); border-top: 1px solid var(--pt-line); } .pt-pop-bg { padding: 10px; } .pt-pop { max-height: calc(100dvh - 20px); padding: 18px 22px 22px; } }

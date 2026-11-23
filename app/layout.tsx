@@ -27,8 +27,10 @@ export const metadata: Metadata = {
         type: 'image/svg+xml',
       },
     ],
-    apple: '/apple-icon.png',
+    apple: '/app-icon-180.png',
   },
+  // installed as an app (app/manifest.ts): the name and look on an iPhone's home screen
+  appleWebApp: { capable: true, title: 'techcadd', statusBarStyle: 'default' },
 }
 
 export const viewport: Viewport = {

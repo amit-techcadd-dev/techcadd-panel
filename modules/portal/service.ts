@@ -8,7 +8,7 @@ import { todayIST } from '@/lib/ist'
 import { ageOn, isBirthday } from '../notifications/birthday'
 import { fillTemplate, resolveTemplate } from '../templates/service'
 import { withSystem } from '@/lib/db/withTenant'
-import { checkIdProof, MAX_DOC_BYTES, sniffMime } from '../documents/service'
+import { MAX_DOC_BYTES, sniffMime } from '../documents/service'
 import { cleanAadhaar, isValidAadhaar } from '../people/aadhaar'
 import { certificateOverview, type CertOverviewRow } from '../certificates/service'
 import { listFees, listReceipts, type FeeRow } from '../fees/service'
@@ -57,8 +57,8 @@ export async function myProfile(tx: Tx, actor: Actor): Promise<MyProfile | null>
   const pending: MyProfile['pending'] = []
   if (!photoId) pending.push('photo')
   const hasCard = docs.some((d) => d.kind === 'id_proof')
-  // a picture of the Aadhaar card is enough: the number is asked for only while there is no card
-  if (!p.aadhaarNo && !hasCard) pending.push('aadhaarNo')
+  // both are needed: the number (typed) and a copy of the card (a plain document, not scanned)
+  if (!p.aadhaarNo) pending.push('aadhaarNo')
   if (!hasCard) pending.push('aadhaarCard')
   const today = todayIST()
   let birthday: MyProfile['birthday'] = null
@@ -97,8 +97,8 @@ export async function myUpload(tx: Tx, actor: Actor, kind: string, file: { fileN
   // their latest registration: the file is kept with it
   const [reg] = await tx.select({ id: registrations.id, branchId: registrations.branchId }).from(registrations).orderBy(desc(registrations.createdAt)).limit(1)
   if (!reg) throw new Error('No enrolment found on your account')
-  // their Aadhaar card must be theirs: its QR is read and compared with their name, birth date and number on record
-  const idCheck = kind === 'id_proof' ? await checkIdProof(tx, actor, reg.id, bytes, mime) : null
+  // the Aadhaar card is kept as a plain document (no QR scan): staff look at it; the number is typed separately
+  const idCheck = null
   const fileName = (file.fileName.trim() || kind).slice(0, 200).replace(/[\/\r\n"]/g, '_')
   const [doc] = await tx.insert(registrationDocuments).values({
     branchId: reg.branchId, registrationId: reg.id, kind, fileName, mime, sizeBytes: bytes.length,

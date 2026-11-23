@@ -99,12 +99,12 @@ export async function setCompanyImage(tx: Tx, actor: Actor, id: string, which: '
 
 /** What a company's letters print on and are signed with: its uploaded images, else techcadd's own (for techcadd),
  *  else a plain letterhead with the name and no stamp. */
-export async function companyArt(tx: Tx, id: string): Promise<{ letterhead: string; stamp: string | null; name: string }> {
+export async function companyArt(tx: Tx, id: string): Promise<{ letterhead: string; stamp: string | null; name: string; legalName: string; contact: string }> {
   const [c] = await tx.select().from(letterCompanies).where(eq(letterCompanies.id, id))
   if (!c) throw new Error('Company not found')
   const data = (mime: string | null, b: Buffer | null) => (mime && b ? `data:${mime};base64,${Buffer.from(b).toString('base64')}` : null)
   return {
-    name: c.name,
+    name: c.name, legalName: c.legalName, contact: [c.contactPhone, c.contactEmail].filter(Boolean).join('   ·   '),
     letterhead: data(c.letterheadMime, c.letterhead) ?? (c.isDefault ? '/letterhead.jpg' : plainLetterhead(c)),
     stamp: data(c.stampMime, c.stamp) ?? (c.isDefault ? '/letters/stamp-signature.png' : null),
   }

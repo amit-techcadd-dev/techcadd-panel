@@ -10,12 +10,12 @@ import { formatAadhaar, isValidAadhaar } from '@/modules/people/aadhaar'
 import type { MyProfile } from '@/modules/portal/service'
 import { useNavRouter } from '@/components/nav-progress'
 
-const LABEL = { photo: 'Your photo (for the ID card)', aadhaarNo: 'Your Aadhaar number', aadhaarCard: 'A picture of your Aadhaar card' } as const
+const LABEL = { photo: 'Your photo (for the ID card)', aadhaarNo: 'Your Aadhaar number', aadhaarCard: 'A copy of your Aadhaar card' } as const
 /** The pop-up asks for one thing at a time: a short name for the step bar, and a line saying what is wanted. */
 const STEP = {
   photo: { name: 'Photo', icon: ScanFace, hint: 'Take a photo or upload one. It is checked so that your face is clear and to the front, then it goes on your ID card.' },
-  aadhaarNo: { name: 'Aadhaar number', icon: IdCard, hint: 'The 12-digit number printed on your Aadhaar card.' },
-  aadhaarCard: { name: 'Aadhaar card', icon: IdCard, hint: 'A clear photo or screenshot of your own Aadhaar card with its QR code (JPG or PNG, up to 5 MB). The QR is read: the name on it must be yours.' },
+  aadhaarNo: { name: 'Aadhaar number', icon: IdCard, hint: 'Required: the 12-digit number printed on your Aadhaar card.' },
+  aadhaarCard: { name: 'Aadhaar card', icon: IdCard, hint: 'Upload a copy of your Aadhaar card: a photo, scan or PDF where the details can be read (JPG, PNG, WebP or PDF, up to 5 MB).' },
 } as const
 
 async function upload(kind: 'photo' | 'id_proof', file: File): Promise<string> {
@@ -93,7 +93,7 @@ export function PortalProfile({ name, profile, card, onMsg, onLater }: { name: s
           )}
           {step === 'aadhaarCard' && (
             <label className={`pf-drop${busy ? ' busy' : ''}`}>
-              <IdCard size={26} /><strong>{busy ? 'Uploading…' : 'Choose the picture of your card'}</strong><span>JPG, PNG, WebP or PDF · up to 5 MB</span>
+              <IdCard size={26} /><strong>{busy ? 'Uploading…' : 'Choose the file of your card'}</strong><span>JPG, PNG, WebP or PDF · up to 5 MB</span>
               <input type="file" hidden disabled={busy} accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void send('id_proof', f, 'Your Aadhaar card is uploaded. Thank you.') }} />
             </label>
           )}
@@ -123,7 +123,7 @@ export function PortalProfile({ name, profile, card, onMsg, onLater }: { name: s
               <li style={{ fontSize: 13 }}><strong>{LABEL.photo}</strong><br /><span style={{ color: '#64748b' }}>Take or upload it in &quot;My photo&quot; below.</span>{!changing && <> <button type="button" className="filter-button" onClick={() => setChanging(true)}>Add my photo</button></>}</li>
             )}
             {todo.includes('aadhaarNo') && (
-              <li style={{ fontSize: 13 }}><strong>{LABEL.aadhaarNo}</strong><br /><span style={{ color: '#64748b' }}>Not needed if you upload a picture of your Aadhaar card below.</span>
+              <li style={{ fontSize: 13 }}><strong>{LABEL.aadhaarNo}</strong><br /><span style={{ color: '#64748b' }}>Required: the 12 digits printed on your card.</span>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
                   <input inputMode="numeric" aria-label="Aadhaar number" value={aadhaar} maxLength={14} placeholder="12 digits" autoComplete="off" onChange={(e) => { setAadhaar(formatAadhaar(e.target.value.replace(/\D/g, '').slice(0, 12))); setError('') }} style={{ height: 40, padding: '0 12px', border: '1px solid #dcdff0', borderRadius: 10, fontSize: 14, flex: '1 1 180px', maxWidth: 240 }} />
                   <button type="button" className="button primary" style={{ height: 40, padding: '0 16px' }} disabled={pending} onClick={saveAadhaar}>{pending ? 'Saving…' : 'Save'}</button>
@@ -131,7 +131,7 @@ export function PortalProfile({ name, profile, card, onMsg, onLater }: { name: s
               </li>
             )}
             {todo.includes('aadhaarCard') && (
-              <li style={{ fontSize: 13 }}><strong>{LABEL.aadhaarCard}</strong><br /><span style={{ color: '#64748b' }}>A clear photo or scan (JPG, PNG, WebP or PDF, up to 5 MB).</span>
+              <li style={{ fontSize: 13 }}><strong>{LABEL.aadhaarCard}</strong><br /><span style={{ color: '#64748b' }}>A photo, scan or PDF of the card (JPG, PNG, WebP or PDF, up to 5 MB).</span>
                 <div style={{ marginTop: 6 }}><label className="button secondary" style={{ height: 40, padding: '0 16px', cursor: busy ? 'default' : 'pointer', display: 'inline-flex', alignItems: 'center' }}>{busy ? 'Uploading…' : 'Upload my Aadhaar card'}<input type="file" hidden disabled={busy} accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void send('id_proof', f, 'Your Aadhaar card is uploaded. Thank you.') }} /></label></div>
               </li>
             )}
