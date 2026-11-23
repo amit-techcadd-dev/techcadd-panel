@@ -2693,3 +2693,17 @@ tbody tr.row-picked td, .table-scroll tbody tr.row-picked td:last-child { backgr
   .mc-detail { max-width: none; }
   .mc-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* "Need support?" in a lead's / call's View pop-up: Hold, Transfer to RM, Urgent support (components/rm-controls.tsx) */
+.lead-support { margin-top: 14px; padding: 12px 14px; border: 1px solid #fde68a; border-radius: 14px; background: #fffbeb; }
+.lead-support-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: #92400e; }
+.lead-support-head strong { font-size: 13.5px; }
+.lead-support-head small { margin-left: auto; font-size: 12px; }
+.lead-support-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.lead-support-actions .filter-button.on { border-color: var(--indigo); background: var(--tint); color: var(--indigo-600); }
+.lead-support-actions .danger-soft { border-color: #fecaca; color: #b91c1c; }
+.lead-support-actions .danger-soft.on { border-color: #dc2626; background: #fef2f2; color: #b91c1c; }
+.lead-support-form { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #fcd34d; }
+.lead-support-form .section-hint { margin: 0 0 8px; }
+.lead-support-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+@media (max-width: 560px) { .lead-support-head small { margin-left: 0; flex-basis: 100%; } .lead-support-actions .filter-button { flex: 1 1 auto; justify-content: center; } }

@@ -11,7 +11,7 @@ import { createEnquiryAction, deleteLeadAction, enquiryTimelineAction, followUpL
 import { FOLLOW, ListToolbar, opts, SortTh } from '@/components/list-toolbar'
 import { ConfirmDelete, Modal, QuickDate } from '@/components/modal'
 import { GroupChip, GroupToggle, groupSizeOf } from '@/components/group-toggle'
-import { RmChip, TransferToRmButton } from '@/components/rm-controls'
+import { LeadSupport, RmChip, TransferToRmButton } from '@/components/rm-controls'
 import { cancelRegistrationRequest, RegistrationRequestsButton, RequestRegistrationForm } from '@/components/reg-requests'
 // loaded only on Leads for whoever has the Website leads tick (it uses the Web Leads windows, which use this file's forms)
 const WebFormsNotLead = dynamic(() => import('@/components/web-forms-pending').then((m) => m.WebFormsNotLead), { ssr: false })
@@ -66,6 +66,7 @@ export type EnquiryRow = {
   interestedBranch: string | null // branch code
   categoryId: string | null
   groupSize?: number | null // a group of students: how many (null = one person)
+  fromWeb?: boolean // came in through a website form (web_leads)
   rm?: RmState | null // the RM team: when it goes there by itself, or that it went
   category: string | null // lead category
   registeredAt: string | null // when the admission was made (null = not registered)
@@ -94,11 +95,11 @@ const leadPayload = (l: Lead) => ({
 export const heat = (pct: number) => (pct >= 70 ? ['Hot', 'status-green'] : pct >= 40 ? ['Warm', 'status-amber'] : ['Cold', 'status-slate'])
 
 export function Interest({ r }: { r: Pick<EnquiryRow, 'interested' | 'interestPct'> }) {
-  if (r.interested === null) return <span className="status-badge status-slate">Not asked</span>
-  if (!r.interested) return <span className="status-badge status-red"><span className="status-dot" />Not interested</span>
+  if (r.interested === null) return <span className="status-badge status-slate" title="Not asked yet whether they are interested: ask on the next call (Follow up)" style={{ cursor: 'help' }}>Not asked</span>
+  if (!r.interested) return <span className="status-badge status-red" title="Said they are not interested" style={{ cursor: 'help' }}><span className="status-dot" />Not interested</span>
   const pct = r.interestPct ?? 0
   const [word, style] = heat(pct)
-  return <span className={`status-badge ${style}`} title={`${word} lead`}><span className="status-dot" />{pct}% · {word}</span>
+  return <span className={`status-badge ${style}`} title={`${word} lead: ${pct}% likely to join, as the caller judged it`} style={{ cursor: 'help' }}><span className="status-dot" />{pct}% · {word}</span>
 }
 
 const STATUS_STYLE: Record<EnquiryStatus, string> = {
@@ -106,8 +107,19 @@ const STATUS_STYLE: Record<EnquiryStatus, string> = {
   joined: 'status-green', not_joined: 'status-red', dead: 'status-slate',
 }
 
+/** What each status means, on hover. */
+const STATUS_TIP: Record<EnquiryStatus, string> = {
+  new: 'New: added, nobody has talked to them yet',
+  contacted: 'Contacted: talked to once, no next step yet',
+  follow_up: 'Follow-up: a next call or visit is planned',
+  demo: 'Demo: came for (or booked) a demo class',
+  joined: 'Joined: registered as a student',
+  not_joined: 'Not joined: decided not to join for now',
+  dead: 'Dead enquiry: wrong number, not interested or no reply (can be tried again)',
+}
+
 function Badge({ status }: { status: EnquiryStatus }) {
-  return <span className={`status-badge ${STATUS_STYLE[status]}`}><span className="status-dot" />{STATUS_LABEL[status]}</span>
+  return <span className={`status-badge ${STATUS_STYLE[status]}`} title={STATUS_TIP[status]} style={{ cursor: 'help' }}><span className="status-dot" />{STATUS_LABEL[status]}</span>
 }
 
 /** Value for a date-and-time input, in the viewer's own time zone. */
@@ -224,6 +236,7 @@ export function EnquiriesPanel({
             ...(mode === 'mine' || mode === 'update' ? [{ key: 'visited', label: 'Visit', options: [{ value: 'yes', label: 'Visited' }, { value: 'no', label: 'Not visited yet' }] }] : []),
             { key: 'category', label: 'Category', options: opts(catalogs.leadCategories, (o) => o.id, (o) => o.value) },
             { key: 'call', label: 'Call', options: [{ value: 'pending', label: 'Call pending' }, { value: 'done', label: 'Call done' }] },
+            { key: 'web', label: 'From website', options: [{ value: 'yes', label: 'Website forms only' }, { value: 'no', label: 'Not from website' }] },
             { key: 'wants', label: 'Wants branch', options: opts(catalogs.branches, (b) => b.id, (b) => `${b.code} — ${b.name}`) },
             ...(mode === 'mine' ? [] : [{ key: 'assigned', label: 'Assigned', options: [{ value: 'me', label: 'Assigned to me' }, { value: 'none', label: 'Unassigned' }] }]),
           ]}
@@ -249,10 +262,10 @@ export function EnquiriesPanel({
                     : <strong className="id-text" title={r.enquiryNo}>{r.enquiryNo.slice(-4)}</strong>}<small>{fmtDateTime(r.createdAt)}</small></td>
                   <td><div><Link href={`/lead-cycle/${r.id}`} className="lead-name-link" title="Open the lead cycle: everything that happened, start to end"><strong>{r.name}</strong></Link><span style={{ display: 'block' }}>{r.phone}</span>{r.location && <small className="lead-loc"><MapPin size={11} /> {r.location}</small>}<GroupChip n={r.groupSize} /></div></td>
                   <td>{r.course ?? r.department ?? '—'}</td>
-                  <td>{r.source ?? '—'}{r.collegeName && <small style={{ display: 'block' }}>{r.collegeName}</small>}{r.sourceUrl && <SiteChip url={r.sourceUrl} />}</td>
+                  <td>{r.fromWeb ? <span className="status-badge status-blue" title="Came in through a website form (also on Web Leads)" style={{ cursor: 'help', gap: 4 }}><Globe size={11} /> {r.source ?? 'Website'}</span> : (r.source ?? '—')}{r.collegeName && <small style={{ display: 'block' }}>{r.collegeName}</small>}{r.sourceUrl && <SiteChip url={r.sourceUrl} />}</td>
                   <td><Interest r={r} />{r.category && <small><strong>{r.category}</strong></small>}{r.interestedBranch && <small>Wants {r.interestedBranch}</small>}</td>
-                  <td><span className={`status-badge ${r.callDone ? 'status-green' : 'status-amber'}`}><PhoneCall size={11} /> {r.callDone ? 'Done' : 'Pending'}</span>{r.callAt && <small>{fmtDateTime(r.callAt)}</small>}{r.callRemark && <small className="lead-remark" title={r.callRemark}>{r.callRemark}</small>}</td>
-                  <td>{r.staff ?? '—'}</td>
+                  <td><span className={`status-badge ${r.callDone ? 'status-green' : 'status-amber'}`} title={r.callDone ? 'Call done: they have been called' : 'Call pending: not called yet (use Follow up to record the call)'} style={{ cursor: 'help' }}><PhoneCall size={11} /> {r.callDone ? 'Done' : 'Pending'}</span>{r.callAt && <small>{fmtDateTime(r.callAt)}</small>}{r.callRemark && <small className="lead-remark" title={r.callRemark}>{r.callRemark}</small>}</td>
+                  <td>{r.staff ? <span title={`Assigned to ${r.staff}: it is in their My Leads`}>{r.staff}</span> : <span className="section-hint" title="Nobody has it yet: Take it (hand icon) or share it out under Lead Distribution">Unassigned</span>}</td>
                   <td><Badge status={r.status} />{r.registeredAt && <small className="text-green" title={r.regNo ?? ''}>Registered {fmtDate(r.registeredAt)}</small>}{(mode === 'mine' || mode === 'update') && <small className={r.visited ? 'text-green' : ''}>{r.visited ? 'Visited' : 'Not visited yet'}</small>}<RmChip kind="enquiry" id={r.id} name={r.name} rm={r.rm} canHold={canUpdate} notify={notify} />{r.regRequestBy && !r.registeredAt && <small className="text-amber" title={r.regRequestNote ?? ''}>Reg. requested by {r.regRequestMine ? 'you' : r.regRequestBy}</small>}</td>
                   <td>{fmtDate(r.nextFollowUp)}</td>
                   <td>
@@ -277,7 +290,7 @@ export function EnquiriesPanel({
       </div>
 
       {adding && <EnquiryForm asLead={mode === 'leads'} catalogs={catalogs} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
-      {viewing && <LeadView row={viewing} canUpdate={canUpdate} can={can} onClose={() => setViewing(null)}
+      {viewing && <LeadView row={viewing} notify={notify} canUpdate={canUpdate} can={can} onClose={() => setViewing(null)}
         onEdit={() => { setEdit({ row: viewing, tab: 'details' }); setViewing(null) }} onFollowUp={() => { setFollowing(viewing); setViewing(null) }}
         onStatus={() => { setEdit({ row: viewing, tab: 'status' }); setViewing(null) }} onVisited={() => { markVisited(viewing); setViewing(null) }}
         onRequestReg={() => { setRequesting(viewing); setViewing(null) }}
@@ -425,8 +438,8 @@ export function LeadForm({ row, catalogs, tabs, onClose, onDone }: { row: Enquir
 type TimelineRow = { id: string; at: string; by: string | null; fromStatus: EnquiryStatus | null; toStatus: EnquiryStatus; followUpDate: string | null; note: string | null }
 
 /** Everything about one lead, its follow-up history, and what can be done next. */
-function LeadView({ row, canUpdate, can, onClose, onEdit, onFollowUp, onStatus, onVisited, onRequestReg, onCancelReg }: {
-  row: EnquiryRow; canUpdate: boolean; can: { followup: boolean; status: boolean; register: boolean; reqreg?: boolean }; onClose: () => void; onEdit: () => void; onFollowUp: () => void; onStatus: () => void; onVisited: () => void
+function LeadView({ row, notify, canUpdate, can, onClose, onEdit, onFollowUp, onStatus, onVisited, onRequestReg, onCancelReg }: {
+  row: EnquiryRow; notify: (m: string) => void; canUpdate: boolean; can: { followup: boolean; status: boolean; register: boolean; reqreg?: boolean }; onClose: () => void; onEdit: () => void; onFollowUp: () => void; onStatus: () => void; onVisited: () => void
   onRequestReg: () => void; onCancelReg: () => void
 }) {
   const [history, setHistory] = useState<TimelineRow[] | null>(null)
@@ -452,6 +465,7 @@ function LeadView({ row, canUpdate, can, onClose, onEdit, onFollowUp, onStatus, 
     <Modal title={`${row.visited ? 'Visited enquiry' : 'Lead'} — ${row.name}`} onClose={onClose}>
       <dl className="detail-list">{items.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       <div className="detail-note"><span>Call remark</span>{row.callRemark ?? '—'}</div>
+      {!row.registeredAt && !['joined', 'dead'].includes(row.status) && <LeadSupport kind="enquiry" id={row.id} name={row.name} refNo={row.enquiryNo} rm={row.rm} canAct={canUpdate} notify={notify} onDone={onClose} />}
       <p className="eyebrow" style={{ margin: '18px 0 0' }}>Follow-ups and history</p>
       {!history && !error && <p className="section-hint" style={{ margin: '8px 0 0' }}>Loading…</p>}
       {history?.map((h) => (
@@ -651,7 +665,7 @@ function TransitionForm({ row, catalogs, tabs, onClose, onDone }: { row: Enquiry
 
 /** A website lead's site: a small link chip with the host name; the full page address on hover. */
 function SiteChip({ url }: { url: string }) {
-  return <a className="src-chip" href={url} target="_blank" rel="noreferrer noopener" title={url}><Globe size={10} />{hostOf(url)}</a>
+  return <a className="src-chip" href={url} target="_blank" rel="noreferrer noopener" title={`The page the form was filled on: ${url}`}><Globe size={10} />{hostOf(url)}</a>
 }
 
 /** 'https://www.techcaddludhiana.com/x' -> 'techcaddludhiana.com' */

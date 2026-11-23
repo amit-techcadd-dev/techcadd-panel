@@ -126,8 +126,12 @@ async function main() {
       await tx.insert(userRoles).values({ userId: sp.id, role: 'wl_t_plain' })
       const ownPlain: Actor = { userId: sp.id, role: 'wl_t_plain' as never, perms: ['enquiry:read'], branchId: a.id, ownOnly: true }
       await applyTenant(tx, ownPlain)
-      const seenPlain = (await listEnquiries(tx, ownPlain, { limit: 200, visited: false })).rows.map((r) => r.id)
-      check('…without Web Leads they stay hidden (own work only)', !seenPlain.includes(e1.id))
+      const plain = await listEnquiries(tx, ownPlain, { limit: 200, visited: false })
+      const seenPlain = plain.rows.map((r) => r.id)
+      check('…and without Web Leads too: whoever works in the branch sees its website leads (0130p)', seenPlain.includes(e1.id))
+      check('a website lead is marked as one (the Website chip)', plain.rows.find((r) => r.id === e1.id)?.fromWeb === true)
+      const onlyWeb = await listEnquiries(tx, ownPlain, { limit: 200, visited: false, query: { f: { web: 'yes' } } })
+      check('Leads → From website: only website leads', onlyWeb.rows.length > 0 && onlyWeb.rows.every((r) => r.fromWeb))
       await applyTenant(tx, sup)
 
       // ---- not a lead yet: shown on the Leads page too (state notlead) ----

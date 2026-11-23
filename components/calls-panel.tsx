@@ -20,7 +20,7 @@ import { SelectAllTh, SelectTd } from '@/components/bulk-bar'
 import { SimpleBulk, useBulkAllowed } from '@/components/list-bulk'
 import { bulkDeleteCallsAction } from '@/app/bulk-actions'
 import { GroupChip, GroupToggle, groupSizeOf } from '@/components/group-toggle'
-import { RmChip, TransferToRmButton } from '@/components/rm-controls'
+import { LeadSupport, RmChip, TransferToRmButton } from '@/components/rm-controls'
 import type { RmState } from '@/modules/leads/rm'
 
 export type CallRow = {
@@ -204,7 +204,7 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
         <Pager size={list.size} setSize={list.setSize} page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="calls" />
       </div>
       {adding && <CallForm catalogs={catalogs} onClose={() => setAdding(false)} onDone={(m, visit) => { setAdding(false); notify(m); if (visit && canPromote) setPromoting(visit) }} />}
-      {viewing && <CallView row={viewing} canEdit={canEdit} canFollowUp={canFollowUp} canPromote={canPromote} onEdit={() => { setEditing(viewing); setViewing(null) }}
+      {viewing && <CallView row={viewing} notify={notify} canEdit={canEdit} canFollowUp={canFollowUp} canPromote={canPromote} onEdit={() => { setEditing(viewing); setViewing(null) }}
         onFollowUp={() => { setFollowing(viewing); setViewing(null) }} onVisited={() => { setPromoting(viewing); setViewing(null) }} onClose={() => setViewing(null)} />}
       {deleting && <ConfirmDelete title={`Delete call — ${deleting.name}`} text={`The call of ${deleting.name} (${deleting.phone}) and its follow-ups will be removed from every list and report.`} onClose={() => setDeleting(null)}
         onConfirm={async () => { const res = await deleteCallAction(deleting.id); if (!res.ok) return res.error; setDeleting(null); notify('Call deleted') }} />}
@@ -278,7 +278,7 @@ type FollowUp = {
   interested: boolean | null; interestPct: number | null; nextFollowUp: string | null; expectedVisitDate: string | null; deadReason: string | null
 }
 
-function CallView({ row, canEdit, canFollowUp, canPromote, onEdit, onFollowUp, onVisited, onClose }: { row: CallRow; canEdit: boolean; canFollowUp: boolean; canPromote: boolean; onEdit: () => void; onFollowUp: () => void; onVisited: () => void; onClose: () => void }) {
+function CallView({ row, notify, canEdit, canFollowUp, canPromote, onEdit, onFollowUp, onVisited, onClose }: { row: CallRow; notify: (m: string) => void; canEdit: boolean; canFollowUp: boolean; canPromote: boolean; onEdit: () => void; onFollowUp: () => void; onVisited: () => void; onClose: () => void }) {
   const [history, setHistory] = useState<FollowUp[] | null>(row.followUps ? null : [])
   const [error, setError] = useState('')
   useEffect(() => {
@@ -302,6 +302,7 @@ function CallView({ row, canEdit, canFollowUp, canPromote, onEdit, onFollowUp, o
       {row.deadReason && <div className="detail-note"><span>Why the lead is dead</span>{row.deadReason}</div>}
       <div className="detail-note"><span>Call remark</span>{row.callRemark ?? '—'}</div>
       <div className="detail-note"><span>Your remark</span>{row.remarks ?? '—'}</div>
+      {!row.enquiryId && <LeadSupport kind="call" id={row.id} name={row.name ?? 'Call'} refNo={row.phone} rm={row.rm} canAct={canEdit} notify={notify} onDone={onClose} />}
       {row.followUps > 0 && (
         <>
           <p className="eyebrow" style={{ margin: '18px 0 0' }}>Follow-up calls ({row.followUps})</p>

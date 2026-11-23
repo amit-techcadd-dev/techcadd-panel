@@ -27,10 +27,10 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'B2B Partners', path: '/b2b', group: 'Overview', allowed: (ok) => ok('read', 'b2b') },
   { key: 'Lead Categories', path: '/lead-categories', group: 'Overview', allowed: (ok) => ok('read', 'enquiry') || ok('read', 'call') },
   // calls and leads that went to the RM team (modules/leads/rm.ts): counselors and telecallers of the branch, and the RM team
-  { key: 'Transferred Leads', path: '/transferred-leads', group: 'Overview', allowed: (ok) => ok('read', 'enquiry') || ok('read', 'call') || ok('read', 'lead') },
-  { key: 'Team Progress', path: '/team-progress', group: 'Overview', allowed: (ok) => ok('read', 'report') || ok('assign', 'lead') },
+  { key: 'Transferred Leads', path: '/transferred-leads', group: 'RM Team', allowed: (ok) => ok('read', 'enquiry') || ok('read', 'call') || ok('read', 'lead') },
+  { key: 'Team Progress', path: '/team-progress', group: 'RM Team', allowed: (ok) => ok('read', 'report') || ok('assign', 'lead') },
   { key: 'My Leads', path: '/my-leads', group: 'Admissions', allowed: (ok) => ok('read', 'lead') },
-  { key: 'Lead Distribution', path: '/lead-distribution', group: 'Admissions', allowed: (ok) => ok('assign', 'lead') },
+  { key: 'Lead Distribution', path: '/lead-distribution', group: 'RM Team', allowed: (ok) => ok('assign', 'lead') },
   { key: 'Enquiry', path: '/enquiries', group: 'Admissions', allowed: (ok) => ok('read', 'enquiry') },
   { key: 'Registration', path: '/registrations', group: 'Admissions', allowed: (ok) => ok('read', 'registration') },
   { key: 'Enquiry Update', path: '/enquiries/update', group: 'Admissions', allowed: (ok) => ok('read', 'enquiry') },

@@ -433,6 +433,8 @@ export async function listEnquiries(
   const interest = c.one(['yes', 'no', 'unset'] as const, 'interest')
   const call = c.one(['done', 'pending'] as const, 'call')
   const visited = opts.visited === undefined ? c.one(['yes', 'no'] as const, 'visited') : opts.visited ? 'yes' : 'no'
+  const web = c.one(['yes', 'no'] as const, 'web') // came in through a website form
+  const fromWeb = sql<boolean>`${enquiries.id} in (select app_web_enquiry_ids())`
   const name = sql<string>`trim(${persons.firstName} || ' ' || coalesce(${persons.lastName}, ''))`
   // base: every condition but the dates (the Visited enquiries cards count registrations by their own date)
   const base = and(
@@ -456,6 +458,7 @@ export async function listEnquiries(
     interest === 'yes' ? eq(enquiries.interested, true) : interest === 'no' ? eq(enquiries.interested, false) : interest === 'unset' ? isNull(enquiries.interested) : undefined,
     call ? eq(enquiries.callDone, call === 'done') : undefined,
     visited ? eq(enquiries.visited, visited === 'yes') : undefined,
+    web === 'yes' ? fromWeb : web === 'no' ? sql`not ${fromWeb}` : undefined,
     c.id('wants') ? eq(enquiries.interestedBranchId, c.id('wants')!) : undefined,
     c.id('category') ? eq(enquiries.categoryId, c.id('category')!) : undefined,
     followUpWhere(enquiries.nextFollowUp, c.f('follow')),
@@ -484,6 +487,7 @@ export async function listEnquiries(
       department: departments.name,
       source: src.value,
       sourceUrl: enquiries.sourceUrl, collegeName: enquiries.collegeName,
+      fromWeb,
       staff: users.name,
       rmAt: sql<string | null>`${enquiries.rmAt}::text`, holdCount: enquiries.holdCount, handedOutAt: sql<string | null>`${enquiries.assignedAt}::text`,
       visited: enquiries.visited, visitedAt: enquiries.visitedAt, groupSize: enquiries.groupSize, interested: enquiries.interested, interestPct: enquiries.interestPct, callDone: enquiries.callDone, callAt: enquiries.callAt, callRemark: enquiries.callRemark,
