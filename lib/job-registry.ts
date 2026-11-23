@@ -33,7 +33,7 @@ export const JOBS: Record<JobKey, { label: string; what: string; run: () => Prom
     what: 'Checks every branch’s payments, receipts and ledger agree. Read-only; a mismatch marks the run failed and alerts head office.',
     async run() {
       const res = await withSystem((tx) => reconcile(tx))
-      return { ok: res.problems.length === 0, summary: { branches: res.branches, payments: res.payments, problems: res.problems.slice(0, 50), problemCount: res.problems.length } }
+      return { ok: res.problems.length === 0, summary: { branches: res.branches, payments: res.payments, problems: res.problems.slice(0, 2000), problemCount: res.problems.length } }
     },
   },
   purge: {

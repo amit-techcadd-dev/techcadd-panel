@@ -1,15 +1,27 @@
 // Nightly money check (insti.md §10.4). Read-only: it never repairs anything, it only reports.
 // Every rule here should be impossible to break through the app; a problem means a bug or a manual DB edit.
+// Each problem names where it is (branch, student, receipt, amount, day) so the Money Check page can show it.
 import { sql } from 'drizzle-orm'
 import type { Tx } from '@/lib/db/withTenant'
 
-export type Problem = { branch: string; check: string; detail: string }
+export type Problem = {
+  branch: string; check: string; detail: string
+  /** the student it is about, when it is about one */
+  registrationId?: string | null; regNo?: string | null; student?: string | null
+  receiptNo?: string | null
+  /** paise */
+  amount?: number | null
+  /** YYYY-MM-DD: the payment's day */
+  date?: string | null
+}
 export type ReconcileResult = { branches: number; payments: number; problems: Problem[] }
+
+const rupees = (paise: number | string) => `₹${(Number(paise) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
 
 export async function reconcile(tx: Tx): Promise<ReconcileResult> {
   const rows = async <T>(q: ReturnType<typeof sql>) => (await tx.execute<T & Record<string, unknown>>(q)).rows
   const problems: Problem[] = []
-  const add = (branch: string, check: string, detail: string) => problems.push({ branch, check, detail })
+  const add = (p: Problem) => problems.push(p)
 
   // 1. Payments table and ledger agree, per branch.
   for (const r of await rows<{ code: string; paid: string; ledger: string }>(sql`
@@ -17,32 +29,41 @@ export async function reconcile(tx: Tx): Promise<ReconcileResult> {
       (select coalesce(sum(p.amount), 0) from payments p where p.branch_id = b.id)::text as paid,
       (select coalesce(-sum(l.amount), 0) from fee_ledger l where l.branch_id = b.id and l.entry_type = 'payment')::text as ledger
     from branches b`)) {
-    if (r.paid !== r.ledger) add(r.code, 'payments = ledger', `payments ${r.paid} paise, ledger payment rows ${r.ledger} paise`)
+    if (r.paid !== r.ledger) add({ branch: r.code, check: 'payments = ledger', detail: `payments ${rupees(r.paid)}, ledger payment rows ${rupees(r.ledger)} (difference ${rupees(Number(r.paid) - Number(r.ledger))})`, amount: Number(r.paid) - Number(r.ledger) })
   }
 
   // 2. Every payment has exactly one ledger row (same amount) and one receipt; no orphan ledger payment rows.
-  for (const r of await rows<{ code: string; id: string; issue: string }>(sql`
-    select b.code, p.id::text as id, 'payment has no matching ledger row' as issue
-      from payments p join branches b on b.id = p.branch_id
-      where (select count(*) from fee_ledger l where l.ref_id = p.id and l.entry_type = 'payment' and l.amount = -p.amount) <> 1
-    union all
-    select b.code, p.id::text, 'payment has no receipt'
-      from payments p join branches b on b.id = p.branch_id
-      where not exists (select 1 from receipts r where r.payment_id = p.id)
-    union all
-    select b.code, v.payment_id::text, 'reversed payment has no matching refund ledger row'
-      from payment_reversals v join payments p on p.id = v.payment_id join branches b on b.id = v.branch_id
-      where (select count(*) from fee_ledger l where l.ref_id = v.payment_id and l.entry_type = 'refund' and l.amount = p.amount) <> 1
-    union all
-    select b.code, l.id::text, 'ledger payment row has no payment'
-      from fee_ledger l join branches b on b.id = l.branch_id
-      where l.entry_type = 'payment' and not exists (select 1 from payments p where p.id = l.ref_id)`)) {
-    add(r.code, r.issue, r.id)
+  type Row2 = { code: string; id: string; issue: string; reg_id: string | null; reg_no: string | null; student: string | null; receipt_no: string | null; amount: number | null; day: string | null; note: string | null }
+  for (const r of await rows<Row2>(sql`
+    with x as (
+      select p.branch_id, p.id, 'payment has no matching ledger row' as issue, p.registration_id, p.amount, p.paid_at,
+        (select string_agg((l.amount / 100.0)::text, ', ') from fee_ledger l where l.ref_id = p.id and l.entry_type = 'payment') as note
+        from payments p
+        where (select count(*) from fee_ledger l where l.ref_id = p.id and l.entry_type = 'payment' and l.amount = -p.amount) <> 1
+      union all
+      select p.branch_id, p.id, 'payment has no receipt', p.registration_id, p.amount, p.paid_at, null
+        from payments p where not exists (select 1 from receipts r where r.payment_id = p.id)
+      union all
+      select v.branch_id, p.id, 'reversed payment has no matching refund ledger row', p.registration_id, p.amount, p.paid_at, null
+        from payment_reversals v join payments p on p.id = v.payment_id
+        where (select count(*) from fee_ledger l where l.ref_id = v.payment_id and l.entry_type = 'refund' and l.amount = p.amount) <> 1
+      union all
+      select l.branch_id, l.id, 'ledger payment row has no payment', l.registration_id, -l.amount, l.created_at, l.note
+        from fee_ledger l
+        where l.entry_type = 'payment' and not exists (select 1 from payments p where p.id = l.ref_id)
+    )
+    select b.code, x.id::text as id, x.issue, g.id::text as reg_id, g.reg_no, trim(pe.first_name || ' ' || coalesce(pe.last_name, '')) as student,
+      (select rc.receipt_no from receipts rc where rc.payment_id = x.id) as receipt_no, x.amount, (x.paid_at at time zone 'Asia/Kolkata')::date::text as day, x.note
+    from x join branches b on b.id = x.branch_id
+    left join registrations g on g.id = x.registration_id left join persons pe on pe.id = g.person_id
+    order by b.code, x.paid_at`)) {
+    const extra = r.issue === 'payment has no matching ledger row' ? (r.note ? `; ledger has ${r.note.split(', ').map((n) => rupees(Math.round(Number(n) * 100))).join(', ')}` : '; no ledger row at all') : r.note ? `; note: ${r.note}` : ''
+    add({ branch: r.code, check: r.issue, detail: `${r.id}${r.amount != null ? ` · ${rupees(r.amount)}` : ''}${extra}`, registrationId: r.reg_id, regNo: r.reg_no, student: r.student, receiptNo: r.receipt_no, amount: r.amount, date: r.day })
   }
 
   // 3. Receipt numbers are gapless: per branch and financial year, count = highest number = sequence counter.
-  for (const r of await rows<{ code: string; period: string; n: number; top: number; seq: number | null }>(sql`
-    select b.code, x.period, x.n, x.top, s.last_value as seq
+  for (const r of await rows<{ code: string; branch_id: string; period: string; n: number; top: number; seq: number | null }>(sql`
+    select b.code, x.branch_id::text as branch_id, x.period, x.n, x.top, s.last_value as seq
     from (
       select branch_id, substring(receipt_no from '(\\d{4}-\\d{2})-\\d+$') as period, count(*)::int as n,
              max(substring(receipt_no from '(\\d+)$')::int) as top
@@ -50,23 +71,34 @@ export async function reconcile(tx: Tx): Promise<ReconcileResult> {
     ) x
     join branches b on b.id = x.branch_id
     left join number_sequences s on s.branch_id = x.branch_id and s.kind = 'RCP' and s.period = x.period`)) {
-    if (r.n !== r.top || r.seq !== r.top) add(r.code, 'receipt numbers gapless', `${r.period}: ${r.n} receipts, highest no. ${r.top}, counter ${r.seq ?? 'missing'}`)
+    if (r.n === r.top && r.seq === r.top) continue
+    // only for a year that does not add up: which numbers are missing
+    const [m] = await rows<{ missing: string | null }>(sql`
+      select string_agg(g::text, ', ' order by g) as missing from generate_series(1, least(${r.top}::int, 200000)) g
+      where not exists (select 1 from receipts r2 where r2.branch_id = ${r.branch_id}::uuid and r2.receipt_no like ${'%' + r.period + '-%'}
+        and substring(r2.receipt_no from '(\\d+)$')::int = g)`)
+    const list = m?.missing ? m.missing.split(', ') : []
+    const gaps = list.length ? `; missing no. ${list.slice(0, 30).join(', ')}${list.length > 30 ? ` … (${list.length} in all)` : ''}` : ''
+    add({ branch: r.code, check: 'receipt numbers gapless', detail: `${r.period}: ${r.n} receipts, highest no. ${r.top}, counter ${r.seq ?? 'missing'}${gaps}` })
   }
 
   // 4. The registration's total fee (after discounts) equals the ledger's charges less its discounts.
-  for (const r of await rows<{ code: string; reg_no: string; fee: number; charged: string }>(sql`
-    select b.code, g.reg_no, g.total_fee as fee,
+  for (const r of await rows<{ code: string; id: string; reg_no: string; student: string; fee: number; charged: string; day: string }>(sql`
+    select b.code, g.id::text as id, g.reg_no, trim(pe.first_name || ' ' || coalesce(pe.last_name, '')) as student, g.total_fee as fee, g.enrollment_date::text as day,
       (select coalesce(sum(l.amount), 0) from fee_ledger l where l.registration_id = g.id and l.entry_type in ('charge', 'discount'))::text as charged
-    from registrations g join branches b on b.id = g.branch_id
-    where g.total_fee <> (select coalesce(sum(l.amount), 0) from fee_ledger l where l.registration_id = g.id and l.entry_type in ('charge', 'discount'))`)) {
-    add(r.code, 'total fee = charges less discounts', `${r.reg_no}: total fee ${r.fee}, charges less discounts ${r.charged}`)
+    from registrations g join branches b on b.id = g.branch_id join persons pe on pe.id = g.person_id
+    where g.total_fee <> (select coalesce(sum(l.amount), 0) from fee_ledger l where l.registration_id = g.id and l.entry_type in ('charge', 'discount'))
+    order by b.code, g.reg_no`)) {
+    add({ branch: r.code, check: 'total fee = charges less discounts', detail: `${r.reg_no}: total fee ${rupees(r.fee)}, charges less discounts ${rupees(r.charged)} (difference ${rupees(r.fee - Number(r.charged))})`,
+      registrationId: r.id, regNo: r.reg_no, student: r.student, amount: r.fee - Number(r.charged), date: r.day })
   }
 
   // 5. Nobody has paid more than they owe.
-  for (const r of await rows<{ code: string; reg_no: string; balance: number }>(sql`
-    select b.code, g.reg_no, v.balance from v_fee_balance v
-    join registrations g on g.id = v.registration_id join branches b on b.id = g.branch_id where v.balance < 0`)) {
-    add(r.code, 'no overpayment', `${r.reg_no}: balance ${r.balance}`)
+  for (const r of await rows<{ code: string; id: string; reg_no: string; student: string; balance: number }>(sql`
+    select b.code, g.id::text as id, g.reg_no, trim(pe.first_name || ' ' || coalesce(pe.last_name, '')) as student, v.balance from v_fee_balance v
+    join registrations g on g.id = v.registration_id join branches b on b.id = g.branch_id join persons pe on pe.id = g.person_id
+    where v.balance < 0 order by b.code, g.reg_no`)) {
+    add({ branch: r.code, check: 'no overpayment', detail: `${r.reg_no}: paid ${rupees(-r.balance)} more than the fee`, registrationId: r.id, regNo: r.reg_no, student: r.student, amount: -r.balance })
   }
 
   const [c] = await rows<{ branches: number; payments: number }>(sql`select (select count(*)::int from branches) as branches, (select count(*)::int from payments) as payments`)

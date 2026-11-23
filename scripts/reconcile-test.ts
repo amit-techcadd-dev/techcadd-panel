@@ -38,13 +38,19 @@ async function main() {
       await tx.execute(sql`reset role`) // owner role: bypasses RLS like a manual psql session
       const [stray] = await tx.insert(payments).values({ branchId: a.id, registrationId: reg.id, amount: 5000, modeId: cash.id }).returning()
       let p = await mine()
-      check('payment with no ledger row is caught', p.some((x) => x.check === 'payment has no matching ledger row' && x.detail === stray.id))
-      check('payment with no receipt is caught', p.some((x) => x.check === 'payment has no receipt' && x.detail === stray.id))
+      check('payment with no ledger row is caught', p.some((x) => x.check === 'payment has no matching ledger row' && x.detail.startsWith(stray.id)))
+      check('payment with no receipt is caught', p.some((x) => x.check === 'payment has no receipt' && x.detail.startsWith(stray.id)))
       check('payments vs ledger total mismatch is caught', p.some((x) => x.check === 'payments = ledger'))
+      const where = p.find((x) => x.check === 'payment has no receipt')
+      check('a payment problem says where it is: student, reg. no, amount, day', where?.registrationId === reg.id && where.regNo === reg.regNo && where.student === 'Recon' && where.amount === 5000 && /^\d{4}-\d{2}-\d{2}$/.test(where.date ?? ''), JSON.stringify(where))
 
       await tx.update(numberSequences).set({ lastValue: sql`${numberSequences.lastValue} + 1` }).where(eq(numberSequences.branchId, a.id))
       p = await mine()
       check('a skipped receipt number is caught', p.some((x) => x.check === 'receipt numbers gapless'), JSON.stringify(p.filter((x) => x.check.startsWith('receipt'))))
+      // a receipt that jumps ahead (no. 5 after no. 2): numbers 3 and 4 are missing
+      await tx.execute(sql`insert into receipts (receipt_no, branch_id, payment_id) select regexp_replace(r.receipt_no, '[0-9]+$', '5'), r.branch_id, ${stray.id} from receipts r where r.branch_id = ${a.id} order by r.receipt_no limit 1`)
+      p = await mine()
+      check('the missing receipt numbers are listed', p.some((x) => x.check === 'receipt numbers gapless' && /missing no\. 3, 4$/.test(x.detail)), JSON.stringify(p.filter((x) => x.check.startsWith('receipt')).map((x) => x.detail)))
 
       await tx.insert(feeLedger).values({ branchId: a.id, registrationId: reg.id, entryType: 'charge', amount: 100 })
       p = await mine()
@@ -64,6 +70,7 @@ async function main() {
       ])
       al = await systemAlerts(tx, sup)
       check('a reconcile mismatch is flagged, a healthy job is not', al.length === 1 && al[0].job === 'reconcile' && /3 money mismatches/.test(al[0].text), JSON.stringify(al))
+      check('the mismatch alert links to the Money Check page', al[0]?.href === '/money-check')
       await tx.insert(jobRuns).values({ job: 'reminders', ok: true, startedAt: new Date(Date.now() - 2 * 86400000), finishedAt: new Date(Date.now() - 2 * 86400000) })
       await tx.insert(jobRuns).values({ job: 'reconcile', ok: null, startedAt: new Date(Date.now() - 2 * 3600000) })
       al = await systemAlerts(tx, sup)

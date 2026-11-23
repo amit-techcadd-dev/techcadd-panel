@@ -4,7 +4,7 @@ import type { Action, Resource } from '@/lib/auth/permissions'
 type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
   | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Class Management' | 'Class Ratings' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'B2B Partners' | 'Lead Categories' | 'Transferred Leads' | 'Team Progress' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students' | 'Student Requests'
-  | 'Fees' | 'Collection' | 'Expenses' | 'Students' | 'Courses' | 'Reports' | 'Graphs' | 'Compare' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Print Certificates' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Seminars & Workshops' | 'Campus Connect' | 'College Leads' | 'Certificate Designs' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Bulk WhatsApp' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Old System Import' | 'Bulk Upload' | 'Settings'
+  | 'Fees' | 'Collection' | 'Expenses' | 'Students' | 'Courses' | 'Reports' | 'Graphs' | 'Compare' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Print Certificates' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Seminars & Workshops' | 'Campus Connect' | 'College Leads' | 'Certificate Designs' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Bulk WhatsApp' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Money Check' | 'Old System Import' | 'Bulk Upload' | 'Settings'
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
   { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
@@ -85,6 +85,8 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   // head office: a branch's students and payments from the old techcadd system (phpMyAdmin CSV), re-runnable to sync
   // many calls, leads, admissions, payments or expenses at once from a sample sheet (each kind its own "Bulk upload" tick)
   { key: 'Bulk Upload', path: '/bulk-upload', group: 'Administration', allowed: (ok) => (['call', 'enquiry', 'weblead', 'collegelead', 'b2b', 'registration', 'transfer', 'fee', 'expense', 'catalog', 'user', 'batch', 'attendance'] as const).some((r) => ok('import', r)) },
+  // head office: the nightly money check's mismatches, where each one is (branch, student, receipt, amount)
+  { key: 'Money Check', path: '/money-check', group: 'Administration', allowed: (ok) => ok('create', 'branch') && ok('update', 'setting') },
   { key: 'Old System Import', path: '/import-old', group: 'Administration', allowed: (ok) => ok('create', 'branch') },
   { key: 'Settings', path: '/settings', group: 'Administration', allowed: () => true },
 ]
@@ -147,6 +149,7 @@ export const ABOUT: Record<ModuleKey, string> = {
   'Sign-in Security': 'Sign-in history, locked accounts and allowed IP addresses.',
   'Recycle Bin': 'What you deleted, kept 30 days before it is removed for good.',
   'Bulk Upload': 'Upload many calls, leads, students, payments, discounts, expenses, courses, staff, batches or attendance at once: pick the columns, download the sample, fill it, upload.',
+  'Money Check': 'Where the payments, receipts and fee ledger do not agree: each mismatch with its branch, student, receipt and amount.',
   'Old System Import': 'Bring a branch’s students and payments over from the old techcadd system; run again to sync.',
   Settings: 'How the panel works for every branch: e-mail, messages, reminders and more.',
 }

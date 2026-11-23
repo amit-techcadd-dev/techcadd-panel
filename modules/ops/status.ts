@@ -3,7 +3,8 @@ import { sql } from 'drizzle-orm'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { can } from '@/lib/auth/permissions'
 
-export type SystemAlert = { job: string; text: string }
+/** href: the page that shows the details (the Money Check page for a reconciliation mismatch) */
+export type SystemAlert = { job: string; text: string; href?: string }
 
 /** Jobs expected to run daily. A run older than this many hours counts as "stopped". */
 const DAILY = ['reminders', 'reconcile']
@@ -23,7 +24,9 @@ export async function systemAlerts(tx: Tx, actor: Actor): Promise<SystemAlert[]>
     if (!r) { out.push({ job, text: `The "${job}" job has never run. Check the scheduled task in Coolify.` }); continue }
     const ageH = (Date.now() - new Date(r.started_at).getTime()) / 3600000
     if (!r.finished_at && ageH > 1) out.push({ job, text: `The "${job}" job started ${when(r.started_at)} and never finished.` })
-    else if (r.ok === false) out.push({ job, text: r.problems ? `Reconciliation on ${when(r.started_at)} found ${r.problems} money mismatch${r.problems === 1 ? '' : 'es'}. See job_runs for details.` : `The "${job}" job failed on ${when(r.started_at)}: ${r.error ?? 'unknown error'}` })
+    else if (r.ok === false) out.push(r.problems
+      ? { job, text: `Reconciliation on ${when(r.started_at)} found ${r.problems} money mismatch${r.problems === 1 ? '' : 'es'}.`, href: '/money-check' }
+      : { job, text: `The "${job}" job failed on ${when(r.started_at)}: ${r.error ?? 'unknown error'}` })
     else if (ageH > STALE_HOURS) out.push({ job, text: `The "${job}" job last ran ${when(r.started_at)}. It should run daily.` })
   }
   return out

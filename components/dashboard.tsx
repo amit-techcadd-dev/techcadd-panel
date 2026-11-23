@@ -162,7 +162,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
   const alertBox = alerts.length > 0 && (
     <div className="panel system-alerts" role="alert">
       <strong>System alerts</strong>
-      <ul>{alerts.map((a) => <li key={a.job}>{a.text}</li>)}</ul>
+      <ul>{alerts.map((a) => <li key={a.job}>{a.text}{a.href && <> <a href={a.href}>See where →</a></>}</li>)}</ul>
     </div>
   )
   if (!data) return <section className="page-container db">{head}{alertBox}{myDay || <div className="panel" style={{ padding: 24 }}>Use the menu on the left to get started. Reports are available to managers and accountants.</div>}</section>
