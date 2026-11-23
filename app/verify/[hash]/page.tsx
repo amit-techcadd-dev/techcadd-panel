@@ -27,8 +27,8 @@ export default async function VerifyPage({ params }: { params: Promise<{ hash: s
 
   const initials = v.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()
   const rel = v.sheet.gender === 'male' ? 'Son of' : v.sheet.gender === 'female' ? 'Daughter of' : 'Son / Daughter of'
-  const span = [fmtCertDate(v.joined), fmtCertDate(v.issuedAt)].filter(Boolean).join(' – ')
-  const studied = studySpan(v.joined, v.issuedAt)
+  const span = [fmtCertDate(v.joined), fmtCertDate(v.courseTo ?? v.issuedAt)].filter(Boolean).join(' – ')
+  const studied = studySpan(v.joined, v.courseTo ?? v.issuedAt)
   const issuedOn = new Date(v.issuedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })
   const facts: [typeof Award, string, string | null][] = [
     [BookOpen, 'Course', v.course],

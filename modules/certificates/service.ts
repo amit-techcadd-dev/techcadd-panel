@@ -333,6 +333,8 @@ export type Verification =
       projectCertificate: boolean; department: string; joined: string; ended: string | null; durationWeeks: number | null; hours: number | null; modules: string[]
       /** the course's length as head office set it ("3 months", "120 hours"): printed instead of the time studied; null = not set */
       durationLabel: string | null
+      /** the last day of the course period it prints ("Course to", set when correcting it); null = the issue date */
+      courseTo: string | null
       /** the heading of that list: 'Tools' or 'Modules' (a customized course) */
       toolsLabel: string
       /** the capstone project as the trainer approved it (for the project certificate); title null while unnamed */
@@ -434,7 +436,7 @@ export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verific
       // corrected before it was locked (modules/certificates/edit.ts): the issue date, course dates and hours it prints
       name: `${row.first} ${row.last ?? ''}`.trim(), course: (row.mergedName ? row.course : c.courseTitle) ?? row.course ?? row.dept, branch: row.branch,
       issuedAt: c.issuedOn ? new Date(`${c.issuedOn}T12:00:00+05:30`).toISOString() : c.issuedAt.toISOString(),
-      projectCertificate: row.project, department: row.dept, joined: c.joinedOn ?? row.joined, ended: c.endedOn ?? row.ended, durationWeeks: row.weeks, hours: c.hours ?? row.hours, durationLabel: durationLabel(row.durValue, row.durUnit),
+      projectCertificate: row.project, department: row.dept, joined: c.joinedOn ?? row.joined, ended: c.endedOn ?? row.ended, durationWeeks: row.weeks, hours: c.hours ?? row.hours, courseTo: c.endedOn ?? null, durationLabel: durationLabel(row.durValue, row.durUnit),
       modules: c.tools?.length ? c.tools : wording?.tools ?? [],
       toolsLabel: c.tools?.length ? c.toolsLabel ?? 'Tools' : wording?.toolsLabel ?? 'Tools',
       project: cap ? { title: namedProject(cap.title), tools: cap.tools ? cap.tools.split(',').map((t) => t.trim()).filter(Boolean) : [] } : null,

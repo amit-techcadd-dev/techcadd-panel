@@ -22,7 +22,7 @@ export async function certificateForEdit(tx: Tx, actor: Actor, id: string): Prom
     select ce.id, ce.cert_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, ce.locked_at::text, ce.is_revoked, ce.registration_id,
       ce.course_title, coalesce(co.title, r.custom_course_title, d.name) as course, ce.tools, ce.tools_label,
       coalesce(ce.issued_on, (ce.issued_at at time zone 'Asia/Kolkata')::date)::text as issued_on,
-      coalesce(ce.joined_on, r.joining_date, r.enrollment_date)::text as joined_on, coalesce(ce.ended_on, r.expected_end_date)::text as ended_on,
+      coalesce(ce.joined_on, r.joining_date, r.enrollment_date)::text as joined_on, coalesce(ce.ended_on, ce.issued_on, (ce.issued_at at time zone 'Asia/Kolkata')::date)::text as ended_on,
       coalesce(ce.hours, r.course_hours) as hours
     from certificates ce join registrations r on r.id = ce.registration_id join persons p on p.id = r.person_id
       left join courses co on co.id = r.course_id left join departments d on d.id = r.department_id

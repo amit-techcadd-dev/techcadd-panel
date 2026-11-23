@@ -272,7 +272,7 @@ function EditCertModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: ()
             <label>Issue date<span className="required-mark">*</span><input type="date" required value={c.issuedOn} max={new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)} onChange={(e) => set({ issuedOn: e.target.value })} /></label>
             <label>Hours<input type="number" min={1} max={10000} value={c.hours ?? ''} onChange={(e) => set({ hours: e.target.value ? Number(e.target.value) : null })} placeholder="Not printed" /></label>
             <label>Course from<span className="required-mark">*</span><input type="date" required value={c.joinedOn} onChange={(e) => set({ joinedOn: e.target.value })} /></label>
-            <label>Course to<input type="date" value={c.endedOn ?? ''} min={c.joinedOn} onChange={(e) => set({ endedOn: e.target.value || null })} /></label>
+            <label>Course to<input type="date" value={c.endedOn ?? ''} min={c.joinedOn} onChange={(e) => set({ endedOn: e.target.value || null })} /><small className="section-hint">Printed as the course period's end; it can differ from the issue date. Empty = the issue date.</small></label>
             <label>Listed as<select value={c.toolsLabel} onChange={(e) => set({ toolsLabel: e.target.value })}><option>Tools</option><option>Modules</option></select></label>
             <label style={{ gridColumn: '1 / -1' }}>{c.toolsLabel} (comma separated)<input value={tools} maxLength={1500} onChange={(e) => setTools(e.target.value)} placeholder="e.g. AutoCAD, Revit, 3ds Max" /></label>
           </div>
