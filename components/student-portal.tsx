@@ -425,7 +425,6 @@ function BranchCard({ s }: { s: Study }) {
         <div><strong>{b.name}</strong>{(b.address || b.city) && <p>{[b.address, b.city].filter(Boolean).join(', ')}</p>}</div>
         <div className="pt-branch-act">
           {b.phone && <a href={`tel:${b.phone}`}><Phone size={15} /> {b.phone}</a>}
-          {b.email && <a href={`mailto:${b.email}`}><Mail size={15} /> {b.email}</a>}
         </div>
       </div>
     </Card>

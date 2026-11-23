@@ -43,7 +43,7 @@ const TABS: { icon: typeof Home; name: string; sub: string; items: string[] }[] 
     'Course name, registration number, hours, mode and status.',
     'Timeline: Enrolled → Classes started → Course ends.',
     'Batch & trainer: timing, days, room and your trainer’s e-mail.',
-    'Your branch: address, phone and e-mail.',
+    'Your branch: address and phone.',
   ] },
   { icon: BookMarked, name: 'Syllabus & notes', sub: 'What you have covered, and your trainer’s notes', items: [
     'The syllabus topic by topic. Press “Mark done” on a topic you have learnt (or “Mark module done” for a whole module); “Undo” takes it back.',
