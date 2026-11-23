@@ -332,10 +332,10 @@ function StudentsSyllabus({ batchId, onChanged }: { batchId: string; onChanged: 
                 {left.length > 0 && <button type="button" className="link-button" disabled={pending} onClick={() => run(left.map((y) => y.id), true, `${s.name} · ${x.module}: ${left.length} topic${left.length === 1 ? '' : 's'} marked`)}><Check size={12} /> Mark module done</button>}</h4>}
               <div className={`tp-syl-row${x.coveredOn ? ' done' : ''}`}>
                 <button type="button" disabled={pending || fixed} onClick={() => run([x.id], !x.coveredOn)}
-                  title={x.locked ? 'Locked: you and the student both marked it complete' : x.by === 'batch' ? 'Ticked for the whole batch: untick it under Whole batch' : undefined}
+                  title={x.locked ? 'Locked: you and the student both marked it complete' : x.by === 'batch' ? 'Ticked for a whole batch: untick it under Whole batch' : undefined}
                   aria-label={x.locked ? 'Locked' : x.coveredOn ? 'Mark not taught' : 'Mark taught today'}>{x.locked ? <Lock size={12} /> : x.coveredOn ? <Check size={13} /> : i + 1}</button>
                 <span>{x.title}</span>
-                <small>{x.coveredOn ? `Taught ${fmt(x.coveredOn)}${x.by === 'batch' ? ' (whole batch)' : ''}` : 'Not yet'} · {x.confirmed ? 'Student: done' : 'Student: not yet'}{x.locked ? ' · Locked' : ''}</small>
+                <small>{x.coveredOn ? `Taught ${fmt(x.coveredOn)}${x.by === 'batch' ? ' (batch tick)' : ''}` : 'Not yet'} · {x.confirmed ? 'Student: done' : 'Student: not yet'}{x.locked ? ' · Locked' : ''}</small>
               </div>
             </div>
           )
