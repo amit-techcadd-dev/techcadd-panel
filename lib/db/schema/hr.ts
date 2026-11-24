@@ -14,6 +14,7 @@ export const hrSettings = pgTable('hr_settings', {
   weeklyOff: smallint('weekly_off').array().notNull().default(sql`'{0}'::smallint[]`), // 0 = Sunday … 6 = Saturday
   paidLeavesYear: numeric('paid_leaves_year', { precision: 5, scale: 1, mode: 'number' }).notNull().default(12),
   graceMins: smallint('grace_mins').notNull().default(0), // a check-in at most this late is On time (migration 0137)
+  leaveRecommenders: text('leave_recommenders').array().notNull().default(sql`'{counselor,academic_manager}'::text[]`), // roles that allow a leave before HR (0139)
   updatedBy: uuid('updated_by').references(() => users.id),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
@@ -45,6 +46,7 @@ export const hrEmployees = pgTable('hr_employees', {
   confirmedOn: date('confirmed_on'),
   exitDate: date('exit_date'),
   exitReason: text('exit_reason'),
+  headOffice: boolean('head_office').notNull().default(false), // under head office: leaves, corrections and pay are head office's (0139)
   isActive: boolean('is_active').notNull().default(true),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: created(),
@@ -156,6 +158,7 @@ export const hrLeaves = pgTable('hr_leaves', {
   days: numeric('days', { precision: 5, scale: 1, mode: 'number' }).notNull(),
   reason: text('reason').notNull(),
   status: text('status').notNull().default('pending'), // pending | approved | rejected | cancelled
+  recommendRoles: text('recommend_roles').array().notNull().default(sql`'{}'::text[]`), // roles that must allow before HR decides (0139)
   appliedBy: uuid('applied_by').references(() => users.id),
   appliedAt: timestamp('applied_at', { withTimezone: true }).notNull().defaultNow(),
   decidedBy: uuid('decided_by').references(() => users.id),
@@ -308,12 +311,13 @@ export const hrPayrollRuns = pgTable('hr_payroll_runs', {
   branchId: uuid('branch_id').notNull().references(() => branches.id),
   month: text('month').notNull(), // YYYY-MM
   status: text('status').notNull().default('draft'), // draft | locked
+  scope: text('scope').notNull().default('branch'), // branch: its staff | head: the employees under head office (0139)
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: created(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   lockedBy: uuid('locked_by').references(() => users.id),
   lockedAt: timestamp('locked_at', { withTimezone: true }),
-}, (t) => [uniqueIndex('hr_payroll_runs_month_uq').on(t.branchId, t.month)])
+}, (t) => [uniqueIndex('hr_payroll_runs_month_uq').on(t.branchId, t.month, t.scope)])
 
 const days1 = (n: string) => numeric(n, { precision: 5, scale: 1, mode: 'number' })
 export const hrPayslips = pgTable('hr_payslips', {
@@ -323,6 +327,7 @@ export const hrPayslips = pgTable('hr_payslips', {
   branchId: uuid('branch_id').notNull().references(() => branches.id),
   month: text('month').notNull(),
   released: boolean('released').notNull().default(false),
+  head: boolean('head').notNull().default(false), // of an employee under head office: head office's alone (0139)
   empCode: text('emp_code').notNull(),
   name: text('name').notNull(),
   designation: text('designation'),
@@ -360,3 +365,17 @@ export const hrPayslips = pgTable('hr_payslips', {
   createdAt: created(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex('hr_payslips_run_user_uq').on(t.runId, t.userId), index('hr_payslips_user_idx').on(t.userId, t.month)])
+
+// The word of each role in the leave chain (migration 0139): allow / not allow, before HR decides. Never shown to the
+// one on leave.
+export const hrLeaveRecommendations = pgTable('hr_leave_recommendations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  leaveId: uuid('leave_id').notNull().references(() => hrLeaves.id, { onDelete: 'cascade' }),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  leaveUserId: uuid('leave_user_id').notNull().references(() => users.id),
+  roleKey: text('role_key').notNull(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  decision: text('decision').notNull(), // allow | deny
+  note: text('note'),
+  decidedAt: timestamp('decided_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('hr_leave_recommendations_uq').on(t.leaveId, t.roleKey)])

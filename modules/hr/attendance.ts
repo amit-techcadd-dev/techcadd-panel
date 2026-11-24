@@ -151,6 +151,13 @@ export async function employeeMonth(tx: Tx, actor: Actor, userId: string, ym: st
   return { employee: emp, ym, from, to, today, rows, summary: summarize(rows.filter((r) => r.day <= today), 1, rows.length) }
 }
 
+/** An employee under head office: only head office decides what changes their pay (leaves, corrections, present). */
+export async function assertNotHead(tx: Tx, actor: Actor, userId: string, what: string) {
+  if (actor.role === 'super_admin') return
+  const head = (await tx.execute<{ h: boolean }>(sql`select hr_is_head(${userId}::uuid) as h`)).rows[0]?.h
+  if (head) throw new Error(`This employee is under head office: head office decides ${what}`)
+}
+
 export async function employeeOf(tx: Tx, userId: string) {
   if (!UUID.test(userId)) throw new Error('Employee not found')
   const [e] = await tx.select({ userId: hrEmployees.userId, branchId: hrEmployees.branchId, name: users.name, isActive: hrEmployees.isActive })
@@ -234,6 +241,7 @@ export async function markPresent(tx: Tx, actor: Actor, p: { userId: string; day
   const day = cleanDay(p.day)
   const reason = cleanReason(p.reason)
   const e = await employeeOf(tx, p.userId)
+  await assertNotHead(tx, actor, e.userId, 'marking them present')
   const [cur] = await tx.select().from(hrAttendance).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, day))).for('update')
   if (p.undo) {
     if (!cur?.markedPresent) throw new Error('This day is not marked present')
@@ -297,7 +305,7 @@ export async function manualTap(tx: Tx, actor: Actor, userId: string): Promise<T
 }
 
 /** The branch's weekly off days and grace minutes (staff:plan) and paid leaves a year (staff:leave). */
-export async function saveRules(tx: Tx, actor: Actor, p: { branchId: string; weeklyOff?: number[]; paidLeavesYear?: number; graceMins?: number }) {
+export async function saveRules(tx: Tx, actor: Actor, p: { branchId: string; weeklyOff?: number[]; paidLeavesYear?: number; graceMins?: number; leaveRecommenders?: string[] }) {
   const branchId = actor.role === 'super_admin' ? p.branchId : actor.branchId
   if (!branchId || !UUID.test(branchId)) throw new Error('Pick a branch')
   const cur = await branchRules(tx, branchId)
@@ -314,14 +322,24 @@ export async function saveRules(tx: Tx, actor: Actor, p: { branchId: string; wee
     if (!Number.isInteger(g) || g < 0 || g > 120) throw new Error('Grace minutes: a whole number from 0 to 120')
     next.graceMins = g
   }
+  if (p.leaveRecommenders !== undefined) {
+    // the leave chain: who allows a leave before HR decides (Leave allowance tick)
+    assertCan(actor, 'leave', 'staff')
+    const keys = [...new Set(p.leaveRecommenders.map(String))].filter((k) => /^[a-z][a-z0-9_]{1,40}$/.test(k))
+    if (keys.length > 4) throw new Error('At most four roles in the leave chain')
+    const known = new Set((await tx.execute<{ key: string }>(sql`select key from roles where kind = 'staff'`)).rows.map((r) => r.key))
+    const bad = keys.find((k) => !known.has(k))
+    if (bad) throw new Error(`Unknown role: ${bad}`)
+    next.leaveRecommenders = keys
+  }
   if (p.paidLeavesYear !== undefined) {
     assertCan(actor, 'leave', 'staff')
     const n = Math.round(Number(p.paidLeavesYear) * 2) / 2
     if (!Number.isFinite(n) || n < 0 || n > 365) throw new Error('Paid leaves a year: a number from 0 to 365')
     next.paidLeavesYear = n
   }
-  await tx.insert(hrSettings).values({ branchId, weeklyOff: next.weeklyOff, paidLeavesYear: next.paidLeavesYear, graceMins: next.graceMins, updatedBy: actor.userId })
-    .onConflictDoUpdate({ target: hrSettings.branchId, set: { weeklyOff: next.weeklyOff, paidLeavesYear: next.paidLeavesYear, graceMins: next.graceMins, updatedBy: actor.userId, updatedAt: new Date() } })
+  await tx.insert(hrSettings).values({ branchId, weeklyOff: next.weeklyOff, paidLeavesYear: next.paidLeavesYear, graceMins: next.graceMins, leaveRecommenders: next.leaveRecommenders, updatedBy: actor.userId })
+    .onConflictDoUpdate({ target: hrSettings.branchId, set: { weeklyOff: next.weeklyOff, paidLeavesYear: next.paidLeavesYear, graceMins: next.graceMins, leaveRecommenders: next.leaveRecommenders, updatedBy: actor.userId, updatedAt: new Date() } })
   await audit(tx, actor, { action: 'update', entity: 'hr_settings', entityId: branchId, before: cur, after: next })
   return next
 }

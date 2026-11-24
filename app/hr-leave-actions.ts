@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { getActor } from '@/lib/auth/current'
 import { withTenant } from '@/lib/db/withTenant'
 import { userMessage } from '@/lib/errors'
-import { applyLeave, cancelLeave, decideLeave, saveLeaveType, type LeaveInput, type LeaveTypeInput } from '@/modules/hr/leaves'
+import { applyLeave, cancelLeave, decideLeave, recommendLeave, saveLeaveType, type LeaveInput, type LeaveTypeInput } from '@/modules/hr/leaves'
 
 type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
@@ -35,6 +35,14 @@ export async function cancelLeaveAction(id: string) {
 export async function decideLeaveAction(id: string, approve: boolean, note?: string | null) {
   const { actor } = await getActor()
   const r = await run(() => withTenant(actor, (tx) => decideLeave(tx, actor, id, approve, note)))
+  if (r.ok) fresh()
+  return r
+}
+
+/** One's word on a leave as a role of the leave chain (allow / not allow). */
+export async function recommendLeaveAction(input: { leaveId: string; role: string; allow: boolean; note?: string | null }) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => recommendLeave(tx, actor, input)))
   if (r.ok) fresh()
   return r
 }

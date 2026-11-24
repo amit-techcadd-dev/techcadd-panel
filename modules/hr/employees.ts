@@ -50,6 +50,8 @@ export type EmployeeRow = {
   empCode: string; cardUid: string | null; designation: string | null; department: string | null; joiningDate: string | null
   shiftStart: string; shiftEnd: string; paidLeavesYear: number | null; isActive: boolean; roles: string[]
   probationEnd: string | null; confirmedOn: string | null; exitDate: string | null; exitReason: string | null
+  /** under head office: leaves, corrections and pay decided by head office only */
+  headOffice: boolean
 }
 
 /** The branch an employee change happens in: a branch's staff their own; head office the one picked (or acting in). */
@@ -65,7 +67,7 @@ export async function listEmployees(tx: Tx, actor: Actor, opts: { branchId?: str
   const branch = actor.role === 'super_admin' ? opts.branchId || null : actor.branchId
   const res = await tx.execute<Record<string, unknown>>(sql`
     select e.user_id, u.name, u.email, u.phone, u.is_active as login_active, e.branch_id, b.name as branch_name, e.emp_code, e.card_uid,
-      e.designation, e.department, e.joining_date::text as joining_date, e.probation_end::text as probation_end, e.confirmed_on::text as confirmed_on, e.exit_date::text as exit_date, e.exit_reason, e.shift_start, e.shift_end, e.paid_leaves_year::float as paid_leaves_year, e.is_active,
+      e.designation, e.department, e.joining_date::text as joining_date, e.probation_end::text as probation_end, e.confirmed_on::text as confirmed_on, e.exit_date::text as exit_date, e.exit_reason, e.shift_start, e.shift_end, e.paid_leaves_year::float as paid_leaves_year, e.is_active, e.head_office,
       coalesce((select array_agg(ur.role::text order by ur.role) from user_roles ur where ur.user_id = u.id), '{}') as roles
     from hr_employees e join users u on u.id = e.user_id join branches b on b.id = e.branch_id
     where u.deleted_at is null ${branch ? sql`and e.branch_id = ${branch}` : sql``}
@@ -77,6 +79,7 @@ export async function listEmployees(tx: Tx, actor: Actor, opts: { branchId?: str
     shiftStart: String(r.shift_start), shiftEnd: String(r.shift_end), paidLeavesYear: r.paid_leaves_year === null ? null : Number(r.paid_leaves_year),
     isActive: !!r.is_active && !!r.login_active, roles: (r.roles as string[]) ?? [],
     probationEnd: (r.probation_end as string) ?? null, confirmedOn: (r.confirmed_on as string) ?? null, exitDate: (r.exit_date as string) ?? null, exitReason: (r.exit_reason as string) ?? null,
+    headOffice: !!r.head_office,
   }))
 }
 
@@ -150,6 +153,19 @@ export async function updateEmployee(tx: Tx, actor: Actor, userId: string, raw: 
   } catch (e) { friendly(e) }
   if (profile.cardUid) await tx.delete(hrUnknownCards).where(eq(hrUnknownCards.cardUid, profile.cardUid))
   await audit(tx, actor, { action: 'update', entity: 'hr_employee', entityId: userId, before, after: profile })
+}
+
+/**
+ * Takes an employee under head office, or gives them back to the branch (head office only; a trigger refuses anyone
+ * else). Under head office: head office alone approves their leaves and corrections and marks them present, and their
+ * salary and payslips are head office's (a payroll of their own); HR still sees their attendance and leaves.
+ */
+export async function setHeadOffice(tx: Tx, actor: Actor, userId: string, on: boolean) {
+  if (actor.role !== 'super_admin') throw new Error('Only head office takes an employee under itself')
+  const before = await profileOf(tx, userId)
+  if (before.headOffice === on) return
+  await tx.update(hrEmployees).set({ headOffice: on, updatedBy: actor.userId, updatedAt: new Date() }).where(eq(hrEmployees.userId, userId))
+  await audit(tx, actor, { action: 'update', entity: 'hr_employee', entityId: userId, before: { headOffice: before.headOffice }, after: { headOffice: on } })
 }
 
 /** Gives a tapped (or typed) card to an employee; their old card stops working. */

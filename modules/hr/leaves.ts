@@ -7,7 +7,7 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
-import { hrEmployees, hrLeaves, hrLeaveTypes, users } from '@/lib/db/schema'
+import { hrEmployees, hrLeaveRecommendations, hrLeaves, hrLeaveTypes, roles, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
 import { branchRules, holidaysBetween, type HrRules } from './core'
@@ -36,7 +36,12 @@ export type LeaveRow = {
   typeId: string; typeName: string
   reason: string; status: LeaveStatus; appliedAt: string; appliedBy: string | null; appliedBySelf: boolean
   decidedBy: string | null; decidedAt: string | null; decisionNote: string | null
+  /** the leave chain (only for those who see the branch's leaves; never for the one on leave): each role's word */
+  chain: ChainStep[]
+  /** under head office: head office alone decides */
+  headOffice: boolean
 }
+export type ChainStep = { role: string; roleName: string; decision: 'allow' | 'deny' | null; by: string | null; note: string | null; at: string | null }
 /** One leave type's balance: allowance null = no limit (e.g. Unpaid Leave). carried = brought from last year. */
 export type TypeBalance = { typeId: string; key: string; name: string; paid: boolean; allowance: number | null; carried: number; used: number; pending: number; left: number | null }
 /** allowance / used / pending / left: Casual Leave's (the paid leave everyone had before types). types: every type. */
@@ -219,8 +224,10 @@ export async function applyLeave(tx: Tx, actor: Actor, raw: LeaveInput) {
   if (b && days > b.left) throw new Error(`Only ${Math.max(0, b.left)} day${b.left === 1 ? '' : 's'} of ${type.name} left in ${fromDay.slice(0, 4)} (of ${b.allowance}); this leave needs ${days}. Apply it as unpaid (Unpaid Leave), pick another kind, or split it.`)
 
   const kind = type.paid ? 'paid' : 'unpaid'
-  const [row] = await tx.insert(hrLeaves).values({ userId, branchId: emp.branchId, fromDay, toDay, halfDay, kind, leaveTypeId: type.id, days, reason, appliedBy: actor.userId }).returning({ id: hrLeaves.id })
-  await audit(tx, actor, { action: 'create', entity: 'hr_leave', entityId: row.id, after: { userId, fromDay, toDay, halfDay, type: type.name, kind, days } })
+  // the leave chain: the roles whose word it needs, as the branch has them today (a role with nobody else is left out)
+  const chain = (await tx.execute<{ r: string[] }>(sql`select hr_recommend_roles(${emp.branchId}::uuid, ${userId}::uuid) as r`)).rows[0]?.r ?? []
+  const [row] = await tx.insert(hrLeaves).values({ userId, branchId: emp.branchId, fromDay, toDay, halfDay, kind, leaveTypeId: type.id, days, reason, appliedBy: actor.userId, recommendRoles: chain }).returning({ id: hrLeaves.id })
+  await audit(tx, actor, { action: 'create', entity: 'hr_leave', entityId: row.id, after: { userId, fromDay, toDay, halfDay, type: type.name, kind, days, chain } })
   return { id: row.id, days }
 }
 
@@ -248,6 +255,17 @@ export async function decideLeave(tx: Tx, actor: Actor, id: string, approve: boo
   if (l.status !== 'pending') throw new Error(`This leave is already ${l.status}`)
   const why = (note ?? '').trim()
   if (!approve && why.length < 3) throw new Error('Write why the leave is turned down')
+  const head = (await tx.execute<{ h: boolean }>(sql`select hr_is_head(${l.userId}::uuid) as h`)).rows[0]?.h
+  if (head && actor.role !== 'super_admin') throw new Error('This employee is under head office: head office decides their leaves')
+  if (approve && actor.role !== 'super_admin' && l.recommendRoles.length) {
+    // HR approves once everyone in the chain has allowed (head office may decide regardless)
+    const words = await tx.select({ role: hrLeaveRecommendations.roleKey, decision: hrLeaveRecommendations.decision }).from(hrLeaveRecommendations).where(eq(hrLeaveRecommendations.leaveId, l.id))
+    const names = await roleNames(tx)
+    const no = l.recommendRoles.find((r) => words.find((w) => w.role === r)?.decision === 'deny')
+    if (no) throw new Error(`${names.get(no) ?? no} has not allowed this leave: turn it down, or ask them to change their word`)
+    const waiting = l.recommendRoles.filter((r) => !words.some((w) => w.role === r && w.decision === 'allow'))
+    if (waiting.length) throw new Error(`Waiting for ${waiting.map((r) => names.get(r) ?? r).join(' and ')} to allow it first`)
+  }
   if (approve) {
     const emp = await profileOf(tx, l.userId)
     if (emp) {
@@ -274,21 +292,73 @@ export async function listLeaves(tx: Tx, actor: Actor, f: { status?: LeaveStatus
     id: string; user_id: string; name: string; emp_code: string | null; from_day: string; to_day: string; half_day: boolean; kind: 'paid' | 'unpaid'; days: string
     type_id: string; type_name: string
     reason: string; status: LeaveStatus; applied_at: string; applied_by_name: string | null; applied_by: string | null; decided_by_name: string | null; decided_at: string | null; decision_note: string | null
+    head_office: boolean | null; recommend_roles: string[]
   }>(sql`
     select l.id, l.user_id, u.name, e.emp_code, l.from_day::text, l.to_day::text, l.half_day, l.kind, l.days::text, l.reason, l.status,
       t.id as type_id, t.name as type_name,
-      to_json(l.applied_at) #>> '{}' as applied_at, l.applied_by, ab.name as applied_by_name, db.name as decided_by_name, to_json(l.decided_at) #>> '{}' as decided_at, l.decision_note
+      to_json(l.applied_at) #>> '{}' as applied_at, l.applied_by, ab.name as applied_by_name, db.name as decided_by_name, to_json(l.decided_at) #>> '{}' as decided_at, l.decision_note, e.head_office, l.recommend_roles
     from hr_leaves l join users u on u.id = l.user_id left join hr_employees e on e.user_id = l.user_id join hr_leave_types t on t.id = l.leave_type_id
       left join users ab on ab.id = l.applied_by left join users db on db.id = l.decided_by
     where ${sql.join(conds, sql` AND `)}
     order by (l.status = 'pending') desc, l.from_day desc, l.applied_at desc
     limit 500`)
-  return res.rows.map((r) => ({
+  const rows: LeaveRow[] = res.rows.map((r) => ({
     id: r.id, userId: r.user_id, name: r.name, empCode: r.emp_code, fromDay: r.from_day, toDay: r.to_day, halfDay: r.half_day, kind: r.kind, days: Number(r.days),
     typeId: r.type_id, typeName: r.type_name,
     reason: r.reason, status: r.status, appliedAt: new Date(r.applied_at).toISOString(), appliedBy: r.applied_by_name, appliedBySelf: r.applied_by === r.user_id,
     decidedBy: r.decided_by_name, decidedAt: r.decided_at ? new Date(r.decided_at).toISOString() : null, decisionNote: r.decision_note,
+    chain: [] as ChainStep[], headOffice: !!r.head_office,
   }))
+  // the chain's words: only for those who see the branch's leaves, never on one's own (RLS hides those rows too)
+  if (all && rows.length) {
+    const names = await roleNames(tx)
+    const roleOf = new Map(res.rows.map((r) => [r.id, r.recommend_roles ?? []]))
+    const words = await tx.execute<{ leave_id: string; role_key: string; decision: 'allow' | 'deny'; note: string | null; decided_at: string; by_name: string }>(sql`
+      select r.leave_id, r.role_key, r.decision, r.note, to_json(r.decided_at) #>> '{}' as decided_at, u.name as by_name
+      from hr_leave_recommendations r join users u on u.id = r.user_id where r.leave_id in (${sql.join(rows.map((x) => sql`${x.id}::uuid`), sql`, `)})`)
+    for (const x of rows) {
+      if (x.userId === actor.userId) continue
+      x.chain = (roleOf.get(x.id) ?? []).map((role) => {
+        const w = words.rows.find((y) => y.leave_id === x.id && y.role_key === role)
+        return { role, roleName: names.get(role) ?? role, decision: w?.decision ?? null, by: w?.by_name ?? null, note: w?.note ?? null, at: w ? new Date(w.decided_at).toISOString() : null }
+      })
+    }
+  }
+  return rows
+}
+
+async function roleNames(tx: Tx) {
+  return new Map((await tx.select({ key: roles.key, name: roles.name }).from(roles)).map((r) => [r.key, r.name]))
+}
+
+export type ToRecommend = { leaveId: string; userId: string; name: string; empCode: string | null; designation: string | null; fromDay: string; toDay: string; halfDay: boolean
+  days: number; typeName: string; reason: string; appliedAt: string; role: string; roleName: string; myDecision: 'allow' | 'deny' | null; myNote: string | null }
+
+/** The leaves of one's branch waiting for one's word (as Counselor, Academic Manager... - the roles in the chain). */
+export async function leavesToRecommend(tx: Tx): Promise<ToRecommend[]> {
+  const res = await tx.execute<{ leave_id: string; user_id: string; name: string; emp_code: string | null; designation: string | null; from_day: string; to_day: string; half_day: boolean
+    days: string; type_name: string; reason: string; applied_at: string; role_key: string; my_decision: 'allow' | 'deny' | null; my_note: string | null }>(sql`
+    select leave_id, user_id, name, emp_code, designation, from_day::text, to_day::text, half_day, days::text, type_name, reason, to_json(applied_at) #>> '{}' as applied_at, role_key, my_decision, my_note
+    from hr_leaves_to_recommend()`)
+  const names = await roleNames(tx)
+  return res.rows.map((r) => ({ leaveId: r.leave_id, userId: r.user_id, name: r.name, empCode: r.emp_code, designation: r.designation, fromDay: r.from_day, toDay: r.to_day, halfDay: r.half_day,
+    days: Number(r.days), typeName: r.type_name, reason: r.reason, appliedAt: new Date(r.applied_at).toISOString(), role: r.role_key, roleName: names.get(r.role_key) ?? r.role_key,
+    myDecision: r.my_decision, myNote: r.my_note }))
+}
+
+/** One's word on a leave as one of the chain's roles: allow, or not allow (with a reason). Can be changed while it waits. */
+export async function recommendLeave(tx: Tx, actor: Actor, p: { leaveId: string; role: string; allow: boolean; note?: string | null }) {
+  if (!UUID.test(p.leaveId)) throw new Error('Leave not found')
+  const note = String(p.note ?? '').trim().slice(0, 500) || null
+  if (!p.allow && (!note || note.length < 3)) throw new Error('Write why you do not allow it (HR sees it)')
+  const mine = (await leavesToRecommend(tx)).find((x) => x.leaveId === p.leaveId && x.role === p.role)
+  if (!mine) throw new Error('This leave is not waiting for your word (decided already, or not your role)')
+  if (!actor.branchId) throw new Error('No branch')
+  const decision = p.allow ? 'allow' : 'deny'
+  // the leave row itself may be hidden from a recommender (RLS); the database re-checks everything (hr_can_recommend)
+  await tx.insert(hrLeaveRecommendations).values({ leaveId: p.leaveId, branchId: actor.branchId, leaveUserId: mine.userId, roleKey: p.role, userId: actor.userId, decision, note })
+    .onConflictDoUpdate({ target: [hrLeaveRecommendations.leaveId, hrLeaveRecommendations.roleKey], set: { decision, note, userId: actor.userId, decidedAt: new Date() } })
+  await audit(tx, actor, { action: 'recommend', entity: 'hr_leave', entityId: p.leaveId, after: { role: p.role, decision, note } })
 }
 
 /** Balances of a calendar year per leave type: the branch's switched-on employees for HR, otherwise oneself. */

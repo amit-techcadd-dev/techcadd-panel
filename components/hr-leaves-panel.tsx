@@ -4,7 +4,8 @@
 // "Approve leaves"; nobody decides their own. Leave types are kept with "Leave allowance".
 import { useState, useTransition } from 'react'
 import { usePathname } from 'next/navigation'
-import { Check, ChevronLeft, ChevronRight, Plus, Settings2, X } from 'lucide-react'
+import { Building2, Check, ChevronLeft, ChevronRight, ListOrdered, Plus, Settings2, X } from 'lucide-react'
+import { saveHrRulesAction } from '@/app/hr-attendance-actions'
 import { cancelLeaveAction, decideLeaveAction, saveLeaveTypeAction } from '@/app/hr-leave-actions'
 import { LeaveApplyForm, leaveDates, STATUS_LABEL, STATUS_TONE, type LeaveEmployee } from '@/components/hr-leave-form'
 import { Err, Modal } from '@/components/modal'
@@ -18,7 +19,10 @@ const monthName = (ym: string) => new Date(`${ym}-01T00:00:00`).toLocaleDateStri
 const shiftMonth = (ym: string, n: number) => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7) }
 const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
-export function HrLeavesPanel({ leaves, balances, employees, types, off, month, year, status, me, today, isSuper, can }: {
+export type LeaveChain = { branchId: string; roles: string[]; options: { key: string; name: string }[] } | null
+
+export function HrLeavesPanel({ leaves, balances, employees, types, off, month, year, status, me, today, isSuper, can, chain = null }: {
+  chain?: LeaveChain
   leaves: LeaveRow[]; balances: Balance[]; employees: LeaveEmployee[]; types: LeaveType[]; off: OffDay[]; month: string
   year: number; status: string; me: string; today: string; isSuper: boolean
   can: { approve: boolean; types: boolean }
@@ -32,6 +36,7 @@ export function HrLeavesPanel({ leaves, balances, employees, types, off, month, 
   }
   const [applying, setApplying] = useState(false)
   const [editingTypes, setEditingTypes] = useState(false)
+  const [editingChain, setEditingChain] = useState(false)
   const [deciding, setDeciding] = useState<{ row: LeaveRow; approve: boolean } | null>(null)
   const [pending, start] = useTransition()
   const waiting = leaves.filter((l) => l.status === 'pending')
@@ -53,14 +58,16 @@ export function HrLeavesPanel({ leaves, balances, employees, types, off, month, 
       <td>{l.typeName}{l.kind === 'unpaid' && <small>unpaid</small>}</td>
       <td style={{ textAlign: 'right' }}>{l.days}</td>
       <td className="cal-remark" style={{ maxWidth: 280 }}>{l.reason}</td>
-      <td><span className={STATUS_TONE[l.status]}>{STATUS_LABEL[l.status]}</span>
+      <td>{l.headOffice && <small className="text-blue"><Building2 size={12} /> Under head office</small>}<span className={STATUS_TONE[l.status]}>{STATUS_LABEL[l.status]}</span>
+        {l.status === 'pending' && l.chain.length > 0 && <ChainChips chain={l.chain} />}
         {l.decidedBy && <small>by {l.decidedBy}{l.decidedAt ? `, ${when(l.decidedAt)}` : ''}</small>}
         {l.decisionNote && <small>“{l.decisionNote}”</small>}</td>
       <td><small>{when(l.appliedAt)}{!l.appliedBySelf && l.appliedBy ? ` · by ${l.appliedBy}` : ''}</small></td>
       <td>
         <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
-          {actions && can.approve && l.userId !== me && <>
-            <button type="button" className="button primary" style={{ padding: '4px 10px' }} disabled={pending} onClick={() => setDeciding({ row: l, approve: true })}><Check size={14} /> Approve</button>
+          {actions && can.approve && l.userId !== me && (!l.headOffice || isSuper) && <>
+            <button type="button" className="button primary" style={{ padding: '4px 10px' }} disabled={pending || (!isSuper && !l.chain.every((c) => c.decision === 'allow'))}
+              title={!isSuper && !l.chain.every((c) => c.decision === 'allow') ? 'Everyone in the leave chain must allow it first' : undefined} onClick={() => setDeciding({ row: l, approve: true })}><Check size={14} /> Approve</button>
             <button type="button" className="filter-button" disabled={pending} onClick={() => setDeciding({ row: l, approve: false })}><X size={14} /> Turn down</button>
           </>}
           {l.status === 'pending' && l.userId === me && <button type="button" className="filter-button" disabled={pending} onClick={() => cancel(l.id)}>Cancel</button>}
@@ -86,6 +93,7 @@ export function HrLeavesPanel({ leaves, balances, employees, types, off, month, 
               {[yr + 1, yr, yr - 1, yr - 2].map((y) => <option key={y} value={y}>{y}</option>)}
             </select></label>
           {can.types && <button type="button" className="filter-button" onClick={() => setEditingTypes(true)}><Settings2 size={15} /> Leave types</button>}
+          {can.types && chain && <button type="button" className="filter-button" onClick={() => setEditingChain(true)}><ListOrdered size={15} /> Approval steps</button>}
           {can.approve && employees.length > 0 && <button type="button" className="button primary" onClick={() => setApplying(true)}><Plus size={16} /> Apply for someone</button>}
         </div>
       </div>
@@ -99,7 +107,7 @@ export function HrLeavesPanel({ leaves, balances, employees, types, off, month, 
 
       {can.approve && (
         <div className="panel table-panel">
-          <div className="panel-header"><div><h2>Waiting for a decision</h2><span>{waiting.length ? 'Approve or turn down (with a reason). Your own leave is decided by someone else.' : 'Nothing waiting.'}</span></div></div>
+          <div className="panel-header"><div><h2>Waiting for a decision</h2><span>{waiting.length ? `Each leave first needs “allow” from ${chain?.roles.length ? chain.roles.map((r) => chain.options.find((o) => o.key === r)?.name ?? r).join(' and ') : 'nobody (no approval steps)'} of the employee’s branch; then HR approves or turns it down (with a reason). Employees under head office are decided by head office. The employee sees only HR’s decision.` : 'Nothing waiting.'}</span></div></div>
           {waiting.length > 0 && <div className="table-scroll"><table>{head}<tbody>{waiting.map((l) => row(l, true))}</tbody></table></div>}
         </div>
       )}
@@ -167,6 +175,7 @@ export function HrLeavesPanel({ leaves, balances, employees, types, off, month, 
 
       {applying && <LeaveApplyForm today={today} employees={employees} types={active.map((t) => ({ id: t.id, name: t.name, paid: t.paid }))} onClose={() => setApplying(false)} onDone={(m) => { setApplying(false); notify(m); router.refresh() }} />}
       {deciding && <DecideForm row={deciding.row} approve={deciding.approve} onClose={() => setDeciding(null)} onDone={(m) => { setDeciding(null); notify(m); router.refresh() }} />}
+      {editingChain && chain && <ChainForm chain={chain} onClose={() => setEditingChain(false)} onSaved={() => { setEditingChain(false); notify('Approval steps saved: they apply to leaves applied from now on'); router.refresh() }} />}
       {editingTypes && <TypesForm types={types} isSuper={isSuper} onClose={() => setEditingTypes(false)} onChanged={() => router.refresh()} />}
     </section>
   )
@@ -245,6 +254,45 @@ function TypesForm({ types, isSuper, onClose, onChanged }: { types: LeaveType[];
         <Err msg={err} />
         <div className="modal-actions"><button type="button" className="button secondary" onClick={() => setD(null)}>Back</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
       </form>}
+    </Modal>
+  )
+}
+
+/** The leave chain's words on one waiting leave (HR's view; never shown to the one on leave). */
+function ChainChips({ chain }: { chain: LeaveRow['chain'] }) {
+  return (
+    <span style={{ display: 'grid', gap: 2, marginTop: 4 }}>
+      {chain.map((c) => (
+        <small key={c.role} className={c.decision === 'allow' ? 'text-green' : c.decision === 'deny' ? 'text-red' : 'text-amber'} title={c.note ?? undefined}>
+          {c.roleName}: {c.decision === 'allow' ? `allowed (${c.by})` : c.decision === 'deny' ? `not allowed (${c.by})${c.note ? ` - “${c.note}”` : ''}` : 'waiting'}
+        </small>
+      ))}
+    </span>
+  )
+}
+
+/** Which roles of the branch say allow / not allow before HR decides a leave (Leave allowance tick). */
+function ChainForm({ chain, onClose, onSaved }: { chain: NonNullable<LeaveChain>; onClose: () => void; onSaved: () => void }) {
+  const [roles, setRoles] = useState<string[]>(chain.roles)
+  const [err, setErr] = useState('')
+  const [busy, start] = useTransition()
+  const save = () => start(async () => {
+    setErr('')
+    const r = await saveHrRulesAction({ branchId: chain.branchId, leaveRecommenders: roles })
+    if (!r.ok) return setErr(r.error)
+    onSaved()
+  })
+  return (
+    <Modal title="Leave approval steps" onClose={onClose}>
+      <p className="section-hint" style={{ marginTop: 0, whiteSpace: 'normal' }}>Before HR decides a leave, someone of each role ticked here (of the employee’s branch) says “allow” or “not allow” from their My HR. HR approves only when every one of them has allowed; anyone of them can stop it with a reason. A role with nobody else in the branch is skipped. The employee sees only HR’s decision. Leaves already applied keep their steps.</p>
+      <div style={{ display: 'grid', gap: 6, gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
+        {chain.options.map((o) => (
+          <label key={o.key} className="checkbox-row"><input type="checkbox" checked={roles.includes(o.key)} onChange={(e) => setRoles((r) => (e.target.checked ? [...r, o.key] : r.filter((x) => x !== o.key)))} /> {o.name}</label>
+        ))}
+      </div>
+      <p className="section-hint">{roles.length ? `Order: ${roles.map((r) => chain.options.find((o) => o.key === r)?.name ?? r).join(' → ')} → HR` : 'No steps: HR decides straight away.'}</p>
+      <Err msg={err} />
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button type="button" className="button primary" disabled={busy} onClick={save}>Save</button></div>
     </Modal>
   )
 }

@@ -12,7 +12,7 @@ import { userMessage } from '@/lib/errors'
 import { mailLogins } from '@/modules/branches/welcome'
 import {
   approveReader, assignCard, createEmployee, dismissUnknownCard, listShiftDays, listUnknownCards, removeReader, renameReader, revokeReader,
-  setEmployeeActive, setShiftDays, updateEmployee, type NewLoginInput, type ProfileInput, switchOffLeavers } from '@/modules/hr/employees'
+  setEmployeeActive, setShiftDays, updateEmployee, type NewLoginInput, type ProfileInput, switchOffLeavers, setHeadOffice } from '@/modules/hr/employees'
 
 type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
@@ -44,6 +44,14 @@ export async function createEmployeeAction(input: { newLogin: NewLoginInput; bra
   if (b && b.status !== 'active') return { ok: true, data: { status: 'pending_activation', email: made.login.email } }
   const [m] = await mailLogins(b ?? null, [{ userId: made.userId, ...made.login }], names, await appOrigin())
   return { ok: true, data: m.emailed ? { status: 'emailed', email: m.email } : { status: 'show', email: m.email, tempPassword: made.login.password, error: m.error } }
+}
+
+/** Head office takes an employee under itself (or gives them back to the branch). */
+export async function setHeadOfficeAction(userId: string, on: boolean) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => setHeadOffice(tx, actor, userId, on)))
+  if (r.ok) { fresh(); revalidatePath('/hr/payroll'); revalidatePath('/hr/leaves') }
+  return r
 }
 
 export async function updateEmployeeAction(userId: string, profile: ProfileInput) {

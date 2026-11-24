@@ -3,6 +3,8 @@ import { HrLeavesPanel } from '@/components/hr-leaves-panel'
 import { withTenant } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
 import { requirePage } from '@/lib/panel/base'
+import { sql } from 'drizzle-orm'
+import { branchRules } from '@/modules/hr/core'
 import { leaveBalances, leaveEmployees, listLeaves, listLeaveTypes, whoIsOff, type LeaveStatus } from '@/modules/hr/leaves'
 
 const STATUSES = ['pending', 'approved', 'rejected', 'cancelled']
@@ -25,6 +27,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ y
     employees: await leaveEmployees(tx, actor),
     types: await listLeaveTypes(tx, actor, { all: true }),
     off: await whoIsOff(tx, actor, month),
+    // the leave chain of the branch the page is on: the roles that allow a leave before HR decides
+    chain: actor.branchId ? {
+      branchId: actor.branchId, roles: (await branchRules(tx, actor.branchId)).leaveRecommenders,
+      options: (await tx.execute<{ key: string; name: string }>(sql`select key, name from roles where kind = 'staff' and key not in ('attendance_kiosk', 'printing') order by name`)).rows,
+    } : null,
   }))
   return <HrLeavesPanel {...d} month={month} year={year} status={status} me={actor.userId} today={today} isSuper={isSuper} can={{ approve: ok('approve', 'staff'), types: ok('leave', 'staff') }} />
 }

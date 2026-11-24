@@ -46,7 +46,7 @@ export async function manualTapAction(userId: string) {
   return r
 }
 
-export async function saveHrRulesAction(input: { branchId: string; weeklyOff?: number[]; paidLeavesYear?: number; graceMins?: number }) {
+export async function saveHrRulesAction(input: { branchId: string; weeklyOff?: number[]; paidLeavesYear?: number; graceMins?: number; leaveRecommenders?: string[] }) {
   const { actor } = await getActor()
   const r = await run(() => withTenant(actor, (tx) => saveRules(tx, actor, input)))
   if (r.ok) fresh()

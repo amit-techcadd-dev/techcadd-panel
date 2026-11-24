@@ -7,7 +7,7 @@ import { audit } from '@/lib/audit'
 import { hrCorrections, hrEmployees } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
-import { applyTimes, buildRows, cleanTime, employeeOf, listEmployees } from './attendance'
+import { applyTimes, assertNotHead, buildRows, cleanTime, employeeOf, listEmployees } from './attendance'
 import { duration } from './days'
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/
@@ -89,6 +89,7 @@ export async function decideCorrection(tx: Tx, actor: Actor, p: { id: string; ap
   if (!c) throw new Error('Request not found')
   if (c.userId === actor.userId) throw new Error('Nobody decides their own correction: someone else in HR or head office does')
   if (c.status !== 'pending') throw new Error('This request has already been decided')
+  await assertNotHead(tx, actor, c.userId, 'their attendance corrections')
   const note = String(p.note ?? '').trim().slice(0, 500) || null
   const day = String(c.day)
   if (p.approve) {

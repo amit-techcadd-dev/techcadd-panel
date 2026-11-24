@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { getActor } from '@/lib/auth/current'
 import { withTenant, type Actor, type Tx } from '@/lib/db/withTenant'
 import { userMessage } from '@/lib/errors'
-import { adjustPayslip, deletePayroll, lockPayroll, payrollSheet, preparePayroll, savePayrollRules, saveSalary, unlockPayroll, type AdjustInput, type PayDays, type SalaryInput } from '@/modules/hr/payroll'
+import { adjustPayslip, deletePayroll, lockPayroll, payrollSheet, preparePayroll, savePayrollRules, saveSalary, unlockPayroll, type AdjustInput, type PayDays, type PayScope, type SalaryInput } from '@/modules/hr/payroll'
 
 type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
@@ -26,13 +26,13 @@ const act = async <T>(fn: (tx: Tx, actor: Actor) => Promise<T>) => {
 
 export async function saveSalaryAction(input: SalaryInput) { return act((tx, a) => saveSalary(tx, a, input)) }
 export async function savePayrollRulesAction(input: { branchId?: string | null; payDays: PayDays; latesPerHalfDay: number }) { return act((tx, a) => savePayrollRules(tx, a, input)) }
-export async function preparePayrollAction(input: { month: string; branchId?: string | null }) { return act((tx, a) => preparePayroll(tx, a, input)) }
+export async function preparePayrollAction(input: { month: string; branchId?: string | null; scope?: PayScope }) { return act((tx, a) => preparePayroll(tx, a, input)) }
 export async function adjustPayslipAction(input: AdjustInput) { return act((tx, a) => adjustPayslip(tx, a, input)) }
 export async function lockPayrollAction(id: string) { return act((tx, a) => lockPayroll(tx, a, id)) }
 export async function unlockPayrollAction(id: string, reason: string) { return act((tx, a) => unlockPayroll(tx, a, id, reason)) }
 export async function deletePayrollAction(id: string) { return act((tx, a) => deletePayroll(tx, a, id)) }
 
-export async function payrollSheetAction(input: { month?: string | null; branchId?: string | null }) {
+export async function payrollSheetAction(input: { month?: string | null; branchId?: string | null; scope?: PayScope }) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, (tx) => payrollSheet(tx, actor, input)))
 }

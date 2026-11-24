@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation'
 import { CalendarClock, Check, CreditCard, Pencil, Plus, Power, RefreshCw, Router, UserPlus, X } from 'lucide-react'
 import {
   approveReaderAction, assignCardAction, createEmployeeAction, dismissUnknownCardAction, listShiftDaysAction, removeReaderAction, renameReaderAction,
-  revokeReaderAction, setEmployeeActiveAction, setShiftDaysAction, updateEmployeeAction, type NewEmployeeResult,
+  revokeReaderAction, setEmployeeActiveAction, setHeadOfficeAction, setShiftDaysAction, updateEmployeeAction, type NewEmployeeResult,
   deleteEmployeeFileAction, employeeFileAction, savePersonalAction,
 } from '@/app/hr-employee-actions'
 import { DateInput } from '@/components/date-input'
@@ -84,7 +84,7 @@ export function HrEmployeesPanel({ tab, employees, cards, readers, today, isSupe
 }
 
 
-export function EmployeeForm({ row, can, onClose, onDone }: {
+export function EmployeeForm({ row, isSuper, can, onClose, onDone }: {
   row: EmployeeRow; isSuper?: boolean; branchId?: string; branches?: Opt[]; can: Can; onClose: () => void; onDone: () => void
 }) {
   const notify = useNotify()
@@ -129,6 +129,7 @@ export function EmployeeForm({ row, can, onClose, onDone }: {
             <label>Last working day<DateInput type="date" value={f.exitDate} disabled={!editFields} onChange={set('exitDate')} /><small className="reg-note">Leaving: attendance stops after this day, and the login is switched off automatically once it has passed.</small></label>
             {f.exitDate && <label className="wide">Why they left<input maxLength={500} value={f.exitReason} disabled={!editFields} placeholder="e.g. Resigned, better offer" onChange={set('exitReason')} /></label>}
           </div>
+          {isSuper && <HeadOfficeSwitch row={row} onDone={onDone} />}
           <Err msg={err} />
           <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button>{(can.update || can.leave) && <button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save'}</button>}</div>
         </form>
@@ -350,6 +351,30 @@ function ReadersTab({ readers, isSuper, branchId, branches }: { readers: ReaderR
           <div className="modal-actions"><button type="button" className="button secondary" onClick={() => setRenaming(null)}>Cancel</button><button type="button" className="button primary" disabled={!val.trim() || pending} onClick={() => act(() => renameReaderAction(renaming.id, val), 'Reader renamed')}>Save</button></div>
         </Modal>
       )}
+    </div>
+  )
+}
+
+/** Head office only: take this employee under head office (their leaves, corrections and pay become head office's). */
+function HeadOfficeSwitch({ row, onDone }: { row: EmployeeRow; onDone: () => void }) {
+  const notify = useNotify()
+  const [err, setErr] = useState('')
+  const [pending, start] = useTransition()
+  const flip = () => start(async () => {
+    setErr('')
+    const r = await setHeadOfficeAction(row.userId, !row.headOffice)
+    if (!r.ok) return setErr(r.error)
+    notify(row.headOffice ? `${row.name} is back with the branch` : `${row.name} is now under head office`)
+    onDone()
+  })
+  return (
+    <div style={{ marginTop: 14, border: '1px solid rgba(74,74,244,0.35)', borderRadius: 10, padding: 12, display: 'grid', gap: 6, fontSize: 13 }}>
+      <strong>{row.headOffice ? 'Under head office' : 'Branch employee'}</strong>
+      <span className="section-hint" style={{ whiteSpace: 'normal' }}>{row.headOffice
+        ? 'Head office alone approves their leaves and attendance corrections and marks them present; their salary, deductions and payslips are head office’s (Payroll → Under head office). HR still sees their attendance and leaves.'
+        : 'Take them under head office: only head office will approve their leaves and corrections, and their salary and payslips leave the branch’s payroll (HR no longer sees their pay).'}</span>
+      <div><button type="button" className="filter-button" disabled={pending} onClick={flip}>{row.headOffice ? 'Give back to the branch' : 'Take under head office'}</button></div>
+      <Err msg={err} />
     </div>
   )
 }

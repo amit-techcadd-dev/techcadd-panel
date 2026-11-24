@@ -18,6 +18,13 @@ const UUID = /^[0-9a-f-]{36}$/i
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
 
 export type PayDays = 'calendar' | 'fixed30'
+/** branch: the branch's staff; head: the employees under head office (head office alone sees and runs it) */
+export type PayScope = 'branch' | 'head'
+const scopeOf = (actor: Actor, raw?: string | null): PayScope => {
+  if (raw !== 'head') return 'branch'
+  if (actor.role !== 'super_admin') throw new Error('The payroll of the employees under head office is head office’s')
+  return 'head'
+}
 export type PayrollRules = { payDays: PayDays; latesPerHalfDay: number }
 export const DEFAULT_PAYROLL_RULES: PayrollRules = { payDays: 'calendar', latesPerHalfDay: 0 }
 
@@ -133,21 +140,22 @@ const salaryInput = z.object({
 /** Rupees, as typed in the form (the server turns them into paise). */
 export type SalaryInput = z.input<typeof salaryInput>
 
-export type SalaryRow = { userId: string; name: string; empCode: string; designation: string | null; department: string | null; joiningDate: string | null; exitDate: string | null
+export type SalaryRow = { userId: string; name: string; empCode: string; designation: string | null; department: string | null; joiningDate: string | null; exitDate: string | null; headOffice: boolean
   salary: (Salary & { gross: number; net: number; updatedAt: string }) | null }
 
 /** Every employee of the branch who works there now (or left this year) and their salary (null: none set). */
-export async function listSalaries(tx: Tx, actor: Actor, p: { branchId?: string | null } = {}): Promise<SalaryRow[]> {
+export async function listSalaries(tx: Tx, actor: Actor, p: { branchId?: string | null; scope?: PayScope | null } = {}): Promise<SalaryRow[]> {
   assertCan(actor, 'read', 'payroll')
   const branchId = branchOf(actor, p.branchId)
+  const scope = scopeOf(actor, p.scope)
   const rows = await tx.select({ e: hrEmployees, name: users.name, s: hrSalaries }).from(hrEmployees)
     .innerJoin(users, eq(users.id, hrEmployees.userId)).leftJoin(hrSalaries, eq(hrSalaries.userId, hrEmployees.userId))
-    .where(and(eq(hrEmployees.branchId, branchId), sql`${users.deletedAt} IS NULL`,
+    .where(and(eq(hrEmployees.branchId, branchId), sql`${users.deletedAt} IS NULL`, eq(hrEmployees.headOffice, scope === 'head'),
       sql`(${hrEmployees.isActive} OR (${hrEmployees.exitDate} IS NOT NULL AND ${hrEmployees.exitDate} >= date_trunc('year', now() at time zone 'Asia/Kolkata')))`))
     .orderBy(users.name)
   return rows.map(({ e, name, s }) => ({
     userId: e.userId, name, empCode: e.empCode, designation: e.designation, department: e.department,
-    joiningDate: e.joiningDate ? String(e.joiningDate) : null, exitDate: e.exitDate ? String(e.exitDate) : null,
+    joiningDate: e.joiningDate ? String(e.joiningDate) : null, exitDate: e.exitDate ? String(e.exitDate) : null, headOffice: e.headOffice,
     salary: s ? { basic: s.basic, hra: s.hra, allowances: s.allowances, pf: s.pf, esi: s.esi, profTax: s.profTax, tds: s.tds, gross: grossOf(s), net: grossOf(s) - fixedOf(s), updatedAt: s.updatedAt.toISOString() } : null,
   }))
 }
@@ -160,6 +168,8 @@ export async function saveSalary(tx: Tx, actor: Actor, raw: SalaryInput) {
   if (actor.role !== 'super_admin' && e.branchId !== actor.branchId) throw new Error('Employee not found')
   if (fixedOf(v) > grossOf(v)) throw new Error('The deductions are more than the salary')
   const { userId, ...money } = v
+  const [head] = await tx.select({ h: hrEmployees.headOffice }).from(hrEmployees).where(eq(hrEmployees.userId, userId))
+  if (head?.h && actor.role !== 'super_admin') throw new Error('This employee is under head office: head office keeps their salary')
   const [before] = await tx.select().from(hrSalaries).where(eq(hrSalaries.userId, userId))
   await tx.insert(hrSalaries).values({ userId, branchId: e.branchId, ...money, updatedBy: actor.userId })
     .onConflictDoUpdate({ target: hrSalaries.userId, set: { ...money, branchId: e.branchId, updatedBy: actor.userId, updatedAt: new Date() } })
@@ -172,7 +182,7 @@ export async function saveSalary(tx: Tx, actor: Actor, raw: SalaryInput) {
 export type PayslipRow = typeof hrPayslips.$inferSelect
 export type PayrollRun = { id: string; status: 'draft' | 'locked'; createdAt: string; updatedAt: string; createdBy: string | null; lockedBy: string | null; lockedAt: string | null }
 export type PayrollMonth = {
-  month: string; branchId: string; today: string; ended: boolean; rules: PayrollRules
+  month: string; branchId: string; scope: PayScope; today: string; ended: boolean; rules: PayrollRules
   run: PayrollRun | null; slips: PayslipRow[]
   totals: { employees: number; gross: number; earned: number; lop: number; bonus: number; deductions: number; net: number }
   /** employees who work that month but have no salary yet: left out of the payroll */
@@ -182,7 +192,7 @@ export type PayrollMonth = {
 }
 
 /** The employees who worked in the branch during a month (joined by its end, not gone before its start). */
-async function monthEmployees(tx: Tx, branchId: string, month: string): Promise<(HrEmployeeLite & { salary: Salary | null })[]> {
+async function monthEmployees(tx: Tx, branchId: string, month: string, scope: PayScope): Promise<(HrEmployeeLite & { salary: Salary | null })[]> {
   const { from, to } = monthBounds(month)
   const rows = await tx.select({
     userId: hrEmployees.userId, branchId: hrEmployees.branchId, branch: branches.name, name: users.name, empCode: hrEmployees.empCode,
@@ -192,7 +202,7 @@ async function monthEmployees(tx: Tx, branchId: string, month: string): Promise<
     s: hrSalaries,
   }).from(hrEmployees).innerJoin(users, eq(users.id, hrEmployees.userId)).innerJoin(branches, eq(branches.id, hrEmployees.branchId))
     .leftJoin(hrSalaries, eq(hrSalaries.userId, hrEmployees.userId))
-    .where(and(eq(hrEmployees.branchId, branchId), sql`${users.deletedAt} IS NULL`,
+    .where(and(eq(hrEmployees.branchId, branchId), sql`${users.deletedAt} IS NULL`, eq(hrEmployees.headOffice, scope === 'head'),
       sql`coalesce(${hrEmployees.joiningDate}, (${hrEmployees.createdAt} at time zone 'Asia/Kolkata')::date) <= ${to}::date`,
       sql`(${hrEmployees.exitDate} IS NULL OR ${hrEmployees.exitDate} >= ${from}::date)`,
       sql`(${hrEmployees.isActive} OR ${hrEmployees.exitDate} IS NOT NULL)`))
@@ -206,8 +216,8 @@ const runOf = (r: typeof hrPayrollRuns.$inferSelect, names: Map<string, string>)
   createdBy: r.createdBy ? names.get(r.createdBy) ?? null : null, lockedBy: r.lockedBy ? names.get(r.lockedBy) ?? null : null, lockedAt: r.lockedAt ? r.lockedAt.toISOString() : null,
 })
 
-async function getRun(tx: Tx, branchId: string, month: string) {
-  const [r] = await tx.select().from(hrPayrollRuns).where(and(eq(hrPayrollRuns.branchId, branchId), eq(hrPayrollRuns.month, month)))
+async function getRun(tx: Tx, branchId: string, month: string, scope: PayScope) {
+  const [r] = await tx.select().from(hrPayrollRuns).where(and(eq(hrPayrollRuns.branchId, branchId), eq(hrPayrollRuns.month, month), eq(hrPayrollRuns.scope, scope)))
   return r ?? null
 }
 
@@ -218,13 +228,14 @@ const cleanMonth = (month: string | null | undefined, today: string) => {
 }
 
 /** A month's payroll of a branch (payroll:read): the run (if made), its payslips, who has no salary, what is waiting. */
-export async function payrollMonth(tx: Tx, actor: Actor, p: { month?: string | null; branchId?: string | null }): Promise<PayrollMonth> {
+export async function payrollMonth(tx: Tx, actor: Actor, p: { month?: string | null; branchId?: string | null; scope?: PayScope | null }): Promise<PayrollMonth> {
   assertCan(actor, 'read', 'payroll')
   const today = todayIST()
   const month = cleanMonth(p.month, today)
   const branchId = branchOf(actor, p.branchId)
+  const scope = scopeOf(actor, p.scope)
   const { from, to } = monthBounds(month)
-  const [rules, run, emps] = [await payrollRules(tx, branchId), await getRun(tx, branchId, month), await monthEmployees(tx, branchId, month)]
+  const [rules, run, emps] = [await payrollRules(tx, branchId), await getRun(tx, branchId, month, scope), await monthEmployees(tx, branchId, month, scope)]
   const slips = run ? await tx.select().from(hrPayslips).where(eq(hrPayslips.runId, run.id)).orderBy(hrPayslips.name) : []
   const ids = emps.map((e) => e.userId)
   const [leaves] = ids.length ? await tx.select({ n: sql<number>`count(*)::int` }).from(hrLeaves)
@@ -235,7 +246,7 @@ export async function payrollMonth(tx: Tx, actor: Actor, p: { month?: string | n
   const names = new Map(people.length ? (await tx.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, people))).map((u) => [u.id, u.name]) : [])
   const sum = (k: keyof PayslipRow) => slips.reduce((n, s) => n + Number(s[k] ?? 0), 0)
   return {
-    month, branchId, today, ended: to < today, rules,
+    month, branchId, scope, today, ended: to < today, rules,
     run: run ? runOf(run, names) : null, slips,
     totals: { employees: slips.length, gross: sum('gross'), earned: sum('earned'), lop: sum('lopAmount'), bonus: sum('bonus'),
       deductions: sum('pf') + sum('esi') + sum('profTax') + sum('tds') + sum('otherDeduction'), net: sum('netPay') },
@@ -248,17 +259,18 @@ export async function payrollMonth(tx: Tx, actor: Actor, p: { month?: string | n
  * Makes the month's draft payroll, or works it out again from today's attendance and salaries (payroll:create). A
  * payslip keeps the bonus, deduction and note given to it. A locked month is never touched.
  */
-export async function preparePayroll(tx: Tx, actor: Actor, p: { month: string; branchId?: string | null }) {
+export async function preparePayroll(tx: Tx, actor: Actor, p: { month: string; branchId?: string | null; scope?: PayScope | null }) {
   assertCan(actor, 'create', 'payroll')
   const today = todayIST()
   const month = cleanMonth(p.month, today)
   const branchId = branchOf(actor, p.branchId)
+  const scope = scopeOf(actor, p.scope)
   const { from, to } = monthBounds(month)
-  let run = await getRun(tx, branchId, month)
+  let run = await getRun(tx, branchId, month, scope)
   if (run?.status === 'locked') throw new Error('This month’s payroll is locked. Unlock it first to work it out again.')
-  const [rules, att, emps] = [await payrollRules(tx, branchId), await branchRules(tx, branchId), (await monthEmployees(tx, branchId, month)).filter((e) => e.salary)]
+  const [rules, att, emps] = [await payrollRules(tx, branchId), await branchRules(tx, branchId), (await monthEmployees(tx, branchId, month, scope)).filter((e) => e.salary)]
   if (!emps.length) throw new Error('Nobody has a salary yet: set the salaries first (Salaries tab)')
-  if (!run) [run] = await tx.insert(hrPayrollRuns).values({ branchId, month, createdBy: actor.userId }).returning()
+  if (!run) [run] = await tx.insert(hrPayrollRuns).values({ branchId, month, scope, createdBy: actor.userId }).returning()
   else await tx.update(hrPayrollRuns).set({ updatedAt: new Date() }).where(eq(hrPayrollRuns.id, run.id))
   const old = new Map((await tx.select().from(hrPayslips).where(eq(hrPayslips.runId, run.id))).map((s) => [s.userId, s]))
   const rows = await buildRows(tx, emps, from, to, today)
@@ -273,7 +285,7 @@ export async function preparePayroll(tx: Tx, actor: Actor, p: { month: string; b
     let pay = payOf(s, d, adj)
     if (pay.netPay < 0) { adj = { ...adj, otherDeduction: Math.max(0, adj.otherDeduction + pay.netPay) }; pay = payOf(s, d, adj) }
     if (pay.netPay < 0) pay = { ...pay, pf: 0, esi: 0, profTax: 0, tds: 0, netPay: pay.earned + pay.bonus - pay.otherDeduction }
-    const v = { runId: run.id, userId: e.userId, branchId, month, released: false, empCode: e.empCode, name: e.name, designation: e.designation, department: e.department,
+    const v = { runId: run.id, userId: e.userId, branchId, month, released: false, head: scope === 'head', empCode: e.empCode, name: e.name, designation: e.designation, department: e.department,
       ...d, basic: s.basic, hra: s.hra, allowances: s.allowances, ...pay, adjustNote: prev?.adjustNote ?? null, updatedAt: new Date() }
     if (prev) await tx.update(hrPayslips).set(v).where(eq(hrPayslips.id, prev.id))
     else await tx.insert(hrPayslips).values(v)
@@ -282,7 +294,7 @@ export async function preparePayroll(tx: Tx, actor: Actor, p: { month: string; b
   // anyone no longer in the month (salary removed, profile moved) drops out of the draft
   const gone = [...old.values()].filter((s) => !keep.has(s.userId)).map((s) => s.id)
   if (gone.length) await tx.delete(hrPayslips).where(inArray(hrPayslips.id, gone))
-  await audit(tx, actor, { action: old.size ? 'update' : 'create', entity: 'hr_payroll', entityId: run.id, after: { month, branchId, payslips: keep.size, dropped: gone.length } })
+  await audit(tx, actor, { action: old.size ? 'update' : 'create', entity: 'hr_payroll', entityId: run.id, after: { month, branchId, scope, payslips: keep.size, dropped: gone.length } })
   return { runId: run.id, payslips: keep.size }
 }
 
@@ -386,7 +398,7 @@ function csvCell(v: unknown) {
 const amt = (paise: number) => (paise / 100).toFixed(2)
 
 /** The month's payroll as a CSV sheet (payroll:export). */
-export async function payrollSheet(tx: Tx, actor: Actor, p: { month?: string | null; branchId?: string | null }) {
+export async function payrollSheet(tx: Tx, actor: Actor, p: { month?: string | null; branchId?: string | null; scope?: PayScope | null }) {
   assertCan(actor, 'export', 'payroll')
   const m = await payrollMonth(tx, actor, p)
   if (!m.run) throw new Error('This month has no payroll yet')
@@ -395,5 +407,5 @@ export async function payrollSheet(tx: Tx, actor: Actor, p: { month?: string | n
   const lines = m.slips.map((s) => [s.empCode, s.name, s.designation ?? '', s.department ?? '', s.monthDays, s.paidDays, s.lopDays, s.absentDays, s.unpaidLeaveDays, s.paidLeaveDays, s.halfDays, s.shortDays, s.lateDays, s.lateLopDays,
     amt(s.basic), amt(s.hra), amt(s.allowances), amt(s.gross), amt(s.earned), amt(s.lopAmount), amt(s.bonus), amt(s.pf), amt(s.esi), amt(s.profTax), amt(s.tds), amt(s.otherDeduction), s.adjustNote ?? '', amt(s.netPay)])
   await audit(tx, actor, { action: 'export', entity: 'hr_payroll', entityId: m.run.id, after: { month: m.month, branchId: m.branchId, rows: lines.length } })
-  return { csv: '﻿' + [head, ...lines].map((l) => l.map(csvCell).join(',')).join('\r\n'), name: `payroll_${m.month}.csv` }
+  return { csv: '﻿' + [head, ...lines].map((l) => l.map(csvCell).join(',')).join('\r\n'), name: `payroll_${m.month}${m.scope === 'head' ? '_head-office' : ''}.csv` }
 }

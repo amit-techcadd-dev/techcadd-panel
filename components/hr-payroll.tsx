@@ -21,11 +21,11 @@ const rs = (paise: number) => String(paise / 100)
 
 export type PayrollCan = { update: boolean; create: boolean; approve: boolean; cancel: boolean; export: boolean }
 
-export function HrPayrollPanel({ m, salaries, tab, can }: { m: PayrollMonth; salaries: SalaryRow[]; tab: 'payroll' | 'salaries'; can: PayrollCan }) {
+export function HrPayrollPanel({ m, salaries, tab, can, isSuper = false }: { m: PayrollMonth; salaries: SalaryRow[]; tab: 'payroll' | 'salaries'; can: PayrollCan; isSuper?: boolean }) {
   const router = useNavRouter()
   const notify = useNotify()
   const path = usePathname()
-  const go = (p: { month?: string; tab?: string }) => router.push(`${path}?${new URLSearchParams({ month: p.month ?? m.month, tab: p.tab ?? tab })}`)
+  const go = (p: { month?: string; tab?: string; scope?: string }) => router.push(`${path}?${new URLSearchParams({ month: p.month ?? m.month, tab: p.tab ?? tab, scope: p.scope ?? m.scope })}`)
   const [busy, start] = useTransition()
   const [rules, setRules] = useState(false)
   const [editing, setEditing] = useState<SalaryRow | null>(null)
@@ -43,7 +43,7 @@ export function HrPayrollPanel({ m, salaries, tab, can }: { m: PayrollMonth; sal
     notify(done); router.refresh()
   })
   const download = () => start(async () => {
-    const r = await payrollSheetAction({ month: m.month, branchId: m.branchId })
+    const r = await payrollSheetAction({ month: m.month, branchId: m.branchId, scope: m.scope })
     if (!r.ok) return notify(r.error)
     const url = URL.createObjectURL(new Blob([r.data!.csv], { type: 'text/csv;charset=utf-8' }))
     const a = document.createElement('a'); a.href = url; a.download = r.data!.name; document.body.appendChild(a); a.click(); a.remove()
@@ -55,7 +55,7 @@ export function HrPayrollPanel({ m, salaries, tab, can }: { m: PayrollMonth; sal
       <div className="page-heading">
         <div>
           <p className="eyebrow">HR / Payroll</p>
-          <h1>Payroll · {monthName(m.month)}</h1>
+          <h1>Payroll · {monthName(m.month)}{m.scope === 'head' ? ' · under head office' : ''}</h1>
           <p className="subheading">Pay is worked out from Staff Attendance: absent days, unpaid leave, half days (half a day’s pay) and short days (none) cost pay; weekly off, holidays and paid leave are paid{m.rules.latesPerHalfDay ? `; every ${m.rules.latesPerHalfDay} late days cost half a day` : ''}. A day’s pay is the month’s salary ÷ {m.rules.payDays === 'fixed30' ? '30' : 'the days of the month'}.</p>
         </div>
         <div className="row-actions">
@@ -73,6 +73,14 @@ export function HrPayrollPanel({ m, salaries, tab, can }: { m: PayrollMonth; sal
         <Stat value={m.totals.net} format={inr} tone="text-green" label="Net pay" />
       </div>
 
+      {isSuper && (
+        <div className="row-actions" style={{ marginBottom: 8 }}>
+          <button type="button" className={m.scope === 'branch' ? 'button primary' : 'filter-button'} onClick={() => go({ scope: 'branch' })}>Branch staff</button>
+          <button type="button" className={m.scope === 'head' ? 'button primary' : 'filter-button'} onClick={() => go({ scope: 'head' })}>Under head office</button>
+          <small className="section-hint">{m.scope === 'head' ? 'Employees you took under head office: only head office sees their salary and payslips.' : 'The branch’s own staff: HR prepares, accounts locks.'}</small>
+        </div>
+      )}
+
       <div className="cd-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'payroll'} className={tab === 'payroll' ? 'on' : ''} onClick={() => go({ tab: 'payroll' })}>Payroll<b>{m.slips.length}</b></button>
         <button type="button" role="tab" aria-selected={tab === 'salaries'} className={tab === 'salaries' ? 'on' : ''} onClick={() => go({ tab: 'salaries' })}>Salaries<b>{withSalary}/{salaries.length}</b></button>
@@ -88,7 +96,7 @@ export function HrPayrollPanel({ m, salaries, tab, can }: { m: PayrollMonth; sal
                 : `Worked out ${when(run.updatedAt)}${run.createdBy ? ` (first by ${run.createdBy})` : ''}. Employees do not see it until it is locked. Attendance changed since? Work it out again.`}</span>
             </div>
             <div className="row-actions">
-              {can.create && !locked && <button type="button" className={run ? 'filter-button' : 'button primary'} disabled={busy} onClick={() => doIt(() => preparePayrollAction({ month: m.month, branchId: m.branchId }), run ? 'Worked out again' : 'Payroll prepared')}><RefreshCw size={15} /> {run ? 'Work out again' : 'Prepare payroll'}</button>}
+              {can.create && !locked && <button type="button" className={run ? 'filter-button' : 'button primary'} disabled={busy} onClick={() => doIt(() => preparePayrollAction({ month: m.month, branchId: m.branchId, scope: m.scope }), run ? 'Worked out again' : 'Payroll prepared')}><RefreshCw size={15} /> {run ? 'Work out again' : 'Prepare payroll'}</button>}
               {can.approve && run && !locked && <button type="button" className="button primary" disabled={busy || !m.ended} title={m.ended ? undefined : 'A month is locked after it is over'} onClick={() => setAsking({ title: 'Lock payroll', text: `Lock the payroll of ${monthName(m.month)}? Nothing can change after this, and every employee can see and download their payslip.`, yes: 'Lock', then: () => doIt(() => lockPayrollAction(run.id), 'Payroll locked: payslips released') })}><Lock size={15} /> Lock payroll</button>}
               {can.create && run && !locked && <button type="button" className="filter-button" disabled={busy} onClick={() => setAsking({ title: 'Delete draft', text: 'Delete this draft payroll? The bonuses and deductions typed in go with it.', yes: 'Delete', then: () => doIt(() => deletePayrollAction(run.id), 'Draft deleted') })}><Trash2 size={15} /> Delete draft</button>}
               {can.cancel && locked && <button type="button" className="filter-button" disabled={busy} onClick={() => setUnlocking(true)}><Unlock size={15} /> Unlock</button>}

@@ -7,8 +7,9 @@ import { todayIST } from '@/lib/ist'
 import { daysBetween, normalizeCard, TAP_GAP_SECONDS, type LeaveOnDay } from './days'
 
 /** graceMins: a check-in at most this many minutes late is On time (0 = to the minute). */
-export type HrRules = { weeklyOff: number[]; paidLeavesYear: number; graceMins: number }
-export const DEFAULT_RULES: HrRules = { weeklyOff: [0], paidLeavesYear: 12, graceMins: 0 }
+/** leaveRecommenders: the roles whose people allow a leave before HR decides (the leave chain, 0139). */
+export type HrRules = { weeklyOff: number[]; paidLeavesYear: number; graceMins: number; leaveRecommenders: string[] }
+export const DEFAULT_RULES: HrRules = { weeklyOff: [0], paidLeavesYear: 12, graceMins: 0, leaveRecommenders: ['counselor', 'academic_manager'] }
 
 /** India time now: the day (YYYY-MM-DD) and the time of day (HH:MM:SS). The server clock decides, never the device. */
 export function nowIST(at: Date = new Date()) {
@@ -18,7 +19,7 @@ export function nowIST(at: Date = new Date()) {
 
 export async function branchRules(tx: Tx, branchId: string): Promise<HrRules> {
   const [r] = await tx.select().from(hrSettings).where(eq(hrSettings.branchId, branchId))
-  return r ? { weeklyOff: r.weeklyOff.map(Number), paidLeavesYear: Number(r.paidLeavesYear), graceMins: Number(r.graceMins ?? 0) } : { ...DEFAULT_RULES }
+  return r ? { weeklyOff: r.weeklyOff.map(Number), paidLeavesYear: Number(r.paidLeavesYear), graceMins: Number(r.graceMins ?? 0), leaveRecommenders: r.leaveRecommenders ?? [] } : { ...DEFAULT_RULES, leaveRecommenders: [...DEFAULT_RULES.leaveRecommenders] }
 }
 
 /** Holidays of a branch (its own and every branch's) between two days: day -> name. */
