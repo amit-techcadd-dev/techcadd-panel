@@ -403,6 +403,8 @@ export const DEFAULT_ROLES: RoleDef[] = [
     ...p('catalog', 'read'), ...p('call', 'read', 'export', 'import'), ...p('enquiry', 'read', 'create', 'update', 'followup', 'status', 'export', 'import'), ...p('lead', 'read', 'assign'),
     ...p('weblead', 'read', 'update', 'export', 'delete'), ...p('collegelead', 'read', 'create', 'update', 'export'), ...p('broadcast', 'read', 'create'),
     ...p('event', 'read', 'create', 'update', 'export'), ...p('certdesign', 'read', 'update'), ...p('report', 'read', 'export'), ...p('announcement', 'read')] },
+  { key: 'b2b_manager', name: 'B2B Manager', kind: 'staff', locked: false, description: 'Runs B2B for every branch, instead of head office: onboards business partners and gives them their login, edits them and their commission %, works the B2B inbox (sends each partner lead to a branch or turns it down), bulk-uploads partner leads, records payouts with proof, sets the default commission % and downloads the B2B sheets.', perms: [
+    ...p('catalog', 'read'), ...p('announcement', 'read'), ...p('b2b', 'read', 'create', 'update', 'assign', 'payout', 'commission', 'import', 'export')] },
   { key: 'b2b_partner', name: 'B2B Partner', kind: 'partner', locked: true, description: 'A business partner: sends leads and sees their own leads, students, fees and income in the partner portal.', perms: [] },
   { key: 'campus_contact', name: 'Campus Contact', kind: 'partner', locked: true, description: 'A college’s TPO, staff member or other contact: books activities and sees their own college in the Campus Connect portal.', perms: [] },
   { key: 'student', name: 'Student', kind: 'student', locked: true, description: 'Student portal: own fees, receipts, classes and certificate.', perms: [

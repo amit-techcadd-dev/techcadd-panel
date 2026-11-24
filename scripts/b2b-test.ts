@@ -8,7 +8,9 @@ import { branches, departments, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { eq } from 'drizzle-orm'
 import { verifyPassword } from '../lib/auth/password'
-import { addPartnerLead, createPartner, listPartners, partnerFigures, partnerOf, partnerPortal, placeB2bLead, recordPayout, rejectB2bLead, updatePartner } from '../modules/b2b/service'
+import { addPartnerLead, createPartner, listB2bLeads, listPartners, partnerFigures, partnerOf, partnerPortal, placeB2bLead, recordPayout, rejectB2bLead, updatePartner } from '../modules/b2b/service'
+import { can, DEFAULT_ROLES } from '../lib/auth/permissions'
+import { enquiries, userRoles as userRolesT } from '../lib/db/schema'
 import { createEnquiry } from '../modules/enquiries/service'
 import { createRegistration } from '../modules/registrations/service'
 import { recordPayment } from '../modules/fees/service'
@@ -136,6 +138,28 @@ async function main() {
       const xo = await EXPORTS['b2b-payouts'].rows(tx, head, {})
       check('downloads: the leads (16 columns each), the partners, the payouts', xl.every((r) => r.length === 16) && xp.some((r) => r[0] === 'Bright Future Coaching' && r[3] === 'bright@test.invalid') /* figures: on the server's own connection, which does not see this test's rows */ && xo.length === 1 && xo[0][3] === 20000, JSON.stringify([xl.length, xo[0]]))
       await owner(tx)
+
+      // ---- the B2B Manager role: one person (of any branch) runs B2B for every branch, not head office
+      const [bOther] = await tx.insert(branches).values({ code: 'BB2', name: 'B2B Branch B', status: 'active' }).returning()
+      const ramUser = await mk('b2b-ram@test.invalid', bOther.id)
+      await tx.insert(userRolesT).values({ userId: ramUser.id, role: 'b2b_manager' })
+      const ram: Actor = { userId: ramUser.id, role: 'b2b_manager', branchId: bOther.id, perms: DEFAULT_ROLES.find((r) => r.key === 'b2b_manager')!.perms }
+      check('the B2B Manager role exists in the database with every B2B tick', (await tx.execute<{ n: number }>(sql`select array_length(permissions, 1) as n from roles where key = 'b2b_manager'`)).rows[0]?.n === 10)
+      check('…and no other area’s money or students', !can(ram, 'read', 'registration') && !can(ram, 'read', 'fee') && !can(ram, 'read', 'expense') && can(ram, 'commission', 'b2b'))
+      await owner(tx)
+      const ramMade = await createPartner(ram, { businessName: 'Ram Onboarded Agency', contactPerson: 'Ravi Singh', phone: '9811100009', email: 'ram-partner@test.invalid', commissionPct: 15 }, tx)
+      check('the B2B Manager onboards a partner (login made, password shown once)', !!ramMade.password)
+      const ramLogin = (await tx.select().from(users).where(eq(users.email, 'ram-partner@test.invalid')))[0]
+      const ramPartner = (await partnerOf(ramLogin.id, tx))!
+      await addPartnerLead(tx, ramPartner, { name: 'Kabir Ram Lead', phone: '9822200019' })
+      const waitingForRam = await listB2bLeads(tx, ram, { state: 'waiting' }, tx)
+      const kabir = waitingForRam.find((l) => l.name === 'Kabir Ram Lead')
+      check('…sees the B2B inbox of every partner', !!kabir)
+      await placeB2bLead(ram, kabir!.id, a.id, tx)
+      const [ramEnq] = await tx.select().from(enquiries).where(eq(enquiries.b2bPartnerId, ramPartner.id))
+      check("…and sends a lead to another branch than their own (it becomes a lead there)", ramEnq?.branchId === a.id)
+      await as(tx, ram)
+      check('…and the partner list opens for them (database lets them in)', (await listPartners(tx, ram, tx)).some((x) => x.businessName === 'Ram Onboarded Agency'))
 
       // switching a partner off closes their login
       await owner(tx)
