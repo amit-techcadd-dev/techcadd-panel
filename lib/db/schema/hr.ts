@@ -439,6 +439,8 @@ export const hrKioskDevices = pgTable('hr_kiosk_devices', {
   approvedBy: uuid('approved_by').references(() => users.id),
   approvedAt: timestamp('approved_at', { withTimezone: true }),
   lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+  userId: uuid('user_id').references(() => users.id), // its own login, made when head office accepts it (0143)
+  requestedIp: text('requested_ip'),
 }, (t) => [uniqueIndex('hr_kiosk_devices_token_uq').on(t.tokenHash), index('hr_kiosk_devices_branch_idx').on(t.branchId)])
 
 // An employee's enrolled face: only its numbers (128 per look), never a photo; read on the server's own connection only.
