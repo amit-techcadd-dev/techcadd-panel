@@ -14,7 +14,8 @@ export const STATUSES = ['open', 'in_progress', 'done', 'cancelled'] as const
 export type TaskStatus = (typeof STATUSES)[number]
 export type TaskPriority = (typeof PRIORITIES)[number]
 
-export type Person = { id: string; name: string; branchId: string | null; roles: string[] }
+/** branch: the branch's name, shown beside the person in "Give to" */
+export type Person = { id: string; name: string; branchId: string | null; branch: string | null; roles: string[] }
 export type TaskRow = {
   id: string; title: string; details: string | null; dueOn: string | null; priority: TaskPriority; status: TaskStatus
   assignedBy: string; assignedByName: string; assignedTo: string; assignedToName: string; branchId: string
@@ -30,14 +31,15 @@ const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null)
  * and a head-office login (no branch) never receives tasks, since a task lives in the receiver's branch.
  */
 async function staffOf(tx: Tx, branchId: string | null): Promise<Person[]> {
-  const res = await tx.execute<{ id: string; name: string; branch_id: string | null; roles: string[] }>(sql`
-    select u.id, u.name, u.branch_id, coalesce(array_agg(ur.role::text order by ur.role) filter (where ur.role is not null), '{}') as roles
+  const res = await tx.execute<{ id: string; name: string; branch_id: string | null; branch: string | null; roles: string[] }>(sql`
+    select u.id, u.name, u.branch_id, (select b.name from branches b where b.id = u.branch_id) as branch,
+      coalesce(array_agg(ur.role::text order by ur.role) filter (where ur.role is not null), '{}') as roles
     from users u join user_roles ur on ur.user_id = u.id join roles r on r.key = ur.role
     where u.deleted_at is null and u.is_active and u.branch_id is not null ${branchId ? sql`and u.branch_id = ${branchId}` : sql``}
     group by u.id, u.name, u.branch_id
     having bool_and(r.kind = 'staff')
     order by u.name`)
-  return res.rows.map((r) => ({ id: r.id, name: r.name, branchId: r.branch_id, roles: r.roles }))
+  return res.rows.map((r) => ({ id: r.id, name: r.name, branchId: r.branch_id, branch: r.branch, roles: r.roles }))
 }
 
 /** Whom this person may give a task to: everyone of the branch with "Give tasks to anyone", else whom the chart allows. */
@@ -46,11 +48,11 @@ export async function receiversFor(tx: Tx, actor: Actor): Promise<Person[]> {
     const all = await staffOf(tx, actor.role === 'super_admin' ? null : actor.branchId)
     return all.filter((p) => p.id !== actor.userId)
   }
-  const res = await tx.execute<{ id: string; name: string; branch_id: string | null }>(sql`
-    select u.id, u.name, u.branch_id from task_givers g join users u on u.id = g.receiver_id
+  const res = await tx.execute<{ id: string; name: string; branch_id: string | null; branch: string | null }>(sql`
+    select u.id, u.name, u.branch_id, (select b.name from branches b where b.id = u.branch_id) as branch from task_givers g join users u on u.id = g.receiver_id
     where g.giver_id = ${actor.userId} and u.deleted_at is null and u.is_active and u.branch_id is not null and u.id <> ${actor.userId}
     order by u.name`)
-  return res.rows.map((r) => ({ id: r.id, name: r.name, branchId: r.branch_id, roles: [] }))
+  return res.rows.map((r) => ({ id: r.id, name: r.name, branchId: r.branch_id, branch: r.branch, roles: [] }))
 }
 
 async function assertMayGive(tx: Tx, actor: Actor, receiverId: string): Promise<Person> {

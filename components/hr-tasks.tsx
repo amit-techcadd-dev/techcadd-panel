@@ -117,7 +117,7 @@ function TaskForm({ row, receivers, today, onClose, onDone }: { row: TaskRow | n
     <Modal title={row ? 'Edit task' : 'New task'} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); submit() }}>
         <div className="wl-form">
-          {!row && <label className="wide">Give to<span className="required-mark">*</span><select required value={f.assignedTo} onChange={(e) => setF({ ...f, assignedTo: e.target.value })}><option value="">Choose…</option>{receivers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
+          {!row && <label className="wide">Give to<span className="required-mark">*</span><select required value={f.assignedTo} onChange={(e) => setF({ ...f, assignedTo: e.target.value })}><option value="">Choose…</option>{receivers.map((p) => <option key={p.id} value={p.id}>{p.branch ? `${p.name} · ${p.branch}` : p.name}</option>)}</select></label>}
           <label className="wide">Task<span className="required-mark">*</span><input required minLength={2} maxLength={200} value={f.title} placeholder="e.g. Call back the 12 leads from yesterday's seminar" onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
           <label className="wide">Details<textarea rows={4} maxLength={4000} value={f.details} placeholder="What exactly, how, anything they should know" onChange={(e) => setF({ ...f, details: e.target.value })} /></label>
           <label>Due date<DateInput type="date" value={f.dueOn} min={row ? undefined : today} onChange={(e) => setF({ ...f, dueOn: e.target.value })} /></label>

@@ -63,6 +63,7 @@ async function main() {
       // ---- giving tasks --------------------------------------------------------------------------------------------
       const rA = await receiversFor(tx, alice)
       check('A may give to B (ticked), and only to B', rA.length === 1 && rA[0].id === bob.userId, JSON.stringify(rA.map((p) => p.name)))
+      check('"Give to" shows the person’s branch', !!rA[0]?.branch, String(rA[0]?.branch))
       const t1 = await createTask(tx, alice, { assignedTo: bob.userId, title: 'HR Test task A to B', priority: 'high', dueOn: '2000-01-01' })
       await throws(tx, 'A cannot give to C (not ticked)', () => createTask(tx, alice, { assignedTo: carol.userId, title: 'nope' }), /may not give/)
       await throws(tx, 'nobody gives a task to themselves', () => createTask(tx, alice, { assignedTo: alice.userId, title: 'me' }), /yourself/)
@@ -76,6 +77,7 @@ async function main() {
       await as(tx, mgr)
       const rM = await receiversFor(tx, mgr)
       check('"Give tasks to anyone" reaches everyone of the branch but themselves', [alice, bob, carol, hr].every((p) => rM.some((x) => x.id === p.userId)) && !rM.some((x) => x.id === mgr.userId || x.id === bee.userId))
+      check('…each with their branch', rM.every((x) => !!x.branch))
       const t3 = await createTask(tx, mgr, { assignedTo: carol.userId, title: 'HR Test task M to C' })
       await throws(tx, 'a branch manager cannot give to another branch', () => createTask(tx, mgr, { assignedTo: bee.userId, title: 'far' }), /may not give/)
 
