@@ -160,11 +160,12 @@ export async function removeFace(tx: Tx, sys: Tx, actor: Actor, userId: string) 
   await audit(tx, actor, { action: 'delete', entity: 'hr_face', entityId: userId })
 }
 
+const LIVE = 'Look at the camera, blink and turn your head when asked'
 const tapInput = z.object({
   who: z.string().trim().min(1, 'Type your employee code').max(120),
   action: z.enum(['in', 'out']),
   descriptor,
-  liveness: z.object({ blink: z.literal(true), turn: z.literal(true) }, { error: 'Look at the camera, blink and turn your head when asked' }),
+  liveness: z.object({ blink: z.literal(true, { error: LIVE }), turn: z.literal(true, { error: LIVE }) }, { error: LIVE }),
 })
 export type FaceTapResult = { ok: boolean; message: string; name?: string; result?: TapResult['result']; time?: string; distance?: number }
 

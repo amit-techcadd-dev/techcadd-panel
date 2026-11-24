@@ -8,6 +8,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, Clock, Download, MapPin, Penci
 import {
   addHolidayAction, attendanceSheetAction, deleteDayAction, deleteHolidayAction, editTimesAction, employeeMonthAction, manualTapAction, markPresentAction, saveHrRulesAction,
 } from '@/app/hr-attendance-actions'
+import { saveBranchGeoAction } from '@/app/hr-face-actions'
 import { DateInput } from '@/components/date-input'
 import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
@@ -357,6 +358,7 @@ function RulesForm({ rules, isSuper, can, onClose, onChanged }: { rules: NonNull
         {can.plan && <label style={{ display: 'grid', gap: 4, maxWidth: 320 }}><strong>Grace minutes for a late check-in</strong><input type="number" min={0} max={120} step={1} value={grace} onChange={(e) => setGrace(e.target.value)} /><small className="section-hint">A check-in at most this late is On time (no late minutes, no time deducted). Later than that, the whole delay counts. 0 = to the minute.</small></label>}
         {can.leave && <label style={{ display: 'grid', gap: 4, maxWidth: 260 }}><strong>Paid leaves a year</strong><input type="number" min={0} max={365} step={0.5} value={leaves} onChange={(e) => setLeaves(e.target.value)} /><small className="section-hint">For every employee of the branch, unless an employee has their own number.</small></label>}
         {(can.plan || can.leave) && <div><button type="button" className="button primary" disabled={busy} onClick={save}>Save rules</button></div>}
+        {can.plan && <BranchGeo rules={rules} onChanged={onChanged} />}
         {can.plan && <div>
           <strong>Holidays this year</strong>
           <ul style={{ listStyle: 'none', padding: 0, margin: '6px 0', display: 'grid', gap: 4 }}>
@@ -378,5 +380,52 @@ function RulesForm({ rules, isSuper, can, onClose, onChanged }: { rules: NonNull
         <Err msg={err} />{msg && <p className="text-green" style={{ fontSize: 12.5, margin: 0 }}>{msg}</p>}
       </div>
     </Modal>
+  )
+}
+
+/**
+ * The branch's location for confirming card taps from the phone: a card tap counts only once the employee confirms it
+ * within 15 minutes from inside this radius. Not set: card taps need no confirming. Face check-ins never need it.
+ */
+function BranchGeo({ rules, onChanged }: { rules: NonNullable<AttReport['rules']>; onChanged: () => void }) {
+  const [lat, setLat] = useState(rules.geo ? String(rules.geo.lat) : '')
+  const [lng, setLng] = useState(rules.geo ? String(rules.geo.lng) : '')
+  const [radius, setRadius] = useState(String(rules.geo?.radiusM ?? 150))
+  const [err, setErr] = useState('')
+  const [msg, setMsg] = useState('')
+  const [busy, start] = useTransition()
+  const [locating, setLocating] = useState(false)
+  const here = () => {
+    setErr('')
+    if (!navigator.geolocation) return setErr('This browser cannot give a location: type the latitude and longitude')
+    setLocating(true)
+    navigator.geolocation.getCurrentPosition(
+      (p) => { setLocating(false); setLat(p.coords.latitude.toFixed(6)); setLng(p.coords.longitude.toFixed(6)); setMsg(`Location found (accurate to about ${Math.round(p.coords.accuracy)} m): save to keep it.`) },
+      () => { setLocating(false); setErr('Could not get this device’s location: allow location for this site, or type it') },
+      { enableHighAccuracy: true, timeout: 20_000, maximumAge: 0 },
+    )
+  }
+  const save = (clear: boolean) => start(async () => {
+    setErr(''); setMsg('')
+    const res = await saveBranchGeoAction({ branchId: rules.branchId, lat: clear || !lat.trim() ? null : Number(lat), lng: clear || !lng.trim() ? null : Number(lng), radiusM: Number(radius) })
+    if (!res.ok) return setErr(res.error ?? 'Could not save')
+    if (clear) { setLat(''); setLng('') }
+    setMsg(clear ? 'Location cleared: card taps need no confirming.' : 'Branch location saved.'); onChanged()
+  })
+  return (
+    <div style={{ display: 'grid', gap: 6 }}>
+      <strong>Branch location (card taps confirmed from the phone)</strong>
+      <p className="section-hint" style={{ margin: 0 }}>When it is set, a card tap counts only once the employee taps “I am at the branch” in My HR on their phone within 15 minutes, inside this radius; otherwise the day shows “Location not confirmed” for HR to decide. Face check-ins on the branch tablet need nothing more. Best set from a phone or laptop standing inside the branch.</p>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
+        <label style={{ display: 'grid', gap: 3 }}>Latitude<input inputMode="decimal" value={lat} placeholder="30.7046" onChange={(e) => setLat(e.target.value)} style={{ width: 130 }} /></label>
+        <label style={{ display: 'grid', gap: 3 }}>Longitude<input inputMode="decimal" value={lng} placeholder="76.7179" onChange={(e) => setLng(e.target.value)} style={{ width: 130 }} /></label>
+        <label style={{ display: 'grid', gap: 3 }}>Radius (metres)<input type="number" min={30} max={2000} step={10} value={radius} onChange={(e) => setRadius(e.target.value)} style={{ width: 110 }} /></label>
+        <button type="button" className="filter-button" disabled={locating || busy} onClick={here}>{locating ? 'Finding…' : 'Use this device’s location'}</button>
+        <button type="button" className="button primary" disabled={busy || !lat.trim() || !lng.trim()} onClick={() => save(false)}>Save location</button>
+        {rules.geo && <button type="button" className="filter-button" disabled={busy} onClick={() => save(true)}>Clear</button>}
+      </div>
+      {lat && lng && <a className="link-button" style={{ fontSize: 12 }} href={`https://www.google.com/maps?q=${encodeURIComponent(lat)},${encodeURIComponent(lng)}`} target="_blank" rel="noreferrer">Check it on the map</a>}
+      <Err msg={err} />{msg && <p className="text-green" style={{ fontSize: 12.5, margin: 0 }}>{msg}</p>}
+    </div>
   )
 }

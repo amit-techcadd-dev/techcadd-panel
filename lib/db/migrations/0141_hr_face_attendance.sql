@@ -58,6 +58,11 @@ REVOKE ALL ON FUNCTION hr_face_status(uuid) FROM PUBLIC;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION hr_face_status(uuid) TO techcadd_app;--> statement-breakpoint
 
 -- card taps waiting for the phone's confirmation; how a face check-in matched
+-- a check-in / check-out by face on the tablet
+ALTER TABLE hr_attendance DROP CONSTRAINT IF EXISTS hr_attendance_in_source_check;--> statement-breakpoint
+ALTER TABLE hr_attendance ADD CONSTRAINT hr_attendance_in_source_check CHECK (in_source IN ('reader', 'kiosk', 'manual', 'edit', 'face'));--> statement-breakpoint
+ALTER TABLE hr_attendance DROP CONSTRAINT IF EXISTS hr_attendance_out_source_check;--> statement-breakpoint
+ALTER TABLE hr_attendance ADD CONSTRAINT hr_attendance_out_source_check CHECK (out_source IN ('reader', 'kiosk', 'manual', 'edit', 'face'));--> statement-breakpoint
 ALTER TABLE hr_attendance ADD COLUMN IF NOT EXISTS in_confirm_by timestamp with time zone;--> statement-breakpoint
 ALTER TABLE hr_attendance ADD COLUMN IF NOT EXISTS in_confirmed_at timestamp with time zone;--> statement-breakpoint
 ALTER TABLE hr_attendance ADD COLUMN IF NOT EXISTS out_confirm_by timestamp with time zone;--> statement-breakpoint

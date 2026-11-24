@@ -81,7 +81,7 @@ export const hrAttendancePhotos = pgTable('hr_attendance_photos', {
   takenAt: timestamp('taken_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('hr_attendance_photos_user_idx').on(t.userId)])
 
-// One row per employee per day. source: reader | kiosk | manual (staff typed it) | edit (times changed by an admin).
+// One row per employee per day. source: reader | kiosk | manual (staff typed it) | edit (times changed by an admin) | face (the branch tablet).
 export const hrAttendance = pgTable('hr_attendance', {
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id').notNull().references(() => users.id),

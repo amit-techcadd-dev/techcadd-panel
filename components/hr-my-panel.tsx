@@ -20,7 +20,7 @@ const fmtDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('en-I
 const shiftMonth = (ym: string, n: number) => { const [y, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7) }
 const monthName = (ym: string) => new Date(`${ym}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
 
-export function HrMyPanel({ d, report, corrections }: { d: MyHr; report?: React.ReactNode; corrections?: React.ReactNode }) {
+export function HrMyPanel({ d, report, corrections, top }: { d: MyHr; report?: React.ReactNode; corrections?: React.ReactNode; top?: React.ReactNode }) {
   const router = useNavRouter()
   const notify = useNotify()
   const path = usePathname()
@@ -50,6 +50,7 @@ export function HrMyPanel({ d, report, corrections }: { d: MyHr; report?: React.
       </div>
 
       {!p.isActive && <div className="panel budget-alert near" role="alert"><div><strong>Your HR profile is switched off</strong><span>Ask HR if this is a mistake.</span></div></div>}
+      {top}
 
       <div className="col-grid">
         <div className="panel">

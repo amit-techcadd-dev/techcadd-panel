@@ -48,8 +48,11 @@ async function main() {
       // ---- kiosk -----------------------------------------------------------------------------------------------
       await as(tx, kiosk)
       const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(500)])
-      const t1 = await kioskTap(tx, kiosk, { who: 'hrt001', photo: jpeg, mime: 'image/jpeg', lat: 30.9, lng: 75.85 })
-      check('kiosk: the code (any case) checks the employee in, with the picture and the place', t1.ok && t1.result === 'IN' && t1.name === 'HR Test One', JSON.stringify(t1))
+      // typed at the kiosk: a card only (a USB card reader types it); a code goes through the face scan (hr-face-test)
+      const code = await kioskTap(tx, kiosk, { who: 'hrt001', photo: jpeg, mime: 'image/jpeg', lat: 30.9, lng: 75.85 })
+      check('kiosk: a code typed is sent to the face scan (Check in / Check out)', !code.ok && /Check in or Check out/.test(code.message), JSON.stringify(code))
+      const t1 = await kioskTap(tx, kiosk, { who: 'ab:12:CD:34', photo: jpeg, mime: 'image/jpeg', lat: 30.9, lng: 75.85 })
+      check('kiosk: the card (any case) checks the employee in, with the picture and the place', t1.ok && t1.result === 'IN' && t1.name === 'HR Test One', JSON.stringify(t1))
       const t2 = await kioskTap(tx, kiosk, { who: 'AB:12:cd:34', photo: null, mime: null, lat: null, lng: null })
       check('kiosk: a second tap within a minute (the card) changes nothing', t2.ok && t2.result === 'TOO_SOON', JSON.stringify(t2))
       const miss = await kioskTap(tx, kiosk, { who: 'NOPE999', photo: null, mime: null, lat: null, lng: null })
@@ -59,8 +62,8 @@ async function main() {
       check('kiosk record: source kiosk, location and photo kept', today1?.inSource === 'kiosk' && today1.inLat === 30.9 && !!today1.inPhotoId)
       await tx.update(hrAttendance).set({ checkIn: '00:00:01' }).where(eq(hrAttendance.id, today1.id)) // as if an hour ago
       await as(tx, kiosk)
-      const t3 = await kioskTap(tx, kiosk, { who: 'hrt-e1@test.invalid', photo: null, mime: null, lat: null, lng: null })
-      check('kiosk: the next tap (by e-mail) checks out', t3.ok && t3.result === 'OUT', JSON.stringify(t3))
+      const t3 = await kioskTap(tx, kiosk, { who: 'AB12CD34', photo: null, mime: null, lat: null, lng: null })
+      check('kiosk: the next card tap checks out', t3.ok && t3.result === 'OUT', JSON.stringify(t3))
       await throws(tx, 'kiosk cannot change recorded times', () => editTimes(tx, kiosk, { userId: u1.id, day: MON, checkIn: '09:00', reason: 'test' }), /Forbidden/)
 
       // ---- edit times: head office only, with a remark ------------------------------------------------------------
