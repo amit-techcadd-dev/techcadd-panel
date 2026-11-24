@@ -12,6 +12,7 @@ import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
 import { useNotify } from '@/components/panel-shell'
 import { Stat } from '@/components/summary-cards'
+import { GroupFilter } from '@/components/hr-groups'
 import type { Balance, LeaveRow, LeaveType, OffDay } from '@/modules/hr/leaves'
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
@@ -21,8 +22,8 @@ const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 export type LeaveChain = { branchId: string; roles: string[]; options: { key: string; name: string }[] } | null
 
-export function HrLeavesPanel({ leaves, balances, employees, types, off, month, year, status, me, today, isSuper, can, chain = null }: {
-  chain?: LeaveChain
+export function HrLeavesPanel({ leaves, balances, employees, types, off, month, year, status, me, today, isSuper, can, chain = null, groups = [], group = '' }: {
+  chain?: LeaveChain; groups?: { id: string; name: string }[]; group?: string
   leaves: LeaveRow[]; balances: Balance[]; employees: LeaveEmployee[]; types: LeaveType[]; off: OffDay[]; month: string
   year: number; status: string; me: string; today: string; isSuper: boolean
   can: { approve: boolean; types: boolean }
@@ -30,8 +31,8 @@ export function HrLeavesPanel({ leaves, balances, employees, types, off, month, 
   const router = useNavRouter()
   const notify = useNotify()
   const path = usePathname()
-  const go = (p: { year?: number; status?: string; month?: string }) => {
-    const v = { year: String(p.year ?? year), status: p.status ?? status, month: p.month ?? month }
+  const go = (p: { year?: number; status?: string; month?: string; group?: string }) => {
+    const v = { year: String(p.year ?? year), status: p.status ?? status, month: p.month ?? month, group: p.group ?? group }
     router.push(`${path}?${new URLSearchParams(Object.entries(v).filter(([, x]) => x))}`)
   }
   const [applying, setApplying] = useState(false)
@@ -88,6 +89,7 @@ export function HrLeavesPanel({ leaves, balances, employees, types, off, month, 
           <p className="subheading">Leave applications to decide, who is off, and each employee’s leave balance for {year} by kind of leave. Days are working days: weekly off and holidays are not counted.</p>
         </div>
         <div className="row-actions">
+          <GroupFilter groups={groups} value={group} onChange={(g) => go({ group: g })} />
           <label className="filter-button" style={{ gap: 6 }}>Year
             <select value={year} onChange={(e) => go({ year: Number(e.target.value) })} style={{ border: 0, background: 'transparent' }}>
               {[yr + 1, yr, yr - 1, yr - 2].map((y) => <option key={y} value={y}>{y}</option>)}

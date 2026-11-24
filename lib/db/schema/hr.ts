@@ -379,3 +379,21 @@ export const hrLeaveRecommendations = pgTable('hr_leave_recommendations', {
   note: text('note'),
   decidedAt: timestamp('decided_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex('hr_leave_recommendations_uq').on(t.leaveId, t.roleKey)])
+
+// Team groups (migration 0140): a branch's groups of people with a lead; "All members" is built in, never stored.
+export const hrGroups = pgTable('hr_groups', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  branchId: uuid('branch_id').notNull().references(() => branches.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  description: text('description'),
+  leadId: uuid('lead_id').references(() => users.id),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: created(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('hr_groups_name_uq').on(t.branchId, sql`lower(name)`)])
+
+export const hrGroupMembers = pgTable('hr_group_members', {
+  groupId: uuid('group_id').notNull().references(() => hrGroups.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  branchId: uuid('branch_id').notNull().references(() => branches.id, { onDelete: 'cascade' }),
+}, (t) => [primaryKey({ columns: [t.groupId, t.userId] }), index('hr_group_members_user_idx').on(t.userId)])

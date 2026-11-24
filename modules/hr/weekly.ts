@@ -133,7 +133,7 @@ export type TeamSummary = {
 }
 
 /** Everyone of the branch for one week (weeklyreport:read or approve): their report, the manager's summary, the step they are at. */
-export async function teamSummary(tx: Tx, actor: Actor, rawWeek?: string | null): Promise<TeamSummary> {
+export async function teamSummary(tx: Tx, actor: Actor, rawWeek?: string | null, only?: Set<string> | null): Promise<TeamSummary> {
   if (!can(actor, 'read', 'weeklyreport') && !can(actor, 'approve', 'weeklyreport')) assertCan(actor, 'read', 'weeklyreport')
   const week = cleanWeek(rawWeek)
   const branch = actor.branchId
@@ -143,6 +143,7 @@ export async function teamSummary(tx: Tx, actor: Actor, rawWeek?: string | null)
       and ((e.is_active and u.is_active and coalesce(e.joining_date, (e.created_at at time zone 'Asia/Kolkata')::date) <= ${week}::date + 6 and (e.exit_date is null or e.exit_date >= ${week}::date))
         or exists (select 1 from weekly_reports w where w.user_id = e.user_id and w.week_start = ${week}))
     order by u.name`)
+  if (only) people.rows = people.rows.filter((p) => only.has(p.user_id))
   const ids = people.rows.map((p) => p.user_id)
   const reps = ids.length ? await tx.select().from(weeklyReports).where(and(inArray(weeklyReports.userId, ids), eq(weeklyReports.weekStart, week))) : []
   const revs = ids.length ? await tx.select().from(weeklyReviews).where(and(inArray(weeklyReviews.userId, ids), eq(weeklyReviews.weekStart, week))) : []

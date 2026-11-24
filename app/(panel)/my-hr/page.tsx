@@ -14,6 +14,8 @@ import { MyPayslipsCard } from '@/components/hr-payroll'
 import { myPayslips } from '@/modules/hr/payroll'
 import { myReviews, myWeekFacts } from '@/modules/hr/weekly'
 import { LeaveRecommendCard } from '@/components/hr-leave-recommend'
+import { MyTeamsCard } from '@/components/hr-groups'
+import { myTeams } from '@/modules/hr/groups'
 import { leavesToRecommend } from '@/modules/hr/leaves'
 import { listTasks } from '@/modules/hr/tasks'
 
@@ -24,6 +26,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
   const sp = await searchParams
   // the leaves of the branch waiting for this person's word (leave chain), whatever else they have
   const toRecommend = await withTenant(actor, (tx) => leavesToRecommend(tx)).catch(() => [])
+  const teams = await withTenant(actor, (tx) => myTeams(tx, actor)).catch(() => [])
   const d = await withTenant(actor, async (tx) => {
     const hr = await myHr(tx, actor, sp.month)
     if (!hr) return { hr, reports: null, corrections: [], file: null, week: [], tasks: [], payslips: [], reviews: [], facts: null }
@@ -33,5 +36,5 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
     return { hr, reports: await myReports(tx, actor), corrections: await myCorrections(tx, actor), file: await employeeFile(tx, actor, actor.userId), week: await celebrations(tx, actor, mon, sun), tasks: await listTasks(tx, actor, 'mine', { status: 'active' }), payslips: await myPayslips(tx, actor), reviews: await myReviews(tx, actor), facts: await myWeekFacts(tx, actor) }
   })
   if (!d.hr) return <>{toRecommend.length > 0 && <section className="page-container col-page"><LeaveRecommendCard rows={toRecommend} /></section>}<HrMyNoProfile name={user.name} /></>
-  return <HrMyPanel d={d.hr} corrections={<><LeaveRecommendCard rows={toRecommend} /><MyPayslipsCard slips={d.payslips} /><MyCorrections rows={d.corrections} today={d.hr.today} />{d.file && <MyFilePanel file={d.file} week={d.week} today={d.hr.today} me={actor.userId} />}</>} report={<><MyTasksCard tasks={d.tasks} me={actor.userId} today={d.hr.today} can={{ all: ok('read', 'task'), chart: ok('plan', 'task'), anyone: ok('assign', 'task') }} />{d.reports ? <WeeklyReportCard {...d.reports} reviews={d.reviews} facts={d.facts} /> : null}</>} />
+  return <HrMyPanel d={d.hr} corrections={<><LeaveRecommendCard rows={toRecommend} /><MyTeamsCard teams={teams} /><MyPayslipsCard slips={d.payslips} /><MyCorrections rows={d.corrections} today={d.hr.today} />{d.file && <MyFilePanel file={d.file} week={d.week} today={d.hr.today} me={actor.userId} />}</>} report={<><MyTasksCard tasks={d.tasks} me={actor.userId} today={d.hr.today} can={{ all: ok('read', 'task'), chart: ok('plan', 'task'), anyone: ok('assign', 'task') }} />{d.reports ? <WeeklyReportCard {...d.reports} reviews={d.reviews} facts={d.facts} /> : null}</>} />
 }

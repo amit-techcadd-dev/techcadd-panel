@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { AlertTriangle, CalendarCheck, Check, ChevronLeft, ChevronRight, CircleDot, ClipboardList, MessageSquareReply, Send, Star } from 'lucide-react'
 import { ackReviewAction, saveReviewAction } from '@/app/hr-report-actions'
+import { GroupFilter } from '@/components/hr-groups'
 import { Err } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
 import { useNotify } from '@/components/panel-shell'
@@ -247,11 +248,11 @@ export function PersonWeekPanel({ d, base }: { d: PersonWeek; base: string }) {
 }
 
 /** Weekly Reports: the team's week, one row per person, at the step they are at. */
-export function TeamSummaryPanel({ data, base, canReview, me, allBranches }: { data: TeamSummary; base: string; canReview: boolean; me: string; allBranches: boolean }) {
+export function TeamSummaryPanel({ data, base, canReview, me, allBranches, groups = [], group = '' }: { data: TeamSummary; base: string; canReview: boolean; me: string; allBranches: boolean; groups?: { id: string; name: string }[]; group?: string }) {
   const router = useNavRouter()
   const path = usePathname()
   const [filter, setFilter] = useState<'' | SummaryStatus>('')
-  const go = (week: string) => router.push(week === data.thisWeek ? path : `${path}?week=${week}`)
+  const go = (week: string, g = group) => router.push(`${path}?${new URLSearchParams(Object.entries({ week: week === data.thisWeek ? '' : week, group: g }).filter(([, v]) => v))}`)
   const s = data.stats
   const rows = filter ? data.rows.filter((r) => r.status === filter) : data.rows
   const count = (k: SummaryStatus) => data.rows.filter((r) => r.status === k).length
@@ -264,6 +265,7 @@ export function TeamSummaryPanel({ data, base, canReview, me, allBranches }: { d
           <p className="subheading">Each person’s week in four steps: they write their report, the week’s attendance and tasks are added, {canReview ? 'you' : 'the manager'} write{canReview ? '' : 's'} the summary and share it, they acknowledge it.{allBranches ? ' All branches.' : ''}</p>
         </div>
         <div className="row-actions">
+          <GroupFilter groups={groups} value={group} onChange={(g) => go(data.week, g)} />
           <button type="button" className="filter-button" onClick={() => go(shiftWeek(data.week, -1))}><ChevronLeft size={15} /> Earlier week</button>
           {data.week !== data.thisWeek && <button type="button" className="filter-button" onClick={() => go(data.thisWeek)}>This week</button>}
           {data.week < data.thisWeek && <button type="button" className="filter-button" onClick={() => go(shiftWeek(data.week, 1))}>Later week <ChevronRight size={15} /></button>}
