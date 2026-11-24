@@ -1,4 +1,4 @@
-// Weekly reports (migration 0131): everyone with an active HR profile writes one a week (what was done, what is next,
+// Weekly reports (migration 0131; self-rating and highlight 0138 - the manager's part is modules/hr/weekly.ts): everyone with an active HR profile writes one a week (what was done, what is next,
 // what is in the way), until it is reviewed. "See everyone's" (weeklyreport:read) shows the branch's and who has not
 // written theirs; "Review" (weeklyreport:approve) marks a report seen with a note - never one's own.
 import { and, eq, sql } from 'drizzle-orm'
@@ -13,6 +13,8 @@ import { weekStartOf } from './days'
 export type WeeklyReportRow = {
   id: string; userId: string; name: string; weekStart: string; done: string; nextPlan: string | null; blockers: string | null
   submittedAt: string; updatedAt: string; reviewedBy: string | null; reviewedByName: string | null; reviewedAt: string | null; reviewNote: string | null
+  /** the employee's own view of the week, 1-5 (migration 0138), and their win of the week */
+  selfRating: number | null; highlight: string | null
 }
 
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null)
@@ -21,14 +23,15 @@ const isMonday = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && weekStartOf(d) 
 const prevWeek = (w: string) => { const d = new Date(`${w}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 7); return d.toISOString().slice(0, 10) }
 
 async function rows(tx: Tx, where: ReturnType<typeof sql>, limit = 500): Promise<WeeklyReportRow[]> {
-  const res = await tx.execute<{ id: string; user_id: string; name: string; week_start: string; done: string; next_plan: string | null; blockers: string | null; submitted_at: string; updated_at: string; reviewed_by: string | null; reviewer: string | null; reviewed_at: string | null; review_note: string | null }>(sql`
+  const res = await tx.execute<{ id: string; user_id: string; name: string; week_start: string; done: string; next_plan: string | null; blockers: string | null; submitted_at: string; updated_at: string; reviewed_by: string | null; reviewer: string | null; reviewed_at: string | null; review_note: string | null; self_rating: number | null; highlight: string | null }>(sql`
     select w.id, w.user_id, u.name, w.week_start::text as week_start, w.done, w.next_plan, w.blockers, w.submitted_at, w.updated_at,
-      w.reviewed_by, rv.name as reviewer, w.reviewed_at, w.review_note
+      w.reviewed_by, rv.name as reviewer, w.reviewed_at, w.review_note, w.self_rating, w.highlight
     from weekly_reports w join users u on u.id = w.user_id left join users rv on rv.id = w.reviewed_by
     where ${where} order by w.week_start desc, u.name limit ${limit}`)
   return res.rows.map((r) => ({
     id: r.id, userId: r.user_id, name: r.name, weekStart: r.week_start, done: r.done, nextPlan: r.next_plan, blockers: r.blockers,
     submittedAt: iso(r.submitted_at)!, updatedAt: iso(r.updated_at)!, reviewedBy: r.reviewed_by, reviewedByName: r.reviewer, reviewedAt: iso(r.reviewed_at), reviewNote: r.review_note,
+    selfRating: r.self_rating == null ? null : Number(r.self_rating), highlight: r.highlight,
   }))
 }
 
@@ -44,6 +47,8 @@ const reportInput = z.object({
   done: z.string().trim().min(3, 'Write what you did this week (at least a few words)').max(8000),
   nextPlan: z.string().trim().max(8000).optional().nullable(),
   blockers: z.string().trim().max(8000).optional().nullable(),
+  selfRating: z.coerce.number().int().min(1, 'Rate your week from 1 to 5').max(5, 'Rate your week from 1 to 5').optional().nullable(),
+  highlight: z.string().trim().max(2000).optional().nullable(),
 })
 export type ReportInput = z.input<typeof reportInput>
 
@@ -58,13 +63,16 @@ export async function saveMyReport(tx: Tx, actor: Actor, raw: ReportInput) {
   const [emp] = await tx.select({ branchId: hrEmployees.branchId, isActive: hrEmployees.isActive }).from(hrEmployees).where(eq(hrEmployees.userId, actor.userId))
   if (!emp || !emp.isActive) throw new Error('Weekly reports are written by employees with an HR profile; ask HR to add yours')
   const [cur] = await tx.select().from(weeklyReports).where(and(eq(weeklyReports.userId, actor.userId), eq(weeklyReports.weekStart, input.week)))
-  const v = { done: input.done, nextPlan: input.nextPlan || null, blockers: input.blockers || null }
+  const v = { done: input.done, nextPlan: input.nextPlan || null, blockers: input.blockers || null, selfRating: input.selfRating || null, highlight: input.highlight || null }
+  // the manager's summary shared with them closes the week (RLS shows one's own summary only once shared)
+  const shared = (await tx.execute(sql`select 1 from weekly_reviews where user_id = ${actor.userId} and week_start = ${input.week} and status = 'shared'`)).rows.length > 0
   if (cur) {
-    if (cur.reviewedAt) throw new Error('This report has been reviewed, so it can no longer be changed')
+    if (cur.reviewedAt || shared) throw new Error('This report has been reviewed, so it can no longer be changed')
     await tx.update(weeklyReports).set({ ...v, updatedAt: new Date() }).where(eq(weeklyReports.id, cur.id))
     await audit(tx, actor, { action: 'update', entity: 'weekly_report', entityId: cur.id })
     return { id: cur.id }
   }
+  if (shared) throw new Error('Your manager has already written and shared this week’s summary, so the week is closed')
   const [r] = await tx.insert(weeklyReports).values({ userId: actor.userId, branchId: emp.branchId, weekStart: input.week, ...v }).returning({ id: weeklyReports.id })
   await audit(tx, actor, { action: 'create', entity: 'weekly_report', entityId: r.id, after: { week: input.week } })
   return { id: r.id }

@@ -5,6 +5,7 @@ import { getActor } from '@/lib/auth/current'
 import { withTenant } from '@/lib/db/withTenant'
 import { userMessage } from '@/lib/errors'
 import { reviewReport, saveMyReport, type ReportInput } from '@/modules/hr/reports'
+import { ackReview, saveReview, type ReviewInput } from '@/modules/hr/weekly'
 
 type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
@@ -27,5 +28,21 @@ export async function reviewReportAction(id: string, note: string) {
   const { actor } = await getActor()
   const r = await run(() => withTenant(actor, (tx) => reviewReport(tx, actor, id, note)))
   if (r.ok) revalidatePath('/weekly-reports')
+  return r
+}
+
+/** Step 3: the manager's summary of someone's week (draft or shared). */
+export async function saveReviewAction(input: ReviewInput) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => saveReview(tx, actor, input)))
+  if (r.ok) { revalidatePath('/weekly-reports'); revalidatePath('/my-hr') }
+  return r
+}
+
+/** Step 4: the employee acknowledges the shared summary of a week. */
+export async function ackReviewAction(week: string, reply: string) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => ackReview(tx, actor, { week, reply })))
+  if (r.ok) { revalidatePath('/weekly-reports'); revalidatePath('/my-hr') }
   return r
 }

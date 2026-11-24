@@ -3,10 +3,12 @@
 // the reviewer's note. Props are exactly what modules/hr/reports.ts myReports() returns.
 import { useState, useTransition } from 'react'
 import { CheckCircle2, NotebookPen } from 'lucide-react'
+import { MyReviewsList, RatingPicker, Stars, WeekFactsCard } from '@/components/hr-weekly-summary'
 import { saveMyReportAction } from '@/app/hr-report-actions'
 import { Err } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
 import type { WeeklyReportRow } from '@/modules/hr/reports'
+import type { ReviewRow, WeekFacts } from '@/modules/hr/weekly'
 
 const weekLabel = (monday: string) => {
   const a = new Date(`${monday}T00:00:00`), b = new Date(a)
@@ -15,18 +17,21 @@ const weekLabel = (monday: string) => {
   return `${f(a, false)} – ${f(b, true)}`
 }
 
-export function WeeklyReportCard({ week, current, history }: { week: string; current: WeeklyReportRow | null; history: WeeklyReportRow[] }) {
+export function WeeklyReportCard({ week, current, history, reviews = [], facts = null }: { week: string; current: WeeklyReportRow | null; history: WeeklyReportRow[]; reviews?: ReviewRow[]; facts?: WeekFacts | null }) {
   const router = useNavRouter()
-  const [f, setF] = useState({ done: current?.done ?? '', nextPlan: current?.nextPlan ?? '', blockers: current?.blockers ?? '' })
+  const [f, setF] = useState({ done: current?.done ?? '', nextPlan: current?.nextPlan ?? '', blockers: current?.blockers ?? '', highlight: current?.highlight ?? '' })
+  const [rating, setRating] = useState<number | null>(current?.selfRating ?? null)
   const [editing, setEditing] = useState(!current)
   const [err, setErr] = useState('')
   const [saved, setSaved] = useState('')
   const [pending, start] = useTransition()
   const [openId, setOpenId] = useState<string | null>(null)
-  const locked = !!current?.reviewedAt
+  const sharedThisWeek = reviews.some((r) => r.weekStart === week)
+  const locked = !!current?.reviewedAt || sharedThisWeek
   const save = () => start(async () => {
     setErr(''); setSaved('')
-    const r = await saveMyReportAction({ week, ...f })
+    if (!rating) return setErr('Rate your week (1 to 5) before sending')
+    const r = await saveMyReportAction({ week, ...f, selfRating: rating })
     if (!r.ok) return setErr(r.error)
     setSaved(current ? 'Report saved' : 'Report sent'); setEditing(false); router.refresh()
   })
@@ -34,20 +39,22 @@ export function WeeklyReportCard({ week, current, history }: { week: string; cur
   return (
     <div className="panel" style={{ padding: 18 }}>
       <div className="panel-header" style={{ padding: 0, marginBottom: 12 }}>
-        <div><h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><NotebookPen size={18} /> Weekly report</h2><span>This week: {weekLabel(week)}</span></div>
+        <div><h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><NotebookPen size={18} /> Weekly report</h2><span>This week: {weekLabel(week)} · Step 1 you write it, step 3 your manager adds their summary, step 4 you acknowledge it</span></div>
         {current && !editing && !locked && <button type="button" className="filter-button" onClick={() => setEditing(true)}>Edit</button>}
       </div>
 
       {editing && !locked ? (
         <form onSubmit={(e) => { e.preventDefault(); save() }}>
           <div className="wl-form">
+            <div className="wide" style={{ display: 'grid', gap: 6 }}><strong style={{ fontSize: 12.5 }}>How did your week go?<span className="required-mark">*</span></strong><RatingPicker value={rating} onChange={setRating} label="Your rating of your week" /></div>
+            <label className="wide">My win of the week<input maxLength={2000} value={f.highlight} placeholder="The one thing you are proud of" onChange={(e) => setF({ ...f, highlight: e.target.value })} /></label>
             <label className="wide">What I did this week<span className="required-mark">*</span><textarea required minLength={3} rows={4} maxLength={8000} value={f.done} placeholder="The work done, results, numbers" onChange={(e) => setF({ ...f, done: e.target.value })} /></label>
             <label className="wide">Plan for next week<textarea rows={3} maxLength={8000} value={f.nextPlan} onChange={(e) => setF({ ...f, nextPlan: e.target.value })} /></label>
             <label className="wide">Anything in the way<textarea rows={2} maxLength={8000} value={f.blockers} placeholder="Help needed, problems" onChange={(e) => setF({ ...f, blockers: e.target.value })} /></label>
           </div>
           <Err msg={err} />
           <div className="modal-actions">
-            {current && <button type="button" className="button secondary" onClick={() => { setEditing(false); setF({ done: current.done, nextPlan: current.nextPlan ?? '', blockers: current.blockers ?? '' }) }}>Cancel</button>}
+            {current && <button type="button" className="button secondary" onClick={() => { setEditing(false); setRating(current.selfRating); setF({ done: current.done, nextPlan: current.nextPlan ?? '', blockers: current.blockers ?? '', highlight: current.highlight ?? '' }) }}>Cancel</button>}
             <button className="button primary" disabled={pending}>{pending ? 'Saving…' : current ? 'Save report' : 'Send report'}</button>
           </div>
         </form>
@@ -55,9 +62,12 @@ export function WeeklyReportCard({ week, current, history }: { week: string; cur
         <div style={{ display: 'grid', gap: 8, fontSize: 13.5 }}>
           {saved && <p className="text-green" style={{ margin: 0, display: 'flex', gap: 6, alignItems: 'center' }}><CheckCircle2 size={15} /> {saved}</p>}
           <ReportBody r={current} />
-          {locked ? <p className="section-hint" style={{ margin: 0 }}>Reviewed — it can no longer be changed.</p> : <p className="section-hint" style={{ margin: 0 }}>You can change it until it is reviewed.</p>}
+          {locked ? <p className="section-hint" style={{ margin: 0 }}>Your manager has reviewed it — it can no longer be changed.</p> : <p className="section-hint" style={{ margin: 0 }}>You can change it until it is reviewed.</p>}
         </div>
       ) : null}
+
+      {facts && <div style={{ marginTop: 16 }}><WeekFactsCard facts={facts} title="Your week so far" /></div>}
+      <MyReviewsList reviews={reviews} />
 
       {history.length > 0 && (
         <div style={{ marginTop: 16 }}>
@@ -66,7 +76,7 @@ export function WeeklyReportCard({ week, current, history }: { week: string; cur
             {history.map((r) => (
               <li key={r.id} style={{ border: '1px solid rgba(148,163,184,0.3)', borderRadius: 8, padding: '8px 10px' }}>
                 <button type="button" className="link-button" style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: 8 }} onClick={() => setOpenId(openId === r.id ? null : r.id)}>
-                  <span>{weekLabel(r.weekStart)}</span>
+                  <span>{weekLabel(r.weekStart)} <Stars value={r.selfRating} small /></span>
                   <small className={r.reviewedAt ? 'text-green' : 'text-amber'}>{r.reviewedAt ? `Reviewed by ${r.reviewedByName ?? '—'}` : 'Not reviewed yet'}</small>
                 </button>
                 {openId === r.id && <div style={{ marginTop: 8, fontSize: 13.5, display: 'grid', gap: 6 }}><ReportBody r={r} /></div>}
@@ -84,6 +94,8 @@ export function ReportBody({ r }: { r: WeeklyReportRow }) {
   const part = (label: string, text: string | null) => (text ? <div><strong style={{ fontSize: 12.5, color: '#64748b' }}>{label}</strong><p style={{ whiteSpace: 'pre-wrap', margin: '2px 0 0' }}>{text}</p></div> : null)
   return (
     <>
+      {r.selfRating ? <div><strong style={{ fontSize: 12.5, color: '#64748b' }}>Own rating</strong><div><Stars value={r.selfRating} /></div></div> : null}
+      {part('Win of the week', r.highlight)}
       {part('Done', r.done)}
       {part('Next week', r.nextPlan)}
       {part('In the way', r.blockers)}

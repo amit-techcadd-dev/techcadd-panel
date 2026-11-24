@@ -209,7 +209,29 @@ export const weeklyReports = pgTable('weekly_reports', {
   reviewedBy: uuid('reviewed_by').references(() => users.id),
   reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
   reviewNote: text('review_note'),
+  selfRating: smallint('self_rating'), // 1-5, the employee's own view of the week (migration 0138)
+  highlight: text('highlight'), // their win of the week
 }, (t) => [uniqueIndex('weekly_reports_user_week_uq').on(t.userId, t.weekStart), index('weekly_reports_branch_week_idx').on(t.branchId, t.weekStart)])
+
+// The manager's part of a week (migration 0138): rating, what went well, what to improve, goals; draft until shared;
+// the employee acknowledges a shared one (with a reply).
+export const weeklyReviews = pgTable('weekly_reviews', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  weekStart: date('week_start').notNull(),
+  reviewerId: uuid('reviewer_id').notNull().references(() => users.id),
+  rating: smallint('rating'),
+  wentWell: text('went_well'),
+  toImprove: text('to_improve'),
+  goalsNext: text('goals_next'),
+  status: text('status').notNull().default('draft'), // draft | shared
+  sharedAt: timestamp('shared_at', { withTimezone: true }),
+  ackAt: timestamp('ack_at', { withTimezone: true }),
+  employeeReply: text('employee_reply'),
+  createdAt: created(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('weekly_reviews_user_week_uq').on(t.userId, t.weekStart), index('weekly_reviews_branch_week_idx').on(t.branchId, t.weekStart)])
 
 // Attendance corrections asked for by the employee (migration 0134): approved -> the day's times are written.
 export const hrCorrections = pgTable('hr_corrections', {

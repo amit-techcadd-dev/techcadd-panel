@@ -54,7 +54,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   // HR & team: everyone's own attendance, leaves and weekly report (My HR) and tasks; HR's employees, attendance and leaves
   { key: 'My HR', path: '/my-hr', group: 'HR', allowed: () => true },
   { key: 'Tasks', path: '/tasks', group: 'HR', allowed: () => true },
-  { key: 'Weekly Reports', path: '/weekly-reports', group: 'HR', allowed: (ok) => ok('read', 'weeklyreport') },
+  { key: 'Weekly Reports', path: '/weekly-reports', group: 'HR', allowed: (ok) => ok('read', 'weeklyreport') || ok('approve', 'weeklyreport') },
   { key: 'Employees', path: '/hr/employees', group: 'HR', allowed: (ok) => ok('read', 'staff') },
   { key: 'Staff Attendance', path: '/hr/attendance', group: 'HR', allowed: (ok) => ok('read', 'staff') },
   { key: 'Leaves', path: '/hr/leaves', group: 'HR', allowed: (ok) => ok('read', 'staff') || ok('approve', 'staff') },
@@ -149,7 +149,7 @@ export const ABOUT: Record<ModuleKey, string> = {
   'Sign-in Security': 'Sign-in history, locked accounts and allowed IP addresses.',
   'My HR': 'Your attendance, time deducted, leave balance and leave applications, and your weekly report.',
   Tasks: 'Tasks given to you and by you; give a task to whoever the task chart allows.',
-  'Weekly Reports': 'Everyone’s weekly reports, and who has not written theirs.',
+  'Weekly Reports': 'Each person’s week in four steps: their report and self-rating, the week’s attendance and tasks, the manager’s summary (rating, went well, to improve, goals) and their acknowledgement.',
   Employees: 'Cards tapped that belong to nobody yet, and the card readers. People are one list in Users & Staff.',
   Payroll: 'Salaries, the month’s pay worked out from attendance (absent, unpaid leave, half / short and late days), bonus and deductions, locking and payslips.',
   'Staff Attendance': 'Who came in and when, late and early, time deducted, calendar and sheets; edit times and mark present (with a remark).',
