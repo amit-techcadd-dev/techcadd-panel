@@ -13,6 +13,7 @@ export const hrSettings = pgTable('hr_settings', {
   branchId: uuid('branch_id').primaryKey().references(() => branches.id, { onDelete: 'cascade' }),
   weeklyOff: smallint('weekly_off').array().notNull().default(sql`'{0}'::smallint[]`), // 0 = Sunday … 6 = Saturday
   paidLeavesYear: numeric('paid_leaves_year', { precision: 5, scale: 1, mode: 'number' }).notNull().default(12),
+  graceMins: smallint('grace_mins').notNull().default(0), // a check-in at most this late is On time (migration 0137)
   updatedBy: uuid('updated_by').references(() => users.id),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
@@ -254,3 +255,86 @@ export const hrEmployeeFiles = pgTable('hr_employee_files', {
   uploadedBy: uuid('uploaded_by').references(() => users.id),
   uploadedAt: timestamp('uploaded_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('hr_employee_files_user_idx').on(t.userId)])
+
+// Payroll (migration 0137). Money in paise. A salary per employee (earnings + fixed monthly deductions).
+export const hrSalaries = pgTable('hr_salaries', {
+  userId: uuid('user_id').primaryKey().references(() => hrEmployees.userId, { onDelete: 'cascade' }),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  basic: integer('basic').notNull().default(0),
+  hra: integer('hra').notNull().default(0),
+  allowances: integer('allowances').notNull().default(0),
+  pf: integer('pf').notNull().default(0),
+  esi: integer('esi').notNull().default(0),
+  profTax: integer('prof_tax').notNull().default(0),
+  tds: integer('tds').notNull().default(0),
+  updatedBy: uuid('updated_by').references(() => users.id),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('hr_salaries_branch_idx').on(t.branchId)])
+
+// A branch's payroll rules. No row: a day's pay = the month's salary / the days of that month; late days don't cut pay.
+export const hrPayrollSettings = pgTable('hr_payroll_settings', {
+  branchId: uuid('branch_id').primaryKey().references(() => branches.id, { onDelete: 'cascade' }),
+  payDays: text('pay_days').notNull().default('calendar'), // calendar | fixed30
+  latesPerHalfDay: smallint('lates_per_half_day').notNull().default(0), // every N late days = half a day's pay; 0 = off
+  updatedBy: uuid('updated_by').references(() => users.id),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+// A month's payroll of a branch: a draft (made from attendance, adjusted), then locked (payslips released).
+export const hrPayrollRuns = pgTable('hr_payroll_runs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  month: text('month').notNull(), // YYYY-MM
+  status: text('status').notNull().default('draft'), // draft | locked
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: created(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  lockedBy: uuid('locked_by').references(() => users.id),
+  lockedAt: timestamp('locked_at', { withTimezone: true }),
+}, (t) => [uniqueIndex('hr_payroll_runs_month_uq').on(t.branchId, t.month)])
+
+const days1 = (n: string) => numeric(n, { precision: 5, scale: 1, mode: 'number' })
+export const hrPayslips = pgTable('hr_payslips', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  runId: uuid('run_id').notNull().references(() => hrPayrollRuns.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  month: text('month').notNull(),
+  released: boolean('released').notNull().default(false),
+  empCode: text('emp_code').notNull(),
+  name: text('name').notNull(),
+  designation: text('designation'),
+  department: text('department'),
+  monthDays: smallint('month_days').notNull(),
+  paidDays: days1('paid_days').notNull(),
+  lopDays: days1('lop_days').notNull(),
+  presentDays: days1('present_days').notNull().default(0),
+  absentDays: days1('absent_days').notNull().default(0),
+  unpaidLeaveDays: days1('unpaid_leave_days').notNull().default(0),
+  paidLeaveDays: days1('paid_leave_days').notNull().default(0),
+  halfDays: smallint('half_days').notNull().default(0),
+  shortDays: smallint('short_days').notNull().default(0),
+  lateDays: smallint('late_days').notNull().default(0),
+  lateLopDays: days1('late_lop_days').notNull().default(0),
+  notEmployedDays: smallint('not_employed_days').notNull().default(0),
+  noCheckoutDays: smallint('no_checkout_days').notNull().default(0),
+  basic: integer('basic').notNull(),
+  hra: integer('hra').notNull(),
+  allowances: integer('allowances').notNull(),
+  gross: integer('gross').notNull(),
+  earnedBasic: integer('earned_basic').notNull(),
+  earnedHra: integer('earned_hra').notNull(),
+  earnedAllowances: integer('earned_allowances').notNull(),
+  earned: integer('earned').notNull(),
+  lopAmount: integer('lop_amount').notNull(),
+  bonus: integer('bonus').notNull().default(0),
+  pf: integer('pf').notNull(),
+  esi: integer('esi').notNull(),
+  profTax: integer('prof_tax').notNull(),
+  tds: integer('tds').notNull(),
+  otherDeduction: integer('other_deduction').notNull().default(0),
+  adjustNote: text('adjust_note'),
+  netPay: integer('net_pay').notNull(),
+  createdAt: created(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('hr_payslips_run_user_uq').on(t.runId, t.userId), index('hr_payslips_user_idx').on(t.userId, t.month)])

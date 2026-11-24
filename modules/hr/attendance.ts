@@ -86,7 +86,8 @@ export async function buildRows(tx: Tx, emps: HrEmployeeLite[], from: string, to
       const leave = leaves.get(e.userId)?.get(day) ?? null
       const holiday = hols.get(e.branchId)?.get(day) ?? null
       const rec = r ? { checkIn: r.checkIn, checkOut: r.checkOut, markedPresent: r.markedPresent } : null
-      const info = dayInfo({ day, today, rec, shift, weeklyOff: rules.get(e.branchId)!.weeklyOff, holiday, leave, joined: e.since, exited: e.exitDate })
+      const br = rules.get(e.branchId)!
+      const info = dayInfo({ day, today, rec, shift, weeklyOff: br.weeklyOff, graceMins: br.graceMins, holiday, leave, joined: e.since, exited: e.exitDate })
       rows.push({
         userId: e.userId, name: e.name, empCode: e.empCode, department: e.department, branchId: e.branchId, branch: e.branch,
         day, weekday: WEEKDAYS[weekday(day)], shift,
@@ -295,8 +296,8 @@ export async function manualTap(tx: Tx, actor: Actor, userId: string): Promise<T
   return { ...r, name: e.name }
 }
 
-/** The branch's weekly off days (staff:plan) and paid leaves a year (staff:leave). */
-export async function saveRules(tx: Tx, actor: Actor, p: { branchId: string; weeklyOff?: number[]; paidLeavesYear?: number }) {
+/** The branch's weekly off days and grace minutes (staff:plan) and paid leaves a year (staff:leave). */
+export async function saveRules(tx: Tx, actor: Actor, p: { branchId: string; weeklyOff?: number[]; paidLeavesYear?: number; graceMins?: number }) {
   const branchId = actor.role === 'super_admin' ? p.branchId : actor.branchId
   if (!branchId || !UUID.test(branchId)) throw new Error('Pick a branch')
   const cur = await branchRules(tx, branchId)
@@ -307,14 +308,20 @@ export async function saveRules(tx: Tx, actor: Actor, p: { branchId: string; wee
     if (w.length > 3) throw new Error('At most three weekly off days')
     next.weeklyOff = w
   }
+  if (p.graceMins !== undefined) {
+    assertCan(actor, 'plan', 'staff')
+    const g = Number(p.graceMins)
+    if (!Number.isInteger(g) || g < 0 || g > 120) throw new Error('Grace minutes: a whole number from 0 to 120')
+    next.graceMins = g
+  }
   if (p.paidLeavesYear !== undefined) {
     assertCan(actor, 'leave', 'staff')
     const n = Math.round(Number(p.paidLeavesYear) * 2) / 2
     if (!Number.isFinite(n) || n < 0 || n > 365) throw new Error('Paid leaves a year: a number from 0 to 365')
     next.paidLeavesYear = n
   }
-  await tx.insert(hrSettings).values({ branchId, weeklyOff: next.weeklyOff, paidLeavesYear: next.paidLeavesYear, updatedBy: actor.userId })
-    .onConflictDoUpdate({ target: hrSettings.branchId, set: { weeklyOff: next.weeklyOff, paidLeavesYear: next.paidLeavesYear, updatedBy: actor.userId, updatedAt: new Date() } })
+  await tx.insert(hrSettings).values({ branchId, weeklyOff: next.weeklyOff, paidLeavesYear: next.paidLeavesYear, graceMins: next.graceMins, updatedBy: actor.userId })
+    .onConflictDoUpdate({ target: hrSettings.branchId, set: { weeklyOff: next.weeklyOff, paidLeavesYear: next.paidLeavesYear, graceMins: next.graceMins, updatedBy: actor.userId, updatedAt: new Date() } })
   await audit(tx, actor, { action: 'update', entity: 'hr_settings', entityId: branchId, before: cur, after: next })
   return next
 }
@@ -403,7 +410,8 @@ export async function kioskTap(tx: Tx, actor: Actor, p: { who: string; photo: Bu
   if (r.result === 'IN') {
     const [emp] = await tx.select({ shiftStart: hrEmployees.shiftStart, shiftEnd: hrEmployees.shiftEnd }).from(hrEmployees).where(eq(hrEmployees.userId, e.userId))
     const special = (await shiftDaysBetween(tx, [e.userId], r.day, r.day)).get(e.userId)?.get(r.day)
-    const t = dayInfo({ day: r.day, today: r.day, rec: { checkIn: r.time, checkOut: null }, shift: shiftFor(emp, special), weeklyOff: [] }).timing
+    const { graceMins } = await branchRules(tx, e.branchId)
+    const t = dayInfo({ day: r.day, today: r.day, rec: { checkIn: r.time, checkOut: null }, shift: shiftFor(emp, special), weeklyOff: [], graceMins }).timing
     if (t.lateMins > 0) lateBy = duration(t.lateMins)
   }
   await audit(tx, actor, { action: 'tap', entity: 'hr_attendance', entityId: e.userId, after: { result: r.result, day: r.day, time: r.time, source: 'kiosk', photo: !!photoId, located: lat != null } })

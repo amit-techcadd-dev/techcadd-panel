@@ -5,7 +5,7 @@ type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
   | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Class Management' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'B2B Partners' | 'Lead Categories' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students' | 'Student Requests'
   | 'Fees' | 'Collection' | 'Expenses' | 'Students' | 'Courses' | 'Reports' | 'Graphs' | 'Compare' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Print Certificates' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Seminars & Workshops' | 'Campus Connect' | 'College Leads' | 'Certificate Designs' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Bulk WhatsApp' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Old System Import' | 'Bulk Upload' | 'Settings'
-  | 'My HR' | 'Tasks' | 'Weekly Reports' | 'Employees' | 'Staff Attendance' | 'Leaves'
+  | 'My HR' | 'Tasks' | 'Weekly Reports' | 'Employees' | 'Staff Attendance' | 'Leaves' | 'Payroll'
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
   { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
@@ -58,6 +58,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Employees', path: '/hr/employees', group: 'HR', allowed: (ok) => ok('read', 'staff') },
   { key: 'Staff Attendance', path: '/hr/attendance', group: 'HR', allowed: (ok) => ok('read', 'staff') },
   { key: 'Leaves', path: '/hr/leaves', group: 'HR', allowed: (ok) => ok('read', 'staff') || ok('approve', 'staff') },
+  { key: 'Payroll', path: '/hr/payroll', group: 'HR', allowed: (ok) => ok('read', 'payroll') },
   // Reports: the numbers, charts and the day-by-day calendar of the admissions work.
   { key: 'Collection', path: '/collection', group: 'Reports', allowed: (ok) => ok('read', 'fee') },
   // money going out (by branch and category, with proof); collections minus expenses = net profit
@@ -150,6 +151,7 @@ export const ABOUT: Record<ModuleKey, string> = {
   Tasks: 'Tasks given to you and by you; give a task to whoever the task chart allows.',
   'Weekly Reports': 'Everyone’s weekly reports, and who has not written theirs.',
   Employees: 'Cards tapped that belong to nobody yet, and the card readers. People are one list in Users & Staff.',
+  Payroll: 'Salaries, the month’s pay worked out from attendance (absent, unpaid leave, half / short and late days), bonus and deductions, locking and payslips.',
   'Staff Attendance': 'Who came in and when, late and early, time deducted, calendar and sheets; edit times and mark present (with a remark).',
   Leaves: 'Leave applications to approve, and everyone’s paid-leave balance.',
   'Recycle Bin': 'What you deleted, kept 30 days before it is removed for good.',

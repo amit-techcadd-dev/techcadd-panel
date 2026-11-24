@@ -48,15 +48,18 @@ export function shiftFor(emp: { shiftStart: string; shiftEnd: string }, special?
 
 export type Timing = { lateMins: number; earlyArrivalMins: number; earlyLeaveMins: number; overtimeMins: number; hasIn: boolean; hasOut: boolean }
 
-/** A day's check-in / check-out against its shift, to the minute (overnight shifts handled). */
-export function timing(rec: DayRecord, shift: { start: string; end: string }): Timing {
+/**
+ * A day's check-in / check-out against its shift, to the minute (overnight shifts handled). graceMins: a check-in at
+ * most this late is On time (the branch's attendance policy); later than that, the whole delay counts.
+ */
+export function timing(rec: DayRecord, shift: { start: string; end: string }, graceMins = 0): Timing {
   const r: Timing = { lateMins: 0, earlyArrivalMins: 0, earlyLeaveMins: 0, overtimeMins: 0, hasIn: false, hasOut: false }
   const s = toMinutes(shift.start)
   let e = toMinutes(shift.end)
   if (s === null || e === null) return r
   if (e <= s) e += 1440
   const i = toMinutes(rec?.checkIn)
-  if (i !== null) { r.hasIn = true; if (i > s) r.lateMins = i - s; else r.earlyArrivalMins = s - i }
+  if (i !== null) { r.hasIn = true; if (i > s) r.lateMins = i - s > graceMins ? i - s : 0; else r.earlyArrivalMins = s - i }
   let o = toMinutes(rec?.checkOut)
   if (o !== null) {
     r.hasOut = true
@@ -93,8 +96,10 @@ export function dayInfo(p: {
   weeklyOff: readonly number[]; holiday?: string | null; leave?: LeaveOnDay; joined?: string | null
   /** the last day of work (exit date): later days are blank */
   exited?: string | null
+  /** the branch's grace minutes for a late check-in */
+  graceMins?: number
 }): DayInfo {
-  const t = timing(p.rec, p.shift)
+  const t = timing(p.rec, p.shift, p.graceMins ?? 0)
   const worked = workedMins(p.rec)
   const base = { timing: t, deductionMins: 0, workedMins: worked }
   if ((p.joined && p.day < p.joined) || (p.exited && p.day > p.exited)) return { ...base, type: '', tone: '' }

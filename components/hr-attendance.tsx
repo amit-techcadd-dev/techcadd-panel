@@ -322,6 +322,7 @@ export function MonthCalendar({ userId, name, start: first, onClose }: { userId:
 function RulesForm({ rules, isSuper, can, onClose, onChanged }: { rules: NonNullable<AttReport['rules']>; isSuper: boolean; can: Can; onClose: () => void; onChanged: () => void }) {
   const [off, setOff] = useState<number[]>(rules.weeklyOff)
   const [leaves, setLeaves] = useState(String(rules.paidLeavesYear))
+  const [grace, setGrace] = useState(String(rules.graceMins))
   const [hDay, setHDay] = useState('')
   const [hName, setHName] = useState('')
   const [every, setEvery] = useState(false)
@@ -330,7 +331,7 @@ function RulesForm({ rules, isSuper, can, onClose, onChanged }: { rules: NonNull
   const [busy, start] = useTransition()
   const save = () => start(async () => {
     setErr(''); setMsg('')
-    const res = await saveHrRulesAction({ branchId: rules.branchId, ...(can.plan ? { weeklyOff: off } : {}), ...(can.leave ? { paidLeavesYear: Number(leaves) } : {}) })
+    const res = await saveHrRulesAction({ branchId: rules.branchId, ...(can.plan ? { weeklyOff: off, graceMins: Number(grace) } : {}), ...(can.leave ? { paidLeavesYear: Number(leaves) } : {}) })
     if (!res.ok) setErr(res.error); else { setMsg('Saved.'); onChanged() }
   })
   const add = () => start(async () => {
@@ -353,6 +354,7 @@ function RulesForm({ rules, isSuper, can, onClose, onChanged }: { rules: NonNull
             {WEEKDAY_NAMES.map((d, i) => <label key={d} style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}><input type="checkbox" checked={off.includes(i)} onChange={(e) => setOff((o) => (e.target.checked ? [...o, i] : o.filter((x) => x !== i)))} />{d}</label>)}
           </div>
         </div>}
+        {can.plan && <label style={{ display: 'grid', gap: 4, maxWidth: 320 }}><strong>Grace minutes for a late check-in</strong><input type="number" min={0} max={120} step={1} value={grace} onChange={(e) => setGrace(e.target.value)} /><small className="section-hint">A check-in at most this late is On time (no late minutes, no time deducted). Later than that, the whole delay counts. 0 = to the minute.</small></label>}
         {can.leave && <label style={{ display: 'grid', gap: 4, maxWidth: 260 }}><strong>Paid leaves a year</strong><input type="number" min={0} max={365} step={0.5} value={leaves} onChange={(e) => setLeaves(e.target.value)} /><small className="section-hint">For every employee of the branch, unless an employee has their own number.</small></label>}
         {(can.plan || can.leave) && <div><button type="button" className="button primary" disabled={busy} onClick={save}>Save rules</button></div>}
         {can.plan && <div>

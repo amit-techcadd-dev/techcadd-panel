@@ -56,7 +56,7 @@ export async function myHr(tx: Tx, actor: Actor, month?: string | null): Promise
   const days: MyDay[] = daysBetween(from, to).map((day) => {
     const r = byDay.get(day) ?? null
     const shift = shiftFor(p, mySpecial.get(day))
-    const info = dayInfo({ day, today, rec: r, shift, weeklyOff: rules.weeklyOff, holiday: hol.get(day) ?? null, leave: myLeaves.get(day) ?? null, joined: p.since, exited: p.exitDate ? String(p.exitDate) : null })
+    const info = dayInfo({ day, today, rec: r, shift, weeklyOff: rules.weeklyOff, graceMins: rules.graceMins, holiday: hol.get(day) ?? null, leave: myLeaves.get(day) ?? null, joined: p.since, exited: p.exitDate ? String(p.exitDate) : null })
     if (info.type === 'Full Day') totals.full++
     if (info.type === 'Half Day') totals.half++
     if (info.type === 'Short Day') totals.short++

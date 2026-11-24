@@ -10,21 +10,23 @@ import { weekStartOf } from '@/modules/hr/days'
 import { myHr } from '@/modules/hr/my'
 import { myReports } from '@/modules/hr/reports'
 import { MyTasksCard } from '@/components/hr-tasks'
+import { MyPayslipsCard } from '@/components/hr-payroll'
+import { myPayslips } from '@/modules/hr/payroll'
 import { listTasks } from '@/modules/hr/tasks'
 
 // My HR: the employee's one portal - own attendance, time deducted, leaves, corrections, tasks given to them, weekly report
-// and personal file. No tick needed; only one's own rows. A login whose only role is Employee lands here.
+// payslips and personal file. No tick needed; only one's own rows. A login whose only role is Employee lands here.
 export default async function Page({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const { actor, user, ok } = await requirePage('My HR')
   const sp = await searchParams
   const d = await withTenant(actor, async (tx) => {
     const hr = await myHr(tx, actor, sp.month)
-    if (!hr) return { hr, reports: null, corrections: [], file: null, week: [], tasks: [] }
+    if (!hr) return { hr, reports: null, corrections: [], file: null, week: [], tasks: [], payslips: [] }
     // this week, Monday to Sunday: birthdays and work anniversaries of the branch (names and the day only)
     const mon = weekStartOf(hr.today)
     const sun = new Date(Date.parse(`${mon}T00:00:00Z`) + 6 * 86400000).toISOString().slice(0, 10)
-    return { hr, reports: await myReports(tx, actor), corrections: await myCorrections(tx, actor), file: await employeeFile(tx, actor, actor.userId), week: await celebrations(tx, actor, mon, sun), tasks: await listTasks(tx, actor, 'mine', { status: 'active' }) }
+    return { hr, reports: await myReports(tx, actor), corrections: await myCorrections(tx, actor), file: await employeeFile(tx, actor, actor.userId), week: await celebrations(tx, actor, mon, sun), tasks: await listTasks(tx, actor, 'mine', { status: 'active' }), payslips: await myPayslips(tx, actor) }
   })
   if (!d.hr) return <HrMyNoProfile name={user.name} />
-  return <HrMyPanel d={d.hr} corrections={<><MyCorrections rows={d.corrections} today={d.hr.today} />{d.file && <MyFilePanel file={d.file} week={d.week} today={d.hr.today} me={actor.userId} />}</>} report={<><MyTasksCard tasks={d.tasks} me={actor.userId} today={d.hr.today} can={{ all: ok('read', 'task'), chart: ok('plan', 'task'), anyone: ok('assign', 'task') }} />{d.reports ? <WeeklyReportCard {...d.reports} /> : null}</>} />
+  return <HrMyPanel d={d.hr} corrections={<><MyPayslipsCard slips={d.payslips} /><MyCorrections rows={d.corrections} today={d.hr.today} />{d.file && <MyFilePanel file={d.file} week={d.week} today={d.hr.today} me={actor.userId} />}</>} report={<><MyTasksCard tasks={d.tasks} me={actor.userId} today={d.hr.today} can={{ all: ok('read', 'task'), chart: ok('plan', 'task'), anyone: ok('assign', 'task') }} />{d.reports ? <WeeklyReportCard {...d.reports} /> : null}</>} />
 }
