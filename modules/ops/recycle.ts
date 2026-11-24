@@ -77,10 +77,35 @@ export async function deleteRegistration(tx: Tx, actor: Actor, rawId: string, ra
     await tx.execute(sql`insert into payment_reversals (payment_id, branch_id, registration_id, kind, reason, reversed_by)
       values (${p.id}, ${p.branch_id}, ${id}, 'wrong_entry', ${note}, ${actor.userId})`)
     await tx.execute(sql`insert into fee_ledger (branch_id, registration_id, entry_type, amount, ref_id, note, created_by)
-      values (${r.branch_id}, ${id}, 'refund', ${p.amount}, ${p.id}, ${`Wrong entry reversed Â· receipt ${p.receipt_no ?? '-'} Â· ${note}`}, ${actor.userId})`)
+      values (${r.branch_id}, ${id}, 'refund', ${p.amount}, ${p.id}, ${`Wrong entry reversed · receipt ${p.receipt_no ?? '-'} · ${note}`}, ${actor.userId})`)
   }
   await tx.execute(sql`update installments set status = 'cancelled' where registration_id = ${id} and status = 'scheduled'`)
+  // before it goes to the bin (a deleted registration is hidden from the queries)
+  await unjoinEnquiry(tx, actor, id, `Registration ${r.reg_no} deleted (${reason.slice(0, 200)}): no longer joined`)
   await softDelete(tx, actor, 'registration', id, { regNo: r.reg_no, reason, paymentsCancelled: open.length, amountCancelled: open.reduce((s, p) => s + Number(p.amount), 0) })
+}
+
+/** The statuses an enquiry goes back to when its registration is deleted (follow-up needs a date, so it becomes Contacted). */
+const BACK_TO = ['new', 'contacted', 'demo'] as const
+
+/**
+ * An enquiry is "Joined" only while a registration made from it stands. When the registration is deleted (and no other
+ * live registration uses the enquiry), the enquiry goes back to the status it had before it was joined (New, Contacted
+ * or Demo; otherwise Contacted), with a note in its history, so it is followed up and can be registered again.
+ */
+export async function unjoinEnquiry(tx: Tx, actor: Actor, registrationId: string, note: string) {
+  const [e] = (await tx.execute<{ id: string; branch_id: string; status: string; prev: string | null }>(sql`
+    select e.id, e.branch_id, e.status::text as status,
+      (select ev.from_status::text from enquiry_events ev where ev.enquiry_id = e.id and ev.to_status = 'joined' order by ev.at desc limit 1) as prev
+    from registrations r join enquiries e on e.id = r.enquiry_id
+    where r.id = ${registrationId} and e.status = 'joined'
+      and not exists (select 1 from registrations o where o.enquiry_id = e.id and o.id <> r.id and o.deleted_at is null)`)).rows
+  if (!e) return null
+  const to = (BACK_TO as readonly string[]).includes(e.prev ?? '') ? e.prev! : 'contacted'
+  await tx.execute(sql`update enquiries set status = ${to}::enquiry_status, next_follow_up = null, updated_at = now() where id = ${e.id}`)
+  await tx.execute(sql`insert into enquiry_events (enquiry_id, branch_id, by_user, from_status, to_status, note)
+    values (${e.id}, ${e.branch_id}, ${actor.userId}, 'joined', ${to}::enquiry_status, ${note.slice(0, 1000)})`)
+  return to
 }
 
 export async function deleteCourse(tx: Tx, actor: Actor, rawId: string) {
@@ -139,7 +164,7 @@ async function itemBranch(kind: Kind, id: string): Promise<string | null> {
 async function assertMayTouch(actor: Actor, kind: Kind, id: string) {
   if (headOffice(actor)) return
   const branch = await itemBranch(kind, id)
-  if (!actor.branchId || branch !== actor.branchId) throw new Error('Only head office can restore or delete this: it is not your branchâ€™s')
+  if (!actor.branchId || branch !== actor.branchId) throw new Error('Only head office can restore or delete this: it is not your branch’s')
 }
 
 /** Everything deleted in the last 30 days, newest first: head office every branch; whoever has the bin rights, their
@@ -155,13 +180,13 @@ export async function listRecycle(tx: Tx, actor: Actor): Promise<BinRow[]> {
     select 'call' as kind, k.id, ${PERSON} as title, p.phone as detail, b.name as branch, k.deleted_at, u.name as deleted_by, k.deleted_by::text as by_id
       from calls k left join persons p on p.id = k.person_id left join branches b on b.id = k.branch_id left join users u on u.id = k.deleted_by where ${fresh('k.deleted_at', 'k.branch_id')}
     union all
-    select 'lead', e.id, ${PERSON} || ' Â· ' || e.enquiry_no, p.phone, b.name, e.deleted_at, u.name, e.deleted_by::text
+    select 'lead', e.id, ${PERSON} || ' · ' || e.enquiry_no, p.phone, b.name, e.deleted_at, u.name, e.deleted_by::text
       from enquiries e join persons p on p.id = e.person_id left join branches b on b.id = e.branch_id left join users u on u.id = e.deleted_by where ${fresh('e.deleted_at', 'e.branch_id')}
     union all
-    select 'web_lead', w.id, w.name, coalesce(w.phone, '') || ' Â· ' || w.site_host, b.name, w.deleted_at, u.name, w.deleted_by::text
+    select 'web_lead', w.id, w.name, coalesce(w.phone, '') || ' · ' || w.site_host, b.name, w.deleted_at, u.name, w.deleted_by::text
       from web_leads w left join branches b on b.id = w.branch_id left join users u on u.id = w.deleted_by where ${fresh('w.deleted_at', 'w.branch_id')}
     union all
-    select 'registration', r.id, ${PERSON} || ' Â· ' || r.reg_no, coalesce(c.title, r.custom_course_title), b.name, r.deleted_at, u.name, r.deleted_by::text
+    select 'registration', r.id, ${PERSON} || ' · ' || r.reg_no, coalesce(c.title, r.custom_course_title), b.name, r.deleted_at, u.name, r.deleted_by::text
       from registrations r join persons p on p.id = r.person_id left join courses c on c.id = r.course_id left join branches b on b.id = r.branch_id left join users u on u.id = r.deleted_by where ${fresh('r.deleted_at', 'r.branch_id')}
     union all
     select 'course', c.id, c.title, d.name, null, c.deleted_at, u.name, c.deleted_by::text
@@ -203,6 +228,16 @@ export async function restoreItem(tx: Tx, actor: Actor, kind: Kind | 'archive', 
   const res = await tx.execute(sql`update ${sql.raw(KINDS[kind].table)} set deleted_at = null, deleted_by = null ${extra} where id = ${id} and deleted_at is not null returning id`)
   await showDeleted(tx, false)
   if (!res.rows.length) throw new Error('This item is no longer in the Recycle Bin')
+  if (kind === 'registration') {
+    // the student is registered again: their enquiry is Joined again
+    const [e] = (await tx.execute<{ id: string; branch_id: string; status: string; reg_no: string }>(sql`
+      select e.id, e.branch_id, e.status::text as status, r.reg_no from registrations r join enquiries e on e.id = r.enquiry_id where r.id = ${id} and e.status <> 'joined'`)).rows
+    if (e) {
+      await tx.execute(sql`update enquiries set status = 'joined', next_follow_up = null, updated_at = now() where id = ${e.id}`)
+      await tx.execute(sql`insert into enquiry_events (enquiry_id, branch_id, by_user, from_status, to_status, note)
+        values (${e.id}, ${e.branch_id}, ${actor.userId}, ${e.status}::enquiry_status, 'joined', ${`Registration ${e.reg_no} restored from the Recycle Bin`})`)
+    }
+  }
   await audit(tx, actor, { action: 'restore', entity: kind, entityId: id })
 }
 

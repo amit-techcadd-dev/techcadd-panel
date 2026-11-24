@@ -1051,6 +1051,13 @@
       "when": 1795415500000,
       "tag": "0130t_b2b_manager_role",
       "breakpoints": true
+    },
+    {
+      "idx": 150,
+      "version": "7",
+      "when": 1795415520000,
+      "tag": "0130u_unjoin_deleted_registrations",
+      "breakpoints": true
     }
   ]
 }

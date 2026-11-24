@@ -58,8 +58,8 @@ export function RegistrationEditModal({ registrationId, title, classModes, onClo
     </select>
   )
   return (
-    <Modal title={`Edit registration â€” ${title}`} onClose={onClose}>
-      {!v ? <p className="section-hint">{err || 'Loadingâ€¦'}</p> : (
+    <Modal title={`Edit registration — ${title}`} onClose={onClose}>
+      {!v ? <p className="section-hint">{err || 'Loading…'}</p> : (
         <form onSubmit={(e) => { e.preventDefault(); start(async () => {
           if (picked && course) {
             if (why.trim().length < 3) return setErr('Write why the course is being changed')
@@ -89,7 +89,7 @@ export function RegistrationEditModal({ registrationId, title, classModes, onClo
             </>}
           </div>}
           <div className="wl-form">
-            <label className="wide">Mode of classes<select value={v.classModeId ?? ''} onChange={(e) => setV({ ...v, classModeId: e.target.value || null })}><option value="">â€”</option>{classModes.map((m) => <option key={m.id} value={m.id}>{m.value}</option>)}</select></label>
+            <label className="wide">Mode of classes<select value={v.classModeId ?? ''} onChange={(e) => setV({ ...v, classModeId: e.target.value || null })}><option value="">—</option>{classModes.map((m) => <option key={m.id} value={m.id}>{m.value}</option>)}</select></label>
             <YesNo label="Project certificate included" value={v.projectCertificate} set={(x) => setV({ ...v, projectCertificate: x })} note="Yes: a project certificate comes with the course certificate (signed by the category head)." />
             {(v.offer || v.completion) && <label className="wide">Company the letters come from<select value={v.companyId ?? letterCompaniesOf(templates)[0]?.id ?? ''} onChange={(e) => setV({ ...v, companyId: e.target.value, offerTemplateId: null, completionTemplateId: null })}>{letterCompaniesOf(templates).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select><small className="reg-note">Its templates, letterhead and stamp make the letters (Letter Templates â†’ Companies).</small></label>}
             <YesNo label="Internship selection letter" value={v.offer} set={(x) => setV({ ...v, offer: x })} />
@@ -98,7 +98,7 @@ export function RegistrationEditModal({ registrationId, title, classModes, onClo
             {v.completion && <div className="wide" style={{ marginTop: -6 }}>{tplSelect('internship_completion', 'completionTemplateId', 'Completion letter')}</div>}
           </div>
           <Err msg={err} />
-          <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Savingâ€¦' : 'Save'}</button></div>
+          <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save'}</button></div>
         </form>
       )}
     </Modal>

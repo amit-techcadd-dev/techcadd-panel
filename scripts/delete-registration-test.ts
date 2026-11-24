@@ -7,7 +7,8 @@ import { applyTenant, type Actor } from '../lib/db/withTenant'
 import { eq } from 'drizzle-orm'
 import { createRegistration } from '../modules/registrations/service'
 import { recordPayment } from '../modules/fees/service'
-import { deleteRegistration, removeRows } from '../modules/ops/recycle'
+import { deleteRegistration, removeRows, restoreItem } from '../modules/ops/recycle'
+import { createEnquiry } from '../modules/enquiries/service'
 
 class Rollback extends Error {}
 let failed = 0
@@ -56,6 +57,20 @@ async function main() {
         (select count(*)::int from payments where registration_id = ${regId}) as p, (select count(*)::int from fee_ledger where registration_id = ${regId}) as l,
         (select count(*)::int from payment_reversals where registration_id = ${regId}) + (select count(*)::int from certificates where registration_id = ${regId}) as v`)).rows
       check('deleted for good with its payments, receipts and fee entries', left.r + left.p + left.l + left.v === 0, JSON.stringify(left))
+
+      // an enquiry is Joined only while its registration stands (ENQ-MOH-26-0041: deleted, but left Joined)
+      await tx.execute(sql`reset role`)
+      await applyTenant(tx, ho)
+      const status = async (id: string) => (await tx.execute<{ s: string }>(sql`select status::text as s from enquiries where id = ${id}`)).rows[0].s
+      const e = await createEnquiry(tx, ho, { person: { firstName: 'Joined', lastName: 'Test', phone: '9822299002' }, departmentId: dept.id, proposedFee: 500000 })
+      const reg2 = await createRegistration(tx, ho, { enquiryId: e.enquiry.id, enrollmentDate: '2026-07-01' })
+      check('registered: the enquiry is Joined', (await status(e.enquiry.id)) === 'joined')
+      await deleteRegistration(tx, ho, (reg2 as { id: string }).id, 'student did not come')
+      check('registration deleted: the enquiry is no longer Joined (back to New)', (await status(e.enquiry.id)) === 'new', await status(e.enquiry.id))
+      const [hist] = (await tx.execute<{ note: string }>(sql`select note from enquiry_events where enquiry_id = ${e.enquiry.id} and from_status = 'joined' order by at desc limit 1`)).rows
+      check('…with a note in its history saying why', !!hist?.note.includes('deleted') && hist.note.includes('did not come'), hist?.note)
+      await restoreItem(tx, ho, 'registration', (reg2 as { id: string }).id)
+      check('restored from the Recycle Bin: Joined again', (await status(e.enquiry.id)) === 'joined')
       throw new Rollback()
     })
   } catch (e) { if (!(e instanceof Rollback)) { console.error(e); failed++ } }
