@@ -301,10 +301,13 @@ export const hrSalaries = pgTable('hr_salaries', {
   basic: integer('basic').notNull().default(0),
   hra: integer('hra').notNull().default(0),
   allowances: integer('allowances').notNull().default(0),
+  conveyance: integer('conveyance').notNull().default(0), // 0142
+  fuel: integer('fuel').notNull().default(0), // fuel allowance (0142)
   pf: integer('pf').notNull().default(0),
   esi: integer('esi').notNull().default(0),
   profTax: integer('prof_tax').notNull().default(0),
   tds: integer('tds').notNull().default(0),
+  payMode: text('pay_mode').notNull().default('bank'), // cash | bank | upi | cheque: "Mode" on the slip (0142)
   updatedBy: uuid('updated_by').references(() => users.id),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('hr_salaries_branch_idx').on(t.branchId)])
@@ -314,6 +317,9 @@ export const hrPayrollSettings = pgTable('hr_payroll_settings', {
   branchId: uuid('branch_id').primaryKey().references(() => branches.id, { onDelete: 'cascade' }),
   payDays: text('pay_days').notNull().default('calendar'), // calendar | fixed30
   latesPerHalfDay: smallint('lates_per_half_day').notNull().default(0), // every N late days = half a day's pay; 0 = off
+  companyId: uuid('company_id'), // the letter company whose letterhead the slips print on; null: the default one (0142)
+  stamp: bytea('stamp'), // the stamp (with signature) at the slip's foot; null: the company's stamp
+  stampMime: text('stamp_mime'),
   updatedBy: uuid('updated_by').references(() => users.id),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
@@ -361,10 +367,14 @@ export const hrPayslips = pgTable('hr_payslips', {
   basic: integer('basic').notNull(),
   hra: integer('hra').notNull(),
   allowances: integer('allowances').notNull(),
+  conveyance: integer('conveyance').notNull().default(0),
+  fuel: integer('fuel').notNull().default(0),
   gross: integer('gross').notNull(),
   earnedBasic: integer('earned_basic').notNull(),
   earnedHra: integer('earned_hra').notNull(),
   earnedAllowances: integer('earned_allowances').notNull(),
+  earnedConveyance: integer('earned_conveyance').notNull().default(0),
+  earnedFuel: integer('earned_fuel').notNull().default(0),
   earned: integer('earned').notNull(),
   lopAmount: integer('lop_amount').notNull(),
   bonus: integer('bonus').notNull().default(0),
@@ -375,6 +385,10 @@ export const hrPayslips = pgTable('hr_payslips', {
   otherDeduction: integer('other_deduction').notNull().default(0),
   adjustNote: text('adjust_note'),
   netPay: integer('net_pay').notNull(),
+  payMode: text('pay_mode').notNull().default('bank'),
+  joiningDate: date('joining_date'),
+  location: text('location'), // the branch's city (or name) that month
+
   createdAt: created(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex('hr_payslips_run_user_uq').on(t.runId, t.userId), index('hr_payslips_user_idx').on(t.userId, t.month)])

@@ -1,7 +1,7 @@
 import { getActor } from '@/lib/auth/current'
-import { withTenant } from '@/lib/db/withTenant'
+import { withSystem, withTenant } from '@/lib/db/withTenant'
 import { payslipPdf } from '@/lib/payslip-pdf'
-import { getPayslip } from '@/modules/hr/payroll'
+import { getPayslip, payslipArt } from '@/modules/hr/payroll'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,8 +12,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const { actor } = await getActor()
   const s = await withTenant(actor, (tx) => getPayslip(tx, actor, id)).catch(() => null)
   if (!s) return new Response('Not found', { status: 404 })
-  const pdf = await payslipPdf(s)
-  const name = `payslip_${s.empCode}_${s.month}.pdf`.replace(/[^\w.-]/g, '_')
+  // the letterhead and stamp it prints on: read on the server's own connection, once the slip itself was allowed
+  const art = await withSystem((sys) => payslipArt(sys, s.branchId))
+  const pdf = await payslipPdf(s, art)
+  const name = `salary-slip_${s.empCode}_${s.month}.pdf`.replace(/[^\w.-]/g, '_')
   return new Response(new Uint8Array(pdf), {
     headers: {
       'Content-Type': 'application/pdf',

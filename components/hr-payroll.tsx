@@ -2,16 +2,19 @@
 // Payroll (HR): the month's payroll - made from staff attendance, adjusted (bonus / deduction with a note), locked -
 // and every employee's salary. Each button follows its own tick: Salaries (payroll:update), Prepare payroll
 // (payroll:create), Lock payroll (payroll:approve), Unlock payroll (payroll:cancel), Download (payroll:export).
-import { useState, useTransition } from 'react'
+// Payslip design (payroll:update): the letterhead company and the stamp the salary slips print with.
+import { useEffect, useRef, useState, useTransition } from 'react'
 import { usePathname } from 'next/navigation'
-import { AlertTriangle, ChevronLeft, ChevronRight, Download, FileText, Lock, Pencil, RefreshCw, Settings2, Trash2, Unlock } from 'lucide-react'
-import { adjustPayslipAction, deletePayrollAction, lockPayrollAction, payrollSheetAction, preparePayrollAction, savePayrollRulesAction, saveSalaryAction, unlockPayrollAction } from '@/app/hr-payroll-actions'
+import { AlertTriangle, ChevronLeft, ChevronRight, Download, FileText, Lock, Palette, Pencil, RefreshCw, Settings2, Stamp, Trash2, Unlock } from 'lucide-react'
+import { adjustPayslipAction, deletePayrollAction, lockPayrollAction, payrollSheetAction, payslipDesignAction, preparePayrollAction, savePayrollRulesAction, savePayslipCompanyAction, saveSalaryAction, setPayslipStampAction, unlockPayrollAction } from '@/app/hr-payroll-actions'
 import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
 import { useNotify } from '@/components/panel-shell'
 import { Stat } from '@/components/summary-cards'
 import { inr } from '@/lib/money'
-import type { PayrollMonth, PayslipRow, SalaryRow } from '@/modules/hr/payroll'
+import type { PayMode, PayrollMonth, PayslipDesign, PayslipRow, SalaryRow } from '@/modules/hr/payroll'
+
+const MODES: [PayMode, string][] = [['bank', 'Bank transfer'], ['cash', 'Cash'], ['upi', 'UPI'], ['cheque', 'Cheque']]
 
 const monthName = (ym: string) => new Date(`${ym}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
 const shiftMonth = (ym: string, n: number) => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7) }
@@ -28,6 +31,7 @@ export function HrPayrollPanel({ m, salaries, tab, can, isSuper = false }: { m: 
   const go = (p: { month?: string; tab?: string; scope?: string }) => router.push(`${path}?${new URLSearchParams({ month: p.month ?? m.month, tab: p.tab ?? tab, scope: p.scope ?? m.scope })}`)
   const [busy, start] = useTransition()
   const [rules, setRules] = useState(false)
+  const [design, setDesign] = useState(false)
   const [editing, setEditing] = useState<SalaryRow | null>(null)
   const [adjusting, setAdjusting] = useState<PayslipRow | null>(null)
   const [unlocking, setUnlocking] = useState(false)
@@ -62,6 +66,7 @@ export function HrPayrollPanel({ m, salaries, tab, can, isSuper = false }: { m: 
           <button type="button" className="filter-button icon-only" aria-label="Previous month" onClick={() => go({ month: shiftMonth(m.month, -1) })}><ChevronLeft size={16} /></button>
           <button type="button" className="filter-button icon-only" aria-label="Next month" disabled={m.month >= thisMonth} onClick={() => go({ month: shiftMonth(m.month, 1) })}><ChevronRight size={16} /></button>
           {can.update && <button type="button" className="filter-button" onClick={() => setRules(true)}><Settings2 size={15} /> Payroll rules</button>}
+          {can.update && <button type="button" className="filter-button" onClick={() => setDesign(true)}><Palette size={15} /> Payslip design</button>}
           {can.export && run && <button type="button" className="filter-button" disabled={busy} onClick={download}><Download size={15} /> Download sheet</button>}
         </div>
       </div>
@@ -152,7 +157,7 @@ export function HrPayrollPanel({ m, salaries, tab, can, isSuper = false }: { m: 
           <div className="panel-header"><div><h2>Salaries</h2><span>The monthly salary of each employee: earnings are paid for the days worked, the fixed deductions come off every month. Each employee sees only their own payslip.</span></div></div>
           <div className="table-scroll">
             <table>
-              <thead><tr><th>Employee</th><th style={{ textAlign: 'right' }}>Basic</th><th style={{ textAlign: 'right' }}>HRA</th><th style={{ textAlign: 'right' }}>Allowances</th><th style={{ textAlign: 'right' }}>Gross</th><th style={{ textAlign: 'right' }}>PF / ESI / PT / TDS</th><th style={{ textAlign: 'right' }}>Net a month</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
+              <thead><tr><th>Employee</th><th style={{ textAlign: 'right' }}>Basic</th><th style={{ textAlign: 'right' }}>HRA</th><th style={{ textAlign: 'right' }}>Conveyance + fuel + other</th><th style={{ textAlign: 'right' }}>Gross</th><th style={{ textAlign: 'right' }}>PT / PF / income tax / ESI</th><th style={{ textAlign: 'right' }}>Net a month</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
               <tbody>
                 {salaries.map((r) => (
                   <tr key={r.userId}>
@@ -160,10 +165,10 @@ export function HrPayrollPanel({ m, salaries, tab, can, isSuper = false }: { m: 
                     {r.salary ? <>
                       <td style={{ textAlign: 'right' }}>{inr(r.salary.basic)}</td>
                       <td style={{ textAlign: 'right' }}>{inr(r.salary.hra)}</td>
-                      <td style={{ textAlign: 'right' }}>{inr(r.salary.allowances)}</td>
+                      <td style={{ textAlign: 'right' }}>{inr(r.salary.conveyance + r.salary.fuel + r.salary.allowances)}</td>
                       <td style={{ textAlign: 'right' }}><strong>{inr(r.salary.gross)}</strong></td>
                       <td style={{ textAlign: 'right' }}>{inr(r.salary.pf + r.salary.esi + r.salary.profTax + r.salary.tds)}</td>
-                      <td style={{ textAlign: 'right' }}>{inr(r.salary.net)}</td>
+                      <td style={{ textAlign: 'right' }}>{inr(r.salary.net)}<small>{MODES.find(([k]) => k === r.salary!.payMode)?.[1]}</small></td>
                     </> : <td colSpan={6} className="section-hint">No salary set: left out of the payroll</td>}
                     <td><div className="row-actions" style={{ justifyContent: 'flex-end' }}>{can.update && <button type="button" className="filter-button" onClick={() => setEditing(r)}><Pencil size={13} /> {r.salary ? 'Edit' : 'Set salary'}</button>}</div></td>
                   </tr>
@@ -175,6 +180,7 @@ export function HrPayrollPanel({ m, salaries, tab, can, isSuper = false }: { m: 
         </div>
       )}
 
+      {design && <DesignForm branchId={m.branchId} onClose={() => setDesign(false)} />}
       {rules && <RulesForm m={m} onClose={() => setRules(false)} onSaved={() => { setRules(false); notify('Payroll rules saved. Work the draft out again to use them.'); router.refresh() }} />}
       {editing && <SalaryForm row={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); notify('Salary saved'); router.refresh() }} />}
       {adjusting && <AdjustForm slip={adjusting} onClose={() => setAdjusting(null)} onSaved={() => { setAdjusting(null); notify('Payslip changed'); router.refresh() }} />}
@@ -221,24 +227,32 @@ function RulesForm({ m, onClose, onSaved }: { m: PayrollMonth; onClose: () => vo
 
 function SalaryForm({ row, onClose, onSaved }: { row: SalaryRow; onClose: () => void; onSaved: () => void }) {
   const s = row.salary
-  const [f, setF] = useState({ basic: s ? rs(s.basic) : '', hra: s ? rs(s.hra) : '0', allowances: s ? rs(s.allowances) : '0', pf: s ? rs(s.pf) : '0', esi: s ? rs(s.esi) : '0', profTax: s ? rs(s.profTax) : '0', tds: s ? rs(s.tds) : '0' })
+  const [f, setF] = useState({ basic: s ? rs(s.basic) : '', conveyance: s ? rs(s.conveyance) : '0', hra: s ? rs(s.hra) : '0', fuel: s ? rs(s.fuel) : '0', allowances: s ? rs(s.allowances) : '0', profTax: s ? rs(s.profTax) : '0', pf: s ? rs(s.pf) : '0', tds: s ? rs(s.tds) : '0', esi: s ? rs(s.esi) : '0' })
+  const [payMode, setPayMode] = useState<PayMode>(s?.payMode ?? 'bank')
   const [err, setErr] = useState('')
   const [busy, start] = useTransition()
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF((x) => ({ ...x, [k]: e.target.value }))
   const n = (v: string) => Math.round((Number(v) || 0) * 100)
-  const gross = n(f.basic) + n(f.hra) + n(f.allowances), ded = n(f.pf) + n(f.esi) + n(f.profTax) + n(f.tds)
+  const gross = n(f.basic) + n(f.conveyance) + n(f.hra) + n(f.fuel) + n(f.allowances), ded = n(f.pf) + n(f.esi) + n(f.profTax) + n(f.tds)
   const save = () => start(async () => {
-    const r = await saveSalaryAction({ userId: row.userId, ...f })
+    const r = await saveSalaryAction({ userId: row.userId, ...f, payMode })
     if (!r.ok) setErr(r.error); else onSaved()
   })
   const field = (k: keyof typeof f, label: string) => <label>{label}<input type="number" min={0} step="0.01" inputMode="decimal" value={f[k]} onChange={set(k)} /></label>
   return (
     <Modal title={`Salary · ${row.name}`} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); save() }}>
-        <p className="section-hint" style={{ marginTop: 0 }}>Monthly amounts in rupees. Earnings are paid for the days worked; the deductions come off in full each month the employee earns.</p>
+        <p className="section-hint" style={{ marginTop: 0 }}>Monthly amounts in rupees, as they print on the salary slip. Earnings are paid for the days worked; the deductions come off in full each month the employee earns. 0 prints as “-”.</p>
+        <strong style={{ fontSize: 13 }}>Earnings</strong>
         <div className="wl-form">
-          {field('basic', 'Basic')}{field('hra', 'HRA')}{field('allowances', 'Other allowances')}
-          {field('pf', 'PF (employee)')}{field('esi', 'ESI (employee)')}{field('profTax', 'Professional tax')}{field('tds', 'TDS')}
+          {field('basic', 'Basic')}{field('conveyance', 'Conveyance')}{field('hra', 'House rent allowance')}{field('fuel', 'Fuel allowance')}{field('allowances', 'Other allowances')}
+        </div>
+        <strong style={{ fontSize: 13 }}>Deductions</strong>
+        <div className="wl-form">
+          {field('profTax', 'Professional tax')}{field('pf', 'Employee PF')}{field('tds', 'Income tax (TDS)')}{field('esi', 'ESI (employee)')}
+        </div>
+        <div className="wl-form">
+          <label>Paid by (Mode on the slip)<select value={payMode} onChange={(e) => setPayMode(e.target.value as PayMode)}>{MODES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
         </div>
         <p style={{ fontSize: 13 }}>Gross <strong>{inr(gross)}</strong> − deductions <strong>{inr(ded)}</strong> = <strong className={gross - ded < 0 ? 'text-red' : 'text-green'}>{inr(gross - ded)}</strong> a month (full attendance)</p>
         <Err msg={err} />
@@ -307,5 +321,57 @@ export function MyPayslipsCard({ slips }: { slips: { id: string; month: string; 
         ))}</tbody>
       </table></div>}
     </div>
+  )
+}
+
+/** The salary slip's look: the letterhead it prints on (a letter company of Letter Templates → Companies) and the stamp. */
+function DesignForm({ branchId, onClose }: { branchId: string; onClose: () => void }) {
+  const notify = useNotify()
+  const [d, setD] = useState<PayslipDesign | null>(null)
+  const [err, setErr] = useState('')
+  const [busy, start] = useTransition()
+  const [v, setV] = useState(0)
+  const file = useRef<HTMLInputElement>(null)
+  useEffect(() => { payslipDesignAction(branchId).then((r) => (r.ok ? setD(r.data!) : setErr(r.error))) }, [branchId, v])
+  const company = (id: string) => start(async () => {
+    setErr('')
+    const r = await savePayslipCompanyAction({ branchId, companyId: id || null })
+    if (!r.ok) return setErr(r.error); notify('Letterhead saved'); setV((x) => x + 1)
+  })
+  const stamp = (remove: boolean) => start(async () => {
+    setErr('')
+    const fd = new FormData(); fd.set('branchId', branchId)
+    if (remove) fd.set('remove', '1')
+    else { const f = file.current?.files?.[0]; if (!f) return setErr('Pick the stamp picture first'); fd.set('stamp', f) }
+    const r = await setPayslipStampAction(fd)
+    if (!r.ok) return setErr(r.error ?? 'Could not save')
+    notify(remove ? 'Stamp removed: the company’s stamp is used' : 'Stamp uploaded'); if (file.current) file.current.value = ''; setV((x) => x + 1)
+  })
+  const def = d?.companies.find((c) => c.isDefault)
+  return (
+    <Modal title="Payslip design" onClose={onClose}>
+      {!d ? <p className="section-hint">{err || 'Loading…'}</p> : (
+        <div style={{ display: 'grid', gap: 16 }}>
+          <p className="section-hint" style={{ margin: 0 }}>Salary slips print as head office’s slip: on the letterhead, “Salary Slip” and the month, the employee’s name, location, total days, joining date, days present and mode, then Earnings and Deductions with their totals, the net pay, and the stamp at the foot.</p>
+          <label style={{ display: 'grid', gap: 4 }}><strong>Letterhead</strong>
+            <select value={d.companyId ?? ''} disabled={busy} onChange={(e) => company(e.target.value)}>
+              <option value="">{def ? `${def.name} (the default company)` : 'The default company'}</option>
+              {d.companies.filter((c) => !c.isDefault).map((c) => <option key={c.id} value={c.id}>{c.name}{c.hasLetterhead ? '' : ' (no letterhead uploaded: its name prints at the top)'}</option>)}
+            </select>
+            <small className="section-hint">A company’s letterhead and stamp are uploaded in Letter Templates → Companies.</small></label>
+          <div style={{ display: 'grid', gap: 6 }}><strong>Stamp with signature</strong>
+            {d.stampUrl ? <img src={`${d.stampUrl}&v=${v}`} alt="The payslip stamp" style={{ maxWidth: 180, maxHeight: 120, objectFit: 'contain', border: '1px dashed var(--line)', borderRadius: 8, padding: 6, background: '#fff' }} />
+              : <small className="section-hint">None of this branch’s own: the letterhead company’s stamp prints (techcadd’s, for the default company).</small>}
+            <div className="row-actions" style={{ flexWrap: 'wrap' }}>
+              <input ref={file} type="file" accept="image/png,image/jpeg" />
+              <button type="button" className="button primary" disabled={busy} onClick={() => stamp(false)}><Stamp size={14} /> {d.hasStamp ? 'Replace stamp' : 'Upload stamp'}</button>
+              {d.hasStamp && <button type="button" className="filter-button" disabled={busy} onClick={() => stamp(true)}>Remove</button>}
+            </div>
+            <small className="section-hint">PNG with a clear background looks best; up to 2 MB.</small>
+          </div>
+          <Err msg={err} />
+        </div>
+      )}
+    </Modal>
   )
 }

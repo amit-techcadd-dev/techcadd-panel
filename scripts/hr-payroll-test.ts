@@ -7,7 +7,9 @@ import { and, eq, isNull, sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
 import { branches, hrAttendance, hrEmployees, hrLeaves, hrLeaveTypes, hrSalaries, hrSettings, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
-import { adjustPayslip, deletePayroll, getPayslip, listSalaries, lockPayroll, myPayslips, payrollMonth, payrollSheet, preparePayroll, savePayrollRules, saveSalary, unlockPayroll } from '../modules/hr/payroll'
+import { adjustPayslip, deletePayroll, getPayslip, listSalaries, lockPayroll, myPayslips, payOf, payrollMonth, payrollSheet, payslipArt, payslipDesign, preparePayroll, savePayrollRules, savePayslipCompany, saveSalary, setPayslipStamp, unlockPayroll } from '../modules/hr/payroll'
+import { payslipPdf } from '../lib/payslip-pdf'
+import { writeFileSync } from 'node:fs'
 import { dayInfo } from '../modules/hr/days'
 
 if (!/127\.0\.0\.1:5544|localhost:5544/.test(process.env.DATABASE_URL ?? '')) throw new Error('Refusing to run: DATABASE_URL is not the local dev database (127.0.0.1:5544)')
@@ -158,6 +160,33 @@ async function main() {
       await as(tx, hr)
       await deletePayroll(tx, hr, m.run!.id)
       check('a draft can be deleted', !(await payrollMonth(tx, hr, { month: MONTH })).run)
+
+      // ---- the salary slip as head office lays it out: conveyance, fuel, mode; letterhead and stamp ---------------
+      await saveSalary(tx, hr, { userId: uE2.id, basic: 10000, conveyance: 1500, hra: 3000, fuel: 1000, allowances: 0, pf: 0, esi: 0, profTax: 200, tds: 0, payMode: 'cash' })
+      const e2s = (await listSalaries(tx, hr)).find((x) => x.userId === uE2.id)!.salary!
+      check('conveyance and fuel allowance count in the gross; the mode is kept', e2s.gross === 1_550_000 && e2s.conveyance === 150_000 && e2s.fuel === 100_000 && e2s.payMode === 'cash', JSON.stringify(e2s))
+      const half = payOf(e2s, { monthDays: 30, paidDays: 15 }, { bonus: 0, otherDeduction: 0 })
+      check('…and are paid for the days worked like the rest', half.earnedConveyance === 75_000 && half.earnedFuel === 50_000 && half.earned === 775_000 && half.netPay === 775_000 - 20_000, JSON.stringify(half))
+      await throws(tx, 'an unknown mode is refused', () => saveSalary(tx, hr, { userId: uE2.id, basic: 10000, hra: 0, allowances: 0, pf: 0, esi: 0, profTax: 0, tds: 0, payMode: 'gold' as never }), /how the salary is paid/)
+      await preparePayroll(tx, hr, { month: MONTH })
+      const slip2 = (await payrollMonth(tx, hr, { month: MONTH })).slips.find((x) => x.userId === uE2.id)!
+      check('the slip keeps conveyance, fuel, the mode, the joining date and the place', slip2.earnedConveyance === 150_000 && slip2.earnedFuel === 100_000 && slip2.payMode === 'cash' && !!slip2.location && String(slip2.joiningDate ?? '') !== '', JSON.stringify({ c: slip2.earnedConveyance, f: slip2.earnedFuel, m: slip2.payMode, l: slip2.location, j: slip2.joiningDate }))
+      await throws(tx, 'the stamp must be a picture', () => setPayslipStamp(tx, hr, { bytes: Buffer.from('not a picture') }), /PNG or JPG/)
+      const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005000201a3a3b5150000000049454e44ae426082', 'hex')
+      await setPayslipStamp(tx, hr, { bytes: png })
+      const des = await payslipDesign(tx, hr)
+      check('Payslip design: the branch’s own stamp, the default company’s letterhead', des.hasStamp && des.companyId === null && des.companies.some((c) => c.isDefault))
+      await throws(tx, 'a company that is not in the list is refused', () => savePayslipCompany(tx, hr, { companyId: '00000000-0000-0000-0000-000000000000' }), /from the list/)
+      await as(tx, e1)
+      await throws(tx, 'an employee cannot change the slip design', () => setPayslipStamp(tx, e1, { bytes: null }), /forbidden/i)
+      await as(tx, hr)
+      const view = (await getPayslip(tx, hr, slip2.id))!
+      await tx.execute(sql`reset role`); await tx.execute(sql`set local role techcadd_app`); await tx.execute(sql`select set_config('app.is_super', 'true', true), set_config('app.role', 'system', true)`)
+      const art = await payslipArt(tx, view.branchId)
+      check('the slip prints on the letterhead with the branch’s stamp', art.letterhead === '/letterhead.jpg' && !!art.stamp?.startsWith('data:image/png'))
+      const pdf = await payslipPdf(view, { ...art, stamp: '/letters/stamp-signature.png' })
+      check('the salary slip PDF is made', pdf.length > 5000 && Buffer.from(pdf.slice(0, 5)).toString() === '%PDF-')
+      if (process.env.SLIP_OUT) writeFileSync(process.env.SLIP_OUT, pdf)
 
       throw new Rollback()
     })

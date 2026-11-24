@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { getActor } from '@/lib/auth/current'
 import { withTenant, type Actor, type Tx } from '@/lib/db/withTenant'
 import { userMessage } from '@/lib/errors'
-import { adjustPayslip, deletePayroll, lockPayroll, payrollSheet, preparePayroll, savePayrollRules, saveSalary, unlockPayroll, type AdjustInput, type PayDays, type PayScope, type SalaryInput } from '@/modules/hr/payroll'
+import { adjustPayslip, deletePayroll, lockPayroll, payrollSheet, payslipDesign, preparePayroll, savePayrollRules, savePayslipCompany, saveSalary, setPayslipStamp, unlockPayroll, type AdjustInput, type PayDays, type PayScope, type SalaryInput } from '@/modules/hr/payroll'
 
 type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
@@ -35,4 +35,19 @@ export async function deletePayrollAction(id: string) { return act((tx, a) => de
 export async function payrollSheetAction(input: { month?: string | null; branchId?: string | null; scope?: PayScope }) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, (tx) => payrollSheet(tx, actor, input)))
+}
+
+/** Payroll → Payslip design: the letterhead company and the stamp of the branch's salary slips. */
+export async function payslipDesignAction(branchId?: string | null) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => payslipDesign(tx, actor, { branchId })))
+}
+export async function savePayslipCompanyAction(input: { branchId?: string | null; companyId: string | null }) { return act((tx, a) => savePayslipCompany(tx, a, input)) }
+/** The stamp picture (form field "stamp"); "remove" takes it away. */
+export async function setPayslipStampAction(form: FormData) {
+  const f = form.get('stamp')
+  const branchId = String(form.get('branchId') ?? '') || null
+  const bytes = form.get('remove') ? null : f instanceof File && f.size ? Buffer.from(await f.arrayBuffer()) : undefined
+  if (bytes === undefined) return { ok: false as const, error: 'Pick the stamp picture (PNG or JPG)' }
+  return act((tx, a) => setPayslipStamp(tx, a, { branchId, bytes }))
 }

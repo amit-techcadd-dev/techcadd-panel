@@ -29,8 +29,12 @@ export type PayrollRules = { payDays: PayDays; latesPerHalfDay: number }
 export const DEFAULT_PAYROLL_RULES: PayrollRules = { payDays: 'calendar', latesPerHalfDay: 0 }
 
 /** Salary, paise. Earnings are paid for the days worked; the fixed deductions come off every month with pay. */
-export type Salary = { basic: number; hra: number; allowances: number; pf: number; esi: number; profTax: number; tds: number }
-export const grossOf = (s: Pick<Salary, 'basic' | 'hra' | 'allowances'>) => s.basic + s.hra + s.allowances
+export type Salary = { basic: number; hra: number; conveyance: number; fuel: number; allowances: number; pf: number; esi: number; profTax: number; tds: number }
+/** How the salary is paid: "Mode" on the slip. */
+export type PayMode = 'cash' | 'bank' | 'upi' | 'cheque'
+export const PAY_MODES: Record<PayMode, string> = { cash: 'Cash', bank: 'Bank transfer', upi: 'UPI', cheque: 'Cheque' }
+type EarnParts = Pick<Salary, 'basic' | 'hra' | 'allowances'> & { conveyance?: number | null; fuel?: number | null }
+export const grossOf = (s: EarnParts) => s.basic + s.hra + (s.conveyance ?? 0) + (s.fuel ?? 0) + s.allowances
 const fixedOf = (s: Pick<Salary, 'pf' | 'esi' | 'profTax' | 'tds'>) => s.pf + s.esi + s.profTax + s.tds
 
 export const monthBounds = (month: string) => {
@@ -97,18 +101,18 @@ export function countDays(rows: AttRow[], p: { month: string; today: string; wee
   return c
 }
 
-export type Pay = { gross: number; earnedBasic: number; earnedHra: number; earnedAllowances: number; earned: number; lopAmount: number
+export type Pay = { gross: number; earnedBasic: number; earnedHra: number; earnedConveyance: number; earnedFuel: number; earnedAllowances: number; earned: number; lopAmount: number
   bonus: number; pf: number; esi: number; profTax: number; tds: number; otherDeduction: number; netPay: number }
 
 /** The money of a payslip: earnings for the paid days, plus the bonus, less the fixed deductions and any other one. */
-export function payOf(s: Salary, d: Pick<DayCount, 'monthDays' | 'paidDays'>, adj: { bonus: number; otherDeduction: number }): Pay {
+export function payOf(s: EarnParts & Pick<Salary, 'pf' | 'esi' | 'profTax' | 'tds'>, d: Pick<DayCount, 'monthDays' | 'paidDays'>, adj: { bonus: number; otherDeduction: number }): Pay {
   const share = (x: number) => Math.round((x * d.paidDays) / d.monthDays)
-  const earnedBasic = share(s.basic), earnedHra = share(s.hra), earnedAllowances = share(s.allowances)
-  const earned = earnedBasic + earnedHra + earnedAllowances
+  const earnedBasic = share(s.basic), earnedHra = share(s.hra), earnedConveyance = share(s.conveyance ?? 0), earnedFuel = share(s.fuel ?? 0), earnedAllowances = share(s.allowances)
+  const earned = earnedBasic + earnedHra + earnedConveyance + earnedFuel + earnedAllowances
   // nothing earned: nothing is deducted either
   const fixed = d.paidDays > 0 ? { pf: s.pf, esi: s.esi, profTax: s.profTax, tds: s.tds } : { pf: 0, esi: 0, profTax: 0, tds: 0 }
   const net = earned + adj.bonus - fixedOf(fixed) - adj.otherDeduction
-  return { gross: grossOf(s), earnedBasic, earnedHra, earnedAllowances, earned, lopAmount: grossOf(s) - earned, bonus: adj.bonus, ...fixed, otherDeduction: adj.otherDeduction, netPay: net }
+  return { gross: grossOf(s), earnedBasic, earnedHra, earnedConveyance, earnedFuel, earnedAllowances, earned, lopAmount: grossOf(s) - earned, bonus: adj.bonus, ...fixed, otherDeduction: adj.otherDeduction, netPay: net }
 }
 
 // ---- rules and salaries --------------------------------------------------------------------------------------------
@@ -131,18 +135,86 @@ export async function savePayrollRules(tx: Tx, actor: Actor, p: { branchId?: str
   return { payDays, latesPerHalfDay: n }
 }
 
+// ---- the slip's design: the letterhead it prints on and the stamp at its foot -----------------------------------------
+
+export type PayslipDesign = { companyId: string | null; companies: { id: string; name: string; isDefault: boolean; hasLetterhead: boolean }[]; hasStamp: boolean; stampUrl: string | null }
+const MAX_STAMP_BYTES = 2 * 1024 * 1024
+
+/** The branch's payslip design (payroll:read): the letter company whose letterhead it uses, and whether it has its own stamp. */
+export async function payslipDesign(tx: Tx, actor: Actor, p: { branchId?: string | null } = {}): Promise<PayslipDesign> {
+  assertCan(actor, 'read', 'payroll')
+  const branchId = branchOf(actor, p.branchId)
+  const [r] = await tx.select({ companyId: hrPayrollSettings.companyId, has: sql<boolean>`${hrPayrollSettings.stamp} IS NOT NULL` }).from(hrPayrollSettings).where(eq(hrPayrollSettings.branchId, branchId))
+  const companies = (await tx.execute<{ id: string; name: string; is_default: boolean; has_letterhead: boolean }>(sql`
+    select id, name, is_default, letterhead is not null as has_letterhead from letter_companies where is_active order by is_default desc, sort_order, name`)).rows
+  return { companyId: r?.companyId ?? null, companies: companies.map((c) => ({ id: c.id, name: c.name, isDefault: c.is_default, hasLetterhead: c.has_letterhead })),
+    hasStamp: !!r?.has, stampUrl: r?.has ? `/payslips/stamp?branch=${branchId}` : null }
+}
+
+/** Which letter company's letterhead the branch's slips print on (null: the default company). */
+export async function savePayslipCompany(tx: Tx, actor: Actor, p: { branchId?: string | null; companyId: string | null }) {
+  assertCan(actor, 'update', 'payroll')
+  const branchId = branchOf(actor, p.branchId)
+  const companyId = p.companyId && UUID.test(p.companyId) ? p.companyId : null
+  if (companyId && !(await tx.execute(sql`select 1 from letter_companies where id = ${companyId} and is_active`)).rows.length) throw new Error('Pick a company from the list')
+  await tx.insert(hrPayrollSettings).values({ branchId, companyId, updatedBy: actor.userId })
+    .onConflictDoUpdate({ target: hrPayrollSettings.branchId, set: { companyId, updatedBy: actor.userId, updatedAt: new Date() } })
+  await audit(tx, actor, { action: 'update', entity: 'hr_payroll_settings', entityId: branchId, after: { payslipCompany: companyId } })
+}
+
+/** The stamp (with signature) printed at the foot of the branch's slips: a PNG (best with a clear background) or JPG; null removes it. */
+export async function setPayslipStamp(tx: Tx, actor: Actor, p: { branchId?: string | null; bytes: Buffer | null }) {
+  assertCan(actor, 'update', 'payroll')
+  const branchId = branchOf(actor, p.branchId)
+  let mime: string | null = null
+  if (p.bytes) {
+    if (p.bytes.length > MAX_STAMP_BYTES) throw new Error('The stamp must be 2 MB or smaller')
+    mime = p.bytes[0] === 0x89 && p.bytes[1] === 0x50 ? 'image/png' : p.bytes[0] === 0xff && p.bytes[1] === 0xd8 ? 'image/jpeg' : null
+    if (!mime) throw new Error('Upload the stamp as a PNG or JPG picture')
+  }
+  await tx.insert(hrPayrollSettings).values({ branchId, stamp: p.bytes, stampMime: mime, updatedBy: actor.userId })
+    .onConflictDoUpdate({ target: hrPayrollSettings.branchId, set: { stamp: p.bytes, stampMime: mime, updatedBy: actor.userId, updatedAt: new Date() } })
+  await audit(tx, actor, { action: p.bytes ? 'upload' : 'remove', entity: 'hr_payslip_stamp', entityId: branchId })
+}
+
+/** The branch's own stamp, for its preview (payroll:read). */
+export async function payslipStamp(tx: Tx, actor: Actor, branchId: string) {
+  assertCan(actor, 'read', 'payroll')
+  const b = branchOf(actor, branchId)
+  const [r] = await tx.select({ stamp: hrPayrollSettings.stamp, mime: hrPayrollSettings.stampMime }).from(hrPayrollSettings).where(eq(hrPayrollSettings.branchId, b))
+  return r?.stamp && r.mime ? { bytes: r.stamp, mime: r.mime } : null
+}
+
+/**
+ * What a slip prints on (server's own connection, after the reader's access to the slip was checked): the letterhead
+ * of the branch's chosen company (else the default company) and the stamp (the branch's own, else that company's).
+ */
+export async function payslipArt(sys: Tx, branchId: string): Promise<{ letterhead: string | null; stamp: string | null; company: string; contact: string }> {
+  const [st] = await sys.select({ companyId: hrPayrollSettings.companyId, stamp: hrPayrollSettings.stamp, mime: hrPayrollSettings.stampMime }).from(hrPayrollSettings).where(eq(hrPayrollSettings.branchId, branchId))
+  const [c] = (await sys.execute<{ id: string; name: string; legal_name: string; contact_phone: string | null; contact_email: string | null; is_default: boolean; letterhead: Buffer | null; letterhead_mime: string | null; stamp: Buffer | null; stamp_mime: string | null }>(sql`
+    select id, name, legal_name, contact_phone, contact_email, is_default, letterhead, letterhead_mime, stamp, stamp_mime from letter_companies
+    where (id = ${st?.companyId ?? null}::uuid and is_active) or is_default order by (id = ${st?.companyId ?? null}::uuid) desc nulls last limit 1`)).rows
+  const data = (mime: string | null | undefined, b: Buffer | null | undefined) => (mime && b ? `data:${mime};base64,${Buffer.from(b).toString('base64')}` : null)
+  return {
+    letterhead: data(c?.letterhead_mime, c?.letterhead) ?? (c?.is_default !== false ? '/letterhead.jpg' : null),
+    stamp: data(st?.mime, st?.stamp) ?? data(c?.stamp_mime, c?.stamp) ?? (c?.is_default !== false ? '/letters/stamp-signature.png' : null),
+    company: c?.legal_name || c?.name || 'techcadd', contact: [c?.contact_phone, c?.contact_email].filter(Boolean).join('   ·   '),
+  }
+}
+
 const rupees = (label: string) => z.coerce.number({ error: `${label}: enter an amount` }).min(0, `${label} cannot be below 0`).max(10_000_000, `${label} is too large`)
   .transform((v) => Math.round(v * 100))
 const salaryInput = z.object({
   userId: z.string().regex(UUID, 'Pick an employee'),
-  basic: rupees('Basic'), hra: rupees('HRA'), allowances: rupees('Allowances'),
-  pf: rupees('PF'), esi: rupees('ESI'), profTax: rupees('Professional tax'), tds: rupees('TDS'),
+  basic: rupees('Basic'), hra: rupees('House rent allowance'), conveyance: rupees('Conveyance').default(0), fuel: rupees('Fuel allowance').default(0), allowances: rupees('Other allowances'),
+  pf: rupees('Employee PF'), esi: rupees('ESI'), profTax: rupees('Professional tax'), tds: rupees('Income tax'),
+  payMode: z.enum(['cash', 'bank', 'upi', 'cheque'], { error: 'Pick how the salary is paid' }).default('bank'),
 })
 /** Rupees, as typed in the form (the server turns them into paise). */
 export type SalaryInput = z.input<typeof salaryInput>
 
 export type SalaryRow = { userId: string; name: string; empCode: string; designation: string | null; department: string | null; joiningDate: string | null; exitDate: string | null; headOffice: boolean
-  salary: (Salary & { gross: number; net: number; updatedAt: string }) | null }
+  salary: (Salary & { payMode: PayMode; gross: number; net: number; updatedAt: string }) | null }
 
 /** Every employee of the branch who works there now (or left this year) and their salary (null: none set). */
 export async function listSalaries(tx: Tx, actor: Actor, p: { branchId?: string | null; scope?: PayScope | null } = {}): Promise<SalaryRow[]> {
@@ -157,7 +229,7 @@ export async function listSalaries(tx: Tx, actor: Actor, p: { branchId?: string 
   return rows.map(({ e, name, s }) => ({
     userId: e.userId, name, empCode: e.empCode, designation: e.designation, department: e.department,
     joiningDate: e.joiningDate ? String(e.joiningDate) : null, exitDate: e.exitDate ? String(e.exitDate) : null, headOffice: e.headOffice,
-    salary: s ? { basic: s.basic, hra: s.hra, allowances: s.allowances, pf: s.pf, esi: s.esi, profTax: s.profTax, tds: s.tds, gross: grossOf(s), net: grossOf(s) - fixedOf(s), updatedAt: s.updatedAt.toISOString() } : null,
+    salary: s ? { basic: s.basic, hra: s.hra, conveyance: s.conveyance, fuel: s.fuel, allowances: s.allowances, pf: s.pf, esi: s.esi, profTax: s.profTax, tds: s.tds, payMode: s.payMode as PayMode, gross: grossOf(s), net: grossOf(s) - fixedOf(s), updatedAt: s.updatedAt.toISOString() } : null,
   }))
 }
 
@@ -193,10 +265,10 @@ export type PayrollMonth = {
 }
 
 /** The employees who worked in the branch during a month (joined by its end, not gone before its start). */
-async function monthEmployees(tx: Tx, branchId: string, month: string, scope: PayScope): Promise<(HrEmployeeLite & { salary: Salary | null })[]> {
+async function monthEmployees(tx: Tx, branchId: string, month: string, scope: PayScope): Promise<(HrEmployeeLite & { salary: (Salary & { payMode: string }) | null; location: string })[]> {
   const { from, to } = monthBounds(month)
   const rows = await tx.select({
-    userId: hrEmployees.userId, branchId: hrEmployees.branchId, branch: branches.name, name: users.name, empCode: hrEmployees.empCode,
+    userId: hrEmployees.userId, branchId: hrEmployees.branchId, branch: branches.name, location: sql<string>`coalesce(nullif(trim(${branches.city}), ''), ${branches.name})`, name: users.name, empCode: hrEmployees.empCode,
     designation: hrEmployees.designation, department: hrEmployees.department, cardUid: hrEmployees.cardUid, joiningDate: hrEmployees.joiningDate, exitDate: hrEmployees.exitDate,
     shiftStart: hrEmployees.shiftStart, shiftEnd: hrEmployees.shiftEnd,
     since: sql<string>`coalesce(${hrEmployees.joiningDate}, (${hrEmployees.createdAt} at time zone 'Asia/Kolkata')::date)::text`,
@@ -209,7 +281,7 @@ async function monthEmployees(tx: Tx, branchId: string, month: string, scope: Pa
       sql`(${hrEmployees.isActive} OR ${hrEmployees.exitDate} IS NOT NULL)`))
     .orderBy(users.name)
   return rows.map(({ s, ...r }) => ({ ...r, joiningDate: r.joiningDate ? String(r.joiningDate) : null, exitDate: r.exitDate ? String(r.exitDate) : null,
-    salary: s ? { basic: s.basic, hra: s.hra, allowances: s.allowances, pf: s.pf, esi: s.esi, profTax: s.profTax, tds: s.tds } : null }))
+    salary: s ? { basic: s.basic, hra: s.hra, conveyance: s.conveyance, fuel: s.fuel, allowances: s.allowances, pf: s.pf, esi: s.esi, profTax: s.profTax, tds: s.tds, payMode: s.payMode } : null }))
 }
 
 const runOf = (r: typeof hrPayrollRuns.$inferSelect, names: Map<string, string>): PayrollRun => ({
@@ -287,7 +359,8 @@ export async function preparePayroll(tx: Tx, actor: Actor, p: { month: string; b
     if (pay.netPay < 0) { adj = { ...adj, otherDeduction: Math.max(0, adj.otherDeduction + pay.netPay) }; pay = payOf(s, d, adj) }
     if (pay.netPay < 0) pay = { ...pay, pf: 0, esi: 0, profTax: 0, tds: 0, netPay: pay.earned + pay.bonus - pay.otherDeduction }
     const v = { runId: run.id, userId: e.userId, branchId, month, released: false, head: scope === 'head', empCode: e.empCode, name: e.name, designation: e.designation, department: e.department,
-      ...d, basic: s.basic, hra: s.hra, allowances: s.allowances, ...pay, adjustNote: prev?.adjustNote ?? null, updatedAt: new Date() }
+      ...d, basic: s.basic, hra: s.hra, conveyance: s.conveyance, fuel: s.fuel, allowances: s.allowances, ...pay, adjustNote: prev?.adjustNote ?? null,
+      payMode: s.payMode, joiningDate: e.joiningDate, location: e.location, updatedAt: new Date() }
     if (prev) await tx.update(hrPayslips).set(v).where(eq(hrPayslips.id, prev.id))
     else await tx.insert(hrPayslips).values(v)
     keep.add(e.userId)
@@ -404,9 +477,9 @@ export async function payrollSheet(tx: Tx, actor: Actor, p: { month?: string | n
   const m = await payrollMonth(tx, actor, p)
   if (!m.run) throw new Error('This month has no payroll yet')
   const head = ['Employee Code', 'Employee Name', 'Designation', 'Department', 'Pay Days', 'Paid Days', 'Loss of Pay Days', 'Absent', 'Unpaid Leave', 'Paid Leave', 'Half Days', 'Short Days', 'Late Days', 'Late LOP Days',
-    'Basic', 'HRA', 'Allowances', 'Gross', 'Earned', 'Loss of Pay', 'Bonus', 'PF', 'ESI', 'Professional Tax', 'TDS', 'Other Deduction', 'Note', 'Net Pay']
+    'Basic', 'HRA', 'Conveyance', 'Fuel Allowance', 'Other Allowances', 'Gross', 'Earned', 'Loss of Pay', 'Bonus', 'PF', 'ESI', 'Professional Tax', 'Income Tax (TDS)', 'Other Deduction', 'Note', 'Net Pay', 'Mode']
   const lines = m.slips.map((s) => [s.empCode, s.name, s.designation ?? '', s.department ?? '', s.monthDays, s.paidDays, s.lopDays, s.absentDays, s.unpaidLeaveDays, s.paidLeaveDays, s.halfDays, s.shortDays, s.lateDays, s.lateLopDays,
-    amt(s.basic), amt(s.hra), amt(s.allowances), amt(s.gross), amt(s.earned), amt(s.lopAmount), amt(s.bonus), amt(s.pf), amt(s.esi), amt(s.profTax), amt(s.tds), amt(s.otherDeduction), s.adjustNote ?? '', amt(s.netPay)])
+    amt(s.basic), amt(s.hra), amt(s.conveyance), amt(s.fuel), amt(s.allowances), amt(s.gross), amt(s.earned), amt(s.lopAmount), amt(s.bonus), amt(s.pf), amt(s.esi), amt(s.profTax), amt(s.tds), amt(s.otherDeduction), s.adjustNote ?? '', amt(s.netPay), PAY_MODES[s.payMode as PayMode] ?? s.payMode])
   await audit(tx, actor, { action: 'export', entity: 'hr_payroll', entityId: m.run.id, after: { month: m.month, branchId: m.branchId, rows: lines.length } })
   return { csv: '﻿' + [head, ...lines].map((l) => l.map(csvCell).join(',')).join('\r\n'), name: `payroll_${m.month}${m.scope === 'head' ? '_head-office' : ''}.csv` }
 }
