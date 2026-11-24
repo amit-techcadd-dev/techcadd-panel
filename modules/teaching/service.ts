@@ -755,3 +755,55 @@ export async function studentHelp(tx: Tx, actor: Actor, registrationId: string):
       offers: mine.map((o) => o.trainer), trainer: chosen?.trainer ?? null, trainerBranch: chosen?.branch ?? null, trainerEmail: chosen?.email ?? null }
   })
 }
+
+// ---- bulk: many topics, many students, many days at once (Class Management / My Classes)
+
+/** The class of a day (made when there is none) without touching the topics recorded for it: bulk attendance. */
+export async function ensureSession(tx: Tx, actor: Actor, batchId: string, date: string) {
+  const b = await teachBatch(tx, actor, batchId)
+  const d = isoDate.parse(date)
+  const [s] = (await tx.execute<{ id: string }>(sql`
+    insert into class_sessions (batch_id, branch_id, session_date, created_by) values (${b.id}, ${b.branch_id}, ${d}, ${actor.userId})
+    on conflict (batch_id, session_date) do update set session_date = excluded.session_date returning id`)).rows
+  return s.id
+}
+
+/**
+ * Many syllabus topics ticked done for the whole batch on one day (or unticked, coveredOn null). Topics a student has
+ * confirmed are locked and left as they are; the result says how many changed and how many were locked.
+ */
+export async function setTopicsCovered(tx: Tx, actor: Actor, batchId: string, topicIds: string[], coveredOn: string | null) {
+  const b = await teachBatch(tx, actor, batchId)
+  const ids = [...new Set(z.array(uuid).max(300).parse(topicIds))]
+  if (coveredOn && isoDate.parse(coveredOn) > new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })) throw new Error('A topic can be marked taught today or on an earlier day')
+  const locked = new Set(await lockedTopics(tx, b.id))
+  let changed = 0, skipped = 0
+  for (const id of ids) {
+    if (locked.has(id)) { skipped++; continue }
+    await setTopicCovered(tx, actor, b.id, id, coveredOn)
+    changed++
+  }
+  await audit(tx, actor, { action: coveredOn ? 'bulk_tick_topics' : 'bulk_untick_topics', entity: 'batch', entityId: b.id, after: { changed, locked: skipped, coveredOn } })
+  return { changed, locked: skipped }
+}
+
+/** The same topics ticked (or unticked) for several students of the batch at once (each on their own syllabus). */
+export async function setStudentsTopics(tx: Tx, actor: Actor, batchId: string, registrationIds: string[], topicIds: string[], coveredOn: string | null) {
+  const who = [...new Set(z.array(uuid).min(1, 'Pick the students').max(500).parse(registrationIds))]
+  if (coveredOn && isoDate.parse(coveredOn) > new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })) throw new Error('A topic can be marked taught today or on an earlier day')
+  let students = 0
+  const failed: string[] = []
+  for (const rid of who) {
+    try {
+      await tx.execute(sql`savepoint bulk_student`)
+      // a student on another course gets only the topics that are in their own syllabus
+      await setStudentTopics(tx, actor, batchId, rid, topicIds, coveredOn, true)
+      await tx.execute(sql`release savepoint bulk_student`)
+      students++
+    } catch (e) {
+      await tx.execute(sql`rollback to savepoint bulk_student`)
+      failed.push(e instanceof Error ? e.message : String(e))
+    }
+  }
+  return { students, failed: failed.length, reason: failed[0] ?? null }
+}

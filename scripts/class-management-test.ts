@@ -8,7 +8,8 @@ import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { addBatchMember, batchRoster, createBatch, createSession, markAttendance, setBatchTrainer } from '../modules/academics/service'
 import { todayIST } from '../lib/ist'
 import { createRegistration } from '../modules/registrations/service'
-import { batchStudentSyllabus, markMyTopic, setDayTopics, setStudentTopics } from '../modules/teaching/service'
+import { batchStudentSyllabus, markMyTopic, setDayTopics, setStudentTopics, setStudentsTopics, setTopicsCovered } from '../modules/teaching/service'
+import { attendanceGrid, saveAttendanceGrid } from '../modules/teaching/bulk-attendance'
 import { myStudy } from '../modules/portal/study'
 
 class Rollback extends Error {}
@@ -108,6 +109,35 @@ async function main() {
       await tx.execute(sql`reset role`)
       const el = (await tx.execute<{ syllabus_covered: number; syllabus_total: number }>(sql`select syllabus_covered, syllabus_total from v_certificate_eligibility where registration_id = ${r1.id}`)).rows[0]
       check('certificate eligibility counts the per-student tick', el.syllabus_covered === 1 && el.syllabus_total === 2, JSON.stringify(el))
+      // ---- bulk attendance: several days at once
+      await as(tx, trainer)
+      await setDayTopics(tx, trainer, x.id, '2026-10-12', [a1], 'kept topic')
+      const g = await attendanceGrid(tx, trainer, x.id, '2026-10-09', '2026-10-13')
+      check('bulk grid: 5 days, the 12th already held', g.days.length === 5 && g.days.find((d) => d.date === '2026-10-12')?.held === true && g.days.find((d) => d.date === '2026-10-13')?.held === false)
+      check('bulk grid: the late joiner has no cell before joining, and the 12th shows what is marked', !(r2.id in g.marks['2026-10-09']) && g.marks['2026-10-12'][r1.id] === true)
+      await throws(tx, 'bulk: a day ahead is refused', () => attendanceGrid(tx, trainer, x.id, '2026-10-09', '2099-01-01'), /today or an earlier day/)
+      await throws(tx, 'bulk: changing an earlier day already marked needs "Change attendance"', () => saveAttendanceGrid(tx, trainer, x.id, [{ date: '2026-10-12', marks: [{ registrationId: r1.id, present: false }] }]), /Change attendance/)
+      const saved = await saveAttendanceGrid(tx, trainer, x.id, [
+        { date: '2026-10-09', marks: [{ registrationId: r1.id, present: true }, { registrationId: r3.id, present: false }] },
+        { date: '2026-10-13', marks: [r1, r2, r3].map((r) => ({ registrationId: r.id, present: true })) },
+      ])
+      check('bulk: two days saved in one go', saved.days === 2 && saved.marks === 5, JSON.stringify(saved))
+      const att = (await tx.execute<{ d: string; n: number; p: number }>(sql`select s.session_date::text d, count(*)::int n, count(*) filter (where a.present)::int p
+        from attendance a join class_sessions s on s.id = a.session_id where s.batch_id = ${x.id} and s.session_date in ('2026-10-09', '2026-10-13') group by 1 order by 1`)).rows
+      check('bulk: the marks are there, each day its own class', JSON.stringify(att) === JSON.stringify([{ d: '2026-10-09', n: 2, p: 1 }, { d: '2026-10-13', n: 3, p: 3 }]), JSON.stringify(att))
+      const kept = (await tx.execute<{ topic: string | null }>(sql`select topic from class_sessions where batch_id = ${x.id} and session_date = '2026-10-12'`)).rows[0]
+      check('bulk: a day’s topics are left as they were', !!kept.topic?.includes('A1'), kept.topic ?? '')
+
+      // ---- bulk syllabus
+      await tx.execute(sql`delete from batch_topics where batch_id = ${x.id}`)
+      const t1 = await setTopicsCovered(tx, trainer, x.id, [a1, a2], '2026-10-12')
+      check('bulk syllabus: two topics ticked for the batch at once', t1.changed === 2 && (await tx.execute(sql`select 1 from batch_topics where batch_id = ${x.id}`)).rows.length === 2)
+      await throws(tx, 'bulk syllabus: a day ahead is refused', () => setTopicsCovered(tx, trainer, x.id, [a1], '2099-01-01'), /earlier day/)
+      const t2 = await setTopicsCovered(tx, trainer, x.id, [a1, a2], null)
+      check('bulk syllabus: and unticked at once', t2.changed + t2.locked === 2)
+      const bst = await setStudentsTopics(tx, trainer, x.id, [r1.id, r2.id, r3.id], [a2], '2026-10-12')
+      const marks = (await tx.execute<{ r: string }>(sql`select registration_id r from student_topic_marks where topic_id = ${a2}`)).rows.map((m) => m.r)
+      check('bulk syllabus per student: the topic ticked for the ABC students; the CDA student is left out (not their syllabus)', bst.students === 3 && marks.includes(r1.id) && marks.includes(r2.id) && !marks.includes(r3.id), JSON.stringify({ bst, n: marks.length }))
       throw new Rollback()
     })
   } catch (e) { if (!(e instanceof Rollback)) { console.error(e); failed++ } }

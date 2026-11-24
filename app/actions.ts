@@ -201,7 +201,10 @@ import {
   type HelpInput,
   type TestInput,
   type TopicInput,
+  setTopicsCovered,
+  setStudentsTopics,
 } from "@/modules/teaching/service";
+import { attendanceGrid, saveAttendanceGrid } from "@/modules/teaching/bulk-attendance";
 import {
   assignTicket,
   closeTicket,
@@ -3976,6 +3979,40 @@ export async function setTopicCoveredAction(
       actor,
       sql`select registration_id as id from batch_members where batch_id = ${batchId}::uuid`,
     );
+  return res;
+}
+/** Bulk attendance: the batch's students × several days, with what is already marked. */
+export async function attendanceGridAction(batchId: string, from: string, to: string) {
+  const { actor } = await getActor();
+  return run(() => withTenant(actor, (tx) => attendanceGrid(tx, actor, batchId, from, to)));
+}
+/** Bulk attendance: every day given saved in one go (each day's class made when there is none; its topics untouched). */
+export async function saveAttendanceGridAction(
+  batchId: string,
+  days: { date: string; marks: { registrationId: string; present: boolean }[] }[],
+) {
+  const gate = await branchEmailGate();
+  if (gate) return gate;
+  const { actor } = await getActor();
+  return run(() => withTenant(actor, (tx) => saveAttendanceGrid(tx, actor, batchId, days)));
+}
+/** Bulk syllabus, whole batch: many topics ticked done on one day (or unticked); locked topics are left as they are. */
+export async function setTopicsCoveredAction(batchId: string, topicIds: string[], coveredOn: string | null) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => setTopicsCovered(tx, actor, batchId, topicIds, coveredOn)));
+  if (res.ok && coveredOn)
+    await completeCoursesOf(
+      actor,
+      sql`select registration_id as id from batch_members where batch_id = ${batchId}::uuid`,
+    );
+  return res;
+}
+/** Bulk syllabus, each student: the same topics ticked (or unticked) for several students at once. */
+export async function setStudentsTopicsAction(batchId: string, registrationIds: string[], topicIds: string[], coveredOn: string | null) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => setStudentsTopics(tx, actor, batchId, registrationIds, topicIds, coveredOn)));
+  if (res.ok && coveredOn && registrationIds.length)
+    await completeCoursesOf(actor, sql`select unnest(${registrationIds}::uuid[]) as id`);
   return res;
 }
 /** Each student of the batch with the syllabus of their own course (ticked for them, or for the whole batch). */
