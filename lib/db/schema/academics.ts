@@ -52,6 +52,10 @@ export const classSessions = pgTable(
     sessionDate: date('session_date').notNull(),
     topic: text('topic'),
     createdBy: uuid('created_by').references(() => users.id),
+    /** the batch's trainer was away: this trainer took the class that day (marks its attendance and topics) */
+    standInId: uuid('stand_in_id').references(() => users.id),
+    standInNote: text('stand_in_note'),
+    standInBy: uuid('stand_in_by').references(() => users.id),
   },
   (t) => [unique('class_sessions_batch_date_uq').on(t.batchId, t.sessionDate)],
 )
@@ -63,11 +67,28 @@ export const attendance = pgTable(
     registrationId: uuid('registration_id').notNull().references(() => registrations.id),
     branchId: uuid('branch_id').notNull().references(() => branches.id),
     present: boolean('present').notNull(),
+    /** on leave that day (L): not present, and the day is not held against them (migration 0130v) */
+    onLeave: boolean('on_leave').notNull().default(false),
     markedBy: uuid('marked_by').references(() => users.id),
     /** the class day (copied from the session by a trigger): attendance counts from the student's joining date */
     sessionDate: date('session_date'),
   },
   (t) => [primaryKey({ columns: [t.sessionId, t.registrationId] }), index('attendance_registration_idx').on(t.registrationId)],
+)
+
+/** A day with no class, with a remark: one batch, every batch of a branch (batchId null) or every branch (both null). */
+export const classHolidays = pgTable(
+  'class_holidays',
+  {
+    id: id(),
+    branchId: uuid('branch_id').references(() => branches.id),
+    batchId: uuid('batch_id').references(() => batches.id),
+    day: date('day').notNull(),
+    remark: text('remark').notNull(),
+    createdBy: uuid('created_by').references(() => users.id),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('class_holidays_day_idx').on(t.day)],
 )
 
 export const assessmentKindEnum = pgEnum('assessment_kind', ['assignment', 'test', 'capstone'])

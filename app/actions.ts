@@ -1254,11 +1254,13 @@ import {
   updateBatch,
   createSession,
   markAttendance,
+  listTrainers,
   removeBatchMember,
   setBatchTrainer,
   studentAttendance,
   type CreateBatchInput,
 } from "@/modules/academics/service";
+import { removeHoliday, setHoliday, setStandIn, type HolidayScope } from "@/modules/academics/class-days";
 import {
   approveCertificate,
   certificateWording,
@@ -1389,7 +1391,7 @@ export async function loadRosterAction(batchId: string, date: string) {
 export async function saveAttendanceAction(
   batchId: string,
   date: string,
-  marks: { registrationId: string; present: boolean }[],
+  marks: { registrationId: string; present: boolean; leave?: boolean }[],
 ) {
   const gate = await branchEmailGate();
   if (gate) return gate;
@@ -3923,17 +3925,17 @@ export async function removeSyllabusFileAction(courseId: string) {
   if (res.ok) revalidatePath("/", "layout");
   return res;
 }
-export async function batchTeachingAction(batchId: string) {
+export async function batchTeachingAction(batchId: string, day?: string | null) {
   const { actor } = await getActor();
   return run(() =>
-    withTenant(actor, (tx) => batchTeaching(tx, actor, batchId)),
+    withTenant(actor, (tx) => batchTeaching(tx, actor, batchId, day)),
   );
 }
 /** The day's class in one go: the topics taught (ticked off the syllabus) and who was present. */
 export async function saveClassAction(
   batchId: string,
   date: string,
-  marks: { registrationId: string; present: boolean }[],
+  marks: { registrationId: string; present: boolean; leave?: boolean }[],
   topicIds: string[],
   extra: string | null,
   forStudents?: string[] | null,
@@ -3989,7 +3991,7 @@ export async function attendanceGridAction(batchId: string, from: string, to: st
 /** Bulk attendance: every day given saved in one go (each day's class made when there is none; its topics untouched). */
 export async function saveAttendanceGridAction(
   batchId: string,
-  days: { date: string; marks: { registrationId: string; present: boolean }[] }[],
+  days: { date: string; marks: { registrationId: string; present: boolean; leave?: boolean }[] }[],
 ) {
   const gate = await branchEmailGate();
   if (gate) return gate;
@@ -4329,4 +4331,25 @@ export async function sendBroadcastAction(
 export async function broadcastFailuresAction(id: string) {
   const { actor } = await getActor();
   return run(() => withTenant(actor, (tx) => broadcastFailures(tx, actor, id)));
+}
+
+// ---- a class day's exceptions (Class Management / My Classes → Today): a holiday, a stand-in trainer
+/** Marks a day as a holiday (no class, not counted in attendance) for the batch, its branch or every branch. */
+export async function setClassHolidayAction(input: { batchId: string; day: string; scope: HolidayScope; remark: string }) {
+  const { actor } = await getActor();
+  return run(() => withTenant(actor, (tx) => setHoliday(tx, actor, input)));
+}
+export async function removeClassHolidayAction(id: string) {
+  const { actor } = await getActor();
+  return run(() => withTenant(actor, (tx) => removeHoliday(tx, actor, id)));
+}
+/** The trainers a stand-in can be picked from. */
+export async function standInTrainersAction() {
+  const { actor } = await getActor();
+  return run(() => withTenant(actor, (tx) => { assertCan(actor, "standin", "attendance"); return listTrainers(tx); }));
+}
+/** Sets (or, trainerId null, takes away) the trainer who takes the batch's class that day in place of its trainer. */
+export async function setStandInAction(input: { batchId: string; day: string; trainerId: string | null; note?: string | null }) {
+  const { actor } = await getActor();
+  return run(() => withTenant(actor, (tx) => setStandIn(tx, actor, input)));
 }

@@ -499,10 +499,10 @@ function AttendanceTab({ s, min }: { s: Study; min: number }) {
   }, [s.classes])
   const [mi, setMi] = useState(0)
   const month = months[mi] ?? todayIso().slice(0, 7)
-  const byDay = new Map<string, { present: number; absent: number; topics: string[] }>()
+  const byDay = new Map<string, { present: number; absent: number; leave: number; topics: string[] }>()
   for (const c of s.classes.filter((x) => x.date.startsWith(month))) {
-    const d = byDay.get(c.date) ?? { present: 0, absent: 0, topics: [] }
-    if (c.present) d.present++; else d.absent++
+    const d = byDay.get(c.date) ?? { present: 0, absent: 0, leave: 0, topics: [] }
+    if (c.present) d.present++; else if (c.leave) d.leave++; else d.absent++
     if (c.topic) d.topics.push(c.topic)
     byDay.set(c.date, d)
   }
@@ -535,20 +535,20 @@ function AttendanceTab({ s, min }: { s: Study; min: number }) {
           {Array.from({ length: days }, (_, k) => {
             const iso = `${month}-${String(k + 1).padStart(2, '0')}`
             const d = byDay.get(iso)
-            const cls = d ? (d.absent && d.present ? 'part' : d.absent ? 'abs' : 'pre') : ''
-            return <span key={iso} className={`${cls}${iso === today ? ' today' : ''}`} title={d ? `${d.present ? 'Present' : 'Absent'}${d.topics.length ? ` · ${d.topics.join(', ')}` : ''}` : undefined}>{k + 1}</span>
+            const cls = d ? (d.absent && d.present ? 'part' : d.absent ? 'abs' : d.present ? 'pre' : 'lv') : ''
+            return <span key={iso} className={`${cls}${iso === today ? ' today' : ''}`} title={d ? `${d.present ? 'Present' : d.absent ? 'Absent' : 'On leave'}${d.topics.length ? ` · ${d.topics.join(', ')}` : ''}` : undefined}>{k + 1}</span>
           })}
         </div>
-        <div className="pt-legend"><span><i className="pre" /> Present</span><span><i className="abs" /> Absent</span><span><i className="today" /> Today</span>{monthList.length > 0 && <span className="right">{mPresent} of {monthList.length} this month</span>}</div>
+        <div className="pt-legend"><span><i className="pre" /> Present</span><span><i className="abs" /> Absent</span>{monthList.some((c) => c.leave) && <span><i className="lv" /> Leave</span>}<span><i className="today" /> Today</span>{monthList.length > 0 && <span className="right">{mPresent} of {monthList.length} this month</span>}</div>
       </Card>
       <Card title="Class log" icon={CalendarCheck}>
         {!monthList.length ? <Empty icon={CalendarCheck} title="No classes marked this month" text="Your trainer marks attendance after each class." /> : (
           <div className="pt-list">
             {monthList.map((c, k) => (
               <div key={k} className="pt-list-row">
-                <span className={`pt-date sm ${c.present ? 'ok' : 'bad'}`}><b>{c.date.slice(8)}</b><small>{new Date(`${c.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short' })}</small></span>
+                <span className={`pt-date sm ${c.present ? 'ok' : c.leave ? '' : 'bad'}`}><b>{c.date.slice(8)}</b><small>{new Date(`${c.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short' })}</small></span>
                 <div><strong>{c.topic ?? 'Class'}</strong><small>{c.batch}</small></div>
-                <Pill tone={c.present ? 'green' : 'red'}>{c.present ? 'Present' : 'Absent'}</Pill>
+                <Pill tone={c.present ? 'green' : c.leave ? 'indigo' : 'red'}>{c.present ? 'Present' : c.leave ? 'Leave' : 'Absent'}</Pill>
               </div>
             ))}
           </div>

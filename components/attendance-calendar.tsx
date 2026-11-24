@@ -35,8 +35,10 @@ export function AttendanceCalendar({ registrationId, title, onClose }: { registr
   const today = todayIST()
   const inMonth = d?.month === month ? d.days : []
   const present = inMonth.filter((x) => x.present === true).length
-  const absent = inMonth.filter((x) => x.present === false).length
-  const unmarked = inMonth.filter((x) => x.present === null).length
+  const absent = inMonth.filter((x) => x.present === false && !x.leave).length
+  const leave = inMonth.filter((x) => x.leave).length
+  const unmarked = inMonth.filter((x) => x.present === null && !x.holiday).length
+  const holidays = new Set(inMonth.filter((x) => x.holiday).map((x) => x.date)).size
 
   return (
     <Modal wide title={`Attendance — ${title}`} onClose={onClose}>
@@ -55,7 +57,7 @@ export function AttendanceCalendar({ registrationId, title, onClose }: { registr
         <button type="button" className="filter-button icon-only" onClick={() => setMonth(shift(month, -1))} aria-label="Previous month"><ChevronLeft size={16} /></button>
         <strong>{MONTHS[mo - 1]} {y}</strong>
         <button type="button" className="filter-button icon-only" onClick={() => setMonth(shift(month, 1))} aria-label="Next month"><ChevronRight size={16} /></button>
-        <span className="att-legend"><i className="p" /> Present {present} <i className="a" /> Absent {absent} <i className="u" /> Not marked {unmarked}</span>
+        <span className="att-legend"><i className="p" /> Present {present} <i className="a" /> Absent {absent} <i className="u" /> Not marked {unmarked}{leave > 0 && <> <i className="l" /> Leave {leave}</>}{holidays > 0 && <> <i className="h" /> Holiday {holidays}</>}</span>
       </div>
       <div className={`att-grid${loading ? ' loading' : ''}`}>
         {WEEK.map((w) => <div key={w} className="att-wd">{w}</div>)}
@@ -63,12 +65,13 @@ export function AttendanceCalendar({ registrationId, title, onClose }: { registr
         {Array.from({ length: count }, (_, i) => {
           const iso = `${month}-${String(i + 1).padStart(2, '0')}`
           const marks = inMonth.filter((x) => x.date === iso)
-          const state = marks.some((x) => x.present === false) ? 'a' : marks.some((x) => x.present === true) ? 'p' : marks.length ? 'u' : ''
-          const tip = marks.map((x) => `${x.batch}: ${x.present === true ? 'Present' : x.present === false ? 'Absent' : 'Not marked yet'}${x.markedBy ? ` (marked by ${x.markedBy})` : x.trainer ? ` · trainer ${x.trainer}` : ''}${x.topic ? ` · ${x.topic}` : ''}`).join('\n')
+          const live = marks.filter((x) => !x.holiday)
+          const state = live.some((x) => x.present === false && !x.leave) ? 'a' : live.some((x) => x.present === true) ? 'p' : live.some((x) => x.leave) ? 'l' : live.length ? 'u' : marks.length ? 'h' : ''
+          const tip = marks.map((x) => `${x.batch}: ${x.holiday ? `Holiday (${x.holiday})` : x.present === true ? 'Present' : x.leave ? 'On leave' : x.present === false ? 'Absent' : 'Not marked yet'}${x.markedBy ? ` (marked by ${x.markedBy})` : x.trainer ? ` · trainer ${x.trainer}` : ''}${x.topic ? ` · ${x.topic}` : ''}`).join('\n')
           return (
             <div key={iso} className={`att-day ${state}${iso === today ? ' today' : ''}`} title={tip || undefined}>
               <span>{i + 1}</span>
-              {state && <small>{state === 'p' ? 'Present' : state === 'a' ? 'Absent' : 'Not marked'}</small>}
+              {state && <small>{state === 'p' ? 'Present' : state === 'a' ? 'Absent' : state === 'l' ? 'Leave' : state === 'h' ? 'Holiday' : 'Not marked'}</small>}
             </div>
           )
         })}

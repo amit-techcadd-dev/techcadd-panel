@@ -3,10 +3,12 @@ import { TrainerPanel } from '@/components/trainer-panel'
 import { requirePage } from '@/lib/panel/base'
 import { withTenant } from '@/lib/db/withTenant'
 import { listBatches } from '@/modules/academics/service'
+import { can } from '@/lib/auth/permissions'
 
 // My Classes: the batches this person teaches (the academic manager's other batches are in Class Management).
 export default async function Page() {
   const { actor, user } = await requirePage('My Classes')
   const batches = await withTenant(actor, (tx) => listBatches(tx, actor, 'mine'))
-  return <TrainerPanel name={user.name} batches={batches.map((b) => ({ id: b.id, name: b.name, course: b.course, department: b.department, members: b.members, timing: b.timing, otherBranch: b.otherBranch }))} />
+  return <TrainerPanel name={user.name} batches={batches.map((b) => ({ id: b.id, name: b.name, course: b.course, department: b.department, members: b.members, timing: b.timing, otherBranch: b.otherBranch, standIn: b.standIn }))}
+    powers={{ holiday: can(actor, 'holiday', 'attendance'), standIn: can(actor, 'standin', 'attendance'), everyBranch: actor.role === 'super_admin' }} />
 }

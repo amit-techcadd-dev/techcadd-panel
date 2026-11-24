@@ -14,7 +14,7 @@ export const ACTIONS = [
   'read', 'pii', 'money', 'idproof', 'all', 'create', 'update', 'followup', 'fee', 'status', 'backdate', 'members', 'trainer', 'plan', 'discount', 'request',
   'approve', 'reject', 'complete', 'clear', 'assign', 'activate', 'staff', 'roles', 'password', 'numbering', 'refund', 'cancel', 'print', 'campaigns',
   'security', 'integrations', 'letters', 'categories', 'budget', 'import', 'maintenance', 'payout', 'commission', 'export', 'restore', 'delete', 'course',
-  'channels', 'whatsapp', 'sms', 'details', 'reqreg', 'take',
+  'channels', 'whatsapp', 'sms', 'details', 'reqreg', 'take', 'holiday', 'standin',
 ] as const
 export type Action = (typeof ACTIONS)[number]
 export type Perm = `${Resource}:${Action}`
@@ -176,6 +176,8 @@ const SPEC: Record<Resource, Spec> = {
     create: ['Mark', 'Mark attendance (today, or a day not marked yet; the same day it can be corrected).'],
     update: ['Change earlier days', 'Change attendance already marked on an earlier day.'],
     import: ['Bulk upload', 'Mark the attendance of many students and days at once from an Excel / CSV sheet (Bulk Upload).'],
+    holiday: ['Holidays', 'Mark a day as a holiday (no class) for a batch, the whole branch or every branch, with a remark: it is not a class day, so it does not count in anyone’s attendance.'],
+    standin: ['Stand-in trainer', 'When a batch’s trainer is away, pick another trainer to take that day’s class, with a remark: they mark that day’s attendance and topics.'],
   } },
   classrating: { label: 'Class ratings', about: 'The stars (and remarks) students give each day’s class from their portal.', actions: {
     read: ['See class ratings', 'See the stars and remarks students give their classes (Class Ratings page and the dashboard tile). Trainers are not given this by default: it is how head office and the branch manager hear about the classes.'],
@@ -352,7 +354,7 @@ const p = (r: Resource, ...a: Action[]) => a.map((x) => `${r}:${x}` as Perm)
 /** Shared by every branch (the branch list, roles, courses, global rules and connections), so only head office holds these. */
 const HEAD_OFFICE: Perm[] = [...p('branch', 'read', 'create', 'update', 'activate', 'staff', 'numbering', 'delete'), ...p('role', 'read', 'update'), ...p('catalog', 'update', 'approve', 'delete'),
   ...p('setting', 'update', 'security', 'integrations', 'channels', 'letters', 'maintenance'), ...p('weblead', 'assign', 'import'), ...p('broadcast', 'campaigns'),
-  ...p('teaching', 'approve'), ...p('certificate', 'delete', 'update'), ...p('expense', 'categories'), ...p('b2b', 'read', 'create', 'update', 'assign', 'payout', 'commission', 'import', 'export'), ...p('recycle', 'read', 'update', 'delete'),
+  ...p('teaching', 'approve'), ...p('attendance', 'holiday', 'standin'), ...p('certificate', 'delete', 'update'), ...p('expense', 'categories'), ...p('b2b', 'read', 'create', 'update', 'assign', 'payout', 'commission', 'import', 'export'), ...p('recycle', 'read', 'update', 'delete'),
   ...p('campus', 'read', 'staff', 'approve', 'assign', 'complete', 'update', 'create', 'plan', 'export', 'delete'), ...p('collegelead', 'assign', 'import'), ...p('lettertemplate', 'read', 'create', 'update', 'delete')]
 /** A branch manager runs the branch but does not teach (is not listed as a trainer). */
 const NOT_MANAGER: Perm[] = [...HEAD_OFFICE, ...p('teaching', 'read')]

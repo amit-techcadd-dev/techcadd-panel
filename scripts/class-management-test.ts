@@ -114,7 +114,7 @@ async function main() {
       await setDayTopics(tx, trainer, x.id, '2026-10-12', [a1], 'kept topic')
       const g = await attendanceGrid(tx, trainer, x.id, '2026-10-09', '2026-10-13')
       check('bulk grid: 5 days, the 12th already held', g.days.length === 5 && g.days.find((d) => d.date === '2026-10-12')?.held === true && g.days.find((d) => d.date === '2026-10-13')?.held === false)
-      check('bulk grid: the late joiner has no cell before joining, and the 12th shows what is marked', !(r2.id in g.marks['2026-10-09']) && g.marks['2026-10-12'][r1.id] === true)
+      check('bulk grid: the late joiner has no cell before joining, and the 12th shows what is marked', !(r2.id in g.marks['2026-10-09']) && g.marks['2026-10-12'][r1.id] === 'P')
       await throws(tx, 'bulk: a day ahead is refused', () => attendanceGrid(tx, trainer, x.id, '2026-10-09', '2099-01-01'), /today or an earlier day/)
       await throws(tx, 'bulk: changing an earlier day already marked needs "Change attendance"', () => saveAttendanceGrid(tx, trainer, x.id, [{ date: '2026-10-12', marks: [{ registrationId: r1.id, present: false }] }]), /Change attendance/)
       const saved = await saveAttendanceGrid(tx, trainer, x.id, [

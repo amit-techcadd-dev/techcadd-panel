@@ -70,7 +70,7 @@ export async function leaderboards(actor: Actor, p: Period, show: { admissions: 
         ), att as (
           select tb.trainer_id, avg(a.present::int) as pct, count(distinct s.id)::int as sessions
           from tb join class_sessions s on s.batch_id = tb.id and s.session_date between ${p.from}::date and ${p.to}::date
-          join attendance a on a.session_id = s.id group by 1
+          join attendance a on a.session_id = s.id and not a.on_leave group by 1
         ), tst as (
           select tb.trainer_id, avg(least(a.score::numeric / t.max_score, 1)) as pct, count(distinct t.id)::int as tests
           from tb join tests t on t.batch_id = tb.id and t.test_date between ${p.from}::date and ${p.to}::date
@@ -98,7 +98,7 @@ export async function leaderboards(actor: Actor, p: Period, show: { admissions: 
       const srows = (await tx.execute<{ id: string; reg_no: string; name: string; course: string; batch: string | null; branch: string | null; att: string | null; sessions: number; tst: string | null; tests: number }>(sql`
         with att as (
           select a.registration_id, avg(a.present::int) as pct, count(*)::int as sessions
-          from attendance a join class_sessions s on s.id = a.session_id where s.session_date between ${p.from}::date and ${p.to}::date
+          from attendance a join class_sessions s on s.id = a.session_id where not a.on_leave and s.session_date between ${p.from}::date and ${p.to}::date
           ${batchId ? sql`and s.batch_id = ${batchId}::uuid` : sql``} group by 1
         ), tst as (
           select a.registration_id, avg(least(a.score::numeric / t.max_score, 1)) as pct, count(*)::int as tests

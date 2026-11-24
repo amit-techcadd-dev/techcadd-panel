@@ -2,14 +2,16 @@
 // My Classes: the trainer's own panel. Pick a batch, then: Today's class (who is present and which syllabus topics
 // were taught, in one save), Syllabus (what is covered and when), Tests (title, date, total marks, then each
 // student's marks and a photo of the answer sheet), Notes (links / files for the batch's students and other
-// trainers), Calendar (every class held) and Students (attendance and average score).
+// trainers), Calendar (every class held) and Students (attendance and average score). Today also takes a student's
+// leave (L), and, with their ticks, a holiday with a remark (no class: not counted in attendance) and a stand-in
+// trainer for a day the batch's trainer is away (the stand-in then sees the class in their My Classes).
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { BookOpen, Camera, CalendarDays, CalendarRange, Check, ChevronLeft, ChevronRight, ClipboardCheck, ExternalLink, FileText, Link2, NotebookPen, Lock, Pencil, Plus, UserCheck, UserX, Users } from 'lucide-react'
+import { BookOpen, Camera, CalendarDays, CalendarOff, CalendarRange, Check, ChevronLeft, ChevronRight, ClipboardCheck, ExternalLink, FileText, Link2, NotebookPen, Lock, Pencil, Plus, Repeat, UserCheck, UserX, Users } from 'lucide-react'
 import {
   batchTeachingAction, createTestAction, deleteNoteAction, deleteTestAction, deleteTestFileAction, listNotesAction, loadRosterAction, saveClassAction, saveTestMarksAction,
   approveCapstoneAction, batchStudentSyllabusAction, setModuleCoveredAction, setStudentTopicsAction, setTopicCoveredAction, teachingCalendarAction,
-  setTopicsCoveredAction, setStudentsTopicsAction,
+  setTopicsCoveredAction, setStudentsTopicsAction, setClassHolidayAction, removeClassHolidayAction, standInTrainersAction, setStandInAction,
 } from '@/app/actions'
 import { BulkAttendance } from '@/components/bulk-attendance'
 import { DeleteButton } from '@/components/delete-button'
@@ -17,9 +19,15 @@ import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import { WEEKDAYS } from '@/components/timetable'
 import type { RosterRow } from '@/modules/academics/service'
+import type { ClassDayInfo, HolidayScope } from '@/modules/academics/class-days'
 import type { BatchTopic, CalendarDay, NoteRow, StudentSyllabus, TestRow } from '@/modules/teaching/service'
 
-type Batch = { id: string; name: string; course: string | null; department: string; members: number; timing: string | null; otherBranch: string | null; trainer?: string | null }
+type Batch = { id: string; name: string; course: string | null; department: string; members: number; timing: string | null; otherBranch: string | null; trainer?: string | null
+  /** a class of another trainer this person takes (stand-in): those days */
+  standIn?: string[] }
+/** the ticks for a day's exceptions: Attendance → Holidays / Stand-in trainer; head office may set a holiday for every branch */
+export type DayPowers = { holiday: boolean; standIn: boolean; everyBranch: boolean }
+type Mark = 'P' | 'A' | 'L'
 type Teaching = { courseId: string | null; syllabusFile: string | null; topics: BatchTopic[]; tests: TestRow[] }
 const TABS = [['today', "Today's class", ClipboardCheck], ['syllabus', 'Syllabus', BookOpen], ['tests', 'Tests & marks', NotebookPen], ['notes', 'Notes', FileText], ['calendar', 'Calendar', CalendarDays], ['students', 'Students', Users]] as const
 type Tab = (typeof TABS)[number][0]
@@ -36,20 +44,23 @@ const todayIso = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice
 const fmt = (d: string) => new Date(d.length > 10 ? d : `${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 
 /** manage: Class Management (other trainers' batches) instead of My Classes (one's own). */
-export function TrainerPanel({ batches, name, manage = false }: { batches: Batch[]; name: string; manage?: boolean }) {
+export function TrainerPanel({ batches, name, manage = false, powers = { holiday: false, standIn: false, everyBranch: false } }: { batches: Batch[]; name: string; manage?: boolean; powers?: DayPowers }) {
   const [batchId, setBatchId] = useState(batches[0]?.id ?? '')
   const [tab, setTab] = useState<Tab>('today')
   const [t, setT] = useState<Teaching | null>(null)
   const [roster, setRoster] = useState<RosterRow[]>([])
   const notify = useNotify()
   const batch = batches.find((b) => b.id === batchId)
+  // a class taken in place of its trainer: only that day (the latest one up to today); a day ahead waits
+  const standDay = batch?.standIn ? [...batch.standIn].reverse().find((d) => d <= todayIso()) ?? null : null
+  const waiting = !!batch?.standIn && !standDay
   const reload = async () => {
-    if (!batchId) return
-    const [a, r] = await Promise.all([batchTeachingAction(batchId), loadRosterAction(batchId, todayIso())])
+    if (!batchId || waiting) return
+    const [a, r] = await Promise.all([batchTeachingAction(batchId, standDay), loadRosterAction(batchId, standDay ?? todayIso())])
     if (a.ok) setT(a.data!); else notify(a.error)
     if (r.ok) setRoster(r.data!.rows)
   }
-  useEffect(() => { setT(null); void reload() }, [batchId]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setT(null); if (batch?.standIn) setTab('today'); void reload() }, [batchId]) // eslint-disable-line react-hooks/exhaustive-deps
   const covered = t?.topics.filter((x) => x.coveredOn).length ?? 0
 
   return (
@@ -63,6 +74,7 @@ export function TrainerPanel({ batches, name, manage = false }: { batches: Batch
               <button key={b.id} type="button" className={`tp-batch${b.id === batchId ? ' on' : ''}`} onClick={() => setBatchId(b.id)}>
                 <strong>{b.name}</strong><small>{b.course ?? b.department}</small>
                 <span>{b.members} student{b.members === 1 ? '' : 's'}{b.timing ? ` · ${b.timing}` : ''}{b.otherBranch ? ` · ${b.otherBranch}` : ''}{manage ? ` · ${b.trainer ?? 'no trainer yet'}` : ''}</span>
+                {b.standIn && <em className="tp-standin-tag"><Repeat size={11} /> Stand-in · {b.standIn.map((d) => fmt(d)).join(', ')}</em>}
               </button>
             ))}
           </div>
@@ -72,13 +84,14 @@ export function TrainerPanel({ batches, name, manage = false }: { batches: Batch
                 <div><h2>{batch.name}</h2><small>{batch.course ?? batch.department}{t ? ` · syllabus ${covered}/${t.topics.length} topics done` : ''}</small></div>
                 {t && t.topics.length > 0 && <div className="tp-prog"><i style={{ width: `${Math.round((covered / t.topics.length) * 100)}%` }} /></div>}
               </div>
+              {waiting ? <div className="tp-body"><p className="tp-note-line">You take this class in place of its trainer on {batch.standIn!.map((d) => fmt(d)).join(', ')}. It opens here on that day.</p></div> : <>
               <div className="cd-tabs" role="tablist">
-                {TABS.map(([k, l, I]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><I size={14} /> {l}</button>)}
+                {(batch.standIn ? TABS.filter(([k]) => k === 'today') : TABS).map(([k, l, I]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><I size={14} /> {l}</button>)}
               </div>
               <div className="tp-body">
                 {!t ? <p className="section-hint">Loading…</p> : (
                   <>
-                    {tab === 'today' && <TodayTab batchId={batchId} t={t} onSaved={(m) => { notify(m); void reload() }} />}
+                    {tab === 'today' && <TodayTab batchId={batchId} t={t} powers={powers} standDay={standDay} onSaved={(m) => { notify(m); void reload() }} />}
                     {tab === 'syllabus' && <SyllabusTab batchId={batchId} t={t} onChanged={reload} />}
                     {tab === 'tests' && <TestsTab batchId={batchId} t={t} roster={roster} onChanged={(m) => { if (m) notify(m); void reload() }} />}
                     {tab === 'notes' && <NotesTab batchId={batchId} batchName={batch.name} />}
@@ -87,6 +100,7 @@ export function TrainerPanel({ batches, name, manage = false }: { batches: Batch
                   </>
                 )}
               </div>
+              </>}
             </div>
           )}
         </>
@@ -96,8 +110,10 @@ export function TrainerPanel({ batches, name, manage = false }: { batches: Batch
 }
 
 /** "Everyone present" is the start: the trainer taps only who is absent. A student who joined after the day is left out. */
-function TodayTab({ batchId, t, onSaved }: { batchId: string; t: Teaching; onSaved: (m: string) => void }) {
+function TodayTab({ batchId, t, powers, standDay, onSaved }: { batchId: string; t: Teaching; powers: DayPowers; standDay: string | null; onSaved: (m: string) => void }) {
   const [many, setMany] = useState(false)
+  // a stand-in marks only the day they take the class
+  if (standDay) return <OneDay batchId={batchId} t={t} powers={powers} fixedDay={standDay} onSaved={onSaved} />
   return (
     <>
       <div className="tp-syl-mode" style={{ marginBottom: 10 }}>
@@ -107,15 +123,18 @@ function TodayTab({ batchId, t, onSaved }: { batchId: string; t: Teaching; onSav
         </div>
         <small>{many ? 'A grid of students × days: mark a whole week or month at once.' : 'Today’s (or one day’s) class: attendance and the topic taught.'}</small>
       </div>
-      {many ? <BulkAttendance batchId={batchId} onSaved={onSaved} /> : <OneDay batchId={batchId} t={t} onSaved={onSaved} />}
+      {many ? <BulkAttendance batchId={batchId} onSaved={onSaved} /> : <OneDay batchId={batchId} t={t} powers={powers} onSaved={onSaved} />}
     </>
   )
 }
 
-function OneDay({ batchId, t, onSaved }: { batchId: string; t: Teaching; onSaved: (m: string) => void }) {
-  const [date, setDate] = useState(todayIso())
+function OneDay({ batchId, t, powers, fixedDay, onSaved }: { batchId: string; t: Teaching; powers: DayPowers; fixedDay?: string; onSaved: (m: string) => void }) {
+  const [date, setDate] = useState(fixedDay ?? todayIso())
   const [rows, setRows] = useState<RosterRow[] | null>(null)
-  const [marks, setMarks] = useState<Record<string, boolean>>({})
+  const [day, setDay] = useState<ClassDayInfo | null>(null)
+  const [dayModal, setDayModal] = useState<'holiday' | 'standin' | null>(null)
+  const [bump, setBump] = useState(0)
+  const [marks, setMarks] = useState<Record<string, Mark>>({})
   const [picked, setPicked] = useState<string[]>([])
   const [extra, setExtra] = useState('')
   const [some, setSome] = useState(false) // the topics were taught only to some students
@@ -128,69 +147,98 @@ function OneDay({ batchId, t, onSaved }: { batchId: string; t: Teaching; onSaved
     loadRosterAction(batchId, date).then((r) => {
       if (!r.ok) return setError(r.error)
       setRows(r.data!.rows)
-      setMarks(Object.fromEntries(r.data!.rows.map((x) => [x.registrationId, x.present ?? true])))
+      setDay(r.data!.day)
+      setMarks(Object.fromEntries(r.data!.rows.map((x) => [x.registrationId, x.leave ? 'L' : x.present === false ? 'A' : 'P'])))
       setTaughtTo(r.data!.rows.filter((x) => !x.notJoined).map((x) => x.registrationId))
     })
     setPicked(t.topics.filter((x) => x.coveredOn === date).map((x) => x.id))
-  }, [batchId, date, t])
+  }, [batchId, date, t, bump])
   const next = t.topics.filter((x) => !x.coveredOn || x.coveredOn === date)
   const joined = (rows ?? []).filter((r) => !r.notJoined)
   const later = (rows ?? []).filter((r) => r.notJoined)
-  const present = joined.filter((r) => marks[r.registrationId]).length
-  const absent = joined.length - present
+  const present = joined.filter((r) => marks[r.registrationId] === 'P').length
+  const leave = joined.filter((r) => marks[r.registrationId] === 'L').length
+  const absent = joined.length - present - leave
+  const holiday = day?.holiday ?? null
   const saved = joined.some((r) => r.present != null)
   const shown = q.trim() ? joined.filter((r) => `${r.name} ${r.regNo}`.toLowerCase().includes(q.trim().toLowerCase())) : joined
-  const setAll = (v: boolean) => setMarks(Object.fromEntries(joined.map((x) => [x.registrationId, v])))
-  const mark = (id: string, v: boolean) => setMarks((m) => ({ ...m, [id]: v }))
+  const setAll = (v: Mark) => setMarks(Object.fromEntries(joined.map((x) => [x.registrationId, v])))
+  const mark = (id: string, v: Mark) => setMarks((m) => ({ ...m, [id]: v }))
   const shift = (d: number) => { const x = new Date(`${date}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + d); const iso = x.toISOString().slice(0, 10); if (iso <= todayIso()) setDate(iso) }
+  const dayChanged = (m: string) => { setDayModal(null); setBump((n) => n + 1); onSaved(m) }
   const save = () => start(async () => {
     setError('')
     if (some && picked.length && !taughtTo.length) return setError('Pick the students the topic was taught to')
-    const r = await saveClassAction(batchId, date, joined.map((x) => ({ registrationId: x.registrationId, present: marks[x.registrationId] ?? true })), picked, extra || null, some ? taughtTo : null)
+    const r = await saveClassAction(batchId, date, joined.map((x) => ({ registrationId: x.registrationId, present: (marks[x.registrationId] ?? 'P') === 'P', leave: marks[x.registrationId] === 'L' })), picked, extra || null, some ? taughtTo : null)
     if (!r.ok) return setError(r.error)
-    onSaved(`Class of ${fmt(date)} saved: ${present} present, ${absent} absent${picked.length ? `, ${picked.length} topic${picked.length === 1 ? '' : 's'} ticked${some ? ` for ${taughtTo.length} student${taughtTo.length === 1 ? '' : 's'}` : ''}` : ''}`)
+    onSaved(`Class of ${fmt(date)} saved: ${present} present, ${absent} absent${leave ? `, ${leave} on leave` : ''}${picked.length ? `, ${picked.length} topic${picked.length === 1 ? '' : 's'} ticked${some ? ` for ${taughtTo.length} student${taughtTo.length === 1 ? '' : 's'}` : ''}` : ''}`)
   })
   const initials = (n: string) => n.split(' ').map((w) => w[0]).slice(0, 2).join('')
   return (
     <div className="tp-today">
       <div className="tp-today-top">
+        {fixedDay ? <div className="tp-date"><strong>{fmt(fixedDay)}</strong><small className="section-hint">you take this class in place of its trainer</small></div> : (
         <div className="tp-date">
           <button type="button" className="filter-button icon-only" onClick={() => shift(-1)} aria-label="Day before"><ChevronLeft size={15} /></button>
           <input type="date" value={date} max={todayIso()} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="Class date" />
           <button type="button" className="filter-button icon-only" onClick={() => shift(1)} disabled={date >= todayIso()} aria-label="Next day"><ChevronRight size={15} /></button>
           {date !== todayIso() && <button type="button" className="link-button" onClick={() => setDate(todayIso())}>Today</button>}
-        </div>
+        </div>)}
         <div className="tp-tally">
           <span className="p"><strong>{present}</strong> present</span>
           <span className="a"><strong>{absent}</strong> absent</span>
+          {leave > 0 && <span className="l"><strong>{leave}</strong> on leave</span>}
           {later.length > 0 && <span className="n"><strong>{later.length}</strong> not joined yet</span>}
         </div>
       </div>
+      {(day?.standIn || (!fixedDay && (powers.holiday || powers.standIn))) && (
+        <div className="tp-dayline">
+          {day?.standIn ? <span><Repeat size={13} /> Taken by <strong>{day.standIn.name}</strong> (stand-in){day.standIn.note ? `: ${day.standIn.note}` : ''}</span> : <span className="section-hint">The batch’s own trainer takes this class.</span>}
+          {!fixedDay && <span className="row-actions">
+            {powers.standIn && !holiday && <button type="button" className="filter-button" onClick={() => setDayModal('standin')}><Repeat size={13} /> {day?.standIn ? 'Change stand-in' : 'Trainer away? Stand-in'}</button>}
+            {powers.holiday && !holiday && <button type="button" className="filter-button" onClick={() => setDayModal('holiday')}><CalendarOff size={13} /> Holiday…</button>}
+          </span>}
+        </div>
+      )}
+      {dayModal === 'holiday' && <HolidayModal batchId={batchId} day={date} everyBranch={powers.everyBranch} onClose={() => setDayModal(null)} onDone={dayChanged} />}
+      {dayModal === 'standin' && <StandInModal batchId={batchId} day={date} current={day?.standIn ?? null} onClose={() => setDayModal(null)} onDone={dayChanged} />}
+      {holiday ? (
+        <div className="tp-holiday">
+          <CalendarOff size={22} />
+          <div><strong>{fmt(date)} is a holiday</strong><span>{holiday.remark}{holiday.scope === 'branch' ? ' · the whole branch' : holiday.scope === 'all' ? ' · every branch' : ' · this batch'}</span>
+            <small>No class: it is not counted in anyone’s attendance, and no attendance is marked on it.</small></div>
+          {powers.holiday && holiday.id && (holiday.scope !== 'all' || powers.everyBranch) && (
+            <DeleteButton word="Not a holiday" label what={`the holiday of ${fmt(date)}`} text="The day becomes a class day again: attendance can be marked on it and it counts again." done="Holiday taken off" run={() => removeClassHolidayAction(holiday.id)} onDone={() => dayChanged(`${fmt(date)} is a class day again`)} />
+          )}
+        </div>
+      ) : <>
       {saved && <p className="tp-note-line">Attendance of {fmt(date)} is already saved: change it below and save again.</p>}
       <div className="tp-cols">
         <div className="tp-att">
           <div className="tp-att-head">
             <h3>Attendance</h3>
             <div className="tp-att-all">
-              <button type="button" className="filter-button" onClick={() => setAll(true)} disabled={!joined.length}><UserCheck size={14} /> All present</button>
-              <button type="button" className="filter-button" onClick={() => setAll(false)} disabled={!joined.length}><UserX size={14} /> All absent</button>
+              <button type="button" className="filter-button" onClick={() => setAll('P')} disabled={!joined.length}><UserCheck size={14} /> All present</button>
+              <button type="button" className="filter-button" onClick={() => setAll('A')} disabled={!joined.length}><UserX size={14} /> All absent</button>
             </div>
           </div>
-          <p className="section-hint tp-hint">Everyone starts as present: tap a student (or A) to mark them absent. Attendance counts from each student&apos;s joining date.</p>
+          <p className="section-hint tp-hint">Everyone starts as present: tap a student (or A) to mark them absent, or L for leave (an informed leave: the day is not held against them). Attendance counts from each student&apos;s joining date.</p>
           {joined.length > 8 && <input className="tp-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a student…" aria-label="Find a student" />}
           {!rows ? <p className="section-hint">Loading…</p> : !rows.length ? <p className="section-hint">No students in this batch yet.</p> : (
             <div className="tp-roll">
               {shown.map((r) => {
-                const on = !!marks[r.registrationId]
+                const v = marks[r.registrationId] ?? 'P'
+                const on = v === 'P'
                 return (
-                  <div key={r.registrationId} className={`tp-roll-row ${on ? 'p' : 'a'}`}>
-                    <button type="button" className="tp-roll-who" onClick={() => mark(r.registrationId, !on)} aria-label={`${r.name}: ${on ? 'present, tap for absent' : 'absent, tap for present'}`}>
+                  <div key={r.registrationId} className={`tp-roll-row ${v === 'P' ? 'p' : v === 'L' ? 'l' : 'a'}`}>
+                    <button type="button" className="tp-roll-who" onClick={() => mark(r.registrationId, on ? 'A' : 'P')} aria-label={`${r.name}: ${on ? 'present, tap for absent' : v === 'L' ? 'on leave, tap for present' : 'absent, tap for present'}`}>
                       <span className="tp-init">{initials(r.name)}</span>
                       <span><strong>{r.name}</strong><small>{r.regNo} · {r.pct}%{r.course ? ` · ${r.course}` : ''}</small></span>
                     </button>
                     <div className="tp-pa" role="group" aria-label={`Attendance of ${r.name}`}>
-                      <button type="button" className={on ? 'on p' : ''} aria-pressed={on} onClick={() => mark(r.registrationId, true)}>P</button>
-                      <button type="button" className={!on ? 'on a' : ''} aria-pressed={!on} onClick={() => mark(r.registrationId, false)}>A</button>
+                      <button type="button" className={v === 'P' ? 'on p' : ''} aria-pressed={v === 'P'} onClick={() => mark(r.registrationId, 'P')}>P</button>
+                      <button type="button" className={v === 'A' ? 'on a' : ''} aria-pressed={v === 'A'} onClick={() => mark(r.registrationId, 'A')}>A</button>
+                      <button type="button" className={v === 'L' ? 'on l' : ''} aria-pressed={v === 'L'} onClick={() => mark(r.registrationId, 'L')} title="On leave: the day is not held against them">L</button>
                     </div>
                   </div>
                 )
@@ -224,7 +272,7 @@ function OneDay({ batchId, t, onSaved }: { batchId: string; t: Teaching; onSaved
               <span>Taught to</span>
               <div className="seg tp-seg" role="radiogroup" aria-label="Taught to">
                 <button type="button" role="radio" aria-checked={!some} className={!some ? 'on' : ''} onClick={() => setSome(false)}>Whole batch</button>
-                <button type="button" role="radio" aria-checked={some} className={some ? 'on' : ''} onClick={() => { setSome(true); setTaughtTo(joined.filter((r) => marks[r.registrationId]).map((r) => r.registrationId)) }}>Only some students</button>
+                <button type="button" role="radio" aria-checked={some} className={some ? 'on' : ''} onClick={() => { setSome(true); setTaughtTo(joined.filter((r) => marks[r.registrationId] === 'P').map((r) => r.registrationId)) }}>Only some students</button>
               </div>
               {some && (
                 <div className="tp-to-list">
@@ -242,10 +290,81 @@ function OneDay({ batchId, t, onSaved }: { batchId: string; t: Teaching; onSaved
       </div>
       <Err msg={error} />
       <div className="tp-savebar">
-        <span><strong>{present}</strong>/{joined.length} present</span>
+        <span><strong>{present}</strong>/{joined.length} present{leave ? ` · ${leave} on leave` : ''}</span>
         <button type="button" className="button primary" disabled={pending || !rows} onClick={save}><Check size={15} /> {pending ? 'Saving…' : saved ? 'Update class' : 'Save class'}</button>
       </div>
+      </>}
+      {holiday && <Err msg={error} />}
     </div>
+  )
+}
+
+/** A day with no class, with a remark: this batch, the whole branch, or (head office) every branch. Days ahead too. */
+function HolidayModal({ batchId, day, everyBranch, onClose, onDone }: { batchId: string; day: string; everyBranch: boolean; onClose: () => void; onDone: (m: string) => void }) {
+  const [f, setF] = useState<{ day: string; scope: HolidayScope; remark: string }>({ day, scope: 'branch', remark: '' })
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  const scopes: [HolidayScope, string][] = [['batch', 'Only this batch'], ['branch', 'Every batch of the branch'], ...(everyBranch ? [['all', 'Every branch'] as [HolidayScope, string]] : [])]
+  return (
+    <Modal title="Mark a holiday" onClose={onClose}>
+      <div className="form-grid" style={{ display: 'grid', gap: 12 }}>
+        <p className="section-hint">No class that day: it is not a class day, so it does not count in anyone’s attendance, and no attendance is marked on it.</p>
+        <label>Day<input type="date" value={f.day} onChange={(e) => e.target.value && setF({ ...f, day: e.target.value })} /></label>
+        <div className="seg tp-seg" role="radiogroup" aria-label="Holiday for">
+          {scopes.map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={f.scope === k} className={f.scope === k ? 'on' : ''} onClick={() => setF({ ...f, scope: k })}>{l}</button>)}
+        </div>
+        <label>Remark (why there is no class)<input value={f.remark} maxLength={300} autoFocus placeholder="e.g. Diwali, Gurpurab, trainer training day" onChange={(e) => setF({ ...f, remark: e.target.value })} /></label>
+        <Err msg={error} />
+        <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
+          <button type="button" className="button" onClick={onClose}>Cancel</button>
+          <button type="button" className="button primary" disabled={pending || f.remark.trim().length < 2} onClick={() => start(async () => {
+            setError('')
+            const r = await setClassHolidayAction({ batchId, ...f })
+            if (!r.ok) return setError(r.error ?? 'Could not save')
+            onDone(`${fmt(f.day)} is a holiday${f.scope === 'all' ? ' in every branch' : f.scope === 'branch' ? ' for the whole branch' : ' for this batch'}: ${f.remark.trim()}`)
+          })}><CalendarOff size={14} /> {pending ? 'Saving…' : 'Mark holiday'}</button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+/** The trainer who takes the class that day in place of the batch's trainer (or none again). Days ahead too. */
+function StandInModal({ batchId, day, current, onClose, onDone }: { batchId: string; day: string; current: ClassDayInfo['standIn']; onClose: () => void; onDone: (m: string) => void }) {
+  const [trainers, setTrainers] = useState<{ id: string; name: string }[] | null>(null)
+  const [f, setF] = useState({ day, trainerId: current?.id ?? '', note: current?.note ?? '' })
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  useEffect(() => { standInTrainersAction().then((r) => r.ok ? setTrainers(r.data!) : setError(r.error)) }, [])
+  const go = (trainerId: string | null) => start(async () => {
+    setError('')
+    const r = await setStandInAction({ batchId, day: f.day, trainerId, note: f.note || null })
+    if (!r.ok) return setError(r.error ?? 'Could not save')
+    const who = trainers?.find((x) => x.id === trainerId)?.name
+    onDone(trainerId ? `${who ?? 'The stand-in'} takes the class of ${fmt(f.day)}` : `Stand-in taken off: the batch’s own trainer takes the class of ${fmt(f.day)}`)
+  })
+  return (
+    <Modal title="Stand-in trainer" onClose={onClose}>
+      <div className="form-grid" style={{ display: 'grid', gap: 12 }}>
+        <p className="section-hint">The batch’s trainer is away: pick who takes the class that day. They see the class in their My Classes and mark that day’s attendance and topics.</p>
+        <label>Day<input type="date" value={f.day} onChange={(e) => e.target.value && setF({ ...f, day: e.target.value })} /></label>
+        <label>Trainer who takes the class
+          <select value={f.trainerId} onChange={(e) => setF({ ...f, trainerId: e.target.value })} disabled={!trainers}>
+            <option value="">{trainers ? 'Pick a trainer…' : 'Loading…'}</option>
+            {(trainers ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+        </label>
+        <label>Remark (optional)<input value={f.note} maxLength={300} placeholder="e.g. trainer on leave, trainer unwell" onChange={(e) => setF({ ...f, note: e.target.value })} /></label>
+        <Err msg={error} />
+        <div className="row-actions" style={{ justifyContent: 'space-between' }}>
+          {current && f.day === day ? <button type="button" className="button" disabled={pending} onClick={() => go(null)}>Remove stand-in</button> : <span />}
+          <span className="row-actions">
+            <button type="button" className="button" onClick={onClose}>Cancel</button>
+            <button type="button" className="button primary" disabled={pending || !f.trainerId} onClick={() => go(f.trainerId)}><Repeat size={14} /> {pending ? 'Saving…' : 'Set stand-in'}</button>
+          </span>
+        </div>
+      </div>
+    </Modal>
   )
 }
 

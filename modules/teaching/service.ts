@@ -12,6 +12,7 @@ import { can } from '@/lib/auth/permissions'
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
 import { MAX_DOC_BYTES, sniffMime } from '@/modules/documents/service'
 import { monthIST } from '@/lib/ist'
+import { standsIn } from '@/modules/academics/class-days'
 import { mailButton } from '@/lib/notify/layout'
 import { fillTemplate, resolveTemplate } from '@/modules/templates/service'
 
@@ -188,11 +189,13 @@ export async function syllabusFile(tx: Tx, courseId: string) {
 // ---- a batch's teaching
 
 type BatchRef = { id: string; branch_id: string; course_id: string | null; trainer_id: string | null; name: string }
-async function teachBatch(tx: Tx, actor: Actor, batchId: string): Promise<BatchRef> {
+/** The batch, if this person teaches it: every batch, their own, or (on that day, else today) one they stand in for. */
+async function teachBatch(tx: Tx, actor: Actor, batchId: string, day?: string): Promise<BatchRef> {
   if (!canTeach(actor)) throw new Error('Forbidden: teaching')
   const [b] = (await tx.execute<BatchRef>(sql`select id, branch_id, course_id, trainer_id, name from batches where id = ${uuid.parse(batchId)}`)).rows
   if (!b) throw new Error('Batch not found')
-  if (!can(actor, 'all', 'batch') && b.trainer_id !== actor.userId) throw new Error('Forbidden: this is not your batch')
+  if (!can(actor, 'all', 'batch') && b.trainer_id !== actor.userId && !(await standsIn(tx, actor.userId, b.id, day)))
+    throw new Error(day ? 'Forbidden: this is not your batch on that day' : 'Forbidden: this is not your batch')
   return b
 }
 
@@ -203,8 +206,8 @@ export type TestRow = { id: string; title: string; date: string; maxScore: numbe
 export type NoteRow = { id: string; title: string; body: string | null; url: string | null; fileName: string | null; size: number | null; batch: string | null; batchId: string | null; shareStudents: boolean; shareTrainers: boolean; by: string | null; mine: boolean; at: string }
 
 /** The batch's syllabus with what is covered (and when), its tests with every student's marks. */
-export async function batchTeaching(tx: Tx, actor: Actor, batchId: string) {
-  const b = await teachBatch(tx, actor, batchId)
+export async function batchTeaching(tx: Tx, actor: Actor, batchId: string, day?: string | null) {
+  const b = await teachBatch(tx, actor, batchId, day ? isoDate.parse(day) : undefined)
   const topics = b.course_id ? (await tx.execute<{ id: string; module: string | null; title: string; details: string | null; sort_order: number; covered_on: string | null; confirmed: number }>(sql`
     select t.id, t.module, t.title, t.details, t.sort_order, bt.covered_on::text,
       (select count(*)::int from student_topics st join batch_members m on m.registration_id = st.registration_id where m.batch_id = ${b.id} and st.topic_id = t.id) as confirmed
@@ -230,8 +233,8 @@ export async function batchTeaching(tx: Tx, actor: Actor, batchId: string) {
  * forStudents: the topics were taught only to these students (ticked for each of them, not for the whole batch).
  */
 export async function setDayTopics(tx: Tx, actor: Actor, batchId: string, date: string, topicIds: string[], extra?: string | null, forStudents?: string[] | null) {
-  const b = await teachBatch(tx, actor, batchId)
   const d = isoDate.parse(date)
+  const b = await teachBatch(tx, actor, batchId, d)
   const ids = z.array(uuid).max(50).parse(topicIds)
   const titles = ids.length ? (await tx.execute<{ id: string; title: string }>(sql`select id, title from course_topics where course_id = ${b.course_id}::uuid and id in (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)})`)).rows : []
   if (titles.length !== ids.length) throw new Error('A topic is not in this course’s syllabus')
@@ -760,8 +763,8 @@ export async function studentHelp(tx: Tx, actor: Actor, registrationId: string):
 
 /** The class of a day (made when there is none) without touching the topics recorded for it: bulk attendance. */
 export async function ensureSession(tx: Tx, actor: Actor, batchId: string, date: string) {
-  const b = await teachBatch(tx, actor, batchId)
   const d = isoDate.parse(date)
+  const b = await teachBatch(tx, actor, batchId, d)
   const [s] = (await tx.execute<{ id: string }>(sql`
     insert into class_sessions (batch_id, branch_id, session_date, created_by) values (${b.id}, ${b.branch_id}, ${d}, ${actor.userId})
     on conflict (batch_id, session_date) do update set session_date = excluded.session_date returning id`)).rows

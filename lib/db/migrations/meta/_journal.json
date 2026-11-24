@@ -1058,6 +1058,13 @@
       "when": 1795415520000,
       "tag": "0130u_unjoin_deleted_registrations",
       "breakpoints": true
+    },
+    {
+      "idx": 151,
+      "version": "7",
+      "when": 1795415540000,
+      "tag": "0130v_class_days_off",
+      "breakpoints": true
     }
   ]
 }

@@ -9,7 +9,9 @@ import { feeSchedule } from '../fees/service'
 import { UUID } from '@/lib/auth/acting'
 
 export type StudyBatch = { name: string; days: number[] | null; start: string | null; end: string | null; timing: string | null; room: string | null; trainer: string | null; trainerEmail: string | null }
-export type StudyClass = { date: string; present: boolean; topic: string | null; batch: string }
+export type StudyClass = { date: string; present: boolean; topic: string | null; batch: string
+  /** on leave that day: not held against them */
+  leave?: boolean }
 export type StudyGrade = { kind: 'assignment' | 'test' | 'capstone'; title: string; score: number | null; maxScore: number | null; approved: boolean; at: string; sheetDocId: string | null
   /** capstone: what the project was built with */
   tools: string | null }
@@ -57,10 +59,10 @@ export async function myStudy(tx: Tx, actor: Actor): Promise<Study[]> {
         u.name as trainer, u.email as trainer_email
       from batch_members m join batches b on b.id = m.batch_id left join users u on u.id = b.trainer_id
       where m.registration_id in (${idList}) and b.is_active order by b.start_time nulls last, b.name`)).rows,
-    classes: (await sys.execute<{ registration_id: string; date: string; present: boolean; topic: string | null; batch: string }>(sql`
-      select a.registration_id, s.session_date::text as date, a.present, s.topic, b.name as batch
+    classes: (await sys.execute<{ registration_id: string; date: string; present: boolean; leave: boolean; topic: string | null; batch: string }>(sql`
+      select a.registration_id, s.session_date::text as date, a.present, a.on_leave as leave, s.topic, b.name as batch
       from attendance a join class_sessions s on s.id = a.session_id join batches b on b.id = s.batch_id
-      where a.registration_id in (${idList}) order by s.session_date desc`)).rows,
+      where a.registration_id in (${idList}) and app_class_holiday(s.batch_id, s.session_date) is null order by s.session_date desc`)).rows,
     letters: (await sys.execute<{ registration_id: string; id: string; ref_no: string; status: string; offer_issued_at: string | null; completed_at: string | null }>(sql`
       select registration_id, id, ref_no, status, offer_issued_at, completed_at from internships where registration_id in (${idList}) order by created_at`)).rows,
   }))
@@ -88,7 +90,7 @@ export async function myStudy(tx: Tx, actor: Actor): Promise<Study[]> {
   for (const r of regs) {
     const b = hidden.branches.find((x) => x.id === r.branch_id)
     const from = r.joining_date ?? r.enrollment_date // attendance counts from the joining date
-    const classes = hidden.classes.filter((c) => c.registration_id === r.id && c.date >= from).map((c) => ({ date: c.date, present: c.present, topic: c.topic, batch: c.batch }))
+    const classes = hidden.classes.filter((c) => c.registration_id === r.id && c.date >= from).map((c) => ({ date: c.date, present: c.present, leave: c.leave, topic: c.topic, batch: c.batch }))
     const present = classes.filter((c) => c.present).length
     const sched = await feeSchedule(tx, actor, r.id).catch(() => null)
     out.push({
