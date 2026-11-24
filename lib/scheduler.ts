@@ -28,7 +28,7 @@ async function tick() {
     const cfg = (await getConfig('jobs')).config
     if (cfg.scheduler !== 'panel') return
     const now = ist()
-    for (const key of ['reminders', 'reconcile', 'purge', 'escalations', 'daily_report'] as JobKey[]) {
+    for (const key of ['reminders', 'reconcile', 'purge', 'escalations', 'daily_report', 'leavers'] as JobKey[]) {
       const j = cfg[key]
       if (!j?.enabled || !/^\d{2}:\d{2}$/.test(j.time) || now.time < j.time) continue
       const client = await pool.connect()

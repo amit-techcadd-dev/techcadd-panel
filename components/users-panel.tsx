@@ -1,8 +1,11 @@
 'use client'
 import Link from 'next/link'
+import { EmployeeForm, ShiftDays, type HrCan } from '@/components/hr-employees'
+import type { EmployeeRow } from '@/modules/hr/employees'
+import { formatShift } from '@/modules/hr/days'
 
 import { useState, useTransition } from 'react'
-import { Building2, KeyRound, Plus, Power, PowerOff, ShieldCheck, X } from 'lucide-react'
+import { Building2, KeyRound, Plus, Power, PowerOff, ShieldCheck, X, IdCard, CalendarClock } from 'lucide-react'
 import { createPartnerAction } from '@/app/b2b-actions'
 import { createUserAction, deleteUserAction, resetUserPasswordAction, setHomeBranchAction, setStaffAccessAction, setUserActiveAction, setUserRolesAction, shareStaffAction, unshareStaffAction, type NewMember } from '@/app/actions'
 
@@ -21,21 +24,32 @@ import { bulkDeleteUsersAction } from '@/app/bulk-actions'
 /** A role this viewer may hand out (computed on the server: no privilege escalation). */
 export type RoleOpt = { key: string; name: string; kind: string; description: string | null; grantable: boolean; /** works without a branch */ noBranch?: boolean }
 
-export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canStaffLogins = canCreate, canPartner = false, canEdit, can = { roles: canEdit, password: canEdit, status: canEdit, delete: canEdit }, canBranches, currentUserId, actingBranchId, canProfile = false, notify }: {
+export function UsersPanel({ rows, hr = [], hrCan, today = '', roles, branches, isSuper, canCreate, canStaffLogins = canCreate, canPartner = false, canHr = false, canLeave = false, openAdd = false, presetCard = '', canEdit, can = { roles: canEdit, password: canEdit, status: canEdit, delete: canEdit }, canBranches, currentUserId, actingBranchId, canProfile = false, notify }: {
   /** "See staff performance": the name opens the person's page */
   canProfile?: boolean
+
   rows: StaffRow[]; roles: RoleOpt[]; branches: { id: string; code: string; name: string; status?: string }[]; isSuper: boolean; canCreate: boolean; canEdit: boolean
   /** each power over a login is its own tick (Users & staff) */
   can?: { roles: boolean; password: boolean; status: boolean; delete: boolean }
   /** Head office: may add or remove the other branches a staff member works in. */
   canBranches: boolean
   currentUserId: string; actingBranchId: string | null; notify: (m: string) => void
-  /** "Add" (staff logins) and B2B "Onboard partners": a B2B partner can be added here too (made exactly as on the B2B Partners page) */
-  canStaffLogins?: boolean; canPartner?: boolean
+  /** "Add staff" (any role) vs only "Add employees" (HR: role Employee with an HR profile) */
+  canStaffLogins?: boolean; canHr?: boolean; canLeave?: boolean
+  /** B2B "Onboard partners": a B2B partner can be added here too (made exactly as on the B2B Partners page) */
+  canPartner?: boolean
+  /** HR ("See" in HR): each person's employee profile, shown and edited in this same list */
+  hr?: EmployeeRow[]; hrCan?: HrCan; today?: string
+  /** opened from HR → Employees (a tapped card): the Add staff form opens with the card filled in */
+  openAdd?: boolean; presetCard?: string
 }) {
   const router = useNavRouter()
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState(openAdd && canCreate)
   const [editing, setEditing] = useState<StaffRow | null>(null)
+  const [hrEdit, setHrEdit] = useState<EmployeeRow | null>(null)
+  const [hrShifts, setHrShifts] = useState<EmployeeRow | null>(null)
+  const hrOf = new Map(hr.map((e) => [e.userId, e]))
+  const showHr = hr.length > 0
   const [branching, setBranching] = useState<StaffRow | null>(null)
   const [created, setCreated] = useState<NewMember | null>(null)
   const [pending, start] = useTransition()
@@ -85,7 +99,7 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canStaff
         {picks && <UsersBulk sel={sel} canExport={canExportPicked} canStatus={bulkStatus} del={bulkDel ? bulkDeleteUsersAction : undefined} label={(id) => rows.find((u) => u.id === id)?.name ?? ''} notify={notify} onDone={() => router.refresh()} />}
         <div className="table-scroll">
           <table>
-            <thead><tr>{picks && <SelectAllTh sel={sel} />}<SortTh list={list} k="name">Name</SortTh><SortTh list={list} k="email">Email</SortTh><th>Roles</th><SortTh list={list} k="branch">Branch</SortTh><SortTh list={list} k="status">Status</SortTh><th /></tr></thead>
+            <thead><tr>{picks && <SelectAllTh sel={sel} />}<SortTh list={list} k="name">Name</SortTh><SortTh list={list} k="email">Email</SortTh><th>Roles</th>{showHr && <th>Employee</th>}<SortTh list={list} k="branch">Branch</SortTh><SortTh list={list} k="status">Status</SortTh><th /></tr></thead>
             <tbody>
               {list.rows.map((u) => (
                 <tr key={u.id} className={sel.isOn(u.id) ? 'row-picked' : undefined}>
@@ -93,6 +107,11 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canStaff
                   <td>{canProfile && !u.roles.includes('student') ? <Link href={`/users/${u.id}`} prefetch={false} className="lead-name-link" title="Open: everything this person did (leads, admissions, classes, students…)"><strong>{u.name}</strong></Link> : <strong>{u.name}</strong>}{u.phone && <small style={{ display: 'block' }}>{u.phone}</small>}</td>
                   <td>{u.email}</td>
                   <td style={{ whiteSpace: 'normal', maxWidth: 260 }}>{u.roles.map(label).join(', ')}</td>
+                  {showHr && <td style={{ whiteSpace: 'normal', maxWidth: 220 }}>{(() => { const e = hrOf.get(u.id); return e ? (<div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+                    <div><strong className="mono">{e.empCode}</strong>{e.cardUid ? <small style={{ display: 'block' }} className="mono">Card {e.cardUid}</small> : <small style={{ display: 'block', color: '#b45309' }}>No card</small>}<small style={{ display: 'block' }}>{formatShift({ start: e.shiftStart, end: e.shiftEnd })}{e.designation ? ` · ${e.designation}` : ''}</small></div>
+                    {hrCan && (hrCan.update || hrCan.leave || hrCan.pii) && <button type="button" className="filter-button icon-only" title="Employee details: code, card, shift, dates, personal file" aria-label={`Employee details of ${u.name}`} onClick={() => setHrEdit(e)}><IdCard size={14} /></button>}
+                    {hrCan?.update && <button type="button" className="filter-button icon-only" title="Special shifts on some days" aria-label={`Special shifts of ${u.name}`} onClick={() => setHrShifts(e)}><CalendarClock size={14} /></button>}
+                  </div>) : <small style={{ color: '#8b98aa' }}>—</small> })()}</td>}
                   <td style={{ whiteSpace: 'normal', maxWidth: 220 }}>
                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
                       <div>{branchOf(u)}{u.alsoBranches.length > 0 && <small style={{ display: 'block', marginTop: 3 }} title={u.alsoBranches.map((b) => `${b.code} — ${b.name}`).join(', ')}>Also works in: {u.alsoBranches.map((b) => b.code).join(', ')}</small>}</div>
@@ -109,14 +128,16 @@ export function UsersPanel({ rows, roles, branches, isSuper, canCreate, canStaff
                   </div>)}</td>
                 </tr>
               ))}
-              {!list.rows.length && <tr><td colSpan={picks ? 7 : 6} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No staff match these filters.' : 'No staff yet.'}</td></tr>}
+              {!list.rows.length && <tr><td colSpan={(picks ? 7 : 6) + (showHr ? 1 : 0)} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No staff match these filters.' : 'No staff yet.'}</td></tr>}
             </tbody>
           </table>
         </div>
         <Pager size={list.size} setSize={list.setSize} page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={false} setPage={list.setPage} noun="people" />
       </div>
-      {adding && <StaffForm roles={addable} branches={branches} isSuper={isSuper} defaultBranch={actingBranchId} onClose={() => setAdding(false)} onCreated={(c) => { setAdding(false); setCreated(c) }} />}
+      {adding && <StaffForm roles={addable} branches={branches} isSuper={isSuper} defaultBranch={actingBranchId} onClose={() => setAdding(false)} onCreated={(c) => { setAdding(false); setCreated(c) }} canStaffLogins={canStaffLogins || canPartner} canHr={canHr} canLeave={canLeave} presetCard={presetCard} />}
       {branching && <BranchesForm user={branching} branches={branches} onClose={() => setBranching(null)} notify={notify} onChanged={() => router.refresh()} />}
+      {hrEdit && hrCan && <EmployeeForm row={hrEdit} can={hrCan} onClose={() => setHrEdit(null)} onDone={() => { setHrEdit(null); router.refresh() }} />}
+      {hrShifts && <ShiftDays emp={hrShifts} today={today} onClose={() => setHrShifts(null)} />}
       {editing && <RolesForm user={editing} roles={grantable} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
       {resetInfo && (
         <Modal title="Password reset" onClose={() => setResetInfo(null)}>
@@ -159,11 +180,12 @@ function RolePicks({ roles, picked, setPicked }: { roles: RoleOpt[]; picked: str
   )
 }
 
-function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated }: {
+function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated, canStaffLogins = true, canHr = false, canLeave = false, presetCard = '' }: {
   roles: RoleOpt[]; branches: { id: string; code: string; name: string }[]; isSuper: boolean; defaultBranch: string | null
   onClose: () => void; onCreated: (c: NewMember) => void
+  canStaffLogins?: boolean; canHr?: boolean; canLeave?: boolean; presetCard?: string
 }) {
-  const [picked, setPickedRaw] = useState<string[]>([])
+  const [picked, setPickedRaw] = useState<string[]>(canStaffLogins ? [] : ['employee'])
   // B2B Partner is a role of its own: picking it drops the staff roles, picking a staff role drops it
   const setPicked = (keys: string[]) => setPickedRaw((cur) => {
     const added = keys.filter((k) => !cur.includes(k))
@@ -172,6 +194,10 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
     return keys
   })
   const partner = picked.length === 1 && picked[0] === 'b2b_partner'
+  // one source of truth: every staff login of a branch is an employee (the database gives it its HR profile); only the
+  // kiosk's own login is not. The HR details below are filled in here, by whoever may add employees.
+  const kioskOnly = picked.length > 0 && picked.every((k) => k === 'attendance_kiosk')
+  const isEmp = canHr && !kioskOnly && !picked.some((k) => roles.find((r) => r.key === k)?.kind === 'super')
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   const superPicked = picked.some((k) => roles.find((r) => r.key === k)?.kind === 'super')
@@ -190,8 +216,9 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
       })
       return
     }
+    const hr = isEmp ? { empCode: g('empCode'), cardUid: g('cardUid') || null, designation: g('designation') || null, department: g('department') || null, joiningDate: g('joiningDate') || null, shiftStart: g('shiftStart'), shiftEnd: g('shiftEnd'), paidLeavesYear: g('paidLeavesYear') || null } : null
     start(async () => {
-      const res = await createUserAction({ name: String(fd.get('name') ?? ''), email: String(fd.get('email') ?? ''), phone: String(fd.get('phone') ?? '') || null, roles: picked, branchId: String(fd.get('branch') ?? '') || null })
+      const res = await createUserAction({ name: String(fd.get('name') ?? ''), email: String(fd.get('email') ?? ''), phone: String(fd.get('phone') ?? '') || null, roles: picked, branchId: String(fd.get('branch') ?? '') || null }, hr)
       if (!res.ok) return setError(res.error)
       onCreated(res.data!)
     })
@@ -208,7 +235,7 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
           ) : (
             <label key="branch">Branch / centre<span className="required-mark">*</span><select name="branch" required defaultValue={defaultBranch ?? ''}><option value="" disabled>Select branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</select></label>
           ))}
-          <RolePicks roles={roles} picked={picked} setPicked={setPicked} />
+          {canStaffLogins ? <RolePicks roles={roles} picked={picked} setPicked={setPicked} /> : <p className="subheading" style={{ gridColumn: '1 / -1' }}>Role: <strong>Employee</strong> (their own attendance, leaves, tasks and weekly report). Other roles are given by someone who may add staff.</p>}
         </div>
         {partner && (
           <fieldset className="form-grid" style={{ marginTop: 14, border: '1px solid var(--line, #e5e7eb)', borderRadius: 12, padding: '10px 14px' }}>
@@ -220,6 +247,21 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
             <label>State<input name="state" maxLength={80} /></label>
             <label style={{ gridColumn: '1 / -1' }}>Address<input name="address" maxLength={300} /></label>
             <label>Commission %<input name="commissionPct" type="number" min={0} max={100} step={0.5} placeholder="Default %" /></label>
+          </fieldset>
+        )}
+        {canHr && picked.length > 0 && !partner && (
+          <fieldset className="form-grid" style={{ marginTop: 14, border: '1px solid var(--line, #e5e7eb)', borderRadius: 12, padding: '10px 14px' }}>
+            <legend style={{ padding: '0 6px', fontWeight: 600 }}>Employee (HR)</legend>
+            {!isEmp ? <p className="subheading" style={{ gridColumn: '1 / -1' }}>{kioskOnly ? 'The kiosk’s own login is not an employee.' : 'Head office logins are not employees of a branch.'}</p> : <>
+              <label>Employee code<input name="empCode" placeholder="Left empty: made for you, e.g. TST-004" /></label>
+              <label>RFID card<input name="cardUid" defaultValue={presetCard} placeholder="Tap it on a reader, or type it" /></label>
+              <label>Designation<input name="designation" /></label>
+              <label>Department<input name="department" /></label>
+              <label>Joining date<input name="joiningDate" type="date" /></label>
+              <label>Shift starts<span className="required-mark">*</span><input name="shiftStart" type="time" required defaultValue="09:00" /></label>
+              <label>Shift ends<span className="required-mark">*</span><input name="shiftEnd" type="time" required defaultValue="18:00" /></label>
+              {canLeave && <label>Paid leaves a year<input name="paidLeavesYear" type="number" min={0} max={365} step={0.5} placeholder="Branch’s number" /></label>}
+            </>}
           </fieldset>
         )}
         <Err msg={error} />

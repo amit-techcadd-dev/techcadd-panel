@@ -1065,6 +1065,83 @@
       "when": 1795415540000,
       "tag": "0130v_class_days_off",
       "breakpoints": true
+    },
+    {
+      "idx": 152,
+      "version": "7",
+      "when": 1795500800000,
+      "tag": "0131_hr",
+      "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1795587200000,
+      "tag": "0132_hr_attendance_delete",
+      "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1795673600000,
+      "tag": "0133_hr_ssot",
+      "breakpoints": true
+    },
+    {
+      "idx": 155,
+      "version": "7",
+      "when": 1795760000000,
+      "tag": "0134_hr_corrections",
+      "breakpoints": true
+    },
+    {
+      "idx": 156,
+      "version": "7",
+      "when": 1795846400000,
+      "tag": "0135_hr_leave_types",
+      "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1795932800000,
+      "tag": "0136_hr_employee_file",
+      "breakpoints": true
+    },
+    {
+      "idx": 158,
+      "version": "7",
+      "when": 1796019200000,
+      "tag": "0137_hr_payroll",
+      "breakpoints": true
+    },
+    {
+      "idx": 159,
+      "version": "7",
+      "when": 1796105600000,
+      "tag": "0138_hr_weekly_summary",
+      "breakpoints": true
+    },
+    {
+      "idx": 160,
+      "version": "7",
+      "when": 1796192000000,
+      "tag": "0139_hr_head_office_leave_chain",
+      "breakpoints": true
+    },
+    {
+      "idx": 161,
+      "version": "7",
+      "when": 1796278400000,
+      "tag": "0140_hr_groups",
+      "breakpoints": true
+    },
+    {
+      "idx": 162,
+      "version": "7",
+      "when": 1796364800000,
+      "tag": "0141_hr_face_attendance",
+      "breakpoints": true
     }
   ]
 }

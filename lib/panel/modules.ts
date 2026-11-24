@@ -5,6 +5,7 @@ type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
   | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Class Management' | 'Class Ratings' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'B2B Partners' | 'Lead Categories' | 'Transferred Leads' | 'Team Progress' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students' | 'Student Requests'
   | 'Fees' | 'Collection' | 'Expenses' | 'Students' | 'Courses' | 'Reports' | 'Graphs' | 'Compare' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Print Certificates' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Seminars & Workshops' | 'Campus Connect' | 'College Leads' | 'Certificate Designs' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Bulk WhatsApp' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Money Check' | 'Old System Import' | 'Bulk Upload' | 'Settings'
+  | 'My HR' | 'Tasks' | 'Weekly Reports' | 'Employees' | 'Staff Attendance' | 'Leaves' | 'Payroll' | 'Teams' | 'Face Enrolment'
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
   { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
@@ -54,6 +55,16 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Campus Connect', path: '/campus-connect', group: 'Events', allowed: (ok) => ok('read', 'campus') },
   { key: 'College Leads', path: '/college-leads', group: 'Events', allowed: (ok) => ok('read', 'collegelead') },
   { key: 'Certificate Designs', path: '/certificate-designs', group: 'Events', allowed: (ok) => ok('read', 'certdesign') },
+  // HR & team: everyone's own attendance, leaves and weekly report (My HR) and tasks; HR's employees, attendance and leaves
+  { key: 'My HR', path: '/my-hr', group: 'HR', allowed: () => true },
+  { key: 'Tasks', path: '/tasks', group: 'HR', allowed: () => true },
+  { key: 'Weekly Reports', path: '/weekly-reports', group: 'HR', allowed: (ok) => ok('read', 'weeklyreport') || ok('approve', 'weeklyreport') },
+  { key: 'Employees', path: '/hr/employees', group: 'HR', allowed: (ok) => ok('read', 'staff') },
+  { key: 'Staff Attendance', path: '/hr/attendance', group: 'HR', allowed: (ok) => ok('read', 'staff') },
+  { key: 'Leaves', path: '/hr/leaves', group: 'HR', allowed: (ok) => ok('read', 'staff') || ok('approve', 'staff') },
+  { key: 'Payroll', path: '/hr/payroll', group: 'HR', allowed: (ok) => ok('read', 'payroll') },
+  { key: 'Face Enrolment', path: '/hr/faces', group: 'HR', allowed: (ok) => ok('update', 'staff') },
+  { key: 'Teams', path: '/hr/teams', group: 'HR', allowed: (ok) => ok('read', 'staff') || ok('members', 'staff') },
   // Reports: the numbers, charts and the day-by-day calendar of the admissions work.
   { key: 'Collection', path: '/collection', group: 'Reports', allowed: (ok) => ok('read', 'fee') },
   // money going out (by branch and category, with proof); collections minus expenses = net profit
@@ -91,7 +102,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Settings', path: '/settings', group: 'Administration', allowed: () => true },
 ]
 /** What the menu and the breadcrumb show, where it differs from the key. */
-export const LABEL: Partial<Record<ModuleKey, string>> = { Enquiry: 'Visited Enquiry', Collection: 'Collections', Transfers: 'Transfer Requests', 'Shared Students': 'Class Requests' }
+export const LABEL: Partial<Record<ModuleKey, string>> = { Employees: 'Cards & Readers', Enquiry: 'Visited Enquiry', Collection: 'Collections', Transfers: 'Transfer Requests', 'Shared Students': 'Class Requests' }
 export const labelOf = (k: ModuleKey) => LABEL[k] ?? k
 /** What each page is for, shown as a tooltip on the menu. */
 export const ABOUT: Record<ModuleKey, string> = {
@@ -142,11 +153,20 @@ export const ABOUT: Record<ModuleKey, string> = {
   Announcements: 'Notices shown on the students’ notice board.',
   'Message Templates': 'The words of the e-mails the panel sends (birthday, certificate, help…).',
   'Bulk WhatsApp': 'Send a WhatsApp campaign to students or leads: by branch, course, status or lead category.',
-  'Users & Staff': 'Staff accounts: add people, set their role and branch.',
+  'Users & Staff': 'Everyone in one list: their login and roles, and (HR) their code, card, shift and personal file. ' + 'Staff accounts: add people, set their role and branch.',
   'Roles & Permissions': 'What each role is allowed to see and do.',
   Branches: 'Create a branch and complete its setup.',
   Logs: 'Who did what and when, across the panel.',
   'Sign-in Security': 'Sign-in history, locked accounts and allowed IP addresses.',
+  'My HR': 'Your attendance, time deducted, leave balance and leave applications, and your weekly report.',
+  Tasks: 'Tasks given to you and by you; give a task to whoever the task chart allows.',
+  'Weekly Reports': 'Each person’s week in four steps: their report and self-rating, the week’s attendance and tasks, the manager’s summary (rating, went well, to improve, goals) and their acknowledgement.',
+  Employees: 'Cards tapped that belong to nobody yet, and the card readers. People are one list in Users & Staff.',
+  'Face Enrolment': 'On an approved branch tablet: enrol employees’ faces (3 looks, with consent) for the face check-in on the kiosk. Only face numbers are kept.',
+  Teams: 'Groups of the branch’s people (a team, a department, a shift) with a lead, and “All members”; used to filter Weekly Reports and Leaves, and shown in everyone’s My HR with who is off.',
+  Payroll: 'Salaries, the month’s pay worked out from attendance (absent, unpaid leave, half / short and late days), bonus and deductions, locking and payslips.',
+  'Staff Attendance': 'Who came in and when, late and early, time deducted, calendar and sheets; edit times and mark present (with a remark).',
+  Leaves: 'Leave applications to approve, and everyone’s paid-leave balance.',
   'Recycle Bin': 'What you deleted, kept 30 days before it is removed for good.',
   'Bulk Upload': 'Upload many calls, leads, students, payments, discounts, expenses, courses, staff, batches or attendance at once: pick the columns, download the sample, fill it, upload.',
   'Money Check': 'Where the payments, receipts and fee ledger do not agree: each mismatch with its branch, student, receipt and amount.',

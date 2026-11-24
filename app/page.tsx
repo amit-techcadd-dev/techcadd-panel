@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { ForcedChangeScreen } from '@/components/change-password'
 import { StudentPortal } from '@/components/student-portal'
 import { getActor } from '@/lib/auth/current'
+import { can } from '@/lib/auth/permissions'
 import { withTenant } from '@/lib/db/withTenant'
 import { myPortal, myProfile } from '@/modules/portal/service'
 import { myStudy } from '@/modules/portal/study'
@@ -17,6 +18,10 @@ export default async function Home() {
   if (mustChange) return <ForcedChangeScreen name={s.name} />
   if (s.role === 'b2b_partner') redirect('/partner')
   if (s.role === 'campus_contact') redirect('/campus')
+  // a branch's attendance kiosk login opens straight on the kiosk
+  if (s.role !== 'student' && s.role !== 'super_admin' && actor.branchId && can(actor, 'create', 'kiosk')) redirect('/attendance')
+  // an employee with no other panel work: their one portal (attendance, leaves, tasks, weekly report)
+  if (s.role !== 'student' && (s.roles ?? []).length > 0 && (s.roles ?? []).every((r) => r === 'employee')) redirect('/my-hr')
   if (s.role !== 'student') redirect('/dashboard')
   // The database only returns this student's rows (student RLS), whatever this code asks for.
   const d = await withTenant(actor, async (tx) => ({

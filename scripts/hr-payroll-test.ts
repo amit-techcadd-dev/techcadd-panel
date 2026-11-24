@@ -1,0 +1,171 @@
+// Payroll against the real (local dev) DB, in ONE rolled-back transaction: salaries, the days that cost pay (absent,
+// half / short days, unpaid leave, a paid half-day leave with no work, late days, before joining), grace minutes, the
+// money, adjusting a draft, locking (released payslips: each employee sees only their own), unlocking, and who may
+// do what (HR prepares, accounts locks, head office unlocks, another branch sees nothing, an employee no salaries).
+// Run: npx dotenv -e .env.local -- tsx --conditions react-server scripts/hr-payroll-test.ts
+import { and, eq, isNull, sql } from 'drizzle-orm'
+import { db, pool } from '../lib/db/client'
+import { branches, hrAttendance, hrEmployees, hrLeaves, hrLeaveTypes, hrSalaries, hrSettings, users } from '../lib/db/schema'
+import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
+import { adjustPayslip, deletePayroll, getPayslip, listSalaries, lockPayroll, myPayslips, payrollMonth, payrollSheet, preparePayroll, savePayrollRules, saveSalary, unlockPayroll } from '../modules/hr/payroll'
+import { dayInfo } from '../modules/hr/days'
+
+if (!/127\.0\.0\.1:5544|localhost:5544/.test(process.env.DATABASE_URL ?? '')) throw new Error('Refusing to run: DATABASE_URL is not the local dev database (127.0.0.1:5544)')
+process.env.MESSAGES = 'off'
+
+class Rollback extends Error {}
+let failed = 0
+const check = (n: string, ok: boolean, x = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${n}${x ? ' - ' + x : ''}`); if (!ok) failed++ }
+async function throws(tx: Tx, name: string, fn: () => Promise<unknown>, match?: RegExp) {
+  await tx.execute(sql`savepoint sp`)
+  try { await fn(); check(name, false, 'expected error') }
+  catch (e) {
+    await tx.execute(sql`rollback to savepoint sp`)
+    const msg = String(e) + ' ' + String((e as { cause?: unknown }).cause ?? '')
+    check(name, !match || match.test(msg), match ? msg.slice(0, 140).replace(/\s+/g, ' ') : '')
+  }
+}
+const as = async (tx: Tx, a: Actor) => { await tx.execute(sql`reset role`); await applyTenant(tx, a) }
+
+// February 2026: 28 days, the 1st is a Sunday (Sundays 1, 8, 15, 22 are the weekly off)
+const MONTH = '2026-02'
+const d = (n: number) => `${MONTH}-${String(n).padStart(2, '0')}`
+
+async function main() {
+  // the grace minutes, in the day maths alone
+  const shift = { start: '09:00', end: '18:00' }
+  check('grace 10: 09:08 is on time', dayInfo({ day: d(2), today: '2026-11-24', rec: { checkIn: '09:08:00', checkOut: '18:00:00' }, shift, weeklyOff: [0], graceMins: 10 }).timing.lateMins === 0)
+  check('grace 10: 09:15 is 15 minutes late (the whole delay)', dayInfo({ day: d(2), today: '2026-11-24', rec: { checkIn: '09:15:00', checkOut: '18:00:00' }, shift, weeklyOff: [0], graceMins: 10 }).timing.lateMins === 15)
+  check('no grace: 09:01 is late', dayInfo({ day: d(2), today: '2026-11-24', rec: { checkIn: '09:01:00', checkOut: '18:00:00' }, shift, weeklyOff: [0] }).timing.lateMins === 1)
+
+  try {
+    await db.transaction(async (tx) => {
+      const [a] = await tx.insert(branches).values({ code: 'HRPA', name: 'HR Test Payroll A' }).returning()
+      const [b] = await tx.insert(branches).values({ code: 'HRPB', name: 'HR Test Payroll B' }).returning()
+      const mk = async (branchId: string | null, name: string) => (await tx.insert(users).values({ branchId, name: `HR Test ${name}`, email: `hr-pay-test-${name.toLowerCase()}@test.invalid`, passwordHash: 'x' }).returning())[0]
+      const uHr = await mk(a.id, 'Hr'), uAcc = await mk(a.id, 'Acc'), uE1 = await mk(a.id, 'Emp1'), uE2 = await mk(a.id, 'Emp2'), uE3 = await mk(a.id, 'Emp3'), uB = await mk(b.id, 'MgrB'), uHead = await mk(null, 'Head')
+      const hr: Actor = { userId: uHr.id, role: 'hr', branchId: a.id }
+      const acc: Actor = { userId: uAcc.id, role: 'accountant', branchId: a.id }
+      const e1: Actor = { userId: uE1.id, role: 'employee', branchId: a.id }
+      const e2: Actor = { userId: uE2.id, role: 'employee', branchId: a.id }
+      const mgrB: Actor = { userId: uB.id, role: 'branch_manager', branchId: b.id }
+      const head: Actor = { userId: uHead.id, role: 'super_admin', branchId: null }
+      await tx.insert(hrEmployees).values([
+        { userId: uHr.id, branchId: a.id, empCode: 'HRTP-HR', joiningDate: '2025-01-01' },
+        { userId: uAcc.id, branchId: a.id, empCode: 'HRTP-ACC', joiningDate: '2025-01-01' },
+        { userId: uE1.id, branchId: a.id, empCode: 'HRTP-E1', joiningDate: '2026-01-01', designation: 'Trainer' },
+        { userId: uE2.id, branchId: a.id, empCode: 'HRTP-E2', joiningDate: '2026-01-01' },
+        { userId: uE3.id, branchId: a.id, empCode: 'HRTP-E3', joiningDate: d(15) },
+        { userId: uB.id, branchId: b.id, empCode: 'HRTP-B', joiningDate: '2025-01-01' },
+      ])
+      await tx.insert(hrSettings).values({ branchId: a.id, weeklyOff: [0], paidLeavesYear: 12, graceMins: 10 })
+      const sundays = new Set([1, 8, 15, 22])
+      const work = Array.from({ length: 28 }, (_, i) => i + 1).filter((n) => !sundays.has(n))
+      // E1: Full Days, except 2 absent, 3 half day, 4 short day, 5 unpaid leave, 6 paid half-day leave and no work,
+      // 9 / 10 / 11 late by 30 minutes (Full Days), 12 in at 09:08 (inside the grace: on time)
+      const special: Record<number, [string, string] | null> = { 2: null, 3: ['09:00:00', '14:00:00'], 4: ['09:00:00', '11:00:00'], 5: null, 6: null, 9: ['09:30:00', '18:30:00'], 10: ['09:30:00', '18:30:00'], 11: ['09:30:00', '18:30:00'], 12: ['09:08:00', '18:00:00'] }
+      const recs = (userId: string, days: number[], times: (n: number) => [string, string] | null) => days.map((n) => ({ n, t: times(n) })).filter((x) => x.t)
+        .map((x) => ({ userId, branchId: a.id, day: d(x.n), checkIn: x.t![0], checkOut: x.t![1], inSource: 'manual', outSource: 'manual' }))
+      await tx.insert(hrAttendance).values([
+        ...recs(uE1.id, work, (n) => (n in special ? special[n] : ['09:00:00', '18:00:00'])),
+        ...recs(uE2.id, work, () => ['09:05:00', '18:00:00']),
+        ...recs(uE3.id, work.filter((n) => n >= 15), () => ['09:00:00', '18:00:00']),
+      ])
+      const [unpaid] = await tx.select().from(hrLeaveTypes).where(and(isNull(hrLeaveTypes.branchId), eq(hrLeaveTypes.key, 'unpaid')))
+      const [casual] = await tx.select().from(hrLeaveTypes).where(and(isNull(hrLeaveTypes.branchId), eq(hrLeaveTypes.key, 'casual')))
+      await tx.insert(hrLeaves).values([
+        { userId: uE1.id, branchId: a.id, fromDay: d(5), toDay: d(5), kind: 'unpaid', leaveTypeId: unpaid.id, days: 1, reason: 'test', status: 'approved' },
+        { userId: uE1.id, branchId: a.id, fromDay: d(6), toDay: d(6), halfDay: true, kind: 'paid', leaveTypeId: casual.id, days: 0.5, reason: 'test', status: 'approved' },
+      ])
+
+      // ---- salaries ---------------------------------------------------------------------------------------------
+      await as(tx, hr)
+      await saveSalary(tx, hr, { userId: uE1.id, basic: 20000, hra: 8000, allowances: 2000, pf: 1800, esi: 0, profTax: 200, tds: 0 })
+      await saveSalary(tx, hr, { userId: uE2.id, basic: 14000, hra: 0, allowances: 0, pf: 0, esi: 0, profTax: 0, tds: 0 })
+      await saveSalary(tx, hr, { userId: uE3.id, basic: 28000, hra: 0, allowances: 0, pf: 0, esi: 0, profTax: 0, tds: 0 })
+      await throws(tx, 'deductions above the salary are refused', () => saveSalary(tx, hr, { userId: uE2.id, basic: 1000, hra: 0, allowances: 0, pf: 2000, esi: 0, profTax: 0, tds: 0 }), /more than the salary/)
+      await throws(tx, 'a salary for someone of another branch is refused', () => saveSalary(tx, hr, { userId: uB.id, basic: 1000, hra: 0, allowances: 0, pf: 0, esi: 0, profTax: 0, tds: 0 }), /not found/i)
+      const sal = await listSalaries(tx, hr)
+      check('HR sees the branch’s salaries (gross ₹30,000 for Emp1)', sal.find((s) => s.userId === uE1.id)?.salary?.gross === 3_000_000)
+      check('HR and Acc have no salary: listed with none', sal.filter((s) => !s.salary).length === 2)
+      await savePayrollRules(tx, hr, { payDays: 'calendar', latesPerHalfDay: 3 })
+
+      await as(tx, e1)
+      await throws(tx, 'an employee cannot open the salaries', () => listSalaries(tx, e1), /forbidden/i)
+      const ownSal = await tx.select().from(hrSalaries)
+      check('an employee reads only their own salary row (RLS)', ownSal.length === 1 && ownSal[0].userId === uE1.id)
+
+      // ---- the draft --------------------------------------------------------------------------------------------
+      await as(tx, hr)
+      await throws(tx, 'a future month is refused', () => preparePayroll(tx, hr, { month: '2099-01' }), /not come yet/)
+      const prep = await preparePayroll(tx, hr, { month: MONTH })
+      check('the draft has the 3 employees with a salary', prep.payslips === 3, String(prep.payslips))
+      let m = await payrollMonth(tx, hr, { month: MONTH })
+      const s1 = m.slips.find((s) => s.userId === uE1.id)!
+      check('Emp1: absent 1.5 (the 2nd, half of the 6th)', Number(s1.absentDays) === 1.5, String(s1.absentDays))
+      check('Emp1: 1 half day, 1 short day, 1 unpaid leave day, 0.5 paid leave', s1.halfDays === 1 && s1.shortDays === 1 && Number(s1.unpaidLeaveDays) === 1 && Number(s1.paidLeaveDays) === 0.5)
+      check('Emp1: 3 late days (09:08 is inside the grace), half a day lost for them', s1.lateDays === 3 && Number(s1.lateLopDays) === 0.5, `${s1.lateDays} / ${s1.lateLopDays}`)
+      check('Emp1: loss of pay 4.5 days, paid 23.5 of 28', Number(s1.lopDays) === 4.5 && Number(s1.paidDays) === 23.5, `${s1.lopDays} / ${s1.paidDays}`)
+      const earned = Math.round(2_000_000 * 23.5 / 28) + Math.round(800_000 * 23.5 / 28) + Math.round(200_000 * 23.5 / 28)
+      check('Emp1: earned = each part × 23.5 / 28; net = earned − PF − PT', s1.earned === earned && s1.netPay === earned - 180_000 - 20_000, `${s1.earned} / ${s1.netPay}`)
+      const s2 = m.slips.find((s) => s.userId === uE2.id)!
+      check('Emp2: in at 09:05 every day (grace 10): full pay, no late days', Number(s2.paidDays) === 28 && s2.lateDays === 0 && s2.netPay === 1_400_000, `${s2.paidDays} / ${s2.netPay}`)
+      const s3 = m.slips.find((s) => s.userId === uE3.id)!
+      check('Emp3: joined on the 15th: 14 days not paid, half the salary', s3.notEmployedDays === 14 && Number(s3.paidDays) === 14 && s3.netPay === 1_400_000, `${s3.notEmployedDays} / ${s3.netPay}`)
+      check('the ones with no salary are listed', m.noSalary.length === 2)
+
+      await throws(tx, 'a bonus without a note is refused', () => adjustPayslip(tx, hr, { id: s2.id, bonus: 500, otherDeduction: 0 }), /note/)
+      await adjustPayslip(tx, hr, { id: s2.id, bonus: 500, otherDeduction: 1000, note: 'Diwali bonus, advance returned' })
+      await throws(tx, 'a deduction above the pay is refused', () => adjustPayslip(tx, hr, { id: s3.id, bonus: 0, otherDeduction: 100000, note: 'x' }), /more than the pay/)
+      await preparePayroll(tx, hr, { month: MONTH })
+      m = await payrollMonth(tx, hr, { month: MONTH })
+      const s2b = m.slips.find((s) => s.userId === uE2.id)!
+      check('working it out again keeps the bonus, deduction and note', s2b.bonus === 50_000 && s2b.otherDeduction === 100_000 && s2b.netPay === 1_400_000 - 50_000 && s2b.adjustNote === 'Diwali bonus, advance returned', String(s2b.netPay))
+      const sheet = await payrollSheet(tx, hr, { month: MONTH })
+      check('the CSV sheet has a line per payslip', sheet.csv.split('\r\n').length === 4)
+
+      await as(tx, e1)
+      check('before locking, an employee sees no payslip', (await myPayslips(tx, e1)).length === 0 && (await getPayslip(tx, e1, s1.id)) === null)
+
+      // ---- locking ----------------------------------------------------------------------------------------------
+      await as(tx, hr)
+      await throws(tx, 'HR (prepares) cannot lock', () => lockPayroll(tx, hr, m.run!.id), /forbidden/i)
+      await as(tx, acc)
+      await lockPayroll(tx, acc, m.run!.id)
+      await as(tx, hr)
+      await throws(tx, 'a locked month cannot be adjusted', () => adjustPayslip(tx, hr, { id: s2.id, bonus: 0, otherDeduction: 0 }), /locked/)
+      await throws(tx, 'a locked month cannot be worked out again', () => preparePayroll(tx, hr, { month: MONTH }), /locked/)
+      await throws(tx, 'a locked month cannot be deleted', () => deletePayroll(tx, hr, m.run!.id), /locked/)
+      await as(tx, e1)
+      const mine = await myPayslips(tx, e1)
+      check('after locking, Emp1 sees their payslip', mine.length === 1 && mine[0].id === s1.id)
+      check('…and can open it', (await getPayslip(tx, e1, s1.id))?.netPay === s1.netPay)
+      check('…but not Emp2’s', (await getPayslip(tx, e1, s2.id).catch(() => null)) === null)
+      await as(tx, e2)
+      check('Emp2 sees only their own', (await myPayslips(tx, e2)).map((x) => x.id).join() === s2.id)
+
+      // ---- another branch, head office --------------------------------------------------------------------------
+      await as(tx, mgrB)
+      const mb = await payrollMonth(tx, mgrB, { month: MONTH })
+      check('another branch’s manager sees no payroll of branch A', !mb.run && mb.slips.length === 0)
+      check('…and cannot open its payslips', (await getPayslip(tx, mgrB, s1.id)) === null)
+      await throws(tx, 'a branch manager cannot unlock (head office)', () => unlockPayroll(tx, mgrB, m.run!.id, 'fix it'), /forbidden/i)
+      await as(tx, head)
+      await throws(tx, 'unlocking needs a reason', () => unlockPayroll(tx, head, m.run!.id, ''), /why/)
+      await unlockPayroll(tx, head, m.run!.id, 'wrong bonus')
+      await as(tx, e1)
+      check('unlocked: the payslip is taken back from the employee', (await myPayslips(tx, e1)).length === 0)
+      await as(tx, hr)
+      await deletePayroll(tx, hr, m.run!.id)
+      check('a draft can be deleted', !(await payrollMonth(tx, hr, { month: MONTH })).run)
+
+      throw new Rollback()
+    })
+  } catch (e) {
+    if (!(e instanceof Rollback)) { console.error(e); failed++ }
+  }
+  await pool.end()
+  console.log(failed ? `\n${failed} FAILED` : '\nall passed')
+  process.exit(failed ? 1 : 0)
+}
+main()

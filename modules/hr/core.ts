@@ -1,0 +1,146 @@
+// HR building blocks used by every HR screen and by the card readers / kiosk: the branch's rules, finding an employee
+// by card, code or e-mail, and the one place a check-in / check-out is recorded (recordTap).
+import { and, eq, inArray, sql } from 'drizzle-orm'
+import { hrAttendance, hrEmployees, hrHolidays, hrLeaves, hrLeaveTypes, hrSettings, hrShiftDays, users } from '@/lib/db/schema'
+import type { Tx } from '@/lib/db/withTenant'
+import { todayIST } from '@/lib/ist'
+import { daysBetween, normalizeCard, TAP_GAP_SECONDS, type LeaveOnDay } from './days'
+
+/** graceMins: a check-in at most this many minutes late is On time (0 = to the minute). */
+/** leaveRecommenders: the roles whose people allow a leave before HR decides (the leave chain, 0139). */
+/** geo: the branch's location for confirming card taps from the phone (null = not set: card taps need no confirming). */
+export type HrRules = { weeklyOff: number[]; paidLeavesYear: number; graceMins: number; leaveRecommenders: string[]; geo: { lat: number; lng: number; radiusM: number } | null }
+export const DEFAULT_RULES: HrRules = { weeklyOff: [0], paidLeavesYear: 12, graceMins: 0, leaveRecommenders: ['counselor', 'academic_manager'], geo: null }
+/** How long a card tap waits for the phone's "I am at the branch". */
+export const CONFIRM_MINUTES = 15
+
+/** India time now: the day (YYYY-MM-DD) and the time of day (HH:MM:SS). The server clock decides, never the device. */
+export function nowIST(at: Date = new Date()) {
+  const s = new Date(at.getTime() + 330 * 60_000).toISOString()
+  return { day: todayIST(at), time: s.slice(11, 19) }
+}
+
+export async function branchRules(tx: Tx, branchId: string): Promise<HrRules> {
+  const [r] = await tx.select().from(hrSettings).where(eq(hrSettings.branchId, branchId))
+  return r ? { weeklyOff: r.weeklyOff.map(Number), paidLeavesYear: Number(r.paidLeavesYear), graceMins: Number(r.graceMins ?? 0), leaveRecommenders: r.leaveRecommenders ?? [],
+    geo: r.geoLat != null && r.geoLng != null ? { lat: r.geoLat, lng: r.geoLng, radiusM: r.geoRadiusM ?? 150 } : null } : { ...DEFAULT_RULES, leaveRecommenders: [...DEFAULT_RULES.leaveRecommenders] }
+}
+
+/** Holidays of a branch (its own and every branch's) between two days: day -> name. */
+export async function holidaysBetween(tx: Tx, branchId: string, from: string, to: string): Promise<Map<string, string>> {
+  const rows = await tx.select({ day: hrHolidays.day, name: hrHolidays.name }).from(hrHolidays)
+    .where(sql`(${hrHolidays.branchId} IS NULL OR ${hrHolidays.branchId} = ${branchId}) AND ${hrHolidays.day} BETWEEN ${from} AND ${to}`)
+  return new Map(rows.map((r) => [String(r.day), r.name]))
+}
+
+export type EmployeeHit = { userId: string; branchId: string; name: string; empCode: string; cardUid: string | null; isActive: boolean }
+
+/** An active employee of the branch by card number, employee code or login e-mail (what the kiosk accepts). */
+export async function findEmployee(tx: Tx, branchId: string, raw: string): Promise<EmployeeHit | null> {
+  const q = String(raw ?? '').trim()
+  if (!q) return null
+  const card = normalizeCard(q)
+  const rows = await tx.select({ userId: hrEmployees.userId, branchId: hrEmployees.branchId, name: users.name, empCode: hrEmployees.empCode, cardUid: hrEmployees.cardUid, isActive: hrEmployees.isActive })
+    .from(hrEmployees).innerJoin(users, eq(users.id, hrEmployees.userId))
+    .where(and(eq(hrEmployees.branchId, branchId), sql`${users.deletedAt} IS NULL AND ${users.isActive}`,
+      sql`(lower(${hrEmployees.empCode}) = lower(${q}) OR lower(${users.email}) = lower(${q}) OR (${card.length >= 4} AND ${hrEmployees.cardUid} = ${card}))`))
+    .limit(2)
+  return rows.length === 1 && rows[0].isActive ? rows[0] : null
+}
+
+export type TapResult = { result: 'IN' | 'OUT' | 'DONE' | 'TOO_SOON' | 'ALREADY_IN' | 'NOT_IN'; time: string; day: string; checkIn: string | null; checkOut: string | null
+  /** a card tap: confirm from the phone by this time (null = nothing to confirm) */
+  confirmBy?: string | null }
+
+/** A check-in / check-out that waited for the phone and was never confirmed in time does not count. */
+export const lapsed = (by: Date | null | undefined, confirmed: Date | null | undefined, now: Date = new Date()) => !!by && !confirmed && by < now
+
+/**
+ * Records a tap for today: no record -> check-in; checked in -> check-out; both -> "already done". A second tap within
+ * TAP_GAP_SECONDS of the last one is ignored (a card left on the reader). The row is locked, so two readers tapped at
+ * once cannot both check in. Runs as the kiosk (RLS), staff, or the system (card readers).
+ */
+export async function recordTap(tx: Tx, p: {
+  userId: string; branchId: string; source: 'reader' | 'kiosk' | 'manual' | 'face'; readerId?: string | null
+  lat?: number | null; lng?: number | null; photoId?: string | null; at?: Date
+  /** a card (reader, or typed at the kiosk): confirmed from the phone when the branch has its location set */
+  card?: boolean
+  /** the kiosk's buttons: what the person asked for (refused when it does not fit the day) */
+  expect?: 'in' | 'out'
+  faceDistance?: number | null; deviceId?: string | null
+}): Promise<TapResult> {
+  const at = p.at ?? new Date()
+  const { day, time } = nowIST(at)
+  const loc = (v: number | null | undefined) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+  const [cur] = await tx.select().from(hrAttendance).where(and(eq(hrAttendance.userId, p.userId), eq(hrAttendance.day, day))).for('update')
+  const secs = (t: string) => { const [h, m, s] = t.split(':').map(Number); return h * 3600 + m * 60 + s }
+  // a card check-in / check-out never confirmed from the phone in time does not count: as if it never happened
+  const inLive = !!cur?.checkIn && !lapsed(cur.inConfirmBy, cur.inConfirmedAt, at)
+  const outLive = inLive && !!cur?.checkOut && !lapsed(cur.outConfirmBy, cur.outConfirmedAt, at)
+  const last = outLive ? cur!.checkOut : inLive ? cur!.checkIn : null
+  if (last && secs(time) - secs(last) < TAP_GAP_SECONDS && secs(time) >= secs(last)) return { result: 'TOO_SOON', time, day, checkIn: cur!.checkIn, checkOut: cur!.checkOut }
+  if (p.expect === 'in' && inLive) return { result: outLive ? 'DONE' : 'ALREADY_IN', time, day, checkIn: cur!.checkIn, checkOut: outLive ? cur!.checkOut : null }
+  if (p.expect === 'out' && !inLive) return { result: 'NOT_IN', time, day, checkIn: null, checkOut: null }
+  const confirmBy = p.card && (await branchRules(tx, p.branchId)).geo ? new Date(at.getTime() + CONFIRM_MINUTES * 60_000) : null
+
+  if (!inLive) {
+    const v = { checkIn: time, inSource: p.source, inReaderId: p.readerId ?? null, inLat: loc(p.lat), inLng: loc(p.lng), inPhotoId: p.photoId ?? null,
+      inConfirmBy: confirmBy, inConfirmedAt: null, inFaceDistance: p.faceDistance ?? null, inDeviceId: p.deviceId ?? null,
+      checkOut: null, outSource: null, outConfirmBy: null, outConfirmedAt: null, outFaceDistance: null, outDeviceId: null }
+    if (cur) await tx.update(hrAttendance).set(v).where(eq(hrAttendance.id, cur.id))
+    else await tx.insert(hrAttendance).values({ userId: p.userId, branchId: p.branchId, day, ...v })
+    return { result: 'IN', time, day, checkIn: time, checkOut: null, confirmBy: confirmBy?.toISOString() ?? null }
+  }
+  if (!outLive) {
+    await tx.update(hrAttendance).set({ checkOut: time, outSource: p.source, outReaderId: p.readerId ?? null, outLat: loc(p.lat), outLng: loc(p.lng), outPhotoId: p.photoId ?? null,
+      outConfirmBy: confirmBy, outConfirmedAt: null, outFaceDistance: p.faceDistance ?? null, outDeviceId: p.deviceId ?? null }).where(eq(hrAttendance.id, cur!.id))
+    return { result: 'OUT', time, day, checkIn: cur!.checkIn, checkOut: time, confirmBy: confirmBy?.toISOString() ?? null }
+  }
+  return { result: 'DONE', time, day, checkIn: cur!.checkIn, checkOut: cur!.checkOut }
+}
+
+/** Approved leaves of these people overlapping from..to: userId -> day -> the leave on that day. */
+export async function leavesBetween(tx: Tx, userIds: string[], from: string, to: string): Promise<Map<string, Map<string, NonNullable<LeaveOnDay>>>> {
+  const out = new Map<string, Map<string, NonNullable<LeaveOnDay>>>()
+  if (!userIds.length) return out
+  const rows = await tx.select({ userId: hrLeaves.userId, fromDay: hrLeaves.fromDay, toDay: hrLeaves.toDay, kind: hrLeaves.kind, halfDay: hrLeaves.halfDay, typeName: hrLeaveTypes.name }).from(hrLeaves)
+    .innerJoin(hrLeaveTypes, eq(hrLeaveTypes.id, hrLeaves.leaveTypeId))
+    .where(sql`${hrLeaves.status} = 'approved' AND ${inArray(hrLeaves.userId, userIds)} AND ${hrLeaves.fromDay} <= ${to} AND ${hrLeaves.toDay} >= ${from}`)
+  for (const r of rows) {
+    const m = out.get(r.userId) ?? new Map()
+    for (const d of daysBetween(String(r.fromDay) < from ? from : String(r.fromDay), String(r.toDay) > to ? to : String(r.toDay))) m.set(d, { kind: r.kind as 'paid' | 'unpaid', halfDay: r.halfDay, typeName: r.typeName })
+    out.set(r.userId, m)
+  }
+  return out
+}
+
+/** Special-day shifts of these people between from..to: userId -> day -> shift. */
+export async function shiftDaysBetween(tx: Tx, userIds: string[], from: string, to: string): Promise<Map<string, Map<string, { shiftStart: string; shiftEnd: string }>>> {
+  const out = new Map<string, Map<string, { shiftStart: string; shiftEnd: string }>>()
+  if (!userIds.length) return out
+  const rows = await tx.select().from(hrShiftDays).where(sql`${inArray(hrShiftDays.userId, userIds)} AND ${hrShiftDays.day} BETWEEN ${from} AND ${to}`)
+  for (const r of rows) {
+    const m = out.get(r.userId) ?? new Map()
+    m.set(String(r.day), { shiftStart: r.shiftStart, shiftEnd: r.shiftEnd })
+    out.set(r.userId, m)
+  }
+  return out
+}
+
+/** The paid leaves a year one employee gets: their own number, else the branch's. */
+export const allowanceOf = (emp: { paidLeavesYear: number | null }, rules: HrRules) => (emp.paidLeavesYear ?? rules.paidLeavesYear)
+
+/** Approved paid-leave days taken (and pending) by each person in a calendar year. */
+export async function paidLeaveUsed(tx: Tx, userIds: string[], year: number): Promise<Map<string, { used: number; pending: number }>> {
+  const out = new Map<string, { used: number; pending: number }>()
+  if (!userIds.length) return out
+  const rows = await tx.select({ userId: hrLeaves.userId, status: hrLeaves.status, days: sql<number>`sum(${hrLeaves.days})::float` }).from(hrLeaves)
+    .where(sql`${hrLeaves.kind} = 'paid' AND ${hrLeaves.status} IN ('approved', 'pending') AND ${inArray(hrLeaves.userId, userIds)} AND extract(year FROM ${hrLeaves.fromDay}) = ${year}`)
+    .groupBy(hrLeaves.userId, hrLeaves.status)
+  for (const r of rows) {
+    const v = out.get(r.userId) ?? { used: 0, pending: 0 }
+    if (r.status === 'approved') v.used += Number(r.days); else v.pending += Number(r.days)
+    out.set(r.userId, v)
+  }
+  return out
+}
