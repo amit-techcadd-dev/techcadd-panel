@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { boolean, customType, date, doublePrecision, index, integer, numeric, pgTable, primaryKey, smallint, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+import { boolean, customType, date, doublePrecision, index, integer, jsonb, numeric, pgTable, primaryKey, real, smallint, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { branches, users } from './core'
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' })
@@ -14,6 +14,10 @@ export const hrSettings = pgTable('hr_settings', {
   weeklyOff: smallint('weekly_off').array().notNull().default(sql`'{0}'::smallint[]`), // 0 = Sunday … 6 = Saturday
   paidLeavesYear: numeric('paid_leaves_year', { precision: 5, scale: 1, mode: 'number' }).notNull().default(12),
   graceMins: smallint('grace_mins').notNull().default(0), // a check-in at most this late is On time (migration 0137)
+  // the branch's location: a card tap is confirmed from the phone within this radius (migration 0141); no location = not asked
+  geoLat: doublePrecision('geo_lat'),
+  geoLng: doublePrecision('geo_lng'),
+  geoRadiusM: integer('geo_radius_m').notNull().default(150),
   leaveRecommenders: text('leave_recommenders').array().notNull().default(sql`'{counselor,academic_manager}'::text[]`), // roles that allow a leave before HR (0139)
   updatedBy: uuid('updated_by').references(() => users.id),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -103,6 +107,15 @@ export const hrAttendance = pgTable('hr_attendance', {
   editedBy: uuid('edited_by').references(() => users.id),
   editedAt: timestamp('edited_at', { withTimezone: true }),
   editReason: text('edit_reason'),
+  // a card tap waits for the phone's "I am at the branch" until confirmBy (migration 0141); a face check-in's match
+  inConfirmBy: timestamp('in_confirm_by', { withTimezone: true }),
+  inConfirmedAt: timestamp('in_confirmed_at', { withTimezone: true }),
+  outConfirmBy: timestamp('out_confirm_by', { withTimezone: true }),
+  outConfirmedAt: timestamp('out_confirmed_at', { withTimezone: true }),
+  inFaceDistance: real('in_face_distance'),
+  outFaceDistance: real('out_face_distance'),
+  inDeviceId: uuid('in_device_id'),
+  outDeviceId: uuid('out_device_id'),
   createdAt: created(),
 }, (t) => [uniqueIndex('hr_attendance_user_day_uq').on(t.userId, t.day), index('hr_attendance_branch_day_idx').on(t.branchId, t.day)])
 
@@ -397,3 +410,30 @@ export const hrGroupMembers = pgTable('hr_group_members', {
   userId: uuid('user_id').notNull().references(() => users.id),
   branchId: uuid('branch_id').notNull().references(() => branches.id, { onDelete: 'cascade' }),
 }, (t) => [primaryKey({ columns: [t.groupId, t.userId] }), index('hr_group_members_user_idx').on(t.userId)])
+
+// Branch tablets for face attendance (migration 0141): asked for from the tablet, approved by head office.
+export const hrKioskDevices = pgTable('hr_kiosk_devices', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  branchId: uuid('branch_id').notNull().references(() => branches.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  code: text('code').notNull(),
+  tokenHash: text('token_hash').notNull(),
+  status: text('status').notNull().default('pending'), // pending | approved | revoked
+  userAgent: text('user_agent'),
+  requestedBy: uuid('requested_by').references(() => users.id),
+  requestedAt: timestamp('requested_at', { withTimezone: true }).notNull().defaultNow(),
+  approvedBy: uuid('approved_by').references(() => users.id),
+  approvedAt: timestamp('approved_at', { withTimezone: true }),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+}, (t) => [uniqueIndex('hr_kiosk_devices_token_uq').on(t.tokenHash), index('hr_kiosk_devices_branch_idx').on(t.branchId)])
+
+// An employee's enrolled face: only its numbers (128 per look), never a photo; read on the server's own connection only.
+export const hrFaceProfiles = pgTable('hr_face_profiles', {
+  userId: uuid('user_id').primaryKey().references(() => hrEmployees.userId, { onDelete: 'cascade' }),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  descriptors: jsonb('descriptors').$type<number[][]>().notNull(),
+  consentAt: timestamp('consent_at', { withTimezone: true }).notNull(),
+  enrolledBy: uuid('enrolled_by').references(() => users.id),
+  deviceId: uuid('device_id').references(() => hrKioskDevices.id, { onDelete: 'set null' }),
+  enrolledAt: timestamp('enrolled_at', { withTimezone: true }).notNull().defaultNow(),
+})

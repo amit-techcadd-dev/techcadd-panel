@@ -334,7 +334,7 @@ export async function readerTap(sys: Tx, secret: string | null, rawCard: unknown
   }
   const first = emp.name.split(/\s+/)[0].slice(0, 20)
   if (!emp.active) return { status: 200, body: { result: 'INACTIVE', name: first } }
-  const t = await recordTap(sys, { userId: emp.user_id, branchId: r.branchId, source: 'reader', readerId: r.id })
+  const t = await recordTap(sys, { userId: emp.user_id, branchId: r.branchId, source: 'reader', readerId: r.id, card: true })
   return { status: 200, body: { result: t.result, name: first, time: t.time } }
 }
 

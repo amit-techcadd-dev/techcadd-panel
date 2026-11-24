@@ -253,7 +253,7 @@ function ManualTap({ employees, onClose, onDone }: { employees: AttReport['emplo
   const [userId, setUserId] = useState('')
   const [err, setErr] = useState('')
   const [busy, start] = useTransition()
-  const RES = { IN: 'checked in', OUT: 'checked out', DONE: 'has already checked in and out today', TOO_SOON: 'was marked less than a minute ago; nothing changed' } as const
+  const RES = { IN: 'checked in', OUT: 'checked out', DONE: 'has already checked in and out today', TOO_SOON: 'was marked less than a minute ago; nothing changed', ALREADY_IN: 'is already checked in', NOT_IN: 'has not checked in yet' } as const
   const save = () => start(async () => {
     setErr('')
     const res = await manualTapAction(userId)

@@ -69,7 +69,7 @@ export async function weekFacts(tx: Tx, actor: Actor, emp: HrEmployeeLite, week:
     for (const r of rows) {
       const t = r.info.type
       if (t && r.info.tone !== 'off' && t !== 'Not In Yet') a.workDays++
-      if (r.checkIn || t === 'Marked Present') a.present++
+      if ((r.checkIn && t !== 'Location Not Confirmed') || t === 'Marked Present') a.present++
       if (r.info.timing.lateMins > 0) a.late++
       if (t === 'Absent') a.absent++
       if (r.info.tone === 'leave') a.leave += r.leave?.halfDay ? 0.5 : 1

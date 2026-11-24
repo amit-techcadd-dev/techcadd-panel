@@ -6,7 +6,7 @@ import { hrAttendance, hrEmployees, hrLeaves, hrLeaveTypes, hrShiftDays, users }
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
 import { branchRules, holidaysBetween } from './core'
-import { dayInfo, daysBetween, shiftFor, type DayInfo, type LeaveOnDay, type Shift } from './days'
+import { countedRecord, dayInfo, daysBetween, shiftFor, type DayInfo, type LeaveOnDay, type Shift } from './days'
 import { leaveBalances, listLeaves, typesFor, type Balance, type LeaveRow } from './leaves'
 
 export type MyDay = DayInfo & { day: string; checkIn: string | null; checkOut: string | null; shift: Shift; presentReason: string | null }
@@ -38,7 +38,8 @@ export async function myHr(tx: Tx, actor: Actor, month?: string | null): Promise
   const to = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
   const rules = await branchRules(tx, p.branchId)
   // one after another: a transaction is one connection
-  const recs = await tx.select({ day: hrAttendance.day, checkIn: hrAttendance.checkIn, checkOut: hrAttendance.checkOut, markedPresent: hrAttendance.markedPresent, presentReason: hrAttendance.presentReason })
+  const recs = await tx.select({ day: hrAttendance.day, checkIn: hrAttendance.checkIn, checkOut: hrAttendance.checkOut, markedPresent: hrAttendance.markedPresent, presentReason: hrAttendance.presentReason,
+    inConfirmBy: hrAttendance.inConfirmBy, inConfirmedAt: hrAttendance.inConfirmedAt, outConfirmBy: hrAttendance.outConfirmBy, outConfirmedAt: hrAttendance.outConfirmedAt })
     .from(hrAttendance).where(and(eq(hrAttendance.userId, actor.userId), sql`${hrAttendance.day} BETWEEN ${from} AND ${to}`))
   const hol = await holidaysBetween(tx, p.branchId, from, to)
   const leaves = await tx.select({ fromDay: hrLeaves.fromDay, toDay: hrLeaves.toDay, kind: hrLeaves.kind, halfDay: hrLeaves.halfDay, typeName: hrLeaveTypes.name }).from(hrLeaves)
@@ -56,14 +57,14 @@ export async function myHr(tx: Tx, actor: Actor, month?: string | null): Promise
   const days: MyDay[] = daysBetween(from, to).map((day) => {
     const r = byDay.get(day) ?? null
     const shift = shiftFor(p, mySpecial.get(day))
-    const info = dayInfo({ day, today, rec: r, shift, weeklyOff: rules.weeklyOff, graceMins: rules.graceMins, holiday: hol.get(day) ?? null, leave: myLeaves.get(day) ?? null, joined: p.since, exited: p.exitDate ? String(p.exitDate) : null })
+    const info = dayInfo({ day, today, rec: countedRecord(r), shift, weeklyOff: rules.weeklyOff, graceMins: rules.graceMins, holiday: hol.get(day) ?? null, leave: myLeaves.get(day) ?? null, joined: p.since, exited: p.exitDate ? String(p.exitDate) : null })
     if (info.type === 'Full Day') totals.full++
     if (info.type === 'Half Day') totals.half++
     if (info.type === 'Short Day') totals.short++
     if (info.type === 'Absent') totals.absent++
     if (info.type === 'Paid Leave' || info.type === 'Unpaid Leave') totals.leave++
     if (info.type === 'Half-Day Leave') totals.leave += 0.5
-    if (r?.checkIn || info.type === 'Marked Present') totals.present++
+    if ((r?.checkIn && info.type !== 'Location Not Confirmed') || info.type === 'Marked Present') totals.present++
     if (info.timing.lateMins > 0) totals.late++
     totals.deductionMins += info.deductionMins
     totals.workedMins += info.workedMins

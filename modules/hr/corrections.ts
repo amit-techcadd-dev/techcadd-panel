@@ -149,7 +149,7 @@ export async function monthlySummary(tx: Tx, actor: Actor, p: { month?: string |
   for (const r of rows) {
     const o = out.get(r.userId)!
     const t = r.info.type
-    if (r.checkIn || t === 'Marked Present') o.present++
+    if ((r.checkIn && t !== 'Location Not Confirmed') || t === 'Marked Present') o.present++
     if (t === 'Full Day') o.full++
     if (t === 'Half Day') o.half++
     if (t === 'Short Day') o.short++

@@ -8,8 +8,11 @@ import { daysBetween, normalizeCard, TAP_GAP_SECONDS, type LeaveOnDay } from './
 
 /** graceMins: a check-in at most this many minutes late is On time (0 = to the minute). */
 /** leaveRecommenders: the roles whose people allow a leave before HR decides (the leave chain, 0139). */
-export type HrRules = { weeklyOff: number[]; paidLeavesYear: number; graceMins: number; leaveRecommenders: string[] }
-export const DEFAULT_RULES: HrRules = { weeklyOff: [0], paidLeavesYear: 12, graceMins: 0, leaveRecommenders: ['counselor', 'academic_manager'] }
+/** geo: the branch's location for confirming card taps from the phone (null = not set: card taps need no confirming). */
+export type HrRules = { weeklyOff: number[]; paidLeavesYear: number; graceMins: number; leaveRecommenders: string[]; geo: { lat: number; lng: number; radiusM: number } | null }
+export const DEFAULT_RULES: HrRules = { weeklyOff: [0], paidLeavesYear: 12, graceMins: 0, leaveRecommenders: ['counselor', 'academic_manager'], geo: null }
+/** How long a card tap waits for the phone's "I am at the branch". */
+export const CONFIRM_MINUTES = 15
 
 /** India time now: the day (YYYY-MM-DD) and the time of day (HH:MM:SS). The server clock decides, never the device. */
 export function nowIST(at: Date = new Date()) {
@@ -19,7 +22,8 @@ export function nowIST(at: Date = new Date()) {
 
 export async function branchRules(tx: Tx, branchId: string): Promise<HrRules> {
   const [r] = await tx.select().from(hrSettings).where(eq(hrSettings.branchId, branchId))
-  return r ? { weeklyOff: r.weeklyOff.map(Number), paidLeavesYear: Number(r.paidLeavesYear), graceMins: Number(r.graceMins ?? 0), leaveRecommenders: r.leaveRecommenders ?? [] } : { ...DEFAULT_RULES, leaveRecommenders: [...DEFAULT_RULES.leaveRecommenders] }
+  return r ? { weeklyOff: r.weeklyOff.map(Number), paidLeavesYear: Number(r.paidLeavesYear), graceMins: Number(r.graceMins ?? 0), leaveRecommenders: r.leaveRecommenders ?? [],
+    geo: r.geoLat != null && r.geoLng != null ? { lat: r.geoLat, lng: r.geoLng, radiusM: r.geoRadiusM ?? 150 } : null } : { ...DEFAULT_RULES, leaveRecommenders: [...DEFAULT_RULES.leaveRecommenders] }
 }
 
 /** Holidays of a branch (its own and every branch's) between two days: day -> name. */
@@ -44,7 +48,12 @@ export async function findEmployee(tx: Tx, branchId: string, raw: string): Promi
   return rows.length === 1 && rows[0].isActive ? rows[0] : null
 }
 
-export type TapResult = { result: 'IN' | 'OUT' | 'DONE' | 'TOO_SOON'; time: string; day: string; checkIn: string | null; checkOut: string | null }
+export type TapResult = { result: 'IN' | 'OUT' | 'DONE' | 'TOO_SOON' | 'ALREADY_IN' | 'NOT_IN'; time: string; day: string; checkIn: string | null; checkOut: string | null
+  /** a card tap: confirm from the phone by this time (null = nothing to confirm) */
+  confirmBy?: string | null }
+
+/** A check-in / check-out that waited for the phone and was never confirmed in time does not count. */
+export const lapsed = (by: Date | null | undefined, confirmed: Date | null | undefined, now: Date = new Date()) => !!by && !confirmed && by < now
 
 /**
  * Records a tap for today: no record -> check-in; checked in -> check-out; both -> "already done". A second tap within
@@ -52,27 +61,42 @@ export type TapResult = { result: 'IN' | 'OUT' | 'DONE' | 'TOO_SOON'; time: stri
  * once cannot both check in. Runs as the kiosk (RLS), staff, or the system (card readers).
  */
 export async function recordTap(tx: Tx, p: {
-  userId: string; branchId: string; source: 'reader' | 'kiosk' | 'manual'; readerId?: string | null
+  userId: string; branchId: string; source: 'reader' | 'kiosk' | 'manual' | 'face'; readerId?: string | null
   lat?: number | null; lng?: number | null; photoId?: string | null; at?: Date
+  /** a card (reader, or typed at the kiosk): confirmed from the phone when the branch has its location set */
+  card?: boolean
+  /** the kiosk's buttons: what the person asked for (refused when it does not fit the day) */
+  expect?: 'in' | 'out'
+  faceDistance?: number | null; deviceId?: string | null
 }): Promise<TapResult> {
-  const { day, time } = nowIST(p.at)
+  const at = p.at ?? new Date()
+  const { day, time } = nowIST(at)
   const loc = (v: number | null | undefined) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
   const [cur] = await tx.select().from(hrAttendance).where(and(eq(hrAttendance.userId, p.userId), eq(hrAttendance.day, day))).for('update')
   const secs = (t: string) => { const [h, m, s] = t.split(':').map(Number); return h * 3600 + m * 60 + s }
-  const last = cur?.checkOut ?? cur?.checkIn
+  // a card check-in / check-out never confirmed from the phone in time does not count: as if it never happened
+  const inLive = !!cur?.checkIn && !lapsed(cur.inConfirmBy, cur.inConfirmedAt, at)
+  const outLive = inLive && !!cur?.checkOut && !lapsed(cur.outConfirmBy, cur.outConfirmedAt, at)
+  const last = outLive ? cur!.checkOut : inLive ? cur!.checkIn : null
   if (last && secs(time) - secs(last) < TAP_GAP_SECONDS && secs(time) >= secs(last)) return { result: 'TOO_SOON', time, day, checkIn: cur!.checkIn, checkOut: cur!.checkOut }
+  if (p.expect === 'in' && inLive) return { result: outLive ? 'DONE' : 'ALREADY_IN', time, day, checkIn: cur!.checkIn, checkOut: outLive ? cur!.checkOut : null }
+  if (p.expect === 'out' && !inLive) return { result: 'NOT_IN', time, day, checkIn: null, checkOut: null }
+  const confirmBy = p.card && (await branchRules(tx, p.branchId)).geo ? new Date(at.getTime() + CONFIRM_MINUTES * 60_000) : null
 
-  if (!cur || !cur.checkIn) {
-    const v = { checkIn: time, inSource: p.source, inReaderId: p.readerId ?? null, inLat: loc(p.lat), inLng: loc(p.lng), inPhotoId: p.photoId ?? null }
+  if (!inLive) {
+    const v = { checkIn: time, inSource: p.source, inReaderId: p.readerId ?? null, inLat: loc(p.lat), inLng: loc(p.lng), inPhotoId: p.photoId ?? null,
+      inConfirmBy: confirmBy, inConfirmedAt: null, inFaceDistance: p.faceDistance ?? null, inDeviceId: p.deviceId ?? null,
+      checkOut: null, outSource: null, outConfirmBy: null, outConfirmedAt: null, outFaceDistance: null, outDeviceId: null }
     if (cur) await tx.update(hrAttendance).set(v).where(eq(hrAttendance.id, cur.id))
     else await tx.insert(hrAttendance).values({ userId: p.userId, branchId: p.branchId, day, ...v })
-    return { result: 'IN', time, day, checkIn: time, checkOut: null }
+    return { result: 'IN', time, day, checkIn: time, checkOut: null, confirmBy: confirmBy?.toISOString() ?? null }
   }
-  if (!cur.checkOut) {
-    await tx.update(hrAttendance).set({ checkOut: time, outSource: p.source, outReaderId: p.readerId ?? null, outLat: loc(p.lat), outLng: loc(p.lng), outPhotoId: p.photoId ?? null }).where(eq(hrAttendance.id, cur.id))
-    return { result: 'OUT', time, day, checkIn: cur.checkIn, checkOut: time }
+  if (!outLive) {
+    await tx.update(hrAttendance).set({ checkOut: time, outSource: p.source, outReaderId: p.readerId ?? null, outLat: loc(p.lat), outLng: loc(p.lng), outPhotoId: p.photoId ?? null,
+      outConfirmBy: confirmBy, outConfirmedAt: null, outFaceDistance: p.faceDistance ?? null, outDeviceId: p.deviceId ?? null }).where(eq(hrAttendance.id, cur!.id))
+    return { result: 'OUT', time, day, checkIn: cur!.checkIn, checkOut: time, confirmBy: confirmBy?.toISOString() ?? null }
   }
-  return { result: 'DONE', time, day, checkIn: cur.checkIn, checkOut: cur.checkOut }
+  return { result: 'DONE', time, day, checkIn: cur!.checkIn, checkOut: cur!.checkOut }
 }
 
 /** Approved leaves of these people overlapping from..to: userId -> day -> the leave on that day. */

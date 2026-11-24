@@ -1,0 +1,259 @@
+// Face attendance (migration 0141).
+// Tablets: a branch tablet asks to be one (from the kiosk login, or HR signed in on it) and keeps a secret in its
+// browser; head office approves it. Face enrolment and the face check-in work only on an approved tablet of the
+// person's branch.
+// Faces: HR enrols an employee on the tablet (3 looks, the employee's consent ticked); only the face "numbers" (128 per
+// look, worked out in the tablet's browser) are kept, on the server's own connection - never a photo.
+// Check-in / check-out on the tablet: the employee types their code, presses Check in or Check out, passes the liveness
+// challenge (blink, turn the head) and their face is matched against their own enrolled looks (distance below
+// MATCH_DISTANCE). The check-in picture is kept, as before.
+// Card taps: confirmed from the employee's phone ("I am at the branch", GPS within the branch's radius) within
+// CONFIRM_MINUTES, when the branch has its location set.
+import { createHash, randomBytes } from 'node:crypto'
+import { and, eq, sql } from 'drizzle-orm'
+import { z } from 'zod'
+import { assertCan, can } from '@/lib/auth/permissions'
+import { audit } from '@/lib/audit'
+import { auditLogs, hrAttendance, hrAttendancePhotos, hrEmployees, hrFaceProfiles, hrKioskDevices, hrSettings, users } from '@/lib/db/schema'
+import type { Actor, Tx } from '@/lib/db/withTenant'
+import { todayIST } from '@/lib/ist'
+import { branchRules, findEmployee, recordTap, type TapResult } from './core'
+
+const UUID = /^[0-9a-f-]{36}$/i
+const SECRET = /^[a-f0-9]{64}$/
+/** A face matches its owner when the distance to one of their enrolled looks is below this (face-api: 0.6 is loose). */
+export const MATCH_DISTANCE = 0.5
+const DIMS = 128
+const sha = (v: string) => createHash('sha256').update(v).digest('hex')
+
+// ---- tablets ------------------------------------------------------------------------------------------------------
+
+export type DeviceRow = { id: string; branchId: string; name: string; code: string; status: 'pending' | 'approved' | 'revoked'; userAgent: string | null
+  requestedBy: string | null; requestedAt: string; approvedBy: string | null; approvedAt: string | null; lastSeenAt: string | null }
+
+/**
+ * A tablet asks to become one of the branch's (system connection, after the caller's checks): the kiosk login or
+ * staff of the branch on the tablet. The secret goes back once and is kept in the tablet's browser.
+ */
+export async function requestDevice(sys: Tx, actor: Actor, p: { name: string; userAgent?: string | null }) {
+  if (!actor.branchId) throw new Error('This login has no branch')
+  if (!can(actor, 'create', 'kiosk') && !can(actor, 'update', 'staff')) throw new Error('Only the kiosk login or HR can register a tablet')
+  const name = String(p.name ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 60)
+  if (name.length < 2) throw new Error('Name the tablet (e.g. Reception tablet)')
+  const [{ n }] = (await sys.execute<{ n: number }>(sql`select count(*)::int as n from hr_kiosk_devices where branch_id = ${actor.branchId} and status = 'pending'`)).rows
+  if (n >= 5) throw new Error('Five tablets of this branch are already waiting for approval: ask head office to approve or remove them')
+  const secret = randomBytes(32).toString('hex')
+  const code = `TAB-${randomBytes(3).toString('hex').toUpperCase().slice(0, 4)}`
+  const [d] = await sys.insert(hrKioskDevices).values({ branchId: actor.branchId, name, code, tokenHash: sha(secret), requestedBy: actor.userId, userAgent: String(p.userAgent ?? '').slice(0, 300) || null, lastSeenAt: new Date() })
+    .returning({ id: hrKioskDevices.id })
+  await sys.insert(auditLogs).values({ userId: actor.userId, branchId: actor.branchId, action: 'create', entity: 'hr_kiosk_device', entityId: d.id, after: { name, code } as never })
+  return { id: d.id, secret, code }
+}
+
+/** The tablet a secret belongs to (system connection); seen now. */
+export async function deviceBySecret(sys: Tx, secret: string | null | undefined) {
+  if (!secret || !SECRET.test(secret)) return null
+  const [d] = await sys.select().from(hrKioskDevices).where(eq(hrKioskDevices.tokenHash, sha(secret)))
+  if (d) await sys.update(hrKioskDevices).set({ lastSeenAt: new Date() }).where(eq(hrKioskDevices.id, d.id))
+  return d ?? null
+}
+
+/** An approved tablet of the actor's branch, or a plain refusal. */
+export async function approvedDevice(sys: Tx, actor: Actor, secret: string | null | undefined) {
+  const d = await deviceBySecret(sys, secret)
+  if (!d) throw new Error('This device is not registered as a branch tablet')
+  if (d.status !== 'approved') throw new Error(d.status === 'pending' ? `This tablet (${d.code}) is waiting for head office to approve it` : 'This tablet has been switched off by head office')
+  if (d.branchId !== actor.branchId) throw new Error('This tablet belongs to another branch')
+  return d
+}
+
+/** What the tablet shows about itself. */
+export async function deviceStatus(sys: Tx, actor: Actor, secret: string | null | undefined) {
+  const d = await deviceBySecret(sys, secret)
+  if (!d) return { status: 'none' as const }
+  return { status: d.status as 'pending' | 'approved' | 'revoked', code: d.code, name: d.name, otherBranch: d.branchId !== actor.branchId }
+}
+
+export async function listDevices(tx: Tx, actor: Actor): Promise<DeviceRow[]> {
+  assertCan(actor, 'read', 'staff')
+  const res = await tx.execute<Record<string, string | null>>(sql`
+    select d.id, d.branch_id, d.name, d.code, d.status, d.user_agent, rq.name as requested_by, d.requested_at, ap.name as approved_by, d.approved_at, d.last_seen_at
+    from hr_kiosk_devices d left join users rq on rq.id = d.requested_by left join users ap on ap.id = d.approved_by
+    where ${actor.branchId ? sql`d.branch_id = ${actor.branchId}` : sql`true`} order by (d.status = 'pending') desc, d.requested_at desc`)
+  const iso = (v: string | null) => (v ? new Date(v).toISOString() : null)
+  return res.rows.map((r) => ({ id: r.id!, branchId: r.branch_id!, name: r.name!, code: r.code!, status: r.status as DeviceRow['status'], userAgent: r.user_agent,
+    requestedBy: r.requested_by, requestedAt: iso(r.requested_at)!, approvedBy: r.approved_by, approvedAt: iso(r.approved_at), lastSeenAt: iso(r.last_seen_at) }))
+}
+
+/** Head office approves, switches off or removes a tablet. */
+export async function setDevice(tx: Tx, actor: Actor, id: string, action: 'approve' | 'revoke' | 'remove') {
+  if (actor.role !== 'super_admin') throw new Error('Only head office approves branch tablets')
+  if (!UUID.test(id)) throw new Error('Tablet not found')
+  if (action === 'remove') {
+    const [d] = await tx.delete(hrKioskDevices).where(eq(hrKioskDevices.id, id)).returning({ name: hrKioskDevices.name })
+    if (!d) throw new Error('Tablet not found')
+  } else {
+    const [d] = await tx.update(hrKioskDevices).set(action === 'approve' ? { status: 'approved', approvedBy: actor.userId, approvedAt: new Date() } : { status: 'revoked' })
+      .where(eq(hrKioskDevices.id, id)).returning({ id: hrKioskDevices.id })
+    if (!d) throw new Error('Tablet not found')
+  }
+  await audit(tx, actor, { action, entity: 'hr_kiosk_device', entityId: id })
+}
+
+// ---- faces --------------------------------------------------------------------------------------------------------
+
+const descriptor = z.array(z.number().finite().min(-2).max(2)).length(DIMS)
+const dist = (a: number[], b: number[]) => Math.sqrt(a.reduce((s, x, i) => s + (x - b[i]) ** 2, 0))
+
+/** Who of the branch has a face enrolled (no face numbers): user id -> when. */
+export async function faceStatus(tx: Tx, branchId: string): Promise<Map<string, string>> {
+  const res = await tx.execute<{ user_id: string; enrolled_at: string }>(sql`select user_id, enrolled_at from hr_face_status(${branchId}::uuid)`)
+  return new Map(res.rows.map((r) => [r.user_id, new Date(r.enrolled_at).toISOString()]))
+}
+
+export type FacePerson = { userId: string; name: string; empCode: string; designation: string | null; enrolledAt: string | null }
+/** The branch's employees and whether their face is enrolled (HR on the tablet). */
+export async function facePeople(tx: Tx, actor: Actor): Promise<FacePerson[]> {
+  assertCan(actor, 'update', 'staff')
+  if (!actor.branchId) throw new Error('Pick a branch first')
+  const st = await faceStatus(tx, actor.branchId)
+  const rows = await tx.select({ userId: hrEmployees.userId, name: users.name, empCode: hrEmployees.empCode, designation: hrEmployees.designation }).from(hrEmployees)
+    .innerJoin(users, eq(users.id, hrEmployees.userId)).where(and(eq(hrEmployees.branchId, actor.branchId), eq(hrEmployees.isActive, true), sql`${users.deletedAt} IS NULL AND ${users.isActive}`)).orderBy(users.name)
+  return rows.map((r) => ({ ...r, enrolledAt: st.get(r.userId) ?? null }))
+}
+
+const enrolInput = z.object({
+  userId: z.string().regex(UUID, 'Pick the employee'),
+  descriptors: z.array(descriptor).min(3, 'Scan the face 3 times (straight, a little left, a little right)').max(6),
+  consent: z.literal(true, { error: 'The employee must agree (tick the consent box)' }),
+})
+
+/**
+ * HR enrols (or enrols again) an employee's face on an approved tablet (staff:update). The looks must be of one face:
+ * any two closer than the match distance allows, so a wrong person in one scan is caught.
+ */
+export async function enrolFace(tx: Tx, sys: Tx, actor: Actor, secret: string | null | undefined, raw: z.input<typeof enrolInput>) {
+  assertCan(actor, 'update', 'staff')
+  const v = enrolInput.parse(raw)
+  const device = await approvedDevice(sys, actor, secret)
+  const [e] = await tx.select({ branchId: hrEmployees.branchId, isActive: hrEmployees.isActive }).from(hrEmployees).where(eq(hrEmployees.userId, v.userId))
+  if (!e || !e.isActive || e.branchId !== actor.branchId) throw new Error('Employee not found in this branch')
+  for (let i = 0; i < v.descriptors.length; i++) for (let j = i + 1; j < v.descriptors.length; j++) {
+    if (dist(v.descriptors[i], v.descriptors[j]) > 0.6) throw new Error('The scans do not look like the same face: scan again, one person in front of the camera')
+  }
+  // someone else's face already enrolled in the branch: refuse (one face, one employee)
+  const others = await sys.select({ userId: hrFaceProfiles.userId, d: hrFaceProfiles.descriptors }).from(hrFaceProfiles).where(and(eq(hrFaceProfiles.branchId, e.branchId), sql`${hrFaceProfiles.userId} <> ${v.userId}`))
+  const clash = others.find((o) => o.d.some((x) => v.descriptors.some((y) => dist(x, y) < MATCH_DISTANCE * 0.8)))
+  if (clash) throw new Error('This face is already enrolled for another employee of the branch')
+  const vals = { branchId: e.branchId, descriptors: v.descriptors.map((d) => d.map((x) => Math.round(x * 1e6) / 1e6)), consentAt: new Date(), enrolledBy: actor.userId, deviceId: device.id, enrolledAt: new Date() }
+  await sys.insert(hrFaceProfiles).values({ userId: v.userId, ...vals }).onConflictDoUpdate({ target: hrFaceProfiles.userId, set: vals })
+  await audit(tx, actor, { action: 'enrol', entity: 'hr_face', entityId: v.userId, after: { looks: v.descriptors.length, device: device.code } })
+}
+
+/** HR removes an employee's enrolled face (they then cannot check in by face until enrolled again). */
+export async function removeFace(tx: Tx, sys: Tx, actor: Actor, userId: string) {
+  assertCan(actor, 'update', 'staff')
+  if (!UUID.test(userId)) throw new Error('Employee not found')
+  const [e] = await tx.select({ branchId: hrEmployees.branchId }).from(hrEmployees).where(eq(hrEmployees.userId, userId))
+  if (!e || (actor.role !== 'super_admin' && e.branchId !== actor.branchId)) throw new Error('Employee not found')
+  await sys.delete(hrFaceProfiles).where(eq(hrFaceProfiles.userId, userId))
+  await audit(tx, actor, { action: 'delete', entity: 'hr_face', entityId: userId })
+}
+
+const tapInput = z.object({
+  who: z.string().trim().min(1, 'Type your employee code').max(120),
+  action: z.enum(['in', 'out']),
+  descriptor,
+  liveness: z.object({ blink: z.literal(true), turn: z.literal(true) }, { error: 'Look at the camera, blink and turn your head when asked' }),
+})
+export type FaceTapResult = { ok: boolean; message: string; name?: string; result?: TapResult['result']; time?: string; distance?: number }
+
+/**
+ * The tablet's face check-in / check-out (the kiosk login on an approved tablet). The employee is found by the code
+ * typed, then their face must match one of their own enrolled looks. Card numbers typed at the kiosk go the card way
+ * (kioskTap): a card needs the phone's confirmation, a face does not.
+ */
+export async function faceTap(tx: Tx, sys: Tx, actor: Actor, secret: string | null | undefined, raw: z.input<typeof tapInput>, photo: { data: Buffer; mime: string } | null): Promise<FaceTapResult> {
+  assertCan(actor, 'create', 'kiosk')
+  const v = tapInput.parse(raw)
+  const device = await approvedDevice(sys, actor, secret)
+  const e = await findEmployee(tx, actor.branchId!, v.who)
+  if (!e) return { ok: false, message: 'Not found. Check your employee code and try again, or ask HR.' }
+  const [prof] = await sys.select({ d: hrFaceProfiles.descriptors }).from(hrFaceProfiles).where(eq(hrFaceProfiles.userId, e.userId))
+  if (!prof) return { ok: false, message: `${e.name.split(' ')[0]}, your face is not enrolled yet: ask HR to enrol it on this tablet.` }
+  const d = Math.min(...prof.d.map((x) => dist(x, v.descriptor)))
+  if (d >= MATCH_DISTANCE) {
+    await sys.insert(auditLogs).values({ userId: actor.userId, branchId: actor.branchId, action: 'face_mismatch', entity: 'hr_attendance', entityId: e.userId, after: { distance: Math.round(d * 1000) / 1000, device: device.code } as never })
+    return { ok: false, message: 'Your face did not match. Look straight at the camera in good light and try again, or ask HR.', distance: d }
+  }
+  let photoId: string | null = null
+  if (photo) {
+    if (photo.data.length > 1024 * 1024) throw new Error('The picture is too large')
+    photoId = (await tx.execute<{ id: string }>(sql`select gen_random_uuid() as id`)).rows[0].id
+    await tx.insert(hrAttendancePhotos).values({ id: photoId, userId: e.userId, branchId: e.branchId, mime: photo.mime === 'image/webp' ? 'image/webp' : 'image/jpeg', data: photo.data })
+  }
+  const r = await recordTap(tx, { userId: e.userId, branchId: e.branchId, source: 'face', expect: v.action, photoId, faceDistance: Math.round(d * 1000) / 1000, deviceId: device.id })
+  await audit(tx, actor, { action: 'tap', entity: 'hr_attendance', entityId: e.userId, after: { result: r.result, day: r.day, time: r.time, source: 'face', distance: Math.round(d * 1000) / 1000, device: device.code } })
+  const first = e.name.split(' ')[0]
+  const msg = { IN: `Welcome, ${first}: checked in`, OUT: `Bye, ${first}: checked out`, DONE: `${first}, you have already checked in and out today`, TOO_SOON: `${first}, you were marked less than a minute ago`,
+    ALREADY_IN: `${first}, you are already checked in: press Check out when you leave`, NOT_IN: `${first}, you have not checked in today: press Check in` }[r.result]
+  return { ok: r.result === 'IN' || r.result === 'OUT', message: msg, name: e.name, result: r.result, time: r.time, distance: d }
+}
+
+// ---- card taps confirmed from the phone ---------------------------------------------------------------------------
+
+/** Metres between two points (haversine). */
+export function metres(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const R = 6_371_000, rad = (x: number) => (x * Math.PI) / 180
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2
+  return 2 * R * Math.asin(Math.sqrt(h))
+}
+
+export type PendingConfirm = { side: 'in' | 'out'; time: string; by: string } | null
+
+/** Today's card tap of mine waiting for the phone's confirmation (My HR → Today). */
+export async function myPendingConfirm(tx: Tx, actor: Actor): Promise<PendingConfirm> {
+  const [r] = await tx.select().from(hrAttendance).where(and(eq(hrAttendance.userId, actor.userId), eq(hrAttendance.day, todayIST())))
+  if (!r) return null
+  const now = new Date()
+  if (r.outConfirmBy && !r.outConfirmedAt && r.outConfirmBy > now && r.checkOut) return { side: 'out', time: r.checkOut, by: r.outConfirmBy.toISOString() }
+  if (r.inConfirmBy && !r.inConfirmedAt && r.inConfirmBy > now && r.checkIn) return { side: 'in', time: r.checkIn, by: r.inConfirmBy.toISOString() }
+  return null
+}
+
+/** The employee confirms today's card tap from their phone: within the time, inside the branch's radius. */
+export async function confirmLocation(sys: Tx, actor: Actor, p: { lat: number; lng: number; accuracy?: number | null }) {
+  const lat = Number(p.lat), lng = Number(p.lng)
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new Error('Your phone did not give a location: allow location for this site and try again')
+  const [r] = await sys.select().from(hrAttendance).where(and(eq(hrAttendance.userId, actor.userId), eq(hrAttendance.day, todayIST()))).for('update')
+  const now = new Date()
+  const side = r?.outConfirmBy && !r.outConfirmedAt && r.checkOut ? 'out' : r?.inConfirmBy && !r.inConfirmedAt && r.checkIn ? 'in' : null
+  if (!r || !side) throw new Error('Nothing to confirm today')
+  const by = side === 'out' ? r.outConfirmBy! : r.inConfirmBy!
+  if (by < now) throw new Error('The 15 minutes to confirm have passed: ask HR')
+  const rules = await branchRules(sys, r.branchId)
+  if (!rules.geo) throw new Error('The branch has no location set: ask HR')
+  const m = metres(rules.geo, { lat, lng })
+  const slack = Math.min(Math.max(Number(p.accuracy) || 0, 0), 100) // GPS accuracy up to 100 m is forgiven
+  if (m > rules.geo.radiusM + slack) {
+    await sys.insert(auditLogs).values({ userId: actor.userId, branchId: r.branchId, action: 'confirm_far', entity: 'hr_attendance', entityId: r.id, after: { metres: Math.round(m), radius: rules.geo.radiusM } as never })
+    throw new Error(`You are about ${Math.round(m)} m from the branch (it must be within ${rules.geo.radiusM} m). Confirm from inside the branch.`)
+  }
+  await sys.update(hrAttendance).set(side === 'out' ? { outConfirmedAt: now, outLat: lat, outLng: lng } : { inConfirmedAt: now, inLat: lat, inLng: lng }).where(eq(hrAttendance.id, r.id))
+  await sys.insert(auditLogs).values({ userId: actor.userId, branchId: r.branchId, action: 'confirm_location', entity: 'hr_attendance', entityId: r.id, after: { side, metres: Math.round(m) } as never })
+  return { side, metres: Math.round(m) }
+}
+
+/** The branch's location for the phone check (Weekly off & holidays tick): latitude, longitude, radius; null clears it. */
+export async function saveBranchGeo(tx: Tx, actor: Actor, p: { branchId: string; lat: number | null; lng: number | null; radiusM: number }) {
+  assertCan(actor, 'plan', 'staff')
+  const branchId = actor.role === 'super_admin' ? p.branchId : actor.branchId
+  if (!branchId || !UUID.test(branchId)) throw new Error('Pick a branch')
+  const clear = p.lat == null || p.lng == null
+  const lat = Number(p.lat), lng = Number(p.lng), radius = Math.round(Number(p.radiusM))
+  if (!clear && (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180)) throw new Error('Location: a latitude and longitude, or use this device’s location')
+  if (!Number.isInteger(radius) || radius < 30 || radius > 2000) throw new Error('Radius: 30 to 2000 metres')
+  const v = { geoLat: clear ? null : lat, geoLng: clear ? null : lng, geoRadiusM: radius, updatedBy: actor.userId, updatedAt: new Date() }
+  await tx.insert(hrSettings).values({ branchId, ...v }).onConflictDoUpdate({ target: hrSettings.branchId, set: v })
+  await audit(tx, actor, { action: 'update', entity: 'hr_settings', entityId: branchId, after: { geo: clear ? null : { lat, lng }, radiusM: radius } })
+}

@@ -2,7 +2,8 @@
 // Staff attendance and the kiosk (modules/hr/attendance.ts): thin server actions, as in app/expense-actions.ts.
 import { revalidatePath } from 'next/cache'
 import { getActor } from '@/lib/auth/current'
-import { withTenant } from '@/lib/db/withTenant'
+import { withSystem, withTenant } from '@/lib/db/withTenant'
+import { approvedDevice } from '@/modules/hr/face'
 import { userMessage } from '@/lib/errors'
 import {
   addHoliday, attendanceSheet, deleteHoliday, editTimes, employeeMonth, kioskTap, manualTap, markPresent, saveRules, type KioskResult, deleteDay } from '@/modules/hr/attendance'
@@ -86,7 +87,9 @@ export async function kioskTapAction(form: FormData): Promise<KioskResult> {
     const file = photo instanceof Blob && photo.size > 0 ? photo : null
     if (file && file.size > 1024 * 1024) return { ok: false, message: 'The picture is too large. Please try again.' }
     const buf = file ? Buffer.from(await file.arrayBuffer()) : null
-    const r = await withTenant(actor, (tx) => kioskTap(tx, actor, { who: String(form.get('who') ?? ''), photo: buf, mime: file?.type ?? null, lat: num('lat'), lng: num('lng') }))
+    // the kiosk works only on a tablet head office has approved
+    const device = await withSystem((sys) => approvedDevice(sys, actor, String(form.get('device') ?? '')))
+    const r = await withTenant(actor, (tx) => kioskTap(tx, actor, { who: String(form.get('who') ?? ''), photo: buf, mime: file?.type ?? null, lat: num('lat'), lng: num('lng'), deviceId: device.id }))
     if (r.ok) revalidatePath('/hr/attendance')
     return r
   } catch (e) {

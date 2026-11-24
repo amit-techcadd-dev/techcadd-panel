@@ -9,7 +9,7 @@ import { branches, hrAttendance, hrAttendancePhotos, hrEmployees, hrHolidays, hr
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
 import { branchRules, findEmployee, holidaysBetween, leavesBetween, recordTap, shiftDaysBetween, type HrRules, type TapResult } from './core'
-import { ampm, daysBetween, dayInfo, duration, formatShift, inRemark, leaveDays, outRemark, shiftFor, weekday, type DayInfo, type LeaveOnDay, type Shift } from './days'
+import { ampm, countedRecord, daysBetween, dayInfo, duration, normalizeCard, formatShift, inRemark, leaveDays, outRemark, shiftFor, weekday, type DayInfo, type LeaveOnDay, type Shift } from './days'
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 const UUID = /^[0-9a-f-]{36}$/i
@@ -29,7 +29,11 @@ export type AttRow = {
   inPhotoId: string | null; outPhotoId: string | null
   markedPresent: boolean; presentReason: string | null; editReason: string | null; editedAt: string | null
   leave: LeaveOnDay; holiday: string | null; info: DayInfo
+  /** a card tap's phone confirmation: waiting, confirmed, or lapsed (no longer counts); null = nothing to confirm */
+  confirm: { in: ConfirmState; out: ConfirmState }
 }
+export type ConfirmState = 'pending' | 'confirmed' | 'lapsed' | null
+const confirmState = (by: Date | null | undefined, ok: Date | null | undefined): ConfirmState => (!by ? null : ok ? 'confirmed' : by < new Date() ? 'lapsed' : 'pending')
 
 export type AttSummary = { employees: number; days: number; present: number; late: number; absent: number; onLeave: number; off: number; deductionMins: number; workedMins: number }
 
@@ -85,7 +89,8 @@ export async function buildRows(tx: Tx, emps: HrEmployeeLite[], from: string, to
       const shift = shiftFor(e, specials.get(e.userId)?.get(day))
       const leave = leaves.get(e.userId)?.get(day) ?? null
       const holiday = hols.get(e.branchId)?.get(day) ?? null
-      const rec = r ? { checkIn: r.checkIn, checkOut: r.checkOut, markedPresent: r.markedPresent } : null
+      // a card tap never confirmed from the phone in time does not count
+      const rec = countedRecord(r)
       const br = rules.get(e.branchId)!
       const info = dayInfo({ day, today, rec, shift, weeklyOff: br.weeklyOff, graceMins: br.graceMins, holiday, leave, joined: e.since, exited: e.exitDate })
       rows.push({
@@ -95,6 +100,7 @@ export async function buildRows(tx: Tx, emps: HrEmployeeLite[], from: string, to
         inLoc: r ? loc(r.inLat, r.inLng) : null, outLoc: r ? loc(r.outLat, r.outLng) : null, inPhotoId: r?.inPhotoId ?? null, outPhotoId: r?.outPhotoId ?? null,
         markedPresent: !!r?.markedPresent, presentReason: r?.presentReason ?? null, editReason: r?.editReason ?? null, editedAt: r?.editedAt ? r.editedAt.toISOString() : null,
         leave, holiday, info,
+        confirm: { in: r ? confirmState(r.inConfirmBy, r.inConfirmedAt) : null, out: r ? confirmState(r.outConfirmBy, r.outConfirmedAt) : null },
       })
     }
   }
@@ -105,7 +111,7 @@ function summarize(rows: AttRow[], employees: number, days: number): AttSummary 
   const s: AttSummary = { employees, days, present: 0, late: 0, absent: 0, onLeave: 0, off: 0, deductionMins: 0, workedMins: 0 }
   for (const r of rows) {
     const t = r.info.type
-    if (r.checkIn || t === 'Marked Present') s.present++
+    if ((r.checkIn && t !== 'Location Not Confirmed') || t === 'Marked Present') s.present++
     if (r.info.timing.lateMins > 0) s.late++
     if (t === 'Absent') s.absent++
     if (r.info.tone === 'leave') s.onLeave++
@@ -400,19 +406,21 @@ export async function attendanceSheet(tx: Tx, actor: Actor, p: Parameters<typeof
 }
 
 // ---- Kiosk ------------------------------------------------------------------------------------------------------
-export type KioskResult = { ok: true; name: string; result: TapResult['result']; time: string; lateBy: string | null } | { ok: false; message: string }
+export type KioskResult = { ok: true; name: string; result: TapResult['result']; time: string; lateBy: string | null; confirmBy?: string | null } | { ok: false; message: string }
 
 /**
  * The kiosk's tap (kiosk:create): an employee of the kiosk's branch by code, card or e-mail, with their picture and,
  * when allowed, the location. Returns only that person's name and result — never anyone else's data.
  */
-export async function kioskTap(tx: Tx, actor: Actor, p: { who: string; photo: Buffer | null; mime: string | null; lat: number | null; lng: number | null }): Promise<KioskResult> {
+export async function kioskTap(tx: Tx, actor: Actor, p: { who: string; photo: Buffer | null; mime: string | null; lat: number | null; lng: number | null; deviceId?: string | null }): Promise<KioskResult> {
   assertCan(actor, 'create', 'kiosk')
   if (!actor.branchId) throw new Error('This kiosk login has no branch')
   const who = String(p.who ?? '').trim().slice(0, 120)
   if (!who) return { ok: false, message: 'Type your employee code or tap your card' }
   const e = await findEmployee(tx, actor.branchId, who)
   if (!e) return { ok: false, message: 'Not found. Check your employee code (or card) and try again, or ask HR.' }
+  // typed here: a card only (a USB card reader types it); a code goes through the face scan (Check in / Check out)
+  if (!e.cardUid || normalizeCard(who) !== e.cardUid) return { ok: false, message: 'Type your employee code and press Check in or Check out, then look at the camera.' }
   let photoId: string | null = null
   if (p.photo) {
     if (p.photo.length > 1024 * 1024) throw new Error('The picture is too large')
@@ -423,7 +431,7 @@ export async function kioskTap(tx: Tx, actor: Actor, p: { who: string; photo: Bu
   }
   const lat = p.lat != null && Number.isFinite(p.lat) && Math.abs(p.lat) <= 90 ? p.lat : null
   const lng = p.lng != null && Number.isFinite(p.lng) && Math.abs(p.lng) <= 180 ? p.lng : null
-  const r = await recordTap(tx, { userId: e.userId, branchId: e.branchId, source: 'kiosk', lat: lat ?? null, lng: lat == null ? null : lng, photoId })
+  const r = await recordTap(tx, { userId: e.userId, branchId: e.branchId, source: 'kiosk', lat: lat ?? null, lng: lat == null ? null : lng, photoId, card: true, deviceId: p.deviceId ?? null })
   let lateBy: string | null = null
   if (r.result === 'IN') {
     const [emp] = await tx.select({ shiftStart: hrEmployees.shiftStart, shiftEnd: hrEmployees.shiftEnd }).from(hrEmployees).where(eq(hrEmployees.userId, e.userId))
@@ -433,7 +441,7 @@ export async function kioskTap(tx: Tx, actor: Actor, p: { who: string; photo: Bu
     if (t.lateMins > 0) lateBy = duration(t.lateMins)
   }
   await audit(tx, actor, { action: 'tap', entity: 'hr_attendance', entityId: e.userId, after: { result: r.result, day: r.day, time: r.time, source: 'kiosk', photo: !!photoId, located: lat != null } })
-  return { ok: true, name: e.name, result: r.result, time: r.time, lateBy }
+  return { ok: true, name: e.name, result: r.result, time: r.time, lateBy, confirmBy: r.confirmBy ?? null }
 }
 
 /** The branch name of the kiosk (its header). */

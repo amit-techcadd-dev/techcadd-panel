@@ -70,10 +70,11 @@ export function countDays(rows: AttRow[], p: { month: string; today: string; wee
     if (r.day < p.since || (p.exitDate && r.day > p.exitDate)) { c.notEmployedDays++; lop += 1; continue }
     const t = r.info.type
     // still to come (today too, until they come in): paid, as a preview
-    if (r.day > p.today || (r.day === p.today && !r.checkIn && t !== 'Marked Present')) continue
+    const came = !!r.checkIn && t !== 'Location Not Confirmed' // a card tap never confirmed from the phone does not count
+    if (r.day > p.today || (r.day === p.today && !came && t !== 'Marked Present')) continue
     const off = !!r.holiday || p.weeklyOff.includes(weekday(r.day))
     let work = 0
-    if (r.checkIn) {
+    if (came) {
       c.presentDays += t === 'Half Day' ? 0.5 : t === 'Short Day' ? 0 : 1
       if (t === 'Half Day') { c.halfDays++; work = 0.5 } else if (t === 'Short Day') { c.shortDays++; work = 0 } else work = 1
       if (t === 'No Check-Out') c.noCheckoutDays++
@@ -86,7 +87,7 @@ export function countDays(rows: AttRow[], p: { month: string; today: string; wee
     c.paidLeaveDays += paidLeave
     c.unpaidLeaveDays += unpaidLeave
     const missing = 1 - Math.min(1, work + paidLeave)
-    if (!r.checkIn && t !== 'Marked Present') c.absentDays += Math.max(0, missing - unpaidLeave)
+    if (!came && t !== 'Marked Present') c.absentDays += Math.max(0, missing - unpaidLeave)
     lop += missing
   }
   c.lateLopDays = p.rules.latesPerHalfDay > 0 ? Math.floor(c.lateDays / p.rules.latesPerHalfDay) * 0.5 : 0

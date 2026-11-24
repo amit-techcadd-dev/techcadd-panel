@@ -14,6 +14,8 @@ import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
 import { useNotify } from '@/components/panel-shell'
 import type { EmployeeRow, ReaderRow } from '@/modules/hr/employees'
+import type { DeviceRow } from '@/modules/hr/face'
+import { setDeviceAction } from '@/app/hr-face-actions'
 import type { HrFileRow, Personal, PersonalInput } from '@/modules/hr/file'
 import { formatShift } from '@/modules/hr/days'
 
@@ -27,8 +29,8 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-IN'
 const fmtDay = (k: string | null) => (k ? new Date(`${k}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const muted = { textAlign: 'center' as const, padding: 24, color: '#8b98aa' }
 
-export function HrEmployeesPanel({ tab, employees, cards, readers, today, isSuper, branchId, branchFilter, branches, can }: {
-  tab: string; employees: EmployeeRow[]; cards: Card[]; readers: ReaderRow[]; today: string
+export function HrEmployeesPanel({ tab, employees, cards, readers, tablets = [], today, isSuper, branchId, branchFilter, branches, can }: {
+  tab: string; employees: EmployeeRow[]; cards: Card[]; readers: ReaderRow[]; tablets?: DeviceRow[]; today: string
   isSuper: boolean; branchId: string; branchFilter: string; branches: Opt[]; can: Can
 }) {
   const router = useNavRouter()
@@ -72,10 +74,12 @@ export function HrEmployeesPanel({ tab, employees, cards, readers, today, isSupe
       <div className="cd-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'cards'} className={tab === 'cards' ? 'on' : ''} onClick={() => go({ tab: 'cards' })}>Unassigned cards<b>{waiting.length}</b></button>
         {can.readers && <button type="button" role="tab" aria-selected={tab === 'readers'} className={tab === 'readers' ? 'on' : ''} onClick={() => go({ tab: 'readers' })}>Card readers<b>{readers.length}</b></button>}
+        <button type="button" role="tab" aria-selected={tab === 'tablets'} className={tab === 'tablets' ? 'on' : ''} onClick={() => go({ tab: 'tablets' })}>Face tablets<b>{tablets.filter((t) => t.status === 'pending').length || tablets.length}</b></button>
       </div>
 
             {tab === 'cards' && <CardsTab cards={waiting} employees={employees} can={can} onNew={(card) => { window.location.href = `/users?add=1&card=${encodeURIComponent(card)}` }} />}
       {tab === 'readers' && can.readers && <ReadersTab readers={readers} isSuper={isSuper} branchId={branchId} branches={branches} />}
+      {tab === 'tablets' && <TabletsTab tablets={tablets} isSuper={isSuper} branches={branches} />}
 
       {form?.row && <EmployeeForm row={form.row} isSuper={isSuper} branchId={branchId} branches={branches} can={can}
         onClose={() => setForm(null)} onDone={() => { setForm(null); router.refresh() }} />}
@@ -375,6 +379,44 @@ function HeadOfficeSwitch({ row, onDone }: { row: EmployeeRow; onDone: () => voi
         : 'Take them under head office: only head office will approve their leaves and corrections, and their salary and payslips leave the branch’s payroll (HR no longer sees their pay).'}</span>
       <div><button type="button" className="filter-button" disabled={pending} onClick={flip}>{row.headOffice ? 'Give back to the branch' : 'Take under head office'}</button></div>
       <Err msg={err} />
+    </div>
+  )
+}
+
+/** Face tablets: a branch tablet asks from its kiosk screen (or HR on it); head office approves, switches off, removes. */
+function TabletsTab({ tablets, isSuper, branches }: { tablets: DeviceRow[]; isSuper: boolean; branches: Opt[] }) {
+  const router = useNavRouter()
+  const notify = useNotify()
+  const [pending, start] = useTransition()
+  const act = (t: DeviceRow, a: 'approve' | 'revoke' | 'remove') => start(async () => {
+    const r = await setDeviceAction(t.id, a)
+    if (!r.ok) return notify(r.error)
+    notify(a === 'approve' ? `${t.name} approved` : a === 'revoke' ? `${t.name} switched off` : `${t.name} removed`); router.refresh()
+  })
+  const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—')
+  return (
+    <div className="panel table-panel">
+      <div className="panel-header"><div><h2>Face tablets</h2><span>Face check-in and face enrolment work only on a tablet approved here. Open /attendance on the tablet with the branch’s kiosk login (or HR’s) and press “Ask head office to approve”; its code shows here.{isSuper ? '' : ' Head office approves.'}</span></div></div>
+      <div className="table-scroll"><table>
+        <thead><tr><th>Tablet</th><th>Status</th>{isSuper && <th>Branch</th>}<th>Asked</th><th>Last seen</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
+        <tbody>
+          {tablets.map((t) => (
+            <tr key={t.id}>
+              <td><strong>{t.name}</strong><small className="mono">{t.code}</small></td>
+              <td><span className={t.status === 'approved' ? 'text-green' : t.status === 'pending' ? 'text-amber' : 'text-red'}>{t.status === 'approved' ? 'Approved' : t.status === 'pending' ? 'Waiting' : 'Switched off'}</span>{t.approvedBy && <small>by {t.approvedBy}</small>}</td>
+              {isSuper && <td>{branches.find((b) => b.id === t.branchId)?.name ?? '—'}</td>}
+              <td>{when(t.requestedAt)}{t.requestedBy && <small>{t.requestedBy}</small>}</td>
+              <td>{when(t.lastSeenAt)}</td>
+              <td><div className="row-actions" style={{ justifyContent: 'flex-end' }}>
+                {isSuper && t.status !== 'approved' && <button type="button" className="button primary" disabled={pending} onClick={() => act(t, 'approve')}><Check size={14} /> Approve</button>}
+                {isSuper && t.status === 'approved' && <button type="button" className="filter-button" disabled={pending} onClick={() => act(t, 'revoke')}><Power size={14} /> Switch off</button>}
+                {isSuper && <button type="button" className="filter-button icon-only" aria-label={`Remove ${t.name}`} disabled={pending} onClick={() => act(t, 'remove')}><X size={14} /></button>}
+              </div></td>
+            </tr>
+          ))}
+          {!tablets.length && <tr><td colSpan={isSuper ? 6 : 5} style={{ color: '#8b98aa', padding: 16 }}>No tablets yet.</td></tr>}
+        </tbody>
+      </table></div>
     </div>
   )
 }

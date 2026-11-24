@@ -3,7 +3,21 @@
 // marked Present counts as present. Times are India time text: "HH:MM" shifts, "HH:MM:SS" check-in / out.
 
 export type Shift = { start: string; end: string; custom: boolean }
-export type DayRecord = { checkIn: string | null; checkOut: string | null; markedPresent?: boolean } | null
+export type DayRecord = { checkIn: string | null; checkOut: string | null; markedPresent?: boolean
+  /** a card check-in never confirmed from the phone in time (it no longer counts) */
+  unconfirmed?: boolean } | null
+
+/**
+ * A day's record as it counts: a card check-in (or check-out) that waited for the phone's confirmation and was not
+ * confirmed in time is dropped (the day then shows "Location Not Confirmed" for HR to decide).
+ */
+export function countedRecord(r: { checkIn: string | null; checkOut: string | null; markedPresent?: boolean | null
+  inConfirmBy?: Date | null; inConfirmedAt?: Date | null; outConfirmBy?: Date | null; outConfirmedAt?: Date | null } | null | undefined, now: Date = new Date()): DayRecord {
+  if (!r) return null
+  const gone = (by?: Date | null, ok?: Date | null) => !!by && !ok && by < now
+  const inGone = !!r.checkIn && gone(r.inConfirmBy, r.inConfirmedAt)
+  return { checkIn: inGone ? null : r.checkIn, checkOut: inGone || gone(r.outConfirmBy, r.outConfirmedAt) ? null : r.checkOut, markedPresent: !!r.markedPresent, unconfirmed: inGone }
+}
 export type LeaveOnDay = { kind: 'paid' | 'unpaid'; halfDay: boolean; /** the leave type's name (Casual Leave…) */ typeName?: string } | null
 
 export const DEFAULT_SHIFT = { start: '09:00', end: '18:00' }
@@ -79,7 +93,7 @@ export function workedMins(rec: DayRecord): number {
   return o >= i ? o - i : o + 1440 - i
 }
 
-export type DayType = 'Full Day' | 'Half Day' | 'Short Day' | 'Present' | 'No Check-Out' | 'Absent' | 'Not In Yet' | 'Weekly Off' | 'Holiday' | 'Paid Leave' | 'Unpaid Leave' | 'Half-Day Leave' | 'Marked Present' | ''
+export type DayType = 'Full Day' | 'Half Day' | 'Short Day' | 'Present' | 'No Check-Out' | 'Absent' | 'Not In Yet' | 'Weekly Off' | 'Holiday' | 'Paid Leave' | 'Unpaid Leave' | 'Half-Day Leave' | 'Marked Present' | 'Location Not Confirmed' | ''
 export type Tone = 'done' | 'info' | 'late' | 'error' | 'off' | 'leave' | ''
 export type DayInfo = { type: DayType; tone: Tone; timing: Timing; deductionMins: number; workedMins: number; holiday?: string }
 
@@ -112,6 +126,7 @@ export function dayInfo(p: {
     return { ...base, deductionMins: deduction, type: 'Short Day', tone: 'error' }
   }
   if (p.rec?.markedPresent) return { ...base, type: 'Marked Present', tone: 'done' }
+  if (p.rec?.unconfirmed && !p.leave) return { ...base, type: 'Location Not Confirmed', tone: 'error' }
   if (p.leave) return { ...base, type: p.leave.halfDay ? 'Half-Day Leave' : p.leave.kind === 'paid' ? 'Paid Leave' : 'Unpaid Leave', tone: 'leave' }
   if (p.holiday) return { ...base, type: 'Holiday', tone: 'off', holiday: p.holiday }
   if (p.weeklyOff.includes(weekday(p.day))) return { ...base, type: 'Weekly Off', tone: 'off' }
