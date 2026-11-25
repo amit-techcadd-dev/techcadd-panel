@@ -7,7 +7,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
 import { branches, hrAttendance, hrEmployees, hrLeaves, hrLeaveTypes, hrSalaries, hrSettings, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
-import { adjustPayslip, deletePayroll, getPayslip, listSalaries, lockPayroll, myPayslips, payOf, payrollMonth, payrollSheet, payslipArt, payslipDesign, preparePayroll, lateCutDays, lateRuleFor, saveLateRules, savePayrollRules, savePayslipCompany, saveSalary, setPayslipStamp, unlockPayroll } from '../modules/hr/payroll'
+import { autoPayroll, adjustPayslip, deletePayroll, getPayslip, listSalaries, lockPayroll, myPayslips, payOf, payrollMonth, payrollSheet, payslipArt, payslipDesign, preparePayroll, lateCutDays, lateRuleFor, saveLateRules, savePayrollRules, savePayslipCompany, saveSalary, setPayslipStamp, unlockPayroll } from '../modules/hr/payroll'
 import { payslipPdf } from '../lib/payslip-pdf'
 import { writeFileSync } from 'node:fs'
 import { dayInfo } from '../modules/hr/days'
@@ -212,6 +212,19 @@ async function main() {
       check('the salary slip PDF is made', pdf.length > 5000 && Buffer.from(pdf.slice(0, 5)).toString() === '%PDF-')
       if (process.env.SLIP_OUT) writeFileSync(process.env.SLIP_OUT, pdf)
 
+      // ---- the monthly payroll job: once the month has ended, its draft is worked out by itself; once only
+      await tx.execute(sql`reset role`)
+      await tx.execute(sql`set local role techcadd_app`)
+      await tx.execute(sql`select set_config('app.is_super', 'true', true), set_config('app.role', 'system', true), set_config('app.user_id', '', true), set_config('app.branch_id', '', true)`)
+      await tx.execute(sql`delete from hr_payslips where run_id in (select id from hr_payroll_runs where branch_id = ${a.id} and month = '2026-03')`).catch(() => {})
+      const auto1 = await autoPayroll(tx, '2026-04-02', [a.id])
+      await tx.execute(sql`reset role`)
+      const runA = (await tx.execute<{ status: string; created_by: string | null; n: number }>(sql`select r.status, r.created_by, (select count(*)::int from hr_payslips s where s.run_id = r.id) as n from hr_payroll_runs r where r.branch_id = ${a.id} and r.month = '2026-03' and r.scope = 'branch'`)).rows[0]
+      check('the monthly payroll job works out the ended month’s draft by itself', auto1.month === '2026-03' && auto1.made >= 1 && runA?.status === 'draft' && runA.n > 0 && runA.created_by === null, JSON.stringify(auto1))
+      await tx.execute(sql`set local role techcadd_app`)
+      const auto2 = await autoPayroll(tx, '2026-04-03', [a.id])
+      check('…and leaves it alone the next day (HR checks it, the accountant locks it)', auto2.made === 0 && auto2.skipped >= 1)
+      await tx.execute(sql`reset role`)
       throw new Rollback()
     })
   } catch (e) {

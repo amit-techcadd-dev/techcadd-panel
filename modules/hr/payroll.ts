@@ -320,6 +320,44 @@ export async function salaryOf(tx: Tx, actor: Actor, userId: string): Promise<(S
   return s ? { basic: s.basic, hra: s.hra, conveyance: s.conveyance, fuel: s.fuel, allowances: s.allowances, pf: s.pf, esi: s.esi, profTax: s.profTax, tds: s.tds, payMode: s.payMode as PayMode } : null
 }
 
+/**
+ * The payslips, by themselves (the daily "Monthly payroll" job): once a month has ended, its draft payroll is worked
+ * out for every active branch (its staff) and for the core employees under head office, from the salaries, attendance,
+ * leaves and late rules - the same as "Work out" on Payroll. A month already worked out (draft or locked) is left as it
+ * is: HR checks the draft, adds bonus / deductions and the accountant locks it.
+ */
+export async function autoPayroll(sys: Tx, now: string = todayIST(), only?: string[]): Promise<{ month: string; made: number; skipped: number; noSalary: number; errors: string[] }> {
+  const [y, m] = now.slice(0, 7).split('-').map(Number)
+  const prev = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7)
+  const branchesNow = (await sys.execute<{ id: string; name: string; head: boolean }>(sql`
+    select b.id, b.name, exists (select 1 from hr_employees e where e.branch_id = b.id and e.head_office) as head
+    from branches b where ${only ? sql`b.id in ${sql.raw(`(${only.filter((x) => UUID.test(x)).map((x) => `'${x}'`).join(',') || 'null'})`)}` : sql`b.status = 'active'`} order by b.name`)).rows
+  const out = { month: prev, made: 0, skipped: 0, noSalary: 0, errors: [] as string[] }
+  // the payroll rules (RLS) ask for "Work out payroll": the panel works it out as head office, in this transaction only
+  const role = (await sys.execute<{ r: string }>(sql`select coalesce(current_setting('app.role', true), '') as r`)).rows[0]?.r ?? ''
+  await sys.execute(sql`select set_config('app.role', 'super_admin', true)`)
+  for (const b of branchesNow) {
+    for (const scope of (b.head ? ['branch', 'head'] : ['branch']) as PayScope[]) {
+      if (await getRun(sys, b.id, prev, scope)) { out.skipped++; continue }
+      // the system works it out as head office would (no person: "made by the panel" in the log)
+      const system = { userId: null as unknown as string, role: 'super_admin', roles: ['super_admin'], branchId: b.id } as Actor
+      try {
+        await sys.execute(sql`savepoint autopay`)
+        await preparePayroll(sys, system, { month: prev, branchId: b.id, scope })
+        await sys.execute(sql`release savepoint autopay`)
+        out.made++
+      } catch (e) {
+        await sys.execute(sql`rollback to savepoint autopay`)
+        const msg = e instanceof Error ? e.message : String(e)
+        if (/Nobody has a salary/.test(msg)) out.noSalary++
+        else out.errors.push(`${b.name}${scope === 'head' ? ' (core)' : ''}: ${msg}`)
+      }
+    }
+  }
+  await sys.execute(sql`select set_config('app.role', ${role}, true)`)
+  return out
+}
+
 export async function saveSalary(tx: Tx, actor: Actor, raw: SalaryInput) {
   assertCan(actor, 'update', 'payroll')
   const v = salaryInput.parse(raw)

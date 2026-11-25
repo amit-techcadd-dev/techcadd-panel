@@ -51,7 +51,7 @@ export type MaintenanceConfig = { on: boolean; message: string; until: string | 
 export type B2bConfig = { defaultPct: number }
 /** Campus Connect: how many college activities can run on one day. */
 export type CampusConfig = { dailyCapacity: number }
-export type JobKey = 'reminders' | 'reconcile' | 'purge' | 'escalations' | 'daily_report' | 'leavers'
+export type JobKey = 'reminders' | 'reconcile' | 'purge' | 'escalations' | 'daily_report' | 'leavers' | 'payroll'
 export type JobsConfig = Record<JobKey, { enabled: boolean; time: string }> & { scheduler: 'panel' | 'external' }
 
 export type ConfigMap = {
@@ -92,7 +92,7 @@ export const DEFAULTS: { [K in ConfigKey]: ConfigMap[K]['config'] } = {
   b2b: { defaultPct: 20 },
   campus: { dailyCapacity: 3 },
   maintenance: { on: false, message: 'The panel is being updated. It will be back shortly.', until: null, startedAt: null, startedBy: null },
-  jobs: { scheduler: 'panel', reminders: { enabled: true, time: '09:00' }, reconcile: { enabled: true, time: '02:00' }, purge: { enabled: true, time: '03:00' }, escalations: { enabled: true, time: '10:00' }, daily_report: { enabled: true, time: '10:00' }, leavers: { enabled: true, time: '00:30' } },
+  jobs: { scheduler: 'panel', reminders: { enabled: true, time: '09:00' }, reconcile: { enabled: true, time: '02:00' }, purge: { enabled: true, time: '03:00' }, escalations: { enabled: true, time: '10:00' }, daily_report: { enabled: true, time: '10:00' }, leavers: { enabled: true, time: '00:30' }, payroll: { enabled: true, time: '06:30' } },
 }
 const ENV_SECRETS: { [K in ConfigKey]: ConfigMap[K]['secrets'] } = {
   email: env.EMAIL_PASS ? { password: env.EMAIL_PASS } : {},

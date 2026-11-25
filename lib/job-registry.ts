@@ -14,6 +14,7 @@ import { pruneLoginLog } from '@/modules/auth/guard'
 import { sendEscalationDigest } from '@/modules/overdues/digest'
 import { sendDailyMoneyReport } from '@/modules/reports/daily-money'
 import { switchOffLeavers } from '@/modules/hr/employees'
+import { autoPayroll } from '@/modules/hr/payroll'
 
 export const JOBS: Record<JobKey, { label: string; what: string; run: () => Promise<{ ok: boolean; summary: Record<string, unknown> }> }> = {
   reminders: {
@@ -56,6 +57,11 @@ export const JOBS: Record<JobKey, { label: string; what: string; run: () => Prom
     label: 'Switch off leavers',
     what: 'Switches off the login of every employee whose last working day (HR → Employees) has passed: they can no longer sign in; their attendance, leaves and history stay.',
     async run() { return { ok: true, summary: await withSystem((tx) => switchOffLeavers(tx)) } },
+  },
+  payroll: {
+    label: 'Monthly payroll (payslips)',
+    what: 'Once a month has ended, works out its draft payroll for every branch and for the core employees, from the salaries, attendance, leaves and late rules (as “Work out” on Payroll). A month already worked out is left alone; HR checks it and the accountant locks it.',
+    async run() { const r = await withSystem((tx) => autoPayroll(tx)); return { ok: r.errors.length === 0, summary: r } },
   },
 }
 
