@@ -8,7 +8,7 @@ import { assertCan } from '@/lib/auth/permissions'
 import { hrEmployees, weeklyReports } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
-import { weekStartOf } from './days'
+import { reportLateness, weekStartOf } from './days'
 
 export type WeeklyReportRow = {
   id: string; userId: string; name: string; weekStart: string; done: string; nextPlan: string | null; blockers: string | null
@@ -36,10 +36,14 @@ async function rows(tx: Tx, where: ReturnType<typeof sql>, limit = 500): Promise
 }
 
 /** This week's report (if written) and the earlier ones of the person asking. */
-export async function myReports(tx: Tx, actor: Actor): Promise<{ week: string; current: WeeklyReportRow | null; history: WeeklyReportRow[] }> {
+export type LastWeekDue = { week: string; report: WeeklyReportRow | null; dueAt: string; overdueDays: number; lateDays: number }
+export async function myReports(tx: Tx, actor: Actor): Promise<{ week: string; current: WeeklyReportRow | null; history: WeeklyReportRow[]; lastWeek: LastWeekDue }> {
   const week = weekStartOf(todayIST())
   const mine = await rows(tx, sql`w.user_id = ${actor.userId}`, 27)
-  return { week, current: mine.find((r) => r.weekStart === week) ?? null, history: mine.filter((r) => r.weekStart !== week).slice(0, 26) }
+  const last = prevWeek(week), lastRow = mine.find((r) => r.weekStart === last) ?? null
+  // last week's report: due this Monday 12:00 noon (still writable this week, counted late after the deadline)
+  const lastWeek: LastWeekDue = { week: last, report: lastRow, ...reportLateness(last, lastRow?.submittedAt ?? null) }
+  return { week, current: mine.find((r) => r.weekStart === week) ?? null, history: mine.filter((r) => r.weekStart !== week).slice(0, 26), lastWeek }
 }
 
 const reportInput = z.object({

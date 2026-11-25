@@ -179,3 +179,20 @@ export function monthsEarned(y: number, upTo: string, joined?: string | null): n
   const start = joined && joined > `${y}-04-01` ? Math.max(0, idx(joined)) : 0
   return end < start ? 0 : end - start + 1
 }
+
+/**
+ * A week's report (Monday..Sunday) is due on the 8th day, the next Monday, by 12:00 noon India time. Missing after
+ * that: overdue, counted in days (the first day overdue = 1); sent after it: late by so many days.
+ */
+export function reportDue(week: string): Date {
+  const d = new Date(`${week}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 7)
+  return new Date(`${d.toISOString().slice(0, 10)}T12:00:00+05:30`)
+}
+export function reportLateness(week: string, submittedAt: Date | string | null, now: Date = new Date()): { dueAt: string; overdueDays: number; lateDays: number } {
+  const due = reportDue(week)
+  // days counted by the calendar (India time): the due day after noon = 1, the next day = 2, ...
+  const dayOf = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 10)
+  const count = (at: Date) => (at > due ? Math.round((Date.parse(dayOf(at)) - Date.parse(dayOf(due))) / 86_400_000) + 1 : 0)
+  if (submittedAt) return { dueAt: due.toISOString(), overdueDays: 0, lateDays: count(new Date(submittedAt)) }
+  return { dueAt: due.toISOString(), overdueDays: count(now), lateDays: 0 }
+}

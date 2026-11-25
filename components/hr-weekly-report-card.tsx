@@ -7,7 +7,7 @@ import { MyReviewsList, RatingPicker, Stars, WeekFactsCard } from '@/components/
 import { saveMyReportAction } from '@/app/hr-report-actions'
 import { Err } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
-import type { WeeklyReportRow } from '@/modules/hr/reports'
+import type { LastWeekDue, WeeklyReportRow } from '@/modules/hr/reports'
 import type { ReviewRow, WeekFacts } from '@/modules/hr/weekly'
 
 const weekLabel = (monday: string) => {
@@ -17,7 +17,11 @@ const weekLabel = (monday: string) => {
   return `${f(a, false)} – ${f(b, true)}`
 }
 
-export function WeeklyReportCard({ week, current, history, reviews = [], facts = null }: { week: string; current: WeeklyReportRow | null; history: WeeklyReportRow[]; reviews?: ReviewRow[]; facts?: WeekFacts | null }) {
+export function WeeklyReportCard({ week: thisWeek, current: thisCurrent, history, reviews = [], facts = null, lastWeek = null }: { week: string; current: WeeklyReportRow | null; history: WeeklyReportRow[]; reviews?: ReviewRow[]; facts?: WeekFacts | null; lastWeek?: LastWeekDue | null }) {
+  // last week's report (due this Monday 12:00 noon) can be written from the banner; the card then works on that week
+  const [forLast, setForLast] = useState(false)
+  const week = forLast && lastWeek ? lastWeek.week : thisWeek
+  const current = forLast && lastWeek ? lastWeek.report : thisCurrent
   const router = useNavRouter()
   const [f, setF] = useState({ done: current?.done ?? '', nextPlan: current?.nextPlan ?? '', blockers: current?.blockers ?? '', highlight: current?.highlight ?? '' })
   const [rating, setRating] = useState<number | null>(current?.selfRating ?? null)
@@ -33,13 +37,28 @@ export function WeeklyReportCard({ week, current, history, reviews = [], facts =
     if (!rating) return setErr('Rate your week (1 to 5) before sending')
     const r = await saveMyReportAction({ week, ...f, selfRating: rating })
     if (!r.ok) return setErr(r.error)
-    setSaved(current ? 'Report saved' : 'Report sent'); setEditing(false); router.refresh()
+    setSaved(current ? 'Report saved' : 'Report sent'); setEditing(false); if (forLast) setForLast(false); router.refresh()
   })
 
+  const lastMissing = !!lastWeek && !lastWeek.report
   return (
+    <div style={{ display: 'grid', gap: 12 }}>
+    {lastMissing && !forLast && (
+      <div className="panel" style={{ padding: 14, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', border: `2px solid ${lastWeek!.overdueDays ? '#fca5a5' : '#fcd34d'}`, background: lastWeek!.overdueDays ? '#fef2f2' : '#fffbeb' }}>
+        <div style={{ flex: '1 1 260px' }}>
+          <strong className={lastWeek!.overdueDays ? 'text-red' : 'text-amber'}>{lastWeek!.overdueDays ? `Last week’s report is overdue · ${lastWeek!.overdueDays} day${lastWeek!.overdueDays === 1 ? '' : 's'}` : 'Last week’s report is due today by 12:00 noon'}</strong>
+          <div className="section-hint">{weekLabel(lastWeek!.week)} · due {new Date(lastWeek!.dueAt).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })}, 12:00 noon</div>
+        </div>
+        <button type="button" className="button primary" onClick={() => { setForLast(true); setEditing(true); setF({ done: '', nextPlan: '', blockers: '', highlight: '' }); setRating(null) }}>Write last week’s report</button>
+      </div>
+    )}
+    {forLast && lastWeek && <div className="panel" style={{ padding: 12, display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+      <strong>Writing last week’s report · {weekLabel(lastWeek.week)}{lastWeek.overdueDays ? <span className="text-red"> · overdue {lastWeek.overdueDays} day{lastWeek.overdueDays === 1 ? '' : 's'}</span> : null}</strong>
+      <button type="button" className="filter-button" onClick={() => { setForLast(false); setEditing(!thisCurrent); setF({ done: thisCurrent?.done ?? '', nextPlan: thisCurrent?.nextPlan ?? '', blockers: thisCurrent?.blockers ?? '', highlight: thisCurrent?.highlight ?? '' }); setRating(thisCurrent?.selfRating ?? null) }}>Back to this week</button>
+    </div>}
     <div className="panel" style={{ padding: 18 }}>
       <div className="panel-header" style={{ padding: 0, marginBottom: 12 }}>
-        <div><h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><NotebookPen size={18} /> Weekly report</h2><span>This week: {weekLabel(week)} · Step 1 you write it, step 3 your manager adds their summary, step 4 you acknowledge it</span></div>
+        <div><h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><NotebookPen size={18} /> Weekly report</h2><span>{forLast ? 'Last week' : 'This week'}: {weekLabel(week)} · Step 1 you write it, step 3 your manager adds their summary, step 4 you acknowledge it</span></div>
         {current && !editing && !locked && <button type="button" className="filter-button" onClick={() => setEditing(true)}>Edit</button>}
       </div>
 
@@ -85,6 +104,7 @@ export function WeeklyReportCard({ week, current, history, reviews = [], facts =
           </ul>
         </div>
       )}
+    </div>
     </div>
   )
 }

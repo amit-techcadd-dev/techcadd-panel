@@ -9,7 +9,7 @@ import { branches, hrAttendance, hrEmployees, hrLeaves, hrSettings, userRoles, u
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { todayIST } from '../lib/ist'
 import { kioskTap, resetAttendance } from '../modules/hr/attendance'
-import { dayInfo, leaveYearLabel, leaveYearOf, monthsEarned } from '../modules/hr/days'
+import { dayInfo, leaveYearLabel, leaveYearOf, monthsEarned, reportLateness } from '../modules/hr/days'
 import { setHeadOffice, updateEmployee } from '../modules/hr/employees'
 import { listUsers } from '../modules/users/service'
 import { applyLeave, cancelSpecialLeave, employeeLeaveSetup, giveSpecialLeave, leaveBalances, saveEmployeeLeaveSetup } from '../modules/hr/leaves'
@@ -47,6 +47,13 @@ async function main() {
   check('2 hours of special leave: 90 min late becomes on time, leaving 30 min early is excused', plain.timing.lateMins === 90 && excused.timing.lateMins === 0 && excused.timing.earlyLeaveMins === 0 && excused.type === 'Full Day', `${excused.type} ${excused.timing.lateMins}/${excused.timing.earlyLeaveMins}`)
   const noShow = dayInfo({ day: '2031-06-04', today: '2031-06-05', rec: null, shift, weeklyOff: [0], leave: { kind: 'paid', halfDay: false, hours: 2 } })
   check('…an hours leave is not a day off: not coming in is still Absent', noShow.type === 'Absent', noShow.type)
+
+  // the weekly report of the week Mon 2031-06-02 .. Sun 06-08 is due Mon 06-09 12:00 noon India time
+  const wk = '2031-06-02'
+  const before = reportLateness(wk, null, new Date('2031-06-09T11:59:00+05:30')), after = reportLateness(wk, null, new Date('2031-06-09T12:01:00+05:30'))
+  check('weekly report: due on the 8th day by 12:00 noon; not overdue at 11:59', before.overdueDays === 0 && before.dueAt === new Date('2031-06-09T12:00:00+05:30').toISOString())
+  check('…missing at 12:01: overdue 1 day; on Thursday: 4 days', after.overdueDays === 1 && reportLateness(wk, null, new Date('2031-06-12T13:00:00+05:30')).overdueDays === 4)
+  check('…sent on time: not late; sent Monday 1 pm: late 1 day; Wednesday: 3 days (as its overdue count)', reportLateness(wk, '2031-06-09T06:00:00Z', new Date('2031-06-20')).lateDays === 0 && reportLateness(wk, '2031-06-09T07:30:00Z', new Date('2031-06-20')).lateDays === 1 && reportLateness(wk, '2031-06-11T08:00:00Z', new Date('2031-06-20')).lateDays === 3)
 
   try {
     await db.transaction(async (tx) => {

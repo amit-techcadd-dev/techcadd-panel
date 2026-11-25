@@ -34,6 +34,20 @@ export function TasksPanel({ tab, show, me, today, tasks, receivers, chart, char
   }
   const [creating, setCreating] = useState(false)
   const [open, setOpen] = useState<TaskRow | null>(null)
+  // filters (on the list shown): words, the other person, priority, overdue only, due between
+  const [fq, setFq] = useState('')
+  const [fwho, setFwho] = useState('')
+  const [fpri, setFpri] = useState('')
+  const [flate, setFlate] = useState(false)
+  const [ffrom, setFfrom] = useState('')
+  const [fto, setFto] = useState('')
+  const whoOf = (t: TaskRow) => (tab === 'mine' ? t.assignedByName : t.assignedToName)
+  const others = useMemo(() => [...new Set(tasks.map(whoOf).filter(Boolean))].sort(), [tasks, tab]) // eslint-disable-line react-hooks/exhaustive-deps
+  const list = tasks.filter((t) => (!fq || `${t.title} ${t.details ?? ''}`.toLowerCase().includes(fq.toLowerCase()))
+    && (!fwho || whoOf(t) === fwho || (tab === 'all' && (t.assignedByName === fwho || t.assignedToName === fwho)))
+    && (!fpri || t.priority === fpri) && (!flate || t.overdue)
+    && (!ffrom || (t.dueOn ?? '') >= ffrom) && (!fto || (!!t.dueOn && t.dueOn <= fto)))
+  const filtered = !!(fq || fwho || fpri || flate || ffrom || fto)
   const overdue = tasks.filter((t) => t.overdue).length
   const tabs: [string, string][] = [['mine', 'Given to me'], ['given', 'Given by me'], ...(can.all ? [['all', 'All of the branch'] as [string, string]] : []), ...(can.chart ? [['chart', 'Task chart'] as [string, string]] : [])]
 
@@ -62,11 +76,20 @@ export function TasksPanel({ tab, show, me, today, tasks, receivers, chart, char
               {([['active', 'Open'], ['closed', 'Done & cancelled'], ['all', 'All']] as const).map(([k, label]) => <button key={k} type="button" className={show === k ? 'on' : ''} onClick={() => go({ show: k })}>{label}</button>)}
             </div>
           </div>
+          <div className="table-toolbar" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <input placeholder="Search tasks" value={fq} onChange={(e) => setFq(e.target.value)} style={{ minWidth: 200 }} />
+            <select value={fwho} onChange={(e) => setFwho(e.target.value)} aria-label="Person"><option value="">{tab === 'mine' ? 'Given by anyone' : tab === 'given' ? 'Given to anyone' : 'Anyone'}</option>{others.map((n) => <option key={n}>{n}</option>)}</select>
+            <select value={fpri} onChange={(e) => setFpri(e.target.value)} aria-label="Priority"><option value="">Any priority</option>{(Object.keys(PRIORITY_LABEL) as TaskPriority[]).map((k) => <option key={k} value={k}>{PRIORITY_LABEL[k]}</option>)}</select>
+            <label className="filter-button" style={{ gap: 6 }}><input type="checkbox" checked={flate} onChange={(e) => setFlate(e.target.checked)} /> Overdue only</label>
+            <label className="filter-button" style={{ gap: 6 }}>Due from<input type="date" value={ffrom} onChange={(e) => setFfrom(e.target.value)} style={{ border: 0, background: 'transparent' }} /></label>
+            <label className="filter-button" style={{ gap: 6 }}>to<input type="date" value={fto} onChange={(e) => setFto(e.target.value)} style={{ border: 0, background: 'transparent' }} /></label>
+            {filtered && <button type="button" className="filter-button" onClick={() => { setFq(''); setFwho(''); setFpri(''); setFlate(false); setFfrom(''); setFto('') }}>Clear · {list.length} of {tasks.length}</button>}
+          </div>
           <div className="table-scroll">
             <table>
               <thead><tr><th>Task</th>{tab !== 'mine' && <th>Given to</th>}{tab !== 'given' && <th>Given by</th>}<th>Due</th><th>Priority</th><th>Status</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
               <tbody>
-                {tasks.map((t) => (
+                {list.map((t) => (
                   <tr key={t.id} style={t.overdue ? { background: 'rgba(239,68,68,0.06)' } : undefined}>
                     <td><button type="button" className="link-button" style={{ textAlign: 'left', fontWeight: 600 }} onClick={() => setOpen(t)}>{t.title}</button>{t.details && <small style={{ display: 'block', maxWidth: 380, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.details}</small>}</td>
                     {tab !== 'mine' && <td>{t.assignedToName}</td>}
@@ -84,7 +107,7 @@ export function TasksPanel({ tab, show, me, today, tasks, receivers, chart, char
                     </td>
                   </tr>
                 ))}
-                {!tasks.length && <tr><td colSpan={7} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{show === 'active' ? 'No open tasks.' : 'No tasks here.'}</td></tr>}
+                {!list.length && <tr><td colSpan={7} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{filtered ? 'No task matches the filters.' : show === 'active' ? 'No open tasks.' : 'No tasks here.'}</td></tr>}
               </tbody>
             </table>
           </div>

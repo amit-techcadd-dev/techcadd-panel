@@ -248,24 +248,36 @@ export function PersonWeekPanel({ d, base }: { d: PersonWeek; base: string }) {
 }
 
 /** Weekly Reports: the team's week, one row per person, at the step they are at. */
+/** "Mon 1 Dec, 12:00 noon" (India time) */
+export const dueText = (iso: string) => `${new Date(iso).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })}, 12:00 noon`
+
 export function TeamSummaryPanel({ data, base, canReview, me, allBranches, groups = [], group = '' }: { data: TeamSummary; base: string; canReview: boolean; me: string; allBranches: boolean; groups?: { id: string; name: string }[]; group?: string }) {
   const router = useNavRouter()
   const path = usePathname()
-  const [filter, setFilter] = useState<'' | SummaryStatus>('')
+  const [filter, setFilter] = useState<'' | SummaryStatus | 'overdue'>('')
+  const [q, setQ] = useState('')
+  const [dept, setDept] = useState('')
+  const [branch, setBranch] = useState('')
   const go = (week: string, g = group) => router.push(`${path}?${new URLSearchParams(Object.entries({ week: week === data.thisWeek ? '' : week, group: g }).filter(([, v]) => v))}`)
   const s = data.stats
-  const rows = filter ? data.rows.filter((r) => r.status === filter) : data.rows
+  const depts = [...new Set(data.rows.map((r) => r.department).filter((x): x is string => !!x))].sort()
+  const branchNames = [...new Set(data.rows.map((r) => r.branch).filter((x): x is string => !!x))].sort()
+  const rows = data.rows.filter((r) => (!filter || (filter === 'overdue' ? r.overdueDays > 0 : r.status === filter))
+    && (!q || `${r.name} ${r.empCode} ${r.designation ?? ''}`.toLowerCase().includes(q.toLowerCase()))
+    && (!dept || r.department === dept) && (!branch || r.branch === branch))
   const count = (k: SummaryStatus) => data.rows.filter((r) => r.status === k).length
+  const due = data.rows[0]?.dueAt
   return (
     <section className="page-container table-page col-page">
       <div className="page-heading">
         <div>
           <p className="eyebrow">HR / Weekly Reports</p>
           <h1>Weekly summary · {weekLabel(data.week)}</h1>
-          <p className="subheading">Each person’s week in four steps: they write their report, the week’s attendance and tasks are added, {canReview ? 'you' : 'the manager'} write{canReview ? '' : 's'} the summary and share it, they acknowledge it.{allBranches ? ' All branches.' : ''}</p>
+          <p className="subheading">Each person’s week in four steps: they write their report, the week’s attendance and tasks are added, {canReview ? 'you' : 'the manager'} write{canReview ? '' : 's'} the summary and share it, they acknowledge it.{allBranches ? ' All branches.' : ''}{due ? ` Reports are due ${dueText(due)}; after that a missing one is overdue (days counted).` : ''}</p>
         </div>
         <div className="row-actions">
           <GroupFilter groups={groups} value={group} onChange={(g) => go(data.week, g)} />
+          <label className="filter-button" style={{ gap: 6 }}>Week of<input type="date" value={data.week} max={data.thisWeek} onChange={(e) => e.target.value && go(e.target.value)} style={{ border: 0, background: 'transparent' }} /></label>
           <button type="button" className="filter-button" onClick={() => go(shiftWeek(data.week, -1))}><ChevronLeft size={15} /> Earlier week</button>
           {data.week !== data.thisWeek && <button type="button" className="filter-button" onClick={() => go(data.thisWeek)}>This week</button>}
           {data.week < data.thisWeek && <button type="button" className="filter-button" onClick={() => go(shiftWeek(data.week, 1))}>Later week <ChevronRight size={15} /></button>}
@@ -279,11 +291,17 @@ export function TeamSummaryPanel({ data, base, canReview, me, allBranches, group
         <Stat value={s.avgSelf ?? '—'} label="Average self-rating" />
         <Stat value={s.avgRating ?? '—'} label="Average manager rating" />
         <Stat value={s.blockers} tone={s.blockers ? 'text-amber' : ''} label="Something in the way" />
+        <Stat value={s.overdue} tone={s.overdue ? 'text-red' : ''} label="Overdue reports" />
       </div>
 
       <div className="panel table-panel">
         <div className="table-toolbar" style={{ gap: 8, flexWrap: 'wrap' }}>
-          {([['', 'Everyone', data.rows.length], ['missing', 'Not written', count('missing')], ['written', 'Waiting for manager', count('written')], ['draft', 'Draft', count('draft')], ['shared', 'Not acknowledged', count('shared')], ['acknowledged', 'Done', count('acknowledged')]] as const).map(([k, label, n]) => (
+          <input placeholder="Search name or code" value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 200 }} />
+          {depts.length > 0 && <select value={dept} onChange={(e) => setDept(e.target.value)} aria-label="Department"><option value="">All departments</option>{depts.map((d) => <option key={d}>{d}</option>)}</select>}
+          {allBranches && branchNames.length > 1 && <select value={branch} onChange={(e) => setBranch(e.target.value)} aria-label="Branch"><option value="">All branches</option>{branchNames.map((b) => <option key={b}>{b}</option>)}</select>}
+        </div>
+        <div className="table-toolbar" style={{ gap: 8, flexWrap: 'wrap', paddingTop: 0 }}>
+          {([['', 'Everyone', data.rows.length], ['overdue', 'Overdue', s.overdue], ['missing', 'Not written', count('missing')], ['written', 'Waiting for manager', count('written')], ['draft', 'Draft', count('draft')], ['shared', 'Not acknowledged', count('shared')], ['acknowledged', 'Done', count('acknowledged')]] as const).map(([k, label, n]) => (
             <button key={k || 'all'} type="button" className={filter === k ? 'button primary' : 'filter-button'} style={{ padding: '4px 10px' }} onClick={() => setFilter(k)}>{label} · {n}</button>
           ))}
         </div>
@@ -293,8 +311,10 @@ export function TeamSummaryPanel({ data, base, canReview, me, allBranches, group
             <tbody>
               {rows.map((r) => (
                 <tr key={r.userId}>
-                  <td><strong>{r.name}</strong><small>{r.empCode}{r.designation ? ` · ${r.designation}` : ''}</small></td>
-                  <td>{r.report ? <span className="text-green">Written<small>{when(r.report.submittedAt)}</small>{r.report.blockers && <small className="text-amber">Something in the way</small>}</span> : <span className="text-red">Not written</span>}</td>
+                  <td><strong>{r.name}</strong><small>{r.empCode}{r.designation ? ` · ${r.designation}` : ''}{allBranches && r.branch ? ` · ${r.branch}` : ''}</small></td>
+                  <td>{r.report ? <span className="text-green">Written<small>{when(r.report.submittedAt)}</small>{r.lateDays > 0 && <small className="text-amber">Late by {r.lateDays} day{r.lateDays === 1 ? '' : 's'}</small>}{r.report.blockers && <small className="text-amber">Something in the way</small>}</span>
+                    : r.overdueDays > 0 ? <span className="text-red"><strong>Overdue · {r.overdueDays} day{r.overdueDays === 1 ? '' : 's'}</strong><small>was due {dueText(r.dueAt)}</small></span>
+                    : <span className="section-hint">Not written yet<small>due {dueText(r.dueAt)}</small></span>}</td>
                   <td><Stars value={r.report?.selfRating} small /></td>
                   <td>{r.review ? <span className={r.review.status === 'shared' ? 'text-green' : 'text-amber'}>{r.review.status === 'shared' ? 'Shared' : 'Draft'} <Stars value={r.review.rating} small /><small>{r.review.reviewerName}</small></span> : <span className="section-hint">Not written</span>}</td>
                   <td><small className={STATUS[r.status].tone}>{r.status === 'acknowledged' ? 'Acknowledged' : r.status === 'shared' ? 'Waiting for them' : '—'}</small></td>

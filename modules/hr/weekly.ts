@@ -17,7 +17,7 @@ import { branches, hrEmployees, users, weeklyReports, weeklyReviews } from '@/li
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
 import { buildRows, type HrEmployeeLite } from './attendance'
-import { weekStartOf } from './days'
+import { reportLateness, weekStartOf } from './days'
 import type { WeeklyReportRow } from './reports'
 
 const UUID = /^[0-9a-f-]{36}$/i
@@ -122,14 +122,16 @@ export const statusOf = (report: unknown, review: { status: string; ackAt: strin
   review?.ackAt ? 'acknowledged' : review?.status === 'shared' ? 'shared' : review ? 'draft' : report ? 'written' : 'missing'
 
 export type TeamSummaryRow = {
-  userId: string; name: string; empCode: string; designation: string | null
+  userId: string; name: string; empCode: string; designation: string | null; department: string | null; branch: string | null
+  /** the report's due time (the 8th day 12:00 noon); missing after it: overdue days; sent after it: late days */
+  dueAt: string; overdueDays: number; lateDays: number
   report: { id: string; selfRating: number | null; blockers: boolean; submittedAt: string } | null
   review: { status: 'draft' | 'shared'; rating: number | null; ackAt: string | null; reviewerName: string | null } | null
   status: SummaryStatus
 }
 export type TeamSummary = {
   week: string; thisWeek: string; rows: TeamSummaryRow[]
-  stats: { people: number; written: number; summarised: number; shared: number; acknowledged: number; avgSelf: number | null; avgRating: number | null; blockers: number }
+  stats: { people: number; written: number; summarised: number; shared: number; acknowledged: number; avgSelf: number | null; avgRating: number | null; blockers: number; overdue: number; late: number }
 }
 
 /** Everyone of the branch for one week (weeklyreport:read or approve): their report, the manager's summary, the step they are at. */
@@ -137,8 +139,8 @@ export async function teamSummary(tx: Tx, actor: Actor, rawWeek?: string | null,
   if (!can(actor, 'read', 'weeklyreport') && !can(actor, 'approve', 'weeklyreport')) assertCan(actor, 'read', 'weeklyreport')
   const week = cleanWeek(rawWeek)
   const branch = actor.branchId
-  const people = await tx.execute<{ user_id: string; name: string; emp_code: string; designation: string | null }>(sql`
-    select e.user_id, u.name, e.emp_code, e.designation from hr_employees e join users u on u.id = e.user_id
+  const people = await tx.execute<{ user_id: string; name: string; emp_code: string; designation: string | null; department: string | null; branch: string | null }>(sql`
+    select e.user_id, u.name, e.emp_code, e.designation, e.department, b.name as branch from hr_employees e join users u on u.id = e.user_id left join branches b on b.id = e.branch_id
     where u.deleted_at is null ${branch ? sql`and e.branch_id = ${branch}` : sql``}
       and ((e.is_active and u.is_active and coalesce(e.joining_date, (e.created_at at time zone 'Asia/Kolkata')::date) <= ${week}::date + 6 and (e.exit_date is null or e.exit_date >= ${week}::date))
         or exists (select 1 from weekly_reports w where w.user_id = e.user_id and w.week_start = ${week}))
@@ -153,7 +155,7 @@ export async function teamSummary(tx: Tx, actor: Actor, rawWeek?: string | null,
     const rp = repBy.get(p.user_id), rv = revBy.get(p.user_id)
     const report = rp ? { id: rp.id, selfRating: rp.selfRating, blockers: !!rp.blockers, submittedAt: rp.submittedAt.toISOString() } : null
     const review = rv ? { status: (rv.status === 'shared' ? 'shared' : 'draft') as 'draft' | 'shared', rating: rv.rating, ackAt: iso(rv.ackAt), reviewerName: names.get(rv.reviewerId) ?? null } : null
-    return { userId: p.user_id, name: p.name, empCode: p.emp_code, designation: p.designation, report, review, status: statusOf(report, review) }
+    return { userId: p.user_id, name: p.name, empCode: p.emp_code, designation: p.designation, department: p.department, branch: p.branch, ...reportLateness(week, rp?.submittedAt ?? null), report, review, status: statusOf(report, review) }
   })
   const avg = (xs: (number | null | undefined)[]) => { const v = xs.filter((x): x is number => typeof x === 'number'); return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : null }
   return {
@@ -162,6 +164,7 @@ export async function teamSummary(tx: Tx, actor: Actor, rawWeek?: string | null,
       people: rows.length, written: rows.filter((r) => r.report).length, summarised: rows.filter((r) => r.review).length,
       shared: rows.filter((r) => r.review?.status === 'shared').length, acknowledged: rows.filter((r) => r.review?.ackAt).length,
       avgSelf: avg(rows.map((r) => r.report?.selfRating)), avgRating: avg(rows.map((r) => r.review?.rating)), blockers: rows.filter((r) => r.report?.blockers).length,
+      overdue: rows.filter((r) => r.overdueDays > 0).length, late: rows.filter((r) => r.lateDays > 0).length,
     },
   }
 }
