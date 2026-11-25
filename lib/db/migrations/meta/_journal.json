@@ -1156,6 +1156,13 @@
       "when": 1796537600000,
       "tag": "0143_hr_tablet_login",
       "breakpoints": true
+    },
+    {
+      "idx": 165,
+      "version": "7",
+      "when": 1796624000000,
+      "tag": "0144_hr_employee_options",
+      "breakpoints": true
     }
   ]
 }

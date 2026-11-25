@@ -51,6 +51,9 @@ export const hrEmployees = pgTable('hr_employees', {
   exitDate: date('exit_date'),
   exitReason: text('exit_reason'),
   headOffice: boolean('head_office').notNull().default(false), // under head office: leaves, corrections and pay are head office's (0139)
+  attendanceMode: text('attendance_mode').notNull().default('both'), // card | face | both (0144)
+  monthlyPaidLeaves: numeric('monthly_paid_leaves', { precision: 4, scale: 1, mode: 'number' }), // earned each month, carried, reset after 31 March; null = yearly (0144)
+  isManager: boolean('is_manager').notNull().default(false), // gives tasks to everyone of the branch (0144)
   isActive: boolean('is_active').notNull().default(true),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: created(),
@@ -177,7 +180,21 @@ export const hrLeaves = pgTable('hr_leaves', {
   decidedBy: uuid('decided_by').references(() => users.id),
   decidedAt: timestamp('decided_at', { withTimezone: true }),
   decisionNote: text('decision_note'),
+  hours: numeric('hours', { precision: 3, scale: 1, mode: 'number' }), // a special leave of some hours on one day (days 0) (0144)
 }, (t) => [index('hr_leaves_user_idx').on(t.userId, t.fromDay), index('hr_leaves_branch_idx').on(t.branchId, t.status), index('hr_leaves_type_idx').on(t.leaveTypeId)])
+
+// An employee's own days a year of a leave type (null = the type's), and the days used this leave year (April to
+// March) before they were added here (0144).
+export const hrEmployeeLeaveDays = pgTable('hr_employee_leave_days', {
+  userId: uuid('user_id').notNull().references(() => hrEmployees.userId, { onDelete: 'cascade' }),
+  leaveTypeId: uuid('leave_type_id').notNull().references(() => hrLeaveTypes.id, { onDelete: 'cascade' }),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  daysAYear: numeric('days_a_year', { precision: 5, scale: 1, mode: 'number' }),
+  usedBefore: numeric('used_before', { precision: 5, scale: 1, mode: 'number' }).notNull().default(0),
+  usedBeforeYear: integer('used_before_year'),
+  updatedBy: uuid('updated_by').references(() => users.id),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.leaveTypeId] }), index('hr_employee_leave_days_branch_idx').on(t.branchId)])
 
 // The task chart: giver may give tasks to receiver.
 export const taskGivers = pgTable('task_givers', {

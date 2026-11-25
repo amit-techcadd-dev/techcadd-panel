@@ -6,7 +6,7 @@ import { hrAttendance, hrEmployees, hrLeaves, hrLeaveTypes, hrShiftDays, users }
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
 import { branchRules, holidaysBetween } from './core'
-import { countedRecord, dayInfo, daysBetween, shiftFor, type DayInfo, type LeaveOnDay, type Shift } from './days'
+import { countedRecord, dayInfo, daysBetween, leaveYearOf, shiftFor, type DayInfo, type LeaveOnDay, type Shift } from './days'
 import { leaveBalances, listLeaves, typesFor, type Balance, type LeaveRow } from './leaves'
 
 export type MyDay = DayInfo & { day: string; checkIn: string | null; checkOut: string | null; shift: Shift; presentReason: string | null }
@@ -75,7 +75,7 @@ export async function myHr(tx: Tx, actor: Actor, month?: string | null): Promise
     .where(and(eq(hrAttendance.userId, actor.userId), eq(hrAttendance.day, today))))[0] ?? null)
   // one's own only, whatever ticks the person also holds (no ticks = the own-rows path of the leave functions)
   const self: Actor = { ...actor, perms: [] }
-  const [balance] = await leaveBalances(tx, self, y)
+  const [balance] = await leaveBalances(tx, self, leaveYearOf(`${ym}-01`))
   const leaves2 = await listLeaves(tx, self, {})
   const types = await typesFor(tx, p.branchId)
 
@@ -85,6 +85,6 @@ export async function myHr(tx: Tx, actor: Actor, month?: string | null): Promise
     todayRec: todayRow ? { checkIn: todayRow.checkIn, checkOut: todayRow.checkOut } : null,
     days, totals, weeklyOff: rules.weeklyOff,
     balance: balance ?? null, leaves: leaves2,
-    leaveTypes: types.map((t) => ({ id: t.id, name: t.name, paid: t.paid, left: balance?.types.find((b) => b.typeId === t.id)?.left ?? null })),
+    leaveTypes: types.filter((t) => t.key !== 'special').map((t) => ({ id: t.id, name: t.name, paid: t.paid, left: balance?.types.find((b) => b.typeId === t.id)?.left ?? null })),
   }
 }

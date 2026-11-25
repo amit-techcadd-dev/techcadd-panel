@@ -1,6 +1,7 @@
 // Tasks given from one person to another, and the task chart that says who may give tasks to whom (migration 0131).
 // Everyone sees the tasks given to them and by them; "See every task" (task:read) shows the branch's. Giving follows the
-// chart (task_givers), or anyone with "Give tasks to anyone" (task:assign). Nobody gives a task to themselves.
+// chart (task_givers), or anyone with "Give tasks to anyone" (task:assign), or an employee marked as a manager (their own
+// branch, 0144). Nobody gives a task to themselves.
 import { and, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
@@ -42,9 +43,19 @@ async function staffOf(tx: Tx, branchId: string | null): Promise<Person[]> {
   return res.rows.map((r) => ({ id: r.id, name: r.name, branchId: r.branch_id, branch: r.branch, roles: r.roles }))
 }
 
-/** Whom this person may give a task to: everyone of the branch with "Give tasks to anyone", else whom the chart allows. */
+/** Marked as a manager (HR → Employees, 0144): gives tasks to everyone of their own branch. */
+async function isManager(tx: Tx, actor: Actor) {
+  if (!actor.branchId) return false
+  const r = await tx.execute<{ m: boolean }>(sql`select is_manager as m from hr_employees where user_id = ${actor.userId} and is_active and branch_id = ${actor.branchId}`)
+  return !!r.rows[0]?.m
+}
+
+/**
+ * Whom this person may give a task to: everyone of the branch with "Give tasks to anyone" or when marked as a manager,
+ * else whom the chart allows.
+ */
 export async function receiversFor(tx: Tx, actor: Actor): Promise<Person[]> {
-  if (can(actor, 'assign', 'task')) {
+  if (can(actor, 'assign', 'task') || (await isManager(tx, actor))) {
     const all = await staffOf(tx, actor.role === 'super_admin' ? null : actor.branchId)
     return all.filter((p) => p.id !== actor.userId)
   }

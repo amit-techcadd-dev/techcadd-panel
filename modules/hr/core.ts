@@ -33,14 +33,15 @@ export async function holidaysBetween(tx: Tx, branchId: string, from: string, to
   return new Map(rows.map((r) => [String(r.day), r.name]))
 }
 
-export type EmployeeHit = { userId: string; branchId: string; name: string; empCode: string; cardUid: string | null; isActive: boolean }
+/** attendanceMode: how they mark attendance (0144): card, face, or both. */
+export type EmployeeHit = { userId: string; branchId: string; name: string; empCode: string; cardUid: string | null; isActive: boolean; attendanceMode: string }
 
 /** An active employee of the branch by card number, employee code or login e-mail (what the kiosk accepts). */
 export async function findEmployee(tx: Tx, branchId: string, raw: string): Promise<EmployeeHit | null> {
   const q = String(raw ?? '').trim()
   if (!q) return null
   const card = normalizeCard(q)
-  const rows = await tx.select({ userId: hrEmployees.userId, branchId: hrEmployees.branchId, name: users.name, empCode: hrEmployees.empCode, cardUid: hrEmployees.cardUid, isActive: hrEmployees.isActive })
+  const rows = await tx.select({ userId: hrEmployees.userId, branchId: hrEmployees.branchId, name: users.name, empCode: hrEmployees.empCode, cardUid: hrEmployees.cardUid, isActive: hrEmployees.isActive, attendanceMode: hrEmployees.attendanceMode })
     .from(hrEmployees).innerJoin(users, eq(users.id, hrEmployees.userId))
     .where(and(eq(hrEmployees.branchId, branchId), sql`${users.deletedAt} IS NULL AND ${users.isActive}`,
       sql`(lower(${hrEmployees.empCode}) = lower(${q}) OR lower(${users.email}) = lower(${q}) OR (${card.length >= 4} AND ${hrEmployees.cardUid} = ${card}))`))
@@ -103,12 +104,12 @@ export async function recordTap(tx: Tx, p: {
 export async function leavesBetween(tx: Tx, userIds: string[], from: string, to: string): Promise<Map<string, Map<string, NonNullable<LeaveOnDay>>>> {
   const out = new Map<string, Map<string, NonNullable<LeaveOnDay>>>()
   if (!userIds.length) return out
-  const rows = await tx.select({ userId: hrLeaves.userId, fromDay: hrLeaves.fromDay, toDay: hrLeaves.toDay, kind: hrLeaves.kind, halfDay: hrLeaves.halfDay, typeName: hrLeaveTypes.name }).from(hrLeaves)
+  const rows = await tx.select({ userId: hrLeaves.userId, fromDay: hrLeaves.fromDay, toDay: hrLeaves.toDay, kind: hrLeaves.kind, halfDay: hrLeaves.halfDay, hours: hrLeaves.hours, typeName: hrLeaveTypes.name }).from(hrLeaves)
     .innerJoin(hrLeaveTypes, eq(hrLeaveTypes.id, hrLeaves.leaveTypeId))
     .where(sql`${hrLeaves.status} = 'approved' AND ${inArray(hrLeaves.userId, userIds)} AND ${hrLeaves.fromDay} <= ${to} AND ${hrLeaves.toDay} >= ${from}`)
   for (const r of rows) {
     const m = out.get(r.userId) ?? new Map()
-    for (const d of daysBetween(String(r.fromDay) < from ? from : String(r.fromDay), String(r.toDay) > to ? to : String(r.toDay))) m.set(d, { kind: r.kind as 'paid' | 'unpaid', halfDay: r.halfDay, typeName: r.typeName })
+    for (const d of daysBetween(String(r.fromDay) < from ? from : String(r.fromDay), String(r.toDay) > to ? to : String(r.toDay))) if (!(r.hours && m.has(d))) m.set(d, { kind: r.kind as 'paid' | 'unpaid', halfDay: r.halfDay, typeName: r.typeName, hours: r.hours === null ? null : Number(r.hours) })
     out.set(r.userId, m)
   }
   return out

@@ -85,9 +85,10 @@ export function countDays(rows: AttRow[], p: { month: string; today: string; wee
       if (r.info.timing.lateMins > 0) c.lateDays++
     } else if (t === 'Marked Present') { c.presentDays++; work = 1 }
     if (off) continue // a weekly off or holiday is paid, worked or not
-    const leave = r.leave ? (r.leave.halfDay ? 0.5 : 1) : 0
-    const paidLeave = r.leave?.kind === 'paid' ? Math.min(leave, 1 - work) : 0
-    const unpaidLeave = r.leave?.kind === 'unpaid' ? Math.min(leave, 1 - work) : 0
+    const lv = r.leave?.hours ? null : r.leave // a special leave of some hours is not a day off (it excused late minutes)
+    const leave = lv ? (lv.halfDay ? 0.5 : 1) : 0
+    const paidLeave = lv?.kind === 'paid' ? Math.min(leave, 1 - work) : 0
+    const unpaidLeave = lv?.kind === 'unpaid' ? Math.min(leave, 1 - work) : 0
     c.paidLeaveDays += paidLeave
     c.unpaidLeaveDays += unpaidLeave
     const missing = 1 - Math.min(1, work + paidLeave)

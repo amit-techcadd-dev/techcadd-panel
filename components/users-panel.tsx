@@ -24,7 +24,7 @@ import { bulkDeleteUsersAction } from '@/app/bulk-actions'
 /** A role this viewer may hand out (computed on the server: no privilege escalation). */
 export type RoleOpt = { key: string; name: string; kind: string; description: string | null; grantable: boolean; /** works without a branch */ noBranch?: boolean }
 
-export function UsersPanel({ rows, hr = [], hrCan, today = '', roles, branches, isSuper, canCreate, canStaffLogins = canCreate, canPartner = false, canHr = false, canLeave = false, openAdd = false, presetCard = '', canEdit, can = { roles: canEdit, password: canEdit, status: canEdit, delete: canEdit }, canBranches, currentUserId, actingBranchId, canProfile = false, notify }: {
+export function UsersPanel({ rows, hr = [], hrCan, today = '', roles, branches, isSuper, canCreate, canStaffLogins = canCreate, canPartner = false, canHr = false, canLeave = false, canPay = false, openAdd = false, presetCard = '', canEdit, can = { roles: canEdit, password: canEdit, status: canEdit, delete: canEdit }, canBranches, currentUserId, actingBranchId, canProfile = false, notify }: {
   /** "See staff performance": the name opens the person's page */
   canProfile?: boolean
 
@@ -35,7 +35,7 @@ export function UsersPanel({ rows, hr = [], hrCan, today = '', roles, branches, 
   canBranches: boolean
   currentUserId: string; actingBranchId: string | null; notify: (m: string) => void
   /** "Add staff" (any role) vs only "Add employees" (HR: role Employee with an HR profile) */
-  canStaffLogins?: boolean; canHr?: boolean; canLeave?: boolean
+  canStaffLogins?: boolean; canHr?: boolean; canLeave?: boolean; canPay?: boolean
   /** B2B "Onboard partners": a B2B partner can be added here too (made exactly as on the B2B Partners page) */
   canPartner?: boolean
   /** HR ("See" in HR): each person's employee profile, shown and edited in this same list */
@@ -134,7 +134,7 @@ export function UsersPanel({ rows, hr = [], hrCan, today = '', roles, branches, 
         </div>
         <Pager size={list.size} setSize={list.setSize} page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={false} setPage={list.setPage} noun="people" />
       </div>
-      {adding && <StaffForm roles={addable} branches={branches} isSuper={isSuper} defaultBranch={actingBranchId} onClose={() => setAdding(false)} onCreated={(c) => { setAdding(false); setCreated(c) }} canStaffLogins={canStaffLogins || canPartner} canHr={canHr} canLeave={canLeave} presetCard={presetCard} />}
+      {adding && <StaffForm roles={addable} branches={branches} isSuper={isSuper} defaultBranch={actingBranchId} onClose={() => setAdding(false)} onCreated={(c) => { setAdding(false); setCreated(c) }} canStaffLogins={canStaffLogins || canPartner} canHr={canHr} canLeave={canLeave} canPay={canPay} presetCard={presetCard} />}
       {branching && <BranchesForm user={branching} branches={branches} onClose={() => setBranching(null)} notify={notify} onChanged={() => router.refresh()} />}
       {hrEdit && hrCan && <EmployeeForm row={hrEdit} can={hrCan} onClose={() => setHrEdit(null)} onDone={() => { setHrEdit(null); router.refresh() }} />}
       {hrShifts && <ShiftDays emp={hrShifts} today={today} onClose={() => setHrShifts(null)} />}
@@ -180,10 +180,10 @@ function RolePicks({ roles, picked, setPicked }: { roles: RoleOpt[]; picked: str
   )
 }
 
-function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated, canStaffLogins = true, canHr = false, canLeave = false, presetCard = '' }: {
+function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated, canStaffLogins = true, canHr = false, canLeave = false, canPay = false, presetCard = '' }: {
   roles: RoleOpt[]; branches: { id: string; code: string; name: string }[]; isSuper: boolean; defaultBranch: string | null
   onClose: () => void; onCreated: (c: NewMember) => void
-  canStaffLogins?: boolean; canHr?: boolean; canLeave?: boolean; presetCard?: string
+  canStaffLogins?: boolean; canHr?: boolean; canLeave?: boolean; canPay?: boolean; presetCard?: string
 }) {
   const [picked, setPickedRaw] = useState<string[]>(canStaffLogins ? [] : ['employee'])
   // B2B Partner is a role of its own: picking it drops the staff roles, picking a staff role drops it
@@ -200,6 +200,8 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
   const isEmp = canHr && !kioskOnly && !picked.some((k) => roles.find((r) => r.key === k)?.kind === 'super')
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
+  const [pay, setPay] = useState<Record<SalaryKey, string>>({ total: '', basic: '', hra: '', conveyance: '', fuel: '', allowances: '', pf: '', esi: '', profTax: '', tds: '' })
+  const [payMode, setPayMode] = useState('bank')
   const superPicked = picked.some((k) => roles.find((r) => r.key === k)?.kind === 'super')
   // only roles that work without a branch (Campus Coordinator…): the branch is optional
   const branchFree = picked.length > 0 && picked.every((k) => roles.find((r) => r.key === k)?.noBranch)
@@ -216,9 +218,14 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
       })
       return
     }
-    const hr = isEmp ? { empCode: g('empCode'), cardUid: g('cardUid') || null, designation: g('designation') || null, department: g('department') || null, joiningDate: g('joiningDate') || null, shiftStart: g('shiftStart'), shiftEnd: g('shiftEnd'), paidLeavesYear: g('paidLeavesYear') || null } : null
+    const hr = isEmp ? { empCode: g('empCode'), cardUid: g('cardUid') || null, designation: g('designation') || null, department: g('department') || null, joiningDate: g('joiningDate') || null, shiftStart: g('shiftStart'), shiftEnd: g('shiftEnd'), paidLeavesYear: g('paidLeavesYear') || null,
+      attendanceMode: (g('attendanceMode') || 'both') as 'card' | 'face' | 'both', isManager: fd.get('isManager') === 'on' } : null
+    const n = (k: SalaryKey) => Number(pay[k] || 0)
+    const earn = n('basic') + n('hra') + n('conveyance') + n('fuel') + n('allowances')
+    const salary = isEmp && canPay && (pay.total || earn) ? { basic: n('basic'), hra: n('hra'), conveyance: n('conveyance'), fuel: n('fuel'), allowances: n('allowances'), pf: n('pf'), esi: n('esi'), profTax: n('profTax'), tds: n('tds'), payMode: payMode as 'bank' | 'cash' | 'upi' | 'cheque' } : null
+    if (salary && pay.total && Math.round(n('total')) !== Math.round(earn)) return setError(`Salary: the parts add up to ₹${earn.toLocaleString('en-IN')}, not the total ₹${n('total').toLocaleString('en-IN')}. Press “Split the total” or correct a part.`)
     start(async () => {
-      const res = await createUserAction({ name: String(fd.get('name') ?? ''), email: String(fd.get('email') ?? ''), phone: String(fd.get('phone') ?? '') || null, roles: picked, branchId: String(fd.get('branch') ?? '') || null }, hr)
+      const res = await createUserAction({ name: String(fd.get('name') ?? ''), email: String(fd.get('email') ?? ''), phone: String(fd.get('phone') ?? '') || null, roles: picked, branchId: String(fd.get('branch') ?? '') || null }, hr, salary)
       if (!res.ok) return setError(res.error)
       onCreated(res.data!)
     })
@@ -261,6 +268,9 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
               <label>Shift starts<span className="required-mark">*</span><input name="shiftStart" type="time" required defaultValue="09:00" /></label>
               <label>Shift ends<span className="required-mark">*</span><input name="shiftEnd" type="time" required defaultValue="18:00" /></label>
               {canLeave && <label>Paid leaves a year<input name="paidLeavesYear" type="number" min={0} max={365} step={0.5} placeholder="Branch’s number" /></label>}
+              <label>Attendance by<select name="attendanceMode" defaultValue="both"><option value="both">Card or face</option><option value="card">Card only</option><option value="face">Face only</option></select></label>
+              <label className="checkbox-row" style={{ alignSelf: 'end', whiteSpace: 'normal' }}><input type="checkbox" name="isManager" /> <span><strong>Manager</strong>: gives tasks to everyone of the branch</span></label>
+              {canPay && <SalaryParts pay={pay} setPay={setPay} payMode={payMode} setPayMode={setPayMode} />}
             </>}
           </fieldset>
         )}
@@ -268,6 +278,33 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Creating…' : 'Create account'}</button></div>
       </form>
     </Modal>
+  )
+}
+
+type SalaryKey = 'total' | 'basic' | 'hra' | 'conveyance' | 'fuel' | 'allowances' | 'pf' | 'esi' | 'profTax' | 'tds'
+const EARN: [SalaryKey, string][] = [['basic', 'Basic'], ['hra', 'House rent allowance'], ['conveyance', 'Conveyance'], ['fuel', 'Fuel allowance'], ['allowances', 'Other allowances']]
+const DEDUCT: [SalaryKey, string][] = [['pf', 'Employee PF'], ['esi', 'ESI'], ['profTax', 'Professional tax'], ['tds', 'Income tax']]
+
+/** The monthly salary as the slip shows it: the total, split into its parts (Split: Basic 50%, HRA 20%, Conveyance 10%, the rest other allowances). */
+function SalaryParts({ pay, setPay, payMode, setPayMode }: { pay: Record<SalaryKey, string>; setPay: (p: Record<SalaryKey, string>) => void; payMode: string; setPayMode: (v: string) => void }) {
+  const n = (k: SalaryKey) => Number(pay[k] || 0)
+  const earn = EARN.reduce((a, [k]) => a + n(k), 0), cut = DEDUCT.reduce((a, [k]) => a + n(k), 0)
+  const split = () => {
+    const t = Math.round(n('total')); if (!t) return
+    const basic = Math.round(t * 0.5), hra = Math.round(t * 0.2), conveyance = Math.round(t * 0.1)
+    setPay({ ...pay, basic: String(basic), hra: String(hra), conveyance: String(conveyance), fuel: '0', allowances: String(t - basic - hra - conveyance) })
+  }
+  const box = (k: SalaryKey, l: string) => <label key={k}>{l}<input type="number" min={0} max={10000000} step={1} value={pay[k]} onChange={(e) => setPay({ ...pay, [k]: e.target.value })} placeholder="0" /></label>
+  return (
+    <fieldset className="form-grid" style={{ gridColumn: '1 / -1', border: '1px dashed var(--line, #e5e7eb)', borderRadius: 10, padding: '8px 12px', margin: 0 }}>
+      <legend style={{ padding: '0 6px', fontWeight: 600 }}>Salary (a month, ₹)</legend>
+      <label>Total salary<input type="number" min={0} max={10000000} step={1} value={pay.total} onChange={(e) => setPay({ ...pay, total: e.target.value })} placeholder="e.g. 25000" /></label>
+      <div style={{ alignSelf: 'end' }}><button type="button" className="filter-button" disabled={!n('total')} onClick={split}>Split the total</button></div>
+      {EARN.map(([k, l]) => box(k, l))}
+      {DEDUCT.map(([k, l]) => box(k, l))}
+      <label>Paid by<select value={payMode} onChange={(e) => setPayMode(e.target.value)}><option value="bank">Bank transfer</option><option value="cash">Cash</option><option value="upi">UPI</option><option value="cheque">Cheque</option></select></label>
+      <p className="subheading" style={{ gridColumn: '1 / -1', margin: 0 }}>Earnings ₹{earn.toLocaleString('en-IN')}{pay.total && Math.round(n('total')) !== Math.round(earn) ? <strong className="text-red"> (total is ₹{n('total').toLocaleString('en-IN')})</strong> : ''} · deductions ₹{cut.toLocaleString('en-IN')} · in hand ₹{(earn - cut).toLocaleString('en-IN')}. Empty: set it later in Payroll → Salaries.</p>
+    </fieldset>
   )
 }
 

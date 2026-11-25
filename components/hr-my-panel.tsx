@@ -9,7 +9,7 @@ import { LeaveApplyForm, leaveDates, STATUS_LABEL, STATUS_TONE } from '@/compone
 import { useNavRouter } from '@/components/nav-progress'
 import { useNotify } from '@/components/panel-shell'
 import { Stat } from '@/components/summary-cards'
-import { ampm, duration, formatShift, inRemark, outRemark, type Tone } from '@/modules/hr/days'
+import { ampm, duration, formatShift, inRemark, outRemark, leaveYearLabel, leaveYearOf, type Tone } from '@/modules/hr/days'
 import type { MyHr } from '@/modules/hr/my'
 import type { Celebration, HrFileRow, Personal } from '@/modules/hr/file'
 
@@ -116,7 +116,7 @@ export function HrMyPanel({ d, report, corrections, top }: { d: MyHr; report?: R
 
       <div className="panel table-panel">
         <div className="panel-header">
-          <div><h2>Leaves</h2><span>{d.balance ? d.balance.types.filter((t) => t.allowance !== null).map((t, i) => <span key={t.typeId}>{i ? ' · ' : `${d.month.slice(0, 4)}: `}{t.name} <strong className={t.left !== null && t.left <= 0 ? 'text-red' : 'text-green'}>{t.left} left</strong> of {t.allowance}{t.pending ? ` (${t.pending} waiting)` : ''}</span>) : null}</span></div>
+          <div><h2>Leaves</h2><span>{d.balance ? d.balance.types.filter((t) => t.allowance !== null).map((t, i) => <span key={t.typeId}>{i ? ' · ' : `${leaveYearLabel(leaveYearOf(`${d.month}-01`))}: `}{t.name} <strong className={t.left !== null && t.left <= 0 ? 'text-red' : 'text-green'}>{t.left} left</strong> of {t.allowance}{t.pending ? ` (${t.pending} waiting)` : ''}</span>) : null}</span></div>
           {p.isActive && <button type="button" className="filter-button" onClick={() => setApplying(true)}><CalendarPlus size={14} /> Apply</button>}
         </div>
         <div className="table-scroll"><table>

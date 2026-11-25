@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { getActor } from '@/lib/auth/current'
 import { withTenant } from '@/lib/db/withTenant'
 import { userMessage } from '@/lib/errors'
-import { applyLeave, cancelLeave, decideLeave, recommendLeave, saveLeaveType, type LeaveInput, type LeaveTypeInput } from '@/modules/hr/leaves'
+import { applyLeave, cancelLeave, cancelSpecialLeave, decideLeave, employeeLeaveSetup, giveSpecialLeave, recommendLeave, saveEmployeeLeaveSetup, saveLeaveType, type LeaveInput, type LeaveSetupInput, type LeaveTypeInput, type SpecialLeaveInput } from '@/modules/hr/leaves'
 
 type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
@@ -50,6 +50,34 @@ export async function recommendLeaveAction(input: { leaveId: string; role: strin
 export async function saveLeaveTypeAction(input: LeaveTypeInput) {
   const { actor } = await getActor()
   const r = await run(() => withTenant(actor, (tx) => saveLeaveType(tx, actor, input)))
+  if (r.ok) fresh()
+  return r
+}
+
+/** An employee's own leave setup (HR → Employees → the employee → Leaves). */
+export async function employeeLeaveSetupAction(userId: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => employeeLeaveSetup(tx, actor, userId)))
+}
+
+export async function saveEmployeeLeaveSetupAction(userId: string, input: LeaveSetupInput) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => saveEmployeeLeaveSetup(tx, actor, userId, input)))
+  if (r.ok) { fresh(); revalidatePath('/hr/employees') }
+  return r
+}
+
+/** HR gives a special leave (days, or some hours on one day), approved at once. */
+export async function giveSpecialLeaveAction(input: SpecialLeaveInput) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => giveSpecialLeave(tx, actor, input)))
+  if (r.ok) fresh()
+  return r
+}
+
+export async function cancelSpecialLeaveAction(id: string) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => cancelSpecialLeave(tx, actor, id)))
   if (r.ok) fresh()
   return r
 }

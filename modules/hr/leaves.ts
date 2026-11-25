@@ -1,17 +1,20 @@
 // Leaves: applying (oneself, or HR for someone of the branch), cancelling one's own while it waits, approving /
-// turning down (staff:approve, never one's own), the list, and each employee's balance per leave type for a calendar
-// year. The days a leave counts are working days only: the branch's weekly off days and holidays are not counted.
+// turning down (staff:approve, never one's own), the list, and each employee's balance per leave type for a leave
+// year (April to March, 0144). The days a leave counts are working days only: weekly off days and holidays are not.
+// Per employee (0144): their own days a year of each type, the days already used this leave year before they were
+// added, paid leaves earned monthly (carried month to month, back to zero after 31 March), and special leaves HR gives
+// (days, or some hours on one day).
 // Leave types (migration 0135): Casual, Sick, Earned (carried forward), Unpaid… every branch's plus a branch's own.
 // Casual Leave's days a year are the employee's own number, else the branch's "paid leaves a year" (as before types).
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
-import { hrEmployees, hrLeaveRecommendations, hrLeaves, hrLeaveTypes, roles, users } from '@/lib/db/schema'
+import { hrEmployeeLeaveDays, hrEmployees, hrLeaveRecommendations, hrLeaves, hrLeaveTypes, roles, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
 import { branchRules, holidaysBetween, type HrRules } from './core'
-import { daysBetween, leaveDays } from './days'
+import { daysBetween, leaveDays, leaveYearLabel, leaveYearOf, leaveYearRange, monthsEarned } from './days'
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 const UUID = /^[0-9a-f-]{36}$/i
@@ -42,8 +45,13 @@ export type LeaveRow = {
   headOffice: boolean
 }
 export type ChainStep = { role: string; roleName: string; decision: 'allow' | 'deny' | null; by: string | null; note: string | null; at: string | null }
-/** One leave type's balance: allowance null = no limit (e.g. Unpaid Leave). carried = brought from last year. */
-export type TypeBalance = { typeId: string; key: string; name: string; paid: boolean; allowance: number | null; carried: number; used: number; pending: number; left: number | null }
+/**
+ * One leave type's balance: allowance null = no limit (e.g. Unpaid Leave). carried = brought from last year. monthly:
+ * paid leaves earned each month (Casual Leave of an employee on monthly leaves): allowance is what is earned so far.
+ * usedBefore: days used this leave year before they were added (counted in used).
+ */
+export type TypeBalance = { typeId: string; key: string; name: string; paid: boolean; allowance: number | null; carried: number; used: number; pending: number; left: number | null
+  monthly?: number | null; usedBefore?: number }
 /** allowance / used / pending / left: Casual Leave's (the paid leave everyone had before types). types: every type. */
 export type Balance = { userId: string; name: string; empCode: string; allowance: number; used: number; pending: number; left: number; types: TypeBalance[] }
 
@@ -109,12 +117,15 @@ export async function saveLeaveType(tx: Tx, actor: Actor, raw: LeaveTypeInput) {
   return typeOf(row)
 }
 
-/** Days used (approved) and waiting per person per type in a calendar year. key = `${userId}|${typeId}` */
+/** Leaves starting in a leave year (April to March). */
+const inYear = (year: number) => { const r = leaveYearRange(year); return sql`${hrLeaves.fromDay} BETWEEN ${r.from} AND ${r.to}` }
+
+/** Days used (approved) and waiting per person per type in a leave year. key = `${userId}|${typeId}` */
 async function usage(tx: Tx, userIds: string[], year: number) {
   const out = new Map<string, { used: number; pending: number }>()
   if (!userIds.length) return out
   const rows = await tx.select({ userId: hrLeaves.userId, typeId: hrLeaves.leaveTypeId, status: hrLeaves.status, days: sql<number>`sum(${hrLeaves.days})::float` }).from(hrLeaves)
-    .where(and(inArray(hrLeaves.status, ['approved', 'pending']), inArray(hrLeaves.userId, userIds), sql`extract(year FROM ${hrLeaves.fromDay}) = ${year}`))
+    .where(and(inArray(hrLeaves.status, ['approved', 'pending']), inArray(hrLeaves.userId, userIds), inYear(year)))
     .groupBy(hrLeaves.userId, hrLeaves.leaveTypeId, hrLeaves.status)
   for (const r of rows) {
     const k = `${r.userId}|${r.typeId}`
@@ -125,12 +136,12 @@ async function usage(tx: Tx, userIds: string[], year: number) {
   return out
 }
 
-/** Paid-leave days (every paid type) approved and waiting per person in a calendar year. */
+/** Paid-leave days (every paid type) approved and waiting per person in a leave year. */
 export async function paidUsed(tx: Tx, userIds: string[], year: number): Promise<Map<string, { used: number; pending: number }>> {
   const out = new Map<string, { used: number; pending: number }>()
   if (!userIds.length) return out
   const rows = await tx.select({ userId: hrLeaves.userId, status: hrLeaves.status, days: sql<number>`sum(${hrLeaves.days})::float` }).from(hrLeaves)
-    .where(and(eq(hrLeaves.kind, 'paid'), inArray(hrLeaves.status, ['approved', 'pending']), inArray(hrLeaves.userId, userIds), sql`extract(year FROM ${hrLeaves.fromDay}) = ${year}`))
+    .where(and(eq(hrLeaves.kind, 'paid'), inArray(hrLeaves.status, ['approved', 'pending']), inArray(hrLeaves.userId, userIds), inYear(year)))
     .groupBy(hrLeaves.userId, hrLeaves.status)
   for (const r of rows) {
     const v = out.get(r.userId) ?? { used: 0, pending: 0 }
@@ -140,34 +151,58 @@ export async function paidUsed(tx: Tx, userIds: string[], year: number): Promise
   return out
 }
 
-/** The yearly days of a type for one employee (no carry): Casual = their own number, else the branch's; others: the type's. */
-const yearly = (t: LeaveType, emp: { paidLeavesYear: number | null }, rules: HrRules) => (t.key === 'casual' ? Number(emp.paidLeavesYear ?? rules.paidLeavesYear) : t.daysAYear)
+export type LeaveEmp = { userId: string; branchId: string; paidLeavesYear: number | null; monthlyPaidLeaves?: number | null; joiningDate?: string | null }
 
-/** Every type's balance for the employees of one branch in a year (carry forward from last year's unused, up to the max). */
-async function balancesOf(tx: Tx, emps: { userId: string; branchId: string; paidLeavesYear: number | null }[], year: number) {
+/** The day a leave year's balance is worked out on: today in this year; its last day for a past one; its first for a future one. */
+function asOfIn(year: number, day?: string | null) {
+  const r = leaveYearRange(year), t = day ?? todayIST()
+  return t < r.from ? r.from : t > r.to ? r.to : t
+}
+
+/** Each employee's own days of each type, and the days used before they were added: `${userId}|${typeId}`. */
+async function ownDays(tx: Tx, userIds: string[]) {
+  if (!userIds.length) return new Map<string, typeof hrEmployeeLeaveDays.$inferSelect>()
+  const rows = await tx.select().from(hrEmployeeLeaveDays).where(inArray(hrEmployeeLeaveDays.userId, userIds))
+  return new Map(rows.map((r) => [`${r.userId}|${r.leaveTypeId}`, r]))
+}
+
+/**
+ * Every type's balance for these employees in a leave year (asOf: the day monthly leaves are counted up to). Days a
+ * year: the employee's own number of the type, else the type's (Casual: their own, else "paid leaves a year" of
+ * the employee, else the branch's). Monthly paid leaves replace Casual Leave's yearly number: earned each month from
+ * April (or the joining month), unused carried on, nothing carried past March. Carry forward from last year's unused,
+ * up to the type's max.
+ */
+async function balancesOf(tx: Tx, emps: LeaveEmp[], year: number, asOf?: string | null) {
   const out = new Map<string, TypeBalance[]>()
   if (!emps.length) return out
   const ids = emps.map((e) => e.userId)
-  const [now, before] = [await usage(tx, ids, year), await usage(tx, ids, year - 1)]
+  const [now, before, own] = [await usage(tx, ids, year), await usage(tx, ids, year - 1), await ownDays(tx, ids)]
   // a carry forward needs a last year: only employees whose HR profile existed before this year started carry anything
   const since = new Map((await tx.select({ userId: hrEmployees.userId, createdAt: hrEmployees.createdAt }).from(hrEmployees).where(inArray(hrEmployees.userId, ids)))
     .map((r) => [r.userId, r.createdAt]))
-  const yearStart = new Date(`${year}-01-01T00:00:00+05:30`)
+  const yearStart = new Date(`${leaveYearRange(year).from}T00:00:00+05:30`)
+  const day = asOfIn(year, asOf)
   const rulesBy = new Map<string, HrRules>(), typesBy = new Map<string, LeaveType[]>()
   for (const e of emps) {
     if (!rulesBy.has(e.branchId)) { rulesBy.set(e.branchId, await branchRules(tx, e.branchId)); typesBy.set(e.branchId, await typesFor(tx, e.branchId)) }
     const rules = rulesBy.get(e.branchId)!
     out.set(e.userId, typesBy.get(e.branchId)!.map((t) => {
-      const base = yearly(t, e, rules)
+      const mine = own.get(`${e.userId}|${t.id}`)
+      const ownYear = mine?.daysAYear == null ? null : Number(mine.daysAYear)
+      const monthly = t.key === 'casual' && e.monthlyPaidLeaves != null ? Number(e.monthlyPaidLeaves) : null
+      const base = monthly !== null ? n1(monthly * monthsEarned(year, day, e.joiningDate)) : ownYear ?? (t.key === 'casual' ? Number(e.paidLeavesYear ?? rules.paidLeavesYear) : t.daysAYear)
+      const usedBefore = mine && mine.usedBeforeYear === year ? Number(mine.usedBefore) : 0
       const u = now.get(`${e.userId}|${t.id}`) ?? { used: 0, pending: 0 }
       let carried = 0
       const hadLastYear = (since.get(e.userId) ?? new Date()) < yearStart
-      if (t.carryForward && base !== null && hadLastYear) {
+      if (t.carryForward && monthly === null && base !== null && hadLastYear) {
         const p = before.get(`${e.userId}|${t.id}`) ?? { used: 0, pending: 0 }
         carried = Math.max(0, Math.min(t.carryMax ?? base, base - p.used))
       }
       const allowance = base === null ? null : n1(base + carried)
-      return { typeId: t.id, key: t.key, name: t.name, paid: t.paid, allowance, carried: n1(carried), used: n1(u.used), pending: n1(u.pending), left: allowance === null ? null : n1(allowance - u.used - u.pending) }
+      const used = n1(u.used + usedBefore)
+      return { typeId: t.id, key: t.key, name: t.name, paid: t.paid, allowance, carried: n1(carried), used, pending: n1(u.pending), left: allowance === null ? null : n1(allowance - used - u.pending), monthly, usedBefore }
     }))
   }
   return out
@@ -178,14 +213,15 @@ export const seesAll = (actor: Actor) => can(actor, 'read', 'staff') || can(acto
 
 /** The HR profile a leave is for: must exist, be switched on, and (RLS) be visible to the one asking. */
 async function profileOf(tx: Tx, userId: string) {
-  const [e] = await tx.select({ userId: hrEmployees.userId, branchId: hrEmployees.branchId, isActive: hrEmployees.isActive, paidLeavesYear: hrEmployees.paidLeavesYear, name: users.name })
+  const [e] = await tx.select({ userId: hrEmployees.userId, branchId: hrEmployees.branchId, isActive: hrEmployees.isActive, paidLeavesYear: hrEmployees.paidLeavesYear,
+    monthlyPaidLeaves: hrEmployees.monthlyPaidLeaves, joiningDate: hrEmployees.joiningDate, headOffice: hrEmployees.headOffice, name: users.name })
     .from(hrEmployees).innerJoin(users, eq(users.id, hrEmployees.userId)).where(eq(hrEmployees.userId, userId))
-  return e ? { ...e, paidLeavesYear: e.paidLeavesYear === null ? null : Number(e.paidLeavesYear) } : e
+  return e ? { ...e, paidLeavesYear: e.paidLeavesYear === null ? null : Number(e.paidLeavesYear), monthlyPaidLeaves: e.monthlyPaidLeaves === null ? null : Number(e.monthlyPaidLeaves), joiningDate: e.joiningDate ? String(e.joiningDate) : null } : e
 }
 
-/** What is left of one type for one person in a year, optionally leaving one leave out (re-checked on approval). */
-async function typeLeft(tx: Tx, emp: { userId: string; branchId: string; paidLeavesYear: number | null }, typeId: string, year: number, skip?: { id: string; days: number } | null) {
-  const b = (await balancesOf(tx, [emp], year)).get(emp.userId)?.find((t) => t.typeId === typeId)
+/** What is left of one type for one person on a leave's first day, optionally leaving one leave out (re-checked on approval). */
+async function typeLeft(tx: Tx, emp: LeaveEmp, typeId: string, day: string, skip?: { id: string; days: number } | null) {
+  const b = (await balancesOf(tx, [emp], leaveYearOf(day), day)).get(emp.userId)?.find((t) => t.typeId === typeId)
   if (!b || b.left === null) return null
   return { allowance: b.allowance!, name: b.name, left: n1(b.left + (skip ? skip.days : 0)) }
 }
@@ -203,11 +239,12 @@ export async function applyLeave(tx: Tx, actor: Actor, raw: LeaveInput) {
   const types = await typesFor(tx, emp.branchId)
   const type = input.leaveTypeId ? types.find((t) => t.id === input.leaveTypeId) : types.find((t) => t.key === (input.kind === 'unpaid' ? 'unpaid' : 'casual'))
   if (!type) throw new Error('Pick the kind of leave')
+  if (type.key === 'special') throw new Error('A special leave is given by HR (Employees → the employee → Leaves)')
   const { fromDay, toDay, reason } = input
   const halfDay = !!input.halfDay
   if (toDay < fromDay) throw new Error('The last day cannot be before the first day')
   if (halfDay && fromDay !== toDay) throw new Error('A half-day leave is for one day only')
-  if (fromDay.slice(0, 4) !== toDay.slice(0, 4)) throw new Error('A leave cannot run past 31 December: apply it as two leaves, one in each year')
+  if (leaveYearOf(fromDay) !== leaveYearOf(toDay)) throw new Error('A leave cannot run past 31 March (the leave year ends then): apply it as two leaves, one in each leave year')
   const span = (new Date(`${toDay}T00:00:00Z`).getTime() - new Date(`${fromDay}T00:00:00Z`).getTime()) / 86_400_000 + 1
   if (span > 92) throw new Error('A leave can be at most 3 months long: apply it in parts')
 
@@ -217,11 +254,11 @@ export async function applyLeave(tx: Tx, actor: Actor, raw: LeaveInput) {
   if (!days) throw new Error('These days are all weekly off or holidays: no leave is needed')
 
   const [clash] = await tx.select({ fromDay: hrLeaves.fromDay, toDay: hrLeaves.toDay, status: hrLeaves.status }).from(hrLeaves)
-    .where(sql`${hrLeaves.userId} = ${userId} AND ${hrLeaves.status} IN ('pending', 'approved') AND ${hrLeaves.fromDay} <= ${toDay} AND ${hrLeaves.toDay} >= ${fromDay}`).limit(1)
+    .where(sql`${hrLeaves.userId} = ${userId} AND ${hrLeaves.status} IN ('pending', 'approved') AND ${hrLeaves.days} > 0 AND ${hrLeaves.fromDay} <= ${toDay} AND ${hrLeaves.toDay} >= ${fromDay}`).limit(1)
   if (clash) throw new Error(`${forSelf ? 'You already have' : `${emp.name} already has`} a ${clash.status === 'pending' ? 'waiting' : 'approved'} leave on these days (${clash.fromDay}${clash.toDay !== clash.fromDay ? ` to ${clash.toDay}` : ''})`)
 
-  const b = await typeLeft(tx, emp, type.id, Number(fromDay.slice(0, 4)))
-  if (b && days > b.left) throw new Error(`Only ${Math.max(0, b.left)} day${b.left === 1 ? '' : 's'} of ${type.name} left in ${fromDay.slice(0, 4)} (of ${b.allowance}); this leave needs ${days}. Apply it as unpaid (Unpaid Leave), pick another kind, or split it.`)
+  const b = await typeLeft(tx, emp, type.id, fromDay)
+  if (b && days > b.left) throw new Error(`Only ${Math.max(0, b.left)} day${b.left === 1 ? '' : 's'} of ${type.name} left in ${leaveYearLabel(leaveYearOf(fromDay))} (of ${b.allowance}); this leave needs ${days}. Apply it as unpaid (Unpaid Leave), pick another kind, or split it.`)
 
   const kind = type.paid ? 'paid' : 'unpaid'
   // the leave chain: the roles whose word it needs, as the branch has them today (a role with nobody else is left out)
@@ -270,7 +307,7 @@ export async function decideLeave(tx: Tx, actor: Actor, id: string, approve: boo
     const emp = await profileOf(tx, l.userId)
     if (emp) {
       // the allowance may have changed since it was applied: approved + this one must still fit
-      const b = await typeLeft(tx, emp, l.leaveTypeId, Number(String(l.fromDay).slice(0, 4)), { id: l.id, days: Number(l.days) })
+      const b = await typeLeft(tx, emp, l.leaveTypeId, String(l.fromDay), { id: l.id, days: Number(l.days) })
       if (b && Number(l.days) > b.left) throw new Error(`Not enough ${b.name} left (${Math.max(0, b.left)} of ${b.allowance}): turn it down, or ask them to apply another kind`)
     }
   }
@@ -287,7 +324,7 @@ export async function listLeaves(tx: Tx, actor: Actor, f: { status?: LeaveStatus
   else if (actor.role !== 'super_admin' || actor.branchId) conds.push(sql`l.branch_id = ${actor.branchId}`)
   if (f.status) conds.push(sql`l.status = ${f.status}`)
   if (f.userId) conds.push(sql`l.user_id = ${f.userId}`)
-  if (f.year) conds.push(sql`extract(year FROM l.from_day) = ${f.year}`)
+  if (f.year) { const r = leaveYearRange(f.year); conds.push(sql`l.from_day BETWEEN ${r.from} AND ${r.to}`) }
   const res = await tx.execute<{
     id: string; user_id: string; name: string; emp_code: string | null; from_day: string; to_day: string; half_day: boolean; kind: 'paid' | 'unpaid'; days: string
     type_id: string; type_name: string
@@ -361,16 +398,17 @@ export async function recommendLeave(tx: Tx, actor: Actor, p: { leaveId: string;
   await audit(tx, actor, { action: 'recommend', entity: 'hr_leave', entityId: p.leaveId, after: { role: p.role, decision, note } })
 }
 
-/** Balances of a calendar year per leave type: the branch's switched-on employees for HR, otherwise oneself. */
-export async function leaveBalances(tx: Tx, actor: Actor, year: number = Number(todayIST().slice(0, 4))): Promise<Balance[]> {
+/** Balances of a leave year (April to March) per leave type: the branch's switched-on employees for HR, otherwise oneself. */
+export async function leaveBalances(tx: Tx, actor: Actor, year: number = leaveYearOf(todayIST())): Promise<Balance[]> {
   const all = seesAll(actor)
   const conds = [sql`e.is_active`, sql`u.deleted_at IS NULL`]
   if (!all) conds.push(sql`e.user_id = ${actor.userId}`)
   else if (actor.role !== 'super_admin' || actor.branchId) conds.push(sql`e.branch_id = ${actor.branchId}`)
-  const emps = (await tx.execute<{ user_id: string; name: string; emp_code: string; branch_id: string; paid_leaves_year: string | null }>(sql`
-    select e.user_id, u.name, e.emp_code, e.branch_id, e.paid_leaves_year::text from hr_employees e join users u on u.id = e.user_id
+  const emps = (await tx.execute<{ user_id: string; name: string; emp_code: string; branch_id: string; paid_leaves_year: string | null; monthly_paid_leaves: string | null; joining_date: string | null }>(sql`
+    select e.user_id, u.name, e.emp_code, e.branch_id, e.paid_leaves_year::text, e.monthly_paid_leaves::text, e.joining_date::text from hr_employees e join users u on u.id = e.user_id
     where ${sql.join(conds, sql` AND `)} order by u.name`)).rows
-  const bal = await balancesOf(tx, emps.map((e) => ({ userId: e.user_id, branchId: e.branch_id, paidLeavesYear: e.paid_leaves_year === null ? null : Number(e.paid_leaves_year) })), year)
+  const bal = await balancesOf(tx, emps.map((e) => ({ userId: e.user_id, branchId: e.branch_id, paidLeavesYear: e.paid_leaves_year === null ? null : Number(e.paid_leaves_year),
+    monthlyPaidLeaves: e.monthly_paid_leaves === null ? null : Number(e.monthly_paid_leaves), joiningDate: e.joining_date })), year)
   return emps.map((e) => {
     const types = bal.get(e.user_id) ?? []
     const casual = types.find((t) => t.key === 'casual')
@@ -416,4 +454,128 @@ export async function whoIsOff(tx: Tx, actor: Actor, ym: string): Promise<OffDay
     }
   }
   return daysBetween(from, to).map((day) => ({ day, people: (out.get(day) ?? []).sort((a, b) => a.name.localeCompare(b.name)) }))
+}
+
+// ---- an employee's own leave setup, and special leaves (0144) -----------------------------------------------------
+
+export type LeaveSetup = {
+  year: number; yearLabel: string; monthlyPaidLeaves: number | null; paidLeavesYear: number | null
+  types: { typeId: string; key: string; name: string; paid: boolean; defaultDays: number | null; daysAYear: number | null; usedBefore: number }[]
+  special: { id: string; fromDay: string; toDay: string; days: number; hours: number | null; reason: string; status: LeaveStatus }[]
+}
+
+/** The leave setup of one employee for this leave year (staff:leave or staff:approve). */
+export async function employeeLeaveSetup(tx: Tx, actor: Actor, userId: string): Promise<LeaveSetup> {
+  if (!can(actor, 'leave', 'staff') && !can(actor, 'approve', 'staff')) throw new Error('Forbidden: leave staff')
+  if (!UUID.test(userId)) throw new Error('Employee not found')
+  const emp = await profileOf(tx, userId)
+  if (!emp || (actor.role !== 'super_admin' && emp.branchId !== actor.branchId)) throw new Error('Employee not found')
+  const year = leaveYearOf(todayIST())
+  const [types, own, rules] = [await typesFor(tx, emp.branchId), await ownDays(tx, [userId]), await branchRules(tx, emp.branchId)]
+  const r = leaveYearRange(year)
+  const special = await tx.select({ id: hrLeaves.id, fromDay: hrLeaves.fromDay, toDay: hrLeaves.toDay, days: hrLeaves.days, hours: hrLeaves.hours, reason: hrLeaves.reason, status: hrLeaves.status })
+    .from(hrLeaves).innerJoin(hrLeaveTypes, eq(hrLeaveTypes.id, hrLeaves.leaveTypeId))
+    .where(sql`${hrLeaves.userId} = ${userId} AND ${hrLeaveTypes.key} = 'special' AND ${hrLeaves.fromDay} BETWEEN ${r.from} AND ${r.to}`).orderBy(hrLeaves.fromDay)
+  return {
+    year, yearLabel: leaveYearLabel(year), monthlyPaidLeaves: emp.monthlyPaidLeaves, paidLeavesYear: emp.paidLeavesYear,
+    types: types.filter((t) => t.paid && t.key !== 'special').map((t) => {
+      const m = own.get(`${userId}|${t.id}`)
+      return { typeId: t.id, key: t.key, name: t.name, paid: t.paid, defaultDays: t.key === 'casual' ? rules.paidLeavesYear : t.daysAYear,
+        daysAYear: t.key === 'casual' ? (m?.daysAYear != null ? Number(m.daysAYear) : emp.paidLeavesYear) : m?.daysAYear == null ? null : Number(m.daysAYear),
+        usedBefore: m && m.usedBeforeYear === year ? Number(m.usedBefore) : 0 }
+    }),
+    special: special.map((x) => ({ id: x.id, fromDay: String(x.fromDay), toDay: String(x.toDay), days: Number(x.days), hours: x.hours === null ? null : Number(x.hours), reason: x.reason, status: x.status as LeaveStatus })),
+  }
+}
+
+const halves = (label: string, max: number) => z.union([z.number(), z.string(), z.null()]).optional().transform((v) => (v === '' || v === null || v === undefined ? null : Number(v)))
+  .refine((v) => v === null || (Number.isFinite(v) && v >= 0 && v <= max && Math.round(v * 2) === v * 2), `${label}: 0 to ${max} (halves allowed)`)
+const setupInput = z.object({
+  monthlyPaidLeaves: halves('Paid leaves a month', 10),
+  types: z.array(z.object({ typeId: z.string().regex(UUID), daysAYear: halves('Days a year', 365), usedBefore: halves('Already used', 365) })).max(30),
+})
+export type LeaveSetupInput = z.input<typeof setupInput>
+
+/**
+ * Saves an employee's own leave setup (staff:leave): paid leaves a month (empty = yearly), each type's days a year
+ * (empty = the type's / branch's) and the days already used this leave year before they were added.
+ */
+export async function saveEmployeeLeaveSetup(tx: Tx, actor: Actor, userId: string, raw: LeaveSetupInput) {
+  assertCan(actor, 'leave', 'staff')
+  const v = setupInput.parse(raw)
+  const emp = await profileOf(tx, userId)
+  if (!emp || (actor.role !== 'super_admin' && emp.branchId !== actor.branchId)) throw new Error('Employee not found')
+  const year = leaveYearOf(todayIST())
+  const types = await typesFor(tx, emp.branchId)
+  const before = await employeeLeaveSetup(tx, actor, userId)
+  for (const t of v.types) {
+    const type = types.find((x) => x.id === t.typeId)
+    if (!type || !type.paid || type.key === 'special') throw new Error('Leave type not found')
+    const used = t.usedBefore ?? 0
+    if (type.key === 'casual') {
+      // Casual Leave's own days a year stay on the employee (as before); only "already used" goes in the table
+      await tx.update(hrEmployees).set({ paidLeavesYear: t.daysAYear, updatedBy: actor.userId, updatedAt: new Date() }).where(eq(hrEmployees.userId, userId))
+    }
+    const days = type.key === 'casual' ? null : t.daysAYear
+    if (days === null && !used) { await tx.delete(hrEmployeeLeaveDays).where(and(eq(hrEmployeeLeaveDays.userId, userId), eq(hrEmployeeLeaveDays.leaveTypeId, type.id))); continue }
+    const set = { daysAYear: days, usedBefore: used, usedBeforeYear: used ? year : null, branchId: emp.branchId, updatedBy: actor.userId, updatedAt: new Date() }
+    await tx.insert(hrEmployeeLeaveDays).values({ userId, leaveTypeId: type.id, ...set }).onConflictDoUpdate({ target: [hrEmployeeLeaveDays.userId, hrEmployeeLeaveDays.leaveTypeId], set })
+  }
+  await tx.update(hrEmployees).set({ monthlyPaidLeaves: v.monthlyPaidLeaves, updatedBy: actor.userId, updatedAt: new Date() }).where(eq(hrEmployees.userId, userId))
+  await audit(tx, actor, { action: 'update', entity: 'hr_leave_setup', entityId: userId, before: { monthly: before.monthlyPaidLeaves, types: before.types }, after: v })
+}
+
+const specialInput = z.object({
+  userId: z.string().regex(UUID, 'Pick the employee'),
+  fromDay: z.string().refine(isDay, 'Pick the day'),
+  toDay: z.string().optional().nullable(),
+  /** some hours on one day (e.g. 2): set = an hours leave; empty = whole days */
+  hours: z.union([z.number(), z.string(), z.null()]).optional().transform((v) => (v === '' || v === null || v === undefined ? null : Number(v)))
+    .refine((v) => v === null || (Number.isFinite(v) && v >= 0.5 && v <= 12 && Math.round(v * 2) === v * 2), 'Hours: 0.5 to 12 (halves allowed)'),
+  reason: z.string().trim().min(3, 'Write the reason (at least 3 letters)').max(500),
+})
+export type SpecialLeaveInput = z.input<typeof specialInput>
+
+/**
+ * HR gives one employee a special leave, approved at once (staff:approve, never oneself): whole days (paid, counted
+ * against nothing), or some hours on one day, which excuse that much of a late check-in or early leaving that day.
+ */
+export async function giveSpecialLeave(tx: Tx, actor: Actor, raw: SpecialLeaveInput) {
+  assertCan(actor, 'approve', 'staff')
+  const v = specialInput.parse(raw)
+  if (v.userId === actor.userId) throw new Error('Nobody gives themselves a special leave: someone else in HR or head office does')
+  const emp = await profileOf(tx, v.userId)
+  if (!emp || !emp.isActive || (actor.role !== 'super_admin' && emp.branchId !== actor.branchId)) throw new Error('Employee not found')
+  if (emp.headOffice && actor.role !== 'super_admin') throw new Error('This employee is under head office: head office gives their leaves')
+  const toDay = v.hours !== null ? v.fromDay : v.toDay || v.fromDay
+  if (!isDay(toDay)) throw new Error('Pick the last day')
+  if (toDay < v.fromDay) throw new Error('The last day cannot be before the first day')
+  if (leaveYearOf(v.fromDay) !== leaveYearOf(toDay)) throw new Error('A leave cannot run past 31 March: give it as two leaves')
+  if (daysBetween(v.fromDay, toDay).length > 92) throw new Error('A leave can be at most 3 months long')
+  const type = (await typesFor(tx, emp.branchId)).find((t) => t.key === 'special')
+  if (!type) throw new Error('The Special Leave type is switched off (Leaves → Leave types)')
+  let days = 0
+  if (v.hours === null) {
+    const rules = await branchRules(tx, emp.branchId)
+    days = leaveDays(v.fromDay, toDay, false, rules.weeklyOff, new Set((await holidaysBetween(tx, emp.branchId, v.fromDay, toDay)).keys()))
+    if (!days) throw new Error('These days are all weekly off or holidays: no leave is needed')
+    const [clash] = await tx.select({ fromDay: hrLeaves.fromDay }).from(hrLeaves)
+      .where(sql`${hrLeaves.userId} = ${v.userId} AND ${hrLeaves.status} IN ('pending', 'approved') AND ${hrLeaves.days} > 0 AND ${hrLeaves.fromDay} <= ${toDay} AND ${hrLeaves.toDay} >= ${v.fromDay}`).limit(1)
+    if (clash) throw new Error(`${emp.name} already has a leave on these days (from ${clash.fromDay})`)
+  }
+  const [row] = await tx.insert(hrLeaves).values({ userId: v.userId, branchId: emp.branchId, fromDay: v.fromDay, toDay, halfDay: false, kind: 'paid', leaveTypeId: type.id, days, hours: v.hours,
+    reason: v.reason, status: 'approved', appliedBy: actor.userId, decidedBy: actor.userId, decidedAt: new Date() }).returning({ id: hrLeaves.id })
+  await audit(tx, actor, { action: 'create', entity: 'hr_leave', entityId: row.id, after: { userId: v.userId, fromDay: v.fromDay, toDay, days, hours: v.hours, type: 'special', status: 'approved' } })
+  return { id: row.id, days, hours: v.hours }
+}
+
+/** Takes back a special leave HR gave (staff:approve). */
+export async function cancelSpecialLeave(tx: Tx, actor: Actor, id: string) {
+  assertCan(actor, 'approve', 'staff')
+  const l = await loadLeave(tx, id)
+  const [t] = await tx.select({ key: hrLeaveTypes.key }).from(hrLeaveTypes).where(eq(hrLeaveTypes.id, l.leaveTypeId))
+  if (t?.key !== 'special') throw new Error('Only a special leave is taken back here')
+  if (l.userId === actor.userId) throw new Error('Someone else takes back your special leave')
+  await tx.update(hrLeaves).set({ status: 'cancelled', decidedBy: actor.userId, decidedAt: new Date() }).where(eq(hrLeaves.id, id))
+  await audit(tx, actor, { action: 'cancel', entity: 'hr_leave', entityId: id, before: { status: l.status }, after: { status: 'cancelled' } })
 }

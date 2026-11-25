@@ -33,6 +33,10 @@ export const profileInput = z.object({
   shiftEnd: z.string().refine(validShiftTime, 'Shift end: pick a time'),
   paidLeavesYear: z.union([z.number(), z.string(), z.null()]).optional().transform((v) => (v === '' || v === null || v === undefined ? null : Number(v)))
     .refine((v) => v === null || (Number.isFinite(v) && v >= 0 && v <= 365 && Math.round(v * 2) === v * 2), 'Paid leaves a year: 0 to 365 (halves allowed)'),
+  /** how they mark attendance (0144): a card tap or a face check of the other way is refused */
+  attendanceMode: z.enum(['card', 'face', 'both'], { error: 'Attendance by: card, face or both' }).optional().default('both'),
+  /** marked as a manager: gives tasks to everyone of their branch */
+  isManager: z.boolean().optional().default(false),
 }).refine((p) => p.shiftStart !== p.shiftEnd, { message: 'The shift cannot start and end at the same time', path: ['shiftEnd'] })
   .refine((p) => !p.exitDate || !p.joiningDate || p.exitDate >= p.joiningDate, { message: 'The last working day cannot be before the joining date', path: ['exitDate'] })
 export type ProfileInput = z.input<typeof profileInput>
@@ -52,6 +56,7 @@ export type EmployeeRow = {
   probationEnd: string | null; confirmedOn: string | null; exitDate: string | null; exitReason: string | null
   /** under head office: leaves, corrections and pay decided by head office only */
   headOffice: boolean
+  attendanceMode: 'card' | 'face' | 'both'; isManager: boolean; monthlyPaidLeaves: number | null
 }
 
 /** The branch an employee change happens in: a branch's staff their own; head office the one picked (or acting in). */
@@ -67,7 +72,7 @@ export async function listEmployees(tx: Tx, actor: Actor, opts: { branchId?: str
   const branch = actor.role === 'super_admin' ? opts.branchId || null : actor.branchId
   const res = await tx.execute<Record<string, unknown>>(sql`
     select e.user_id, u.name, u.email, u.phone, u.is_active as login_active, e.branch_id, b.name as branch_name, e.emp_code, e.card_uid,
-      e.designation, e.department, e.joining_date::text as joining_date, e.probation_end::text as probation_end, e.confirmed_on::text as confirmed_on, e.exit_date::text as exit_date, e.exit_reason, e.shift_start, e.shift_end, e.paid_leaves_year::float as paid_leaves_year, e.is_active, e.head_office,
+      e.designation, e.department, e.joining_date::text as joining_date, e.probation_end::text as probation_end, e.confirmed_on::text as confirmed_on, e.exit_date::text as exit_date, e.exit_reason, e.shift_start, e.shift_end, e.paid_leaves_year::float as paid_leaves_year, e.is_active, e.head_office, e.attendance_mode, e.is_manager, e.monthly_paid_leaves::float as monthly_paid_leaves,
       coalesce((select array_agg(ur.role::text order by ur.role) from user_roles ur where ur.user_id = u.id), '{}') as roles
     from hr_employees e join users u on u.id = e.user_id join branches b on b.id = e.branch_id
     where u.deleted_at is null ${branch ? sql`and e.branch_id = ${branch}` : sql``}
@@ -80,6 +85,7 @@ export async function listEmployees(tx: Tx, actor: Actor, opts: { branchId?: str
     isActive: !!r.is_active && !!r.login_active, roles: (r.roles as string[]) ?? [],
     probationEnd: (r.probation_end as string) ?? null, confirmedOn: (r.confirmed_on as string) ?? null, exitDate: (r.exit_date as string) ?? null, exitReason: (r.exit_reason as string) ?? null,
     headOffice: !!r.head_office,
+    attendanceMode: (r.attendance_mode as EmployeeRow['attendanceMode']) ?? 'both', isManager: !!r.is_manager, monthlyPaidLeaves: r.monthly_paid_leaves === null ? null : Number(r.monthly_paid_leaves),
   }))
 }
 
@@ -324,8 +330,8 @@ export async function readerTap(sys: Tx, secret: string | null, rawCard: unknown
   if (r.status !== 'approved' || !r.branchId) return { status: 403, body: { result: 'NOT_APPROVED' } }
   const card = normalizeCard(typeof rawCard === 'string' ? rawCard.slice(0, 64) : '')
   if (card.length < 4 || card.length > 32) return { status: 400, body: { result: 'BAD_CARD' } }
-  const [emp] = (await sys.execute<{ user_id: string; name: string; active: boolean }>(sql`
-    select e.user_id, u.name, (e.is_active and u.is_active and u.deleted_at is null) as active
+  const [emp] = (await sys.execute<{ user_id: string; name: string; active: boolean; attendance_mode: string }>(sql`
+    select e.user_id, u.name, (e.is_active and u.is_active and u.deleted_at is null) as active, e.attendance_mode
     from hr_employees e join users u on u.id = e.user_id where e.card_uid = ${card} and e.branch_id = ${r.branchId}`)).rows
   if (!emp) {
     await sys.insert(hrUnknownCards).values({ cardUid: card, branchId: r.branchId, readerId: r.id, readerName: r.name, lastSeenAt: new Date() })
@@ -334,6 +340,7 @@ export async function readerTap(sys: Tx, secret: string | null, rawCard: unknown
   }
   const first = emp.name.split(/\s+/)[0].slice(0, 20)
   if (!emp.active) return { status: 200, body: { result: 'INACTIVE', name: first } }
+  if (emp.attendance_mode === 'face') return { status: 200, body: { result: 'FACE_ONLY', name: first } } // marks by face only (0144)
   const t = await recordTap(sys, { userId: emp.user_id, branchId: r.branchId, source: 'reader', readerId: r.id, card: true })
   return { status: 200, body: { result: t.result, name: first, time: t.time } }
 }

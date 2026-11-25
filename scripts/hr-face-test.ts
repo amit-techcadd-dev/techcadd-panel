@@ -106,6 +106,14 @@ async function main() {
       check('a face check-in needs no phone confirmation, and keeps the tablet and the match', !r1.inConfirmBy && r1.inDeviceId === dev.id && r1.inFaceDistance != null)
       const twice = await faceTap(tx, tx, kiosk, dev.secret, { who: 'HRTF-1', action: 'in', descriptor: again(f1), liveness: live }, null)
       check('Check in again: not counted twice', !twice.ok, twice.message)
+      await tx.execute(sql`reset role`)
+      await tx.execute(sql`update hr_employees set attendance_mode = 'card' where user_id = ${u2.id}`)
+      await asSys(tx)
+      const cardOnly = await faceTap(tx, tx, kiosk, dev.secret, { who: 'HRTF-2', action: 'in', descriptor: again(f2), liveness: live }, null)
+      check('attendance by card only: the face check is refused', !cardOnly.ok && /with your card/.test(cardOnly.message), cardOnly.message)
+      await tx.execute(sql`reset role`)
+      await tx.execute(sql`update hr_employees set attendance_mode = 'both' where user_id = ${u2.id}`)
+      await asSys(tx)
 
       // ---- card taps confirmed from the phone
       const noGeo = await recordTap(tx, { userId: u3.id, branchId: a.id, source: 'reader', card: true })

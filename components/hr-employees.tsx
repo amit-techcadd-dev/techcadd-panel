@@ -16,10 +16,12 @@ import { useNotify } from '@/components/panel-shell'
 import type { EmployeeRow, ReaderRow } from '@/modules/hr/employees'
 import type { DeviceRow } from '@/modules/hr/face'
 import { setDeviceAction } from '@/app/hr-face-actions'
+import { cancelSpecialLeaveAction, employeeLeaveSetupAction, giveSpecialLeaveAction, saveEmployeeLeaveSetupAction } from '@/app/hr-leave-actions'
+import type { LeaveSetup } from '@/modules/hr/leaves'
 import type { HrFileRow, Personal, PersonalInput } from '@/modules/hr/file'
 import { formatShift } from '@/modules/hr/days'
 
-export type HrCan = { create: boolean; update: boolean; leave: boolean; active: boolean; readers: boolean; pii: boolean }
+export type HrCan = { create: boolean; update: boolean; leave: boolean; active: boolean; readers: boolean; pii: boolean; approve?: boolean }
 type Can = HrCan
 type Opt = { id: string; name: string }
 type Card = { cardUid: string; readerName: string | null; lastSeenAt: string; branchId: string | null }
@@ -92,32 +94,35 @@ export function EmployeeForm({ row, isSuper, can, onClose, onDone }: {
   row: EmployeeRow; isSuper?: boolean; branchId?: string; branches?: Opt[]; can: Can; onClose: () => void; onDone: () => void
 }) {
   const notify = useNotify()
-  const [tab, setTab] = useState<'job' | 'personal'>(can.update || can.leave ? 'job' : 'personal')
+  const tabs = [...(can.update || can.leave ? [['job', 'Job']] : []), ...(can.leave || can.approve ? [['leaves', 'Leaves']] : []), ...(can.pii ? [['personal', 'Personal & documents']] : [])] as [string, string][]
+  const [tab, setTab] = useState<string>(tabs[0]?.[0] ?? 'personal')
   const [f, setF] = useState({
     empCode: row.empCode, cardUid: row.cardUid ?? '', designation: row.designation ?? '', department: row.department ?? '',
     joiningDate: row.joiningDate ?? '', shiftStart: row.shiftStart, shiftEnd: row.shiftEnd, paidLeavesYear: row.paidLeavesYear == null ? '' : String(row.paidLeavesYear),
     probationEnd: row.probationEnd ?? '', confirmedOn: row.confirmedOn ?? '', exitDate: row.exitDate ?? '', exitReason: row.exitReason ?? '',
+    attendanceMode: row.attendanceMode ?? 'both',
   })
+  const [manager, setManager] = useState(row.isManager)
   const [err, setErr] = useState('')
   const [pending, start] = useTransition()
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
   const editFields = can.update
   const submit = () => start(async () => {
     setErr('')
-    const r = await updateEmployeeAction(row.userId, { ...f, paidLeavesYear: can.leave ? f.paidLeavesYear : row.paidLeavesYear ?? null })
+    // Casual Leave's own days a year are set on the Leaves tab
+    const r = await updateEmployeeAction(row.userId, { ...f, attendanceMode: f.attendanceMode as 'card' | 'face' | 'both', isManager: manager, paidLeavesYear: row.paidLeavesYear ?? null })
     if (!r.ok) return setErr(r.error)
     notify(`${row.name} saved`)
     onDone()
   })
   return (
     <Modal title={`${row.name} · ${row.empCode}`} onClose={onClose} wide>
-      {can.pii && (can.update || can.leave) && (
+      {tabs.length > 1 && (
         <div className="row-actions" role="tablist" style={{ marginBottom: 12 }}>
-          <button type="button" className={tab === 'job' ? 'button primary' : 'filter-button'} onClick={() => setTab('job')}>Job</button>
-          <button type="button" className={tab === 'personal' ? 'button primary' : 'filter-button'} onClick={() => setTab('personal')}>Personal &amp; documents</button>
+          {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'button primary' : 'filter-button'} onClick={() => setTab(k)}>{l}</button>)}
         </div>
       )}
-      {tab === 'job' ? (
+      {tab === 'leaves' ? <LeaveSetupTab row={row} can={can} onClose={onClose} /> : tab === 'job' ? (
         <form onSubmit={(e) => { e.preventDefault(); submit() }}>
           <div className="wl-form">
             <label>Employee code<span className="required-mark">*</span><input required maxLength={30} value={f.empCode} disabled={!editFields} placeholder="e.g. EMP001" onChange={set('empCode')} /></label>
@@ -126,19 +131,106 @@ export function EmployeeForm({ row, isSuper, can, onClose, onDone }: {
             <label>Department<input maxLength={80} value={f.department} disabled={!editFields} onChange={set('department')} /></label>
             <label>Shift starts<span className="required-mark">*</span><input required type="time" value={f.shiftStart} disabled={!editFields} onChange={set('shiftStart')} /></label>
             <label>Shift ends<span className="required-mark">*</span><input required type="time" value={f.shiftEnd} disabled={!editFields} onChange={set('shiftEnd')} /></label>
-            {can.leave && <label>Casual leaves a year<input type="number" min={0} max={365} step={0.5} value={f.paidLeavesYear} placeholder="Branch’s number" onChange={set('paidLeavesYear')} /></label>}
+            <label>Attendance by<select value={f.attendanceMode} disabled={!editFields} onChange={set('attendanceMode')}>
+              <option value="both">Card or face</option><option value="card">Card only</option><option value="face">Face only</option></select>
+              <small className="reg-note">The other way is refused at the reader / tablet.</small></label>
             <label>Joining date<DateInput type="date" value={f.joiningDate} disabled={!editFields} onChange={set('joiningDate')} /></label>
             <label>Probation ends<DateInput type="date" value={f.probationEnd} disabled={!editFields} onChange={set('probationEnd')} /></label>
             <label>Confirmed on<DateInput type="date" value={f.confirmedOn} disabled={!editFields} onChange={set('confirmedOn')} /></label>
             <label>Last working day<DateInput type="date" value={f.exitDate} disabled={!editFields} onChange={set('exitDate')} /><small className="reg-note">Leaving: attendance stops after this day, and the login is switched off automatically once it has passed.</small></label>
             {f.exitDate && <label className="wide">Why they left<input maxLength={500} value={f.exitReason} disabled={!editFields} placeholder="e.g. Resigned, better offer" onChange={set('exitReason')} /></label>}
           </div>
+          <label className="checkbox-row" style={{ marginTop: 10, whiteSpace: 'normal' }}><input type="checkbox" checked={manager} disabled={!editFields} onChange={(e) => setManager(e.target.checked)} />
+            <span><strong>Manager</strong>: can give tasks to everyone of their branch (Tasks → Give a task).</span></label>
           {isSuper && <HeadOfficeSwitch row={row} onDone={onDone} />}
           <Err msg={err} />
           <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button>{(can.update || can.leave) && <button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save'}</button>}</div>
         </form>
       ) : <PersonalFile userId={row.userId} name={row.name} onClose={onClose} />}
     </Modal>
+  )
+}
+
+/**
+ * An employee's leaves: paid leaves earned each month (or a yearly number), their own days a year of each paid type,
+ * the days already used this leave year before they were added here, and special leaves (days, or some hours).
+ */
+function LeaveSetupTab({ row, can, onClose }: { row: EmployeeRow; can: Can; onClose: () => void }) {
+  const notify = useNotify()
+  const [d, setD] = useState<LeaveSetup | null>(null)
+  const [monthly, setMonthly] = useState('')
+  const [types, setTypes] = useState<{ typeId: string; daysAYear: string; usedBefore: string }[]>([])
+  const [sp, setSp] = useState({ unit: 'days' as 'days' | 'hours', fromDay: '', toDay: '', hours: '2', reason: '' })
+  const [err, setErr] = useState('')
+  const [pending, start] = useTransition()
+  const load = () => employeeLeaveSetupAction(row.userId).then((r) => {
+    if (!r.ok) return setErr(r.error)
+    setD(r.data!); setMonthly(r.data!.monthlyPaidLeaves == null ? '' : String(r.data!.monthlyPaidLeaves))
+    setTypes(r.data!.types.map((t) => ({ typeId: t.typeId, daysAYear: t.daysAYear == null ? '' : String(t.daysAYear), usedBefore: t.usedBefore ? String(t.usedBefore) : '' })))
+  })
+  useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!d) return <p className="section-hint">{err || 'Loading…'}</p>
+  const setT = (i: number, k: 'daysAYear' | 'usedBefore', v: string) => setTypes(types.map((t, j) => (j === i ? { ...t, [k]: v } : t)))
+  const save = () => start(async () => {
+    setErr('')
+    const r = await saveEmployeeLeaveSetupAction(row.userId, { monthlyPaidLeaves: monthly, types })
+    if (!r.ok) return setErr(r.error)
+    notify(`${row.name}: leaves saved`); load()
+  })
+  const give = () => start(async () => {
+    setErr('')
+    const r = await giveSpecialLeaveAction({ userId: row.userId, fromDay: sp.fromDay, toDay: sp.unit === 'days' ? sp.toDay || sp.fromDay : null, hours: sp.unit === 'hours' ? sp.hours : null, reason: sp.reason })
+    if (!r.ok) return setErr(r.error)
+    notify(sp.unit === 'hours' ? `Special leave of ${sp.hours} hours given` : `Special leave of ${r.data!.days} day${r.data!.days === 1 ? '' : 's'} given`)
+    setSp({ ...sp, fromDay: '', toDay: '', reason: '' }); load()
+  })
+  const takeBack = (id: string) => start(async () => { const r = await cancelSpecialLeaveAction(id); if (!r.ok) return setErr(r.error); notify('Special leave taken back'); load() })
+  const casual = d.types.find((t) => t.key === 'casual')
+  return (
+    <div style={{ display: 'grid', gap: 14 }}>
+      {can.leave && <>
+        <p className="section-hint" style={{ margin: 0 }}>Leave year {d.yearLabel} (1 April to 31 March). Empty boxes use the leave type’s days (Leaves → Leave types) or the branch’s.</p>
+        <div className="wl-form">
+          <label>Paid leaves a month<input type="number" min={0} max={10} step={0.5} value={monthly} placeholder="Off: a yearly number" onChange={(e) => setMonthly(e.target.value)} />
+            <small className="reg-note">E.g. 1: one paid leave earned each month. Unused ones carry to the next month; on 31 March what is left goes back to zero. Replaces {casual?.name ?? 'Casual Leave'}’s yearly number.</small></label>
+        </div>
+        <div className="table-scroll"><table>
+          <thead><tr><th>Leave</th><th style={{ textAlign: 'right' }}>Days a year</th><th style={{ textAlign: 'right' }}>Already used this year</th></tr></thead>
+          <tbody>{d.types.map((t, i) => (
+            <tr key={t.typeId}>
+              <td><strong>{t.name}</strong>{t.key === 'casual' && monthly !== '' && <small>Monthly: {monthly} a month</small>}</td>
+              <td style={{ textAlign: 'right' }}><input type="number" min={0} max={365} step={0.5} style={{ width: 110 }} value={types[i]?.daysAYear ?? ''} disabled={t.key === 'casual' && monthly !== ''}
+                placeholder={t.defaultDays == null ? 'No limit' : `${t.defaultDays}`} onChange={(e) => setT(i, 'daysAYear', e.target.value)} aria-label={`${t.name} days a year`} /></td>
+              <td style={{ textAlign: 'right' }}><input type="number" min={0} max={365} step={0.5} style={{ width: 110 }} value={types[i]?.usedBefore ?? ''} placeholder="0"
+                onChange={(e) => setT(i, 'usedBefore', e.target.value)} aria-label={`${t.name} already used`} /></td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+        <small className="reg-note">Already used: when someone joins this system mid-year, the days they took since April before being added here, so their balance is right.</small>
+        <div className="modal-actions" style={{ marginTop: 0 }}><button type="button" className="button primary" disabled={pending} onClick={save}>{pending ? 'Saving…' : 'Save leaves'}</button></div>
+      </>}
+      {can.approve && <>
+        <h3 style={{ margin: '4px 0 0', fontSize: 14 }}>Special leave</h3>
+        <p className="section-hint" style={{ margin: 0 }}>Given to {row.name.split(' ')[0]} only, approved at once, counted against nothing. Some hours on one day (e.g. 2 hours) excuse that much of coming late or leaving early that day.</p>
+        <div className="wl-form">
+          <label>For<select value={sp.unit} onChange={(e) => setSp({ ...sp, unit: e.target.value as 'days' | 'hours' })}><option value="days">Whole days</option><option value="hours">Some hours</option></select></label>
+          <label>{sp.unit === 'hours' ? 'Day' : 'From'}<DateInput type="date" value={sp.fromDay} onChange={(e) => setSp({ ...sp, fromDay: e.target.value })} /></label>
+          {sp.unit === 'days' ? <label>To<DateInput type="date" value={sp.toDay} min={sp.fromDay} onChange={(e) => setSp({ ...sp, toDay: e.target.value })} /></label>
+            : <label>Hours<input type="number" min={0.5} max={12} step={0.5} value={sp.hours} onChange={(e) => setSp({ ...sp, hours: e.target.value })} /></label>}
+          <label className="wide">Reason<input maxLength={500} value={sp.reason} placeholder="e.g. Hospital visit" onChange={(e) => setSp({ ...sp, reason: e.target.value })} /></label>
+        </div>
+        <div className="modal-actions" style={{ marginTop: 0 }}><button type="button" className="button primary" disabled={pending || !sp.fromDay || sp.reason.trim().length < 3} onClick={give}>Give special leave</button></div>
+        {d.special.length > 0 && <div className="table-scroll"><table><tbody>{d.special.map((x) => (
+          <tr key={x.id}>
+            <td>{fmtDay(x.fromDay)}{x.toDay !== x.fromDay ? ` to ${fmtDay(x.toDay)}` : ''}<small>{x.hours ? `${x.hours} hours` : `${x.days} day${x.days === 1 ? '' : 's'}`} · {x.reason}</small></td>
+            <td>{x.status === 'cancelled' ? <span className="text-red">Taken back</span> : <span className="text-green">Given</span>}</td>
+            <td style={{ textAlign: 'right' }}>{x.status === 'approved' && <button type="button" className="filter-button" disabled={pending} onClick={() => takeBack(x.id)}>Take back</button>}</td>
+          </tr>
+        ))}</tbody></table></div>}
+      </>}
+      <Err msg={err} />
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button></div>
+    </div>
   )
 }
 

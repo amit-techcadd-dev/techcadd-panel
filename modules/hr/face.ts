@@ -290,6 +290,7 @@ export async function faceTap(tx: Tx, sys: Tx, actor: Actor, secret: string | nu
   const device = await approvedDevice(sys, actor, secret)
   const e = await findEmployee(tx, actor.branchId!, v.who)
   if (!e) return { ok: false, message: 'Not found. Check your employee code and try again, or ask HR.' }
+  if (e.attendanceMode === 'card') return { ok: false, message: `${e.name.split(' ')[0]}, you mark attendance with your card: tap it on the reader.` }
   const [prof] = await sys.select({ d: hrFaceProfiles.descriptors }).from(hrFaceProfiles).where(eq(hrFaceProfiles.userId, e.userId))
   if (!prof) return { ok: false, message: `${e.name.split(' ')[0]}, your face is not enrolled yet: ask HR to enrol it on this tablet.` }
   const d = Math.min(...prof.d.map((x) => dist(x, v.descriptor)))

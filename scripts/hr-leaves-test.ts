@@ -29,8 +29,8 @@ const as = async (tx: Tx, a: Actor) => { await tx.execute(sql`reset role`); awai
 const add = (day: string, n: number) => { const d = new Date(`${day}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
 
 async function main() {
-  // a week far in the future (2031), so nothing real is in the way: Monday..Sunday
-  let mon = '2031-03-03'
+  // a week far in the future (leave year 2031-32, April to March), so nothing real is in the way: Monday..Sunday
+  let mon = '2031-06-02'
   while (weekday(mon) !== 1) mon = add(mon, 1)
   const wed = add(mon, 2), sun = add(mon, 6)
   try {
@@ -61,7 +61,7 @@ async function main() {
       await throws(tx, 'an overlapping leave is refused', () => applyLeave(tx, e1, { fromDay: add(mon, 1), toDay: add(mon, 1), kind: 'paid', reason: 'again' }), /already has|already have/)
       await throws(tx, 'only the weekly off day: no leave needed', () => applyLeave(tx, e1, { fromDay: add(sun, 7), toDay: add(sun, 7), kind: 'paid', reason: 'sunday' }), /weekly off or holidays/)
       await throws(tx, 'a half day is one day only', () => applyLeave(tx, e1, { fromDay: add(mon, 7), toDay: add(mon, 8), halfDay: true, kind: 'paid', reason: 'half' }), /one day only/)
-      await throws(tx, 'a leave across 31 December is refused', () => applyLeave(tx, e1, { fromDay: '2031-12-30', toDay: '2032-01-02', kind: 'unpaid', reason: 'new year' }), /31 December/)
+      await throws(tx, 'a leave across 31 March (the leave year’s end) is refused', () => applyLeave(tx, e1, { fromDay: '2032-03-30', toDay: '2032-04-02', kind: 'unpaid', reason: 'year end' }), /31 March/)
       await throws(tx, 'a reason is needed', () => applyLeave(tx, e1, { fromDay: add(mon, 7), toDay: add(mon, 7), kind: 'paid', reason: 'x' }), /reason/)
       const paid = await applyLeave(tx, e1, { fromDay: add(mon, 7), toDay: add(mon, 7), kind: 'paid', reason: 'doctor visit' })
       const half = await applyLeave(tx, e1, { fromDay: add(mon, 8), toDay: add(mon, 8), halfDay: true, kind: 'paid', reason: 'bank work' })

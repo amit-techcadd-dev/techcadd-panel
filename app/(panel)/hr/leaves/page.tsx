@@ -5,19 +5,20 @@ import { todayIST } from '@/lib/ist'
 import { requirePage } from '@/lib/panel/base'
 import { sql } from 'drizzle-orm'
 import { branchRules } from '@/modules/hr/core'
+import { leaveYearOf } from '@/modules/hr/days'
 import { groupMemberIds, groupOptions } from '@/modules/hr/groups'
 import { leaveBalances, leaveEmployees, listLeaves, listLeaveTypes, whoIsOff, type LeaveStatus } from '@/modules/hr/leaves'
 
 const STATUSES = ['pending', 'approved', 'rejected', 'cancelled']
 
-// Leaves (HR): what waits for a decision, who is off in a month, every application of the year, the balances per kind
+// Leaves (HR): what waits for a decision, who is off in a month, every application of the leave year (April to March), the balances per kind
 // of leave and the leave types. Year, month and status filters live in the address.
 export default async function Page({ searchParams }: { searchParams: Promise<{ year?: string; status?: string; month?: string; group?: string }> }) {
   const { actor, ok, isSuper } = await requirePage('Leaves')
   const sp = await searchParams
   const today = todayIST()
   const y = Number(sp.year)
-  const year = Number.isInteger(y) && y >= 2000 && y <= 2100 ? y : Number(today.slice(0, 4))
+  const year = Number.isInteger(y) && y >= 2000 && y <= 2100 ? y : leaveYearOf(today)
   const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.month ?? '') ? sp.month! : today.slice(0, 7)
   const status = STATUSES.includes(sp.status ?? '') ? (sp.status as LeaveStatus) : ''
   const d = await withTenant(actor, async (tx) => ({

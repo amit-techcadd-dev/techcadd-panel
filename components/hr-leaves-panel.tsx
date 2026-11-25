@@ -14,6 +14,7 @@ import { useNotify } from '@/components/panel-shell'
 import { Stat } from '@/components/summary-cards'
 import { GroupFilter } from '@/components/hr-groups'
 import type { Balance, LeaveRow, LeaveType, OffDay } from '@/modules/hr/leaves'
+import { leaveYearLabel, leaveYearOf } from '@/modules/hr/days'
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 const monthName = (ym: string) => new Date(`${ym}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
@@ -42,7 +43,7 @@ export function HrLeavesPanel({ leaves, balances, employees, types, off, month, 
   const [pending, start] = useTransition()
   const waiting = leaves.filter((l) => l.status === 'pending')
   const rest = status ? leaves : leaves.filter((l) => l.status !== 'pending')
-  const yr = Number(today.slice(0, 4))
+  const yr = leaveYearOf(today)
   const active = types.filter((t) => t.isActive)
   const limited = active.filter((t) => t.paid)
 
@@ -86,13 +87,13 @@ export function HrLeavesPanel({ leaves, balances, employees, types, off, month, 
         <div>
           <p className="eyebrow">HR / Leaves</p>
           <h1>Leaves</h1>
-          <p className="subheading">Leave applications to decide, who is off, and each employee’s leave balance for {year} by kind of leave. Days are working days: weekly off and holidays are not counted.</p>
+          <p className="subheading">Leave applications to decide, who is off, and each employee’s leave balance for {leaveYearLabel(year)} (April to March) by kind of leave. Days are working days: weekly off and holidays are not counted.</p>
         </div>
         <div className="row-actions">
           <GroupFilter groups={groups} value={group} onChange={(g) => go({ group: g })} />
           <label className="filter-button" style={{ gap: 6 }}>Year
             <select value={year} onChange={(e) => go({ year: Number(e.target.value) })} style={{ border: 0, background: 'transparent' }}>
-              {[yr + 1, yr, yr - 1, yr - 2].map((y) => <option key={y} value={y}>{y}</option>)}
+              {[yr + 1, yr, yr - 1, yr - 2].map((y) => <option key={y} value={y}>{leaveYearLabel(y)}</option>)}
             </select></label>
           {can.types && <button type="button" className="filter-button" onClick={() => setEditingTypes(true)}><Settings2 size={15} /> Leave types</button>}
           {can.types && chain && <button type="button" className="filter-button" onClick={() => setEditingChain(true)}><ListOrdered size={15} /> Approval steps</button>}
@@ -102,7 +103,7 @@ export function HrLeavesPanel({ leaves, balances, employees, types, off, month, 
 
       <div className="table-summary">
         <Stat value={waiting.length} tone={waiting.length ? 'text-amber' : ''} label="Waiting for a decision" />
-        <Stat value={leaves.filter((l) => l.status === 'approved').reduce((n, l) => n + l.days, 0)} tone="text-green" label={`Leave days approved in ${year}`} />
+        <Stat value={leaves.filter((l) => l.status === 'approved').reduce((n, l) => n + l.days, 0)} tone="text-green" label={`Leave days approved in ${leaveYearLabel(year)}`} />
         <Stat value={off.find((d) => d.day === today)?.people.length ?? 0} label="Off today" />
         <Stat value={balances.length} label="Employees" />
       </div>
@@ -138,7 +139,7 @@ export function HrLeavesPanel({ leaves, balances, employees, types, off, month, 
 
       <div className="panel table-panel">
         <div className="panel-header">
-          <div><h2>Leave balance {year}</h2><span>Days left of each kind (taken and waiting already counted). Point at a number for the details. Earned Leave carries forward from last year.</span></div>
+          <div><h2>Leave balance {leaveYearLabel(year)}</h2><span>Days left of each kind (taken and waiting already counted). Point at a number for the details. Earned Leave carries forward from last year; monthly paid leaves carry month to month and go back to zero after 31 March.</span></div>
         </div>
         <div className="table-scroll"><table>
           <thead><tr><th>Employee</th>{limited.map((t) => <th key={t.id} style={{ textAlign: 'right' }}>{t.name}</th>)}<th style={{ textAlign: 'right' }}>Unpaid taken</th></tr></thead>
@@ -149,7 +150,7 @@ export function HrLeavesPanel({ leaves, balances, employees, types, off, month, 
                 {limited.map((t) => {
                   const x = b.types.find((y) => y.typeId === t.id)
                   if (!x) return <td key={t.id} style={{ textAlign: 'right' }}>—</td>
-                  const tip = `${x.name}: ${x.allowance ?? 'no limit'} a year${x.carried ? ` (${x.carried} carried from last year)` : ''} · ${x.used} taken · ${x.pending} waiting`
+                  const tip = `${x.name}: ${x.monthly != null ? `${x.monthly} a month, ${x.allowance} earned so far` : `${x.allowance ?? 'no limit'} a year`}${x.carried ? ` (${x.carried} carried from last year)` : ''} · ${x.used} taken${x.usedBefore ? ` (${x.usedBefore} before being added)` : ''} · ${x.pending} waiting`
                   return <td key={t.id} style={{ textAlign: 'right' }} title={tip}><strong className={x.left !== null && x.left <= 0 ? 'text-red' : 'text-green'}>{x.left ?? '—'}</strong><small>of {x.allowance ?? '∞'}{x.pending ? ` · ${x.pending} waiting` : ''}</small></td>
                 })}
                 <td style={{ textAlign: 'right' }}>{b.types.filter((x) => !x.paid).reduce((n, x) => n + x.used, 0) || '—'}</td>
@@ -162,7 +163,7 @@ export function HrLeavesPanel({ leaves, balances, employees, types, off, month, 
 
       <div className="panel table-panel">
         <div className="panel-header">
-          <div><h2>Applications {year}</h2><span>{rest.length} application{rest.length === 1 ? '' : 's'}{status ? ` · ${STATUS_LABEL[status]}` : ''}.</span></div>
+          <div><h2>Applications {leaveYearLabel(year)}</h2><span>{rest.length} application{rest.length === 1 ? '' : 's'}{status ? ` · ${STATUS_LABEL[status]}` : ''}.</span></div>
           <div className="row-actions">
             {['', 'pending', 'approved', 'rejected', 'cancelled'].map((s) => (
               <button key={s || 'all'} type="button" className={`filter-button${status === s ? ' active' : ''}`} onClick={() => go({ status: s })}>{s ? STATUS_LABEL[s] : 'All'}</button>
@@ -175,7 +176,7 @@ export function HrLeavesPanel({ leaves, balances, employees, types, off, month, 
         </tbody></table></div>
       </div>
 
-      {applying && <LeaveApplyForm today={today} employees={employees} types={active.map((t) => ({ id: t.id, name: t.name, paid: t.paid }))} onClose={() => setApplying(false)} onDone={(m) => { setApplying(false); notify(m); router.refresh() }} />}
+      {applying && <LeaveApplyForm today={today} employees={employees} types={active.filter((t) => t.key !== 'special').map((t) => ({ id: t.id, name: t.name, paid: t.paid }))} onClose={() => setApplying(false)} onDone={(m) => { setApplying(false); notify(m); router.refresh() }} />}
       {deciding && <DecideForm row={deciding.row} approve={deciding.approve} onClose={() => setDeciding(null)} onDone={(m) => { setDeciding(null); notify(m); router.refresh() }} />}
       {editingChain && chain && <ChainForm chain={chain} onClose={() => setEditingChain(false)} onSaved={() => { setEditingChain(false); notify('Approval steps saved: they apply to leaves applied from now on'); router.refresh() }} />}
       {editingTypes && <TypesForm types={types} isSuper={isSuper} onClose={() => setEditingTypes(false)} onChanged={() => router.refresh()} />}

@@ -18,7 +18,9 @@ export function countedRecord(r: { checkIn: string | null; checkOut: string | nu
   const inGone = !!r.checkIn && gone(r.inConfirmBy, r.inConfirmedAt)
   return { checkIn: inGone ? null : r.checkIn, checkOut: inGone || gone(r.outConfirmBy, r.outConfirmedAt) ? null : r.checkOut, markedPresent: !!r.markedPresent, unconfirmed: inGone }
 }
-export type LeaveOnDay = { kind: 'paid' | 'unpaid'; halfDay: boolean; /** the leave type's name (Casual Leave…) */ typeName?: string } | null
+export type LeaveOnDay = { kind: 'paid' | 'unpaid'; halfDay: boolean; /** the leave type's name (Casual Leave…) */ typeName?: string
+  /** a special leave of some hours (0144): not a day off; it excuses that much of a late check-in or early leaving */
+  hours?: number | null } | null
 
 export const DEFAULT_SHIFT = { start: '09:00', end: '18:00' }
 /** A completed day is a Full Day when the hours worked are at most this far below the shift length. */
@@ -114,20 +116,24 @@ export function dayInfo(p: {
   graceMins?: number
 }): DayInfo {
   const t = timing(p.rec, p.shift, p.graceMins ?? 0)
+  // a special leave of some hours: the day is a working day as usual, with that much of being late / leaving early excused
+  const excuse = p.leave?.hours ? Math.round(p.leave.hours * 60) : 0
+  const leave = excuse ? null : p.leave
+  if (excuse) { const late = Math.min(t.lateMins, excuse); t.lateMins -= late; t.earlyLeaveMins = Math.max(0, t.earlyLeaveMins - (excuse - late)) }
   const worked = workedMins(p.rec)
   const base = { timing: t, deductionMins: 0, workedMins: worked }
   if ((p.joined && p.day < p.joined) || (p.exited && p.day > p.exited)) return { ...base, type: '', tone: '' }
   if (p.rec?.checkIn) {
     const deduction = t.lateMins + t.earlyLeaveMins
     if (!p.rec.checkOut) return p.day < p.today ? { ...base, deductionMins: t.lateMins, type: 'No Check-Out', tone: 'late' } : { ...base, deductionMins: t.lateMins, type: 'Present', tone: 'info' }
-    const len = shiftLength(p.shift)
+    const len = shiftLength(p.shift) - excuse
     if (worked >= len - FULL_DAY_TOLERANCE_MINS) return { ...base, deductionMins: deduction, type: 'Full Day', tone: 'done' }
     if (worked >= len / 2) return { ...base, deductionMins: deduction, type: 'Half Day', tone: 'late' }
     return { ...base, deductionMins: deduction, type: 'Short Day', tone: 'error' }
   }
   if (p.rec?.markedPresent) return { ...base, type: 'Marked Present', tone: 'done' }
-  if (p.rec?.unconfirmed && !p.leave) return { ...base, type: 'Location Not Confirmed', tone: 'error' }
-  if (p.leave) return { ...base, type: p.leave.halfDay ? 'Half-Day Leave' : p.leave.kind === 'paid' ? 'Paid Leave' : 'Unpaid Leave', tone: 'leave' }
+  if (p.rec?.unconfirmed && !leave) return { ...base, type: 'Location Not Confirmed', tone: 'error' }
+  if (leave) return { ...base, type: leave.halfDay ? 'Half-Day Leave' : leave.kind === 'paid' ? 'Paid Leave' : 'Unpaid Leave', tone: 'leave' }
   if (p.holiday) return { ...base, type: 'Holiday', tone: 'off', holiday: p.holiday }
   if (p.weeklyOff.includes(weekday(p.day))) return { ...base, type: 'Weekly Off', tone: 'off' }
   if (p.day > p.today) return { ...base, type: '', tone: '' }
@@ -158,3 +164,18 @@ export function weekStartOf(day: string): string {
 
 /** A card number as typed or read: upper-case hex only (spaces, colons and dashes dropped). */
 export const normalizeCard = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^A-F0-9]/g, '')
+
+// ---- the leave year: April to March (0144) -------------------------------------------------------------------------
+/** The leave year a day falls in, by the year it starts: 2026 = 1 April 2026 to 31 March 2027. */
+export const leaveYearOf = (day: string) => { const y = Number(day.slice(0, 4)), m = Number(day.slice(5, 7)); return m >= 4 ? y : y - 1 }
+/** First and last day of a leave year. */
+export const leaveYearRange = (y: number) => ({ from: `${y}-04-01`, to: `${y + 1}-03-31` })
+/** "2026-27" */
+export const leaveYearLabel = (y: number) => `${y}-${String((y + 1) % 100).padStart(2, '0')}`
+/** Months of a leave year counted up to a day's month, from April or (joined later) the joining month: 1 … 12. */
+export function monthsEarned(y: number, upTo: string, joined?: string | null): number {
+  const idx = (d: string) => (Number(d.slice(0, 4)) - y) * 12 + Number(d.slice(5, 7)) - 4 // April of y = 0
+  const end = Math.min(11, idx(upTo))
+  const start = joined && joined > `${y}-04-01` ? Math.max(0, idx(joined)) : 0
+  return end < start ? 0 : end - start + 1
+}

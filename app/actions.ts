@@ -106,6 +106,7 @@ import {
 } from "@/modules/branches/service";
 import { mailLogins, type Mailed } from "@/modules/branches/welcome";
 import { createEmployee, saveProfile, type ProfileInput } from "@/modules/hr/employees";
+import { saveSalary, type SalaryInput } from "@/modules/hr/payroll";
 import { eq, sql, type SQL } from "drizzle-orm";
 import {
   completeIfDone,
@@ -1711,6 +1712,8 @@ export async function createUserAction(
   input: CreateUserInput,
   /** Also an employee: their HR profile (code, card, shift…), saved with the login in one go. */
   hr?: ProfileInput | null,
+  /** and their monthly salary (Payroll → Salaries' parts), when the one adding may set salaries */
+  salary?: Omit<SalaryInput, "userId"> | null,
 ): Promise<ActionResult<NewMember>> {
   const gate = await branchEmailGate();
   if (gate) return gate;
@@ -1734,6 +1737,7 @@ export async function createUserAction(
         // details given in the form are saved onto it
         if (hr) await saveProfile(tx, actor, r.user.id, hr);
       }
+      if (salary && hr) await saveSalary(tx, actor, { ...salary, userId: made.id });
       const [b] = made.branchId
         ? await tx.select().from(branches).where(eq(branches.id, made.branchId))
         : [null];

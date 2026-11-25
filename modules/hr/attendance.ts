@@ -259,7 +259,7 @@ export async function markPresent(tx: Tx, actor: Actor, p: { userId: string; day
   if (cur?.markedPresent) throw new Error('This day is already marked present')
 
   // an approved leave covering the day gives the day back
-  const [leave] = await tx.select().from(hrLeaves).where(sql`${hrLeaves.userId} = ${e.userId} AND ${hrLeaves.status} = 'approved' AND ${hrLeaves.fromDay} <= ${day} AND ${hrLeaves.toDay} >= ${day}`).for('update')
+  const [leave] = await tx.select().from(hrLeaves).where(sql`${hrLeaves.userId} = ${e.userId} AND ${hrLeaves.status} = 'approved' AND ${hrLeaves.days} > 0 AND ${hrLeaves.fromDay} <= ${day} AND ${hrLeaves.toDay} >= ${day}`).for('update')
   let leaveChanged = false
   if (leave) {
     if (!can(actor, 'approve', 'staff')) throw new Error('This day is on an approved leave: marking it present changes the leave, which needs “Approve leaves” too')
@@ -421,6 +421,7 @@ export async function kioskTap(tx: Tx, actor: Actor, p: { who: string; photo: Bu
   if (!e) return { ok: false, message: 'Not found. Check your employee code (or card) and try again, or ask HR.' }
   // typed here: a card only (a USB card reader types it); a code goes through the face scan (Check in / Check out)
   if (!e.cardUid || normalizeCard(who) !== e.cardUid) return { ok: false, message: 'Type your employee code and press Check in or Check out, then look at the camera.' }
+  if (e.attendanceMode === 'face') return { ok: false, message: `${e.name.split(' ')[0]}, you mark attendance with your face: type your employee code and press Check in or Check out.` }
   let photoId: string | null = null
   if (p.photo) {
     if (p.photo.length > 1024 * 1024) throw new Error('The picture is too large')
