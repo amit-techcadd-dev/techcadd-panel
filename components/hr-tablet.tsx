@@ -1,7 +1,8 @@
 'use client'
 // The branch tablet gate: face check-in and face enrolment work only on a tablet head office has approved. The
-// tablet's secret lives in this browser (localStorage); the server keeps only its hash. Not registered: name it and ask;
-// waiting: shows its code (head office approves it in Cards & Readers → Tablets) and checks again every 15 seconds.
+// tablet's key lives in this browser's httpOnly cookie (older tablets: localStorage, passed along and moved into the
+// cookie); the server keeps only its hash. Not registered: name it and ask (or use the public /tablet link); waiting:
+// shows its code (head office accepts it in Employees → Face tablets) and checks again every 15 seconds.
 import { useEffect, useState } from 'react'
 import { Loader2, ShieldAlert, ShieldCheck, Tablet } from 'lucide-react'
 import { deviceStatusAction, requestDeviceAction } from '@/app/hr-face-actions'
@@ -31,11 +32,9 @@ export function TabletGate({ dark, children }: { dark?: boolean; children: (secr
     const r = await requestDeviceAction(name)
     setBusy(false)
     if (!r.ok) return setErr(r.error)
-    try { localStorage.setItem(KEY, r.data!.secret) } catch { return setErr('This browser cannot keep the tablet’s key (private mode?)') }
     void check()
   }
-  const secret = tabletSecret()
-  if (st.status === 'approved' && !st.otherBranch && secret) return <>{children(secret)}</>
+  if (st.status === 'approved' && !st.otherBranch) return <>{children(tabletSecret() ?? '')}</>
 
   const box: React.CSSProperties = { maxWidth: 520, margin: '12vh auto', padding: 28, borderRadius: 20, display: 'grid', gap: 12, textAlign: 'center', justifyItems: 'center',
     background: dark ? '#ffffff10' : '#fff', color: dark ? '#fff' : '#0f172a', border: dark ? '1px solid #ffffff30' : '1px solid #e2e8f0', fontFamily: 'system-ui, sans-serif' }
@@ -55,7 +54,7 @@ export function TabletGate({ dark, children }: { dark?: boolean; children: (secr
             <ShieldAlert size={48} color="#f59e0b" />
             <h2 style={{ margin: 0 }}>Waiting for approval</h2>
             <p style={{ margin: 0, fontSize: 18 }}>Tablet code <strong style={{ fontSize: 26, letterSpacing: 2 }}>{st.code}</strong> · {st.name}</p>
-            <p style={{ margin: 0, opacity: 0.8 }}>Head office approves it in Cards &amp; Readers → Tablets. This screen opens by itself once approved.</p>
+            <p style={{ margin: 0, opacity: 0.8 }}>Head office accepts it in Employees → Face tablets. This screen opens by itself once approved.</p>
           </>
           : st.status === 'revoked' ? <>
             <ShieldAlert size={48} color="#ef4444" />

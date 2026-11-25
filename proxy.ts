@@ -38,7 +38,7 @@ function withCsp(req: NextRequest, res?: (headers: Headers) => NextResponse) {
 
 // Route guard: everything except /login, /login/* (forgot / reset password), /support (public help page), /student-guide (public how-to for students), /verify/* (public certificate check),
 // /e/* (public event sign-up and event certificates), /join/* (one-time registration links),
-// webhooks, the student app's API (app/api/app: Bearer tokens, checked by each route) and static assets needs a valid session.
+// /tablet (a branch tablet asks to be one), webhooks, the student app's API (app/api/app: Bearer tokens, checked by each route) and static assets needs a valid session.
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl
   if (pathname === '/manifest.webmanifest' || pathname === '/sw.js') return NextResponse.next() // installing the panel as an app: no data in them
@@ -58,6 +58,7 @@ export async function proxy(req: NextRequest) {
   if (pathname.startsWith('/api/app/')) return NextResponse.next() // the student app's API: its own Bearer tokens, checked by each route
   if (pathname.startsWith('/e/')) return withCsp(req) // public event sign-up (seminars, workshops) and event certificates
   if (pathname.startsWith('/join/')) return withCsp(req) // a one-time registration link: the student fills in their details
+  if (pathname === '/tablet') return withCsp(req) // a branch tablet asks head office to accept it (its name and branch only)
   if (pathname === '/campus/signup') return withCsp(req) // the open sign-up link of college TPOs and staff (head office verifies them)
   const session = await readSession(req.cookies.get(SESSION_COOKIE)?.value)
   if (pathname === '/login') return session ? NextResponse.redirect(new URL('/', req.url)) : withCsp(req)

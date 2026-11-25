@@ -383,40 +383,65 @@ function HeadOfficeSwitch({ row, onDone }: { row: EmployeeRow; onDone: () => voi
   )
 }
 
-/** Face tablets: a branch tablet asks from its kiosk screen (or HR on it); head office approves, switches off, removes. */
+/**
+ * Face tablets: a branch tablet asks from the public /tablet link (or its kiosk screen); head office accepts it, which
+ * makes the tablet's own login (login ID and password shown here once; "New password" gives another), switches it off
+ * or removes it (its login is switched off too).
+ */
 function TabletsTab({ tablets, isSuper, branches }: { tablets: DeviceRow[]; isSuper: boolean; branches: Opt[] }) {
   const router = useNavRouter()
   const notify = useNotify()
   const [pending, start] = useTransition()
-  const act = (t: DeviceRow, a: 'approve' | 'revoke' | 'remove') => start(async () => {
+  const [shown, setShown] = useState<{ tablet: DeviceRow; email: string; password: string } | null>(null)
+  const act = (t: DeviceRow, a: 'approve' | 'revoke' | 'remove' | 'password') => start(async () => {
     const r = await setDeviceAction(t.id, a)
     if (!r.ok) return notify(r.error)
-    notify(a === 'approve' ? `${t.name} approved` : a === 'revoke' ? `${t.name} switched off` : `${t.name} removed`); router.refresh()
+    if (r.data) setShown({ tablet: t, ...r.data })
+    else notify(a === 'approve' ? `${t.name} accepted` : a === 'revoke' ? `${t.name} switched off` : `${t.name} removed`)
+    router.refresh()
   })
-  const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—')
+  const link = typeof window === 'undefined' ? '/tablet' : `${window.location.origin}/tablet`
   return (
     <div className="panel table-panel">
-      <div className="panel-header"><div><h2>Face tablets</h2><span>Face check-in and face enrolment work only on a tablet approved here. Open /attendance on the tablet with the branch’s kiosk login (or HR’s) and press “Ask head office to approve”; its code shows here.{isSuper ? '' : ' Head office approves.'}</span></div></div>
+      <div className="panel-header"><div><h2>Face tablets</h2><span>Face attendance and face saving work only on a tablet accepted here. On the tablet open <strong className="mono">{link}</strong>, name it and pick its branch; its code shows here.{isSuper ? ' Accepting it makes the tablet’s own login (shown once): it signs in only on that tablet.' : ' Head office accepts it.'}</span></div></div>
       <div className="table-scroll"><table>
-        <thead><tr><th>Tablet</th><th>Status</th>{isSuper && <th>Branch</th>}<th>Asked</th><th>Last seen</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
+        <thead><tr><th>Tablet</th><th>Status</th>{isSuper && <th>Branch</th>}<th>Login</th><th>Asked</th><th>Last seen</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
         <tbody>
           {tablets.map((t) => (
             <tr key={t.id}>
               <td><strong>{t.name}</strong><small className="mono">{t.code}</small></td>
-              <td><span className={t.status === 'approved' ? 'text-green' : t.status === 'pending' ? 'text-amber' : 'text-red'}>{t.status === 'approved' ? 'Approved' : t.status === 'pending' ? 'Waiting' : 'Switched off'}</span>{t.approvedBy && <small>by {t.approvedBy}</small>}</td>
-              {isSuper && <td>{branches.find((b) => b.id === t.branchId)?.name ?? '—'}</td>}
+              <td><span className={t.status === 'approved' ? 'text-green' : t.status === 'pending' ? 'text-amber' : 'text-red'}>{t.status === 'approved' ? 'Accepted' : t.status === 'pending' ? 'Waiting' : 'Switched off'}</span>{t.approvedBy && <small>by {t.approvedBy}</small>}</td>
+              {isSuper && <td>{t.branch ?? branches.find((b) => b.id === t.branchId)?.name ?? '—'}</td>}
+              <td>{t.login ? <span className="mono">{t.login}</span> : '—'}</td>
               <td>{when(t.requestedAt)}{t.requestedBy && <small>{t.requestedBy}</small>}</td>
               <td>{when(t.lastSeenAt)}</td>
               <td><div className="row-actions" style={{ justifyContent: 'flex-end' }}>
-                {isSuper && t.status !== 'approved' && <button type="button" className="button primary" disabled={pending} onClick={() => act(t, 'approve')}><Check size={14} /> Approve</button>}
+                {isSuper && t.status !== 'approved' && <button type="button" className="button primary" disabled={pending} onClick={() => act(t, 'approve')}><Check size={14} /> {t.status === 'revoked' ? 'Switch on' : 'Accept'}</button>}
+                {isSuper && t.status === 'approved' && <button type="button" className="filter-button" disabled={pending} onClick={() => act(t, 'password')}><RefreshCw size={14} /> New password</button>}
                 {isSuper && t.status === 'approved' && <button type="button" className="filter-button" disabled={pending} onClick={() => act(t, 'revoke')}><Power size={14} /> Switch off</button>}
-                {isSuper && <button type="button" className="filter-button icon-only" aria-label={`Remove ${t.name}`} disabled={pending} onClick={() => act(t, 'remove')}><X size={14} /></button>}
+                {isSuper && <DeleteButton what={`${t.name} (${t.code})`} word="Remove" text="The tablet is removed and its login switched off. To use it again it asks once more from the /tablet link." done={`${t.name} removed`} run={() => setDeviceAction(t.id, 'remove')} onDone={() => router.refresh()} />}
               </div></td>
             </tr>
           ))}
-          {!tablets.length && <tr><td colSpan={isSuper ? 6 : 5} style={{ color: '#8b98aa', padding: 16 }}>No tablets yet.</td></tr>}
+          {!tablets.length && <tr><td colSpan={isSuper ? 7 : 6} style={{ color: '#8b98aa', padding: 16 }}>No tablets yet.</td></tr>}
         </tbody>
       </table></div>
+      {shown && (
+        <Modal title={`${shown.tablet.name} · its login`} onClose={() => setShown(null)}>
+          <div style={{ display: 'grid', gap: 12 }}>
+            <p style={{ margin: 0 }}>Sign in on the tablet ({shown.tablet.code}) with this. The password is shown only now: write it down or give it to the branch. It works only on that tablet, which then shows Attendance and Face save.</p>
+            <div className="panel" style={{ padding: 14, display: 'grid', gap: 8 }}>
+              <div>Login ID <strong className="mono" style={{ userSelect: 'all' }}>{shown.email}</strong></div>
+              <div>Password <strong className="mono" style={{ userSelect: 'all', fontSize: 18 }}>{shown.password}</strong></div>
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="filter-button" onClick={() => { void navigator.clipboard?.writeText(`Login ID: ${shown.email}
+Password: ${shown.password}`).then(() => notify('Copied'), () => {}) }}>Copy</button>
+              <button type="button" className="button primary" onClick={() => setShown(null)}>Done</button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   )
 }

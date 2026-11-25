@@ -138,6 +138,18 @@ export async function deviceStatus(sys: Tx, actor: Actor, secret: string | null 
   return { status: d.status as 'pending' | 'approved' | 'revoked', code: d.code, name: d.name, otherBranch: d.branchId !== actor.branchId }
 }
 
+/**
+ * What the public /tablet page shows (signed out, by the tablet's own key): waiting, accepted (with its login ID, never
+ * the password), switched off, or not asked yet.
+ */
+export async function publicDeviceStatus(sys: Tx, secret: string | null | undefined) {
+  const d = await deviceBySecret(sys, secret)
+  if (!d) return { status: 'none' as const }
+  const [b] = await sys.select({ name: branches.name }).from(branches).where(eq(branches.id, d.branchId))
+  const [u] = d.userId && d.status === 'approved' ? await sys.select({ email: users.email, isActive: users.isActive }).from(users).where(eq(users.id, d.userId)) : []
+  return { status: d.status as 'pending' | 'approved' | 'revoked', code: d.code, name: d.name, branch: b?.name ?? null, login: u?.isActive ? u.email : null }
+}
+
 export async function listDevices(tx: Tx, actor: Actor): Promise<DeviceRow[]> {
   assertCan(actor, 'read', 'staff')
   const res = await tx.execute<Record<string, string | null>>(sql`

@@ -16,6 +16,8 @@ import { login } from '@/modules/auth/login'
 import { revokeSession } from '@/modules/auth/account'
 import { CODE_MINUTES, codeMatches, newCode, readChallenge, sendCode, signChallenge, TWO_FACTOR_COOKIE, twoFactorCookieOptions } from '@/modules/auth/two-factor'
 import { resetPasswordByLink, resetRequestAllowed, sendResetLink } from '@/modules/auth/reset'
+import { TABLET_COOKIE } from '@/lib/auth/tablet-cookie'
+import { tabletLoginCheck } from '@/modules/hr/face'
 
 const schema = z.object({ email: z.string().email(), password: z.string().min(1) })
 
@@ -32,6 +34,12 @@ export async function loginAction(_: { error?: string } | undefined, form: FormD
   after(() => fillIpGeo(ctx.ip))
   if (!res.ok) return { error: res.error }
   const jar = await cookies()
+  // a branch tablet's own login signs in only on that tablet (its key, in this browser's cookie), while it is switched on
+  const tablet = await withSystem((sys) => tabletLoginCheck(sys, res.session.userId, jar.get(TABLET_COOKIE)?.value))
+  if (tablet && tablet !== 'ok') {
+    await withSystem((tx) => audit(tx, { userId: res.session.userId, role: res.session.role, branchId: res.session.branchId }, { action: 'login_refused', entity: 'user', entityId: res.session.userId, ip: ctx.ip ?? undefined, after: { reason: 'tablet' } }))
+    return { error: tablet }
+  }
   if (res.twoFactor) {
     // Two-step sign-in: no session yet. The code is mailed and the sign-in waits on /login/verify.
     const s = res.session

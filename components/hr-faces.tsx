@@ -62,8 +62,13 @@ const LOOKS = [
   { key: 'right', text: 'Turn a little to your RIGHT', ok: (y: number) => y > 0.12 && y < 0.45 },
 ]
 
-function EnrolForm({ person, secret, onClose, onDone }: { person: FacePerson; secret: string; onClose: () => void; onDone: () => void }) {
+/**
+ * The three looks and Save. askCode (the tablet's own login, nobody from HR there): the employee first types their own
+ * employee ID, which must be the chosen employee's.
+ */
+export function EnrolForm({ person, secret, onClose, onDone, askCode }: { person: Pick<FacePerson, 'userId' | 'name'>; secret: string; onClose: () => void; onDone: () => void; askCode?: boolean }) {
   const video = useRef<HTMLVideoElement>(null)
+  const [code, setCode] = useState('')
   const [consent, setConsent] = useState(false)
   const [ready, setReady] = useState<'loading' | 'on' | 'off'>('loading')
   const [got, setGot] = useState<number[][]>([])
@@ -100,7 +105,7 @@ function EnrolForm({ person, secret, onClose, onDone }: { person: FacePerson; se
   }, [ready, consent, next, busy])
   const save = async () => {
     setBusy(true); setErr('')
-    const r = await enrolFaceAction(secret, { userId: person.userId, descriptors: got, consent })
+    const r = await enrolFaceAction(secret, { userId: person.userId, descriptors: got, consent, confirmCode: askCode ? code.trim() : null })
     setBusy(false)
     if (!r.ok) { setErr(r.error); setGot([]); return }
     onDone()
@@ -108,6 +113,8 @@ function EnrolForm({ person, secret, onClose, onDone }: { person: FacePerson; se
   return (
     <Modal title={`Enrol face · ${person.name}`} onClose={onClose} wide>
       <div style={{ display: 'grid', gap: 12 }}>
+        {askCode && <label style={{ display: 'grid', gap: 4 }}><span><strong>{person.name}</strong>, type your own employee ID</span>
+          <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="e.g. EMP001" style={{ fontSize: 18 }} /></label>}
         <label className="checkbox-row" style={{ whiteSpace: 'normal', alignItems: 'flex-start' }}><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
           <span><strong>{person.name} agrees</strong> that their face numbers (not a picture) are kept by techcadd to mark their attendance on the branch tablet, and that they can ask HR to delete them at any time.</span></label>
         <div style={{ position: 'relative', borderRadius: 14, overflow: 'hidden', background: '#000', aspectRatio: '4 / 3', maxHeight: 420 }}>
@@ -121,7 +128,7 @@ function EnrolForm({ person, secret, onClose, onDone }: { person: FacePerson; se
         <div className="modal-actions">
           <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
           {got.length > 0 && <button type="button" className="filter-button" disabled={busy} onClick={() => setGot([])}>Start again</button>}
-          <button type="button" className="button primary" disabled={busy || got.length < 3 || !consent} onClick={save}>{busy ? 'Saving…' : 'Save face'}</button>
+          <button type="button" className="button primary" disabled={busy || got.length < 3 || !consent || (askCode && !code.trim())} onClick={save}>{busy ? 'Saving…' : 'Save face'}</button>
         </div>
       </div>
     </Modal>

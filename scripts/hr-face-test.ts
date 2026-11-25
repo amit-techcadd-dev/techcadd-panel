@@ -1,15 +1,18 @@
 // Face attendance on a branch tablet, and card taps confirmed from the phone, against the local dev DB in ONE
 // rolled-back transaction: a tablet waits for head office, HR enrols a face on the approved tablet (consent, one face),
 // the face check-in matches only its owner, the face numbers are never readable on the app's own connection, and a
-// card tap counts only once the employee confirms it from inside the branch within 15 minutes.
+// card tap counts only once the employee confirms it from inside the branch within 15 minutes. A tablet asked from the
+// public link gets its own login when accepted, which signs in only on that tablet; Face save there needs the
+// employee's own ID, and face attendance is a check, then Submit with a signed ticket.
 // Run: npx dotenv -e .env.local -- tsx --conditions react-server scripts/hr-face-test.ts
 import { sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
-import { branches, hrAttendance, hrEmployees, users } from '../lib/db/schema'
+import { branches, hrAttendance, hrEmployees, userRoles, users } from '../lib/db/schema'
+import { verifyPassword } from '../lib/auth/password'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { recordTap } from '../modules/hr/core'
 import { countedRecord } from '../modules/hr/days'
-import { confirmLocation, deviceStatus, enrolFace, faceStatus, faceTap, myPendingConfirm, removeFace, requestDevice, saveBranchGeo, setDevice } from '../modules/hr/face'
+import { confirmLocation, deviceStatus, enrolFace, faceStatus, facePeople, faceTap, myPendingConfirm, publicBranches, publicDeviceStatus, removeFace, requestDevice, requestTabletPublic, saveBranchGeo, setDevice, tabletLoginCheck } from '../modules/hr/face'
 
 if (!/127\.0\.0\.1:5544|localhost:5544/.test(process.env.DATABASE_URL ?? '')) throw new Error('Refusing to run: DATABASE_URL is not the local dev database (127.0.0.1:5544)')
 process.env.MESSAGES = 'off'
@@ -149,6 +152,83 @@ async function main() {
       await setDevice(tx, ho, dev.id, 'revoke')
       await asSys(tx)
       await throws(tx, 'a tablet switched off by head office stops working', () => faceTap(tx, tx, kiosk, dev.secret, { who: 'HRTF-1', action: 'out', descriptor: again(f1), liveness: live }, null), /switched off/)
+      // ---- a tablet from the public link, with its own login
+      await tx.execute(sql`update branches set status = 'active' where id = ${a.id}`)
+      await asSys(tx)
+      check('the public link lists active branches', (await publicBranches(tx)).some((x) => x.id === a.id))
+      await throws(tx, 'the link needs a tablet name', () => requestTabletPublic(tx, { name: 'x', branchId: a.id }), /Name the tablet/)
+      await throws(tx, 'the link needs a real branch', () => requestTabletPublic(tx, { name: 'Front desk', branchId: '00000000-0000-0000-0000-000000000000' }), /Pick the branch/)
+      const t2 = await requestTabletPublic(tx, { name: 'Front desk', branchId: a.id, userAgent: 'test', ip: '10.0.0.9' })
+      const ps = await publicDeviceStatus(tx, t2.secret)
+      check('asked from the link: waiting, with its code and branch', ps.status === 'pending' && 'branch' in ps && ps.branch === a.name && ps.login === null)
+      check('a made-up key shows nothing', (await publicDeviceStatus(tx, 'a'.repeat(64))).status === 'none')
+      await as(tx, ho)
+      const login = await setDevice(tx, ho, t2.id, 'approve')
+      check('accepting it makes its own login, shown once (login ID and password)', !!login && /@techcadd\.tablet$/.test(login.email) && login.password.length >= 12)
+      await asSys(tx)
+      const [tu] = await tx.select().from(users).where(sql`${users.email} = ${login!.email}`)
+      const roles = (await tx.select().from(userRoles).where(sql`${userRoles.userId} = ${tu.id}`)).map((r) => r.role)
+      check('…the Attendance Kiosk role, of that branch, switched on', roles.join() === 'attendance_kiosk' && tu.branchId === a.id && tu.isActive && !tu.mustChangePassword)
+      check('…and the password works', await verifyPassword(tu.passwordHash, login!.password))
+      const ps2 = await publicDeviceStatus(tx, t2.secret)
+      check('the tablet shows its login ID once accepted (never the password)', ps2.status === 'approved' && 'login' in ps2 && ps2.login === login!.email && !JSON.stringify(ps2).includes(login!.password))
+      check('the tablet’s login signs in on its own tablet', (await tabletLoginCheck(tx, tu.id, t2.secret)) === 'ok')
+      check('…not on another device', /only on its own tablet/.test(String(await tabletLoginCheck(tx, tu.id, dev.secret))))
+      check('…not without the tablet’s key', /only on its own tablet/.test(String(await tabletLoginCheck(tx, tu.id, null))))
+      check('any other login: no say', (await tabletLoginCheck(tx, u1.id, null)) === null)
+      await as(tx, ho)
+      const again2 = await setDevice(tx, ho, t2.id, 'password')
+      await asSys(tx)
+      const [tu2] = await tx.select().from(users).where(sql`${users.id} = ${tu.id}`)
+      check('“New password” gives another one; the old one stops working', !!again2 && again2.email === login!.email && again2.password !== login!.password
+        && (await verifyPassword(tu2.passwordHash, again2.password)) && !(await verifyPassword(tu2.passwordHash, login!.password)))
+
+      // the tablet's own login: Face save (the employee types their own ID) and attendance with Submit
+      const tab: Actor = { userId: tu.id, role: 'attendance_kiosk', branchId: a.id, perms: ['kiosk:create'] }
+      await tx.execute(sql`reset role`)
+      const u5 = await mk(a.id, 'Five', '5')
+      await as(tx, tab)
+      const ppl = await facePeople(tx, tab)
+      check('the tablet login sees the branch’s employees for Face save', ppl.some((p) => p.userId === u5.id))
+      await asSys(tx)
+      const f5 = face()
+      await throws(tx, 'Face save: someone else’s ID typed is refused', () => enrolFace(tx, tx, tab, t2.secret, { userId: u5.id, descriptors: [f5, again(f5), again(f5)], consent: true, confirmCode: 'HRTF-1' }), /not this employee/)
+      await throws(tx, 'Face save: no ID typed is refused', () => enrolFace(tx, tx, tab, t2.secret, { userId: u5.id, descriptors: [f5, again(f5), again(f5)], consent: true }), /not this employee/)
+      await enrolFace(tx, tx, tab, t2.secret, { userId: u5.id, descriptors: [f5, again(f5), again(f5)], consent: true, confirmCode: 'hrtf-5' })
+      check('Face save with their own ID: saved', (await tx.execute(sql`select 1 from hr_face_profiles where user_id = ${u5.id}`)).rows.length === 1)
+      const pre = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'in', descriptor: again(f5), liveness: live }, null, { preview: true })
+      const none = (await tx.select().from(hrAttendance).where(sql`${hrAttendance.userId} = ${u5.id}`)).length
+      check('the check shows the name and time, and saves nothing yet', pre.ok && !!pre.preview?.token && pre.name === u5.name && none === 0)
+      const bad = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'in', descriptor: again(f5), liveness: live }, null, { token: pre.preview!.token.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A')) })
+      check('Submit with a changed ticket: refused', !bad.ok && /Scan your face again/.test(bad.message))
+      const swapped = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'out', descriptor: again(f5), liveness: live }, null, { token: pre.preview!.token })
+      check('Submit of a check-in ticket as a check-out: refused', !swapped.ok)
+      const sub = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'in', descriptor: again(f5), liveness: live }, null, { token: pre.preview!.token, lat: 30.7047, lng: 76.718 })
+      const [r5] = await tx.select().from(hrAttendance).where(sql`${hrAttendance.userId} = ${u5.id}`)
+      check('Submit: checked in, at the scan’s time, with the location', sub.ok && sub.result === 'IN' && r5.inLat != null && r5.inDeviceId === t2.id, sub.message)
+      const pre2 = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'out', descriptor: again(f5), liveness: live }, null, { preview: true })
+      const realNow = Date.now
+      Date.now = () => realNow() + 4 * 60_000
+      const late = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'out', descriptor: again(f5), liveness: live }, null, { token: pre2.preview!.token })
+      Date.now = realNow
+      check('Submit more than 3 minutes after the scan: scan again', !late.ok && /Too long/.test(late.message))
+
+      // switched off, on again, removed
+      await as(tx, ho)
+      await setDevice(tx, ho, t2.id, 'revoke')
+      await asSys(tx)
+      const [tu3] = await tx.select().from(users).where(sql`${users.id} = ${tu.id}`)
+      check('switching the tablet off switches its login off', !tu3.isActive && /switched off/.test(String(await tabletLoginCheck(tx, tu.id, t2.secret))))
+      await as(tx, ho)
+      const back = await setDevice(tx, ho, t2.id, 'approve')
+      await asSys(tx)
+      const [tu4] = await tx.select().from(users).where(sql`${users.id} = ${tu.id}`)
+      check('switched on again: the same login, on again, its password kept (none shown)', back === null && tu4.isActive && (await verifyPassword(tu4.passwordHash, again2!.password)))
+      await as(tx, ho)
+      await setDevice(tx, ho, t2.id, 'remove')
+      await asSys(tx)
+      const [tu5] = await tx.select().from(users).where(sql`${users.id} = ${tu.id}`)
+      check('removing the tablet switches its login off', !tu5.isActive && (await publicDeviceStatus(tx, t2.secret)).status === 'none')
       throw new Rollback()
     })
   } catch (e) {
