@@ -183,7 +183,7 @@ export function HrPayrollPanel({ m, salaries, tab, can, isSuper = false }: { m: 
       )}
 
       {design && <DesignForm branchId={m.branchId} onClose={() => setDesign(false)} />}
-      {lateRules && <LateRulesForm m={m} people={salaries.map((x) => ({ userId: x.userId, name: x.name, empCode: x.empCode }))} onClose={() => setLateRules(false)} onSaved={() => { setLateRules(false); notify('Late rules saved. Work the draft out again to use them.'); router.refresh() }} />}
+      {lateRules && <LateRulesForm branchId={m.branchId} rules={m.rules.lateRules} people={salaries.map((x) => ({ userId: x.userId, name: x.name, empCode: x.empCode }))} onClose={() => setLateRules(false)} onSaved={() => { setLateRules(false); notify('Late rules saved. Work the draft out again to use them.'); router.refresh() }} />}
       {rules && <RulesForm m={m} onClose={() => setRules(false)} onSaved={() => { setRules(false); notify('Payroll rules saved. Work the draft out again to use them.'); router.refresh() }} />}
       {editing && <SalaryForm row={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); notify('Salary saved'); router.refresh() }} />}
       {adjusting && <AdjustForm slip={adjusting} onClose={() => setAdjusting(null)} onSaved={() => { setAdjusting(null); notify('Payslip changed'); router.refresh() }} />}
@@ -208,9 +208,14 @@ type LateDraft = { fromMins: string; toMins: string; deduct: boolean; cut: LateC
  * The branch's late rules: ranges of minutes late, and for each whether it costs pay and how much (half a day, a full
  * day, some minutes' pay, or the minutes late), for everyone or the employees picked.
  */
-function LateRulesForm({ m, people, onClose, onSaved }: { m: PayrollMonth; people: { userId: string; name: string; empCode: string }[]; onClose: () => void; onSaved: () => void }) {
+/** The late rules in a dialog (Payroll) or on a page of their own (HR → Late Rules). */
+function Frame({ inline, onClose, children }: { inline?: boolean; onClose: () => void; children: React.ReactNode }) {
+  return inline ? <div className="panel" style={{ padding: 18 }}>{children}</div> : <Modal title="Late rules" onClose={onClose} wide>{children}</Modal>
+}
+
+export function LateRulesForm({ branchId, rules, people, onClose, onSaved, inline }: { branchId: string; rules: LateRule[]; people: { userId: string; name: string; empCode: string }[]; onClose: () => void; onSaved: () => void; inline?: boolean }) {
   const toDraft = (r: LateRule): LateDraft => ({ fromMins: String(r.fromMins), toMins: r.toMins == null ? '' : String(r.toMins), deduct: r.deduct, cut: r.cut, cutMinutes: r.cutMinutes == null ? '' : String(r.cutMinutes), userIds: r.userIds })
-  const [list, setList] = useState<LateDraft[]>(m.rules.lateRules.length ? m.rules.lateRules.map(toDraft) : [
+  const [list, setList] = useState<LateDraft[]>(rules.length ? rules.map(toDraft) : [
     { fromMins: '1', toMins: '3', deduct: false, cut: 'half_day', cutMinutes: '', userIds: [] },
     { fromMins: '4', toMins: '30', deduct: true, cut: 'minutes', cutMinutes: '15', userIds: [] },
     { fromMins: '31', toMins: '', deduct: true, cut: 'half_day', cutMinutes: '', userIds: [] },
@@ -221,12 +226,12 @@ function LateRulesForm({ m, people, onClose, onSaved }: { m: PayrollMonth; peopl
   const set = (i: number, p: Partial<LateDraft>) => setList(list.map((r, j) => (j === i ? { ...r, ...p } : r)))
   const save = () => start(async () => {
     setErr('')
-    const r = await saveLateRulesAction({ branchId: m.branchId, rules: list.map((x) => ({ ...x, fromMins: Number(x.fromMins) })) })
+    const r = await saveLateRulesAction({ branchId, rules: list.map((x) => ({ ...x, fromMins: Number(x.fromMins) })) })
     if (!r.ok) setErr(r.error); else onSaved()
   })
   const who = (ids: string[]) => (!ids.length ? 'Everyone' : ids.length <= 2 ? ids.map((id) => people.find((p) => p.userId === id)?.name ?? '?').join(', ') : `${ids.length} employees`)
   return (
-    <Modal title="Late rules" onClose={onClose} wide>
+    <Frame inline={inline} onClose={onClose}>
       <div style={{ display: 'grid', gap: 12 }}>
         <p className="section-hint" style={{ margin: 0 }}>Set what being late costs, by minutes late (counted after the branch’s grace minutes). Each late day costs what its rule says; minutes late no rule covers cost nothing. A rule for picked employees wins over an “Everyone” rule. With rules here, “late days that cost half a day” (Payroll rules) is not used. Empty “up to” = and more.</p>
         <div className="table-scroll"><table>
@@ -260,9 +265,9 @@ function LateRulesForm({ m, people, onClose, onSaved }: { m: PayrollMonth; peopl
           </div>
         )}
         <Err msg={err} />
-        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button type="button" className="button primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save late rules'}</button></div>
+        <div className="modal-actions">{!inline && <button type="button" className="button secondary" onClick={onClose}>Cancel</button>}<button type="button" className="button primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save late rules'}</button></div>
       </div>
-    </Modal>
+    </Frame>
   )
 }
 
