@@ -202,7 +202,22 @@ export function HrPayrollPanel({ m, salaries, tab, can, isSuper = false }: { m: 
 }
 
 const CUTS: [LateCut, string][] = [['half_day', 'Half a day'], ['full_day', 'A full day'], ['minutes', 'Some minutes’ pay'], ['late_minutes', 'The minutes late']]
-type LateDraft = { fromMins: string; toMins: string; deduct: boolean; cut: LateCut; cutMinutes: string; userIds: string[] }
+/** A rule written as a condition on the minutes late: = 3, > 15, >= 16, <= 3, or between 4 and 15. */
+type Cond = 'eq' | 'gt' | 'gte' | 'lte' | 'between'
+const CONDS: [Cond, string][] = [['eq', 'is exactly (=)'], ['gt', 'is more than (>)'], ['gte', 'is at least (≥)'], ['lte', 'is up to (≤)'], ['between', 'is between']]
+type LateDraft = { cond: Cond; a: string; b: string; deduct: boolean; cut: LateCut; cutMinutes: string; userIds: string[] }
+/** The condition as the range the server keeps (from..to minutes, to = null: and more). */
+const rangeOf = (d: LateDraft): { fromMins: number; toMins: number | null } => {
+  const a = Math.round(Number(d.a)), b = Math.round(Number(d.b))
+  return d.cond === 'eq' ? { fromMins: a, toMins: a } : d.cond === 'gt' ? { fromMins: a + 1, toMins: null } : d.cond === 'gte' ? { fromMins: a, toMins: null }
+    : d.cond === 'lte' ? { fromMins: 1, toMins: a } : { fromMins: a, toMins: b }
+}
+/** A saved range back as the simplest condition. */
+const condOf = (from: number, to: number | null): Pick<LateDraft, 'cond' | 'a' | 'b'> =>
+  to === null ? (from > 1 ? { cond: 'gt', a: String(from - 1), b: '' } : { cond: 'gte', a: '1', b: '' })
+    : from === to ? { cond: 'eq', a: String(from), b: '' } : from === 1 ? { cond: 'lte', a: String(to), b: '' } : { cond: 'between', a: String(from), b: String(to) }
+const cutText = (d: LateDraft) => !d.deduct ? 'no pay cut' : d.cut === 'half_day' ? 'half a day’s pay is cut' : d.cut === 'full_day' ? 'a full day’s pay is cut' : d.cut === 'minutes' ? `${d.cutMinutes || '?'} minutes’ pay is cut` : 'the minutes late are cut'
+const condText = (d: LateDraft) => d.cond === 'eq' ? `exactly ${d.a} min` : d.cond === 'gt' ? `more than ${d.a} min` : d.cond === 'gte' ? `${d.a} min or more` : d.cond === 'lte' ? `up to ${d.a} min` : `${d.a} to ${d.b} min`
 
 /**
  * The branch's late rules: ranges of minutes late, and for each whether it costs pay and how much (half a day, a full
@@ -214,11 +229,11 @@ function Frame({ inline, onClose, children }: { inline?: boolean; onClose: () =>
 }
 
 export function LateRulesForm({ branchId, rules, people, onClose, onSaved, inline }: { branchId: string; rules: LateRule[]; people: { userId: string; name: string; empCode: string }[]; onClose: () => void; onSaved: () => void; inline?: boolean }) {
-  const toDraft = (r: LateRule): LateDraft => ({ fromMins: String(r.fromMins), toMins: r.toMins == null ? '' : String(r.toMins), deduct: r.deduct, cut: r.cut, cutMinutes: r.cutMinutes == null ? '' : String(r.cutMinutes), userIds: r.userIds })
+  const toDraft = (r: LateRule): LateDraft => ({ ...condOf(r.fromMins, r.toMins), deduct: r.deduct, cut: r.cut, cutMinutes: r.cutMinutes == null ? '' : String(r.cutMinutes), userIds: r.userIds })
   const [list, setList] = useState<LateDraft[]>(rules.length ? rules.map(toDraft) : [
-    { fromMins: '1', toMins: '3', deduct: false, cut: 'half_day', cutMinutes: '', userIds: [] },
-    { fromMins: '4', toMins: '30', deduct: true, cut: 'minutes', cutMinutes: '15', userIds: [] },
-    { fromMins: '31', toMins: '', deduct: true, cut: 'half_day', cutMinutes: '', userIds: [] },
+    { cond: 'lte', a: '3', b: '', deduct: false, cut: 'half_day', cutMinutes: '', userIds: [] },
+    { cond: 'between', a: '4', b: '15', deduct: true, cut: 'minutes', cutMinutes: '15', userIds: [] },
+    { cond: 'gt', a: '15', b: '', deduct: true, cut: 'half_day', cutMinutes: '', userIds: [] },
   ])
   const [picking, setPicking] = useState<number | null>(null)
   const [err, setErr] = useState('')
@@ -226,21 +241,26 @@ export function LateRulesForm({ branchId, rules, people, onClose, onSaved, inlin
   const set = (i: number, p: Partial<LateDraft>) => setList(list.map((r, j) => (j === i ? { ...r, ...p } : r)))
   const save = () => start(async () => {
     setErr('')
-    const r = await saveLateRulesAction({ branchId, rules: list.map((x) => ({ ...x, fromMins: Number(x.fromMins) })) })
+    const bad = list.findIndex((x) => !Number(x.a) || (x.cond === 'between' && !Number(x.b)))
+    if (bad >= 0) return setErr(`Rule ${bad + 1}: type the minutes`)
+    const r = await saveLateRulesAction({ branchId, rules: list.map((x) => ({ ...rangeOf(x), deduct: x.deduct, cut: x.cut, cutMinutes: x.cutMinutes, userIds: x.userIds })) })
     if (!r.ok) setErr(r.error); else onSaved()
   })
   const who = (ids: string[]) => (!ids.length ? 'Everyone' : ids.length <= 2 ? ids.map((id) => people.find((p) => p.userId === id)?.name ?? '?').join(', ') : `${ids.length} employees`)
   return (
     <Frame inline={inline} onClose={onClose}>
       <div style={{ display: 'grid', gap: 12 }}>
-        <p className="section-hint" style={{ margin: 0 }}>Set what being late costs, by minutes late (counted after the branch’s grace minutes). Each late day costs what its rule says; minutes late no rule covers cost nothing. A rule for picked employees wins over an “Everyone” rule. With rules here, “late days that cost half a day” (Payroll rules) is not used. Empty “up to” = and more.</p>
+        <p className="section-hint" style={{ margin: 0 }}>Set what being late costs, by minutes late (counted after the branch’s grace minutes). Write each rule as a condition: “If late is exactly 3 min → cut 15 minutes’ pay”, “If late is more than 15 min → cut half a day”. Each late day costs what its rule says; minutes late no rule covers cost nothing. A rule for picked employees wins over an “Everyone” rule. With rules here, “late days that cost half a day” (Payroll rules) is not used.</p>
         <div className="table-scroll"><table>
-          <thead><tr><th>Minutes late</th><th>Deduct?</th><th>How much</th><th>For</th><th></th></tr></thead>
+          <thead><tr><th>If late…</th><th>Deduct?</th><th>How much</th><th>For</th><th></th></tr></thead>
           <tbody>{list.map((r, i) => (
             <tr key={i}>
-              <td><div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                <input type="number" min={1} max={1440} style={{ width: 70 }} value={r.fromMins} onChange={(e) => set(i, { fromMins: e.target.value })} aria-label={`Rule ${i + 1} from minutes`} /> to
-                <input type="number" min={1} max={1440} style={{ width: 70 }} value={r.toMins} placeholder="more" onChange={(e) => set(i, { toMins: e.target.value })} aria-label={`Rule ${i + 1} up to minutes`} /> min</div></td>
+              <td><div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span>Late</span>
+                <select value={r.cond} onChange={(e) => set(i, { cond: e.target.value as Cond })} aria-label={`Rule ${i + 1} condition`}>{CONDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+                <input type="number" min={1} max={1440} style={{ width: 70 }} value={r.a} onChange={(e) => set(i, { a: e.target.value })} aria-label={`Rule ${i + 1} minutes`} />
+                {r.cond === 'between' && <>and<input type="number" min={1} max={1440} style={{ width: 70 }} value={r.b} onChange={(e) => set(i, { b: e.target.value })} aria-label={`Rule ${i + 1} up to minutes`} /></>} min</div>
+                <small className="section-hint">If late {condText(r)}: {cutText(r)}</small></td>
               <td><select value={r.deduct ? 'yes' : 'no'} onChange={(e) => set(i, { deduct: e.target.value === 'yes' })} aria-label={`Rule ${i + 1} deduct`}><option value="no">No</option><option value="yes">Yes</option></select></td>
               <td>{r.deduct ? <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                 <select value={r.cut} onChange={(e) => set(i, { cut: e.target.value as LateCut })} aria-label={`Rule ${i + 1} how much`}>{CUTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
@@ -252,7 +272,10 @@ export function LateRulesForm({ branchId, rules, people, onClose, onSaved, inlin
           ))}
           {!list.length && <tr><td colSpan={5} style={{ color: '#8b98aa', padding: 12 }}>No rules: late days follow “late days that cost half a day” (Payroll rules).</td></tr>}</tbody>
         </table></div>
-        <div><button type="button" className="filter-button" onClick={() => setList([...list, { fromMins: String(Math.max(1, ...list.map((x) => Number(x.toMins) || 0)) + (list.length ? 1 : 0)), toMins: '', deduct: true, cut: 'half_day', cutMinutes: '', userIds: [] }])}><Plus size={14} /> Add a rule</button></div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" className="filter-button" onClick={() => setList([...list, { cond: 'eq', a: '', b: '', deduct: true, cut: 'minutes', cutMinutes: '', userIds: [] }])}><Plus size={14} /> Add a rule</button>
+          <button type="button" className="filter-button" onClick={() => setList([...list, ...[1, 2, 3, 4, 5].map((n): LateDraft => ({ cond: 'eq', a: String(n), b: '', deduct: true, cut: 'minutes', cutMinutes: '', userIds: [] }))])}><Plus size={14} /> Add 5 rules (late = 1 … 5 min)</button>
+        </div>
         {picking !== null && (
           <div className="panel" style={{ padding: 12, display: 'grid', gap: 8 }}>
             <strong>Rule {picking + 1} is for</strong>

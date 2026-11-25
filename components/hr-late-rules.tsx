@@ -16,7 +16,7 @@ export function LateRulesPage({ branchId, isSuper, branches, rules, people }: {
     <section className="page-container col-page">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">HR / Late Rules</p>
+          <p className="eyebrow">Administration / Late Rules</p>
           <h1>Late rules</h1>
           <p className="subheading">What being late costs: for each range of minutes late (after the grace minutes), whether pay is cut and how much - half a day, a full day, some minutes’ pay (e.g. late 3 minutes → 15 minutes cut) or the minutes late. For everyone of the branch, or the employees picked. Payslips follow them when the month is worked out.</p>
         </div>

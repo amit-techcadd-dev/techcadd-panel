@@ -65,7 +65,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Leaves', path: '/hr/leaves', group: 'HR', allowed: (ok) => ok('read', 'staff') || ok('approve', 'staff') },
   { key: 'Payroll', path: '/hr/payroll', group: 'HR', allowed: (ok) => ok('read', 'payroll') },
   // what being late costs (the same rules as Payroll → Late rules), on a page of its own
-  { key: 'Late Rules', path: '/hr/late-rules', group: 'HR', allowed: (ok) => ok('update', 'payroll') },
+  { key: 'Late Rules', path: '/hr/late-rules', group: 'Administration', allowed: (ok) => ok('update', 'payroll') },
   { key: 'Face Enrolment', path: '/hr/faces', group: 'HR', allowed: (ok) => ok('update', 'staff') },
   // head office only: branch tablets asking from the /tablet link, to accept (which makes the tablet's own login) or switch off
   { key: 'Tablet Requests', path: '/hr/tablets', group: 'HR', allowed: (ok) => ok('create', 'branch') && ok('read', 'staff') },
