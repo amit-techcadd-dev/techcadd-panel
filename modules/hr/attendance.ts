@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { and, between, eq, inArray, sql } from 'drizzle-orm'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { audit } from '@/lib/audit'
-import { branches, hrAttendance, hrAttendancePhotos, hrEmployees, hrHolidays, hrLeaves, hrSettings, users } from '@/lib/db/schema'
+import { branches, hrAttendance, hrAttendancePhotos, hrEmployees, hrHolidays, hrLeaves, hrSettings, hrShortLeaves, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
 import { branchRules, countedFrom, findEmployee, holidaysBetween, leavesBetween, recordTap, shiftDaysBetween, type HrRules, type TapResult } from './core'
@@ -28,6 +28,8 @@ export type AttRow = {
   inLoc: { lat: number; lng: number } | null; outLoc: { lat: number; lng: number } | null
   inPhotoId: string | null; outPhotoId: string | null
   markedPresent: boolean; presentReason: string | null; editReason: string | null; editedAt: string | null; editedByName: string | null
+  /** short leaves that day (0152): hours, out and back (HH:MM, India time), minutes later than the hours */
+  shortLeaves: { hours: number; out: string; back: string | null; overstayMins: number }[]
   leave: LeaveOnDay; holiday: string | null; info: DayInfo
   /** a card tap's phone confirmation: waiting, confirmed, or lapsed (no longer counts); null = nothing to confirm */
   confirm: { in: ConfirmState; out: ConfirmState }
@@ -77,6 +79,16 @@ export async function buildRows(tx: Tx, emps: HrEmployeeLite[], from: string, to
   const ids = emps.map((e) => e.userId)
   const recs = await tx.select().from(hrAttendance).where(and(inArray(hrAttendance.userId, ids), between(hrAttendance.day, from, to)))
   const byKey = new Map(recs.map((r) => [`${r.userId}|${String(r.day)}`, r]))
+  const shorts = await tx.select().from(hrShortLeaves).where(and(inArray(hrShortLeaves.userId, ids), between(hrShortLeaves.day, from, to))).orderBy(hrShortLeaves.outAt)
+  const hm = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(11, 16)
+  const shortBy = new Map<string, AttRow['shortLeaves']>()
+  for (const x of shorts) {
+    const k = `${x.userId}|${String(x.day)}`
+    const away = x.backAt ? Math.round((x.backAt.getTime() - x.outAt.getTime()) / 60_000) : null
+    const list = shortBy.get(k) ?? []
+    list.push({ hours: Number(x.hours), out: hm(x.outAt), back: x.backAt ? hm(x.backAt) : null, overstayMins: away === null ? 0 : Math.max(0, away - Number(x.hours) * 60) })
+    shortBy.set(k, list)
+  }
   const editors = [...new Set(recs.map((r) => r.editedBy).filter((x): x is string => !!x))]
   const editorName = new Map(editors.length ? (await tx.execute<{ id: string; name: string }>(sql`select u as id, app_task_name(u) as name from unnest(${`{${editors.join(',')}}`}::uuid[]) as u`)).rows.map((x) => [x.id, x.name]) : [])
   const [leaves, specials] = await Promise.all([leavesBetween(tx, ids, from, to), shiftDaysBetween(tx, ids, from, to)])
@@ -100,7 +112,7 @@ export async function buildRows(tx: Tx, emps: HrEmployeeLite[], from: string, to
         day, weekday: WEEKDAYS[weekday(day)], shift,
         checkIn: r?.checkIn ?? null, checkOut: r?.checkOut ?? null, inSource: r?.inSource ?? null, outSource: r?.outSource ?? null,
         inLoc: r ? loc(r.inLat, r.inLng) : null, outLoc: r ? loc(r.outLat, r.outLng) : null, inPhotoId: r?.inPhotoId ?? null, outPhotoId: r?.outPhotoId ?? null,
-        markedPresent: !!r?.markedPresent, presentReason: r?.presentReason ?? null, editReason: r?.editReason ?? null, editedAt: r?.editedAt ? r.editedAt.toISOString() : null, editedByName: r?.editedBy ? editorName.get(r.editedBy) ?? null : null,
+        markedPresent: !!r?.markedPresent, presentReason: r?.presentReason ?? null, editReason: r?.editReason ?? null, editedAt: r?.editedAt ? r.editedAt.toISOString() : null, editedByName: r?.editedBy ? editorName.get(r.editedBy) ?? null : null, shortLeaves: shortBy.get(`${e.userId}|${day}`) ?? [],
         leave, holiday, info,
         confirm: { in: r ? confirmState(r.inConfirmBy, r.inConfirmedAt) : null, out: r ? confirmState(r.outConfirmBy, r.outConfirmedAt) : null },
       })
@@ -368,7 +380,7 @@ export async function manualTap(tx: Tx, actor: Actor, userId: string): Promise<T
 }
 
 /** The branch's weekly off days and grace minutes (staff:plan) and paid leaves a year (staff:leave). */
-export async function saveRules(tx: Tx, actor: Actor, p: { branchId: string; weeklyOff?: number[]; paidLeavesYear?: number; graceMins?: number; leaveRecommenders?: string[] }) {
+export async function saveRules(tx: Tx, actor: Actor, p: { branchId: string; weeklyOff?: number[]; paidLeavesYear?: number; graceMins?: number; leaveRecommenders?: string[]; shortLeaveHours?: number }) {
   const branchId = actor.role === 'super_admin' ? p.branchId : actor.branchId
   if (!branchId || !UUID.test(branchId)) throw new Error('Pick a branch')
   const cur = await branchRules(tx, branchId)
@@ -395,14 +407,20 @@ export async function saveRules(tx: Tx, actor: Actor, p: { branchId: string; wee
     if (bad) throw new Error(`Unknown role: ${bad}`)
     next.leaveRecommenders = keys
   }
+  if (p.shortLeaveHours !== undefined) {
+    assertCan(actor, 'leave', 'staff')
+    const h = Math.round(Number(p.shortLeaveHours) * 2) / 2
+    if (!Number.isFinite(h) || h < 0 || h > 24) throw new Error('Short leave hours a month: 0 to 24')
+    next.shortLeaveHours = h
+  }
   if (p.paidLeavesYear !== undefined) {
     assertCan(actor, 'leave', 'staff')
     const n = Math.round(Number(p.paidLeavesYear) * 2) / 2
     if (!Number.isFinite(n) || n < 0 || n > 365) throw new Error('Paid leaves a year: a number from 0 to 365')
     next.paidLeavesYear = n
   }
-  await tx.insert(hrSettings).values({ branchId, weeklyOff: next.weeklyOff, paidLeavesYear: next.paidLeavesYear, graceMins: next.graceMins, leaveRecommenders: next.leaveRecommenders, updatedBy: actor.userId })
-    .onConflictDoUpdate({ target: hrSettings.branchId, set: { weeklyOff: next.weeklyOff, paidLeavesYear: next.paidLeavesYear, graceMins: next.graceMins, leaveRecommenders: next.leaveRecommenders, updatedBy: actor.userId, updatedAt: new Date() } })
+  await tx.insert(hrSettings).values({ branchId, weeklyOff: next.weeklyOff, paidLeavesYear: next.paidLeavesYear, graceMins: next.graceMins, leaveRecommenders: next.leaveRecommenders, shortLeaveHours: next.shortLeaveHours, updatedBy: actor.userId })
+    .onConflictDoUpdate({ target: hrSettings.branchId, set: { weeklyOff: next.weeklyOff, paidLeavesYear: next.paidLeavesYear, graceMins: next.graceMins, leaveRecommenders: next.leaveRecommenders, shortLeaveHours: next.shortLeaveHours, updatedBy: actor.userId, updatedAt: new Date() } })
   await audit(tx, actor, { action: 'update', entity: 'hr_settings', entityId: branchId, before: cur, after: next })
   return next
 }

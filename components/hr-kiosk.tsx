@@ -20,6 +20,7 @@ import { TabletGate } from '@/components/hr-tablet'
 import { FaceGuide, toneOf } from '@/components/face-guide'
 import { BlinkWatch, loadFaceId, look, sleep, snapshot, steadyNumbers, type Look } from '@/lib/face-id'
 import { ampm } from '@/modules/hr/days'
+import type { FaceAction } from '@/modules/hr/face'
 
 const RESULT_MS = 5000
 type Shown = { ok: boolean; title: string; text: string; kind: 'in' | 'out' | 'done' | 'err'; note?: string; photoUrl?: string; match?: string }
@@ -68,8 +69,8 @@ function FaceSave({ people, secret, askCode }: { people: Person[]; secret: strin
   )
 }
 
-type Phase = 'id' | 'match' | 'blink' | 'saving'
-type Matched = { name: string; action: 'in' | 'out'; token: string; who: string; numbers: number[]; photo: Blob | null; photoUrl: string | null; match: 'strong' | 'good' | 'fair' | null }
+type Phase = 'id' | 'match' | 'blink' | 'hours' | 'saving'
+type Matched = { name: string; action: FaceAction; shortLeft?: number; token: string; who: string; numbers: number[]; photo: Blob | null; photoUrl: string | null; match: 'strong' | 'good' | 'fair' | null }
 /** A card reader types the whole number in well under this (a person cannot). */
 const READER_MS = 250
 
@@ -115,7 +116,7 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
   const show = (s: Shown) => { reset(); setShown(s); setTimeout(() => { setShown(null); if (s.photoUrl) URL.revokeObjectURL(s.photoUrl) }, RESULT_MS) }
 
   /** Steps 2 and 3: the face (matched on the server with the ID typed), then the blink; then saved. */
-  async function faceSteps(code: string) {
+  async function faceSteps(code: string, mode: 'auto' | 'short' = 'auto') {
     if (camera !== 'on' || model !== 'on') return show({ ok: false, kind: 'err', title: 'Face scan not ready', text: camera === 'off' ? 'The camera is not available on this tablet: tap your card instead.' : 'The face scan is still starting. Try again in a moment.' })
     const id = ++run.current
     const live = () => run.current === id
@@ -144,14 +145,14 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
       }
       if (!live() || !numbers) return
       const fd = new FormData()
-      fd.set('device', secret); fd.set('who', code); fd.set('action', 'auto'); fd.set('step', 'check')
+      fd.set('device', secret); fd.set('who', code); fd.set('action', mode); fd.set('step', 'check')
       fd.set('numbers', JSON.stringify(numbers)); fd.set('blink', '1')
       const r = await faceTapAction(fd)
       if (!live()) return
       if (!r.ok || !r.preview) {
         return show({ ok: false, kind: r.result === 'DONE' ? 'done' : 'err', title: r.result === 'DONE' ? (r.name ?? 'Already marked') : /did not match/.test(r.message) ? 'Face not matched' : 'Not marked', text: r.message })
       }
-      const m: Matched = { name: r.name ?? '', action: r.preview.action, token: r.preview.token, who: r.preview.empCode || code, numbers, photo, photoUrl: photo ? URL.createObjectURL(photo) : null, match: r.match ?? null }
+      const m: Matched = { name: r.name ?? '', action: r.preview.action, shortLeft: r.preview.shortLeft, token: r.preview.token, who: r.preview.empCode || code, numbers, photo, photoUrl: photo ? URL.createObjectURL(photo) : null, match: r.match ?? null }
       setMatched(m)
       // step 3: blink (a printed photo or a picture on a phone cannot)
       setPhase('blink'); setHint('Now blink your eyes')
@@ -168,10 +169,21 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
         await sleep(25)
       }
       if (!live()) return
-      // saved: at the time of the face match, with the picture and the place
+      // a short leave: now the hours (1 or 2) - saved when one is pressed
+      if (m.action === 'short') { setPhase('hours'); setHint('How long? 1 hour or 2 hours'); return }
+      await save(m, null, live)
+    } catch (e) {
+      if (live()) show({ ok: false, kind: 'err', title: 'Not marked', text: e instanceof Error ? e.message : 'Please try again.' })
+    }
+  }
+
+  /** Saves what the face check found: at the time of the match, with the picture and the place (a short leave: its hours). */
+  async function save(m: Matched, hours: number | null, live: () => boolean = () => true) {
+    try {
       setPhase('saving'); setHint('Saving…')
       const sd = new FormData()
-      sd.set('device', secret); sd.set('who', m.who); sd.set('action', m.action); sd.set('step', 'submit'); sd.set('token', m.token)
+      sd.set('device', secret); sd.set('who', m.who); sd.set('action', m.action === 'back' ? 'auto' : m.action); sd.set('step', 'submit'); sd.set('token', m.token)
+      if (hours) sd.set('hours', String(hours))
       sd.set('numbers', JSON.stringify(m.numbers)); sd.set('blink', '1')
       if (m.photo) sd.set('photo', m.photo, 'face.jpg')
       if (where.current) { sd.set('lat', String(where.current.lat)); sd.set('lng', String(where.current.lng)) }
@@ -179,8 +191,10 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
       if (!live()) return
       // the picture taken stays on the result (its own copy: the match card's is let go)
       const photoUrl = m.photo ? URL.createObjectURL(m.photo) : undefined
-      show(s.ok ? { ok: true, kind: s.result === 'IN' ? 'in' : 'out', title: `Attendance done · ${s.name}`, text: `${s.result === 'IN' ? 'Checked in' : 'Checked out'} at ${ampm(s.time)}`, photoUrl, match: m.match ? MATCH_TEXT[m.match] : undefined }
-        : { ok: false, kind: s.result ? 'done' : 'err', title: s.result ? (s.name ?? 'Already marked') : 'Not marked', text: s.message })
+      show(!s.ok ? { ok: false, kind: s.result ? 'done' : 'err', title: s.result ? (s.name ?? 'Already marked') : 'Not marked', text: s.message }
+        : s.result === 'SHORT_OUT' ? { ok: true, kind: 'out', title: `Short leave · ${s.name}`, text: s.message, photoUrl, match: m.match ? MATCH_TEXT[m.match] : undefined }
+        : s.result === 'BACK' ? { ok: true, kind: 'in', title: `Back from short leave · ${s.name}`, text: `${s.message} (${ampm(s.time)})`, photoUrl, match: m.match ? MATCH_TEXT[m.match] : undefined }
+        : { ok: true, kind: s.result === 'IN' ? 'in' : 'out', title: `Attendance done · ${s.name}`, text: `${s.result === 'IN' ? 'Checked in' : 'Checked out'} at ${ampm(s.time)}`, photoUrl, match: m.match ? MATCH_TEXT[m.match] : undefined })
     } catch (e) {
       if (live()) show({ ok: false, kind: 'err', title: 'Not marked', text: e instanceof Error ? e.message : 'Please try again.' })
     }
@@ -259,10 +273,14 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
               <p className="hrk-match"><BadgeCheck size={22} /> Face matched{matched.match ? ` · ${MATCH_TEXT[matched.match]}` : ''}</p>
               {matched.photoUrl ? <img src={matched.photoUrl} alt="" className="hrk-shot" /> : <UserCheck size={48} />}
               <h2>{matched.name}</h2>
-              <p>{matched.action === 'in' ? 'Check in' : 'Check out'}</p>
+              <p>{matched.action === 'in' ? 'Check in' : matched.action === 'out' ? 'Check out' : matched.action === 'back' ? 'Back from short leave' : `Short leave · ${matched.shortLeft ?? 0} hour${matched.shortLeft === 1 ? '' : 's'} left this month`}</p>
               <p className="hrk-small"><MapPin size={16} /> {branch}</p>
-              <p className="hrk-blink">{phase === 'saving' ? 'Saving…' : 'Now blink your eyes to finish'}</p>
-              {phase === 'blink' && <button type="button" className="hrk-back" onClick={reset}>Not me · start again</button>}
+              {phase === 'hours' ? (
+                <div className="hrk-buttons" style={{ width: '100%' }}>
+                  {[1, 2].map((h) => <button key={h} type="button" className="in" disabled={(matched.shortLeft ?? 0) < h} onClick={() => void save(matched, h)}><Clock size={22} /> {h} hour{h === 1 ? '' : 's'}</button>)}
+                </div>
+              ) : <p className="hrk-blink">{phase === 'saving' ? 'Saving…' : matched.action === 'short' ? 'Now blink your eyes, then pick the hours' : 'Now blink your eyes to finish'}</p>}
+              {(phase === 'blink' || phase === 'hours') && <button type="button" className="hrk-back" onClick={reset}>Not me · start again</button>}
             </div>
           ) : scanning ? (
             <div className="hrk-result confirm" role="status">
@@ -279,7 +297,8 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
                 onKeyDown={(e) => { if (e.key.length === 1) typing.current = typing.current && who ? { ...typing.current, keys: typing.current.keys + 1 } : { at: performance.now(), keys: 1 } }}
                 onChange={(e) => { if (!e.target.value) typing.current = null; setWho(e.target.value) }} />
               <button type="submit" className="hrk-go" disabled={busy || !who.trim()}><ScanFace size={24} /> {busy ? 'Marking…' : 'Next: scan my face'}</button>
-              <p className="hrk-loc"><TriangleAlert size={14} /> Type your ID, look at the camera until the box turns green, then blink. It checks you in, or out if you are already in. A card tapped on the reader marks you at once and you confirm on your phone.</p>
+              <button type="button" className="hrk-go hrk-short" disabled={busy || !who.trim()} onClick={() => { typing.current = null; void faceSteps(who.trim(), 'short') }}><Clock size={22} /> Short leave (1 or 2 hours)</button>
+              <p className="hrk-loc"><TriangleAlert size={14} /> Type your ID, look at the camera until the box turns green, then blink. It checks you in, or out if you are already in (back from a short leave first). Short leave: your ID, the yellow button, your face, then 1 or 2 hours. A card tapped on the reader marks you at once and you confirm on your phone.</p>
             </form>
           )}
         </div>
@@ -323,6 +342,7 @@ const CSS = `
 .hrk-cover { position: absolute; inset: 0; background: #0f1437f2; display: grid; place-content: center; justify-items: center; gap: 8px; text-align: center; padding: 20px; }
 .hrk-cover strong { font-size: 24px; } .hrk-cover span { opacity: .7; font-size: 15px; }
 .hrk-go { font-size: 22px; font-weight: 700; padding: 18px; border-radius: 14px; border: 0; cursor: pointer; display: flex; gap: 10px; justify-content: center; align-items: center; background: #22c55e; color: #052e16; }
+.hrk-short { background: #fbbf24; color: #1c1917; font-size: 19px; }
 .hrk-go:disabled { background: #ffffff33; color: #ffffffaa; cursor: default; }
 .hrk-form label span { opacity: .6; font-size: 15px; }
 .hrk-back { margin-top: 6px; background: transparent; border: 2px solid #ffffff55; color: #fff; border-radius: 12px; padding: 10px 18px; font-size: 16px; cursor: pointer; }

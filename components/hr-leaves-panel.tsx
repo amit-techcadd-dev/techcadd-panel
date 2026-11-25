@@ -176,7 +176,7 @@ export function HrLeavesPanel({ leaves, balances, employees, types, off, month, 
         </tbody></table></div>
       </div>
 
-      {applying && <LeaveApplyForm today={today} employees={employees} types={active.filter((t) => t.key !== 'special').map((t) => ({ id: t.id, name: t.name, paid: t.paid }))} onClose={() => setApplying(false)} onDone={(m) => { setApplying(false); notify(m); router.refresh() }} />}
+      {applying && <LeaveApplyForm today={today} employees={employees} types={active.filter((t) => t.key !== 'special' && t.key !== 'short').map((t) => ({ id: t.id, name: t.name, paid: t.paid }))} onClose={() => setApplying(false)} onDone={(m) => { setApplying(false); notify(m); router.refresh() }} />}
       {deciding && <DecideForm row={deciding.row} approve={deciding.approve} onClose={() => setDeciding(null)} onDone={(m) => { setDeciding(null); notify(m); router.refresh() }} />}
       {editingChain && chain && <ChainForm chain={chain} onClose={() => setEditingChain(false)} onSaved={() => { setEditingChain(false); notify('Approval steps saved: they apply to leaves applied from now on'); router.refresh() }} />}
       {editingTypes && <TypesForm types={types} isSuper={isSuper} onClose={() => setEditingTypes(false)} onChanged={() => router.refresh()} />}

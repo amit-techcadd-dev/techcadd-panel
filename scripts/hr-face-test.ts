@@ -12,6 +12,8 @@ import { verifyPassword } from '../lib/auth/password'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { recordTap } from '../modules/hr/core'
 import { countedRecord } from '../modules/hr/days'
+import { leavesBetween } from '../modules/hr/core'
+import { todayIST } from '../lib/ist'
 import { confirmLocation, deviceStatus, enrolFace, faceList, faceStatus, facePeople, faceTap, myPendingConfirm, publicBranches, publicDeviceStatus, removeFace, requestDevice, requestTabletPublic, saveBranchGeo, setDevice, tabletLoginCheck } from '../modules/hr/face'
 
 if (!/127\.0\.0\.1:5544|localhost:5544/.test(process.env.DATABASE_URL ?? '')) throw new Error('Refusing to run: DATABASE_URL is not the local dev database (127.0.0.1:5544)')
@@ -229,6 +231,23 @@ async function main() {
       check('Submit: checked in, at the scan’s time, with the location and the picture (Staff Attendance shows it)', sub.ok && sub.result === 'IN' && r5.inLat != null && r5.inDeviceId === t2.id && r5.inPhotoId != null, sub.message)
       const lr = (await tx.execute<{ n: number }>(sql`select jsonb_array_length(learned) as n from hr_face_profiles where user_id = ${u5.id}`)).rows[0]?.n
       check('learning: a strong match in new light is kept with the profile (and matches next time)', sub.ok && (sub.distance ?? 1) > 0.12 && (sub.distance ?? 1) < 0.38 && lr === 1, `${sub.distance} ${lr}`)
+      // ---- short leave at the tablet: out for 1 or 2 hours (within the month's hours), back with the next face scan
+      const sPre = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'short', descriptor: again(f5), liveness: live }, null, { preview: true })
+      check('short leave: the check says how many hours are left this month (2 by default)', sPre.ok && sPre.preview?.action === 'short' && sPre.preview.shortLeft === 2, JSON.stringify(sPre.preview ?? sPre.message))
+      const s3 = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'short', hours: 3, descriptor: again(f5), liveness: live }, null, { token: sPre.preview!.token })
+      check('…3 hours is not an option', !s3.ok && /1 hour or 2/.test(s3.message))
+      const sOut = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'short', hours: 2, descriptor: again(f5), liveness: live }, null, { token: sPre.preview!.token })
+      check('…2 hours taken: out on short leave', sOut.ok && sOut.result === 'SHORT_OUT', sOut.message)
+      const sTwice = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'short', descriptor: again(f5), liveness: live }, null, { preview: true })
+      check('…a second one while out is refused', !sTwice.ok && /already/.test(sTwice.message))
+      const bPre = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'auto', descriptor: again(f5), liveness: live }, null, { preview: true })
+      check('…the next face scan is the return (not a check-out)', bPre.ok && bPre.preview?.action === 'back')
+      const bk = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'auto', descriptor: again(f5), liveness: live }, null, { token: bPre.preview!.token })
+      check('…back from short leave', bk.ok && bk.result === 'BACK' && bk.overstayMins === 0, bk.message)
+      const sNone = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'short', descriptor: again(f5), liveness: live }, null, { preview: true })
+      check('…the month’s 2 hours used: no more short leave', !sNone.ok && /no short leave left/.test(sNone.message))
+      const lv = (await leavesBetween(tx, [u5.id], todayIST(), todayIST())).get(u5.id)?.get(todayIST())
+      check('…its hours excuse late / early minutes that day', lv?.hours === 2 && lv.typeName === 'Short Leave')
       const pre2 = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'out', descriptor: again(f5), liveness: live }, null, { preview: true })
       const realNow = Date.now
       Date.now = () => realNow() + 4 * 60_000

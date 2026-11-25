@@ -118,7 +118,7 @@ export async function faceTapAction(form: FormData): Promise<FaceTapResult> {
     const step = stepName === 'check' ? { preview: true } : stepName === 'submit' ? { token: String(form.get('token') ?? ''), lat: num('lat'), lng: num('lng') } : { lat: num('lat'), lng: num('lng') }
     const key = await tabletKey(String(form.get('device') ?? ''))
     const r = await withTenant(actor, (tx) => withSystem((sys) => faceTap(tx, sys, actor, key, {
-      who: String(form.get('who') ?? ''), action: form.get('action') === 'out' ? 'out' : form.get('action') === 'in' ? 'in' : 'auto', descriptor: numbers as number[],
+      who: String(form.get('who') ?? ''), action: form.get('action') === 'out' ? 'out' : form.get('action') === 'in' ? 'in' : form.get('action') === 'short' ? 'short' : 'auto', hours: num('hours'), descriptor: numbers as number[],
       liveness: { blink: form.get('blink') === '1', turn: form.get('turn') === '1' } as { blink: true; turn: true },
     }, stepName === 'check' ? null : photo, step)))
     if (r.ok && !r.preview) revalidatePath('/hr/attendance')

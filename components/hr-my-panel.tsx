@@ -42,6 +42,7 @@ export function MySummary({ d, link }: { d: MyHr; link?: boolean }) {
         <Stat value={d.totals.late} tone={d.totals.late ? 'text-amber' : ''} label="Late days this month" />
         <Stat value={d.totals.lateCut ? `${r(d.totals.lateCut)} day${d.totals.lateCut === 1 ? '' : 's'}` : '0'} tone={d.totals.lateCut ? 'text-red' : ''} label={`Pay cut for being late (${how})`} />
         <Stat value={d.totals.absent} tone={d.totals.absent ? 'text-red' : ''} label="Absent days this month" />
+        {d.shortLeave && <Stat value={`${d.shortLeave.left} h`} tone={d.shortLeave.left ? 'text-green' : 'text-amber'} label={`Short leave left this month (of ${d.shortLeave.allowed} h; ${d.shortLeave.used} h taken)`} />}
       </div>
       {types.length > 0 && <p className="section-hint" style={{ margin: '8px 0 0' }}>{types.map((x) => `${x.name}: ${x.used} taken${x.allowance !== null ? `, ${x.left} left of ${x.allowance}` : ''}${x.usedBefore ? ` (${x.usedBefore} before joining this system)` : ''}`).join(' · ')}</p>}
     </div>

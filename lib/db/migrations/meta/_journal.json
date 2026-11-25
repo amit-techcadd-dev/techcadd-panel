@@ -1212,6 +1212,13 @@
       "when": 1797228800000,
       "tag": "0151_hr_reset_from",
       "breakpoints": true
+    },
+    {
+      "idx": 173,
+      "version": "7",
+      "when": 1797315200000,
+      "tag": "0152_hr_short_leave",
+      "breakpoints": true
     }
   ]
 }

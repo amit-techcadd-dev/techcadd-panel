@@ -5,7 +5,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { hrAttendance, hrEmployees, hrLeaves, hrLeaveTypes, hrShiftDays, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
-import { branchRules, countedFrom, holidaysBetween } from './core'
+import { branchRules, countedFrom, holidaysBetween, shortLeaveLeft } from './core'
 import { countedRecord, dayInfo, daysBetween, leaveYearOf, shiftFor, shiftLength, type DayInfo, type LeaveOnDay, type Shift } from './days'
 import { lateCutDays, lateRuleFor, payrollRules } from './payroll'
 import { leaveBalances, listLeaves, typesFor, type Balance, type LeaveRow } from './leaves'
@@ -14,6 +14,8 @@ export type MyDay = DayInfo & { day: string; checkIn: string | null; checkOut: s
 /** lateCut: the days of pay the month's late days cost (the branch's late rules, or every N late days = half a day). */
 export type MyTotals = { full: number; half: number; short: number; absent: number; leave: number; late: number; deductionMins: number; workedMins: number; present: number; lateCut: number }
 export type MyHr = {
+  /** short leave this month (0152): hours allowed, used, left */
+  shortLeave: { allowed: number; used: number; left: number }
   profile: { name: string; email: string; empCode: string; cardUid: string | null; designation: string | null; department: string | null; joiningDate: string | null; shift: Shift; isActive: boolean }
   today: string; month: string
   todayRec: { checkIn: string | null; checkOut: string | null } | null
@@ -58,6 +60,7 @@ export async function myHr(tx: Tx, actor: Actor, month?: string | null): Promise
   const joined = p.joiningDate ? String(p.joiningDate) : null
 
   const totals: MyTotals = { full: 0, half: 0, short: 0, absent: 0, leave: 0, late: 0, deductionMins: 0, workedMins: 0, present: 0, lateCut: 0 }
+  const shortLeave = await shortLeaveLeft(tx, { userId: actor.userId, branchId: p.branchId }, today)
   const pay = await payrollRules(tx, p.branchId)
   const days: MyDay[] = daysBetween(from, to).map((day) => {
     const r = byDay.get(day) ?? null
@@ -90,11 +93,12 @@ export async function myHr(tx: Tx, actor: Actor, month?: string | null): Promise
   const types = await typesFor(tx, p.branchId)
 
   return {
+    shortLeave,
     profile: { name: p.name, email: p.email, empCode: p.empCode, cardUid: p.cardUid, designation: p.designation, department: p.department, joiningDate: joined, shift: shiftFor(p, null), isActive: p.isActive },
     today, month: ym, lateRule: { rules: pay.lateRules.length, perN: pay.latesPerHalfDay },
     todayRec: todayRow ? { checkIn: todayRow.checkIn, checkOut: todayRow.checkOut } : null,
     days, totals, weeklyOff: rules.weeklyOff,
     balance: balance ?? null, leaves: leaves2,
-    leaveTypes: types.filter((t) => t.key !== 'special').map((t) => ({ id: t.id, name: t.name, paid: t.paid, left: balance?.types.find((b) => b.typeId === t.id)?.left ?? null })),
+    leaveTypes: types.filter((t) => t.key !== 'special' && t.key !== 'short').map((t) => ({ id: t.id, name: t.name, paid: t.paid, left: balance?.types.find((b) => b.typeId === t.id)?.left ?? null })),
   }
 }

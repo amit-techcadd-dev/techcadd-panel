@@ -1,7 +1,7 @@
 // HR building blocks used by every HR screen and by the card readers / kiosk: the branch's rules, finding an employee
 // by card, code or e-mail, and the one place a check-in / check-out is recorded (recordTap).
 import { and, eq, inArray, sql } from 'drizzle-orm'
-import { hrAttendance, hrEmployees, hrHolidays, hrLeaves, hrLeaveTypes, hrSettings, hrShiftDays, users } from '@/lib/db/schema'
+import { hrAttendance, hrEmployees, hrHolidays, hrLeaves, hrLeaveTypes, hrSettings, hrShiftDays, hrShortLeaves, users } from '@/lib/db/schema'
 import type { Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
 import { daysBetween, normalizeCard, TAP_GAP_SECONDS, type LeaveOnDay } from './days'
@@ -9,8 +9,8 @@ import { daysBetween, normalizeCard, TAP_GAP_SECONDS, type LeaveOnDay } from './
 /** graceMins: a check-in at most this many minutes late is On time (0 = to the minute). */
 /** leaveRecommenders: the roles whose people allow a leave before HR decides (the leave chain, 0139). */
 /** geo: the branch's location for confirming card taps from the phone (null = not set: card taps need no confirming). */
-export type HrRules = { weeklyOff: number[]; paidLeavesYear: number; graceMins: number; leaveRecommenders: string[]; geo: { lat: number; lng: number; radiusM: number } | null; attendanceFrom: string | null; leavesFrom: string | null; reportsFrom: string | null }
-export const DEFAULT_RULES: HrRules = { weeklyOff: [0], paidLeavesYear: 12, graceMins: 0, leaveRecommenders: ['counselor', 'academic_manager'], geo: null, attendanceFrom: null, leavesFrom: null, reportsFrom: null }
+export type HrRules = { weeklyOff: number[]; paidLeavesYear: number; graceMins: number; leaveRecommenders: string[]; geo: { lat: number; lng: number; radiusM: number } | null; attendanceFrom: string | null; leavesFrom: string | null; reportsFrom: string | null; shortLeaveHours: number }
+export const DEFAULT_RULES: HrRules = { weeklyOff: [0], paidLeavesYear: 12, graceMins: 0, leaveRecommenders: ['counselor', 'academic_manager'], geo: null, attendanceFrom: null, leavesFrom: null, reportsFrom: null, shortLeaveHours: 2 }
 /** The first day counted for an employee: joining, or the branch's attendance reset if later. */
 export const countedFrom = (since: string | null, attendanceFrom: string | null) => (since && attendanceFrom ? (since > attendanceFrom ? since : attendanceFrom) : since ?? attendanceFrom)
 /** How long a card tap waits for the phone's "I am at the branch". */
@@ -25,7 +25,7 @@ export function nowIST(at: Date = new Date()) {
 export async function branchRules(tx: Tx, branchId: string): Promise<HrRules> {
   const [r] = await tx.select().from(hrSettings).where(eq(hrSettings.branchId, branchId))
   return r ? { weeklyOff: r.weeklyOff.map(Number), paidLeavesYear: Number(r.paidLeavesYear), graceMins: Number(r.graceMins ?? 0), leaveRecommenders: r.leaveRecommenders ?? [],
-    geo: r.geoLat != null && r.geoLng != null ? { lat: r.geoLat, lng: r.geoLng, radiusM: r.geoRadiusM ?? 150 } : null, attendanceFrom: r.attendanceFrom ? String(r.attendanceFrom) : null, leavesFrom: r.leavesFrom ? String(r.leavesFrom) : null, reportsFrom: r.reportsFrom ? String(r.reportsFrom) : null } : { ...DEFAULT_RULES, leaveRecommenders: [...DEFAULT_RULES.leaveRecommenders] }
+    geo: r.geoLat != null && r.geoLng != null ? { lat: r.geoLat, lng: r.geoLng, radiusM: r.geoRadiusM ?? 150 } : null, attendanceFrom: r.attendanceFrom ? String(r.attendanceFrom) : null, leavesFrom: r.leavesFrom ? String(r.leavesFrom) : null, reportsFrom: r.reportsFrom ? String(r.reportsFrom) : null, shortLeaveHours: Number(r.shortLeaveHours ?? 2) } : { ...DEFAULT_RULES, leaveRecommenders: [...DEFAULT_RULES.leaveRecommenders] }
 }
 
 /** Holidays of a branch (its own and every branch's) between two days: day -> name. */
@@ -114,7 +114,34 @@ export async function leavesBetween(tx: Tx, userIds: string[], from: string, to:
     for (const d of daysBetween(String(r.fromDay) < from ? from : String(r.fromDay), String(r.toDay) > to ? to : String(r.toDay))) if (!(r.hours && m.has(d))) m.set(d, { kind: r.kind as 'paid' | 'unpaid', halfDay: r.halfDay, typeName: r.typeName, hours: r.hours === null ? null : Number(r.hours) })
     out.set(r.userId, m)
   }
+  // short leave taken at the tablet (0152): its hours excuse late / early minutes that day, like a special leave of hours
+  for (const s of await shortLeaveHoursBetween(tx, userIds, from, to)) {
+    const m = out.get(s.userId) ?? new Map()
+    const cur = m.get(s.day)
+    if (!cur) m.set(s.day, { kind: 'paid', halfDay: false, typeName: 'Short Leave', hours: s.hours })
+    else if (cur.hours) m.set(s.day, { ...cur, hours: cur.hours + s.hours })
+    out.set(s.userId, m)
+  }
   return out
+}
+
+/** Hours of short leave per person per day between from..to. */
+export async function shortLeaveHoursBetween(tx: Tx, userIds: string[], from: string, to: string): Promise<{ userId: string; day: string; hours: number }[]> {
+  if (!userIds.length) return []
+  const rows = await tx.select({ userId: hrShortLeaves.userId, day: hrShortLeaves.day, hours: sql<number>`sum(${hrShortLeaves.hours})::float` }).from(hrShortLeaves)
+    .where(and(inArray(hrShortLeaves.userId, userIds), sql`${hrShortLeaves.day} between ${from} and ${to}`)).groupBy(hrShortLeaves.userId, hrShortLeaves.day)
+  return rows.map((r) => ({ userId: r.userId, day: String(r.day), hours: Number(r.hours) }))
+}
+
+/** An employee's short leave a month (their own hours, else the branch's), used this month, and what is left. */
+export async function shortLeaveLeft(tx: Tx, e: { userId: string; branchId: string }, day: string): Promise<{ allowed: number; used: number; left: number }> {
+  const [own] = await tx.select({ h: hrEmployees.shortLeaveHours }).from(hrEmployees).where(eq(hrEmployees.userId, e.userId))
+  const allowed = own?.h != null ? Number(own.h) : (await branchRules(tx, e.branchId)).shortLeaveHours
+  const month = day.slice(0, 7)
+  const [u] = await tx.select({ h: sql<number>`coalesce(sum(${hrShortLeaves.hours}), 0)::float` }).from(hrShortLeaves)
+    .where(and(eq(hrShortLeaves.userId, e.userId), sql`to_char(${hrShortLeaves.day}, 'YYYY-MM') = ${month}`))
+  const used = Number(u?.h ?? 0)
+  return { allowed, used, left: Math.max(0, Math.round((allowed - used) * 10) / 10) }
 }
 
 /** Special-day shifts of these people between from..to: userId -> day -> shift. */

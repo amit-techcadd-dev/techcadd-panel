@@ -10,16 +10,16 @@
 // Card taps: confirmed from the employee's phone ("I am at the branch", GPS within the branch's radius) within
 // CONFIRM_MINUTES, when the branch has its location set.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { audit } from '@/lib/audit'
-import { auditLogs, branches, hrAttendance, hrAttendancePhotos, hrEmployees, hrFaceProfiles, hrKioskDevices, hrSettings, userRoles, users } from '@/lib/db/schema'
+import { auditLogs, branches, hrAttendance, hrAttendancePhotos, hrEmployees, hrFaceProfiles, hrKioskDevices, hrSettings, hrShortLeaves, userRoles, users } from '@/lib/db/schema'
 import { hashPassword } from '@/lib/auth/password'
 import { serverSecret } from '@/lib/auth/secret'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
-import { branchRules, findEmployee, nowIST, recordTap, type TapResult } from './core'
+import { branchRules, findEmployee, nowIST, recordTap, shortLeaveLeft, type TapResult } from './core'
 
 const UUID = /^[0-9a-f-]{36}$/i
 const SECRET = /^[a-f0-9]{64}$/
@@ -280,23 +280,28 @@ const LIVE = 'Look at the camera and blink your eyes when asked'
 const tapInput = z.object({
   /** the employee code typed; empty = found from the face among the branch's enrolled faces */
   who: z.string().trim().max(120).default(''),
-  /** auto = check in, or check out when already in (worked out on the server) */
-  action: z.enum(['in', 'out', 'auto']).default('auto'),
+  /** auto = check in, or check out when already in (back from a short leave first); short = going out on short leave */
+  action: z.enum(['in', 'out', 'auto', 'short']).default('auto'),
+  /** a short leave's hours (1 or 2), chosen after the face matched */
+  hours: z.coerce.number().optional().nullable(),
   descriptor,
   // the blink (a printed photo or a phone picture cannot); a head turn is no longer asked
   liveness: z.object({ blink: z.literal(true, { error: LIVE }), turn: z.boolean().optional() }, { error: LIVE }),
 })
-export type FaceTapResult = { ok: boolean; message: string; name?: string; result?: TapResult['result']; time?: string; distance?: number; match?: 'strong' | 'good' | 'fair'
-  /** the check before Submit: who it is, the time to be saved and the ticket Submit sends back */
-  preview?: { token: string; at: string; action: 'in' | 'out'; empCode: string } }
+export type FaceAction = 'in' | 'out' | 'short' | 'back'
+export type FaceTapResult = { ok: boolean; message: string; name?: string; result?: TapResult['result'] | 'SHORT_OUT' | 'BACK'; time?: string; distance?: number; match?: 'strong' | 'good' | 'fair'
+  /** the check before Submit: who it is, the time to be saved and the ticket Submit sends back; a short leave: hours left this month */
+  preview?: { token: string; at: string; action: FaceAction; empCode: string; shortLeft?: number }
+  /** back from a short leave: minutes later than its hours (0 = on time) */
+  overstayMins?: number }
 
 /** A face check passed: whom, what and when, signed so that Submit saves exactly that (within 3 minutes). */
 const TICKET_MS = 3 * 60_000
-const signTicket = (t: { u: string; a: 'in' | 'out'; t: number; d: string }) => {
+const signTicket = (t: { u: string; a: FaceAction; t: number; d: string }) => {
   const body = Buffer.from(JSON.stringify(t)).toString('base64url')
   return `${body}.${createHmac('sha256', serverSecret('AUTH_SECRET')).update(`face-ticket:${body}`).digest('base64url')}`
 }
-function readTicket(token: string | null | undefined): { u: string; a: 'in' | 'out'; t: number; d: string } | null {
+function readTicket(token: string | null | undefined): { u: string; a: FaceAction; t: number; d: string } | null {
   const [body, mac] = String(token ?? '').split('.')
   if (!body || !mac) return null
   const want = createHmac('sha256', serverSecret('AUTH_SECRET')).update(`face-ticket:${body}`).digest()
@@ -339,18 +344,33 @@ export async function faceTap(tx: Tx, sys: Tx, actor: Actor, secret: string | nu
     await sys.insert(auditLogs).values({ userId: actor.userId, branchId: actor.branchId, action: 'face_mismatch', entity: 'hr_attendance', entityId: e.userId, after: { distance: Math.round(d * 1000) / 1000, device: device.code } as never })
     return { ok: false, message: 'Your face did not match. Look straight at the camera in good light and try again, or ask HR.', distance: d }
   }
-  // auto: check in, or check out when already in today
-  let action: 'in' | 'out' = v.action === 'out' ? 'out' : 'in'
-  if (v.action === 'auto') {
-    const [today] = await tx.select({ i: hrAttendance.checkIn, o: hrAttendance.checkOut }).from(hrAttendance).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, nowIST().day)))
-    if (today?.i && today.o) return { ok: false, message: `${e.name.split(' ')[0]}, you have already checked in and out today.`, name: e.name, result: 'DONE' }
-    action = today?.i ? 'out' : 'in'
+  const first = e.name.split(' ')[0]
+  const dayNow = nowIST().day
+  const [today] = await tx.select({ i: hrAttendance.checkIn, o: hrAttendance.checkOut }).from(hrAttendance).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, dayNow)))
+  const [open] = await tx.select().from(hrShortLeaves).where(and(eq(hrShortLeaves.userId, e.userId), eq(hrShortLeaves.day, dayNow), isNull(hrShortLeaves.backAt)))
+  let action: FaceAction = v.action === 'out' ? 'out' : 'in'
+  let shortLeft: number | undefined
+  if (v.action === 'short') {
+    // going out on short leave: in today, not out yet, not already out on one, hours left this month
+    if (open) return { ok: false, message: `${first}, you are out on a short leave already: scan your face to come back.`, name: e.name }
+    if (!today?.i) return { ok: false, message: `${first}, check in first; then take the short leave.`, name: e.name }
+    if (today.o) return { ok: false, message: `${first}, you have checked out today.`, name: e.name }
+    shortLeft = (await shortLeaveLeft(tx, e, dayNow)).left
+    if (shortLeft < 1) return { ok: false, message: `${first}, no short leave left this month${shortLeft > 0 ? ` (${shortLeft} hour left)` : ''}.`, name: e.name }
+    action = 'short'
+  } else if (v.action === 'auto') {
+    // back from a short leave first; else check in, or check out when already in today
+    if (open) action = 'back'
+    else {
+      if (today?.i && today.o) return { ok: false, message: `${first}, you have already checked in and out today.`, name: e.name, result: 'DONE' }
+      action = today?.i ? 'out' : 'in'
+    }
   }
   // the check: nothing saved yet; the tablet shows the name, time and place and the employee presses Submit
   if (step.preview) {
     const at = Date.now()
     return { ok: true, message: 'Check and submit', name: e.name, distance: d,
-      preview: { token: signTicket({ u: e.userId, a: action, t: at, d: device.id }), at: new Date(at).toISOString(), action, empCode: e.empCode } }
+      preview: { token: signTicket({ u: e.userId, a: action, t: at, d: device.id }), at: new Date(at).toISOString(), action, empCode: e.empCode, shortLeft } }
   }
   let at: Date | undefined
   if (step.token !== undefined) {
@@ -358,6 +378,27 @@ export async function faceTap(tx: Tx, sys: Tx, actor: Actor, secret: string | nu
     if (!t || t.u !== e.userId || t.a !== action || t.d !== device.id) return { ok: false, message: 'Scan your face again, then press Submit.' }
     if (Date.now() - t.t > TICKET_MS) return { ok: false, message: 'Too long since the scan: scan your face again, then press Submit.' }
     at = new Date(t.t)
+  }
+  // short leave out / back: no attendance record changes
+  if (action === 'short' || action === 'back') {
+    const when = at ?? new Date()
+    if (action === 'short') {
+      const h = Number(v.hours)
+      if (h !== 1 && h !== 2) return { ok: false, message: 'Pick 1 hour or 2 hours.' }
+      const { left } = await shortLeaveLeft(tx, e, dayNow)
+      if (h > left) return { ok: false, message: `${first}, only ${left} hour${left === 1 ? '' : 's'} of short leave left this month.` }
+      await tx.insert(hrShortLeaves).values({ userId: e.userId, branchId: e.branchId, day: dayNow, hours: h, outAt: when, outDevice: device.id })
+      await audit(tx, actor, { action: 'short_leave', entity: 'hr_attendance', entityId: e.userId, after: { day: dayNow, hours: h, out: when.toISOString(), device: device.code } })
+      const back = new Date(when.getTime() + h * 3_600_000)
+      return { ok: true, result: 'SHORT_OUT', name: e.name, time: nowIST(when).time, distance: d,
+        message: `${first}: short leave of ${h} hour${h === 1 ? '' : 's'}. Be back by ${nowIST(back).time.slice(0, 5)} and scan your face.` }
+    }
+    if (!open) return { ok: false, message: `${first}, you are not out on a short leave.` }
+    await tx.update(hrShortLeaves).set({ backAt: when, backDevice: device.id }).where(eq(hrShortLeaves.id, open.id))
+    const overstayMins = Math.max(0, Math.round((when.getTime() - open.outAt.getTime()) / 60_000 - Number(open.hours) * 60))
+    await audit(tx, actor, { action: 'short_leave_back', entity: 'hr_attendance', entityId: e.userId, after: { day: dayNow, back: when.toISOString(), overstayMins, device: device.code } })
+    return { ok: true, result: 'BACK', name: e.name, time: nowIST(when).time, distance: d, overstayMins,
+      message: overstayMins ? `Welcome back, ${first}: ${overstayMins} min later than your short leave.` : `Welcome back, ${first}: back in time.` }
   }
   const loc = (x: number | null | undefined, max: number) => (typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= max ? x : null)
   const lat = loc(step.lat, 90), lng = lat == null ? null : loc(step.lng, 180)
@@ -374,7 +415,7 @@ export async function faceTap(tx: Tx, sys: Tx, actor: Actor, secret: string | nu
     const keep = [...(prof.learned ?? []), v.descriptor.map((x) => Math.round(x * 1e6) / 1e6)].slice(-LEARN_KEEP)
     await sys.update(hrFaceProfiles).set({ learned: keep }).where(eq(hrFaceProfiles.userId, e.userId))
   }
-  const first = e.name.split(' ')[0]
+
   const msg = { IN: `Welcome, ${first}: checked in`, OUT: `Bye, ${first}: checked out`, DONE: `${first}, you have already checked in and out today`, TOO_SOON: `${first}, you were marked less than a minute ago`,
     ALREADY_IN: `${first}, you are already checked in: press Check out when you leave`, NOT_IN: `${first}, you have not checked in today: press Check in` }[r.result]
   return { ok: r.result === 'IN' || r.result === 'OUT', message: msg, name: e.name, result: r.result, time: r.time, distance: d }

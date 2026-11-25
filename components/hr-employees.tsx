@@ -207,13 +207,14 @@ function LeaveSetupTab({ row, can, onClose }: { row: EmployeeRow; can: Can; onCl
   const notify = useNotify()
   const [d, setD] = useState<LeaveSetup | null>(null)
   const [monthly, setMonthly] = useState('')
+  const [shortH, setShortH] = useState('')
   const [types, setTypes] = useState<{ typeId: string; daysAYear: string; usedBefore: string }[]>([])
   const [sp, setSp] = useState({ unit: 'days' as 'days' | 'hours', fromDay: '', toDay: '', hours: '2', reason: '' })
   const [err, setErr] = useState('')
   const [pending, start] = useTransition()
   const load = () => employeeLeaveSetupAction(row.userId).then((r) => {
     if (!r.ok) return setErr(r.error)
-    setD(r.data!); setMonthly(r.data!.monthlyPaidLeaves == null ? '' : String(r.data!.monthlyPaidLeaves))
+    setD(r.data!); setMonthly(r.data!.monthlyPaidLeaves == null ? '' : String(r.data!.monthlyPaidLeaves)); setShortH(r.data!.shortLeaveHours == null ? '' : String(r.data!.shortLeaveHours))
     setTypes(r.data!.types.map((t) => ({ typeId: t.typeId, daysAYear: t.daysAYear == null ? '' : String(t.daysAYear), usedBefore: t.usedBefore ? String(t.usedBefore) : '' })))
   })
   useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -221,7 +222,7 @@ function LeaveSetupTab({ row, can, onClose }: { row: EmployeeRow; can: Can; onCl
   const setT = (i: number, k: 'daysAYear' | 'usedBefore', v: string) => setTypes(types.map((t, j) => (j === i ? { ...t, [k]: v } : t)))
   const save = () => start(async () => {
     setErr('')
-    const r = await saveEmployeeLeaveSetupAction(row.userId, { monthlyPaidLeaves: monthly, types })
+    const r = await saveEmployeeLeaveSetupAction(row.userId, { monthlyPaidLeaves: monthly, shortLeaveHours: shortH, types })
     if (!r.ok) return setErr(r.error)
     notify(`${row.name}: leaves saved`); load()
   })
@@ -241,6 +242,7 @@ function LeaveSetupTab({ row, can, onClose }: { row: EmployeeRow; can: Can; onCl
         <div className="wl-form">
           <label>Paid leaves a month<input type="number" min={0} max={10} step={0.5} value={monthly} placeholder="Off: a yearly number" onChange={(e) => setMonthly(e.target.value)} />
             <small className="reg-note">E.g. 1: one paid leave earned each month. Unused ones carry to the next month; on 31 March what is left goes back to zero. Replaces {casual?.name ?? 'Casual Leave'}’s yearly number.</small></label>
+          <label>Short leave hours a month<input type="number" min={0} max={24} step={0.5} value={shortH} placeholder={`The branch’s: ${d?.branchShortLeaveHours ?? 2}`} onChange={(e) => setShortH(e.target.value)} /><small className="section-hint">This month: {d?.shortUsed ?? 0} h used, {d?.shortLeft ?? 0} h left. Taken at the tablet, 1 or 2 hours at a time.</small></label>
         </div>
         <div className="table-scroll"><table>
           <thead><tr><th>Leave</th><th style={{ textAlign: 'right' }}>Days a year</th><th style={{ textAlign: 'right' }}>Already used this year</th></tr></thead>

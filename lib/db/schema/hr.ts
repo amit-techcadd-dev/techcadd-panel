@@ -21,6 +21,7 @@ export const hrSettings = pgTable('hr_settings', {
   attendanceFrom: date('attendance_from'), // head office reset the attendance: days before it are not counted (0146)
   leavesFrom: date('leaves_from'), // leave balances count leaves from this day (Settings -> Reset, 0151)
   reportsFrom: date('reports_from'), // weekly reports before this day are not overdue (0151)
+  shortLeaveHours: numeric('short_leave_hours', { precision: 4, scale: 1, mode: 'number' }).notNull().default(2), // short leave hours a month (0152)
   leaveRecommenders: text('leave_recommenders').array().notNull().default(sql`'{counselor,academic_manager}'::text[]`), // roles that allow a leave before HR (0139)
   updatedBy: uuid('updated_by').references(() => users.id),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -62,6 +63,7 @@ export const hrEmployees = pgTable('hr_employees', {
   createdAt: created(),
   updatedBy: uuid('updated_by').references(() => users.id),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  shortLeaveHours: numeric('short_leave_hours', { precision: 4, scale: 1, mode: 'number' }), // own short leave hours a month; null: the branch's (0152)
 }, (t) => [
   uniqueIndex('hr_employees_code_uq').on(sql`lower(emp_code)`),
   uniqueIndex('hr_employees_card_uq').on(t.cardUid).where(sql`card_uid IS NOT NULL`),
@@ -526,3 +528,18 @@ export const hrFaceProfiles = pgTable('hr_face_profiles', {
   deviceId: uuid('device_id').references(() => hrKioskDevices.id, { onDelete: 'set null' }),
   enrolledAt: timestamp('enrolled_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+// Short leave taken at the tablet (0152): out at out_at for `hours`, back at back_at (the next face scan that day).
+export const hrShortLeaves = pgTable('hr_short_leaves', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  day: date('day').notNull(),
+  hours: numeric('hours', { precision: 3, scale: 1, mode: 'number' }).notNull(),
+  outAt: timestamp('out_at', { withTimezone: true }).notNull(),
+  backAt: timestamp('back_at', { withTimezone: true }),
+  outDevice: uuid('out_device'),
+  backDevice: uuid('back_device'),
+  leaveId: uuid('leave_id'),
+  createdAt: created(),
+}, (t) => [index('hr_short_leaves_user_day_idx').on(t.userId, t.day)])
