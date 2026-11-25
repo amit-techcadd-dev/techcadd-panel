@@ -185,7 +185,7 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
       sd.set('device', secret); sd.set('who', m.who); sd.set('action', m.action === 'back' ? 'auto' : m.action); sd.set('step', 'submit'); sd.set('token', m.token)
       if (hours) sd.set('hours', String(hours))
       sd.set('numbers', JSON.stringify(m.numbers)); sd.set('blink', '1')
-      if (m.photo) sd.set('photo', m.photo, 'face.jpg')
+      // no picture is kept with a face check-in / check-out: the location is (HR sees where, not a photo)
       if (where.current) { sd.set('lat', String(where.current.lat)); sd.set('lng', String(where.current.lng)) }
       const s = await faceTapAction(sd)
       if (!live()) return
@@ -206,8 +206,6 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
     try {
       const fd = new FormData()
       fd.set('device', secret); fd.set('who', code)
-      const p = camera === 'on' && video.current?.videoWidth ? await snapshot(video.current, 480) : null
-      if (p) fd.set('photo', p, 'kiosk.jpg')
       if (where.current) { fd.set('lat', String(where.current.lat)); fd.set('lng', String(where.current.lng)) }
       const r = await kioskTapAction(fd)
       if (!r.ok) return show({ ok: false, kind: 'err', title: 'Not marked', text: r.message })
