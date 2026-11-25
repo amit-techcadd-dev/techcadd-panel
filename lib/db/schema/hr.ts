@@ -483,6 +483,8 @@ export const hrFaceProfiles = pgTable('hr_face_profiles', {
   userId: uuid('user_id').primaryKey().references(() => hrEmployees.userId, { onDelete: 'cascade' }),
   branchId: uuid('branch_id').notNull().references(() => branches.id),
   descriptors: jsonb('descriptors').$type<number[][]>().notNull(),
+  // looks learnt from strong matches since enrolling (the last 6; 0147)
+  learned: jsonb('learned').$type<number[][]>().notNull().default([]),
   consentAt: timestamp('consent_at', { withTimezone: true }).notNull(),
   enrolledBy: uuid('enrolled_by').references(() => users.id),
   deviceId: uuid('device_id').references(() => hrKioskDevices.id, { onDelete: 'set null' }),

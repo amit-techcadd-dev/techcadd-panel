@@ -122,7 +122,9 @@ export async function faceTapAction(form: FormData): Promise<FaceTapResult> {
       liveness: { blink: form.get('blink') === '1', turn: form.get('turn') === '1' } as { blink: true; turn: true },
     }, stepName === 'check' ? null : photo, step)))
     if (r.ok && !r.preview) revalidatePath('/hr/attendance')
-    return { ...r, distance: undefined }
+    // the tablet shows how well the face matched, in words (the exact distance stays on the server)
+    const match: FaceTapResult['match'] = r.ok && r.distance !== undefined ? (r.distance < 0.35 ? 'strong' : r.distance < 0.43 ? 'good' : 'fair') : undefined
+    return { ...r, distance: undefined, match }
   } catch (e) {
     const zod = (e as { issues?: { message: string }[] }).issues
     return { ok: false, message: zod?.[0]?.message ?? userMessage(e, 'Something went wrong. Please try again.', 'action.error') }

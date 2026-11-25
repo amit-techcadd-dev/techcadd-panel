@@ -1,9 +1,10 @@
 'use client'
 // The attendance kiosk (/attendance) on an approved branch tablet: two screens, Attendance and Face save.
 // Attendance, two ways to mark:
-//  - Face: type the employee code, press Check in or Check out, blink and turn the head as asked, look straight: the
-//    face is matched with the employee's enrolled face (server); the tablet shows the name, time and location and the
-//    employee presses Submit (saved at the scanned time, with the picture and the location).
+//  - Face: the camera shows a box round the face, green when it is fit to scan. Type the employee code, press Check in
+//    or Check out: the rest is automatic (blink and turn the head as asked, look straight, the face is taken when it is
+//    green) and matched with the employee's enrolled face (server). The tablet shows "Face matched", how well, the
+//    picture, the name, time and location, and the employee presses Submit (saved at the scanned time).
 //  - Card: tap the card on the USB reader (it types the number and Enter). The employee then confirms from their own
 //    phone (My HR → Today, "I am at the branch") within 15 minutes when the branch has its location set; unconfirmed,
 //    the tap does not count.
@@ -11,12 +12,13 @@
 // Only the person's own name and result are ever shown.
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { CheckCircle2, Clock, LogIn, LogOut, MapPin, ScanFace, Smartphone, TriangleAlert, UserCheck, XCircle } from 'lucide-react'
+import { BadgeCheck, CheckCircle2, Clock, LogIn, LogOut, MapPin, ScanFace, Smartphone, TriangleAlert, UserCheck, XCircle } from 'lucide-react'
 import { kioskTapAction } from '@/app/hr-attendance-actions'
 import { faceTapAction } from '@/app/hr-face-actions'
 import { EnrolForm } from '@/components/hr-faces'
 import { TabletGate } from '@/components/hr-tablet'
-import { liveScan, loadFaceId, snapshot } from '@/lib/face-id'
+import { FaceGuide, toneOf } from '@/components/face-guide'
+import { liveScan, loadFaceId, snapshot, watchFace, type Look } from '@/lib/face-id'
 import { ampm } from '@/modules/hr/days'
 
 const RESULT_MS = 5000
@@ -24,7 +26,8 @@ const CONFIRM_MS = 60_000
 type Shown = { ok: boolean; title: string; text: string; kind: 'in' | 'out' | 'done' | 'err'; note?: string }
 type Person = { userId: string; name: string; designation: string | null; enrolledAt: string | null }
 /** A face check passed, waiting for Submit: what is sent again, and what the screen shows. */
-type Pending = { name: string; at: string; action: 'in' | 'out'; token: string; who: string; numbers: number[]; photo: Blob | null; where: { lat: number; lng: number } | null }
+type Pending = { name: string; at: string; action: 'in' | 'out'; token: string; who: string; numbers: number[]; photo: Blob | null; photoUrl: string | null; match: 'strong' | 'good' | 'fair' | null; where: { lat: number; lng: number } | null }
+const MATCH_TEXT = { strong: 'Strong match', good: 'Good match', fair: 'Matched' } as const
 
 export function HrKiosk({ branch, people, askCode }: { branch: string; people: Person[]; askCode: boolean }) {
   const [screen, setScreen] = useState<'attendance' | 'faces'>('attendance')
@@ -80,6 +83,7 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
   const [busy, setBusy] = useState(false)
   const [shown, setShown] = useState<Shown | null>(null)
   const [pending, setPending] = useState<Pending | null>(null)
+  const [guide, setGuide] = useState<Look | null>(null)
 
   useEffect(() => { setNow(new Date()); const t = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(t) }, [])
   useEffect(() => {
@@ -96,6 +100,13 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
     return () => navigator.geolocation.clearWatch(id)
   }, [])
   useEffect(() => { if (!shown && !busy && !pending) input.current?.focus() }, [shown, busy, pending])
+  // the guide while waiting: is the face seen, and fit to scan (green)? (during a scan the scan itself feeds it)
+  useEffect(() => {
+    if (camera !== 'on' || model !== 'on' || busy || pending) return
+    return watchFace(() => video.current, setGuide)
+  }, [camera, model, busy, pending])
+  // the picture shown on the Submit card
+  useEffect(() => () => { if (pending?.photoUrl) URL.revokeObjectURL(pending.photoUrl) }, [pending])
   // not submitted in a minute: dropped (nothing was saved)
   useEffect(() => { if (!pending) return; const t = setTimeout(() => { setPending(null); setWho('') }, CONFIRM_MS); return () => clearTimeout(t) }, [pending])
 
@@ -108,13 +119,14 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
     if (camera !== 'on' || model !== 'on') return show({ ok: false, kind: 'err', title: 'Face scan not ready', text: camera === 'off' ? 'The camera is not available on this tablet.' : 'The face scan is still loading. Try again in a moment.' })
     setBusy(true)
     try {
-      const scan = await liveScan(video.current!, (text, done, total) => setStep({ text, done, total }))
+      const scan = await liveScan(video.current!, (s) => { setStep({ text: s.text, done: s.done, total: s.total }); setGuide(s.look) })
       const fd = new FormData()
       fd.set('device', secret); fd.set('who', code); fd.set('action', action); fd.set('step', 'check')
       fd.set('numbers', JSON.stringify(scan.numbers)); fd.set('blink', '1'); fd.set('turn', '1')
       const r = await faceTapAction(fd)
-      if (r.ok && r.preview) setPending({ name: r.name ?? '', at: r.preview.at, action, token: r.preview.token, who: code, numbers: scan.numbers, photo: scan.photo ?? null, where: where.current })
-      else show({ ok: false, kind: 'err', title: 'Not marked', text: r.message })
+      if (r.ok && r.preview) setPending({ name: r.name ?? '', at: r.preview.at, action, token: r.preview.token, who: code, numbers: scan.numbers, photo: scan.photo ?? null,
+        photoUrl: scan.photo ? URL.createObjectURL(scan.photo) : null, match: r.match ?? null, where: where.current })
+      else show({ ok: false, kind: 'err', title: /did not match/.test(r.message) ? 'Face not matched' : 'Not marked', text: r.message })
     } catch (e) {
       show({ ok: false, kind: 'err', title: 'Not marked', text: e instanceof Error ? e.message : 'Please try again.' })
     } finally { setBusy(false); setStep(null) }
@@ -166,7 +178,9 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
 
   const time = now ? now.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }) : ''
   const date = now ? now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }) : ''
-  const camMsg = camera === 'off' ? 'Camera not available: card only.' : model === 'loading' ? 'Starting the face scan…' : model === 'off' ? 'Face scan could not start: card only.' : step ? step.text : 'Type your code, then press Check in or Check out.'
+  const tone = toneOf(guide)
+  const camMsg = camera === 'off' ? 'Camera not available: card only.' : model === 'loading' ? 'Starting the face scan…' : model === 'off' ? 'Face scan could not start: card only.' : step ? step.text
+    : tone === 'good' ? 'Face OK. Type your code, then press Check in or Check out.' : guide?.reason ? `${guide.reason}.` : 'Look at the camera, then type your code and press Check in or Check out.'
 
   return (
     <main className="hrk">
@@ -175,15 +189,17 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
         <div className="hrk-clock"><Clock size={22} /><div><strong>{time}</strong><span>{date}</span></div></div>
       </header>
       <section className="hrk-body">
-        <div className={`hrk-cam ${step ? 'bad' : camera === 'on' && model === 'on' ? 'good' : ''}`}>
+        <div className={`hrk-cam ${camera === 'on' && model === 'on' ? (tone === 'good' ? 'good' : tone === 'warn' ? 'bad' : '') : ''}`}>
           {camera !== 'off' ? <video ref={video} playsInline muted /> : <div className="hrk-nocam"><ScanFace size={64} /></div>}
+          {camera === 'on' && model === 'on' && !pending && <FaceGuide look={guide} video={video} label={tone === 'warn' ? guide?.reason : undefined} />}
           {step && <div className="hrk-step"><strong>{step.text}</strong><span>Step {Math.min(step.done + 1, step.total + 1)} of {step.total + 1}</span></div>}
           <p role="status"><ScanFace size={16} /> {camMsg}</p>
         </div>
         <div className="hrk-side">
           {pending && !shown ? (
             <div className={`hrk-result confirm ${pending.action}`} role="alert">
-              {pending.action === 'in' ? <LogIn size={48} /> : <LogOut size={48} />}
+              <p className="hrk-match"><BadgeCheck size={22} /> Face matched{pending.match ? ` · ${MATCH_TEXT[pending.match]}` : ''}</p>
+              {pending.photoUrl ? <img src={pending.photoUrl} alt="" className="hrk-shot" /> : pending.action === 'in' ? <LogIn size={48} /> : <LogOut size={48} />}
               <h2>{pending.name}</h2>
               <p>{pending.action === 'in' ? 'Check in' : 'Check out'} at <strong>{new Date(pending.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })}</strong></p>
               <p className="hrk-small">{new Date(pending.at).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' })}</p>
@@ -208,7 +224,7 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
                 <button type="button" className="in" disabled={busy || !who.trim() || !!pending} onClick={() => byFace('in')}><LogIn size={22} /> Check in</button>
                 <button type="button" className="out" disabled={busy || !who.trim() || !!pending} onClick={() => byFace('out')}><LogOut size={22} /> Check out</button>
               </div>
-              <p className="hrk-loc"><TriangleAlert size={14} /> Check in / out scans your face: blink and turn your head when asked, then check your name and time and press Submit. A card tapped on the reader marks you at once and you confirm on your phone.</p>
+              <p className="hrk-loc"><TriangleAlert size={14} /> Check in / out scans your face: blink and turn your head when asked, then check your name and time and press Submit. Keep your face in the box until it turns green. A card tapped on the reader marks you at once and you confirm on your phone.</p>
             </form>
           )}
         </div>
@@ -244,8 +260,11 @@ const CSS = `
 .hrk-cam.good { border-color: #22c55e; } .hrk-cam.bad { border-color: #f59e0b; }
 .hrk-cam video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
 .hrk-cam p { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; padding: 10px 14px; background: #000a; display: flex; gap: 6px; align-items: center; font-size: 15px; }
-.hrk-step { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); background: #f59e0bee; color: #1c1917; border-radius: 14px; padding: 12px 20px; display: grid; text-align: center; min-width: 60%; }
-.hrk-step strong { font-size: 26px; } .hrk-step span { font-size: 14px; }
+.hrk-step { position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%); background: #f59e0bee; color: #1c1917; border-radius: 14px; padding: 10px 18px; display: grid; text-align: center; min-width: 60%; }
+.hrk-step strong { font-size: 22px; } .hrk-step span { font-size: 13px; }
+.hrk-cam.good .hrk-step { background: #22c55eee; color: #052e16; }
+.hrk-match { display: flex; gap: 6px; align-items: center; justify-content: center; color: #86efac; font-weight: 700; font-size: 20px !important; }
+.hrk-shot { width: 132px; height: 132px; object-fit: cover; border-radius: 50%; border: 4px solid #22c55e; transform: scaleX(-1); }
 .hrk-nocam { height: 100%; display: grid; place-items: center; opacity: .4; }
 .hrk-form { display: grid; gap: 14px; } .hrk-form label { font-size: 18px; opacity: .85; }
 .hrk-form input { font-size: 30px; padding: 16px 18px; border-radius: 14px; border: 2px solid #ffffff55; background: #ffffff12; color: #fff; letter-spacing: 1px; outline: none; }

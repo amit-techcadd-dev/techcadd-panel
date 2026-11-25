@@ -38,6 +38,8 @@ let seed = 7
 const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
 const face = () => Array.from({ length: 128 }, () => Math.round((rnd() * 0.4 - 0.2) * 1e4) / 1e4)
 const again = (f: number[]) => f.map((x) => Math.round((x + (rnd() - 0.5) * 0.02) * 1e4) / 1e4)
+// the same face in other light: further off, still a strong match (about 0.25 away)
+const shifted = (f: number[]) => f.map((x) => Math.round((x + (rnd() - 0.5) * 0.08) * 1e4) / 1e4)
 const live = { blink: true as const, turn: true as const }
 
 async function main() {
@@ -104,6 +106,8 @@ async function main() {
       check('my own face: checked in', ok.ok && ok.result === 'IN' && (ok.distance ?? 1) < 0.5, ok.message)
       const [r1] = await tx.select().from(hrAttendance).where(sql`${hrAttendance.userId} = ${u1.id}`)
       check('a face check-in needs no phone confirmation, and keeps the tablet and the match', !r1.inConfirmBy && r1.inDeviceId === dev.id && r1.inFaceDistance != null)
+      const learnt = async (uid: string) => ((await tx.execute<{ n: number }>(sql`select jsonb_array_length(learned) as n from hr_face_profiles where user_id = ${uid}`)).rows[0]?.n ?? -1)
+      check('learning: a near copy of the enrolled look is not kept', (await learnt(u1.id)) === 0)
       const twice = await faceTap(tx, tx, kiosk, dev.secret, { who: 'HRTF-1', action: 'in', descriptor: again(f1), liveness: live }, null)
       check('Check in again: not counted twice', !twice.ok, twice.message)
       await tx.execute(sql`reset role`)
@@ -211,9 +215,12 @@ async function main() {
       check('Submit with a changed ticket: refused', !bad.ok && /Scan your face again/.test(bad.message))
       const swapped = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'out', descriptor: again(f5), liveness: live }, null, { token: pre.preview!.token })
       check('Submit of a check-in ticket as a check-out: refused', !swapped.ok)
-      const sub = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'in', descriptor: again(f5), liveness: live }, null, { token: pre.preview!.token, lat: 30.7047, lng: 76.718 })
+      const newLight = shifted(f5)
+      const sub = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'in', descriptor: newLight, liveness: live }, null, { token: pre.preview!.token, lat: 30.7047, lng: 76.718 })
       const [r5] = await tx.select().from(hrAttendance).where(sql`${hrAttendance.userId} = ${u5.id}`)
       check('Submit: checked in, at the scan’s time, with the location', sub.ok && sub.result === 'IN' && r5.inLat != null && r5.inDeviceId === t2.id, sub.message)
+      const lr = (await tx.execute<{ n: number }>(sql`select jsonb_array_length(learned) as n from hr_face_profiles where user_id = ${u5.id}`)).rows[0]?.n
+      check('learning: a strong match in new light is kept with the profile (and matches next time)', sub.ok && (sub.distance ?? 1) > 0.12 && (sub.distance ?? 1) < 0.38 && lr === 1, `${sub.distance} ${lr}`)
       const pre2 = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'out', descriptor: again(f5), liveness: live }, null, { preview: true })
       const realNow = Date.now
       Date.now = () => realNow() + 4 * 60_000

@@ -25,6 +25,9 @@ const UUID = /^[0-9a-f-]{36}$/i
 const SECRET = /^[a-f0-9]{64}$/
 /** A face matches its owner when the distance to one of their enrolled looks is below this (face-api: 0.6 is loose). */
 export const MATCH_DISTANCE = 0.5
+/** A check this close (and live) teaches the profile its new look; at most LEARN_KEEP looks are kept. */
+export const LEARN_DISTANCE = 0.38
+export const LEARN_KEEP = 6
 const DIMS = 128
 const sha = (v: string) => createHash('sha256').update(v).digest('hex')
 
@@ -237,7 +240,7 @@ export async function enrolFace(tx: Tx, sys: Tx, actor: Actor, secret: string | 
   const others = await sys.select({ userId: hrFaceProfiles.userId, d: hrFaceProfiles.descriptors }).from(hrFaceProfiles).where(and(eq(hrFaceProfiles.branchId, e.branchId), sql`${hrFaceProfiles.userId} <> ${v.userId}`))
   const clash = others.find((o) => o.d.some((x) => v.descriptors.some((y) => dist(x, y) < MATCH_DISTANCE * 0.8)))
   if (clash) throw new Error('This face is already enrolled for another employee of the branch')
-  const vals = { branchId: e.branchId, descriptors: v.descriptors.map((d) => d.map((x) => Math.round(x * 1e6) / 1e6)), consentAt: new Date(), enrolledBy: actor.userId, deviceId: device.id, enrolledAt: new Date() }
+  const vals = { branchId: e.branchId, descriptors: v.descriptors.map((d) => d.map((x) => Math.round(x * 1e6) / 1e6)), consentAt: new Date(), enrolledBy: actor.userId, deviceId: device.id, enrolledAt: new Date(), learned: [] as number[][] }
   await sys.insert(hrFaceProfiles).values({ userId: v.userId, ...vals }).onConflictDoUpdate({ target: hrFaceProfiles.userId, set: vals })
   await audit(tx, actor, { action: 'enrol', entity: 'hr_face', entityId: v.userId, after: { looks: v.descriptors.length, device: device.code } })
 }
@@ -259,7 +262,7 @@ const tapInput = z.object({
   descriptor,
   liveness: z.object({ blink: z.literal(true, { error: LIVE }), turn: z.literal(true, { error: LIVE }) }, { error: LIVE }),
 })
-export type FaceTapResult = { ok: boolean; message: string; name?: string; result?: TapResult['result']; time?: string; distance?: number
+export type FaceTapResult = { ok: boolean; message: string; name?: string; result?: TapResult['result']; time?: string; distance?: number; match?: 'strong' | 'good' | 'fair'
   /** the check before Submit: who it is, the time to be saved and the ticket Submit sends back */
   preview?: { token: string; at: string; action: 'in' | 'out'; empCode: string } }
 
@@ -292,9 +295,11 @@ export async function faceTap(tx: Tx, sys: Tx, actor: Actor, secret: string | nu
   const e = await findEmployee(tx, actor.branchId!, v.who)
   if (!e) return { ok: false, message: 'Not found. Check your employee code and try again, or ask HR.' }
   if (e.attendanceMode === 'card') return { ok: false, message: `${e.name.split(' ')[0]}, you mark attendance with your card: tap it on the reader.` }
-  const [prof] = await sys.select({ d: hrFaceProfiles.descriptors }).from(hrFaceProfiles).where(eq(hrFaceProfiles.userId, e.userId))
+  const [prof] = await sys.select({ d: hrFaceProfiles.descriptors, learned: hrFaceProfiles.learned }).from(hrFaceProfiles).where(eq(hrFaceProfiles.userId, e.userId))
   if (!prof) return { ok: false, message: `${e.name.split(' ')[0]}, your face is not enrolled yet: ask HR to enrol it on this tablet.` }
-  const d = Math.min(...prof.d.map((x) => dist(x, v.descriptor)))
+  // the enrolled looks and the ones learnt since
+  const looks = [...prof.d, ...(prof.learned ?? [])]
+  const d = Math.min(...looks.map((x) => dist(x, v.descriptor)))
   if (d >= MATCH_DISTANCE) {
     await sys.insert(auditLogs).values({ userId: actor.userId, branchId: actor.branchId, action: 'face_mismatch', entity: 'hr_attendance', entityId: e.userId, after: { distance: Math.round(d * 1000) / 1000, device: device.code } as never })
     return { ok: false, message: 'Your face did not match. Look straight at the camera in good light and try again, or ask HR.', distance: d }
@@ -322,6 +327,11 @@ export async function faceTap(tx: Tx, sys: Tx, actor: Actor, secret: string | nu
   }
   const r = await recordTap(tx, { userId: e.userId, branchId: e.branchId, source: 'face', expect: v.action, photoId, faceDistance: Math.round(d * 1000) / 1000, deviceId: device.id, at, lat, lng })
   await audit(tx, actor, { action: 'tap', entity: 'hr_attendance', entityId: e.userId, after: { result: r.result, day: r.day, time: r.time, source: 'face', distance: Math.round(d * 1000) / 1000, device: device.code } })
+  // learn: a strong, live match that is not a near copy of a look already kept
+  if ((r.result === 'IN' || r.result === 'OUT') && d < LEARN_DISTANCE && looks.every((x) => dist(x, v.descriptor) > 0.12)) {
+    const keep = [...(prof.learned ?? []), v.descriptor.map((x) => Math.round(x * 1e6) / 1e6)].slice(-LEARN_KEEP)
+    await sys.update(hrFaceProfiles).set({ learned: keep }).where(eq(hrFaceProfiles.userId, e.userId))
+  }
   const first = e.name.split(' ')[0]
   const msg = { IN: `Welcome, ${first}: checked in`, OUT: `Bye, ${first}: checked out`, DONE: `${first}, you have already checked in and out today`, TOO_SOON: `${first}, you were marked less than a minute ago`,
     ALREADY_IN: `${first}, you are already checked in: press Check out when you leave`, NOT_IN: `${first}, you have not checked in today: press Check in` }[r.result]

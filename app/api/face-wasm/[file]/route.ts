@@ -3,7 +3,11 @@ import path from 'path'
 
 // The face detector's WebAssembly runtime (used by the photo check on the registration page), served from this origin
 // straight out of the installed package, so it always matches the library version and nothing is fetched from a CDN.
-const FILES: Record<string, string> = { 'vision_wasm_internal.js': 'text/javascript', 'vision_wasm_internal.wasm': 'application/wasm' }
+const FILES: Record<string, string> = {
+  'vision_wasm_internal.js': 'text/javascript', 'vision_wasm_internal.wasm': 'application/wasm',
+  // a device without SIMD gets these (the attendance tablet's face landmarker)
+  'vision_wasm_nosimd_internal.js': 'text/javascript', 'vision_wasm_nosimd_internal.wasm': 'application/wasm',
+}
 
 export async function GET(_req: Request, { params }: { params: Promise<{ file: string }> }) {
   const { file } = await params

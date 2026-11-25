@@ -1177,6 +1177,13 @@
       "when": 1796796800000,
       "tag": "0146_hr_admin_only_and_reset",
       "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1796883200000,
+      "tag": "0147_hr_face_learned",
+      "breakpoints": true
     }
   ]
 }

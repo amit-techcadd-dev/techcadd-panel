@@ -9,7 +9,8 @@ import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
 import { useNotify } from '@/components/panel-shell'
 import { TabletGate } from '@/components/hr-tablet'
-import { faceNumbers, loadFaceId, look } from '@/lib/face-id'
+import { FaceGuide, toneOf } from '@/components/face-guide'
+import { loadFaceId, look, sleep, steadyNumbers, type Look } from '@/lib/face-id'
 import type { FacePerson } from '@/modules/hr/face'
 
 export function HrFacesPanel({ people }: { people: FacePerson[] }) {
@@ -58,8 +59,8 @@ function Faces({ people, secret }: { people: FacePerson[]; secret: string }) {
 
 const LOOKS = [
   { key: 'front', text: 'Look straight at the camera', ok: (y: number) => Math.abs(y) < 0.1 },
-  { key: 'left', text: 'Turn a little to your LEFT', ok: (y: number) => y < -0.12 && y > -0.45 },
-  { key: 'right', text: 'Turn a little to your RIGHT', ok: (y: number) => y > 0.12 && y < 0.45 },
+  { key: 'left', text: 'Turn a little to your LEFT', ok: (y: number) => y < -0.1 && y > -0.5 },
+  { key: 'right', text: 'Turn a little to your RIGHT', ok: (y: number) => y > 0.1 && y < 0.5 },
 ]
 
 /**
@@ -75,6 +76,8 @@ export function EnrolForm({ person, secret, onClose, onDone, askCode }: { person
   const [hint, setHint] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  const [guide, setGuide] = useState<Look | null>(null)
+  const [flash, setFlash] = useState(false)
   useEffect(() => {
     let stream: MediaStream | null = null
     Promise.all([navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 960 } }, audio: false }), loadFaceId()])
@@ -83,25 +86,32 @@ export function EnrolForm({ person, secret, onClose, onDone, askCode }: { person
     return () => stream?.getTracks().forEach((t) => t.stop())
   }, [])
   const next = LOOKS[got.length]
-  // capture each look when the head is held the right way
+  // one look at a time (never piling up): the guide, and each look taken by itself when the face is green and the head
+  // is held the right way for a moment; its face numbers are the average of a few frames
   useEffect(() => {
-    if (ready !== 'on' || !consent || !next || busy) return
+    if (ready !== 'on') return
     let on = true, steady = 0
-    const t = setInterval(async () => {
-      const v = video.current
-      if (!on || !v?.videoWidth) return
+    void (async () => {
       const f = await loadFaceId()
-      const l = await look(f, v)
-      if (!on) return
-      if (!l.ok) { steady = 0; return setHint(l.reason ?? '') }
-      if (!next.ok(l.yaw)) { steady = 0; return setHint(next.text) }
-      setHint('Hold still…')
-      if (++steady < 3) return
-      const n = await faceNumbers(f, v)
-      if (on && n) { setGot((g) => [...g, n]); setHint('') }
-      steady = 0
-    }, 200)
-    return () => { on = false; clearInterval(t) }
+      while (on) {
+        const v = video.current
+        if (!v?.videoWidth) { await sleep(150); continue }
+        const l = await look(f, v)
+        if (!on) return
+        setGuide(l)
+        if (!consent || !next || busy) { steady = 0; setHint(''); await sleep(200); continue }
+        if (!l.ok) { steady = 0; setHint(l.reason ?? ''); await sleep(80); continue }
+        if (!next.ok(l.yaw)) { steady = 0; setHint(next.text); await sleep(80); continue }
+        setHint('Hold still…')
+        if (++steady < 3) { await sleep(80); continue }
+        const n = await steadyNumbers(f, v)
+        if (!on) return
+        steady = 0
+        if (n) { setGot((g) => [...g, n]); setHint(''); setFlash(true); setTimeout(() => setFlash(false), 500); return } // the next look starts its own loop
+        await sleep(80)
+      }
+    })()
+    return () => { on = false }
   }, [ready, consent, next, busy])
   const save = async () => {
     setBusy(true); setErr('')
@@ -117,13 +127,16 @@ export function EnrolForm({ person, secret, onClose, onDone, askCode }: { person
           <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="e.g. EMP001" style={{ fontSize: 18 }} /></label>}
         <label className="checkbox-row" style={{ whiteSpace: 'normal', alignItems: 'flex-start' }}><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
           <span><strong>{person.name} agrees</strong> that their face numbers (not a picture) are kept by techcadd to mark their attendance on the branch tablet, and that they can ask HR to delete them at any time.</span></label>
-        <div style={{ position: 'relative', borderRadius: 14, overflow: 'hidden', background: '#000', aspectRatio: '4 / 3', maxHeight: 420 }}>
+        <div style={{ position: 'relative', borderRadius: 14, overflow: 'hidden', background: '#000', aspectRatio: '4 / 3', maxHeight: 420,
+          border: `4px solid ${flash || (toneOf(guide) === 'good' && (!next || next.ok(guide?.yaw ?? 9))) ? '#22c55e' : toneOf(guide) === 'warn' ? '#f59e0b' : '#ffffff33'}` }}>
           <video ref={video} playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)' }} />
+          {ready === 'on' && <FaceGuide look={guide} video={video} label={toneOf(guide) === 'warn' ? guide?.reason : next && consent && guide?.ok && !next.ok(guide.yaw) ? next.text : undefined} />}
           <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, background: '#000a', color: '#fff', padding: '8px 12px', fontSize: 15 }}>
             {ready === 'off' ? 'Camera or face scan not available on this device.' : ready === 'loading' ? 'Starting…' : !consent ? 'Tick the consent box to start.' : next ? `${got.length + 1} of 3 · ${next.text}${hint && hint !== next.text ? ` · ${hint}` : ''}` : 'All 3 looks taken.'}
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>{LOOKS.map((l, i) => <span key={l.key} className={i < got.length ? 'text-green' : 'section-hint'}><UserCheck size={14} /> {l.key}</span>)}</div>
+        <div style={{ display: 'flex', gap: 8 }}>{LOOKS.map((l, i) => <span key={l.key} className={i < got.length ? 'text-green' : 'section-hint'} style={{ fontWeight: i < got.length ? 700 : 400 }}>{i < got.length ? <CheckCircle2 size={14} /> : <UserCheck size={14} />} {l.key}</span>)}
+          {got.length === 3 && <strong className="text-green">All 3 taken: press Save face</strong>}</div>
         <Err msg={err} />
         <div className="modal-actions">
           <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
