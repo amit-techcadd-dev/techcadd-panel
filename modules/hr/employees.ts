@@ -35,7 +35,7 @@ export const profileInput = z.object({
     .refine((v) => v === null || (Number.isFinite(v) && v >= 0 && v <= 365 && Math.round(v * 2) === v * 2), 'Paid leaves a year: 0 to 365 (halves allowed)'),
   /** how they mark attendance (0144): a card tap or a face check of the other way is refused */
   attendanceMode: z.enum(['card', 'face', 'both'], { error: 'Attendance by: card, face or both' }).optional().default('both'),
-  /** marked as a manager: gives tasks to everyone of their branch */
+  /** marked as a manager: gives tasks to the staff of every branch (0149) */
   isManager: z.boolean().optional().default(false),
 }).refine((p) => p.shiftStart !== p.shiftEnd, { message: 'The shift cannot start and end at the same time', path: ['shiftEnd'] })
   .refine((p) => !p.exitDate || !p.joiningDate || p.exitDate >= p.joiningDate, { message: 'The last working day cannot be before the joining date', path: ['exitDate'] })

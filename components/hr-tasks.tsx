@@ -61,7 +61,7 @@ export function TasksPanel({ tab, show, me, today, tasks, receivers, chart, char
         <div>
           <p className="eyebrow">HR / Tasks</p>
           <h1>Tasks</h1>
-          <p className="subheading">Tasks given to you and by you. {manager ? `You are a manager: you can give tasks to everyone of your branch (${receivers.length} ${receivers.length === 1 ? 'person' : 'people'}) with “Give a task”.` : receivers.length ? `You may give tasks to ${receivers.length} ${receivers.length === 1 ? 'person' : 'people'} with “Give a task”.` : 'Nobody is ticked for you on the task chart yet, so you cannot give tasks (HR can mark you as a manager, or tick people for you on the task chart).'}</p>
+          <p className="subheading">Tasks given to you and by you. {manager ? `You are a manager: you can give tasks to the staff of every branch (${receivers.length} ${receivers.length === 1 ? 'person' : 'people'}) with “Give a task”.` : receivers.length ? `You may give tasks to ${receivers.length} ${receivers.length === 1 ? 'person' : 'people'} with “Give a task”.` : 'Nobody is ticked for you on the task chart yet, so you cannot give tasks (HR can mark you as a manager, or tick people for you on the task chart).'}</p>
         </div>
         <div className="row-actions">
           {receivers.length > 0 && <button type="button" className="button primary" onClick={() => setCreating(true)}><Plus size={16} /> Give a task</button>}

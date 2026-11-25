@@ -190,7 +190,7 @@ export function EmployeeForm({ row, isSuper, can, onClose, onDone }: {
             {f.exitDate && <label className="wide">Why they left<input maxLength={500} value={f.exitReason} disabled={!editFields} placeholder="e.g. Resigned, better offer" onChange={set('exitReason')} /></label>}
           </div>
           <label className="checkbox-row" style={{ marginTop: 10, whiteSpace: 'normal' }}><input type="checkbox" checked={manager} disabled={!editFields} onChange={(e) => setManager(e.target.checked)} />
-            <span><strong>Manager</strong>: can give tasks to everyone of their branch (Tasks → Give a task).</span></label>
+            <span><strong>Manager</strong>: can give tasks to the staff of every branch (Tasks → Give a task).</span></label>
           <Err msg={err} />
           <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button>{(can.update || can.leave) && <button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save'}</button>}</div>
         </form>

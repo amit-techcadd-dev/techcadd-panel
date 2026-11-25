@@ -63,7 +63,7 @@ export async function isManager(tx: Tx, actor: Actor) {
 }
 
 /**
- * Whom this person may give a task to: everyone of the branch with "Give tasks to anyone" or when marked as a manager,
+ * Whom this person may give a task to: the staff of every branch when marked as a manager, everyone of the branch with "Give tasks to anyone",
  * else whom the chart allows.
  */
 export async function receiversFor(tx: Tx, actor: Actor): Promise<Person[]> {
