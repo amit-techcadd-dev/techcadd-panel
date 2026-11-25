@@ -480,7 +480,7 @@ function HeadOfficeSwitch({ row, onDone }: { row: EmployeeRow; onDone: () => voi
  * makes the tablet's own login (login ID and password shown here once; "New password" gives another), switches it off
  * or removes it (its login is switched off too).
  */
-function TabletsTab({ tablets, isSuper, branches }: { tablets: DeviceRow[]; isSuper: boolean; branches: Opt[] }) {
+export function TabletsTab({ tablets, isSuper, branches }: { tablets: DeviceRow[]; isSuper: boolean; branches: Opt[] }) {
   const router = useNavRouter()
   const notify = useNotify()
   const [pending, start] = useTransition()

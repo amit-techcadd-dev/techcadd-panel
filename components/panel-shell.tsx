@@ -8,7 +8,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
   Activity, BookOpen, Building2, Check, ChevronDown, ClipboardList, FileText, GraduationCap, LayoutDashboard,
-  Globe, Inbox, Palette, Mic, DatabaseZap, LogOut, Menu, Phone, ScrollText, Settings, ShieldCheck, Star, Tags, Target, Users, WalletCards, X, Trash2, ChartColumn, ChartLine, Trophy, ArrowRightLeft, Share2, AlarmClock, MessageSquareText, Ticket, CalendarRange, FileCheck2, FileBadge, BriefcaseBusiness, Medal, FilePenLine, Layers, LifeBuoy, Megaphone, Presentation, HandHelping, ShieldAlert, ShieldX, Send, Printer, UserPlus, School, ReceiptIndianRupee, SlidersHorizontal, GitCompareArrows, FileUp, Handshake, IdCard, ListChecks, NotebookPen, Contact, Fingerprint, CalendarOff, Banknote, UsersRound, ScanFace } from 'lucide-react'
+  Globe, Inbox, Palette, Mic, DatabaseZap, LogOut, Menu, Phone, ScrollText, Settings, ShieldCheck, Star, Tags, Target, Users, WalletCards, X, Trash2, ChartColumn, ChartLine, Trophy, ArrowRightLeft, Share2, AlarmClock, MessageSquareText, Ticket, CalendarRange, FileCheck2, FileBadge, BriefcaseBusiness, Medal, FilePenLine, Layers, LifeBuoy, Megaphone, Presentation, HandHelping, ShieldAlert, ShieldX, Send, Printer, UserPlus, School, ReceiptIndianRupee, SlidersHorizontal, GitCompareArrows, FileUp, Handshake, IdCard, ListChecks, NotebookPen, Contact, Fingerprint, CalendarOff, Banknote, UsersRound, ScanFace, Tablet } from 'lucide-react'
 import { setActingBranchAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
 import { TooltipLayer } from '@/components/tooltip-layer'
@@ -27,7 +27,7 @@ const ICON: Record<ModuleKey, typeof Phone> = {
   Registration: FileText, 'Enquiry Update': Activity, Fees: WalletCards, Collection: ChartColumn, Expenses: ReceiptIndianRupee,
   Students: GraduationCap, Courses: BookOpen, Reports: Target, Graphs: ChartLine, Compare: GitCompareArrows, Leaderboards: Trophy, Transfers: ArrowRightLeft, 'Shared Students': Share2, 'Class Management': School, 'Class Ratings': Star, 'Student Requests': UserPlus, Overdues: AlarmClock, Calendar: CalendarRange, 'Certificate Requests': FileCheck2, 'Issue Certificate': FileBadge, 'Print Certificates': Printer, 'Internship Requests': BriefcaseBusiness, 'Internship Complete': Medal, 'Letter Templates': FilePenLine, 'Course Categories': Layers, 'Help Desk': LifeBuoy, 'My Tickets': Ticket, Announcements: Megaphone, 'Message Templates': MessageSquareText, 'Bulk WhatsApp': Send, 'Seminars & Workshops': Mic, 'Campus Connect': GraduationCap, 'College Leads': School, 'Certificate Designs': Palette,
   'Users & Staff': Users, 'Roles & Permissions': ShieldCheck, Branches: Building2, Logs: ScrollText, 'Sign-in Security': ShieldAlert, 'Recycle Bin': Trash2, 'Money Check': ShieldX, 'Old System Import': DatabaseZap, 'Bulk Upload': FileUp, Settings,
-  'My HR': IdCard, 'My Weekly Report': NotebookPen, Tasks: ListChecks, 'Weekly Reports': NotebookPen, Employees: Contact, 'Staff Attendance': Fingerprint, Leaves: CalendarOff, Payroll: Banknote, Teams: UsersRound, 'Face Enrolment': ScanFace,
+  'My HR': IdCard, 'My Weekly Report': NotebookPen, Tasks: ListChecks, 'Weekly Reports': NotebookPen, Employees: Contact, 'Staff Attendance': Fingerprint, Leaves: CalendarOff, Payroll: Banknote, Teams: UsersRound, 'Face Enrolment': ScanFace, 'Tablet Requests': Tablet,
 }
 
 export type ShellUser = {
