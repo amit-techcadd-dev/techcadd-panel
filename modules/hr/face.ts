@@ -274,7 +274,8 @@ function readTicket(token: string | null | undefined): { u: string; a: 'in' | 'o
   if (!body || !mac) return null
   const want = createHmac('sha256', serverSecret('AUTH_SECRET')).update(`face-ticket:${body}`).digest()
   const got = Buffer.from(mac, 'base64url')
-  if (got.length !== want.length || !timingSafeEqual(got, want)) return null
+  // exactly the signature's own text: a look-alike spelling (base64 padding bits) is not accepted
+  if (got.length !== want.length || got.toString('base64url') !== mac || !timingSafeEqual(got, want)) return null
   try { return JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) } catch { return null }
 }
 

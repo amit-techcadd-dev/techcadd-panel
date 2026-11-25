@@ -293,7 +293,7 @@ export async function decideLeave(tx: Tx, actor: Actor, id: string, approve: boo
   const why = (note ?? '').trim()
   if (!approve && why.length < 3) throw new Error('Write why the leave is turned down')
   const head = (await tx.execute<{ h: boolean }>(sql`select hr_is_head(${l.userId}::uuid) as h`)).rows[0]?.h
-  if (head && actor.role !== 'super_admin') throw new Error('This employee is under head office: head office decides their leaves')
+  if (head && actor.role !== 'super_admin') throw new Error('This is a core employee (under head office): head office decides their leaves')
   if (approve && actor.role !== 'super_admin' && l.recommendRoles.length) {
     // HR approves once everyone in the chain has allowed (head office may decide regardless)
     const words = await tx.select({ role: hrLeaveRecommendations.roleKey, decision: hrLeaveRecommendations.decision }).from(hrLeaveRecommendations).where(eq(hrLeaveRecommendations.leaveId, l.id))
@@ -546,7 +546,7 @@ export async function giveSpecialLeave(tx: Tx, actor: Actor, raw: SpecialLeaveIn
   if (v.userId === actor.userId) throw new Error('Nobody gives themselves a special leave: someone else in HR or head office does')
   const emp = await profileOf(tx, v.userId)
   if (!emp || !emp.isActive || (actor.role !== 'super_admin' && emp.branchId !== actor.branchId)) throw new Error('Employee not found')
-  if (emp.headOffice && actor.role !== 'super_admin') throw new Error('This employee is under head office: head office gives their leaves')
+  if (emp.headOffice && actor.role !== 'super_admin') throw new Error('This is a core employee (under head office): head office gives their leaves')
   const toDay = v.hours !== null ? v.fromDay : v.toDay || v.fromDay
   if (!isDay(toDay)) throw new Error('Pick the last day')
   if (toDay < v.fromDay) throw new Error('The last day cannot be before the first day')

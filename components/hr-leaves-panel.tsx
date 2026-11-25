@@ -60,7 +60,7 @@ export function HrLeavesPanel({ leaves, balances, employees, types, off, month, 
       <td>{l.typeName}{l.kind === 'unpaid' && <small>unpaid</small>}</td>
       <td style={{ textAlign: 'right' }}>{l.days}</td>
       <td className="cal-remark" style={{ maxWidth: 280 }}>{l.reason}</td>
-      <td>{l.headOffice && <small className="text-blue"><Building2 size={12} /> Under head office</small>}<span className={STATUS_TONE[l.status]}>{STATUS_LABEL[l.status]}</span>
+      <td>{l.headOffice && <small className="text-blue"><Building2 size={12} /> Core employee</small>}<span className={STATUS_TONE[l.status]}>{STATUS_LABEL[l.status]}</span>
         {l.status === 'pending' && l.chain.length > 0 && <ChainChips chain={l.chain} />}
         {l.decidedBy && <small>by {l.decidedBy}{l.decidedAt ? `, ${when(l.decidedAt)}` : ''}</small>}
         {l.decisionNote && <small>“{l.decisionNote}”</small>}</td>
@@ -110,7 +110,7 @@ export function HrLeavesPanel({ leaves, balances, employees, types, off, month, 
 
       {can.approve && (
         <div className="panel table-panel">
-          <div className="panel-header"><div><h2>Waiting for a decision</h2><span>{waiting.length ? `Each leave first needs “allow” from ${chain?.roles.length ? chain.roles.map((r) => chain.options.find((o) => o.key === r)?.name ?? r).join(' and ') : 'nobody (no approval steps)'} of the employee’s branch; then HR approves or turns it down (with a reason). Employees under head office are decided by head office. The employee sees only HR’s decision.` : 'Nothing waiting.'}</span></div></div>
+          <div className="panel-header"><div><h2>Waiting for a decision</h2><span>{waiting.length ? `Each leave first needs “allow” from ${chain?.roles.length ? chain.roles.map((r) => chain.options.find((o) => o.key === r)?.name ?? r).join(' and ') : 'nobody (no approval steps)'} of the employee’s branch; then HR approves or turns it down (with a reason). Core employees (under head office) are decided by head office. The employee sees only HR’s decision.` : 'Nothing waiting.'}</span></div></div>
           {waiting.length > 0 && <div className="table-scroll"><table>{head}<tbody>{waiting.map((l) => row(l, true))}</tbody></table></div>}
         </div>
       )}

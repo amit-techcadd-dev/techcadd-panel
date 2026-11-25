@@ -22,7 +22,7 @@ export type PayDays = 'calendar' | 'fixed30'
 export type PayScope = 'branch' | 'head'
 const scopeOf = (actor: Actor, raw?: string | null): PayScope => {
   if (raw !== 'head') return 'branch'
-  if (actor.role !== 'super_admin') throw new Error('The payroll of the employees under head office is head office’s')
+  if (actor.role !== 'super_admin') throw new Error('The payroll of the core employees (under head office) is head office’s')
   return 'head'
 }
 /** A late deduction rule (0145): minutes late (after the grace) from..to (null = and more) and what it costs. */
@@ -320,7 +320,7 @@ export async function saveSalary(tx: Tx, actor: Actor, raw: SalaryInput) {
   if (fixedOf(v) > grossOf(v)) throw new Error('The deductions are more than the salary')
   const { userId, ...money } = v
   const [head] = await tx.select({ h: hrEmployees.headOffice }).from(hrEmployees).where(eq(hrEmployees.userId, userId))
-  if (head?.h && actor.role !== 'super_admin') throw new Error('This employee is under head office: head office keeps their salary')
+  if (head?.h && actor.role !== 'super_admin') throw new Error('This is a core employee (under head office): head office keeps their salary')
   const [before] = await tx.select().from(hrSalaries).where(eq(hrSalaries.userId, userId))
   await tx.insert(hrSalaries).values({ userId, branchId: e.branchId, ...money, updatedBy: actor.userId })
     .onConflictDoUpdate({ target: hrSalaries.userId, set: { ...money, branchId: e.branchId, updatedBy: actor.userId, updatedAt: new Date() } })

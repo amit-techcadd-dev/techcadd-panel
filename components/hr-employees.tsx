@@ -451,7 +451,7 @@ function ReadersTab({ readers, isSuper, branchId, branches }: { readers: ReaderR
   )
 }
 
-/** Head office only: take this employee under head office (their leaves, corrections and pay become head office's). */
+/** Head office only: make this a core employee, under head office (their leaves, corrections and pay become head office's). */
 function HeadOfficeSwitch({ row, onDone }: { row: EmployeeRow; onDone: () => void }) {
   const notify = useNotify()
   const [err, setErr] = useState('')
@@ -460,16 +460,16 @@ function HeadOfficeSwitch({ row, onDone }: { row: EmployeeRow; onDone: () => voi
     setErr('')
     const r = await setHeadOfficeAction(row.userId, !row.headOffice)
     if (!r.ok) return setErr(r.error)
-    notify(row.headOffice ? `${row.name} is back with the branch` : `${row.name} is now under head office`)
+    notify(row.headOffice ? `${row.name} is back with the branch` : `${row.name} is now a core employee (under head office)`)
     onDone()
   })
   return (
     <div style={{ marginTop: 14, border: '1px solid rgba(74,74,244,0.35)', borderRadius: 10, padding: 12, display: 'grid', gap: 6, fontSize: 13 }}>
-      <strong>{row.headOffice ? 'Under head office' : 'Branch employee'}</strong>
+      <strong>{row.headOffice ? 'Core employee (under head office)' : 'Branch employee'}</strong>
       <span className="section-hint" style={{ whiteSpace: 'normal' }}>{row.headOffice
-        ? 'Head office alone approves their leaves and attendance corrections and marks them present; their salary, deductions and payslips are head office’s (Payroll → Under head office). HR still sees their attendance and leaves.'
-        : 'Take them under head office: only head office will approve their leaves and corrections, and their salary and payslips leave the branch’s payroll (HR no longer sees their pay).'}</span>
-      <div><button type="button" className="filter-button" disabled={pending} onClick={flip}>{row.headOffice ? 'Give back to the branch' : 'Take under head office'}</button></div>
+        ? 'Head office alone approves their leaves and attendance corrections and marks them present; their salary, deductions and payslips are head office’s (Payroll → Core employees, under head office). HR still sees their attendance and leaves.'
+        : 'Make them a core employee, under head office: only head office will approve their leaves and corrections, and their salary and payslips leave the branch’s payroll (HR no longer sees their pay).'}</span>
+      <div><button type="button" className="filter-button" disabled={pending} onClick={flip}>{row.headOffice ? 'Give back to the branch' : 'Make core employee'}</button></div>
       <Err msg={err} />
     </div>
   )

@@ -60,7 +60,7 @@ export function HrPayrollPanel({ m, salaries, tab, can, isSuper = false }: { m: 
       <div className="page-heading">
         <div>
           <p className="eyebrow">HR / Payroll</p>
-          <h1>Payroll · {monthName(m.month)}{m.scope === 'head' ? ' · under head office' : ''}</h1>
+          <h1>Payroll · {monthName(m.month)}{m.scope === 'head' ? ' · core employees (under head office)' : ''}</h1>
           <p className="subheading">Pay is worked out from Staff Attendance: absent days, unpaid leave, half days (half a day’s pay) and short days (none) cost pay; weekly off, holidays and paid leave are paid{m.rules.lateRules.length ? `; late days cost what the branch’s ${m.rules.lateRules.length} late rule${m.rules.lateRules.length === 1 ? '' : 's'} say` : m.rules.latesPerHalfDay ? `; every ${m.rules.latesPerHalfDay} late days cost half a day` : ''}. A day’s pay is the month’s salary ÷ {m.rules.payDays === 'fixed30' ? '30' : 'the days of the month'}.</p>
         </div>
         <div className="row-actions">
@@ -83,8 +83,8 @@ export function HrPayrollPanel({ m, salaries, tab, can, isSuper = false }: { m: 
       {isSuper && (
         <div className="row-actions" style={{ marginBottom: 8 }}>
           <button type="button" className={m.scope === 'branch' ? 'button primary' : 'filter-button'} onClick={() => go({ scope: 'branch' })}>Branch staff</button>
-          <button type="button" className={m.scope === 'head' ? 'button primary' : 'filter-button'} onClick={() => go({ scope: 'head' })}>Under head office</button>
-          <small className="section-hint">{m.scope === 'head' ? 'Employees you took under head office: only head office sees their salary and payslips.' : 'The branch’s own staff: HR prepares, accounts locks.'}</small>
+          <button type="button" className={m.scope === 'head' ? 'button primary' : 'filter-button'} onClick={() => go({ scope: 'head' })}>Core employees</button>
+          <small className="section-hint">{m.scope === 'head' ? 'Core employees (taken under head office): only head office sees their salary and payslips.' : 'The branch’s own staff: HR prepares, accounts locks.'}</small>
         </div>
       )}
 

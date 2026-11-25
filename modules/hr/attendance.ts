@@ -161,7 +161,7 @@ export async function employeeMonth(tx: Tx, actor: Actor, userId: string, ym: st
 export async function assertNotHead(tx: Tx, actor: Actor, userId: string, what: string) {
   if (actor.role === 'super_admin') return
   const head = (await tx.execute<{ h: boolean }>(sql`select hr_is_head(${userId}::uuid) as h`)).rows[0]?.h
-  if (head) throw new Error(`This employee is under head office: head office decides ${what}`)
+  if (head) throw new Error(`This is a core employee (under head office): head office decides ${what}`)
 }
 
 export async function employeeOf(tx: Tx, userId: string) {
