@@ -38,7 +38,7 @@ async function image(doc: PDFDocument, src: string | null): Promise<PDFImage | n
 }
 
 export const monthLabel = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-const days = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1))
+const days = (n: number) => (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100)) // a late cut of minutes leaves two decimals (0145)
 /** "10,000/-", "10,000.50/-"; nothing: "-" (as on head office's slip). */
 const rs = (paise: number) => {
   if (!paise) return '-'

@@ -7,12 +7,12 @@ import { and, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { audit } from '@/lib/audit'
-import { branches, hrCorrections, hrEmployees, hrLeaves, hrPayrollRuns, hrPayrollSettings, hrPayslips, hrSalaries, users } from '@/lib/db/schema'
+import { branches, hrCorrections, hrEmployees, hrLateRules, hrLeaves, hrPayrollRuns, hrPayrollSettings, hrPayslips, hrSalaries, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
 import { buildRows, type AttRow, type HrEmployeeLite } from './attendance'
 import { branchRules } from './core'
-import { weekday } from './days'
+import { shiftLength, weekday } from './days'
 
 const UUID = /^[0-9a-f-]{36}$/i
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
@@ -25,8 +25,27 @@ const scopeOf = (actor: Actor, raw?: string | null): PayScope => {
   if (actor.role !== 'super_admin') throw new Error('The payroll of the employees under head office is head office’s')
   return 'head'
 }
-export type PayrollRules = { payDays: PayDays; latesPerHalfDay: number }
-export const DEFAULT_PAYROLL_RULES: PayrollRules = { payDays: 'calendar', latesPerHalfDay: 0 }
+/** A late deduction rule (0145): minutes late (after the grace) from..to (null = and more) and what it costs. */
+export type LateCut = 'half_day' | 'full_day' | 'minutes' | 'late_minutes'
+export type LateRule = { id?: string; fromMins: number; toMins: number | null; deduct: boolean; cut: LateCut; cutMinutes: number | null; userIds: string[] }
+/** lateRules: the branch's own late rules; when there are any they replace latesPerHalfDay. */
+export type PayrollRules = { payDays: PayDays; latesPerHalfDay: number; lateRules: LateRule[] }
+export const DEFAULT_PAYROLL_RULES: PayrollRules = { payDays: 'calendar', latesPerHalfDay: 0, lateRules: [] }
+
+/** The rule for being this many minutes late, for one employee: one made for them wins over an everyone rule. */
+export function lateRuleFor(rules: readonly LateRule[], userId: string, lateMins: number): LateRule | null {
+  const fits = (r: LateRule) => lateMins >= r.fromMins && (r.toMins === null || lateMins <= r.toMins)
+  return rules.find((r) => r.userIds.includes(userId) && fits(r)) ?? rules.find((r) => !r.userIds.length && fits(r)) ?? null
+}
+/** What one late day costs, in days of pay (a cut of minutes: that part of the shift). */
+export function lateCutDays(r: LateRule | null, lateMins: number, shiftMins: number): number {
+  if (!r || !r.deduct) return 0
+  if (r.cut === 'half_day') return 0.5
+  if (r.cut === 'full_day') return 1
+  const m = r.cut === 'minutes' ? r.cutMinutes ?? 0 : lateMins
+  return shiftMins > 0 ? Math.min(1, m / shiftMins) : 0
+}
+const r2 = (v: number) => Math.round(v * 100) / 100
 
 /** Salary, paise. Earnings are paid for the days worked; the fixed deductions come off every month with pay. */
 export type Salary = { basic: number; hra: number; conveyance: number; fuel: number; allowances: number; pf: number; esi: number; profTax: number; tds: number }
@@ -61,14 +80,15 @@ export type DayCount = {
  * The days of one employee's month, for pay. Each working day earns a share: a Full Day (or one not over yet, or with
  * no check-out - fix it with a correction), Marked Present, a weekly off and a holiday: all of it; a Half Day: half; a
  * Short Day (under half the shift): nothing; a paid leave adds its part (a half-day leave half), an unpaid one nothing.
- * Days before joining or after the last working day are not paid. Every `latesPerHalfDay` late days cost half a day.
+ * Days before joining or after the last working day are not paid. Late days: the branch's late rules (each late day
+ * costs what its rule says), or without rules every `latesPerHalfDay` late days cost half a day.
  * Days still to come in the month are counted as paid (a preview). Pay days: the month's own days, or a fixed 30.
  */
-export function countDays(rows: AttRow[], p: { month: string; today: string; weeklyOff: readonly number[]; rules: PayrollRules; since: string; exitDate: string | null }): DayCount {
+export function countDays(rows: AttRow[], p: { month: string; today: string; weeklyOff: readonly number[]; rules: PayrollRules; since: string; exitDate: string | null; userId?: string }): DayCount {
   const { from, to, days } = monthBounds(p.month)
   const c: DayCount = { monthDays: p.rules.payDays === 'fixed30' ? 30 : days, paidDays: 0, lopDays: 0, presentDays: 0, absentDays: 0, unpaidLeaveDays: 0, paidLeaveDays: 0,
     halfDays: 0, shortDays: 0, lateDays: 0, lateLopDays: 0, notEmployedDays: 0, noCheckoutDays: 0 }
-  let lop = 0
+  let lop = 0, ruleCut = 0
   for (const r of rows) {
     if (r.day < from || r.day > to) continue
     if (r.day < p.since || (p.exitDate && r.day > p.exitDate)) { c.notEmployedDays++; lop += 1; continue }
@@ -82,7 +102,10 @@ export function countDays(rows: AttRow[], p: { month: string; today: string; wee
       c.presentDays += t === 'Half Day' ? 0.5 : t === 'Short Day' ? 0 : 1
       if (t === 'Half Day') { c.halfDays++; work = 0.5 } else if (t === 'Short Day') { c.shortDays++; work = 0 } else work = 1
       if (t === 'No Check-Out') c.noCheckoutDays++
-      if (r.info.timing.lateMins > 0) c.lateDays++
+      if (r.info.timing.lateMins > 0) {
+        c.lateDays++
+        ruleCut += lateCutDays(lateRuleFor(p.rules.lateRules, p.userId ?? r.userId, r.info.timing.lateMins), r.info.timing.lateMins, shiftLength(r.shift))
+      }
     } else if (t === 'Marked Present') { c.presentDays++; work = 1 }
     if (off) continue // a weekly off or holiday is paid, worked or not
     const lv = r.leave?.hours ? null : r.leave // a special leave of some hours is not a day off (it excused late minutes)
@@ -95,10 +118,10 @@ export function countDays(rows: AttRow[], p: { month: string; today: string; wee
     if (!came && t !== 'Marked Present') c.absentDays += Math.max(0, missing - unpaidLeave)
     lop += missing
   }
-  c.lateLopDays = p.rules.latesPerHalfDay > 0 ? Math.floor(c.lateDays / p.rules.latesPerHalfDay) * 0.5 : 0
+  c.lateLopDays = p.rules.lateRules.length ? r2(ruleCut) : p.rules.latesPerHalfDay > 0 ? Math.floor(c.lateDays / p.rules.latesPerHalfDay) * 0.5 : 0
   lop += c.lateLopDays
-  c.lopDays = Math.min(c.monthDays, lop)
-  c.paidDays = Math.max(0, c.monthDays - c.lopDays)
+  c.lopDays = r2(Math.min(c.monthDays, lop))
+  c.paidDays = r2(Math.max(0, c.monthDays - c.lopDays))
   return c
 }
 
@@ -120,7 +143,61 @@ export function payOf(s: EarnParts & Pick<Salary, 'pf' | 'esi' | 'profTax' | 'td
 
 export async function payrollRules(tx: Tx, branchId: string): Promise<PayrollRules> {
   const [r] = await tx.select().from(hrPayrollSettings).where(eq(hrPayrollSettings.branchId, branchId))
-  return r ? { payDays: r.payDays === 'fixed30' ? 'fixed30' : 'calendar', latesPerHalfDay: Number(r.latesPerHalfDay) } : { ...DEFAULT_PAYROLL_RULES }
+  const lateRules = await lateRulesOf(tx, branchId)
+  return r ? { payDays: r.payDays === 'fixed30' ? 'fixed30' : 'calendar', latesPerHalfDay: Number(r.latesPerHalfDay), lateRules } : { ...DEFAULT_PAYROLL_RULES, lateRules }
+}
+
+/** A branch's late rules, in the order they were set. */
+export async function lateRulesOf(tx: Tx, branchId: string): Promise<LateRule[]> {
+  const rows = await tx.select().from(hrLateRules).where(eq(hrLateRules.branchId, branchId)).orderBy(hrLateRules.sortOrder, hrLateRules.fromMins)
+  return rows.map((x) => ({ id: x.id, fromMins: x.fromMins, toMins: x.toMins, deduct: x.deduct, cut: x.cut as LateCut, cutMinutes: x.cutMinutes, userIds: x.userIds ?? [] }))
+}
+
+const lateRuleInput = z.object({
+  fromMins: z.coerce.number().int('Minutes late: whole minutes').min(1, 'Minutes late start at 1').max(1440),
+  toMins: z.union([z.number(), z.string(), z.null()]).optional().transform((v) => (v === '' || v === null || v === undefined ? null : Number(v)))
+    .refine((v) => v === null || (Number.isInteger(v) && v >= 1 && v <= 1440), 'Up to: whole minutes, or empty for "and more"'),
+  deduct: z.boolean(),
+  cut: z.enum(['half_day', 'full_day', 'minutes', 'late_minutes']).default('half_day'),
+  cutMinutes: z.union([z.number(), z.string(), z.null()]).optional().transform((v) => (v === '' || v === null || v === undefined ? null : Number(v)))
+    .refine((v) => v === null || (Number.isInteger(v) && v >= 1 && v <= 1440), 'Minutes to cut: 1 to 1440'),
+  userIds: z.array(z.string().regex(UUID)).max(500).default([]),
+})
+export type LateRuleInput = z.input<typeof lateRuleInput>
+
+/**
+ * Saves the branch's late rules, all at once (payroll:update): ranges of minutes late, whether they cost anything and
+ * how much, and for whom (everyone, or the employees picked). Two rules for the same people may not cover the same minute.
+ */
+export async function saveLateRules(tx: Tx, actor: Actor, p: { branchId?: string | null; rules: LateRuleInput[] }) {
+  assertCan(actor, 'update', 'payroll')
+  const branchId = branchOf(actor, p.branchId)
+  if (!Array.isArray(p.rules) || p.rules.length > 40) throw new Error('At most 40 late rules')
+  const rules = p.rules.map((r) => lateRuleInput.parse(r))
+  rules.forEach((r, i) => {
+    const at = `Rule ${i + 1}`
+    if (r.toMins !== null && r.toMins < r.fromMins) throw new Error(`${at}: “up to” cannot be less than “from”`)
+    if (r.deduct && r.cut === 'minutes' && !r.cutMinutes) throw new Error(`${at}: how many minutes’ pay to cut`)
+    if (!r.deduct || r.cut !== 'minutes') r.cutMinutes = null
+    r.userIds = [...new Set(r.userIds)]
+  })
+  const ids = [...new Set(rules.flatMap((r) => r.userIds))]
+  if (ids.length) {
+    const mine = await tx.select({ id: hrEmployees.userId }).from(hrEmployees).where(and(eq(hrEmployees.branchId, branchId), inArray(hrEmployees.userId, ids)))
+    if (mine.length !== ids.length) throw new Error('A rule names someone who is not an employee of this branch')
+  }
+  // the same people (everyone, or one employee) may not have two rules for the same minute
+  const overlap = (a: LateRule | typeof rules[number], b: typeof a) => a.fromMins <= (b.toMins ?? 1440) && b.fromMins <= (a.toMins ?? 1440)
+  for (let i = 0; i < rules.length; i++) for (let j = i + 1; j < rules.length; j++) {
+    const a = rules[i], b = rules[j]
+    const same = (!a.userIds.length && !b.userIds.length) || a.userIds.some((x) => b.userIds.includes(x))
+    if (same && overlap(a, b)) throw new Error(`Rules ${i + 1} and ${j + 1} cover the same minutes late for the same people: make their minutes not overlap`)
+  }
+  const before = await lateRulesOf(tx, branchId)
+  await tx.delete(hrLateRules).where(eq(hrLateRules.branchId, branchId))
+  if (rules.length) await tx.insert(hrLateRules).values(rules.map((r, i) => ({ branchId, ...r, sortOrder: i, updatedBy: actor.userId })))
+  await audit(tx, actor, { action: 'update', entity: 'hr_late_rules', entityId: branchId, before, after: rules })
+  return lateRulesOf(tx, branchId)
 }
 
 export async function savePayrollRules(tx: Tx, actor: Actor, p: { branchId?: string | null; payDays: PayDays; latesPerHalfDay: number }) {
@@ -353,7 +430,7 @@ export async function preparePayroll(tx: Tx, actor: Actor, p: { month: string; b
   const keep = new Set<string>()
   for (const e of emps) {
     const s = e.salary!
-    const d = countDays(byEmp.get(e.userId) ?? [], { month, today, weeklyOff: att.weeklyOff, rules, since: e.since, exitDate: e.exitDate })
+    const d = countDays(byEmp.get(e.userId) ?? [], { month, today, weeklyOff: att.weeklyOff, rules, since: e.since, exitDate: e.exitDate, userId: e.userId })
     const prev = old.get(e.userId)
     let adj = { bonus: prev?.bonus ?? 0, otherDeduction: prev?.otherDeduction ?? 0 }
     let pay = payOf(s, d, adj)

@@ -7,7 +7,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
 import { branches, hrAttendance, hrEmployees, hrLeaves, hrLeaveTypes, hrSalaries, hrSettings, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
-import { adjustPayslip, deletePayroll, getPayslip, listSalaries, lockPayroll, myPayslips, payOf, payrollMonth, payrollSheet, payslipArt, payslipDesign, preparePayroll, savePayrollRules, savePayslipCompany, saveSalary, setPayslipStamp, unlockPayroll } from '../modules/hr/payroll'
+import { adjustPayslip, deletePayroll, getPayslip, listSalaries, lockPayroll, myPayslips, payOf, payrollMonth, payrollSheet, payslipArt, payslipDesign, preparePayroll, lateCutDays, lateRuleFor, saveLateRules, savePayrollRules, savePayslipCompany, saveSalary, setPayslipStamp, unlockPayroll } from '../modules/hr/payroll'
 import { payslipPdf } from '../lib/payslip-pdf'
 import { writeFileSync } from 'node:fs'
 import { dayInfo } from '../modules/hr/days'
@@ -123,6 +123,30 @@ async function main() {
       m = await payrollMonth(tx, hr, { month: MONTH })
       const s2b = m.slips.find((s) => s.userId === uE2.id)!
       check('working it out again keeps the bonus, deduction and note', s2b.bonus === 50_000 && s2b.otherDeduction === 100_000 && s2b.netPay === 1_400_000 - 50_000 && s2b.adjustNote === 'Diwali bonus, advance returned', String(s2b.netPay))
+      // ---- late rules (0145): ranges of minutes late, for everyone or picked employees -------------------------------
+      const everyone = { fromMins: 1, toMins: 20, deduct: false, cut: 'half_day' as const, cutMinutes: null, userIds: [] as string[] }
+      check('a rule for the person wins over an everyone rule', lateRuleFor([{ ...everyone, toMins: 60, deduct: true, cut: 'minutes', cutMinutes: 15 }, { ...everyone, fromMins: 21, toMins: 60, deduct: true, cut: 'half_day', userIds: [uE1.id] }], uE1.id, 30)?.cut === 'half_day')
+      check('cuts: half day 0.5, full day 1, 15 minutes of a 9-hour shift, the minutes late, no deduction 0',
+        lateCutDays({ ...everyone, deduct: true }, 30, 540) === 0.5 && lateCutDays({ ...everyone, deduct: true, cut: 'full_day' }, 30, 540) === 1
+        && lateCutDays({ ...everyone, deduct: true, cut: 'minutes', cutMinutes: 15 }, 30, 540) === 15 / 540 && lateCutDays({ ...everyone, deduct: true, cut: 'late_minutes' }, 54, 540) === 0.1 && lateCutDays(everyone, 30, 540) === 0)
+      await as(tx, e1)
+      await throws(tx, 'an employee cannot set late rules', () => saveLateRules(tx, e1, { rules: [everyone] }), /Forbidden/)
+      await as(tx, hr)
+      await throws(tx, 'two rules for the same people may not overlap', () => saveLateRules(tx, hr, { rules: [everyone, { ...everyone, fromMins: 15, toMins: 40 }] }), /cover the same minutes/)
+      await throws(tx, 'a rule cannot name someone of another branch', () => saveLateRules(tx, hr, { rules: [{ ...everyone, userIds: [uB.id] }] }), /not an employee of this branch/)
+      await throws(tx, 'cutting minutes needs how many', () => saveLateRules(tx, hr, { rules: [{ ...everyone, deduct: true, cut: 'minutes' }] }), /how many minutes/)
+      await saveLateRules(tx, hr, { rules: [everyone, { fromMins: 21, toMins: 45, deduct: true, cut: 'minutes', cutMinutes: 15, userIds: [] }] })
+      await preparePayroll(tx, hr, { month: MONTH })
+      let r1 = (await payrollMonth(tx, hr, { month: MONTH })).slips.find((x) => x.userId === uE1.id)!
+      check('rules replace "every 3 late days": 3 days 30 min late × 15 minutes’ pay = 0.08 day', Number(r1.lateLopDays) === 0.08 && Number(r1.paidDays) === 23.92, `${r1.lateLopDays} / ${r1.paidDays}`)
+      await saveLateRules(tx, hr, { rules: [everyone, { fromMins: 21, toMins: 45, deduct: true, cut: 'minutes', cutMinutes: 15, userIds: [] }, { fromMins: 21, toMins: 60, deduct: true, cut: 'half_day', cutMinutes: null, userIds: [uE1.id] }] })
+      await preparePayroll(tx, hr, { month: MONTH })
+      r1 = (await payrollMonth(tx, hr, { month: MONTH })).slips.find((x) => x.userId === uE1.id)!
+      check('a rule only for Emp1 (21-60 min: half a day): 3 late days cost 1.5 days', Number(r1.lateLopDays) === 1.5, String(r1.lateLopDays))
+      await saveLateRules(tx, hr, { rules: [] })
+      await preparePayroll(tx, hr, { month: MONTH })
+      r1 = (await payrollMonth(tx, hr, { month: MONTH })).slips.find((x) => x.userId === uE1.id)!
+      check('no rules again: back to every 3 late days = half a day', Number(r1.lateLopDays) === 0.5 && Number(r1.paidDays) === 23.5)
       const sheet = await payrollSheet(tx, hr, { month: MONTH })
       check('the CSV sheet has a line per payslip', sheet.csv.split('\r\n').length === 4)
 

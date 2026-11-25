@@ -1163,6 +1163,13 @@
       "when": 1796624000000,
       "tag": "0144_hr_employee_options",
       "breakpoints": true
+    },
+    {
+      "idx": 166,
+      "version": "7",
+      "when": 1796710400000,
+      "tag": "0145_hr_late_rules",
+      "breakpoints": true
     }
   ]
 }

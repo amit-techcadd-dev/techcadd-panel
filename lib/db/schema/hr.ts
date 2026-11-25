@@ -341,6 +341,22 @@ export const hrPayrollSettings = pgTable('hr_payroll_settings', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
+// A branch's late deduction rules (0145): minutes late (after the grace) from..to (null = and more) and what it costs:
+// nothing, half a day, a full day, some minutes' pay, or the minutes late. user_ids empty = everyone of the branch.
+export const hrLateRules = pgTable('hr_late_rules', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  branchId: uuid('branch_id').notNull().references(() => branches.id, { onDelete: 'cascade' }),
+  fromMins: smallint('from_mins').notNull(),
+  toMins: smallint('to_mins'),
+  deduct: boolean('deduct').notNull().default(true),
+  cut: text('cut').notNull().default('half_day'), // half_day | full_day | minutes | late_minutes
+  cutMinutes: smallint('cut_minutes'),
+  userIds: uuid('user_ids').array().notNull().default(sql`'{}'::uuid[]`),
+  sortOrder: smallint('sort_order').notNull().default(0),
+  updatedBy: uuid('updated_by').references(() => users.id),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('hr_late_rules_branch_idx').on(t.branchId)])
+
 // A month's payroll of a branch: a draft (made from attendance, adjusted), then locked (payslips released).
 export const hrPayrollRuns = pgTable('hr_payroll_runs', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -356,6 +372,7 @@ export const hrPayrollRuns = pgTable('hr_payroll_runs', {
 }, (t) => [uniqueIndex('hr_payroll_runs_month_uq').on(t.branchId, t.month, t.scope)])
 
 const days1 = (n: string) => numeric(n, { precision: 5, scale: 1, mode: 'number' })
+const days2 = (n: string) => numeric(n, { precision: 6, scale: 2, mode: 'number' }) // a late cut of some minutes is a part of a day (0145)
 export const hrPayslips = pgTable('hr_payslips', {
   id: uuid('id').primaryKey().defaultRandom(),
   runId: uuid('run_id').notNull().references(() => hrPayrollRuns.id, { onDelete: 'cascade' }),
@@ -369,8 +386,8 @@ export const hrPayslips = pgTable('hr_payslips', {
   designation: text('designation'),
   department: text('department'),
   monthDays: smallint('month_days').notNull(),
-  paidDays: days1('paid_days').notNull(),
-  lopDays: days1('lop_days').notNull(),
+  paidDays: days2('paid_days').notNull(),
+  lopDays: days2('lop_days').notNull(),
   presentDays: days1('present_days').notNull().default(0),
   absentDays: days1('absent_days').notNull().default(0),
   unpaidLeaveDays: days1('unpaid_leave_days').notNull().default(0),
@@ -378,7 +395,7 @@ export const hrPayslips = pgTable('hr_payslips', {
   halfDays: smallint('half_days').notNull().default(0),
   shortDays: smallint('short_days').notNull().default(0),
   lateDays: smallint('late_days').notNull().default(0),
-  lateLopDays: days1('late_lop_days').notNull().default(0),
+  lateLopDays: days2('late_lop_days').notNull().default(0),
   notEmployedDays: smallint('not_employed_days').notNull().default(0),
   noCheckoutDays: smallint('no_checkout_days').notNull().default(0),
   basic: integer('basic').notNull(),

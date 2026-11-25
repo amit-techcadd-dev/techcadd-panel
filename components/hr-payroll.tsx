@@ -5,21 +5,21 @@
 // Payslip design (payroll:update): the letterhead company and the stamp the salary slips print with.
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { usePathname } from 'next/navigation'
-import { AlertTriangle, ChevronLeft, ChevronRight, Download, FileText, Lock, Palette, Pencil, RefreshCw, Settings2, Stamp, Trash2, Unlock } from 'lucide-react'
-import { adjustPayslipAction, deletePayrollAction, lockPayrollAction, payrollSheetAction, payslipDesignAction, preparePayrollAction, savePayrollRulesAction, savePayslipCompanyAction, saveSalaryAction, setPayslipStampAction, unlockPayrollAction } from '@/app/hr-payroll-actions'
+import { AlertTriangle, ChevronLeft, ChevronRight, Clock, Download, FileText, Lock, Palette, Pencil, Plus, RefreshCw, Settings2, Stamp, Trash2, Unlock, Users, X } from 'lucide-react'
+import { adjustPayslipAction, deletePayrollAction, lockPayrollAction, payrollSheetAction, payslipDesignAction, preparePayrollAction, savePayrollRulesAction, saveLateRulesAction, savePayslipCompanyAction, saveSalaryAction, setPayslipStampAction, unlockPayrollAction } from '@/app/hr-payroll-actions'
 import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
 import { useNotify } from '@/components/panel-shell'
 import { Stat } from '@/components/summary-cards'
 import { inr } from '@/lib/money'
-import type { PayMode, PayrollMonth, PayslipDesign, PayslipRow, SalaryRow } from '@/modules/hr/payroll'
+import type { LateCut, LateRule, PayMode, PayrollMonth, PayslipDesign, PayslipRow, SalaryRow } from '@/modules/hr/payroll'
 
 const MODES: [PayMode, string][] = [['bank', 'Bank transfer'], ['cash', 'Cash'], ['upi', 'UPI'], ['cheque', 'Cheque']]
 
 const monthName = (ym: string) => new Date(`${ym}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
 const shiftMonth = (ym: string, n: number) => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7) }
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
-const days = (n: number | string) => { const v = Number(n); return Number.isInteger(v) ? String(v) : v.toFixed(1) }
+const days = (n: number | string) => { const v = Number(n); return Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100) }
 const rs = (paise: number) => String(paise / 100)
 
 export type PayrollCan = { update: boolean; create: boolean; approve: boolean; cancel: boolean; export: boolean }
@@ -31,6 +31,7 @@ export function HrPayrollPanel({ m, salaries, tab, can, isSuper = false }: { m: 
   const go = (p: { month?: string; tab?: string; scope?: string }) => router.push(`${path}?${new URLSearchParams({ month: p.month ?? m.month, tab: p.tab ?? tab, scope: p.scope ?? m.scope })}`)
   const [busy, start] = useTransition()
   const [rules, setRules] = useState(false)
+  const [lateRules, setLateRules] = useState(false)
   const [design, setDesign] = useState(false)
   const [editing, setEditing] = useState<SalaryRow | null>(null)
   const [adjusting, setAdjusting] = useState<PayslipRow | null>(null)
@@ -60,12 +61,13 @@ export function HrPayrollPanel({ m, salaries, tab, can, isSuper = false }: { m: 
         <div>
           <p className="eyebrow">HR / Payroll</p>
           <h1>Payroll · {monthName(m.month)}{m.scope === 'head' ? ' · under head office' : ''}</h1>
-          <p className="subheading">Pay is worked out from Staff Attendance: absent days, unpaid leave, half days (half a day’s pay) and short days (none) cost pay; weekly off, holidays and paid leave are paid{m.rules.latesPerHalfDay ? `; every ${m.rules.latesPerHalfDay} late days cost half a day` : ''}. A day’s pay is the month’s salary ÷ {m.rules.payDays === 'fixed30' ? '30' : 'the days of the month'}.</p>
+          <p className="subheading">Pay is worked out from Staff Attendance: absent days, unpaid leave, half days (half a day’s pay) and short days (none) cost pay; weekly off, holidays and paid leave are paid{m.rules.lateRules.length ? `; late days cost what the branch’s ${m.rules.lateRules.length} late rule${m.rules.lateRules.length === 1 ? '' : 's'} say` : m.rules.latesPerHalfDay ? `; every ${m.rules.latesPerHalfDay} late days cost half a day` : ''}. A day’s pay is the month’s salary ÷ {m.rules.payDays === 'fixed30' ? '30' : 'the days of the month'}.</p>
         </div>
         <div className="row-actions">
           <button type="button" className="filter-button icon-only" aria-label="Previous month" onClick={() => go({ month: shiftMonth(m.month, -1) })}><ChevronLeft size={16} /></button>
           <button type="button" className="filter-button icon-only" aria-label="Next month" disabled={m.month >= thisMonth} onClick={() => go({ month: shiftMonth(m.month, 1) })}><ChevronRight size={16} /></button>
           {can.update && <button type="button" className="filter-button" onClick={() => setRules(true)}><Settings2 size={15} /> Payroll rules</button>}
+          {can.update && <button type="button" className="filter-button" onClick={() => setLateRules(true)}><Clock size={15} /> Late rules</button>}
           {can.update && <button type="button" className="filter-button" onClick={() => setDesign(true)}><Palette size={15} /> Payslip design</button>}
           {can.export && run && <button type="button" className="filter-button" disabled={busy} onClick={download}><Download size={15} /> Download sheet</button>}
         </div>
@@ -181,6 +183,7 @@ export function HrPayrollPanel({ m, salaries, tab, can, isSuper = false }: { m: 
       )}
 
       {design && <DesignForm branchId={m.branchId} onClose={() => setDesign(false)} />}
+      {lateRules && <LateRulesForm m={m} people={salaries.map((x) => ({ userId: x.userId, name: x.name, empCode: x.empCode }))} onClose={() => setLateRules(false)} onSaved={() => { setLateRules(false); notify('Late rules saved. Work the draft out again to use them.'); router.refresh() }} />}
       {rules && <RulesForm m={m} onClose={() => setRules(false)} onSaved={() => { setRules(false); notify('Payroll rules saved. Work the draft out again to use them.'); router.refresh() }} />}
       {editing && <SalaryForm row={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); notify('Salary saved'); router.refresh() }} />}
       {adjusting && <AdjustForm slip={adjusting} onClose={() => setAdjusting(null)} onSaved={() => { setAdjusting(null); notify('Payslip changed'); router.refresh() }} />}
@@ -195,6 +198,71 @@ export function HrPayrollPanel({ m, salaries, tab, can, isSuper = false }: { m: 
       )}
       {unlocking && run && <UnlockForm onClose={() => setUnlocking(false)} onConfirm={(reason) => { setUnlocking(false); doIt(() => unlockPayrollAction(run.id, reason), 'Unlocked: payslips taken back until it is locked again') }} />}
     </section>
+  )
+}
+
+const CUTS: [LateCut, string][] = [['half_day', 'Half a day'], ['full_day', 'A full day'], ['minutes', 'Some minutes’ pay'], ['late_minutes', 'The minutes late']]
+type LateDraft = { fromMins: string; toMins: string; deduct: boolean; cut: LateCut; cutMinutes: string; userIds: string[] }
+
+/**
+ * The branch's late rules: ranges of minutes late, and for each whether it costs pay and how much (half a day, a full
+ * day, some minutes' pay, or the minutes late), for everyone or the employees picked.
+ */
+function LateRulesForm({ m, people, onClose, onSaved }: { m: PayrollMonth; people: { userId: string; name: string; empCode: string }[]; onClose: () => void; onSaved: () => void }) {
+  const toDraft = (r: LateRule): LateDraft => ({ fromMins: String(r.fromMins), toMins: r.toMins == null ? '' : String(r.toMins), deduct: r.deduct, cut: r.cut, cutMinutes: r.cutMinutes == null ? '' : String(r.cutMinutes), userIds: r.userIds })
+  const [list, setList] = useState<LateDraft[]>(m.rules.lateRules.length ? m.rules.lateRules.map(toDraft) : [
+    { fromMins: '1', toMins: '3', deduct: false, cut: 'half_day', cutMinutes: '', userIds: [] },
+    { fromMins: '4', toMins: '30', deduct: true, cut: 'minutes', cutMinutes: '15', userIds: [] },
+    { fromMins: '31', toMins: '', deduct: true, cut: 'half_day', cutMinutes: '', userIds: [] },
+  ])
+  const [picking, setPicking] = useState<number | null>(null)
+  const [err, setErr] = useState('')
+  const [busy, start] = useTransition()
+  const set = (i: number, p: Partial<LateDraft>) => setList(list.map((r, j) => (j === i ? { ...r, ...p } : r)))
+  const save = () => start(async () => {
+    setErr('')
+    const r = await saveLateRulesAction({ branchId: m.branchId, rules: list.map((x) => ({ ...x, fromMins: Number(x.fromMins) })) })
+    if (!r.ok) setErr(r.error); else onSaved()
+  })
+  const who = (ids: string[]) => (!ids.length ? 'Everyone' : ids.length <= 2 ? ids.map((id) => people.find((p) => p.userId === id)?.name ?? '?').join(', ') : `${ids.length} employees`)
+  return (
+    <Modal title="Late rules" onClose={onClose} wide>
+      <div style={{ display: 'grid', gap: 12 }}>
+        <p className="section-hint" style={{ margin: 0 }}>Set what being late costs, by minutes late (counted after the branch’s grace minutes). Each late day costs what its rule says; minutes late no rule covers cost nothing. A rule for picked employees wins over an “Everyone” rule. With rules here, “late days that cost half a day” (Payroll rules) is not used. Empty “up to” = and more.</p>
+        <div className="table-scroll"><table>
+          <thead><tr><th>Minutes late</th><th>Deduct?</th><th>How much</th><th>For</th><th></th></tr></thead>
+          <tbody>{list.map((r, i) => (
+            <tr key={i}>
+              <td><div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <input type="number" min={1} max={1440} style={{ width: 70 }} value={r.fromMins} onChange={(e) => set(i, { fromMins: e.target.value })} aria-label={`Rule ${i + 1} from minutes`} /> to
+                <input type="number" min={1} max={1440} style={{ width: 70 }} value={r.toMins} placeholder="more" onChange={(e) => set(i, { toMins: e.target.value })} aria-label={`Rule ${i + 1} up to minutes`} /> min</div></td>
+              <td><select value={r.deduct ? 'yes' : 'no'} onChange={(e) => set(i, { deduct: e.target.value === 'yes' })} aria-label={`Rule ${i + 1} deduct`}><option value="no">No</option><option value="yes">Yes</option></select></td>
+              <td>{r.deduct ? <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <select value={r.cut} onChange={(e) => set(i, { cut: e.target.value as LateCut })} aria-label={`Rule ${i + 1} how much`}>{CUTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+                {r.cut === 'minutes' && <><input type="number" min={1} max={1440} style={{ width: 70 }} value={r.cutMinutes} onChange={(e) => set(i, { cutMinutes: e.target.value })} aria-label={`Rule ${i + 1} minutes to cut`} /> min</>}
+              </div> : <span className="section-hint">Nothing</span>}</td>
+              <td><button type="button" className="filter-button" onClick={() => setPicking(i)}><Users size={14} /> {who(r.userIds)}</button></td>
+              <td><button type="button" className="filter-button icon-only" aria-label={`Remove rule ${i + 1}`} onClick={() => setList(list.filter((_, j) => j !== i))}><X size={14} /></button></td>
+            </tr>
+          ))}
+          {!list.length && <tr><td colSpan={5} style={{ color: '#8b98aa', padding: 12 }}>No rules: late days follow “late days that cost half a day” (Payroll rules).</td></tr>}</tbody>
+        </table></div>
+        <div><button type="button" className="filter-button" onClick={() => setList([...list, { fromMins: String(Math.max(1, ...list.map((x) => Number(x.toMins) || 0)) + (list.length ? 1 : 0)), toMins: '', deduct: true, cut: 'half_day', cutMinutes: '', userIds: [] }])}><Plus size={14} /> Add a rule</button></div>
+        {picking !== null && (
+          <div className="panel" style={{ padding: 12, display: 'grid', gap: 8 }}>
+            <strong>Rule {picking + 1} is for</strong>
+            <label className="checkbox-row"><input type="checkbox" checked={!list[picking].userIds.length} onChange={(e) => e.target.checked && set(picking, { userIds: [] })} /> Everyone of the branch</label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 4, maxHeight: 220, overflow: 'auto' }}>
+              {people.map((p) => <label key={p.userId} className="checkbox-row"><input type="checkbox" checked={list[picking].userIds.includes(p.userId)}
+                onChange={(e) => set(picking, { userIds: e.target.checked ? [...list[picking].userIds, p.userId] : list[picking].userIds.filter((x) => x !== p.userId) })} /> {p.name} <small>{p.empCode}</small></label>)}
+            </div>
+            <div><button type="button" className="button secondary" onClick={() => setPicking(null)}>Done</button></div>
+          </div>
+        )}
+        <Err msg={err} />
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button type="button" className="button primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save late rules'}</button></div>
+      </div>
+    </Modal>
   )
 }
 
@@ -215,7 +283,7 @@ function RulesForm({ m, onClose, onSaved }: { m: PayrollMonth; onClose: () => vo
             <option value="calendar">The month’s salary ÷ the days of that month (28 to 31)</option>
             <option value="fixed30">The month’s salary ÷ 30, every month</option>
           </select></label>
-        <label style={{ display: 'grid', gap: 4 }}><strong>Late days that cost half a day’s pay</strong>
+        <label style={{ display: 'grid', gap: 4 }}><strong>Late days that cost half a day’s pay</strong>{m.rules.lateRules.length > 0 && <small className="text-amber">Not used: this branch has its own Late rules.</small>}
           <input type="number" min={0} max={31} step={1} value={lates} onChange={(e) => setLates(e.target.value)} />
           <small className="section-hint">e.g. 3: every 3 late days in a month cost half a day. 0: late days cost nothing. A check-in within the branch’s grace minutes (Staff Attendance → HR rules) is not late.</small></label>
         <Err msg={err} />
