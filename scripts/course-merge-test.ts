@@ -73,6 +73,10 @@ async function main() {
       check('after: verify shows the kept name and its duration', v.found && v.course === keep.title && v.durationLabel === '3 months', v.found ? `${v.course} / ${v.durationLabel}` : '')
       const [frozen] = await tx.select().from(certificates).where(eq(certificates.verificationHash, hash))
       check('the issued certificate row itself is untouched', frozen.courseTitle === dup.title)
+      // corrected by hand (Edit / Correct) to that same old name: it prints as typed, not the kept course's name
+      await tx.execute(sql`insert into audit_logs (user_id, action, entity, entity_id) values (${sup.userId}, 'correct', 'certificate', ${frozen.id})`)
+      v = await verifyCertificateIn(tx, hash)
+      check('a name corrected by hand prints as typed, even a merged course’s name', v.found && v.course === dup.title, v.found ? v.course : '')
       throw new Rollback()
     })
   } catch (e) { if (!(e instanceof Rollback)) throw e }

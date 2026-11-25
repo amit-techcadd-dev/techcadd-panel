@@ -405,8 +405,11 @@ export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verific
         first: persons.firstName, last: persons.lastName, course: sql<string | null>`coalesce(${courses.title}, ${registrations.customCourseTitle})`, dept: departments.name, branch: branches.name,
         project: registrations.projectCertificate, joined: sql<string>`coalesce(${registrations.joiningDate}, ${registrations.enrollmentDate})::text`, ended: sql<string | null>`${registrations.expectedEndDate}::text`,
         weeks: sql<number | null>`coalesce(${courses.durationWeeks}, (${registrations.customCourse}->>'durationWeeks')::int)`, hours: registrations.courseHours, custom: registrations.customCourse, durValue: courses.durationValue, durUnit: courses.durationUnit,
-        // the name frozen at issue was a duplicate course since merged into this one: the kept name is shown
-        mergedName: sql<boolean>`exists (select 1 from courses m where m.merged_into = ${courses.id} and lower(trim(m.title)) = lower(trim(${c.courseTitle ?? ''})))`,
+        // the name frozen at issue was a duplicate course since merged into this one: the kept name is shown. Never for a
+        // name typed by hand: corrected (Edit / Correct) or asked for in the request, it prints as typed
+        mergedName: sql<boolean>`exists (select 1 from courses m where m.merged_into = ${courses.id} and lower(trim(m.title)) = lower(trim(${c.courseTitle ?? ''})))
+          and not exists (select 1 from audit_logs a where a.entity = 'certificate' and a.entity_id = ${c.id} and a.action in ('correct', 'correct_after_print', 'cert_fix_wording'))
+          and not exists (select 1 from certificate_requests q where q.id = ${c.requestId} and q.cert_course_title is not null)`,
         deptId: departments.id, headName: departments.headName,
         father: persons.fatherName, gender: persons.gender, regNo: registrations.regNo, mode: lookups.value,
       })
