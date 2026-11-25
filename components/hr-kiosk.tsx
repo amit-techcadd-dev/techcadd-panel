@@ -22,7 +22,7 @@ import { BlinkWatch, loadFaceId, look, sleep, snapshot, steadyNumbers, type Look
 import { ampm } from '@/modules/hr/days'
 
 const RESULT_MS = 5000
-type Shown = { ok: boolean; title: string; text: string; kind: 'in' | 'out' | 'done' | 'err'; note?: string }
+type Shown = { ok: boolean; title: string; text: string; kind: 'in' | 'out' | 'done' | 'err'; note?: string; photoUrl?: string; match?: string }
 type Person = { userId: string; name: string; designation: string | null; enrolledAt: string | null }
 const MATCH_TEXT = { strong: 'Strong match', good: 'Good match', fair: 'Matched' } as const
 
@@ -112,7 +112,7 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
   useEffect(() => () => { if (matched?.photoUrl) URL.revokeObjectURL(matched.photoUrl) }, [matched])
 
   const reset = () => { run.current++; setPhase('id'); setMatched(null); setHint(''); setGuide(null); setWho(''); setBusy(false) }
-  const show = (s: Shown) => { reset(); setShown(s); setTimeout(() => setShown(null), RESULT_MS) }
+  const show = (s: Shown) => { reset(); setShown(s); setTimeout(() => { setShown(null); if (s.photoUrl) URL.revokeObjectURL(s.photoUrl) }, RESULT_MS) }
 
   /** Steps 2 and 3: the face (matched on the server with the ID typed), then the blink; then saved. */
   async function faceSteps(code: string) {
@@ -177,7 +177,9 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
       if (where.current) { sd.set('lat', String(where.current.lat)); sd.set('lng', String(where.current.lng)) }
       const s = await faceTapAction(sd)
       if (!live()) return
-      show(s.ok ? { ok: true, kind: s.result === 'IN' ? 'in' : 'out', title: `Attendance done · ${s.name}`, text: `${s.result === 'IN' ? 'Checked in' : 'Checked out'} at ${ampm(s.time)}` }
+      // the picture taken stays on the result (its own copy: the match card's is let go)
+      const photoUrl = m.photo ? URL.createObjectURL(m.photo) : undefined
+      show(s.ok ? { ok: true, kind: s.result === 'IN' ? 'in' : 'out', title: `Attendance done · ${s.name}`, text: `${s.result === 'IN' ? 'Checked in' : 'Checked out'} at ${ampm(s.time)}`, photoUrl, match: m.match ? MATCH_TEXT[m.match] : undefined }
         : { ok: false, kind: s.result ? 'done' : 'err', title: s.result ? (s.name ?? 'Already marked') : 'Not marked', text: s.message })
     } catch (e) {
       if (live()) show({ ok: false, kind: 'err', title: 'Not marked', text: e instanceof Error ? e.message : 'Please try again.' })
@@ -247,7 +249,8 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
         <div className="hrk-side">
           {shown ? (
             <div className={`hrk-result ${shown.kind}`} role="alert">
-              {shown.kind === 'err' ? <XCircle size={56} /> : shown.kind === 'in' ? <LogIn size={56} /> : shown.kind === 'out' ? <LogOut size={56} /> : <CheckCircle2 size={56} />}
+              {shown.photoUrl ? <img src={shown.photoUrl} alt="" className="hrk-shot" /> : shown.kind === 'err' ? <XCircle size={56} /> : shown.kind === 'in' ? <LogIn size={56} /> : shown.kind === 'out' ? <LogOut size={56} /> : <CheckCircle2 size={56} />}
+              {shown.ok && <p className="hrk-match"><BadgeCheck size={22} /> Face matched{shown.match ? ` · ${shown.match}` : ''}</p>}
               <h2>{shown.title}</h2><p>{shown.text}</p>
               {shown.note && <p className="hrk-note"><Smartphone size={18} /> {shown.note}</p>}
             </div>

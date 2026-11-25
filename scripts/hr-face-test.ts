@@ -216,9 +216,9 @@ async function main() {
       const swapped = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'out', descriptor: again(f5), liveness: live }, null, { token: pre.preview!.token })
       check('Submit of a check-in ticket as a check-out: refused', !swapped.ok)
       const newLight = shifted(f5)
-      const sub = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'in', descriptor: newLight, liveness: live }, null, { token: pre.preview!.token, lat: 30.7047, lng: 76.718 })
+      const sub = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'in', descriptor: newLight, liveness: live }, { data: Buffer.from('test-jpeg'), mime: 'image/jpeg' }, { token: pre.preview!.token, lat: 30.7047, lng: 76.718 })
       const [r5] = await tx.select().from(hrAttendance).where(sql`${hrAttendance.userId} = ${u5.id}`)
-      check('Submit: checked in, at the scan’s time, with the location', sub.ok && sub.result === 'IN' && r5.inLat != null && r5.inDeviceId === t2.id, sub.message)
+      check('Submit: checked in, at the scan’s time, with the location and the picture (Staff Attendance shows it)', sub.ok && sub.result === 'IN' && r5.inLat != null && r5.inDeviceId === t2.id && r5.inPhotoId != null, sub.message)
       const lr = (await tx.execute<{ n: number }>(sql`select jsonb_array_length(learned) as n from hr_face_profiles where user_id = ${u5.id}`)).rows[0]?.n
       check('learning: a strong match in new light is kept with the profile (and matches next time)', sub.ok && (sub.distance ?? 1) > 0.12 && (sub.distance ?? 1) < 0.38 && lr === 1, `${sub.distance} ${lr}`)
       const pre2 = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'out', descriptor: again(f5), liveness: live }, null, { preview: true })
