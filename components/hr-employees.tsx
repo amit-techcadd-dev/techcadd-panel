@@ -164,6 +164,8 @@ export function EmployeeForm({ row, isSuper, can, onClose, onDone }: {
   })
   return (
     <Modal title={`${row.name} · ${row.empCode}`} onClose={onClose} wide>
+      {/* head office: take the employee under admin (HR no longer sees them) or give them back - on every tab */}
+      {isSuper && <div style={{ marginBottom: 12 }}><HeadOfficeSwitch row={row} onDone={onDone} /></div>}
       {tabs.length > 1 && (
         <div className="row-actions" role="tablist" style={{ marginBottom: 12 }}>
           {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'button primary' : 'filter-button'} onClick={() => setTab(k)}>{l}</button>)}
@@ -189,7 +191,6 @@ export function EmployeeForm({ row, isSuper, can, onClose, onDone }: {
           </div>
           <label className="checkbox-row" style={{ marginTop: 10, whiteSpace: 'normal' }}><input type="checkbox" checked={manager} disabled={!editFields} onChange={(e) => setManager(e.target.checked)} />
             <span><strong>Manager</strong>: can give tasks to everyone of their branch (Tasks → Give a task).</span></label>
-          {isSuper && <HeadOfficeSwitch row={row} onDone={onDone} />}
           <Err msg={err} />
           <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button>{(can.update || can.leave) && <button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save'}</button>}</div>
         </form>
@@ -511,7 +512,7 @@ function HeadOfficeSwitch({ row, onDone }: { row: EmployeeRow; onDone: () => voi
     onDone()
   })
   return (
-    <div style={{ marginTop: 14, border: '1px solid rgba(74,74,244,0.35)', borderRadius: 10, padding: 12, display: 'grid', gap: 6, fontSize: 13 }}>
+    <div style={{ border: '1px solid rgba(74,74,244,0.35)', borderRadius: 10, padding: 12, display: 'grid', gap: 6, fontSize: 13 }}>
       <strong>{row.headOffice ? 'Under admin (core employee)' : 'Branch employee'}</strong>
       <span className="section-hint" style={{ whiteSpace: 'normal' }}>{row.headOffice
         ? 'Only head office sees them: HR, the branch manager and the rest of the branch no longer see their profile, attendance, leaves, corrections, personal file, salary or payslips (Payroll → Core employees). They still mark attendance on the branch tablet and see their own My HR.'

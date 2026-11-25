@@ -14,7 +14,7 @@ import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
 import { useNotify } from '@/components/panel-shell'
 import { Stat } from '@/components/summary-cards'
-import type { AttReport, AttRow } from '@/modules/hr/attendance'
+import type { AttReport, AttRow, CoreToday } from '@/modules/hr/attendance'
 import { ampm, duration, formatShift, inRemark, outRemark, type Tone } from '@/modules/hr/days'
 
 type Can = { times: boolean; present: boolean; approve: boolean; tap: boolean; plan: boolean; leave: boolean; export: boolean }
@@ -47,7 +47,7 @@ function presets(today: string): [string, string, string][] {
 
 const mapUrl = (l: { lat: number; lng: number }) => `https://www.google.com/maps?q=${l.lat.toFixed(6)},${l.lng.toFixed(6)}`
 
-export function HrAttendancePanel({ report: r, branches, isSuper, can }: { report: AttReport; branches: Opt[]; isSuper: boolean; can: Can }) {
+export function HrAttendancePanel({ report: r, branches, isSuper, can, core = [] }: { report: AttReport; branches: Opt[]; isSuper: boolean; can: Can; core?: CoreToday[] }) {
   const router = useNavRouter()
   const notify = useNotify()
   const path = usePathname()
@@ -166,6 +166,14 @@ export function HrAttendancePanel({ report: r, branches, isSuper, can }: { repor
       {editing && <EditTimes row={editing} isSuper={isSuper} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m); router.refresh() }} />}
       {presenting && <MarkPresent row={presenting.row} undo={presenting.undo} canApprove={can.approve} onClose={() => setPresenting(null)} onDone={(m) => { setPresenting(null); notify(m); router.refresh() }} />}
       {calendar && <MonthCalendar userId={calendar.userId} name={calendar.name} start={r.to.slice(0, 7)} onClose={() => setCalendar(null)} />}
+      {core.length > 0 && (
+        <div className="panel" style={{ padding: 14, marginTop: 14 }}>
+          <div className="panel-header" style={{ padding: 0, marginBottom: 8 }}><div><h2>Under admin · today</h2><span>Employees head office looks after: only whether they are in today ({core.filter((c) => c.present).length} of {core.length}).</span></div></div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {core.map((c) => <span key={c.userId} className={`status-badge ${c.present ? 'status-green' : 'status-amber'}`} title={c.empCode}>{c.name} · {c.present ? 'Present today' : 'Not in yet'}</span>)}
+          </div>
+        </div>
+      )}
       {rules && r.rules && <RulesForm rules={r.rules} isSuper={isSuper} can={can} onClose={() => setRules(false)} onChanged={() => router.refresh()} />}
       {tapping && <ManualTap employees={r.employees} onClose={() => setTapping(false)} onDone={(m) => { setTapping(false); notify(m); router.refresh() }} />}
     </section>

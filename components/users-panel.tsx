@@ -137,7 +137,7 @@ export function UsersPanel({ rows, hr = [], hrCan, today = '', roles, branches, 
       </div>
       {adding && <StaffForm roles={addable} branches={branches} isSuper={isSuper} defaultBranch={actingBranchId} onClose={() => setAdding(false)} onCreated={(c) => { setAdding(false); setCreated(c) }} canStaffLogins={canStaffLogins || canPartner} canHr={canHr} canLeave={canLeave} canPay={canPay} presetCard={presetCard} />}
       {branching && <BranchesForm user={branching} branches={branches} onClose={() => setBranching(null)} notify={notify} onChanged={() => router.refresh()} />}
-      {hrEdit && hrCan && <EmployeeForm row={hrEdit} can={hrCan} onClose={() => setHrEdit(null)} onDone={() => { setHrEdit(null); router.refresh() }} />}
+      {hrEdit && hrCan && <EmployeeForm row={hrEdit} can={hrCan} isSuper={isSuper} onClose={() => setHrEdit(null)} onDone={() => { setHrEdit(null); router.refresh() }} />}
       {hrShifts && <ShiftDays emp={hrShifts} today={today} onClose={() => setHrShifts(null)} />}
       {editing && <RolesForm user={editing} roles={grantable} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
       {resetInfo && (

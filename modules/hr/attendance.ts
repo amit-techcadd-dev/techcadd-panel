@@ -237,6 +237,19 @@ export async function deleteDay(tx: Tx, actor: Actor, p: { userId: string; day: 
   return { name: e.name, day: p.day }
 }
 
+export type CoreToday = { userId: string; name: string; empCode: string; present: boolean }
+/**
+ * The branch's employees under admin (core, hidden from HR): only whether they are present today - no times, pictures
+ * or anything else (staff:read; head office: any branch).
+ */
+export async function coreToday(tx: Tx, actor: Actor, branchId: string | null): Promise<CoreToday[]> {
+  if (!can(actor, 'read', 'staff')) return []
+  const b = actor.role === 'super_admin' ? branchId : actor.branchId
+  if (!b || !UUID.test(b)) return []
+  const res = await tx.execute<{ user_id: string; name: string; emp_code: string; present: boolean }>(sql`select * from hr_core_today(${b}::uuid, app_is_super())`)
+  return res.rows.map((r) => ({ userId: r.user_id, name: r.name, empCode: r.emp_code, present: !!r.present }))
+}
+
 /**
  * Resets a branch's attendance (head office only): it starts afresh from a day. Every record of the branch before that
  * day is deleted and its waiting corrections are closed; days before it are no longer counted anywhere (not absent in

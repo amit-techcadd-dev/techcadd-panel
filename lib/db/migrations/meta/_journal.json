@@ -1198,6 +1198,13 @@
       "when": 1797056000000,
       "tag": "0149_task_manager_all_branches",
       "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1797142400000,
+      "tag": "0150_hr_core_today",
+      "breakpoints": true
     }
   ]
 }

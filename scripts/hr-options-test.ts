@@ -8,7 +8,7 @@ import { db, pool } from '../lib/db/client'
 import { branches, hrAttendance, hrEmployees, hrLeaves, hrSettings, userRoles, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { todayIST } from '../lib/ist'
-import { kioskTap, resetAttendance } from '../modules/hr/attendance'
+import { coreToday, kioskTap, resetAttendance } from '../modules/hr/attendance'
 import { dayInfo, leaveYearLabel, leaveYearOf, monthsEarned, reportLateness } from '../modules/hr/days'
 import { setHeadOffice, updateEmployee } from '../modules/hr/employees'
 import { listUsers } from '../modules/users/service'
@@ -189,6 +189,14 @@ async function main() {
       check('…head office does, the branch tablet does (to mark attendance), they see themselves', (await seen(head)) && (await seen(kiosk)) && (await seen({ userId: uF.id, role: 'employee', branchId: a.id })))
       await as(tx, hr)
       check('…not in HR’s Users & Staff either', !(await listUsers(tx, hr)).some((x) => x.id === uF.id))
+      check('…HR sees only whether they are present today: not yet', (await coreToday(tx, hr, null)).some((c) => c.userId === uF.id && !c.present))
+      await tx.execute(sql`reset role`)
+      await tx.insert(hrAttendance).values({ userId: uF.id, branchId: a.id, day: today, checkIn: '09:05:00', inSource: 'face' }).onConflictDoUpdate({ target: [hrAttendance.userId, hrAttendance.day], set: { checkIn: '09:05:00' } })
+      await as(tx, hr)
+      const ct = (await coreToday(tx, hr, null)).find((c) => c.userId === uF.id)
+      check('…present once they check in, with no time given to HR', !!ct?.present && !('checkIn' in (ct ?? {})) && (await tx.execute(sql`select 1 from hr_attendance where user_id = ${uF.id}`)).rows.length === 0)
+      await as(tx, emp)
+      check('…an employee without "See" on attendance gets nothing', (await coreToday(tx, emp, null)).length === 0)
       throw new Rollback()
     })
   } catch (e) {
