@@ -1,5 +1,5 @@
 'use client'
-// Print Certificates (Documents): the printing queue. Every certificate issued shows up here as "To print"; the
+// Print Certificates (Documents): the printing queue. A certificate shows up here as "To print" once it is locked; the
 // Download button fetches its PDF and, as the download goes out, the server marks it printed (when, by whom). A student
 // with a project certificate has two to print, each marked on its own. Filters and search live in the address.
 import { useState } from 'react'
@@ -107,7 +107,7 @@ export function PrintDesk({ data: d, filters, page = 0, size = 25, canPrint, can
         <div>
           <p className="eyebrow">Documents / Print Certificates</p>
           <h1>Print certificates</h1>
-          <p className="subheading">Every certificate issued shows up here to print. Download it to print: the download marks it printed by itself, with the time and who printed it. Printed ones move to Printed and can be downloaded again.</p>
+          <p className="subheading">A certificate shows up here once it is locked (whoever issues it locks it when everything on it is right; until then it can still be corrected). Download it to print: the download marks it printed by itself, with the time and who printed it. Printed ones move to Printed and can be downloaded again.</p>
         </div>
       </div>
 

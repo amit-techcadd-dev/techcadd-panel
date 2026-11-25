@@ -1,4 +1,5 @@
-// Print Certificates: the printing queue. Every certificate issued (not revoked) shows up here; downloading it to print
+// Print Certificates: the printing queue. A certificate shows up here once it is locked (the issuer locks it when
+// everything on it is right; until then it can still be corrected, so it is not printed). Downloading it to print
 // records a row in certificate_prints, and that is what marks it printed (when, by whom, how many times). A registration
 // with a project certificate has two to print: the course one and the project one, each marked on its own.
 // RLS scopes the rows to the branch; head office sees every branch (or the one picked in the sidebar).
@@ -28,7 +29,8 @@ const LIMIT = 100 // most rows on one page
 function queueWhere(q: { q?: string; branchId: string | null }): SQL {
   const term = q.q?.trim()
   const like = term ? `%${term.replace(/[%_\\]/g, (c) => `\\${c}`)}%` : null
-  const where: SQL[] = [sql`not ce.is_revoked`, sql`(${q.branchId}::uuid is null or ce.branch_id = ${q.branchId}::uuid)`]
+  // only locked ones: an unlocked certificate may still be corrected (course name, dates...), so it is not printed yet
+  const where: SQL[] = [sql`not ce.is_revoked`, sql`ce.locked_at is not null`, sql`(${q.branchId}::uuid is null or ce.branch_id = ${q.branchId}::uuid)`]
   if (like) where.push(sql`(p.first_name || ' ' || coalesce(p.last_name, '') ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like} or ce.cert_no ilike ${like})`)
   return sql.join(where, sql` and `)
 }
@@ -88,7 +90,7 @@ export async function printQueue(tx: Tx, actor: Actor, q: { status?: string; q?:
 /** Certificates waiting to be printed (for "My day" and the bell). */
 export async function waitingToPrint(tx: Tx): Promise<number> {
   const [r] = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from certificates ce join registrations r on r.id = ce.registration_id
-    where not ce.is_revoked and (not exists (select 1 from certificate_prints x where x.certificate_id = ce.id and x.kind = 'course')
+    where not ce.is_revoked and ce.locked_at is not null and (not exists (select 1 from certificate_prints x where x.certificate_id = ce.id and x.kind = 'course')
       or (r.project_certificate and not exists (select 1 from certificate_prints x where x.certificate_id = ce.id and x.kind = 'project')))`)).rows
   return Number(r?.n ?? 0)
 }
@@ -101,11 +103,12 @@ export async function certificateToPrint(tx: Tx, actor: Actor, certificateId: st
 
 async function findToPrint(tx: Tx, certificateId: string, kind: PrintKind) {
   if (!/^[0-9a-f-]{36}$/i.test(certificateId)) throw new Error('Certificate not found')
-  const [c] = (await tx.execute<{ id: string; branch_id: string; cert_no: string; hash: string; is_revoked: boolean; project: boolean }>(sql`
-    select ce.id, ce.branch_id, ce.cert_no, ce.verification_hash as hash, ce.is_revoked, r.project_certificate as project
+  const [c] = (await tx.execute<{ id: string; branch_id: string; cert_no: string; hash: string; is_revoked: boolean; project: boolean; locked: boolean }>(sql`
+    select ce.id, ce.branch_id, ce.cert_no, ce.verification_hash as hash, ce.is_revoked, r.project_certificate as project, (ce.locked_at is not null) as locked
     from certificates ce join registrations r on r.id = ce.registration_id where ce.id = ${certificateId}`)).rows
   if (!c) throw new Error('Certificate not found')
   if (c.is_revoked) throw new Error('This certificate was revoked: it is not printed')
+  if (!c.locked) throw new Error('This certificate is not locked yet: whoever issues it locks it once it is right, then it can be printed')
   if (kind === 'project' && !c.project) throw new Error('This student has no project certificate')
   return { id: c.id, branchId: c.branch_id, certNo: c.cert_no, hash: c.hash }
 }

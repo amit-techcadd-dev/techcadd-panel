@@ -7,6 +7,7 @@ import { certHash } from '../lib/certificate-hash'
 import { durationLabel, weeksOf } from '../lib/course-duration'
 import { createCourse, listCourses, mergeCourses, updateCourseDetails } from '../modules/catalog/service'
 import { verifyCertificateIn } from '../modules/certificates/service'
+import { certificateForEdit, editCertificate } from '../modules/certificates/edit'
 import { createRegistration } from '../modules/registrations/service'
 
 class Rollback extends Error {}
@@ -74,7 +75,15 @@ async function main() {
       const [frozen] = await tx.select().from(certificates).where(eq(certificates.verificationHash, hash))
       check('the issued certificate row itself is untouched', frozen.courseTitle === dup.title)
       // corrected by hand (Edit / Correct) to that same old name: it prints as typed, not the kept course's name
-      await tx.execute(sql`insert into audit_logs (user_id, action, entity, entity_id) values (${sup.userId}, 'correct', 'certificate', ${frozen.id})`)
+      await applyTenant(tx, sup)
+      const ed = await certificateForEdit(tx, sup, frozen.id)
+      await editCertificate(tx, sup, frozen.id, { ...ed, toolsLabel: 'Tools', courseTitle: 'Certificate Course in Basic Computer' })
+      await tx.execute(sql`reset role`)
+      v = await verifyCertificateIn(tx, hash)
+      check('Edit: a new course name prints on the certificate', v.found && v.course === 'Certificate Course in Basic Computer', v.found ? v.course : '')
+      await applyTenant(tx, sup)
+      await editCertificate(tx, sup, frozen.id, { ...ed, toolsLabel: 'Tools', courseTitle: dup.title })
+      await tx.execute(sql`reset role`)
       v = await verifyCertificateIn(tx, hash)
       check('a name corrected by hand prints as typed, even a merged course’s name', v.found && v.course === dup.title, v.found ? v.course : '')
       throw new Rollback()

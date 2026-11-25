@@ -111,7 +111,9 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: CertDeskQuery): P
     left join lateral (select max(x.printed_at)::text as at from certificate_prints x where x.certificate_id = ce.id and x.kind = 'course') pr on true`
 
   const rows = (await tx.execute<Record<string, unknown>>(sql`
-    select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, coalesce(co.title, r.custom_course_title, '—') as course, br.name as branch,
+    select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone,
+      -- an issued certificate: the course name it prints (corrected in Edit / Correct), else the course's
+      coalesce(case when ce.id is not null and not ce.is_revoked then ce.course_title end, co.title, r.custom_course_title, '—') as course, br.name as branch,
       coalesce(r.joining_date, r.enrollment_date)::text as joined, r.expected_end_date::text as expected_end, ${complete} as complete, r.project_certificate,
       r.total_fee, coalesce(fb.balance, 0)::bigint as balance, coalesce(fb.charged - fb.discounted - fb.balance, 0)::bigint as paid,
       (r.expected_end_date - ${q.today}::date) as days_left,
