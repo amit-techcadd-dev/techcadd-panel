@@ -2771,3 +2771,55 @@ tbody tr.row-picked td, .table-scroll tbody tr.row-picked td:last-child { backgr
 @media (max-width: 380px) { .pt-fees-nums strong, .pt-att-nums strong { font-size: 14px; } }
 /* the profile pop-up on a phone: its buttons (Later / Save) stay in sight at the bottom while the step scrolls */
 @media (max-width: 640px) { .pt-pop .pf-foot { position: sticky; bottom: -22px; z-index: 2; margin: 16px -22px -22px; padding: 12px 22px calc(14px + env(safe-area-inset-bottom)); background: #f4f5fbf2; backdrop-filter: blur(6px); border-top: 1px solid var(--pt-line); } .pt-pop-bg { padding: 10px; } .pt-pop { max-height: calc(100dvh - 20px); padding: 18px 22px 22px; } }
+
+/* ---- Form fields everywhere in the panel ---------------------------------------------------------------------------
+   Tailwind's reset takes the border and background off every input, select and textarea, so a field without its own
+   style showed no edge at all (search boxes, filters, task and tablet forms, settings). Here, in the base layer, every
+   field in the panel and its dialogs gets a visible border, a focus ring, a clear disabled look; checkboxes and radios
+   a real size and the brand colour; date fields a calendar button that is easy to hit. A screen's own field styles
+   (unlayered CSS, Tailwind classes, inline styles) still win, so nothing designed on purpose changes. */
+@layer base {
+  :where(.main-content, .modal-backdrop) :is(input, select, textarea):where(:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden'], [type='submit'], [type='button'], [type='image'])) {
+    border: 1px solid #cdd2ea; border-radius: 10px; background-color: #fff; color: var(--ink);
+    min-height: 38px; padding: 0 12px; font-size: 13.5px; outline: none;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  :where(.main-content, .modal-backdrop) textarea { padding: 9px 12px; line-height: 1.45; min-height: 64px; }
+  :where(.main-content, .modal-backdrop) select { padding-right: 28px; cursor: pointer; }
+  :where(.main-content, .modal-backdrop) :is(input, select, textarea):hover:not(:disabled):not(:focus) { border-color: #aeb5dc; }
+  :where(.main-content, .modal-backdrop) :is(input, select, textarea):focus-visible { border-color: var(--indigo); box-shadow: 0 0 0 3px #4a4af42e; }
+  :where(.main-content, .modal-backdrop) :is(input, select, textarea)::placeholder { color: #9aa1bd; opacity: 1; }
+  :where(.main-content, .modal-backdrop) :is(input, select, textarea):disabled { background-color: #f1f2f8; color: #8a90ad; border-color: #e1e4f0; cursor: not-allowed; }
+  :where(.main-content, .modal-backdrop) :is(input, textarea):read-only:not([type='date'], [type='time'], [type='datetime-local']) { background-color: #f7f8fc; }
+  /* dates and times: the browser's calendar / clock button visible, in the brand colour, easy to tap */
+  :where(.main-content, .modal-backdrop) input:is([type='date'], [type='time'], [type='datetime-local'], [type='month'], [type='week']) { font-variant-numeric: tabular-nums; min-width: 150px; }
+  :where(.main-content, .modal-backdrop) input:is([type='date'], [type='time'], [type='datetime-local'], [type='month'], [type='week'])::-webkit-calendar-picker-indicator {
+    cursor: pointer; padding: 4px; border-radius: 6px; opacity: .85;
+    filter: invert(27%) sepia(89%) saturate(3600%) hue-rotate(236deg) brightness(95%);
+  }
+  :where(.main-content, .modal-backdrop) input:is([type='date'], [type='time'], [type='datetime-local'])::-webkit-calendar-picker-indicator:hover { background-color: #eef0ff; opacity: 1; }
+  /* checkboxes and radios: a real size, the brand colour, a visible focus */
+  :where(.main-content, .modal-backdrop) input:is([type='checkbox'], [type='radio']) {
+    width: 18px; height: 18px; min-height: 0; margin: 0 6px 0 0; padding: 0; flex: none; vertical-align: middle; cursor: pointer; accent-color: var(--indigo);
+  }
+  :where(.main-content, .modal-backdrop) input:is([type='checkbox'], [type='radio']):focus-visible { outline: 2px solid var(--indigo); outline-offset: 2px; }
+  :where(.main-content, .modal-backdrop) input:is([type='checkbox'], [type='radio']):disabled { cursor: not-allowed; opacity: .55; }
+  /* a label holding a checkbox or radio: the box and its words side by side, the whole line clickable */
+  :where(.main-content, .modal-backdrop) label:has(> input:is([type='checkbox'], [type='radio'])) { cursor: pointer; }
+  :where(.main-content, .modal-backdrop) input[type='file'] { font-size: 13px; }
+  :where(.main-content, .modal-backdrop) input[type='file']::file-selector-button {
+    margin-right: 10px; padding: 7px 12px; border: 1px solid #cdd2ea; border-radius: 9px; background: #f5f6ff; color: var(--ink); font-weight: 600; cursor: pointer;
+  }
+  :where(.main-content, .modal-backdrop) input[type='file']::file-selector-button:hover { background: #eef0ff; border-color: #aeb5dc; }
+}
+/* the panel's own date field (components/date-input.tsx) draws its calendar button: keep the browser's hidden there */
+.date-field input::-webkit-calendar-picker-indicator { display: none; }
+/* a checkbox row: box and words aligned, wrapping words */
+.checkbox-row { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; }
+.checkbox-row input[type='checkbox'], .checkbox-row input[type='radio'] { width: 18px; height: 18px; flex: none; margin: 0; accent-color: var(--indigo); }
+/* Form styles that make every input a full-width block (.wl-form, .col-controls, .te-name, .plan-line, .pt-form...) also
+   caught checkboxes and radios, which then sat on a line of their own above their words: they keep their own size. */
+:is(.wl-form, .col-controls, .te-name, .plan-line, .pt-form, .form-grid, .full-label) input:is([type='checkbox'], [type='radio']) {
+  display: inline-block; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; flex: none; vertical-align: middle; accent-color: var(--indigo); box-shadow: none;
+}
+:is(.wl-form, .col-controls, .form-grid) label.checkbox-row { display: inline-flex; gap: 8px; align-items: center; font-weight: 500; }
