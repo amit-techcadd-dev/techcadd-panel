@@ -16,6 +16,8 @@ import { todayIST } from '@/lib/ist'
 import { resetAttendance } from './attendance'
 import { branchRules } from './core'
 
+const tomorrowIST = () => new Date(Date.parse(`${todayIST()}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+
 export type ResetParts = { attendance?: boolean; leaves?: boolean; tasks?: boolean; reports?: boolean; payroll?: boolean }
 const UUID = /^[0-9a-f-]{36}$/i
 
@@ -23,7 +25,8 @@ export async function resetHrData(tx: Tx, actor: Actor, p: { branchId: string; f
   if (actor.role !== 'super_admin') throw new Error('Forbidden: only head office resets HR data')
   assertCan(actor, 'times', 'staff')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(p.from)) throw new Error('Pick the day to start from')
-  if (p.from > todayIST()) throw new Error('The start day cannot be after today')
+  // tomorrow = everything so far (today too) is reset
+  if (p.from > tomorrowIST()) throw new Error('The start day can be tomorrow at the latest (tomorrow = reset everything so far, today too)')
   if ((p.confirm ?? '').trim().toUpperCase() !== 'RESET') throw new Error('Type RESET to confirm')
   const parts = p.parts ?? {}
   if (!Object.values(parts).some(Boolean)) throw new Error('Tick what to reset')

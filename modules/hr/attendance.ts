@@ -14,6 +14,8 @@ import { ampm, countedRecord, daysBetween, dayInfo, duration, normalizeCard, for
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 const UUID = /^[0-9a-f-]{36}$/i
 /** At most this many days in one sheet (one row per employee per day). */
+const tomorrowIST = () => new Date(Date.parse(`${todayIST()}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+
 export const MAX_DAYS = 62
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
@@ -295,13 +297,16 @@ export async function resetAttendance(tx: Tx, actor: Actor, p: { branchId: strin
     return { branch: br.name, from: null, deleted: 0 }
   }
   if (!ISO.test(p.from)) throw new Error('Pick the day attendance starts from')
-  if (p.from > todayIST()) throw new Error('The start day cannot be after today')
+  // tomorrow = everything so far (today too) is reset
+  if (p.from > tomorrowIST()) throw new Error('The start day can be tomorrow at the latest (tomorrow = reset everything so far, today too)')
   if ((p.confirm ?? '').trim().toUpperCase() !== 'RESET') throw new Error('Type RESET to confirm')
   const gone = await tx.delete(hrAttendance).where(and(eq(hrAttendance.branchId, p.branchId), sql`${hrAttendance.day} < ${p.from}::date`)).returning({ id: hrAttendance.id })
   const closed = await tx.execute(sql`update hr_corrections set status = 'cancelled', decided_by = ${actor.userId}, decided_at = now(), decision_note = 'Attendance reset by head office'
     where branch_id = ${p.branchId} and status = 'pending' and day < ${p.from}::date`)
-  await tx.insert(hrSettings).values({ branchId: p.branchId, weeklyOff: cur.weeklyOff, paidLeavesYear: cur.paidLeavesYear, graceMins: cur.graceMins, leaveRecommenders: cur.leaveRecommenders, attendanceFrom: p.from, updatedBy: actor.userId })
-    .onConflictDoUpdate({ target: hrSettings.branchId, set: { attendanceFrom: p.from, updatedBy: actor.userId, updatedAt: new Date() } })
+  // counted from the start day; "everything so far" (tomorrow) deletes today's records too, and today still counts from now
+  const countFrom = p.from > todayIST() ? todayIST() : p.from
+  await tx.insert(hrSettings).values({ branchId: p.branchId, weeklyOff: cur.weeklyOff, paidLeavesYear: cur.paidLeavesYear, graceMins: cur.graceMins, leaveRecommenders: cur.leaveRecommenders, attendanceFrom: countFrom, updatedBy: actor.userId })
+    .onConflictDoUpdate({ target: hrSettings.branchId, set: { attendanceFrom: countFrom, updatedBy: actor.userId, updatedAt: new Date() } })
   await audit(tx, actor, { action: 'reset', entity: 'hr_attendance', entityId: p.branchId, before: { attendanceFrom: cur.attendanceFrom }, after: { attendanceFrom: p.from, deletedRecords: gone.length, closedCorrections: closed.rowCount ?? 0 } })
   return { branch: br.name, from: p.from, deleted: gone.length }
 }

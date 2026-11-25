@@ -605,10 +605,11 @@ function ResetHrTab({ branches }: { branches: { id: string; name: string; code: 
   return (
     <div className="panel" style={{ padding: 18, display: 'grid', gap: 14, border: '2px solid #fecaca' }}>
       <div><h2 style={{ margin: 0 }} className="text-red">Reset HR data</h2>
-        <p className="section-hint" style={{ margin: '4px 0 0' }}>Start a branch’s HR afresh from a day, e.g. 1 December: tick what to reset. This cannot be undone for deleted records. Locked payrolls and released payslips always stay.</p></div>
+        <p className="section-hint" style={{ margin: '4px 0 0' }}>Start a branch’s HR afresh from a day, e.g. 1 December: tick what to reset. Records before that day go; records on that day stay - “Everything so far” resets today too. This cannot be undone for deleted records. Locked payrolls and released payslips always stay.</p></div>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end' }}>
         <label style={{ display: 'grid', gap: 4 }}>Branch<select value={branch} onChange={(e) => setBranch(e.target.value)}><option value="">Pick a branch…</option><option value="all">Every branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
         <label style={{ display: 'grid', gap: 4 }}>Start from<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <button type="button" className="filter-button" onClick={() => setFrom(new Date(Date.now() + 330 * 60_000 + 86_400_000).toISOString().slice(0, 10))}>Everything so far (today too)</button>
       </div>
       <div style={{ display: 'grid', gap: 8 }}>
         {ITEMS.map(([k, label, what]) => (

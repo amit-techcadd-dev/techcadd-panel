@@ -416,10 +416,11 @@ function ResetAttendance({ rules, onChanged }: { rules: NonNullable<AttReport['r
   return (
     <div style={{ display: 'grid', gap: 6, border: '1px solid #fecaca', borderRadius: 10, padding: 12 }}>
       <strong className="text-red">Reset attendance (head office)</strong>
-      <p className="section-hint" style={{ margin: 0, whiteSpace: 'normal' }}>Start this branch’s attendance afresh, e.g. from 1 December. Every check-in / check-out record before that day is deleted for good and waiting corrections are closed; days before it are not counted anywhere (not absent, not cut from pay). Leaves, salaries and payslips already made stay.
+      <p className="section-hint" style={{ margin: 0, whiteSpace: 'normal' }}>Start this branch’s attendance afresh, e.g. from 1 December. Every check-in / check-out record before that day is deleted for good (records ON that day stay: to wipe today too, use “Everything so far”) and waiting corrections are closed; days before it are not counted anywhere (not absent, not cut from pay). Leaves, salaries and payslips already made stay.
         {rules.attendanceFrom && <> Now counted from <strong>{fmtDay(rules.attendanceFrom)}</strong>.</>}</p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
         <label style={{ display: 'grid', gap: 3 }}>Start from<DateInput type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <button type="button" className="filter-button" onClick={() => setFrom(new Date(Date.now() + 330 * 60_000 + 86_400_000).toISOString().slice(0, 10))}>Everything so far (today too)</button>
         <label style={{ display: 'grid', gap: 3 }}>Type RESET<input value={word} placeholder="RESET" onChange={(e) => setWord(e.target.value)} style={{ width: 110 }} /></label>
         <button type="button" className="button primary" style={{ background: '#b91c1c' }} disabled={busy || !from || word.trim().toUpperCase() !== 'RESET'} onClick={() => go(false)}>Reset attendance</button>
         {rules.attendanceFrom && <button type="button" className="filter-button" disabled={busy} onClick={() => go(true)}>Count earlier days again</button>}

@@ -180,6 +180,13 @@ async function main() {
       check('reset: the records before the start day are deleted, today stays', rs.deleted >= 1 && left.length > 0 && left.every((d) => d >= today), left.join(','))
       await as(tx, emp)
       const after = await myHr(tx, emp, today.slice(0, 7))
+      await as(tx, head)
+      const all2 = await resetAttendance(tx, head, { branchId: a.id, from: new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10), confirm: 'RESET' })
+      await tx.execute(sql`reset role`)
+      const left2 = (await tx.execute(sql`select 1 from hr_attendance where branch_id = ${a.id}`)).rows.length
+      const from2 = (await tx.execute<{ f: string }>(sql`select attendance_from::text as f from hr_settings where branch_id = ${a.id}`)).rows[0]?.f
+      check('"Everything so far": today’s records go too, and today still counts from now', all2.deleted >= 1 && left2 === 0 && from2 === today, `${all2.deleted} ${left2} ${from2}`)
+      await as(tx, emp)
       check('…and the days before it are not absent in My HR', after?.totals.absent === 0, String(after?.totals.absent))
 
       // ---- Settings -> Reset HR data: leaves, tasks and reports from a day too
