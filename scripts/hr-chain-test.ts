@@ -9,7 +9,8 @@ import { db, pool } from '../lib/db/client'
 import { branches, hrEmployees, hrLeaveRecommendations, hrPayslips, hrSettings, userRoles, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { decideCorrection, requestCorrection } from '../modules/hr/corrections'
-import { setHeadOffice } from '../modules/hr/employees'
+import { listEmployees, setHeadOffice } from '../modules/hr/employees'
+import { listUsers } from '../modules/users/service'
 import { applyLeave, decideLeave, leavesToRecommend, listLeaves, recommendLeave } from '../modules/hr/leaves'
 import { listSalaries, lockPayroll, myPayslips, payrollMonth, preparePayroll, saveSalary } from '../modules/hr/payroll'
 
@@ -100,14 +101,20 @@ async function main() {
       const bl = await applyLeave(tx, boss, { fromDay: fri, toDay: fri, kind: 'paid', reason: 'HR Test: head office person' })
       await as(tx, hr)
       const blRow = (await listLeaves(tx, hr, { status: 'pending' })).find((x) => x.id === bl.id)
-      check('HR still sees their leave, marked under head office, with no chain', !!blRow && blRow.headOffice && blRow.chain.length === 0)
-      await throws(tx, 'HR cannot decide it', () => decideLeave(tx, hr, bl.id, true), /head office decides/)
+      check('under admin: HR does not see their leave at all', !blRow)
+      check('…nor them in the employee list', !(await listEmployees(tx, hr, {})).some((x) => x.userId === uE2.id))
+      check('…nor in Users & Staff', !(await listUsers(tx, hr)).some((x) => x.id === uE2.id))
+      await throws(tx, 'HR cannot decide it', () => decideLeave(tx, hr, bl.id, true), /head office decides|not found/i)
+      await as(tx, head)
+      check('head office sees it, marked core, with no chain', (await listLeaves(tx, head, { status: 'pending' })).some((x) => x.id === bl.id && x.headOffice && x.chain.length === 0))
+      await as(tx, boss)
+      check('the employee still sees their own leave', (await tx.execute(sql`select 1 from hr_leaves where id = ${bl.id}`)).rows.length === 1)
       await as(tx, head)
       await decideLeave(tx, head, bl.id, true)
       await as(tx, boss)
       const corr = await requestCorrection(tx, boss, { day: '2026-11-02', checkIn: '09:00', checkOut: '18:00', reason: 'HR Test: forgot to tap' })
       await as(tx, hr)
-      await throws(tx, 'HR cannot decide their correction', () => decideCorrection(tx, hr, { id: (corr as { id: string }).id, approve: true }), /head office decides/)
+      await throws(tx, 'HR cannot decide their correction', () => decideCorrection(tx, hr, { id: (corr as { id: string }).id, approve: true }), /head office decides|not found/i)
 
       // their pay: head office's alone
       await as(tx, head)
@@ -115,7 +122,7 @@ async function main() {
       await saveSalary(tx, head, { userId: uE.id, basic: 20000, hra: 0, allowances: 0, pf: 0, esi: 0, profTax: 0, tds: 0 })
       await as(tx, hr)
       check('HR’s salary list leaves them out', !(await listSalaries(tx, hr)).some((s) => s.userId === uE2.id))
-      await throws(tx, 'HR cannot set their salary', () => saveSalary(tx, hr, { userId: uE2.id, basic: 1, hra: 0, allowances: 0, pf: 0, esi: 0, profTax: 0, tds: 0 }), /head office/)
+      await throws(tx, 'HR cannot set their salary', () => saveSalary(tx, hr, { userId: uE2.id, basic: 1, hra: 0, allowances: 0, pf: 0, esi: 0, profTax: 0, tds: 0 }), /head office|not found/i)
       await throws(tx, 'HR cannot open the head-office payroll', () => payrollMonth(tx, hr, { month: '2026-10', scope: 'head' }), /head office/)
       const br = await preparePayroll(tx, hr, { month: '2026-10' })
       const bm = await payrollMonth(tx, hr, { month: '2026-10' })

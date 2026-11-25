@@ -8,9 +8,10 @@ import { db, pool } from '../lib/db/client'
 import { branches, hrAttendance, hrEmployees, hrLeaves, hrSettings, userRoles, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { todayIST } from '../lib/ist'
-import { kioskTap } from '../modules/hr/attendance'
+import { kioskTap, resetAttendance } from '../modules/hr/attendance'
 import { dayInfo, leaveYearLabel, leaveYearOf, monthsEarned } from '../modules/hr/days'
-import { updateEmployee } from '../modules/hr/employees'
+import { setHeadOffice, updateEmployee } from '../modules/hr/employees'
+import { listUsers } from '../modules/users/service'
 import { applyLeave, cancelSpecialLeave, employeeLeaveSetup, giveSpecialLeave, leaveBalances, saveEmployeeLeaveSetup } from '../modules/hr/leaves'
 import { createTask, receiversFor, setTaskStatus } from '../modules/hr/tasks'
 import { staffLeaderboards } from '../modules/hr/leaderboard'
@@ -155,6 +156,32 @@ async function main() {
       await as(tx, emp)
       const mine = await myHr(tx, emp, today.slice(0, 7))
       check('My HR: 30 minutes late today, the branch’s rule (21-45 min: half a day) costs 0.5 day', mine?.totals.late === 1 && mine.totals.lateCut === 0.5 && mine.lateRule.rules === 2, `${mine?.totals.late} / ${mine?.totals.lateCut}`)
+
+      // ---- reset attendance (head office): records before the start day go, earlier days are not counted
+      await tx.execute(sql`reset role`)
+      const [uS] = await tx.insert(users).values({ name: 'HR Opt Head', email: 'hr-opt-head@test.invalid', passwordHash: 'x' }).returning()
+      await tx.insert(userRoles).values({ userId: uS.id, role: 'super_admin' })
+      const head: Actor = { userId: uS.id, role: 'super_admin', branchId: null }
+      await tx.insert(hrAttendance).values({ userId: uE.id, branchId: a.id, day: '2025-06-02', checkIn: '09:00:00', inSource: 'manual' })
+      await throws(tx, 'HR cannot reset attendance', async () => { await as(tx, hr); await resetAttendance(tx, hr, { branchId: a.id, from: today, confirm: 'RESET' }) }, /only head office/)
+      await throws(tx, 'reset needs RESET typed', async () => { await as(tx, head); await resetAttendance(tx, head, { branchId: a.id, from: today, confirm: 'yes' }) }, /Type RESET/)
+      await as(tx, head)
+      const rs = await resetAttendance(tx, head, { branchId: a.id, from: today, confirm: 'reset' })
+      await tx.execute(sql`reset role`)
+      const left = (await tx.execute<{ day: string }>(sql`select day::text from hr_attendance where branch_id = ${a.id}`)).rows.map((r) => r.day)
+      check('reset: the records before the start day are deleted, today stays', rs.deleted >= 1 && left.length > 0 && left.every((d) => d >= today), left.join(','))
+      await as(tx, emp)
+      const after = await myHr(tx, emp, today.slice(0, 7))
+      check('…and the days before it are not absent in My HR', after?.totals.absent === 0, String(after?.totals.absent))
+
+      // ---- take under admin: HR no longer sees them; the tablet and they themselves still do
+      await as(tx, head)
+      await setHeadOffice(tx, head, uF.id, true)
+      const seen = async (who: Actor) => { await as(tx, who); return (await tx.execute(sql`select 1 from hr_employees where user_id = ${uF.id}`)).rows.length === 1 }
+      check('under admin: HR does not see them', !(await seen(hr)))
+      check('…head office does, the branch tablet does (to mark attendance), they see themselves', (await seen(head)) && (await seen(kiosk)) && (await seen({ userId: uF.id, role: 'employee', branchId: a.id })))
+      await as(tx, hr)
+      check('…not in HR’s Users & Staff either', !(await listUsers(tx, hr)).some((x) => x.id === uF.id))
       throw new Rollback()
     })
   } catch (e) {

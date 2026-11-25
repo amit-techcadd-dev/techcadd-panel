@@ -8,7 +8,7 @@ import { withSystem, withTenant } from '@/lib/db/withTenant'
 import { approvedDevice } from '@/modules/hr/face'
 import { userMessage } from '@/lib/errors'
 import {
-  addHoliday, attendanceSheet, deleteHoliday, editTimes, employeeMonth, kioskTap, manualTap, markPresent, saveRules, type KioskResult, deleteDay } from '@/modules/hr/attendance'
+  addHoliday, attendanceSheet, deleteHoliday, editTimes, employeeMonth, kioskTap, manualTap, markPresent, saveRules, type KioskResult, deleteDay, resetAttendance } from '@/modules/hr/attendance'
 
 type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
@@ -32,6 +32,13 @@ export async function deleteDayAction(input: { userId: string; day: string }) {
   const { actor } = await getActor()
   const r = await run(() => withTenant(actor, (tx) => deleteDay(tx, actor, input)))
   if (r.ok) fresh()
+  return r
+}
+
+export async function resetAttendanceAction(input: { branchId: string; from: string | null; confirm?: string }) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => resetAttendance(tx, actor, input)))
+  if (r.ok) { fresh(); revalidatePath('/hr/payroll') }
   return r
 }
 

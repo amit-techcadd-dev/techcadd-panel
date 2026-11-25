@@ -5,7 +5,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { hrAttendance, hrEmployees, hrLeaves, hrLeaveTypes, hrShiftDays, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
-import { branchRules, holidaysBetween } from './core'
+import { branchRules, countedFrom, holidaysBetween } from './core'
 import { countedRecord, dayInfo, daysBetween, leaveYearOf, shiftFor, shiftLength, type DayInfo, type LeaveOnDay, type Shift } from './days'
 import { lateCutDays, lateRuleFor, payrollRules } from './payroll'
 import { leaveBalances, listLeaves, typesFor, type Balance, type LeaveRow } from './leaves'
@@ -62,7 +62,7 @@ export async function myHr(tx: Tx, actor: Actor, month?: string | null): Promise
   const days: MyDay[] = daysBetween(from, to).map((day) => {
     const r = byDay.get(day) ?? null
     const shift = shiftFor(p, mySpecial.get(day))
-    const info = dayInfo({ day, today, rec: countedRecord(r), shift, weeklyOff: rules.weeklyOff, graceMins: rules.graceMins, holiday: hol.get(day) ?? null, leave: myLeaves.get(day) ?? null, joined: p.since, exited: p.exitDate ? String(p.exitDate) : null })
+    const info = dayInfo({ day, today, rec: countedRecord(r), shift, weeklyOff: rules.weeklyOff, graceMins: rules.graceMins, holiday: hol.get(day) ?? null, leave: myLeaves.get(day) ?? null, joined: countedFrom(p.since, rules.attendanceFrom), exited: p.exitDate ? String(p.exitDate) : null })
     if (info.type === 'Full Day') totals.full++
     if (info.type === 'Half Day') totals.half++
     if (info.type === 'Short Day') totals.short++

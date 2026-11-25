@@ -460,16 +460,16 @@ function HeadOfficeSwitch({ row, onDone }: { row: EmployeeRow; onDone: () => voi
     setErr('')
     const r = await setHeadOfficeAction(row.userId, !row.headOffice)
     if (!r.ok) return setErr(r.error)
-    notify(row.headOffice ? `${row.name} is back with the branch` : `${row.name} is now a core employee (under head office)`)
+    notify(row.headOffice ? `${row.name} is back with the branch: HR sees them again` : `${row.name} is now under admin: only head office sees them`)
     onDone()
   })
   return (
     <div style={{ marginTop: 14, border: '1px solid rgba(74,74,244,0.35)', borderRadius: 10, padding: 12, display: 'grid', gap: 6, fontSize: 13 }}>
-      <strong>{row.headOffice ? 'Core employee (under head office)' : 'Branch employee'}</strong>
+      <strong>{row.headOffice ? 'Under admin (core employee)' : 'Branch employee'}</strong>
       <span className="section-hint" style={{ whiteSpace: 'normal' }}>{row.headOffice
-        ? 'Head office alone approves their leaves and attendance corrections and marks them present; their salary, deductions and payslips are head office’s (Payroll → Core employees, under head office). HR still sees their attendance and leaves.'
-        : 'Make them a core employee, under head office: only head office will approve their leaves and corrections, and their salary and payslips leave the branch’s payroll (HR no longer sees their pay).'}</span>
-      <div><button type="button" className="filter-button" disabled={pending} onClick={flip}>{row.headOffice ? 'Give back to the branch' : 'Make core employee'}</button></div>
+        ? 'Only head office sees them: HR, the branch manager and the rest of the branch no longer see their profile, attendance, leaves, corrections, personal file, salary or payslips (Payroll → Core employees). They still mark attendance on the branch tablet and see their own My HR.'
+        : 'Take them under admin: they leave HR. Only head office will see them and decide their leaves, corrections, salary and payslips; HR and the branch no longer see them anywhere. They still mark attendance on the branch tablet.'}</span>
+      <div><button type="button" className="filter-button" disabled={pending} onClick={flip}>{row.headOffice ? 'Give back to HR (the branch)' : 'Take under admin'}</button></div>
       <Err msg={err} />
     </div>
   )

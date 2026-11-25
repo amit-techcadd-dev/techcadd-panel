@@ -6,7 +6,7 @@ import { useEffect, useState, useTransition } from 'react'
 import { usePathname } from 'next/navigation'
 import { CalendarDays, ChevronLeft, ChevronRight, Clock, Download, MapPin, Pencil, Settings2, Trash2, UserCheck, Undo2 } from 'lucide-react'
 import {
-  addHolidayAction, attendanceSheetAction, deleteDayAction, deleteHolidayAction, editTimesAction, employeeMonthAction, manualTapAction, markPresentAction, saveHrRulesAction,
+  addHolidayAction, attendanceSheetAction, deleteDayAction, deleteHolidayAction, editTimesAction, employeeMonthAction, manualTapAction, markPresentAction, resetAttendanceAction, saveHrRulesAction,
 } from '@/app/hr-attendance-actions'
 import { saveBranchGeoAction } from '@/app/hr-face-actions'
 import { DateInput } from '@/components/date-input'
@@ -359,6 +359,7 @@ function RulesForm({ rules, isSuper, can, onClose, onChanged }: { rules: NonNull
         {can.leave && <label style={{ display: 'grid', gap: 4, maxWidth: 260 }}><strong>Paid leaves a year</strong><input type="number" min={0} max={365} step={0.5} value={leaves} onChange={(e) => setLeaves(e.target.value)} /><small className="section-hint">For every employee of the branch, unless an employee has their own number.</small></label>}
         {(can.plan || can.leave) && <div><button type="button" className="button primary" disabled={busy} onClick={save}>Save rules</button></div>}
         {can.plan && <BranchGeo rules={rules} onChanged={onChanged} />}
+        {isSuper && <ResetAttendance rules={rules} onChanged={onChanged} />}
         {can.plan && <div>
           <strong>Holidays this year</strong>
           <ul style={{ listStyle: 'none', padding: 0, margin: '6px 0', display: 'grid', gap: 4 }}>
@@ -380,6 +381,41 @@ function RulesForm({ rules, isSuper, can, onClose, onChanged }: { rules: NonNull
         <Err msg={err} />{msg && <p className="text-green" style={{ fontSize: 12.5, margin: 0 }}>{msg}</p>}
       </div>
     </Modal>
+  )
+}
+
+/**
+ * Head office: start the branch's attendance afresh from a day. Records before it are deleted; days before it are not
+ * counted (not absent, not cut from pay). Typing RESET confirms.
+ */
+function ResetAttendance({ rules, onChanged }: { rules: NonNullable<AttReport['rules']>; onChanged: () => void }) {
+  const [from, setFrom] = useState('')
+  const [word, setWord] = useState('')
+  const [err, setErr] = useState('')
+  const [msg, setMsg] = useState('')
+  const [busy, start] = useTransition()
+  const go = (undo: boolean) => start(async () => {
+    setErr(''); setMsg('')
+    const res = await resetAttendanceAction({ branchId: rules.branchId, from: undo ? null : from, confirm: word })
+    if (!res.ok) return setErr(res.error ?? 'Could not reset')
+    setWord('')
+    setMsg(undo ? 'The start day is taken off: earlier days count again (deleted records do not come back).'
+      : `Attendance of ${res.data?.branch} starts from ${fmtDay(res.data?.from ?? from)}: ${res.data?.deleted ?? 0} earlier records deleted.`)
+    onChanged()
+  })
+  return (
+    <div style={{ display: 'grid', gap: 6, border: '1px solid #fecaca', borderRadius: 10, padding: 12 }}>
+      <strong className="text-red">Reset attendance (head office)</strong>
+      <p className="section-hint" style={{ margin: 0, whiteSpace: 'normal' }}>Start this branch’s attendance afresh, e.g. from 1 December. Every check-in / check-out record before that day is deleted for good and waiting corrections are closed; days before it are not counted anywhere (not absent, not cut from pay). Leaves, salaries and payslips already made stay.
+        {rules.attendanceFrom && <> Now counted from <strong>{fmtDay(rules.attendanceFrom)}</strong>.</>}</p>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
+        <label style={{ display: 'grid', gap: 3 }}>Start from<DateInput type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label style={{ display: 'grid', gap: 3 }}>Type RESET<input value={word} placeholder="RESET" onChange={(e) => setWord(e.target.value)} style={{ width: 110 }} /></label>
+        <button type="button" className="button primary" style={{ background: '#b91c1c' }} disabled={busy || !from || word.trim().toUpperCase() !== 'RESET'} onClick={() => go(false)}>Reset attendance</button>
+        {rules.attendanceFrom && <button type="button" className="filter-button" disabled={busy} onClick={() => go(true)}>Count earlier days again</button>}
+      </div>
+      <Err msg={err} />{msg && <p className="text-green" style={{ fontSize: 12.5, margin: 0 }}>{msg}</p>}
+    </div>
   )
 }
 

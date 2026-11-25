@@ -8,7 +8,7 @@ import { audit } from '@/lib/audit'
 import { branches, hrAttendance, hrAttendancePhotos, hrEmployees, hrHolidays, hrLeaves, hrSettings, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
-import { branchRules, findEmployee, holidaysBetween, leavesBetween, recordTap, shiftDaysBetween, type HrRules, type TapResult } from './core'
+import { branchRules, countedFrom, findEmployee, holidaysBetween, leavesBetween, recordTap, shiftDaysBetween, type HrRules, type TapResult } from './core'
 import { ampm, countedRecord, daysBetween, dayInfo, duration, normalizeCard, formatShift, inRemark, leaveDays, outRemark, shiftFor, weekday, type DayInfo, type LeaveOnDay, type Shift } from './days'
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/
@@ -92,7 +92,7 @@ export async function buildRows(tx: Tx, emps: HrEmployeeLite[], from: string, to
       // a card tap never confirmed from the phone in time does not count
       const rec = countedRecord(r)
       const br = rules.get(e.branchId)!
-      const info = dayInfo({ day, today, rec, shift, weeklyOff: br.weeklyOff, graceMins: br.graceMins, holiday, leave, joined: e.since, exited: e.exitDate })
+      const info = dayInfo({ day, today, rec, shift, weeklyOff: br.weeklyOff, graceMins: br.graceMins, holiday, leave, joined: countedFrom(e.since, br.attendanceFrom), exited: e.exitDate })
       rows.push({
         userId: e.userId, name: e.name, empCode: e.empCode, department: e.department, branchId: e.branchId, branch: e.branch,
         day, weekday: WEEKDAYS[weekday(day)], shift,
@@ -235,6 +235,36 @@ export async function deleteDay(tx: Tx, actor: Actor, p: { userId: string; day: 
   await tx.delete(hrAttendance).where(eq(hrAttendance.id, cur.id))
   await audit(tx, actor, { action: 'delete', entity: 'hr_attendance', entityId: e.userId, before: { day: p.day, checkIn: cur.checkIn, checkOut: cur.checkOut, inSource: cur.inSource, outSource: cur.outSource, markedPresent: cur.markedPresent, presentReason: cur.presentReason } })
   return { name: e.name, day: p.day }
+}
+
+/**
+ * Resets a branch's attendance (head office only): it starts afresh from a day. Every record of the branch before that
+ * day is deleted and its waiting corrections are closed; days before it are no longer counted anywhere (not absent in
+ * reports or My HR, not cut from pay). Leaves, salaries and payslips already made stay. `from` = null undoes the start
+ * day (deleted records do not come back).
+ */
+export async function resetAttendance(tx: Tx, actor: Actor, p: { branchId: string; from: string | null; confirm?: string }) {
+  if (actor.role !== 'super_admin') throw new Error('Forbidden: only head office resets attendance')
+  assertCan(actor, 'times', 'staff')
+  if (!UUID.test(p.branchId)) throw new Error('Pick a branch')
+  const [br] = await tx.select({ name: branches.name }).from(branches).where(eq(branches.id, p.branchId))
+  if (!br) throw new Error('Pick a branch')
+  const cur = await branchRules(tx, p.branchId)
+  if (p.from === null) {
+    await tx.update(hrSettings).set({ attendanceFrom: null, updatedBy: actor.userId, updatedAt: new Date() }).where(eq(hrSettings.branchId, p.branchId))
+    await audit(tx, actor, { action: 'update', entity: 'hr_settings', entityId: p.branchId, before: { attendanceFrom: cur.attendanceFrom }, after: { attendanceFrom: null } })
+    return { branch: br.name, from: null, deleted: 0 }
+  }
+  if (!ISO.test(p.from)) throw new Error('Pick the day attendance starts from')
+  if (p.from > todayIST()) throw new Error('The start day cannot be after today')
+  if ((p.confirm ?? '').trim().toUpperCase() !== 'RESET') throw new Error('Type RESET to confirm')
+  const gone = await tx.delete(hrAttendance).where(and(eq(hrAttendance.branchId, p.branchId), sql`${hrAttendance.day} < ${p.from}::date`)).returning({ id: hrAttendance.id })
+  const closed = await tx.execute(sql`update hr_corrections set status = 'cancelled', decided_by = ${actor.userId}, decided_at = now(), decision_note = 'Attendance reset by head office'
+    where branch_id = ${p.branchId} and status = 'pending' and day < ${p.from}::date`)
+  await tx.insert(hrSettings).values({ branchId: p.branchId, weeklyOff: cur.weeklyOff, paidLeavesYear: cur.paidLeavesYear, graceMins: cur.graceMins, leaveRecommenders: cur.leaveRecommenders, attendanceFrom: p.from, updatedBy: actor.userId })
+    .onConflictDoUpdate({ target: hrSettings.branchId, set: { attendanceFrom: p.from, updatedBy: actor.userId, updatedAt: new Date() } })
+  await audit(tx, actor, { action: 'reset', entity: 'hr_attendance', entityId: p.branchId, before: { attendanceFrom: cur.attendanceFrom }, after: { attendanceFrom: p.from, deletedRecords: gone.length, closedCorrections: closed.rowCount ?? 0 } })
+  return { branch: br.name, from: p.from, deleted: gone.length }
 }
 
 /**

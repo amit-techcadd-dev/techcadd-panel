@@ -9,8 +9,10 @@ import { daysBetween, normalizeCard, TAP_GAP_SECONDS, type LeaveOnDay } from './
 /** graceMins: a check-in at most this many minutes late is On time (0 = to the minute). */
 /** leaveRecommenders: the roles whose people allow a leave before HR decides (the leave chain, 0139). */
 /** geo: the branch's location for confirming card taps from the phone (null = not set: card taps need no confirming). */
-export type HrRules = { weeklyOff: number[]; paidLeavesYear: number; graceMins: number; leaveRecommenders: string[]; geo: { lat: number; lng: number; radiusM: number } | null }
-export const DEFAULT_RULES: HrRules = { weeklyOff: [0], paidLeavesYear: 12, graceMins: 0, leaveRecommenders: ['counselor', 'academic_manager'], geo: null }
+export type HrRules = { weeklyOff: number[]; paidLeavesYear: number; graceMins: number; leaveRecommenders: string[]; geo: { lat: number; lng: number; radiusM: number } | null; attendanceFrom: string | null }
+export const DEFAULT_RULES: HrRules = { weeklyOff: [0], paidLeavesYear: 12, graceMins: 0, leaveRecommenders: ['counselor', 'academic_manager'], geo: null, attendanceFrom: null }
+/** The first day counted for an employee: joining, or the branch's attendance reset if later. */
+export const countedFrom = (since: string | null, attendanceFrom: string | null) => (since && attendanceFrom ? (since > attendanceFrom ? since : attendanceFrom) : since ?? attendanceFrom)
 /** How long a card tap waits for the phone's "I am at the branch". */
 export const CONFIRM_MINUTES = 15
 
@@ -23,7 +25,7 @@ export function nowIST(at: Date = new Date()) {
 export async function branchRules(tx: Tx, branchId: string): Promise<HrRules> {
   const [r] = await tx.select().from(hrSettings).where(eq(hrSettings.branchId, branchId))
   return r ? { weeklyOff: r.weeklyOff.map(Number), paidLeavesYear: Number(r.paidLeavesYear), graceMins: Number(r.graceMins ?? 0), leaveRecommenders: r.leaveRecommenders ?? [],
-    geo: r.geoLat != null && r.geoLng != null ? { lat: r.geoLat, lng: r.geoLng, radiusM: r.geoRadiusM ?? 150 } : null } : { ...DEFAULT_RULES, leaveRecommenders: [...DEFAULT_RULES.leaveRecommenders] }
+    geo: r.geoLat != null && r.geoLng != null ? { lat: r.geoLat, lng: r.geoLng, radiusM: r.geoRadiusM ?? 150 } : null, attendanceFrom: r.attendanceFrom ? String(r.attendanceFrom) : null } : { ...DEFAULT_RULES, leaveRecommenders: [...DEFAULT_RULES.leaveRecommenders] }
 }
 
 /** Holidays of a branch (its own and every branch's) between two days: day -> name. */

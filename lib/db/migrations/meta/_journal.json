@@ -1170,6 +1170,13 @@
       "when": 1796710400000,
       "tag": "0145_hr_late_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1796796800000,
+      "tag": "0146_hr_admin_only_and_reset",
+      "breakpoints": true
     }
   ]
 }

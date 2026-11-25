@@ -84,13 +84,14 @@ export type DayCount = {
  * costs what its rule says), or without rules every `latesPerHalfDay` late days cost half a day.
  * Days still to come in the month are counted as paid (a preview). Pay days: the month's own days, or a fixed 30.
  */
-export function countDays(rows: AttRow[], p: { month: string; today: string; weeklyOff: readonly number[]; rules: PayrollRules; since: string; exitDate: string | null; userId?: string }): DayCount {
+export function countDays(rows: AttRow[], p: { month: string; today: string; weeklyOff: readonly number[]; rules: PayrollRules; since: string; exitDate: string | null; userId?: string; trackedFrom?: string | null }): DayCount {
   const { from, to, days } = monthBounds(p.month)
   const c: DayCount = { monthDays: p.rules.payDays === 'fixed30' ? 30 : days, paidDays: 0, lopDays: 0, presentDays: 0, absentDays: 0, unpaidLeaveDays: 0, paidLeaveDays: 0,
     halfDays: 0, shortDays: 0, lateDays: 0, lateLopDays: 0, notEmployedDays: 0, noCheckoutDays: 0 }
   let lop = 0, ruleCut = 0
   for (const r of rows) {
     if (r.day < from || r.day > to) continue
+    if (p.trackedFrom && r.day < p.trackedFrom && r.day >= p.since) continue // before head office's attendance reset: not counted, paid
     if (r.day < p.since || (p.exitDate && r.day > p.exitDate)) { c.notEmployedDays++; lop += 1; continue }
     const t = r.info.type
     // still to come (today too, until they come in): paid, as a preview
@@ -430,7 +431,7 @@ export async function preparePayroll(tx: Tx, actor: Actor, p: { month: string; b
   const keep = new Set<string>()
   for (const e of emps) {
     const s = e.salary!
-    const d = countDays(byEmp.get(e.userId) ?? [], { month, today, weeklyOff: att.weeklyOff, rules, since: e.since, exitDate: e.exitDate, userId: e.userId })
+    const d = countDays(byEmp.get(e.userId) ?? [], { month, today, weeklyOff: att.weeklyOff, rules, since: e.since, exitDate: e.exitDate, userId: e.userId, trackedFrom: att.attendanceFrom })
     const prev = old.get(e.userId)
     let adj = { bonus: prev?.bonus ?? 0, otherDeduction: prev?.otherDeduction ?? 0 }
     let pay = payOf(s, d, adj)
