@@ -1,5 +1,6 @@
 'use client'
 import { saveMaintenanceAction } from '@/app/maintenance-actions'
+import { resetHrDataAction } from '@/app/hr-attendance-actions'
 import { saveB2bDefaultPctAction } from '@/app/b2b-actions'
 // Settings, one topic per tab: Business rules · Certificates · Branch e-mail (the branch's own mail server) · Branch
 // WhatsApp & SMS (its own accounts) · Branch channels (head office: central or the branch's own, per channel) · E-mail · WhatsApp & SMS · WhatsApp campaigns (Bulk WhatsApp) · Reminders · Scheduled jobs ·
@@ -7,7 +8,7 @@ import { saveB2bDefaultPctAction } from '@/app/b2b-actions'
 // address (?tab=). Head office only, except Business rules and Certificates. Your own password is under My account.
 import { useEffect, useState, useTransition } from 'react'
 
-import { BadgeCheck, BellRing, Building2, Check, Clock3, Copy, KeyRound, Mail, Megaphone, MessageCircle, Plug, Plus, Send, SlidersHorizontal, Smartphone, Trash2, Webhook, X, Wrench, Power, Handshake } from 'lucide-react'
+import { BadgeCheck, BellRing, Building2, Check, Clock3, Copy, KeyRound, Mail, Megaphone, MessageCircle, Plug, Plus, Send, SlidersHorizontal, Smartphone, Trash2, Webhook, X, Wrench, Power, Handshake, RotateCcw } from 'lucide-react'
 import {
   createApiKeyAction, createWebhookAction, deleteWebhookAction, revokeApiKeyAction, runJobNowAction, saveBranchEmailAction, saveEmailSettingsAction, saveJobsAction, saveRemindersAction,
   saveSmsSettingsAction, saveWhatsappSettingsAction, testBranchEmailAction, testEmailAction, testMessageAction, testWebhookAction, updateRuleAction, updateWebhookAction, webhookDeliveriesAction, webhookSecretAction,
@@ -78,6 +79,7 @@ const TABS = [
   { key: 'api', label: 'API access', icon: KeyRound, admin: true },
   { key: 'b2b', label: 'B2B commission', icon: Handshake, admin: false },
   { key: 'maintenance', label: 'Maintenance', icon: Wrench, admin: false },
+  { key: 'reset', label: 'Reset HR data', icon: RotateCcw, admin: true },
 ] as const
 type TabKey = (typeof TABS)[number]['key']
 
@@ -149,6 +151,7 @@ export function SettingsTabs({ tab, data, signatures }: { tab: string; data: Set
         {current === 'messaging' && data.admin && <MessagingTab wa={data.admin.whatsapp} sms={data.admin.sms} />}
         {current === 'campaigns' && data.admin && <WaCampaignsTab list={data.admin.campaigns} whatsappOn={data.admin.whatsapp.config.enabled} />}
         {current === 'reminders' && data.admin && <RemindersTab cfg={data.admin.reminders} ready={{ email: data.admin.email.config.enabled, whatsapp: data.admin.whatsapp.config.enabled, sms: data.admin.sms.config.enabled }} goJobs={() => go('jobs')} goChannels={() => go('messaging')} />}
+        {current === 'reset' && data.admin && <ResetHrTab branches={data.admin.branches} />}
         {current === 'jobs' && data.admin && <JobsTab cfg={data.admin.jobs} info={data.admin.jobInfo} runs={data.admin.runs} cronSecretSet={data.admin.cronSecretSet} origin={data.admin.origin} />}
         {current === 'integrations' && data.admin && <IntegrationsTab status={data.integrations} hooks={data.admin.webhooks} events={data.admin.events} />}
         {current === 'maintenance' && data.maintenance && <MaintenanceTab cfg={data.maintenance} />}
@@ -571,6 +574,58 @@ function RemindersTab({ cfg, ready, goJobs, goChannels }: { cfg: RemindersConfig
 }
 
 // ---- Scheduled jobs
+
+/**
+ * Head office: start a branch's (or every branch's) HR afresh from a day. Tick what to reset; type RESET.
+ * Locked payrolls and released payslips always stay.
+ */
+function ResetHrTab({ branches }: { branches: { id: string; name: string; code: string }[] }) {
+  const notify = useNotify()
+  const [branch, setBranch] = useState('')
+  const [from, setFrom] = useState('')
+  const [word, setWord] = useState('')
+  const [parts, setParts] = useState({ attendance: true, leaves: true, tasks: false, reports: true, payroll: false })
+  const [err, setErr] = useState('')
+  const [pending, start] = useTransition()
+  const ITEMS: [keyof typeof parts, string, string][] = [
+    ['attendance', 'Attendance', 'Check-in / check-out records before the day are deleted for good; those days are not counted (not absent, not cut from pay); waiting attendance corrections are closed.'],
+    ['leaves', 'Leaves', 'Waiting leave applications before the day are cancelled; leave balances count only leaves from the day on (and that leave year’s “already used” counts are dropped).'],
+    ['reports', 'Weekly reports', 'Weeks before the day are no longer overdue.'],
+    ['tasks', 'Tasks', 'Open and in-progress tasks given before the day are cancelled.'],
+    ['payroll', 'Payroll drafts', 'Draft payrolls of months before the day’s month are deleted (locked ones and payslips stay).'],
+  ]
+  const go = () => start(async () => {
+    setErr('')
+    const r = await resetHrDataAction({ branchId: branch, from, confirm: word, parts })
+    if (!r.ok) return setErr(r.error)
+    const d = r.data!
+    setWord('')
+    notify(`Reset from ${from} for ${d.branches} branch${d.branches === 1 ? '' : 'es'}: ${d.attendance} attendance records, ${d.leaves} leave applications, ${d.tasks} tasks, ${d.payroll} payroll drafts`)
+  })
+  return (
+    <div className="panel" style={{ padding: 18, display: 'grid', gap: 14, border: '2px solid #fecaca' }}>
+      <div><h2 style={{ margin: 0 }} className="text-red">Reset HR data</h2>
+        <p className="section-hint" style={{ margin: '4px 0 0' }}>Start a branch’s HR afresh from a day, e.g. 1 December: tick what to reset. This cannot be undone for deleted records. Locked payrolls and released payslips always stay.</p></div>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end' }}>
+        <label style={{ display: 'grid', gap: 4 }}>Branch<select value={branch} onChange={(e) => setBranch(e.target.value)}><option value="">Pick a branch…</option><option value="all">Every branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+        <label style={{ display: 'grid', gap: 4 }}>Start from<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+      </div>
+      <div style={{ display: 'grid', gap: 8 }}>
+        {ITEMS.map(([k, label, what]) => (
+          <label key={k} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: 10, borderRadius: 10, border: '1px solid #e2e8f0', cursor: 'pointer', background: parts[k] ? '#fef2f2' : undefined }}>
+            <input type="checkbox" checked={parts[k]} onChange={(e) => setParts({ ...parts, [k]: e.target.checked })} style={{ width: 20, height: 20, flex: 'none' }} />
+            <span style={{ whiteSpace: 'normal' }}><strong>{label}</strong><br /><span className="section-hint">{what}</span></span>
+          </label>
+        ))}
+      </div>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end' }}>
+        <label style={{ display: 'grid', gap: 4 }}>Type RESET<input value={word} placeholder="RESET" onChange={(e) => setWord(e.target.value)} style={{ width: 140 }} /></label>
+        <button type="button" className="button primary" style={{ background: '#b91c1c' }} disabled={pending || !branch || !from || word.trim().toUpperCase() !== 'RESET' || !Object.values(parts).some(Boolean)} onClick={go}>{pending ? 'Resetting…' : 'Reset HR data'}</button>
+      </div>
+      <Err msg={err} />
+    </div>
+  )
+}
 
 function JobsTab({ cfg, info, runs, cronSecretSet, origin }: { cfg: JobsConfig; info: Record<string, { label: string; what: string }>; runs: NonNullable<SettingsData['admin']>['runs']; cronSecretSet: boolean; origin: string }) {
   const notify = useNotify()

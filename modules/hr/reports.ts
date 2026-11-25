@@ -42,7 +42,9 @@ export async function myReports(tx: Tx, actor: Actor): Promise<{ week: string; c
   const mine = await rows(tx, sql`w.user_id = ${actor.userId}`, 27)
   const last = prevWeek(week), lastRow = mine.find((r) => r.weekStart === last) ?? null
   // last week's report: due this Monday 12:00 noon (still writable this week, counted late after the deadline)
-  const lastWeek: LastWeekDue = { week: last, report: lastRow, ...reportLateness(last, lastRow?.submittedAt ?? null) }
+  const from = (await tx.execute<{ f: string | null }>(sql`select rs.reports_from::text as f from hr_employees e join hr_settings rs on rs.branch_id = e.branch_id where e.user_id = ${actor.userId}`)).rows[0]?.f ?? null
+  const late = reportLateness(last, lastRow?.submittedAt ?? null)
+  const lastWeek: LastWeekDue = { week: last, report: lastRow, ...(from && last < from ? { ...late, overdueDays: 0, lateDays: 0 } : late) }
   return { week, current: mine.find((r) => r.weekStart === week) ?? null, history: mine.filter((r) => r.weekStart !== week).slice(0, 26), lastWeek }
 }
 

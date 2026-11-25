@@ -17,6 +17,7 @@ import { createTask, receiversFor, setTaskStatus } from '../modules/hr/tasks'
 import { staffLeaderboards } from '../modules/hr/leaderboard'
 import { myHr } from '../modules/hr/my'
 import { saveLateRules } from '../modules/hr/payroll'
+import { resetHrData } from '../modules/hr/reset'
 
 if (!/127\.0\.0\.1:5544|localhost:5544/.test(process.env.DATABASE_URL ?? '')) throw new Error('Refusing to run: DATABASE_URL is not the local dev database (127.0.0.1:5544)')
 process.env.MESSAGES = 'off'
@@ -180,6 +181,22 @@ async function main() {
       await as(tx, emp)
       const after = await myHr(tx, emp, today.slice(0, 7))
       check('…and the days before it are not absent in My HR', after?.totals.absent === 0, String(after?.totals.absent))
+
+      // ---- Settings -> Reset HR data: leaves, tasks and reports from a day too
+      await tx.execute(sql`reset role`)
+      const [lt] = (await tx.execute<{ id: string }>(sql`select id from hr_leave_types where key = 'casual' and (branch_id is null or branch_id = ${a.id}) limit 1`)).rows
+      await tx.insert(hrLeaves).values({ userId: uE.id, branchId: a.id, fromDay: '2026-01-05', toDay: '2026-01-05', kind: 'paid', leaveTypeId: lt.id, days: 1, reason: 'HR test old leave', appliedBy: uE.id, status: 'pending' })
+      await tx.execute(sql`insert into tasks (branch_id, title, assigned_by, assigned_to, created_at) values (${a.id}, 'HR test old task', ${uHr.id}, ${uE.id}, '2026-01-05T10:00:00+05:30')`)
+      await as(tx, hr)
+      await throws(tx, 'HR cannot reset HR data', () => resetHrData(tx, hr, { branchId: a.id, from: today, confirm: 'RESET', parts: { leaves: true } }), /only head office/)
+      await as(tx, head)
+      await throws(tx, 'reset needs something ticked', () => resetHrData(tx, head, { branchId: a.id, from: today, confirm: 'RESET', parts: {} }), /Tick what/)
+      const rd = await resetHrData(tx, head, { branchId: a.id, from: today, confirm: 'reset', parts: { leaves: true, tasks: true, reports: true } })
+      await tx.execute(sql`reset role`)
+      const stR = (await tx.execute<{ l: string | null; r: string | null; a: string | null }>(sql`select leaves_from::text as l, reports_from::text as r, attendance_from::text as a from hr_settings where branch_id = ${a.id}`)).rows[0]
+      const oldLeave = (await tx.execute<{ status: string }>(sql`select status from hr_leaves where user_id = ${uE.id} and reason = 'HR test old leave'`)).rows[0]
+      const oldTask = (await tx.execute<{ status: string }>(sql`select status from tasks where title = 'HR test old task'`)).rows[0]
+      check('Reset HR data: old waiting leaves and open tasks cancelled, leaves and reports counted from the day', rd.leaves >= 1 && rd.tasks >= 1 && oldLeave?.status === 'cancelled' && oldTask?.status === 'cancelled' && stR?.l === today && stR?.r === today, JSON.stringify(rd))
 
       // ---- take under admin: HR no longer sees them; the tablet and they themselves still do
       await as(tx, head)

@@ -139,8 +139,9 @@ export async function teamSummary(tx: Tx, actor: Actor, rawWeek?: string | null,
   if (!can(actor, 'read', 'weeklyreport') && !can(actor, 'approve', 'weeklyreport')) assertCan(actor, 'read', 'weeklyreport')
   const week = cleanWeek(rawWeek)
   const branch = actor.branchId
-  const people = await tx.execute<{ user_id: string; name: string; emp_code: string; designation: string | null; department: string | null; branch: string | null }>(sql`
-    select e.user_id, u.name, e.emp_code, e.designation, e.department, b.name as branch from hr_employees e join users u on u.id = e.user_id left join branches b on b.id = e.branch_id
+  const people = await tx.execute<{ user_id: string; name: string; emp_code: string; designation: string | null; department: string | null; branch: string | null; reports_from: string | null }>(sql`
+    select e.user_id, u.name, e.emp_code, e.designation, e.department, b.name as branch, (select rs.reports_from::text from hr_settings rs where rs.branch_id = e.branch_id) as reports_from
+    from hr_employees e join users u on u.id = e.user_id left join branches b on b.id = e.branch_id
     where u.deleted_at is null ${branch ? sql`and e.branch_id = ${branch}` : sql``}
       and ((e.is_active and u.is_active and coalesce(e.joining_date, (e.created_at at time zone 'Asia/Kolkata')::date) <= ${week}::date + 6 and (e.exit_date is null or e.exit_date >= ${week}::date))
         or exists (select 1 from weekly_reports w where w.user_id = e.user_id and w.week_start = ${week}))
@@ -155,7 +156,7 @@ export async function teamSummary(tx: Tx, actor: Actor, rawWeek?: string | null,
     const rp = repBy.get(p.user_id), rv = revBy.get(p.user_id)
     const report = rp ? { id: rp.id, selfRating: rp.selfRating, blockers: !!rp.blockers, submittedAt: rp.submittedAt.toISOString() } : null
     const review = rv ? { status: (rv.status === 'shared' ? 'shared' : 'draft') as 'draft' | 'shared', rating: rv.rating, ackAt: iso(rv.ackAt), reviewerName: names.get(rv.reviewerId) ?? null } : null
-    return { userId: p.user_id, name: p.name, empCode: p.emp_code, designation: p.designation, department: p.department, branch: p.branch, ...reportLateness(week, rp?.submittedAt ?? null), report, review, status: statusOf(report, review) }
+    return { userId: p.user_id, name: p.name, empCode: p.emp_code, designation: p.designation, department: p.department, branch: p.branch, ...(p.reports_from && week < p.reports_from ? { ...reportLateness(week, rp?.submittedAt ?? null), overdueDays: 0, lateDays: 0 } : reportLateness(week, rp?.submittedAt ?? null)), report, review, status: statusOf(report, review) }
   })
   const avg = (xs: (number | null | undefined)[]) => { const v = xs.filter((x): x is number => typeof x === 'number'); return v.length ? Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 10) / 10 : null }
   return {

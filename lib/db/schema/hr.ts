@@ -19,6 +19,8 @@ export const hrSettings = pgTable('hr_settings', {
   geoLng: doublePrecision('geo_lng'),
   geoRadiusM: integer('geo_radius_m').notNull().default(150),
   attendanceFrom: date('attendance_from'), // head office reset the attendance: days before it are not counted (0146)
+  leavesFrom: date('leaves_from'), // leave balances count leaves from this day (Settings -> Reset, 0151)
+  reportsFrom: date('reports_from'), // weekly reports before this day are not overdue (0151)
   leaveRecommenders: text('leave_recommenders').array().notNull().default(sql`'{counselor,academic_manager}'::text[]`), // roles that allow a leave before HR (0139)
   updatedBy: uuid('updated_by').references(() => users.id),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

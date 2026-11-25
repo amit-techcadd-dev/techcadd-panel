@@ -6,6 +6,7 @@ import { pickTabletKey, TABLET_COOKIE } from '@/lib/auth/tablet-cookie'
 import { getActor } from '@/lib/auth/current'
 import { withSystem, withTenant } from '@/lib/db/withTenant'
 import { approvedDevice } from '@/modules/hr/face'
+import { resetHrData, type ResetParts } from '@/modules/hr/reset'
 import { userMessage } from '@/lib/errors'
 import {
   addHoliday, attendanceSheet, deleteHoliday, editTimes, employeeMonth, kioskTap, manualTap, markPresent, saveRules, type KioskResult, deleteDay, resetAttendance } from '@/modules/hr/attendance'
@@ -105,4 +106,12 @@ export async function kioskTapAction(form: FormData): Promise<KioskResult> {
   } catch (e) {
     return { ok: false, message: userMessage(e, 'Something went wrong. Please try again.', 'action.error') }
   }
+}
+
+/** Settings -> Reset HR data (head office). */
+export async function resetHrDataAction(input: { branchId: string; from: string; confirm: string; parts: ResetParts }) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => resetHrData(tx, actor, input)))
+  if (r.ok) { fresh(); revalidatePath('/hr/payroll'); revalidatePath('/tasks'); revalidatePath('/weekly-reports'); revalidatePath('/settings') }
+  return r
 }

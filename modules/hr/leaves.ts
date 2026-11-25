@@ -123,11 +123,14 @@ export async function saveLeaveType(tx: Tx, actor: Actor, raw: LeaveTypeInput) {
 const inYear = (year: number) => { const r = leaveYearRange(year); return sql`${hrLeaves.fromDay} BETWEEN ${r.from} AND ${r.to}` }
 
 /** Days used (approved) and waiting per person per type in a leave year. key = `${userId}|${typeId}` */
+/** Leaves the branch's reset (Settings -> Reset HR data) has not wiped: those ending on or after its leaves_from. */
+const afterReset = sql`not exists (select 1 from hr_settings rs where rs.branch_id = ${hrLeaves.branchId} and rs.leaves_from is not null and ${hrLeaves.toDay} < rs.leaves_from)`
+
 async function usage(tx: Tx, userIds: string[], year: number) {
   const out = new Map<string, { used: number; pending: number }>()
   if (!userIds.length) return out
   const rows = await tx.select({ userId: hrLeaves.userId, typeId: hrLeaves.leaveTypeId, status: hrLeaves.status, days: sql<number>`sum(${hrLeaves.days})::float` }).from(hrLeaves)
-    .where(and(inArray(hrLeaves.status, ['approved', 'pending']), inArray(hrLeaves.userId, userIds), inYear(year)))
+    .where(and(inArray(hrLeaves.status, ['approved', 'pending']), inArray(hrLeaves.userId, userIds), inYear(year), afterReset))
     .groupBy(hrLeaves.userId, hrLeaves.leaveTypeId, hrLeaves.status)
   for (const r of rows) {
     const k = `${r.userId}|${r.typeId}`
@@ -143,7 +146,7 @@ export async function paidUsed(tx: Tx, userIds: string[], year: number): Promise
   const out = new Map<string, { used: number; pending: number }>()
   if (!userIds.length) return out
   const rows = await tx.select({ userId: hrLeaves.userId, status: hrLeaves.status, days: sql<number>`sum(${hrLeaves.days})::float` }).from(hrLeaves)
-    .where(and(eq(hrLeaves.kind, 'paid'), inArray(hrLeaves.status, ['approved', 'pending']), inArray(hrLeaves.userId, userIds), inYear(year)))
+    .where(and(eq(hrLeaves.kind, 'paid'), inArray(hrLeaves.status, ['approved', 'pending']), inArray(hrLeaves.userId, userIds), inYear(year), afterReset))
     .groupBy(hrLeaves.userId, hrLeaves.status)
   for (const r of rows) {
     const v = out.get(r.userId) ?? { used: 0, pending: 0 }
@@ -194,7 +197,9 @@ async function balancesOf(tx: Tx, emps: LeaveEmp[], year: number, asOf?: string 
       const ownYear = mine?.daysAYear == null ? null : Number(mine.daysAYear)
       const monthly = t.key === 'casual' && e.monthlyPaidLeaves != null ? Number(e.monthlyPaidLeaves) : null
       const base = monthly !== null ? n1(monthly * monthsEarned(year, day, e.joiningDate)) : ownYear ?? (t.key === 'casual' ? Number(e.paidLeavesYear ?? rules.paidLeavesYear) : t.daysAYear)
-      const usedBefore = mine && mine.usedBeforeYear === year ? Number(mine.usedBefore) : 0
+      // the opening "already used" counts are wiped too when the branch reset its leaves within this leave year
+      const wiped = !!rules.leavesFrom && rules.leavesFrom >= leaveYearRange(year).from
+      const usedBefore = !wiped && mine && mine.usedBeforeYear === year ? Number(mine.usedBefore) : 0
       const u = now.get(`${e.userId}|${t.id}`) ?? { used: 0, pending: 0 }
       let carried = 0
       const hadLastYear = (since.get(e.userId) ?? new Date()) < yearStart
