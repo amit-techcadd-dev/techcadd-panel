@@ -233,12 +233,12 @@ export const tasks = pgTable('tasks', {
   helpAt: timestamp('help_at', { withTimezone: true }),
   helpNote: text('help_note'),
   helpBy: uuid('help_by').references(() => users.id),
-}, (t) => [index('tasks_to_idx').on(t.assignedTo, t.status), index('tasks_by_idx').on(t.assignedBy), index('tasks_branch_idx').on(t.branchId, t.status)])
+}, (t) => [index('tasks_to_idx').on(t.assignedTo, t.status), index('tasks_by_idx').on(t.assignedBy), index('tasks_branch_idx').on(t.branchId, t.status), index('tasks_group_idx').on(t.groupId)])
 
 export const taskMembers = pgTable('task_members', {
   taskId: uuid('task_id').notNull().references(() => tasks.id, { onDelete: 'cascade' }),
   userId: uuid('user_id').notNull().references(() => users.id),
-}, (t) => [primaryKey({ columns: [t.taskId, t.userId] })])
+}, (t) => [primaryKey({ columns: [t.taskId, t.userId] }), index('task_members_user_idx').on(t.userId)])
 
 export const taskDays = pgTable('task_days', {
   taskId: uuid('task_id').notNull().references(() => tasks.id, { onDelete: 'cascade' }),
@@ -257,7 +257,7 @@ export const taskFiles = pgTable('task_files', {
   sizeBytes: integer('size_bytes').notNull(),
   data: bytea('data').notNull(),
   createdAt: created(),
-})
+}, (t) => [index('task_files_task_idx').on(t.taskId)])
 
 export const taskComments = pgTable('task_comments', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -540,6 +540,6 @@ export const hrShortLeaves = pgTable('hr_short_leaves', {
   backAt: timestamp('back_at', { withTimezone: true }),
   outDevice: uuid('out_device'),
   backDevice: uuid('back_device'),
-  leaveId: uuid('leave_id'),
+  leaveId: uuid('leave_id').references(() => hrLeaves.id, { onDelete: 'set null' }),
   createdAt: created(),
-}, (t) => [index('hr_short_leaves_user_day_idx').on(t.userId, t.day)])
+}, (t) => [index('hr_short_leaves_user_day_idx').on(t.userId, t.day), index('hr_short_leaves_branch_day_idx').on(t.branchId, t.day)])
