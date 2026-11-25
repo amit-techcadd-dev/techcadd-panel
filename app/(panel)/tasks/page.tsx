@@ -3,7 +3,7 @@ import { TasksPanel } from '@/components/hr-tasks'
 import { requirePage } from '@/lib/panel/base'
 import { withTenant } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
-import { getTaskChart, listTasks, receiversFor, type TaskChart, type TaskView } from '@/modules/hr/tasks'
+import { getTaskChart, isManager, listTasks, receiversFor, type TaskChart, type TaskView } from '@/modules/hr/tasks'
 
 // Tasks: given to me, given by me, all of the branch ("See every task") and the task chart ("Task chart").
 // The tab and the open / done filter live in the address.
@@ -21,9 +21,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
     }
     return {
       receivers: await receiversFor(tx, actor),
+      manager: await isManager(tx, actor),
       tasks: tab === 'chart' ? [] : await listTasks(tx, actor, tab as TaskView, { status: show }),
       chart, chartError,
     }
   })
-  return <TasksPanel tab={tab} show={show} me={actor.userId} today={todayIST()} tasks={d.tasks} receivers={d.receivers} chart={d.chart} chartError={d.chartError} can={can} />
+  return <TasksPanel tab={tab} show={show} me={actor.userId} today={todayIST()} tasks={d.tasks} receivers={d.receivers} chart={d.chart} chartError={d.chartError} can={can} manager={d.manager} />
 }

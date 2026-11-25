@@ -95,7 +95,7 @@ async function main() {
 
       // ---- face check-in on the tablet
       await asSys(tx)
-      await throws(tx, 'the live-face check must be passed', () => faceTap(tx, tx, kiosk, dev.secret, { who: 'HRTF-1', action: 'in', descriptor: again(f1), liveness: { blink: true, turn: false } as never }, null), /blink and turn/)
+      await throws(tx, 'the live-face check (the blink) must be passed', () => faceTap(tx, tx, kiosk, dev.secret, { who: 'HRTF-1', action: 'in', descriptor: again(f1), liveness: { blink: false, turn: true } as never }, null), /blink your eyes/)
       const wrong = await faceTap(tx, tx, kiosk, dev.secret, { who: 'HRTF-1', action: 'in', descriptor: again(f2), liveness: live }, null)
       check('someone else’s face with my code: refused', !wrong.ok && /did not match/.test(wrong.message), wrong.message)
       const mism = (await tx.execute(sql`select 1 from audit_logs where action = 'face_mismatch' and entity_id = ${u1.id}`)).rows.length

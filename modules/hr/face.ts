@@ -19,7 +19,7 @@ import { hashPassword } from '@/lib/auth/password'
 import { serverSecret } from '@/lib/auth/secret'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
-import { branchRules, findEmployee, recordTap, type TapResult } from './core'
+import { branchRules, findEmployee, nowIST, recordTap, type TapResult } from './core'
 
 const UUID = /^[0-9a-f-]{36}$/i
 const SECRET = /^[a-f0-9]{64}$/
@@ -27,6 +27,9 @@ const SECRET = /^[a-f0-9]{64}$/
 export const MATCH_DISTANCE = 0.5
 /** A check this close (and live) teaches the profile its new look; at most LEARN_KEEP looks are kept. */
 export const LEARN_DISTANCE = 0.38
+/** Finding who it is from the face alone (no ID typed): closer than this, and clearly closer than anyone else. */
+export const IDENTIFY_DISTANCE = 0.45
+export const IDENTIFY_MARGIN = 0.06
 export const LEARN_KEEP = 6
 const DIMS = 128
 const sha = (v: string) => createHash('sha256').update(v).digest('hex')
@@ -255,12 +258,15 @@ export async function removeFace(tx: Tx, sys: Tx, actor: Actor, userId: string) 
   await audit(tx, actor, { action: 'delete', entity: 'hr_face', entityId: userId })
 }
 
-const LIVE = 'Look at the camera, blink and turn your head when asked'
+const LIVE = 'Look at the camera and blink your eyes when asked'
 const tapInput = z.object({
-  who: z.string().trim().min(1, 'Type your employee code').max(120),
-  action: z.enum(['in', 'out']),
+  /** the employee code typed; empty = found from the face among the branch's enrolled faces */
+  who: z.string().trim().max(120).default(''),
+  /** auto = check in, or check out when already in (worked out on the server) */
+  action: z.enum(['in', 'out', 'auto']).default('auto'),
   descriptor,
-  liveness: z.object({ blink: z.literal(true, { error: LIVE }), turn: z.literal(true, { error: LIVE }) }, { error: LIVE }),
+  // the blink (a printed photo or a phone picture cannot); a head turn is no longer asked
+  liveness: z.object({ blink: z.literal(true, { error: LIVE }), turn: z.boolean().optional() }, { error: LIVE }),
 })
 export type FaceTapResult = { ok: boolean; message: string; name?: string; result?: TapResult['result']; time?: string; distance?: number; match?: 'strong' | 'good' | 'fair'
   /** the check before Submit: who it is, the time to be saved and the ticket Submit sends back */
@@ -292,7 +298,18 @@ export async function faceTap(tx: Tx, sys: Tx, actor: Actor, secret: string | nu
   assertCan(actor, 'create', 'kiosk')
   const v = tapInput.parse(raw)
   const device = await approvedDevice(sys, actor, secret)
-  const e = await findEmployee(tx, actor.branchId!, v.who)
+  let who = v.who
+  if (!who) {
+    // no ID typed: whose face is it, among the branch's enrolled faces (their enrolled and learnt looks)?
+    const all = await sys.select({ userId: hrFaceProfiles.userId, d: hrFaceProfiles.descriptors, learned: hrFaceProfiles.learned, code: hrEmployees.empCode, active: hrEmployees.isActive })
+      .from(hrFaceProfiles).innerJoin(hrEmployees, eq(hrEmployees.userId, hrFaceProfiles.userId)).where(eq(hrFaceProfiles.branchId, actor.branchId!))
+    const ranked = all.filter((p) => p.active && p.code).map((p) => ({ code: p.code!, d: Math.min(...[...p.d, ...(p.learned ?? [])].map((x) => dist(x, v.descriptor))) })).sort((a, b) => a.d - b.d)
+    const best = ranked[0], next = ranked[1]
+    if (!best || best.d >= IDENTIFY_DISTANCE) return { ok: false, message: 'Face not recognised. Type your employee code and try again, or ask HR to save your face.' }
+    if (next && next.d - best.d < IDENTIFY_MARGIN) return { ok: false, message: 'Not sure who you are: type your employee code and scan again.' }
+    who = best.code
+  }
+  const e = await findEmployee(tx, actor.branchId!, who)
   if (!e) return { ok: false, message: 'Not found. Check your employee code and try again, or ask HR.' }
   if (e.attendanceMode === 'card') return { ok: false, message: `${e.name.split(' ')[0]}, you mark attendance with your card: tap it on the reader.` }
   const [prof] = await sys.select({ d: hrFaceProfiles.descriptors, learned: hrFaceProfiles.learned }).from(hrFaceProfiles).where(eq(hrFaceProfiles.userId, e.userId))
@@ -304,16 +321,23 @@ export async function faceTap(tx: Tx, sys: Tx, actor: Actor, secret: string | nu
     await sys.insert(auditLogs).values({ userId: actor.userId, branchId: actor.branchId, action: 'face_mismatch', entity: 'hr_attendance', entityId: e.userId, after: { distance: Math.round(d * 1000) / 1000, device: device.code } as never })
     return { ok: false, message: 'Your face did not match. Look straight at the camera in good light and try again, or ask HR.', distance: d }
   }
+  // auto: check in, or check out when already in today
+  let action: 'in' | 'out' = v.action === 'out' ? 'out' : 'in'
+  if (v.action === 'auto') {
+    const [today] = await tx.select({ i: hrAttendance.checkIn, o: hrAttendance.checkOut }).from(hrAttendance).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, nowIST().day)))
+    if (today?.i && today.o) return { ok: false, message: `${e.name.split(' ')[0]}, you have already checked in and out today.`, name: e.name, result: 'DONE' }
+    action = today?.i ? 'out' : 'in'
+  }
   // the check: nothing saved yet; the tablet shows the name, time and place and the employee presses Submit
   if (step.preview) {
     const at = Date.now()
     return { ok: true, message: 'Check and submit', name: e.name, distance: d,
-      preview: { token: signTicket({ u: e.userId, a: v.action, t: at, d: device.id }), at: new Date(at).toISOString(), action: v.action, empCode: e.empCode } }
+      preview: { token: signTicket({ u: e.userId, a: action, t: at, d: device.id }), at: new Date(at).toISOString(), action, empCode: e.empCode } }
   }
   let at: Date | undefined
   if (step.token !== undefined) {
     const t = readTicket(step.token)
-    if (!t || t.u !== e.userId || t.a !== v.action || t.d !== device.id) return { ok: false, message: 'Scan your face again, then press Submit.' }
+    if (!t || t.u !== e.userId || t.a !== action || t.d !== device.id) return { ok: false, message: 'Scan your face again, then press Submit.' }
     if (Date.now() - t.t > TICKET_MS) return { ok: false, message: 'Too long since the scan: scan your face again, then press Submit.' }
     at = new Date(t.t)
   }
@@ -325,7 +349,7 @@ export async function faceTap(tx: Tx, sys: Tx, actor: Actor, secret: string | nu
     photoId = (await tx.execute<{ id: string }>(sql`select gen_random_uuid() as id`)).rows[0].id
     await tx.insert(hrAttendancePhotos).values({ id: photoId, userId: e.userId, branchId: e.branchId, mime: photo.mime === 'image/webp' ? 'image/webp' : 'image/jpeg', data: photo.data })
   }
-  const r = await recordTap(tx, { userId: e.userId, branchId: e.branchId, source: 'face', expect: v.action, photoId, faceDistance: Math.round(d * 1000) / 1000, deviceId: device.id, at, lat, lng })
+  const r = await recordTap(tx, { userId: e.userId, branchId: e.branchId, source: 'face', expect: action, photoId, faceDistance: Math.round(d * 1000) / 1000, deviceId: device.id, at, lat, lng })
   await audit(tx, actor, { action: 'tap', entity: 'hr_attendance', entityId: e.userId, after: { result: r.result, day: r.day, time: r.time, source: 'face', distance: Math.round(d * 1000) / 1000, device: device.code } })
   // learn: a strong, live match that is not a near copy of a look already kept
   if ((r.result === 'IN' || r.result === 'OUT') && d < LEARN_DISTANCE && looks.every((x) => dist(x, v.descriptor) > 0.12)) {

@@ -514,6 +514,8 @@ td input, th input { accent-color: var(--indigo); }
 .plan-foot .bad { color: #dc2626; }
 .form-problem { margin: 12px 0 0; padding: 10px 14px; border: 1px solid #f3b4b4; border-radius: 12px; background: #fef2f2; color: #b91c1c; font-size: 13px; font-weight: 600; }
 .modal-card.step-modal.wide { width: min(920px, 100%); }
+/* Face save on the branch tablet: fits the tablet's width, scrolls when taller than the screen */
+.modal-card.enrol-modal { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; padding: 20px; box-sizing: border-box; }
 .reg-view { display: grid; gap: 18px; }
 .reg-view-top { display: flex; gap: 18px; align-items: center; }
 .reg-view-top > div:last-child { display: grid; gap: 6px; justify-items: start; min-width: 0; }

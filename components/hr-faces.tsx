@@ -58,7 +58,7 @@ function Faces({ people, secret }: { people: FacePerson[]; secret: string }) {
 }
 
 const LOOKS = [
-  { key: 'front', text: 'Look straight at the camera', ok: (y: number) => Math.abs(y) < 0.1 },
+  { key: 'front', text: 'Look straight at the camera', ok: (y: number) => Math.abs(y) < 0.14 },
   { key: 'left', text: 'Turn a little to your LEFT', ok: (y: number) => y < -0.1 && y > -0.5 },
   { key: 'right', text: 'Turn a little to your RIGHT', ok: (y: number) => y > 0.1 && y < 0.5 },
 ]
@@ -86,6 +86,8 @@ export function EnrolForm({ person, secret, onClose, onDone, askCode }: { person
     return () => stream?.getTracks().forEach((t) => t.stop())
   }, [])
   const next = LOOKS[got.length]
+  // the camera starts taking the looks once the ID is typed (on the tablet) and the consent ticked
+  const canStart = consent && (!askCode || !!code.trim())
   // one look at a time (never piling up): the guide, and each look taken by itself when the face is green and the head
   // is held the right way for a moment; its face numbers are the average of a few frames
   useEffect(() => {
@@ -94,25 +96,35 @@ export function EnrolForm({ person, secret, onClose, onDone, askCode }: { person
     void (async () => {
       const f = await loadFaceId()
       while (on) {
-        const v = video.current
-        if (!v?.videoWidth) { await sleep(150); continue }
-        const l = await look(f, v)
-        if (!on) return
-        setGuide(l)
-        if (!consent || !next || busy) { steady = 0; setHint(''); await sleep(200); continue }
-        if (!l.ok) { steady = 0; setHint(l.reason ?? ''); await sleep(80); continue }
-        if (!next.ok(l.yaw)) { steady = 0; setHint(next.text); await sleep(80); continue }
-        setHint('Hold still…')
-        if (++steady < 3) { await sleep(80); continue }
-        const n = await steadyNumbers(f, v)
-        if (!on) return
-        steady = 0
-        if (n) { setGot((g) => [...g, n]); setHint(''); setFlash(true); setTimeout(() => setFlash(false), 500); return } // the next look starts its own loop
-        await sleep(80)
+        try {
+          const v = video.current
+          if (!v?.videoWidth) { await sleep(150); continue }
+          const l = await look(f, v)
+          if (!on) return
+          setGuide(l)
+          if (!canStart || !next || busy) { steady = 0; setHint(''); await sleep(200); continue }
+          if (!l.ok) { steady = 0; setHint(l.reason ?? ''); await sleep(80); continue }
+          if (!next.ok(l.yaw)) { steady = 0; setHint(next.text); await sleep(80); continue }
+          setHint('Hold still…')
+          if (++steady < 2) { await sleep(80); continue }
+          setHint('Taking the picture…')
+          const n = await steadyNumbers(f, v)
+          if (!on) return
+          steady = 0
+          if (n) { setGot((g) => [...g, n]); setHint(''); setFlash(true); setTimeout(() => setFlash(false), 500); return } // the next look starts its own loop
+          setHint('Could not read the face: hold still, face the light')
+          await sleep(300)
+        } catch (e) {
+          // never stop silently: say so and keep trying
+          if (!on) return
+          steady = 0
+          setHint(e instanceof Error ? e.message : 'Could not read the face: try again')
+          await sleep(600)
+        }
       }
     })()
     return () => { on = false }
-  }, [ready, consent, next, busy])
+  }, [ready, canStart, next, busy])
   const save = async () => {
     setBusy(true); setErr('')
     const r = await enrolFaceAction(secret, { userId: person.userId, descriptors: got, consent, confirmCode: askCode ? code.trim() : null })
@@ -120,28 +132,47 @@ export function EnrolForm({ person, secret, onClose, onDone, askCode }: { person
     if (!r.ok) { setErr(r.error); setGot([]); return }
     onDone()
   }
+  const green = flash || (toneOf(guide) === 'good' && !!next && next.ok(guide?.yaw ?? 9))
+  const stepTone = (done: boolean, on: boolean) => ({ background: done ? '#dcfce7' : on ? '#eef2ff' : '#f8fafc', borderColor: done ? '#86efac' : on ? '#a5b4fc' : '#e2e8f0' })
+  const dot = (n: number, done: boolean) => <b style={{ display: 'grid', placeItems: 'center', width: 26, height: 26, borderRadius: '50%', flex: 'none', background: done ? '#22c55e' : '#4f46e5', color: '#fff', fontSize: 14 }}>{done ? <CheckCircle2 size={16} /> : n}</b>
+  const idOk = !askCode || !!code.trim()
   return (
-    <Modal title={`Enrol face · ${person.name}`} onClose={onClose} wide>
-      <div style={{ display: 'grid', gap: 12 }}>
-        {askCode && <label style={{ display: 'grid', gap: 4 }}><span><strong>{person.name}</strong>, type your own employee ID</span>
-          <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="e.g. EMP001" style={{ fontSize: 18 }} /></label>}
-        <label className="checkbox-row" style={{ whiteSpace: 'normal', alignItems: 'flex-start' }}><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-          <span><strong>{person.name} agrees</strong> that their face numbers (not a picture) are kept by techcadd to mark their attendance on the branch tablet, and that they can ask HR to delete them at any time.</span></label>
-        <div style={{ position: 'relative', borderRadius: 14, overflow: 'hidden', background: '#000', aspectRatio: '4 / 3', maxHeight: 420,
-          border: `4px solid ${flash || (toneOf(guide) === 'good' && (!next || next.ok(guide?.yaw ?? 9))) ? '#22c55e' : toneOf(guide) === 'warn' ? '#f59e0b' : '#ffffff33'}` }}>
-          <video ref={video} playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)' }} />
-          {ready === 'on' && <FaceGuide look={guide} video={video} label={toneOf(guide) === 'warn' ? guide?.reason : next && consent && guide?.ok && !next.ok(guide.yaw) ? next.text : undefined} />}
-          <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, background: '#000a', color: '#fff', padding: '8px 12px', fontSize: 15 }}>
-            {ready === 'off' ? 'Camera or face scan not available on this device.' : ready === 'loading' ? 'Starting…' : !consent ? 'Tick the consent box to start.' : next ? `${got.length + 1} of 3 · ${next.text}${hint && hint !== next.text ? ` · ${hint}` : ''}` : 'All 3 looks taken.'}
+    <Modal title={`Face save · ${person.name}`} onClose={onClose} className="modal-card enrol-modal">
+      <div style={{ display: 'grid', gap: 12, minWidth: 0 }}>
+        {askCode && (
+          <label style={{ display: 'grid', gap: 8, padding: 14, border: '2px solid', borderRadius: 14, ...stepTone(idOk, !idOk) }}>
+            <span style={{ display: 'flex', gap: 10, alignItems: 'center', fontWeight: 700, fontSize: 16 }}>{dot(1, idOk)} {person.name}, type your own employee ID</span>
+            <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="e.g. EMP001"
+              style={{ fontSize: 22, padding: '12px 14px', borderRadius: 12, border: '2px solid #cbd5e1', letterSpacing: 1, width: '100%', minWidth: 0, boxSizing: 'border-box' }} />
+          </label>
+        )}
+        <label style={{ display: 'flex', gap: 12, alignItems: 'flex-start', padding: 14, border: '2px solid', borderRadius: 14, cursor: 'pointer', ...stepTone(consent, idOk && !consent) }}>
+          {dot(askCode ? 2 : 1, consent)}
+          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} style={{ width: 26, height: 26, flex: 'none', margin: 0, accentColor: '#22c55e', cursor: 'pointer' }} />
+          <span style={{ whiteSpace: 'normal', minWidth: 0, fontSize: 15, lineHeight: 1.45 }}><strong>I agree.</strong> Only my face numbers (not a picture) are kept by techcadd to mark my attendance on this branch tablet; I can ask HR to delete them at any time.</span>
+        </label>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', fontWeight: 700, fontSize: 16 }}>{dot(askCode ? 3 : 2, got.length === 3)} Look at the camera: front, a little left, a little right <span style={{ fontWeight: 400, color: '#64748b', fontSize: 14 }}>(taken by itself when the box is green)</span></div>
+        <div style={{ position: 'relative', borderRadius: 16, overflow: 'hidden', background: '#000', aspectRatio: '4 / 3', width: '100%', maxHeight: '52vh', border: `4px solid ${green ? '#22c55e' : toneOf(guide) === 'warn' ? '#f59e0b' : '#cbd5e1'}` }}>
+          <video ref={video} playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)', display: 'block' }} />
+          {ready === 'on' && canStart && <FaceGuide look={guide} video={video} label={toneOf(guide) === 'warn' ? guide?.reason : next && guide?.ok && !next.ok(guide.yaw) ? next.text : undefined} />}
+          {ready === 'on' && !canStart && <div style={{ position: 'absolute', inset: 0, background: '#0f1437e6', color: '#fff', display: 'grid', placeContent: 'center', justifyItems: 'center', gap: 6, textAlign: 'center', padding: 16 }}>
+            <ScanFace size={56} /><strong style={{ fontSize: 18 }}>{!idOk ? 'Type your employee ID first' : 'Tick “I agree” to start the camera'}</strong></div>}
+          <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, background: green ? '#166534e6' : '#000b', color: '#fff', padding: '10px 14px', fontSize: 16, fontWeight: 600 }}>
+            {ready === 'off' ? 'Camera or face scan not available on this device.' : ready === 'loading' ? 'Starting the face scan…' : !canStart ? 'Waiting for the steps above' : next ? `${got.length + 1} of 3 · ${hint || next.text}` : 'All 3 looks taken: press Save face'}
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>{LOOKS.map((l, i) => <span key={l.key} className={i < got.length ? 'text-green' : 'section-hint'} style={{ fontWeight: i < got.length ? 700 : 400 }}>{i < got.length ? <CheckCircle2 size={14} /> : <UserCheck size={14} />} {l.key}</span>)}
-          {got.length === 3 && <strong className="text-green">All 3 taken: press Save face</strong>}</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+          {LOOKS.map((l, i) => {
+            const done = i < got.length, on = i === got.length && canStart
+            return <div key={l.key} style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'center', padding: '10px 8px', borderRadius: 12, border: '2px solid', fontWeight: 700, textTransform: 'capitalize', ...stepTone(done, on), color: done ? '#166534' : on ? '#3730a3' : '#64748b' }}>
+              {done ? <CheckCircle2 size={18} /> : <UserCheck size={18} />} {l.key}</div>
+          })}
+        </div>
         <Err msg={err} />
-        <div className="modal-actions">
+        <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
           <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
-          {got.length > 0 && <button type="button" className="filter-button" disabled={busy} onClick={() => setGot([])}>Start again</button>}
-          <button type="button" className="button primary" disabled={busy || got.length < 3 || !consent || (askCode && !code.trim())} onClick={save}>{busy ? 'Saving…' : 'Save face'}</button>
+          {got.length > 0 && <button type="button" className="button secondary" disabled={busy} onClick={() => setGot([])}>Start again</button>}
+          <button type="button" className="button primary" style={{ fontSize: 17, padding: '12px 22px' }} disabled={busy || got.length < 3 || !consent || !idOk} onClick={save}>{busy ? 'Saving…' : 'Save face'}</button>
         </div>
       </div>
     </Modal>

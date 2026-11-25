@@ -1,10 +1,10 @@
 'use client'
 // The attendance kiosk (/attendance) on an approved branch tablet: two screens, Attendance and Face save.
 // Attendance, two ways to mark:
-//  - Face: the camera shows a box round the face, green when it is fit to scan. Type the employee code, press Check in
-//    or Check out: the rest is automatic (blink and turn the head as asked, look straight, the face is taken when it is
-//    green) and matched with the employee's enrolled face (server). The tablet shows "Face matched", how well, the
-//    picture, the name, time and location, and the employee presses Submit (saved at the scanned time).
+//  - Face, in steps: 1. type the employee ID; 2. the camera opens, a box round the face turns green when it is fit,
+//    and the face is taken by itself and matched with that employee's saved face (server) - "Face matched" shows with
+//    the picture and the name; 3. blink, and it is saved: a check-in, or a check-out when already in. Not matched or
+//    no blink: nothing is saved.
 //  - Card: tap the card on the USB reader (it types the number and Enter). The employee then confirms from their own
 //    phone (My HR → Today, "I am at the branch") within 15 minutes when the branch has its location set; unconfirmed,
 //    the tap does not count.
@@ -18,15 +18,12 @@ import { faceTapAction } from '@/app/hr-face-actions'
 import { EnrolForm } from '@/components/hr-faces'
 import { TabletGate } from '@/components/hr-tablet'
 import { FaceGuide, toneOf } from '@/components/face-guide'
-import { liveScan, loadFaceId, snapshot, watchFace, type Look } from '@/lib/face-id'
+import { BlinkWatch, loadFaceId, look, sleep, snapshot, steadyNumbers, type Look } from '@/lib/face-id'
 import { ampm } from '@/modules/hr/days'
 
 const RESULT_MS = 5000
-const CONFIRM_MS = 60_000
 type Shown = { ok: boolean; title: string; text: string; kind: 'in' | 'out' | 'done' | 'err'; note?: string }
 type Person = { userId: string; name: string; designation: string | null; enrolledAt: string | null }
-/** A face check passed, waiting for Submit: what is sent again, and what the screen shows. */
-type Pending = { name: string; at: string; action: 'in' | 'out'; token: string; who: string; numbers: number[]; photo: Blob | null; photoUrl: string | null; match: 'strong' | 'good' | 'fair' | null; where: { lat: number; lng: number } | null }
 const MATCH_TEXT = { strong: 'Strong match', good: 'Good match', fair: 'Matched' } as const
 
 export function HrKiosk({ branch, people, askCode }: { branch: string; people: Person[]; askCode: boolean }) {
@@ -71,19 +68,31 @@ function FaceSave({ people, secret, askCode }: { people: Person[]; secret: strin
   )
 }
 
+type Phase = 'id' | 'match' | 'blink' | 'saving'
+type Matched = { name: string; action: 'in' | 'out'; token: string; who: string; numbers: number[]; photo: Blob | null; photoUrl: string | null; match: 'strong' | 'good' | 'fair' | null }
+/** A card reader types the whole number in well under this (a person cannot). */
+const READER_MS = 250
+
+/**
+ * Attendance, in steps: 1. the employee ID (or a card tapped on the reader), 2. the camera opens and the face is
+ * matched with that employee's saved face (taken by itself once the box is green), 3. blink - and it is saved.
+ */
 function Kiosk({ branch, secret }: { branch: string; secret: string }) {
   const input = useRef<HTMLInputElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const where = useRef<{ lat: number; lng: number } | null>(null)
+  const typing = useRef<{ at: number; keys: number } | null>(null) // the keystrokes since the box was empty
+  const run = useRef(0) // the face steps running now; a new number stops the old ones
   const [who, setWho] = useState('')
   const [now, setNow] = useState<Date | null>(null)
   const [camera, setCamera] = useState<'starting' | 'on' | 'off'>('starting')
   const [model, setModel] = useState<'loading' | 'on' | 'off'>('loading')
-  const [step, setStep] = useState<{ text: string; done: number; total: number } | null>(null)
+  const [phase, setPhase] = useState<Phase>('id')
+  const [hint, setHint] = useState('')
+  const [guide, setGuide] = useState<Look | null>(null)
+  const [matched, setMatched] = useState<Matched | null>(null)
   const [busy, setBusy] = useState(false)
   const [shown, setShown] = useState<Shown | null>(null)
-  const [pending, setPending] = useState<Pending | null>(null)
-  const [guide, setGuide] = useState<Look | null>(null)
 
   useEffect(() => { setNow(new Date()); const t = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(t) }, [])
   useEffect(() => {
@@ -92,72 +101,91 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
       .then((s) => { stream = s; if (video.current) { video.current.srcObject = s; void video.current.play() } setCamera('on') })
       .catch(() => setCamera('off'))
     loadFaceId().then(() => setModel('on'), () => setModel('off'))
-    return () => stream?.getTracks().forEach((t) => t.stop())
+    return () => { run.current++; stream?.getTracks().forEach((t) => t.stop()) }
   }, [])
   useEffect(() => {
     if (!('geolocation' in navigator)) return
     const id = navigator.geolocation.watchPosition((p) => { where.current = { lat: p.coords.latitude, lng: p.coords.longitude } }, () => {}, { enableHighAccuracy: true, maximumAge: 60_000, timeout: 20_000 })
     return () => navigator.geolocation.clearWatch(id)
   }, [])
-  useEffect(() => { if (!shown && !busy && !pending) input.current?.focus() }, [shown, busy, pending])
-  // the guide while waiting: is the face seen, and fit to scan (green)? (during a scan the scan itself feeds it)
-  useEffect(() => {
-    if (camera !== 'on' || model !== 'on' || busy || pending) return
-    return watchFace(() => video.current, setGuide)
-  }, [camera, model, busy, pending])
-  // the picture shown on the Submit card
-  useEffect(() => () => { if (pending?.photoUrl) URL.revokeObjectURL(pending.photoUrl) }, [pending])
-  // not submitted in a minute: dropped (nothing was saved)
-  useEffect(() => { if (!pending) return; const t = setTimeout(() => { setPending(null); setWho('') }, CONFIRM_MS); return () => clearTimeout(t) }, [pending])
+  useEffect(() => { if (phase === 'id' && !shown && !busy) input.current?.focus() }, [phase, shown, busy])
+  useEffect(() => () => { if (matched?.photoUrl) URL.revokeObjectURL(matched.photoUrl) }, [matched])
 
-  const show = (s: Shown) => { setShown(s); setWho(''); setTimeout(() => setShown(null), RESULT_MS) }
+  const reset = () => { run.current++; setPhase('id'); setMatched(null); setHint(''); setGuide(null); setWho(''); setBusy(false) }
+  const show = (s: Shown) => { reset(); setShown(s); setTimeout(() => setShown(null), RESULT_MS) }
 
-  /** Face: the challenges, then the match on the server (nothing saved yet): the name, time and place to Submit. */
-  async function byFace(action: 'in' | 'out') {
-    const code = who.trim()
-    if (!code || busy || shown || pending) return
-    if (camera !== 'on' || model !== 'on') return show({ ok: false, kind: 'err', title: 'Face scan not ready', text: camera === 'off' ? 'The camera is not available on this tablet.' : 'The face scan is still loading. Try again in a moment.' })
-    setBusy(true)
+  /** Steps 2 and 3: the face (matched on the server with the ID typed), then the blink; then saved. */
+  async function faceSteps(code: string) {
+    if (camera !== 'on' || model !== 'on') return show({ ok: false, kind: 'err', title: 'Face scan not ready', text: camera === 'off' ? 'The camera is not available on this tablet: tap your card instead.' : 'The face scan is still starting. Try again in a moment.' })
+    const id = ++run.current
+    const live = () => run.current === id
+    const v = video.current!
+    setPhase('match'); setHint('Look at the camera')
     try {
-      const scan = await liveScan(video.current!, (s) => { setStep({ text: s.text, done: s.done, total: s.total }); setGuide(s.look) })
+      const f = await loadFaceId()
+      // step 2: a good, straight face (green), held a moment, then its face numbers
+      const end = Date.now() + 30_000
+      let steady = 0, numbers: number[] | null = null, photo: Blob | null = null
+      while (live() && !numbers) {
+        if (Date.now() > end) return show({ ok: false, kind: 'err', title: 'Face not seen', text: 'Look straight at the camera in good light, then type your ID again.' })
+        const l = await look(f, v)
+        if (!live()) return
+        setGuide(l)
+        const straight = l.ok && Math.abs(l.yaw) < 0.15
+        setHint(straight ? 'Hold still…' : l.ok ? 'Look straight at the camera' : l.reason ?? 'Look at the camera')
+        steady = straight ? steady + 1 : 0
+        if (steady >= 3) {
+          setHint('Matching your face…')
+          photo = await snapshot(v)
+          numbers = await steadyNumbers(f, v)
+          steady = 0
+        }
+        await sleep(40)
+      }
+      if (!live() || !numbers) return
       const fd = new FormData()
-      fd.set('device', secret); fd.set('who', code); fd.set('action', action); fd.set('step', 'check')
-      fd.set('numbers', JSON.stringify(scan.numbers)); fd.set('blink', '1'); fd.set('turn', '1')
+      fd.set('device', secret); fd.set('who', code); fd.set('action', 'auto'); fd.set('step', 'check')
+      fd.set('numbers', JSON.stringify(numbers)); fd.set('blink', '1')
       const r = await faceTapAction(fd)
-      if (r.ok && r.preview) setPending({ name: r.name ?? '', at: r.preview.at, action, token: r.preview.token, who: code, numbers: scan.numbers, photo: scan.photo ?? null,
-        photoUrl: scan.photo ? URL.createObjectURL(scan.photo) : null, match: r.match ?? null, where: where.current })
-      else show({ ok: false, kind: 'err', title: /did not match/.test(r.message) ? 'Face not matched' : 'Not marked', text: r.message })
+      if (!live()) return
+      if (!r.ok || !r.preview) {
+        return show({ ok: false, kind: r.result === 'DONE' ? 'done' : 'err', title: r.result === 'DONE' ? (r.name ?? 'Already marked') : /did not match/.test(r.message) ? 'Face not matched' : 'Not marked', text: r.message })
+      }
+      const m: Matched = { name: r.name ?? '', action: r.preview.action, token: r.preview.token, who: r.preview.empCode || code, numbers, photo, photoUrl: photo ? URL.createObjectURL(photo) : null, match: r.match ?? null }
+      setMatched(m)
+      // step 3: blink (a printed photo or a picture on a phone cannot)
+      setPhase('blink'); setHint('Now blink your eyes')
+      const blink = new BlinkWatch()
+      const until = Date.now() + 20_000
+      while (live() && !blink.done) {
+        if (Date.now() > until) return show({ ok: false, kind: 'err', title: 'Blink not seen', text: 'Nothing was saved. Type your ID and try again, looking at the camera.' })
+        const l = await look(f, v)
+        if (!live()) return
+        setGuide(l)
+        if (!l.face) setHint('Stay in front of the camera and blink')
+        else setHint('Now blink your eyes')
+        blink.add(l)
+        await sleep(25)
+      }
+      if (!live()) return
+      // saved: at the time of the face match, with the picture and the place
+      setPhase('saving'); setHint('Saving…')
+      const sd = new FormData()
+      sd.set('device', secret); sd.set('who', m.who); sd.set('action', m.action); sd.set('step', 'submit'); sd.set('token', m.token)
+      sd.set('numbers', JSON.stringify(m.numbers)); sd.set('blink', '1')
+      if (m.photo) sd.set('photo', m.photo, 'face.jpg')
+      if (where.current) { sd.set('lat', String(where.current.lat)); sd.set('lng', String(where.current.lng)) }
+      const s = await faceTapAction(sd)
+      if (!live()) return
+      show(s.ok ? { ok: true, kind: s.result === 'IN' ? 'in' : 'out', title: `Attendance done · ${s.name}`, text: `${s.result === 'IN' ? 'Checked in' : 'Checked out'} at ${ampm(s.time)}` }
+        : { ok: false, kind: s.result ? 'done' : 'err', title: s.result ? (s.name ?? 'Already marked') : 'Not marked', text: s.message })
     } catch (e) {
-      show({ ok: false, kind: 'err', title: 'Not marked', text: e instanceof Error ? e.message : 'Please try again.' })
-    } finally { setBusy(false); setStep(null) }
-  }
-
-  /** Submit: saves the check at the scanned time, with the picture and the location. */
-  async function submit() {
-    const p = pending
-    if (!p || busy) return
-    setBusy(true)
-    try {
-      const fd = new FormData()
-      fd.set('device', secret); fd.set('who', p.who); fd.set('action', p.action); fd.set('step', 'submit'); fd.set('token', p.token)
-      fd.set('numbers', JSON.stringify(p.numbers)); fd.set('blink', '1'); fd.set('turn', '1')
-      if (p.photo) fd.set('photo', p.photo, 'face.jpg')
-      if (p.where) { fd.set('lat', String(p.where.lat)); fd.set('lng', String(p.where.lng)) }
-      const r = await faceTapAction(fd)
-      setPending(null)
-      show(r.ok ? { ok: true, kind: r.result === 'IN' ? 'in' : 'out', title: r.result === 'IN' ? `Welcome, ${r.name}` : `Goodbye, ${r.name}`, text: `${r.result === 'IN' ? 'Checked in' : 'Checked out'} at ${ampm(r.time)}` }
-        : { ok: false, kind: r.result ? 'done' : 'err', title: r.result ? (r.name ?? 'Already marked') : 'Not marked', text: r.message })
-    } catch {
-      setPending(null)
-      show({ ok: false, kind: 'err', title: 'Not marked', text: 'Could not reach the server. Please try again.' })
-    } finally { setBusy(false) }
+      if (live()) show({ ok: false, kind: 'err', title: 'Not marked', text: e instanceof Error ? e.message : 'Please try again.' })
+    }
   }
 
   /** Card (the USB reader types the number and Enter): marked now, confirmed from the phone. */
-  async function byCard(e: React.FormEvent) {
-    e.preventDefault()
-    const code = who.trim()
-    if (!code || busy || shown) return
+  async function byCard(code: string) {
     setBusy(true)
     try {
       const fd = new FormData()
@@ -176,11 +204,27 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
     } finally { setBusy(false) }
   }
 
+  /** Step 1: the ID typed (then the face), or a card number typed by the reader (marked at once). */
+  function next(e: React.FormEvent) {
+    e.preventDefault()
+    const code = who.trim()
+    if (!code || busy || shown || phase !== 'id') return
+    // a card: the reader types every digit as a key, very fast, and Enter. Pasted text or a keyboard suggestion is one
+    // change, not keys; and the "Next: scan my face" button always goes to the face.
+    const t = typing.current
+    const button = ((e.nativeEvent as SubmitEvent).submitter as HTMLElement | null)?.classList.contains('hrk-go')
+    const card = !button && !!t && t.keys >= 4 && performance.now() - t.at < READER_MS
+    typing.current = null
+    if (card) void byCard(code)
+    else void faceSteps(code)
+  }
+
   const time = now ? now.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }) : ''
   const date = now ? now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' }) : ''
   const tone = toneOf(guide)
-  const camMsg = camera === 'off' ? 'Camera not available: card only.' : model === 'loading' ? 'Starting the face scan…' : model === 'off' ? 'Face scan could not start: card only.' : step ? step.text
-    : tone === 'good' ? 'Face OK. Type your code, then press Check in or Check out.' : guide?.reason ? `${guide.reason}.` : 'Look at the camera, then type your code and press Check in or Check out.'
+  const scanning = phase !== 'id'
+  const stepNo = phase === 'id' ? 1 : phase === 'match' ? 2 : 3
+  const STEPS = ['Employee ID', 'Face match', 'Blink']
 
   return (
     <main className="hrk">
@@ -188,43 +232,51 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
         <div><strong>{branch}</strong><span>Attendance · face or card</span></div>
         <div className="hrk-clock"><Clock size={22} /><div><strong>{time}</strong><span>{date}</span></div></div>
       </header>
+      <ol className="hrk-steps" aria-label="Steps">
+        {STEPS.map((s, i) => <li key={s} className={i + 1 < stepNo || (phase === 'saving' && i === 2) ? 'done' : i + 1 === stepNo ? 'on' : ''}><b>{i + 1 < stepNo || (phase === 'saving' && i === 2) ? <CheckCircle2 size={16} /> : i + 1}</b>{s}</li>)}
+        <li className={shown?.ok ? 'done' : ''}><b>{shown?.ok ? <CheckCircle2 size={16} /> : 4}</b>Done</li>
+      </ol>
       <section className="hrk-body">
-        <div className={`hrk-cam ${camera === 'on' && model === 'on' ? (tone === 'good' ? 'good' : tone === 'warn' ? 'bad' : '') : ''}`}>
+        <div className={`hrk-cam ${scanning ? (phase === 'blink' || phase === 'saving' || tone === 'good' ? 'good' : tone === 'warn' ? 'bad' : '') : ''}`}>
           {camera !== 'off' ? <video ref={video} playsInline muted /> : <div className="hrk-nocam"><ScanFace size={64} /></div>}
-          {camera === 'on' && model === 'on' && !pending && <FaceGuide look={guide} video={video} label={tone === 'warn' ? guide?.reason : undefined} />}
-          {step && <div className="hrk-step"><strong>{step.text}</strong><span>Step {Math.min(step.done + 1, step.total + 1)} of {step.total + 1}</span></div>}
-          <p role="status"><ScanFace size={16} /> {camMsg}</p>
+          {scanning && phase === 'match' && <FaceGuide look={guide} video={video} label={tone === 'warn' ? guide?.reason : undefined} />}
+          {!scanning && camera !== 'off' && <div className="hrk-cover"><ScanFace size={72} /><strong>Type your employee ID</strong><span>The camera opens for your face after the ID</span></div>}
+          {scanning && <div className="hrk-step"><strong>{hint}</strong><span>{phase === 'match' ? 'Step 2 of 3 · face match' : phase === 'blink' ? 'Step 3 of 3 · blink' : 'Saving'}</span></div>}
+          <p role="status"><ScanFace size={16} /> {camera === 'off' ? 'Camera not available: card only.' : model === 'loading' ? 'Starting the face scan…' : model === 'off' ? 'Face scan could not start: card only.' : scanning ? 'Keep your face inside the box' : 'Face scan ready'}</p>
         </div>
         <div className="hrk-side">
-          {pending && !shown ? (
-            <div className={`hrk-result confirm ${pending.action}`} role="alert">
-              <p className="hrk-match"><BadgeCheck size={22} /> Face matched{pending.match ? ` · ${MATCH_TEXT[pending.match]}` : ''}</p>
-              {pending.photoUrl ? <img src={pending.photoUrl} alt="" className="hrk-shot" /> : pending.action === 'in' ? <LogIn size={48} /> : <LogOut size={48} />}
-              <h2>{pending.name}</h2>
-              <p>{pending.action === 'in' ? 'Check in' : 'Check out'} at <strong>{new Date(pending.at).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' })}</strong></p>
-              <p className="hrk-small">{new Date(pending.at).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' })}</p>
-              <p className="hrk-small"><MapPin size={16} /> {pending.where ? `${branch} · ${pending.where.lat.toFixed(5)}, ${pending.where.lng.toFixed(5)}` : `${branch} · this tablet’s location is not available`}</p>
-              <div className="hrk-buttons" style={{ width: '100%' }}>
-                <button type="button" className="in" disabled={busy} onClick={submit}><CheckCircle2 size={22} /> {busy ? 'Saving…' : 'Submit'}</button>
-                <button type="button" className="cancel" disabled={busy} onClick={() => { setPending(null); setWho('') }}><XCircle size={22} /> Not me</button>
-              </div>
-            </div>
-          ) : shown ? (
+          {shown ? (
             <div className={`hrk-result ${shown.kind}`} role="alert">
               {shown.kind === 'err' ? <XCircle size={56} /> : shown.kind === 'in' ? <LogIn size={56} /> : shown.kind === 'out' ? <LogOut size={56} /> : <CheckCircle2 size={56} />}
               <h2>{shown.title}</h2><p>{shown.text}</p>
               {shown.note && <p className="hrk-note"><Smartphone size={18} /> {shown.note}</p>}
             </div>
+          ) : matched ? (
+            <div className={`hrk-result confirm ${matched.action}`} role="status">
+              <p className="hrk-match"><BadgeCheck size={22} /> Face matched{matched.match ? ` · ${MATCH_TEXT[matched.match]}` : ''}</p>
+              {matched.photoUrl ? <img src={matched.photoUrl} alt="" className="hrk-shot" /> : <UserCheck size={48} />}
+              <h2>{matched.name}</h2>
+              <p>{matched.action === 'in' ? 'Check in' : 'Check out'}</p>
+              <p className="hrk-small"><MapPin size={16} /> {branch}</p>
+              <p className="hrk-blink">{phase === 'saving' ? 'Saving…' : 'Now blink your eyes to finish'}</p>
+              {phase === 'blink' && <button type="button" className="hrk-back" onClick={reset}>Not me · start again</button>}
+            </div>
+          ) : scanning ? (
+            <div className="hrk-result confirm" role="status">
+              <ScanFace size={56} />
+              <h2>{who.trim().toUpperCase()}</h2>
+              <p>{hint}</p>
+              <button type="button" className="hrk-back" onClick={reset}>Back</button>
+            </div>
           ) : (
-            <form onSubmit={byCard} className="hrk-form">
-              <label htmlFor="hrk-who">Employee code (or tap your card)</label>
+            <form onSubmit={next} className="hrk-form">
+              <label htmlFor="hrk-who">Step 1 · Employee ID <span>(or tap your card)</span></label>
               <input id="hrk-who" ref={input} value={who} autoFocus autoComplete="off" autoCapitalize="characters" spellCheck={false}
-                placeholder="e.g. EMP001" onChange={(e) => setWho(e.target.value)} disabled={busy} />
-              <div className="hrk-buttons">
-                <button type="button" className="in" disabled={busy || !who.trim() || !!pending} onClick={() => byFace('in')}><LogIn size={22} /> Check in</button>
-                <button type="button" className="out" disabled={busy || !who.trim() || !!pending} onClick={() => byFace('out')}><LogOut size={22} /> Check out</button>
-              </div>
-              <p className="hrk-loc"><TriangleAlert size={14} /> Check in / out scans your face: blink and turn your head when asked, then check your name and time and press Submit. Keep your face in the box until it turns green. A card tapped on the reader marks you at once and you confirm on your phone.</p>
+                placeholder="e.g. EMP001" disabled={busy}
+                onKeyDown={(e) => { if (e.key.length === 1) typing.current = typing.current && who ? { ...typing.current, keys: typing.current.keys + 1 } : { at: performance.now(), keys: 1 } }}
+                onChange={(e) => { if (!e.target.value) typing.current = null; setWho(e.target.value) }} />
+              <button type="submit" className="hrk-go" disabled={busy || !who.trim()}><ScanFace size={24} /> {busy ? 'Marking…' : 'Next: scan my face'}</button>
+              <p className="hrk-loc"><TriangleAlert size={14} /> Type your ID, look at the camera until the box turns green, then blink. It checks you in, or out if you are already in. A card tapped on the reader marks you at once and you confirm on your phone.</p>
             </form>
           )}
         </div>
@@ -250,7 +302,7 @@ const CSS = `
 .hrk-result.confirm { background: #1e293b; border: 2px solid #a5b4fc; }
 .hrk-small { font-size: 16px !important; opacity: .85; display: flex; gap: 6px; align-items: center; justify-content: center; }
 .hrk-buttons .cancel { background: #ffffff26; color: #fff; }
-.hrk { min-height: calc(100vh - 52px); background: #0f1437; color: #fff; display: grid; grid-template-rows: auto 1fr; font-family: system-ui, sans-serif; }
+.hrk { min-height: calc(100vh - 52px); background: #0f1437; color: #fff; display: grid; grid-template-rows: auto auto 1fr; font-family: system-ui, sans-serif; }
 .hrk-top { display: flex; justify-content: space-between; align-items: center; padding: 18px 28px; border-bottom: 1px solid #ffffff1f; gap: 16px; flex-wrap: wrap; }
 .hrk-top > div:first-child { display: grid; } .hrk-top strong { font-size: 22px; } .hrk-top span { opacity: .7; font-size: 14px; }
 .hrk-clock { display: flex; gap: 10px; align-items: center; } .hrk-clock div { display: grid; text-align: right; } .hrk-clock strong { font-size: 30px; font-variant-numeric: tabular-nums; }
@@ -260,6 +312,18 @@ const CSS = `
 .hrk-cam.good { border-color: #22c55e; } .hrk-cam.bad { border-color: #f59e0b; }
 .hrk-cam video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
 .hrk-cam p { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; padding: 10px 14px; background: #000a; display: flex; gap: 6px; align-items: center; font-size: 15px; }
+.hrk-steps { display: flex; gap: 8px; align-items: center; align-self: start; list-style: none; margin: 0; padding: 14px 28px 0; flex-wrap: wrap; }
+.hrk-steps li { display: flex; gap: 8px; align-items: center; padding: 8px 14px; border-radius: 999px; background: #ffffff12; color: #ffffffaa; font-size: 16px; font-weight: 600; }
+.hrk-steps li b { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #ffffff26; font-size: 13px; }
+.hrk-steps li.on { background: #4f46e5; color: #fff; } .hrk-steps li.on b { background: #fff; color: #4f46e5; }
+.hrk-steps li.done { background: #14532d; color: #bbf7d0; } .hrk-steps li.done b { background: #22c55e; color: #052e16; }
+.hrk-cover { position: absolute; inset: 0; background: #0f1437f2; display: grid; place-content: center; justify-items: center; gap: 8px; text-align: center; padding: 20px; }
+.hrk-cover strong { font-size: 24px; } .hrk-cover span { opacity: .7; font-size: 15px; }
+.hrk-go { font-size: 22px; font-weight: 700; padding: 18px; border-radius: 14px; border: 0; cursor: pointer; display: flex; gap: 10px; justify-content: center; align-items: center; background: #22c55e; color: #052e16; }
+.hrk-go:disabled { background: #ffffff33; color: #ffffffaa; cursor: default; }
+.hrk-form label span { opacity: .6; font-size: 15px; }
+.hrk-back { margin-top: 6px; background: transparent; border: 2px solid #ffffff55; color: #fff; border-radius: 12px; padding: 10px 18px; font-size: 16px; cursor: pointer; }
+.hrk-blink { font-size: 22px !important; font-weight: 700; color: #fde68a; }
 .hrk-step { position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%); background: #f59e0bee; color: #1c1917; border-radius: 14px; padding: 10px 18px; display: grid; text-align: center; min-width: 60%; }
 .hrk-step strong { font-size: 22px; } .hrk-step span { font-size: 13px; }
 .hrk-cam.good .hrk-step { background: #22c55eee; color: #052e16; }

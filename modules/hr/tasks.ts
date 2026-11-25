@@ -44,7 +44,7 @@ async function staffOf(tx: Tx, branchId: string | null): Promise<Person[]> {
 }
 
 /** Marked as a manager (HR → Employees, 0144): gives tasks to everyone of their own branch. */
-async function isManager(tx: Tx, actor: Actor) {
+export async function isManager(tx: Tx, actor: Actor) {
   if (!actor.branchId) return false
   const r = await tx.execute<{ m: boolean }>(sql`select is_manager as m from hr_employees where user_id = ${actor.userId} and is_active and branch_id = ${actor.branchId}`)
   return !!r.rows[0]?.m

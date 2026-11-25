@@ -14,7 +14,6 @@
 import type { FaceLandmarker } from '@mediapipe/tasks-vision'
 type FaceApi = typeof import('@vladmandic/face-api')
 let api: Promise<FaceApi> | null = null
-let ssd = false
 let mesh: FaceLandmarker | null = null
 let meshLoading: Promise<FaceLandmarker | null> | null = null
 let meshTs = 0 // the landmarker wants a rising time stamp with every frame
@@ -30,7 +29,8 @@ function loadMesh(): Promise<FaceLandmarker | null> {
       baseOptions: { modelAssetPath: '/face/face_landmarker.task', delegate }, runningMode: 'VIDEO', numFaces: 2,
       minFaceDetectionConfidence: 0.5, minFacePresenceConfidence: 0.5, minTrackingConfidence: 0.5, outputFaceBlendshapes: true,
     })
-    mesh = await make('GPU').catch(() => make('CPU'))
+    // the CPU (WebAssembly): face-api already uses the GPU, and two GPU users stall each other on tablets
+    mesh = await make('CPU')
     return mesh
   })().catch(() => null)
   return meshLoading
@@ -45,10 +45,9 @@ export function loadFaceId(): Promise<FaceApi> {
       f.nets.tinyFaceDetector.loadFromUri('/models/face'),
       f.nets.faceLandmark68Net.loadFromUri('/models/face'),
       f.nets.faceRecognitionNet.loadFromUri('/models/face'),
-      // the more precise detector for the face numbers; without it, the tiny one
-      f.nets.ssdMobilenetv1.loadFromUri('/models/face').then(() => { ssd = true }, () => { ssd = false }),
       loadMesh(),
     ])
+    await warmUp(f)
     return f
   })().catch((e) => { api = null; throw e })
   return api
@@ -160,28 +159,53 @@ const descriptorDistance = (a: number[], b: number[]) => Math.sqrt(a.reduce((s, 
 
 /** The face numbers of the one face now in the video (null: no single clear face). */
 export async function faceNumbers(f: FaceApi, v: HTMLVideoElement): Promise<number[] | null> {
-  const opts = ssd ? new f.SsdMobilenetv1Options({ minConfidence: 0.5, maxResults: 3 }) : new f.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.5 })
-  const all = await f.detectAllFaces(v, opts).withFaceLandmarks().withFaceDescriptors()
-  if (!all.length) return null
-  all.sort((a, b) => b.detection.box.area - a.detection.box.area)
-  if (all.length > 1 && all[1].detection.box.width > all[0].detection.box.width * 0.6) return null
-  return Array.from(all[0].descriptor)
+  const run = async (opts: Parameters<FaceApi['detectAllFaces']>[1]) => {
+    const all = await f.detectAllFaces(v, opts).withFaceLandmarks().withFaceDescriptors()
+    if (!all.length) return null
+    all.sort((x, y) => y.detection.box.area - x.detection.box.area)
+    if (all.length > 1 && all[1].detection.box.width > all[0].detection.box.width * 0.6) return null
+    return Array.from(all[0].descriptor)
+  }
+  return run(new f.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 }))
 }
 
 /**
- * The face numbers of a few frames in a row, averaged (steadier than one frame). null when a frame has no single face,
- * or the frames do not look like the same face (someone moved in or out).
+ * The first run of each network compiles it for the GPU, which can take many seconds on a tablet: done once while
+ * "Starting…" shows, on a blank picture, so the first real scan is quick.
+ */
+async function warmUp(f: FaceApi) {
+  const c = document.createElement('canvas')
+  c.width = 416; c.height = 416
+  const g = c.getContext('2d')!
+  g.fillStyle = '#888'; g.fillRect(0, 0, 416, 416)
+  try {
+    await f.detectAllFaces(c, new f.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 })).withFaceLandmarks().withFaceDescriptors()
+    await f.computeFaceDescriptor(c) // the recognition network (no face is found on a blank picture)
+  } catch { /* warming is only a speed-up */ }
+}
+
+/** A promise that gives up after `ms` (a stalled GPU must not freeze the screen). */
+export function within<T>(p: Promise<T>, ms: number, what = 'The face scan is taking too long'): Promise<T> {
+  return Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error(what)), ms))])
+}
+
+/**
+ * The face numbers of a few frames, averaged (steadier than one frame): up to 6 tries for 3 good frames that agree
+ * (the same face), else 2, else the one frame there is. null only when no frame had a single clear face.
  */
 export async function steadyNumbers(f: FaceApi, v: HTMLVideoElement, frames = 3): Promise<number[] | null> {
   const got: number[][] = []
-  for (let i = 0; i < frames; i++) {
-    const n = await faceNumbers(f, v)
-    if (!n) return null
-    got.push(n)
-    if (i < frames - 1) await sleep(60)
+  for (let i = 0; i < 6 && got.length < frames; i++) {
+    const n = await within(faceNumbers(f, v), 8000, 'Reading the face took too long: hold still and try again')
+    if (n) {
+      // a frame unlike the others (someone moved in or out): start again from it
+      if (got.length && got.some((g) => descriptorDistance(g, n) > 0.5)) got.length = 0
+      got.push(n)
+    }
+    await sleep(50)
   }
-  for (let i = 0; i < got.length; i++) for (let j = i + 1; j < got.length; j++) if (descriptorDistance(got[i], got[j]) > 0.45) return null
-  return got[0].map((_, k) => got.reduce((s, g) => s + g[k], 0) / got.length)
+  if (!got.length) return null
+  return got[0].map((_, k) => got.reduce((acc, g) => acc + g[k], 0) / got.length)
 }
 
 export type Challenge = 'blink' | 'left' | 'right'
@@ -196,16 +220,18 @@ const TURN = 0.16
  * measured against the person's own open eyes (people's eyes and cameras differ): the eyes drop to well under their
  * open size and open again.
  */
-class BlinkWatch {
+export class BlinkWatch {
   private open = 0
   private closed = false
-  private seenOpen = false
+  /** MediaPipe: the lowest blink score seen = this person's open eyes (people's open eyes score 0.05 .. 0.4) */
+  private base: number | null = null
   done = false
   add(l: Look) {
     if (!l.face || this.done) return
     if (l.blink !== null) {
-      if (l.blink < 0.3) { this.seenOpen = true; if (this.closed) this.done = true }
-      else if (l.blink > 0.5 && this.seenOpen) this.closed = true
+      if (this.base === null || l.blink < this.base) this.base = l.blink
+      if (!this.closed && l.blink > Math.max(0.45, this.base + 0.3)) this.closed = true
+      else if (this.closed && l.blink < this.base + 0.15) this.done = true
       return
     }
     if (!this.open) { this.open = l.eyes; return }
@@ -215,6 +241,8 @@ class BlinkWatch {
   }
   /** the person's open-eye size (0 = not seen yet) */
   get openSize() { return this.open }
+  /** are the eyes open now (not mid-blink)? */
+  eyesOpen(l: Look) { return l.blink !== null ? l.blink < (this.base ?? 0.35) + 0.15 : !this.open || l.eyes > this.open * 0.8 }
 }
 
 /** A JPEG of the video frame (the check-in picture). */
@@ -259,8 +287,7 @@ export async function liveScan(v: HTMLVideoElement, onStep: (s: ScanStep) => voi
   for (;;) {
     timeUp()
     const l = await look(f, v)
-    const eyesOpen = l.blink !== null ? l.blink < 0.4 : !blink.openSize || l.eyes > blink.openSize * 0.8
-    const straight = l.ok && Math.abs(l.yaw) < 0.12 && eyesOpen
+    const straight = l.ok && Math.abs(l.yaw) < 0.12 && blink.eyesOpen(l)
     onStep({ text: straight ? 'Hold still…' : l.ok ? 'Now look straight at the camera' : l.reason ?? 'Look straight at the camera', done: list.length, total, look: l })
     if (straight) {
       const photo = await snapshot(v)
