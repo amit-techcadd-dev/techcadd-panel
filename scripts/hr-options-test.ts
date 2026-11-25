@@ -5,14 +5,17 @@
 // Run: npx dotenv -e .env.local -- tsx --conditions react-server scripts/hr-options-test.ts
 import { sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
-import { branches, hrEmployees, hrLeaves, hrSettings, userRoles, users } from '../lib/db/schema'
+import { branches, hrAttendance, hrEmployees, hrLeaves, hrSettings, userRoles, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { todayIST } from '../lib/ist'
 import { kioskTap } from '../modules/hr/attendance'
 import { dayInfo, leaveYearLabel, leaveYearOf, monthsEarned } from '../modules/hr/days'
 import { updateEmployee } from '../modules/hr/employees'
 import { applyLeave, cancelSpecialLeave, employeeLeaveSetup, giveSpecialLeave, leaveBalances, saveEmployeeLeaveSetup } from '../modules/hr/leaves'
-import { createTask, receiversFor } from '../modules/hr/tasks'
+import { createTask, receiversFor, setTaskStatus } from '../modules/hr/tasks'
+import { staffLeaderboards } from '../modules/hr/leaderboard'
+import { myHr } from '../modules/hr/my'
+import { saveLateRules } from '../modules/hr/payroll'
 
 if (!/127\.0\.0\.1:5544|localhost:5544/.test(process.env.DATABASE_URL ?? '')) throw new Error('Refusing to run: DATABASE_URL is not the local dev database (127.0.0.1:5544)')
 process.env.MESSAGES = 'off'
@@ -134,6 +137,24 @@ async function main() {
       check('marked as a manager: gives tasks to everyone of the branch', [uF.id, uC.id, uHr.id].every((id) => to.some((p) => p.id === id)) && !to.some((p) => p.id === uE.id), String(to.length))
       const t = await createTask(tx, emp, { title: 'HR Opt task', assignedTo: uC.id, priority: 'normal' })
       check('…and the task is saved (RLS lets it through)', !!t.id)
+
+      // ---- the employee dashboard: leaderboards and what being late costs this month
+      const today = todayIST()
+      await as(tx, { userId: uC.id, role: 'employee', branchId: a.id })
+      await setTaskStatus(tx, { userId: uC.id, role: 'employee', branchId: a.id }, t.id, 'done')
+      await tx.execute(sql`reset role`)
+      const boards = await staffLeaderboards(tx, a.id, today.slice(0, 7), today)
+      const top = boards.tasks[0]
+      check('leaderboard by tasks: the one who finished a task leads, on time', top?.userId === uC.id && top.done === 1 && top.onTime === 1, JSON.stringify(top))
+      check('…names and counts only (no titles)', !JSON.stringify(boards).includes('HR Opt task'))
+      check('leaderboard by students: a list (nobody joined in this test branch)', Array.isArray(boards.students) && boards.students.length === 0)
+      await as(tx, hr)
+      await saveLateRules(tx, hr, { rules: [{ fromMins: 1, toMins: 20, deduct: false, cut: 'half_day', cutMinutes: null, userIds: [] }, { fromMins: 21, toMins: 45, deduct: true, cut: 'half_day', cutMinutes: null, userIds: [] }] })
+      await tx.execute(sql`reset role`)
+      await tx.insert(hrAttendance).values({ userId: uE.id, branchId: a.id, day: today, checkIn: '09:30:00', inSource: 'manual' })
+      await as(tx, emp)
+      const mine = await myHr(tx, emp, today.slice(0, 7))
+      check('My HR: 30 minutes late today, the branch’s rule (21-45 min: half a day) costs 0.5 day', mine?.totals.late === 1 && mine.totals.lateCut === 0.5 && mine.lateRule.rules === 2, `${mine?.totals.late} / ${mine?.totals.lateCut}`)
       throw new Rollback()
     })
   } catch (e) {

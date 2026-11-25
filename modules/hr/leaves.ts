@@ -36,6 +36,8 @@ export type LeaveType = { id: string; branchId: string | null; key: string; name
 export type LeaveStatus = 'pending' | 'approved' | 'rejected' | 'cancelled'
 export type LeaveRow = {
   id: string; userId: string; name: string; empCode: string | null; fromDay: string; toDay: string; halfDay: boolean; kind: 'paid' | 'unpaid'; days: number
+  /** a special leave of some hours (days 0) */
+  hours?: number | null
   typeId: string; typeName: string
   reason: string; status: LeaveStatus; appliedAt: string; appliedBy: string | null; appliedBySelf: boolean
   decidedBy: string | null; decidedAt: string | null; decisionNote: string | null
@@ -326,12 +328,12 @@ export async function listLeaves(tx: Tx, actor: Actor, f: { status?: LeaveStatus
   if (f.userId) conds.push(sql`l.user_id = ${f.userId}`)
   if (f.year) { const r = leaveYearRange(f.year); conds.push(sql`l.from_day BETWEEN ${r.from} AND ${r.to}`) }
   const res = await tx.execute<{
-    id: string; user_id: string; name: string; emp_code: string | null; from_day: string; to_day: string; half_day: boolean; kind: 'paid' | 'unpaid'; days: string
+    id: string; user_id: string; name: string; emp_code: string | null; from_day: string; to_day: string; half_day: boolean; kind: 'paid' | 'unpaid'; days: string; hours: string | null
     type_id: string; type_name: string
     reason: string; status: LeaveStatus; applied_at: string; applied_by_name: string | null; applied_by: string | null; decided_by_name: string | null; decided_at: string | null; decision_note: string | null
     head_office: boolean | null; recommend_roles: string[]
   }>(sql`
-    select l.id, l.user_id, u.name, e.emp_code, l.from_day::text, l.to_day::text, l.half_day, l.kind, l.days::text, l.reason, l.status,
+    select l.id, l.user_id, u.name, e.emp_code, l.from_day::text, l.to_day::text, l.half_day, l.kind, l.days::text, l.hours::text, l.reason, l.status,
       t.id as type_id, t.name as type_name,
       to_json(l.applied_at) #>> '{}' as applied_at, l.applied_by, ab.name as applied_by_name, db.name as decided_by_name, to_json(l.decided_at) #>> '{}' as decided_at, l.decision_note, e.head_office, l.recommend_roles
     from hr_leaves l join users u on u.id = l.user_id left join hr_employees e on e.user_id = l.user_id join hr_leave_types t on t.id = l.leave_type_id
@@ -340,7 +342,7 @@ export async function listLeaves(tx: Tx, actor: Actor, f: { status?: LeaveStatus
     order by (l.status = 'pending') desc, l.from_day desc, l.applied_at desc
     limit 500`)
   const rows: LeaveRow[] = res.rows.map((r) => ({
-    id: r.id, userId: r.user_id, name: r.name, empCode: r.emp_code, fromDay: r.from_day, toDay: r.to_day, halfDay: r.half_day, kind: r.kind, days: Number(r.days),
+    id: r.id, userId: r.user_id, name: r.name, empCode: r.emp_code, fromDay: r.from_day, toDay: r.to_day, halfDay: r.half_day, kind: r.kind, days: Number(r.days), hours: r.hours === null ? null : Number(r.hours),
     typeId: r.type_id, typeName: r.type_name,
     reason: r.reason, status: r.status, appliedAt: new Date(r.applied_at).toISOString(), appliedBy: r.applied_by_name, appliedBySelf: r.applied_by === r.user_id,
     decidedBy: r.decided_by_name, decidedAt: r.decided_at ? new Date(r.decided_at).toISOString() : null, decisionNote: r.decision_note,

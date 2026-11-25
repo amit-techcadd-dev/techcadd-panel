@@ -5,7 +5,7 @@ type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
   | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Class Management' | 'Class Ratings' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'B2B Partners' | 'Lead Categories' | 'Transferred Leads' | 'Team Progress' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students' | 'Student Requests'
   | 'Fees' | 'Collection' | 'Expenses' | 'Students' | 'Courses' | 'Reports' | 'Graphs' | 'Compare' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Print Certificates' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Seminars & Workshops' | 'Campus Connect' | 'College Leads' | 'Certificate Designs' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Bulk WhatsApp' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Money Check' | 'Old System Import' | 'Bulk Upload' | 'Settings'
-  | 'My HR' | 'Tasks' | 'Weekly Reports' | 'Employees' | 'Staff Attendance' | 'Leaves' | 'Payroll' | 'Teams' | 'Face Enrolment'
+  | 'My HR' | 'My Weekly Report' | 'Tasks' | 'Weekly Reports' | 'Employees' | 'Staff Attendance' | 'Leaves' | 'Payroll' | 'Teams' | 'Face Enrolment'
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
   { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
@@ -57,6 +57,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Certificate Designs', path: '/certificate-designs', group: 'Events', allowed: (ok) => ok('read', 'certdesign') },
   // HR & team: everyone's own attendance, leaves and weekly report (My HR) and tasks; HR's employees, attendance and leaves
   { key: 'My HR', path: '/my-hr', group: 'HR', allowed: () => true },
+  { key: 'My Weekly Report', path: '/my-weekly-report', group: 'HR', allowed: () => true },
   { key: 'Tasks', path: '/tasks', group: 'HR', allowed: () => true },
   { key: 'Weekly Reports', path: '/weekly-reports', group: 'HR', allowed: (ok) => ok('read', 'weeklyreport') || ok('approve', 'weeklyreport') },
   { key: 'Employees', path: '/hr/employees', group: 'HR', allowed: (ok) => ok('read', 'staff') },
@@ -158,7 +159,8 @@ export const ABOUT: Record<ModuleKey, string> = {
   Branches: 'Create a branch and complete its setup.',
   Logs: 'Who did what and when, across the panel.',
   'Sign-in Security': 'Sign-in history, locked accounts and allowed IP addresses.',
-  'My HR': 'Your attendance, time deducted, leave balance and leave applications, and your weekly report.',
+  'My HR': 'Your summary (leaves left and taken, late days and what they cost), attendance, leave applications, tasks, payslips, and the leaderboards of tasks and students.',
+  'My Weekly Report': 'Your weekly report: write your week and rate yourself, see your manager’s summary and acknowledge it.',
   Tasks: 'Tasks given to you and by you; give a task to whoever the task chart allows.',
   'Weekly Reports': 'Each person’s week in four steps: their report and self-rating, the week’s attendance and tasks, the manager’s summary (rating, went well, to improve, goals) and their acknowledgement.',
   Employees: 'Cards tapped that belong to nobody yet, and the card readers. People are one list in Users & Staff.',

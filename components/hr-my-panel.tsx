@@ -20,6 +20,34 @@ const fmtDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('en-I
 const shiftMonth = (ym: string, n: number) => { const [y, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7) }
 const monthName = (ym: string) => new Date(`${ym}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
 
+/** The employee's own figures at a glance: leaves of this leave year, and what being late costs this month. */
+function MySummary({ d }: { d: MyHr }) {
+  const year = leaveYearLabel(leaveYearOf(`${d.month}-01`))
+  const types = d.balance?.types ?? []
+  const paid = types.filter((x) => x.paid && x.allowance !== null)
+  const paidLeft = paid.reduce((n, x) => n + Math.max(0, x.left ?? 0), 0)
+  const paidAll = paid.reduce((n, x) => n + (x.allowance ?? 0), 0)
+  const taken = types.reduce((n, x) => n + x.used, 0)
+  const waiting = types.reduce((n, x) => n + x.pending, 0)
+  const monthly = types.find((x) => x.monthly != null)
+  const r = (v: number) => Math.round(v * 100) / 100
+  const how = d.lateRule.rules ? 'by the branch’s late rules' : d.lateRule.perN ? `every ${d.lateRule.perN} late days cost half a day` : 'late days cost no pay here'
+  return (
+    <div className="panel">
+      <div className="panel-header"><div><h2>My summary</h2><span>Leaves for {year} (April to March) · {monthName(d.month)} so far. Payslips have the exact pay.</span></div></div>
+      <div className="table-summary" style={{ margin: 0 }}>
+        <Stat value={r(paidLeft)} tone={paidLeft > 0 ? 'text-green' : 'text-red'} label={`Paid leaves left (of ${r(paidAll)})`} />
+        {monthly && <Stat value={monthly.monthly!} label={`Paid leaves earned a month (${r(monthly.allowance ?? 0)} so far)`} />}
+        <Stat value={r(taken)} label={`Leave days taken in ${year}${waiting ? ` · ${r(waiting)} waiting` : ''}`} />
+        <Stat value={d.totals.late} tone={d.totals.late ? 'text-amber' : ''} label="Late days this month" />
+        <Stat value={d.totals.lateCut ? `${r(d.totals.lateCut)} day${d.totals.lateCut === 1 ? '' : 's'}` : '0'} tone={d.totals.lateCut ? 'text-red' : ''} label={`Pay cut for being late (${how})`} />
+        <Stat value={d.totals.absent} tone={d.totals.absent ? 'text-red' : ''} label="Absent days this month" />
+      </div>
+      {types.length > 0 && <p className="section-hint" style={{ margin: '8px 0 0' }}>{types.map((x) => `${x.name}: ${x.used} taken${x.allowance !== null ? `, ${x.left} left of ${x.allowance}` : ''}${x.usedBefore ? ` (${x.usedBefore} before joining this system)` : ''}`).join(' · ')}</p>}
+    </div>
+  )
+}
+
 export function HrMyPanel({ d, report, corrections, top }: { d: MyHr; report?: React.ReactNode; corrections?: React.ReactNode; top?: React.ReactNode }) {
   const router = useNavRouter()
   const notify = useNotify()
@@ -51,6 +79,7 @@ export function HrMyPanel({ d, report, corrections, top }: { d: MyHr; report?: R
 
       {!p.isActive && <div className="panel budget-alert near" role="alert"><div><strong>Your HR profile is switched off</strong><span>Ask HR if this is a mistake.</span></div></div>}
       {top}
+      <MySummary d={d} />
 
       <div className="col-grid">
         <div className="panel">
@@ -126,7 +155,7 @@ export function HrMyPanel({ d, report, corrections, top }: { d: MyHr; report?: R
               <tr key={l.id}>
                 <td>{leaveDates(l)}</td>
                 <td>{l.typeName}</td>
-                <td style={{ textAlign: 'right' }}>{l.days}</td>
+                <td style={{ textAlign: 'right' }}>{l.hours ? `${l.hours} h` : l.days}</td>
                 <td className="cal-remark" style={{ maxWidth: 280 }}>{l.reason}{!l.appliedBySelf && l.appliedBy && <small>Applied by {l.appliedBy}</small>}</td>
                 <td><span className={STATUS_TONE[l.status]}>{STATUS_LABEL[l.status]}</span>{l.decisionNote && <small>“{l.decisionNote}”</small>}</td>
                 <td style={{ textAlign: 'right' }}>{l.status === 'pending' && <button type="button" className="filter-button" disabled={pending} onClick={() => cancel(l.id)}>Cancel</button>}</td>

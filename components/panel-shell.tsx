@@ -27,7 +27,7 @@ const ICON: Record<ModuleKey, typeof Phone> = {
   Registration: FileText, 'Enquiry Update': Activity, Fees: WalletCards, Collection: ChartColumn, Expenses: ReceiptIndianRupee,
   Students: GraduationCap, Courses: BookOpen, Reports: Target, Graphs: ChartLine, Compare: GitCompareArrows, Leaderboards: Trophy, Transfers: ArrowRightLeft, 'Shared Students': Share2, 'Class Management': School, 'Class Ratings': Star, 'Student Requests': UserPlus, Overdues: AlarmClock, Calendar: CalendarRange, 'Certificate Requests': FileCheck2, 'Issue Certificate': FileBadge, 'Print Certificates': Printer, 'Internship Requests': BriefcaseBusiness, 'Internship Complete': Medal, 'Letter Templates': FilePenLine, 'Course Categories': Layers, 'Help Desk': LifeBuoy, 'My Tickets': Ticket, Announcements: Megaphone, 'Message Templates': MessageSquareText, 'Bulk WhatsApp': Send, 'Seminars & Workshops': Mic, 'Campus Connect': GraduationCap, 'College Leads': School, 'Certificate Designs': Palette,
   'Users & Staff': Users, 'Roles & Permissions': ShieldCheck, Branches: Building2, Logs: ScrollText, 'Sign-in Security': ShieldAlert, 'Recycle Bin': Trash2, 'Money Check': ShieldX, 'Old System Import': DatabaseZap, 'Bulk Upload': FileUp, Settings,
-  'My HR': IdCard, Tasks: ListChecks, 'Weekly Reports': NotebookPen, Employees: Contact, 'Staff Attendance': Fingerprint, Leaves: CalendarOff, Payroll: Banknote, Teams: UsersRound, 'Face Enrolment': ScanFace,
+  'My HR': IdCard, 'My Weekly Report': NotebookPen, Tasks: ListChecks, 'Weekly Reports': NotebookPen, Employees: Contact, 'Staff Attendance': Fingerprint, Leaves: CalendarOff, Payroll: Banknote, Teams: UsersRound, 'Face Enrolment': ScanFace,
 }
 
 export type ShellUser = {
