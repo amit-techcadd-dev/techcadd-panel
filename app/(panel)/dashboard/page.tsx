@@ -3,6 +3,7 @@ import { Screen } from '@/components/screen'
 import { requirePage } from '@/lib/panel/base'
 import { withTenant } from '@/lib/db/withTenant'
 import { myHome } from '@/modules/home/service'
+import { myHr } from '@/modules/hr/my'
 import { systemAlerts } from '@/modules/ops/status'
 import { dashboard, dashRange } from '@/modules/reports/service'
 
@@ -16,8 +17,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
     home: await myHome(tx, actor),
     dash: ok('read', 'report') ? await dashboard(tx, actor, actor.branchId, range) : null,
     alerts: await systemAlerts(tx, actor),
+    // the person's own leaves, late days and absent days (only with an HR profile)
+    mine: await myHr(tx, actor).catch(() => null),
   }))
   return <Screen name="dashboard"
     home={{ sections: d.home, roleLabel: b.user.roleLabel }}
-    dashboard={{ data: d.dash, firstName: b.user.name.split(' ')[0], scopeLabel: actor.branchId || !b.isSuper ? b.user.branchName : 'All branches', canAddEnquiry: ok('create', 'enquiry'), alerts: d.alerts }} />
+    dashboard={{ data: d.dash, firstName: b.user.name.split(' ')[0], scopeLabel: actor.branchId || !b.isSuper ? b.user.branchName : 'All branches', canAddEnquiry: ok('create', 'enquiry'), alerts: d.alerts, mine: d.mine }} />
 }

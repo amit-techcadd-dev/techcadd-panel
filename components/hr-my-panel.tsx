@@ -21,7 +21,7 @@ const shiftMonth = (ym: string, n: number) => { const [y, m] = ym.split('-').map
 const monthName = (ym: string) => new Date(`${ym}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
 
 /** The employee's own figures at a glance: leaves of this leave year, and what being late costs this month. */
-function MySummary({ d }: { d: MyHr }) {
+export function MySummary({ d, link }: { d: MyHr; link?: boolean }) {
   const year = leaveYearLabel(leaveYearOf(`${d.month}-01`))
   const types = d.balance?.types ?? []
   const paid = types.filter((x) => x.paid && x.allowance !== null)
@@ -34,7 +34,7 @@ function MySummary({ d }: { d: MyHr }) {
   const how = d.lateRule.rules ? 'by the branch’s late rules' : d.lateRule.perN ? `every ${d.lateRule.perN} late days cost half a day` : 'late days cost no pay here'
   return (
     <div className="panel">
-      <div className="panel-header"><div><h2>My summary</h2><span>Leaves for {year} (April to March) · {monthName(d.month)} so far. Payslips have the exact pay.</span></div></div>
+      <div className="panel-header"><div><h2>My summary</h2><span>Leaves for {year} (April to March) · {monthName(d.month)} so far. Payslips have the exact pay.</span></div>{link && <a className="filter-button" href="/my-hr">My HR: attendance, leaves, payslips</a>}</div>
       <div className="table-summary" style={{ margin: 0 }}>
         <Stat value={r(paidLeft)} tone={paidLeft > 0 ? 'text-green' : 'text-red'} label={`Paid leaves left (of ${r(paidAll)})`} />
         {monthly && <Stat value={monthly.monthly!} label={`Paid leaves earned a month (${r(monthly.allowance ?? 0)} so far)`} />}

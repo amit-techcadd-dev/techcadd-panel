@@ -2,6 +2,8 @@
 // The home screen: the greeting, the period the numbers are for (Today, This month… or any From – To), the four
 // headline numbers against the period before, "My day" (the person's own work, by role), then the trend, follow-ups,
 // where enquiries came from, fee collection, students by department and the latest activity.
+import { MySummary } from '@/components/hr-my-panel'
+import type { MyHr } from '@/modules/hr/my'
 import { useState } from 'react'
 import { usePathname, useSearchParams } from 'next/navigation'
 import { ArrowDownRight, ArrowUpRight, Building2, CalendarDays, CalendarRange, ChevronRight, CircleDollarSign, Clock3, FileText, GraduationCap, Plus, Sparkles, Target } from 'lucide-react'
@@ -142,9 +144,11 @@ const ago = (iso: string) => {
 type Props = {
   data: Data | null; firstName: string; scopeLabel: string; onNavigate: (m: string) => void; canAddEnquiry: boolean; alerts?: SystemAlert[]
   home?: { sections: HomeSection[]; roleLabel: string }
+  /** the person's own HR figures (leaves, late days, absent days): only when they have an HR profile */
+  mine?: MyHr | null
 }
 
-export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddEnquiry, alerts = [], home }: Props) {
+export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddEnquiry, alerts = [], home, mine = null }: Props) {
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
   const hour = Number(new Date().toLocaleString('en-IN', { hour: 'numeric', hour12: false, timeZone: 'Asia/Kolkata' }))
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
@@ -158,6 +162,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
       </div>
     </div>
   )
+  const myHrCard = mine && <MySummary d={mine} link />
   const myDay = home && home.sections.length > 0 && <RoleHome sections={home.sections} roleLabel={home.roleLabel} onNavigate={onNavigate} />
   const alertBox = alerts.length > 0 && (
     <div className="panel system-alerts" role="alert">
@@ -165,7 +170,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
       <ul>{alerts.map((a) => <li key={a.job}>{a.text}{a.href && <> <a href={a.href}>See where →</a></>}</li>)}</ul>
     </div>
   )
-  if (!data) return <section className="page-container db">{head}{alertBox}{myDay || <div className="panel" style={{ padding: 24 }}>Use the menu on the left to get started. Reports are available to managers and accountants.</div>}</section>
+  if (!data) return <section className="page-container db">{head}{alertBox}{myHrCard}{myDay || <div className="panel" style={{ padding: 24 }}>Use the menu on the left to get started. Reports are available to managers and accountants.</div>}</section>
 
   const r = data.range
   const vs = r.picked ? `vs the ${r.days === 1 ? 'day' : `${r.days} days`} before` : 'this month vs the same days before'
@@ -218,6 +223,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
         </div>
       )}
 
+      {myHrCard && <div className="db-myday">{myHrCard}</div>}
       {myDay && <div className="db-myday">{myDay}</div>}
 
       <div className="db-main">
