@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "node -e \"console.error('Migrations are hand-written SQL in lib/db/migrations (RLS, functions, triggers): drizzle-kit generate / push would diff against stale snapshots and drop them. Write NNNN_name.sql, add it to meta/_journal.json, run pnpm db:migrate, then pnpm test:schema.');process.exit(1)\"",
     "db:migrate": "dotenv -e .env.local -- tsx scripts/migrate.ts",
+    "db:studio": "dotenv -e .env.local -- drizzle-kit studio",
     "db:seed": "dotenv -e .env.local -- tsx scripts/seed.ts",
     "db:seed:demo": "dotenv -e .env.local -- tsx scripts/demo-seed.ts",
     "db:verify": "dotenv -e .env.local -- node verify-infra.mjs",
