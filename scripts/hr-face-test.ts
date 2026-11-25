@@ -12,7 +12,7 @@ import { verifyPassword } from '../lib/auth/password'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { recordTap } from '../modules/hr/core'
 import { countedRecord } from '../modules/hr/days'
-import { confirmLocation, deviceStatus, enrolFace, faceStatus, facePeople, faceTap, myPendingConfirm, publicBranches, publicDeviceStatus, removeFace, requestDevice, requestTabletPublic, saveBranchGeo, setDevice, tabletLoginCheck } from '../modules/hr/face'
+import { confirmLocation, deviceStatus, enrolFace, faceList, faceStatus, facePeople, faceTap, myPendingConfirm, publicBranches, publicDeviceStatus, removeFace, requestDevice, requestTabletPublic, saveBranchGeo, setDevice, tabletLoginCheck } from '../modules/hr/face'
 
 if (!/127\.0\.0\.1:5544|localhost:5544/.test(process.env.DATABASE_URL ?? '')) throw new Error('Refusing to run: DATABASE_URL is not the local dev database (127.0.0.1:5544)')
 process.env.MESSAGES = 'off'
@@ -201,6 +201,14 @@ async function main() {
       const u5 = await mk(a.id, 'Five', '5')
       await as(tx, tab)
       const ppl = await facePeople(tx, tab)
+      await as(tx, ho)
+      const all = await faceList(tx, ho)
+      const onlyB = await faceList(tx, ho, { branchId: b.id })
+      const onlyA = await faceList(tx, ho, { branchId: a.id })
+      check('Face enrolment, head office: all branches (no "pick a branch"), or the one picked, each face saved or not', onlyA.length > 0 && onlyA.every((p) => all.some((x) => x.userId === p.userId)) && all.some((p) => p.branchId === a.id && p.enrolledAt) && onlyB.every((p) => p.branchId === b.id))
+      await as(tx, hr)
+      check('…HR: their own branch only', (await faceList(tx, hr, { branchId: b.id })).every((p) => p.branchId === a.id))
+      await as(tx, tab)
       check('the tablet login sees the branch’s employees for Face save', ppl.some((p) => p.userId === u5.id))
       await asSys(tx)
       const f5 = face()

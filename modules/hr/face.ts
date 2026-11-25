@@ -215,6 +215,24 @@ export async function facePeople(tx: Tx, actor: Actor): Promise<FacePerson[]> {
   return rows.map((r) => ({ ...r, enrolledAt: st.get(r.userId) ?? null }))
 }
 
+export type FaceRow = FacePerson & { branchId: string; branch: string }
+/**
+ * Face enrolment's list: every working employee and whether their face is saved (staff:read). Head office: every
+ * branch (or the one picked); others: their own branch.
+ */
+export async function faceList(tx: Tx, actor: Actor, p: { branchId?: string | null } = {}): Promise<FaceRow[]> {
+  assertCan(actor, 'read', 'staff')
+  const branchId = actor.role === 'super_admin' ? (p.branchId && UUID.test(p.branchId) ? p.branchId : null) : actor.branchId
+  if (actor.role !== 'super_admin' && !branchId) throw new Error('Pick a branch first')
+  const rows = await tx.select({ userId: hrEmployees.userId, name: users.name, empCode: hrEmployees.empCode, designation: hrEmployees.designation, branchId: hrEmployees.branchId, branch: branches.name })
+    .from(hrEmployees).innerJoin(users, eq(users.id, hrEmployees.userId)).innerJoin(branches, eq(branches.id, hrEmployees.branchId))
+    .where(and(branchId ? eq(hrEmployees.branchId, branchId) : sql`true`, eq(hrEmployees.isActive, true), sql`${users.deletedAt} IS NULL AND ${users.isActive}`))
+    .orderBy(branches.name, users.name)
+  const status = new Map<string, string>()
+  for (const b of [...new Set(rows.map((r) => r.branchId))]) for (const [k, v] of await faceStatus(tx, b)) status.set(k, v)
+  return rows.map((r) => ({ ...r, enrolledAt: status.get(r.userId) ?? null }))
+}
+
 const enrolInput = z.object({
   userId: z.string().regex(UUID, 'Pick the employee'),
   descriptors: z.array(descriptor).min(3, 'Scan the face 3 times (front, right, left)').max(6),

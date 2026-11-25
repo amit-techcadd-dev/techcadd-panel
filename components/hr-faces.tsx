@@ -3,28 +3,33 @@
 // their left and a little to their right; the three looks' face numbers are saved (never a picture). Enrol again
 // replaces them; Remove deletes them (the employee then uses a card until enrolled again).
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { usePathname } from 'next/navigation'
 import { CheckCircle2, ScanFace, Trash2, UserCheck } from 'lucide-react'
-import { enrolFaceAction, removeFaceAction } from '@/app/hr-face-actions'
+import { deviceStatusAction, enrolFaceAction, removeFaceAction } from '@/app/hr-face-actions'
 import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
 import { useNotify } from '@/components/panel-shell'
-import { TabletGate } from '@/components/hr-tablet'
+import { tabletSecret } from '@/components/hr-tablet'
 import { FaceGuide, toneOf } from '@/components/face-guide'
 import { loadFaceId, look, sleep, steadyNumbers, type Look } from '@/lib/face-id'
-import type { FacePerson } from '@/modules/hr/face'
+import type { FacePerson, FaceRow } from '@/modules/hr/face'
 
-export function HrFacesPanel({ people }: { people: FacePerson[] }) {
-  return <TabletGate>{(secret) => <Faces people={people} secret={secret} />}</TabletGate>
-}
+type Opt = { id: string; name: string }
 
-function Faces({ people, secret }: { people: FacePerson[]; secret: string }) {
+export function HrFacesPanel({ people, isSuper, branch, branches }: { people: FaceRow[]; isSuper: boolean; branch: string; branches: Opt[] }) {
   const router = useNavRouter()
+  const pathname = usePathname()
   const notify = useNotify()
   const [q, setQ] = useState('')
-  const [enrolling, setEnrolling] = useState<FacePerson | null>(null)
-  const shown = useMemo(() => people.filter((p) => !q || `${p.name} ${p.empCode} ${p.designation ?? ''}`.toLowerCase().includes(q.toLowerCase())), [people, q])
+  const [show, setShow] = useState<'all' | 'saved' | 'not'>('all')
+  const [enrolling, setEnrolling] = useState<FaceRow | null>(null)
+  // enrolling needs this device to be an approved branch tablet (of the employee's branch)
+  const [tablet, setTablet] = useState<string | null>(null)
+  useEffect(() => { void deviceStatusAction(tabletSecret()).then((r) => { const d = r.ok ? (r.data as { status?: string; otherBranch?: boolean }) : null; if (d?.status === 'approved' && !d.otherBranch) setTablet(tabletSecret() ?? '') }) }, [])
+  const shown = useMemo(() => people.filter((p) => (!q || `${p.name} ${p.empCode} ${p.designation ?? ''} ${p.branch}`.toLowerCase().includes(q.toLowerCase()))
+    && (show === 'all' || (show === 'saved') === !!p.enrolledAt)), [people, q, show])
   const done = people.filter((p) => p.enrolledAt).length
-  const remove = async (p: FacePerson) => {
+  const remove = async (p: FaceRow) => {
     const r = await removeFaceAction(p.userId)
     if (!r.ok) return notify(r.error)
     notify(`${p.name}’s face removed`); router.refresh()
@@ -35,24 +40,32 @@ function Faces({ people, secret }: { people: FacePerson[]; secret: string }) {
         <div>
           <p className="eyebrow">HR / Face enrolment</p>
           <h1>Face enrolment</h1>
-          <p className="subheading">On this approved tablet: enrol each employee’s face (3 looks) with their consent. Only face numbers are saved, never a picture. Enrolled employees check in on the kiosk with their code and a face scan. {done} of {people.length} enrolled.</p>
+          <p className="subheading">Every employee{isSuper && !branch ? ' of every branch' : ''} and whether their face is saved: {done} of {people.length}. Only face numbers are kept, never a picture. Faces are saved on the branch tablet (its Face save screen{tablet !== null ? ', or here' : ''}).</p>
         </div>
-        <div className="row-actions"><input placeholder="Search name or code" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      </div>
+      <div className="filters" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+        <input placeholder="Search name, code or branch" value={q} onChange={(e) => setQ(e.target.value)} style={{ minWidth: 240 }} />
+        {isSuper && <label className="filter-button" style={{ gap: 6 }}>Branch<select value={branch} onChange={(e) => router.push(`${pathname}${e.target.value ? `?branch=${e.target.value}` : ''}`)} style={{ border: 0, background: 'transparent' }}>
+          <option value="">All branches</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
+        <label className="filter-button" style={{ gap: 6 }}>Face<select value={show} onChange={(e) => setShow(e.target.value as typeof show)} style={{ border: 0, background: 'transparent' }}>
+          <option value="all">All</option><option value="saved">Saved</option><option value="not">Not saved yet</option></select></label>
       </div>
       <div className="panel table-panel"><div className="table-scroll"><table>
-        <thead><tr><th>Employee</th><th>Face</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
+        <thead><tr><th>Employee</th>{isSuper && <th>Branch</th>}<th>Face</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead>
         <tbody>{shown.map((p) => (
           <tr key={p.userId}>
             <td><strong>{p.name}</strong><small>{p.empCode}{p.designation ? ` · ${p.designation}` : ''}</small></td>
-            <td>{p.enrolledAt ? <span className="text-green"><CheckCircle2 size={14} /> Enrolled<small>{new Date(p.enrolledAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</small></span> : <span className="text-amber">Not enrolled</span>}</td>
+            {isSuper && <td>{p.branch}</td>}
+            <td>{p.enrolledAt ? <span className="text-green"><CheckCircle2 size={14} /> Saved<small>{new Date(p.enrolledAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</small></span> : <span className="text-amber">Not saved yet</span>}</td>
             <td><div className="row-actions" style={{ justifyContent: 'flex-end' }}>
-              <button type="button" className={p.enrolledAt ? 'filter-button' : 'button primary'} onClick={() => setEnrolling(p)}><ScanFace size={14} /> {p.enrolledAt ? 'Enrol again' : 'Enrol face'}</button>
-              {p.enrolledAt && <button type="button" className="filter-button icon-only" aria-label={`Remove ${p.name}’s face`} onClick={() => remove(p)}><Trash2 size={14} /></button>}
+              {tablet !== null && <button type="button" className={p.enrolledAt ? 'filter-button' : 'button primary'} onClick={() => setEnrolling(p)}><ScanFace size={14} /> {p.enrolledAt ? 'Enrol again' : 'Enrol face'}</button>}
+              {p.enrolledAt && <button type="button" className="filter-button icon-only" aria-label={`Remove ${p.name}’s face`} title="Remove the saved face" onClick={() => remove(p)}><Trash2 size={14} /></button>}
             </div></td>
           </tr>
-        ))}</tbody>
+        ))}
+        {!shown.length && <tr><td colSpan={isSuper ? 4 : 3} style={{ textAlign: 'center', padding: 20, color: '#8b98aa' }}>No one found.</td></tr>}</tbody>
       </table></div></div>
-      {enrolling && <EnrolForm person={enrolling} secret={secret} onClose={() => setEnrolling(null)} onDone={() => { notify(`${enrolling.name}’s face enrolled`); setEnrolling(null); router.refresh() }} />}
+      {enrolling && tablet !== null && <EnrolForm person={enrolling} secret={tablet} onClose={() => setEnrolling(null)} onDone={() => { notify(`${enrolling.name}’s face saved`); setEnrolling(null); router.refresh() }} />}
     </section>
   )
 }
