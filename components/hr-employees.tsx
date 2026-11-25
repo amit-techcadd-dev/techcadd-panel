@@ -20,8 +20,12 @@ import { cancelSpecialLeaveAction, employeeLeaveSetupAction, giveSpecialLeaveAct
 import type { LeaveSetup } from '@/modules/hr/leaves'
 import type { HrFileRow, Personal, PersonalInput } from '@/modules/hr/file'
 import { formatShift } from '@/modules/hr/days'
+import { salaryOfAction, saveSalaryAction } from '@/app/hr-payroll-actions'
+import { SalaryParts, type SalaryKey } from '@/components/salary-parts'
 
-export type HrCan = { create: boolean; update: boolean; leave: boolean; active: boolean; readers: boolean; pii: boolean; approve?: boolean }
+export type HrCan = { create: boolean; update: boolean; leave: boolean; active: boolean; readers: boolean; pii: boolean; approve?: boolean
+  /** payroll: see (paySee) and set (pay) the salary on the employee's Salary tab */
+  pay?: boolean; paySee?: boolean }
 type Can = HrCan
 type Opt = { id: string; name: string }
 type Card = { cardUid: string; readerName: string | null; lastSeenAt: string; branchId: string | null }
@@ -90,11 +94,54 @@ export function HrEmployeesPanel({ tab, employees, cards, readers, tablets = [],
 }
 
 
+/**
+ * The employee's monthly salary as the payslip shows it (payroll): the total split into Basic, HRA, Conveyance, Fuel
+ * and other allowances, the deductions (PF, ESI, professional tax, income tax) and how it is paid. Payroll works each
+ * month's payslip out from it (attendance, leaves, late rules).
+ */
+function SalaryTab({ row, canSet, onClose }: { row: EmployeeRow; canSet: boolean; onClose: () => void }) {
+  const notify = useNotify()
+  const blank: Record<SalaryKey, string> = { total: '', basic: '', hra: '', conveyance: '', fuel: '', allowances: '', pf: '', esi: '', profTax: '', tds: '' }
+  const [pay, setPay] = useState(blank)
+  const [payMode, setPayMode] = useState('bank')
+  const [state, setState] = useState<'loading' | 'none' | 'set'>('loading')
+  const [err, setErr] = useState('')
+  const [pending, start] = useTransition()
+  useEffect(() => {
+    void salaryOfAction(row.userId).then((r) => {
+      if (!r.ok) { setErr(r.error); setState('none'); return }
+      const s = r.data
+      if (!s) { setState('none'); return }
+      const rs = (p: number) => String(p / 100)
+      const earn = s.basic + s.hra + s.conveyance + s.fuel + s.allowances
+      setPay({ total: rs(earn), basic: rs(s.basic), hra: rs(s.hra), conveyance: rs(s.conveyance), fuel: rs(s.fuel), allowances: rs(s.allowances), pf: rs(s.pf), esi: rs(s.esi), profTax: rs(s.profTax), tds: rs(s.tds) })
+      setPayMode(s.payMode); setState('set')
+    })
+  }, [row.userId])
+  const save = () => start(async () => {
+    setErr('')
+    const n = (k: SalaryKey) => Number(pay[k] || 0)
+    const r = await saveSalaryAction({ userId: row.userId, basic: n('basic'), hra: n('hra'), conveyance: n('conveyance'), fuel: n('fuel'), allowances: n('allowances'), pf: n('pf'), esi: n('esi'), profTax: n('profTax'), tds: n('tds'), payMode: payMode as 'bank' | 'cash' | 'upi' | 'cheque' })
+    if (!r.ok) return setErr(r.error)
+    notify(`${row.name}’s salary saved: payslips follow it`); setState('set')
+  })
+  if (state === 'loading') return <p className="section-hint">Loading the salary…</p>
+  return (
+    <div style={{ display: 'grid', gap: 10 }}>
+      <p className="section-hint" style={{ margin: 0 }}>{state === 'none' ? 'No salary set yet: ' : ''}Type the monthly total and press “Split the total”, or type each part. Each month’s payslip is worked out from it (Payroll), with absent days, unpaid leave and the late rules taken off.</p>
+      {canSet ? <div className="form-grid"><SalaryParts pay={pay} setPay={setPay} payMode={payMode} setPayMode={setPayMode} /></div>
+        : <fieldset disabled className="form-grid" style={{ border: 0, padding: 0, margin: 0 }}><SalaryParts pay={pay} setPay={() => {}} payMode={payMode} setPayMode={() => {}} /></fieldset>}
+      <Err msg={err} />
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button>{canSet && <button type="button" className="button primary" disabled={pending} onClick={save}>{pending ? 'Saving…' : 'Save salary'}</button>}</div>
+    </div>
+  )
+}
+
 export function EmployeeForm({ row, isSuper, can, onClose, onDone }: {
   row: EmployeeRow; isSuper?: boolean; branchId?: string; branches?: Opt[]; can: Can; onClose: () => void; onDone: () => void
 }) {
   const notify = useNotify()
-  const tabs = [...(can.update || can.leave ? [['job', 'Job']] : []), ...(can.leave || can.approve ? [['leaves', 'Leaves']] : []), ...(can.pii ? [['personal', 'Personal & documents']] : [])] as [string, string][]
+  const tabs = [...(can.update || can.leave ? [['job', 'Job']] : []), ...(can.leave || can.approve ? [['leaves', 'Leaves']] : []), ...(can.pay || can.paySee ? [['salary', 'Salary']] : []), ...(can.pii ? [['personal', 'Personal & documents']] : [])] as [string, string][]
   const [tab, setTab] = useState<string>(tabs[0]?.[0] ?? 'personal')
   const [f, setF] = useState({
     empCode: row.empCode, cardUid: row.cardUid ?? '', designation: row.designation ?? '', department: row.department ?? '',
@@ -122,7 +169,7 @@ export function EmployeeForm({ row, isSuper, can, onClose, onDone }: {
           {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'button primary' : 'filter-button'} onClick={() => setTab(k)}>{l}</button>)}
         </div>
       )}
-      {tab === 'leaves' ? <LeaveSetupTab row={row} can={can} onClose={onClose} /> : tab === 'job' ? (
+      {tab === 'salary' ? <SalaryTab row={row} canSet={!!can.pay} onClose={onClose} /> : tab === 'leaves' ? <LeaveSetupTab row={row} can={can} onClose={onClose} /> : tab === 'job' ? (
         <form onSubmit={(e) => { e.preventDefault(); submit() }}>
           <div className="wl-form">
             <label>Employee code<span className="required-mark">*</span><input required maxLength={30} value={f.empCode} disabled={!editFields} placeholder="e.g. EMP001" onChange={set('empCode')} /></label>

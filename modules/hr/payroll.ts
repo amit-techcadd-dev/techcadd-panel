@@ -312,6 +312,14 @@ export async function listSalaries(tx: Tx, actor: Actor, p: { branchId?: string 
   }))
 }
 
+/** One employee's monthly salary (paise) and how it is paid; null when none is set yet. */
+export async function salaryOf(tx: Tx, actor: Actor, userId: string): Promise<(Salary & { payMode: PayMode }) | null> {
+  assertCan(actor, 'read', 'payroll')
+  if (!UUID.test(userId)) throw new Error('Employee not found')
+  const [s] = await tx.select().from(hrSalaries).where(eq(hrSalaries.userId, userId))
+  return s ? { basic: s.basic, hra: s.hra, conveyance: s.conveyance, fuel: s.fuel, allowances: s.allowances, pf: s.pf, esi: s.esi, profTax: s.profTax, tds: s.tds, payMode: s.payMode as PayMode } : null
+}
+
 export async function saveSalary(tx: Tx, actor: Actor, raw: SalaryInput) {
   assertCan(actor, 'update', 'payroll')
   const v = salaryInput.parse(raw)

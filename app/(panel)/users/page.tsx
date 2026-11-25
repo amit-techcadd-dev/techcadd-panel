@@ -11,7 +11,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ a
   const b = await requirePage('Users & Staff')
   const sp = await searchParams
   const { actor, ok, isSuper } = b
-  const hrCan = { create: ok('create', 'staff'), update: ok('update', 'staff'), leave: ok('leave', 'staff'), active: ok('delete', 'staff'), readers: ok('assign', 'staff'), pii: ok('pii', 'staff'), approve: ok('approve', 'staff') }
+  const hrCan = { create: ok('create', 'staff'), update: ok('update', 'staff'), leave: ok('leave', 'staff'), active: ok('delete', 'staff'), readers: ok('assign', 'staff'), pii: ok('pii', 'staff'), approve: ok('approve', 'staff'), pay: ok('update', 'payroll'), paySee: ok('read', 'payroll') }
   const seesHr = ok('read', 'staff')
   const [staff, hr] = await withTenant(actor, async (tx) => [await listUsers(tx, actor), seesHr ? await listEmployees(tx, actor) : []] as const)
   return <Screen name="users" props={{
