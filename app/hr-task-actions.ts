@@ -5,7 +5,7 @@ import { getActor } from '@/lib/auth/current'
 import { withTenant } from '@/lib/db/withTenant'
 import { userMessage } from '@/lib/errors'
 import {
-  addTaskComment, createTask, listTaskComments, saveTaskChart, setTaskStatus, updateTask, type TaskInput, type TaskStatus,
+  addTaskComment, addTaskDay, askTaskHelp, createTask, listTaskComments, listTaskDays, listTaskFiles, saveTaskChart, setTaskStatus, updateTask, type TaskInput, type TaskStatus,
 } from '@/modules/hr/tasks'
 
 type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
@@ -19,7 +19,7 @@ async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
 }
 const fresh = () => { revalidatePath('/tasks'); revalidatePath('/my-hr'); revalidatePath('/dashboard') }
 
-export async function createTaskAction(input: TaskInput & { assignedTo: string }) {
+export async function createTaskAction(input: TaskInput & { assignedTo?: string; assignees?: string[]; mode?: 'each' | 'team' }) {
   const { actor } = await getActor()
   const r = await run(() => withTenant(actor, (tx) => createTask(tx, actor, input)))
   if (r.ok) fresh()
@@ -56,5 +56,27 @@ export async function saveTaskChartAction(diff: { add: [string, string][]; remov
   const { actor } = await getActor()
   const r = await run(() => withTenant(actor, (tx) => saveTaskChart(tx, actor, diff)))
   if (r.ok) revalidatePath('/tasks')
+  return r
+}
+
+/** A daily task: today's update; and the updates so far. */
+export async function addTaskDayAction(id: string, note: string) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, async (tx) => { await addTaskDay(tx, actor, id, note); return listTaskDays(tx, id) }))
+  if (r.ok) fresh()
+  return r
+}
+
+/** The task's daily updates and files (when it is opened). */
+export async function taskExtrasAction(id: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, async (tx) => ({ days: await listTaskDays(tx, id), files: await listTaskFiles(tx, id) })))
+}
+
+/** "Need help" (note), or the giver marks it helped (null). */
+export async function askTaskHelpAction(id: string, note: string | null) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => askTaskHelp(tx, actor, id, note)))
+  if (r.ok) fresh()
   return r
 }

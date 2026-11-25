@@ -219,7 +219,41 @@ export const tasks = pgTable('tasks', {
   createdAt: created(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   doneAt: timestamp('done_at', { withTimezone: true }),
+  // 0148: once | daily (a daily update every working day, until untilOn); a link; one task to many (groupId: each their
+  // own; team: done together, the others in task_members); "Need help" asked of the giver
+  kind: text('kind').notNull().default('once'),
+  untilOn: date('until_on'),
+  link: text('link'),
+  groupId: uuid('group_id'),
+  team: boolean('team').notNull().default(false),
+  helpAt: timestamp('help_at', { withTimezone: true }),
+  helpNote: text('help_note'),
+  helpBy: uuid('help_by').references(() => users.id),
 }, (t) => [index('tasks_to_idx').on(t.assignedTo, t.status), index('tasks_by_idx').on(t.assignedBy), index('tasks_branch_idx').on(t.branchId, t.status)])
+
+export const taskMembers = pgTable('task_members', {
+  taskId: uuid('task_id').notNull().references(() => tasks.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id),
+}, (t) => [primaryKey({ columns: [t.taskId, t.userId] })])
+
+export const taskDays = pgTable('task_days', {
+  taskId: uuid('task_id').notNull().references(() => tasks.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  day: date('day').notNull(),
+  note: text('note').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.taskId, t.userId, t.day] })])
+
+export const taskFiles = pgTable('task_files', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  taskId: uuid('task_id').notNull().references(() => tasks.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  fileName: text('file_name').notNull(),
+  mime: text('mime').notNull(),
+  sizeBytes: integer('size_bytes').notNull(),
+  data: bytea('data').notNull(),
+  createdAt: created(),
+})
 
 export const taskComments = pgTable('task_comments', {
   id: uuid('id').primaryKey().defaultRandom(),

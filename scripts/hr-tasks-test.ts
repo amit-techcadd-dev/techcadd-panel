@@ -8,7 +8,7 @@ import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { todayIST } from '../lib/ist'
 import { weekStartOf } from '../modules/hr/days'
 import { myReports, reviewReport, saveMyReport, teamWeek } from '../modules/hr/reports'
-import { addTaskComment, createTask, getTaskChart, listTaskComments, listTasks, receiversFor, saveTaskChart, setTaskStatus } from '../modules/hr/tasks'
+import { addTaskComment, addTaskDay, addTaskFile, askTaskHelp, createTask, getTaskChart, listTaskComments, listTaskDays, listTaskFiles, listTasks, receiversFor, saveTaskChart, setTaskStatus } from '../modules/hr/tasks'
 
 if (!/127\.0\.0\.1:5544|localhost:5544/.test(process.env.DATABASE_URL ?? '')) throw new Error('Refusing to run: DATABASE_URL is not the local dev database (127.0.0.1:5544)')
 process.env.MESSAGES = 'off'
@@ -142,6 +142,76 @@ async function main() {
       await as(tx, mgrB)
       const teamB = await teamWeek(tx, mgrB, week)
       check('another branch sees none of these reports', !teamB.reports.some((r) => r.userId === alice.userId) && teamB.missing.some((m) => m.userId === bee.userId))
+
+
+      // ---- round 3: daily, team, each-their-own, files, help, a manager for every branch ------------------------------
+      await as(tx, head)
+      const td = todayIST()
+      // a daily task: overdue until today's update is written (unless today is the weekly off)
+      const daily = await createTask(tx, head, { title: 'HR Test add two pages', kind: 'daily', assignedTo: alice.userId })
+      await as(tx, alice)
+      const sunday = new Date(`${td}T00:00:00Z`).getUTCDay() === 0
+      let dRow = (await listTasks(tx, alice, 'mine')).find((t) => t.id === daily.id)!
+      check('a daily task: no update yet today = overdue (not on the weekly off)', dRow.kind === 'daily' && !dRow.todayDone && dRow.overdue === !sunday && dRow.dueOn === null)
+      await addTaskDay(tx, alice, daily.id, 'added two pages')
+      dRow = (await listTasks(tx, alice, 'mine')).find((t) => t.id === daily.id)!
+      check('…today written: not overdue, and it moves to in progress', dRow.todayDone && !dRow.overdue && dRow.status === 'in_progress')
+      await addTaskDay(tx, alice, daily.id, 'added three pages')
+      const ds = await listTaskDays(tx, daily.id)
+      check('…written again today: replaced, one update a day', ds.length === 1 && ds[0].note === 'added three pages')
+      await as(tx, bob)
+      await throws(tx, '…someone else cannot write its update', () => addTaskDay(tx, bob, daily.id, 'me too'), /not found|Only the person/)
+
+      // each their own: one task per person, in a group
+      await as(tx, head)
+      const each = await createTask(tx, head, { title: 'HR Test read the policy', assignees: [alice.userId, bob.userId], mode: 'each', link: 'https://example.com/policy' })
+      await tx.execute(sql`reset role`)
+      const eachRows = (await tx.execute<{ assigned_to: string; group_id: string | null; team: boolean; link: string | null }>(sql`select assigned_to, group_id, team, link from tasks where id in ${sql.raw(`('${each.ids.join("','")}')`)}`)).rows
+      check('each their own: one task each, sharing a group, with the link', each.ids.length === 2 && new Set(eachRows.map((r) => r.assigned_to)).size === 2 && eachRows.every((r) => r.group_id && r.group_id === eachRows[0].group_id && !r.team && r.link === 'https://example.com/policy'))
+      await as(tx, head)
+      await throws(tx, 'a link must be a web address', () => createTask(tx, head, { title: 'HR Test bad link', assignedTo: alice.userId, link: 'javascript:alert(1)' }), /http/)
+
+      // a team: one task, the others see it and work it
+      const teamT = await createTask(tx, head, { title: 'HR Test set up the lab', assignees: [alice.userId, bob.userId], mode: 'team' })
+      await as(tx, bob)
+      const tb = (await listTasks(tx, bob, 'mine')).find((t) => t.id === teamT.ids[0])
+      check('a team task: one task; a team member sees it with the team', teamT.ids.length === 1 && !!tb && tb.team && tb.assignedTo === alice.userId && tb.members.some((m) => m.id === bob.userId))
+      await setTaskStatus(tx, bob, teamT.ids[0], 'in_progress')
+      check('…and a team member works it', (await listTasks(tx, bob, 'mine')).find((t) => t.id === teamT.ids[0])?.status === 'in_progress')
+      await as(tx, carol)
+      check('…someone outside the team does not see it', !(await listTasks(tx, carol, 'mine')).some((t) => t.id === teamT.ids[0]))
+
+      // files: a PDF, not anything else
+      await as(tx, bob)
+      await addTaskFile(tx, bob, { taskId: teamT.ids[0], fileName: 'plan.pdf', bytes: Buffer.from('%PDF-1.4\n% test\n') })
+      check('a team member attaches a PDF to the task', (await listTaskFiles(tx, teamT.ids[0])).some((f) => f.fileName === 'plan.pdf' && f.mime === 'application/pdf'))
+      await throws(tx, '…but not any other kind of file', () => addTaskFile(tx, bob, { taskId: teamT.ids[0], fileName: 'x.exe', bytes: Buffer.from('MZ\x90\x00') }), /PDF or a picture/)
+      await as(tx, carol)
+      await throws(tx, '…and someone who does not see the task cannot', () => addTaskFile(tx, carol, { taskId: teamT.ids[0], fileName: 'y.pdf', bytes: Buffer.from('%PDF-1.4\n') }), /not found|row-level|policy/i)
+
+      // need help: asked by the person, seen by the giver, marked helped by the giver
+      await as(tx, alice)
+      await askTaskHelp(tx, alice, daily.id, 'which chapter first?')
+      await as(tx, head)
+      const hRow = (await listTasks(tx, head, 'given')).find((t) => t.id === daily.id)
+      check('Need help: the giver sees it asked, with the note', !!hRow?.helpAt && hRow.helpNote === 'which chapter first?')
+      await as(tx, bob)
+      await throws(tx, '…only the giver marks it helped', () => askTaskHelp(tx, bob, daily.id, null), /not found|Only the person who gave/)
+      await as(tx, head)
+      await askTaskHelp(tx, head, daily.id, null)
+      check('…marked helped', !(await listTasks(tx, head, 'given')).find((t) => t.id === daily.id)?.helpAt)
+
+      // a manager gives tasks to the staff of every branch
+      await tx.execute(sql`reset role`)
+      await tx.execute(sql`update hr_employees set is_manager = true where user_id = ${bob.userId}`)
+      await as(tx, bob)
+      const bobTo = await receiversFor(tx, bob)
+      check('a manager gives tasks to the staff of every branch', bobTo.some((p) => p.id === bee.userId) && bobTo.some((p) => p.id === alice.userId) && !bobTo.some((p) => p.id === bob.userId))
+      const cross = await createTask(tx, bob, { title: 'HR Test from the other branch', assignedTo: bee.userId })
+      await as(tx, bee)
+      check('…and the other branch’s person gets it', (await listTasks(tx, bee, 'mine')).some((t) => t.id === cross.id))
+      await as(tx, alice)
+      check('someone not a manager still only gives by the chart', !(await receiversFor(tx, alice)).some((p) => p.id === bee.userId))
 
       throw new Rollback()
     })
