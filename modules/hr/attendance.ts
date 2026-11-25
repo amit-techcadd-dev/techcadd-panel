@@ -27,7 +27,7 @@ export type AttRow = {
   checkIn: string | null; checkOut: string | null; inSource: string | null; outSource: string | null
   inLoc: { lat: number; lng: number } | null; outLoc: { lat: number; lng: number } | null
   inPhotoId: string | null; outPhotoId: string | null
-  markedPresent: boolean; presentReason: string | null; editReason: string | null; editedAt: string | null
+  markedPresent: boolean; presentReason: string | null; editReason: string | null; editedAt: string | null; editedByName: string | null
   leave: LeaveOnDay; holiday: string | null; info: DayInfo
   /** a card tap's phone confirmation: waiting, confirmed, or lapsed (no longer counts); null = nothing to confirm */
   confirm: { in: ConfirmState; out: ConfirmState }
@@ -77,6 +77,8 @@ export async function buildRows(tx: Tx, emps: HrEmployeeLite[], from: string, to
   const ids = emps.map((e) => e.userId)
   const recs = await tx.select().from(hrAttendance).where(and(inArray(hrAttendance.userId, ids), between(hrAttendance.day, from, to)))
   const byKey = new Map(recs.map((r) => [`${r.userId}|${String(r.day)}`, r]))
+  const editors = [...new Set(recs.map((r) => r.editedBy).filter((x): x is string => !!x))]
+  const editorName = new Map(editors.length ? (await tx.execute<{ id: string; name: string }>(sql`select u as id, app_task_name(u) as name from unnest(${`{${editors.join(',')}}`}::uuid[]) as u`)).rows.map((x) => [x.id, x.name]) : [])
   const [leaves, specials] = await Promise.all([leavesBetween(tx, ids, from, to), shiftDaysBetween(tx, ids, from, to)])
   const branchIds = [...new Set(emps.map((e) => e.branchId))]
   const rules = new Map<string, HrRules>(), hols = new Map<string, Map<string, string>>()
@@ -98,7 +100,7 @@ export async function buildRows(tx: Tx, emps: HrEmployeeLite[], from: string, to
         day, weekday: WEEKDAYS[weekday(day)], shift,
         checkIn: r?.checkIn ?? null, checkOut: r?.checkOut ?? null, inSource: r?.inSource ?? null, outSource: r?.outSource ?? null,
         inLoc: r ? loc(r.inLat, r.inLng) : null, outLoc: r ? loc(r.outLat, r.outLng) : null, inPhotoId: r?.inPhotoId ?? null, outPhotoId: r?.outPhotoId ?? null,
-        markedPresent: !!r?.markedPresent, presentReason: r?.presentReason ?? null, editReason: r?.editReason ?? null, editedAt: r?.editedAt ? r.editedAt.toISOString() : null,
+        markedPresent: !!r?.markedPresent, presentReason: r?.presentReason ?? null, editReason: r?.editReason ?? null, editedAt: r?.editedAt ? r.editedAt.toISOString() : null, editedByName: r?.editedBy ? editorName.get(r.editedBy) ?? null : null,
         leave, holiday, info,
         confirm: { in: r ? confirmState(r.inConfirmBy, r.inConfirmedAt) : null, out: r ? confirmState(r.outConfirmBy, r.outConfirmedAt) : null },
       })
@@ -194,25 +196,37 @@ const cleanDay = (day: string) => {
  * Changes (or clears) one day's check-in / check-out (staff:times, head office by default). A remark is kept with the
  * day; head office may leave it out, anyone else given the tick must write one.
  */
+/** Who may change a day's check-in / check-out: head office, "Edit in / out times", or HR who decide corrections. */
+export const mayEditTimes = (actor: Actor) => actor.role === 'super_admin' || can(actor, 'times', 'staff') || can(actor, 'correct', 'staff')
+
+/**
+ * Changes a day's check-in / check-out. Head office: no reason needed, and the change leaves no mark on the day (the
+ * logs keep it). Anyone else (HR): a reason is required, and the day shows "Times edited by <name>: <reason>".
+ */
 export async function editTimes(tx: Tx, actor: Actor, p: { userId: string; day: string; checkIn?: string | null; checkOut?: string | null; reason?: string | null }) {
-  assertCan(actor, 'times', 'staff')
+  if (!mayEditTimes(actor)) assertCan(actor, 'times', 'staff')
   const day = cleanDay(p.day)
-  // head office changes times without having to explain; anyone else given this tick writes why
-  const reason = actor.role === 'super_admin' && !String(p.reason ?? '').trim() ? null : cleanReason(p.reason)
+  const head = actor.role === 'super_admin'
+  const reason = head && !String(p.reason ?? '').trim() ? null : cleanReason(p.reason)
   const checkIn = cleanTime(p.checkIn, 'Check-in'), checkOut = cleanTime(p.checkOut, 'Check-out')
   const e = await employeeOf(tx, p.userId)
-  return applyTimes(tx, actor, e, day, checkIn, checkOut, reason)
+  return applyTimes(tx, actor, e, day, checkIn, checkOut, reason, { quiet: head })
 }
 
 /**
  * Writes one day's times (the caller has checked who may): a changed time becomes source 'edit', the editor and the
  * reason are kept. Used by Edit times and by an approved attendance correction.
  */
-export async function applyTimes(tx: Tx, actor: Actor, e: { userId: string; branchId: string; name: string }, day: string, checkIn: string | null, checkOut: string | null, reason: string | null) {
+export async function applyTimes(tx: Tx, actor: Actor, e: { userId: string; branchId: string; name: string }, day: string, checkIn: string | null, checkOut: string | null, reason: string | null, opts: { quiet?: boolean } = {}) {
   if (checkOut && !checkIn) throw new Error('Set the check-in before the check-out')
   const [cur] = await tx.select().from(hrAttendance).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, day))).for('update')
   if (!cur && !checkIn) throw new Error('Nothing to change: this day has no times')
-  const v = {
+  // quiet (head office): the times change and the day keeps its source and any earlier note - nothing shows it was edited
+  const v = opts.quiet ? {
+    checkIn, checkOut,
+    inSource: checkIn ? cur?.inSource ?? 'manual' : null,
+    outSource: checkOut ? cur?.outSource ?? cur?.inSource ?? 'manual' : null,
+  } : {
     checkIn, checkOut,
     inSource: checkIn ? (cur?.checkIn === checkIn ? cur.inSource : 'edit') : null,
     outSource: checkOut ? (cur?.checkOut === checkOut ? cur.outSource : 'edit') : null,

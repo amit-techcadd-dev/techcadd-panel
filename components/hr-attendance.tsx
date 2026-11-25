@@ -126,7 +126,7 @@ export function HrAttendancePanel({ report: r, branches, isSuper, can, core = []
             <tbody>
               {rows.map((x) => {
                 const t = x.info.timing
-                const notes = [x.holiday, x.presentReason && `Marked present: ${x.presentReason}`, x.editReason && `Times edited: ${x.editReason}`].filter(Boolean).join(' · ')
+                const notes = [x.holiday, x.presentReason && `Marked present: ${x.presentReason}`, x.editReason && `Times edited${x.editedByName ? ` by ${x.editedByName}` : ''}: ${x.editReason}`].filter(Boolean).join(' · ')
                 const mayPresent = can.present && !x.checkIn && !x.markedPresent && (x.info.type === 'Absent' || x.info.tone === 'leave' || x.info.type === 'Not In Yet')
                 return (
                   <tr key={`${x.userId}-${x.day}`}>
