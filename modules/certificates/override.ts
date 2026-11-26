@@ -2,13 +2,14 @@
 //   course end date   registrations.expected_end_date (today or earlier, so the course counts as over)
 //   attendance        classes held / attended added to the carried-in attendance (prior_sessions / prior_present)
 //   capstone project  an approved capstone (title and tools, printed on the project certificate), approved by head office
+//   syllabus          every topic of the course marked done, on the trainer's side and the student's (both are needed)
 //   course name       printed on the certificate instead of the course's own (null: the course's)
 //   issue date        today, the course end date, or another day (never in the future)
-// Then, when nothing else blocks (fees, on hold, syllabus), the request is made (or the open one used) and the
+// Then, when nothing else blocks (fees, on hold), the request is made (or the open one used) and the
 // certificate issued, the usual way: the same checks run again in requestCertificate / approveCertificate.
 import { and, eq, sql } from 'drizzle-orm'
 import { audit } from '@/lib/audit'
-import { assessments, certificateRequests, certificates, registrations } from '@/lib/db/schema'
+import { assessments, certificateRequests, certificates, courseTopics, registrations, studentTopicMarks, studentTopics } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/modules/fees/plan'
 import { approveCertificate, certificateWording, getEligibility, requestCertificate, splitTools } from './service'
@@ -19,6 +20,8 @@ export type CertFixInput = {
   endDate?: string | null
   attendance?: { classes: number; present: number } | null
   capstone?: { title: string; tools?: string | null } | null
+  /** mark every syllabus topic done (trainer's and student's tick) */
+  syllabus?: boolean
   courseTitle?: string | null
   /** 'today' (default), 'end' (the course end date) or a yyyy-mm-dd day */
   issueDate?: string | null
@@ -28,7 +31,7 @@ export type CertFixResult = { certNo: string | null; requestId: string | null; r
 
 export async function fixAndIssueCertificate(tx: Tx, actor: Actor, registrationId: string, input: CertFixInput): Promise<CertFixResult> {
   if (!isHeadOffice(actor)) throw new Error('Only head office (super admin) can complete these for a student')
-  const [reg] = await tx.select({ id: registrations.id, branchId: registrations.branchId, end: registrations.expectedEndDate }).from(registrations).where(eq(registrations.id, registrationId)).for('update')
+  const [reg] = await tx.select({ id: registrations.id, branchId: registrations.branchId, end: registrations.expectedEndDate, courseId: registrations.courseId }).from(registrations).where(eq(registrations.id, registrationId)).for('update')
   if (!reg) throw new Error('Registration not found')
   const [issued] = await tx.select({ id: certificates.id }).from(certificates).where(and(eq(certificates.registrationId, registrationId), eq(certificates.isRevoked, false)))
   if (issued) throw new Error('A certificate has already been issued for this registration')
@@ -51,6 +54,19 @@ export async function fixAndIssueCertificate(tx: Tx, actor: Actor, registrationI
     const tools = splitTools(input.capstone.tools ?? '').join(', ') || null
     const [a] = await tx.insert(assessments).values({ branchId: reg.branchId, registrationId, kind: 'capstone', title, tools, approvedBy: actor.userId, approvedAt: new Date(), createdBy: actor.userId }).returning({ id: assessments.id })
     await audit(tx, actor, { action: 'cert_fix_capstone', entity: 'assessment', entityId: a.id, after: { title, tools } })
+  }
+  if (input.syllabus && reg.courseId) {
+    const topics = await tx.select({ id: courseTopics.id }).from(courseTopics).where(eq(courseTopics.courseId, reg.courseId))
+    if (topics.length) {
+      const today = todayIST()
+      const marked = await tx.insert(studentTopicMarks)
+        .values(topics.map((t) => ({ registrationId, topicId: t.id, branchId: reg.branchId, coveredOn: today, markedBy: actor.userId })))
+        .onConflictDoNothing().returning({ id: studentTopicMarks.topicId })
+      const ticked = await tx.insert(studentTopics)
+        .values(topics.map((t) => ({ registrationId, topicId: t.id, branchId: reg.branchId })))
+        .onConflictDoNothing().returning({ id: studentTopics.topicId })
+      await audit(tx, actor, { action: 'cert_fix_syllabus', entity: 'registration', entityId: registrationId, after: { topics: topics.length, trainerMarked: marked.length, studentMarked: ticked.length } })
+    }
   }
 
   const el = await getEligibility(tx, registrationId)
@@ -77,7 +93,7 @@ export async function fixAndIssueCertificate(tx: Tx, actor: Actor, registrationI
 }
 
 export type BulkCertInput = {
-  /** used only where it is missing: course end date today; this attendance; a project named after the course */
+  /** used only where it is missing: course end date today; this attendance; a project named after the course; the syllabus all done */
   attendance: { classes: number; present: number }
   projectTitle: string // {course} = the student's course
   issueDate: 'today' | 'end'
@@ -86,8 +102,8 @@ export type BulkCertResult = { issued: { registrationId: string; name: string; c
 
 /**
  * Head office issues many at once: for each student, what is missing (course end date, attendance, capstone project) is
- * filled in as given, and the certificate issued. A student who still cannot have one (fees due, on hold, syllabus,
- * already issued) is left exactly as they were, with the reasons.
+ * filled in as given (and the syllabus marked done), and the certificate issued. A student who still cannot have one
+ * (fees due, on hold, already issued) is left exactly as they were, with the reasons.
  */
 export async function bulkFixAndIssue(tx: Tx, actor: Actor, registrationIds: string[], input: BulkCertInput): Promise<BulkCertResult> {
   if (!isHeadOffice(actor)) throw new Error('Only head office (super admin) can issue in bulk')
@@ -110,6 +126,7 @@ export async function bulkFixAndIssue(tx: Tx, actor: Actor, registrationIds: str
         endDate: r.end && r.end <= today ? null : el.courseEnd && el.courseEnd <= today ? el.courseEnd : today,
         attendance: el.sessionsTotal === 0 || el.attendancePct < el.minAttendancePct ? input.attendance : null,
         capstone: el.capstoneOk ? null : { title: input.projectTitle.replace(/\{course\}/g, r.course) },
+        syllabus: el.syllabusCovered < el.syllabusTotal,
         issueDate: input.issueDate,
         issue: true,
       })

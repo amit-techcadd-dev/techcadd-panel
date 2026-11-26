@@ -219,7 +219,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
                       {r.stage === 'revoked' && (can.request
                         ? <button className="button primary small" disabled={pending || r.blockers.length > 0} title={r.blockers.length ? `Not yet: ${r.blockers.join(' · ')}` : 'Request a new certificate (a new number); then issue it as usual'} onClick={() => setAsking(r)}><RotateCcw size={14} /> Issue again</button>
                         : <small>The branch can request it again</small>)}
-                      {can.fix && r.stage !== 'issued' && <button className="button secondary small" disabled={pending} title="Head office: set what is missing (course end date, attendance, project), the course name and the issue date, then issue" onClick={() => setFixing(r)}><Wrench size={14} /> {r.blockers.length ? 'Complete & issue' : 'Issue (name / date)'}</button>}
+                      {can.fix && r.stage !== 'issued' && <button className="button secondary small" disabled={pending} title="Head office: set what is missing (course end date, attendance, project, syllabus), the course name and the issue date, then issue" onClick={() => setFixing(r)}><Wrench size={14} /> {r.blockers.length ? 'Complete & issue' : 'Issue (name / date)'}</button>}
                       {r.stage === 'issued' && !r.locked && can.issue && <button className="filter-button" disabled={pending} title="Not printed yet: correct the course name, tools, issue date, course dates or hours" onClick={() => setEditing(r)}><Pencil size={14} /> Edit</button>}
                       {r.stage === 'issued' && !r.locked && can.issue && <button className="filter-button" disabled={pending} title="Lock it once everything on it is right: it then goes to Print Certificates, and nothing it prints can change after this (head office can still correct it)." onClick={() => act(r.certificateId!, () => lockCertificateAction(r.certificateId!), `Certificate ${r.certNo} locked`)}><Lock size={14} /> Lock</button>}
                       {r.stage === 'issued' && r.locked && <span className="status-badge status-slate" title={can.correctLocked ? 'Printed or locked: head office can still correct it (print it again after)' : 'Printed or locked: head office can correct it, or revoke it and issue again'}><Lock size={11} /> Locked</span>}
@@ -374,13 +374,14 @@ const needs = (r: CertDeskRow) => ({
   end: r.blockers.some((b) => b.startsWith('Course end date') || b.startsWith('Course runs till')),
   attendance: r.blockers.some((b) => b.startsWith('Attendance')),
   capstone: r.blockers.some((b) => b.startsWith('Capstone')),
+  syllabus: r.blockers.find((b) => b.startsWith('Syllabus')) ?? null,
 })
 const day_ = day
 const todayKey = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10) // the date in India
 
 /**
  * Head office completes what is missing for the certificate itself — the course end date, the attendance, the capstone
- * project — and issues it in one go, with the course name to print and the issue date (today, the course end, or a day). Fees, a registration on hold or an unfinished syllabus are not set here: they are
+ * project, the syllabus (every topic marked done) — and issues it in one go, with the course name to print and the issue date (today, the course end, or a day). Fees or a registration on hold are not set here: they are
  * listed, and the certificate is issued once they are sorted out.
  */
 function FixModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () => void; onDone: (m: string) => void }) {
@@ -392,6 +393,7 @@ function FixModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () => v
   const [title, setTitle] = useState('')
   const [tools, setTools] = useState('')
   const [issue, setIssue] = useState(true)
+  const [syllabus, setSyllabus] = useState(true)
   const [course, setCourse] = useState<string | null>(null) // the name to print; loaded from the course
   const [defCourse, setDefCourse] = useState('')
   const [dateMode, setDateMode] = useState<'today' | 'end' | 'day'>('today')
@@ -402,13 +404,14 @@ function FixModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () => v
     void certificateWordingAction(row.registrationId).then((r) => { const c = r.ok && r.data ? r.data.course : row.course; setDefCourse(c); setCourse(row.certCourseTitle ?? c) })
   }, [row.registrationId, row.course, row.certCourseTitle])
   const endShown = n.end ? end : row.expectedEnd
-  const other = row.blockers.filter((b) => !/^(Course end date|Course runs till|Attendance|Capstone)/.test(b))
+  const other = row.blockers.filter((b) => !/^(Course end date|Course runs till|Attendance|Capstone|Syllabus)/.test(b))
   const send = () => start(async () => {
     if (n.capstone && title.trim().length < 2) return setError('Write the capstone project title')
     const r = await fixAndIssueCertificateAction(row.registrationId, {
       endDate: n.end ? end : null,
       attendance: n.attendance ? { classes: Number(classes), present: Number(present) } : null,
       capstone: n.capstone ? { title, tools } : null,
+      syllabus: !!n.syllabus && syllabus,
       courseTitle: course && course.trim() !== defCourse ? course : null,
       issueDate: dateMode === 'day' ? day : dateMode,
       issue,
@@ -440,6 +443,13 @@ function FixModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () => v
             <label className="full-label">Tools used (comma separated)<input value={tools} maxLength={600} placeholder="e.g. React, Node.js, MongoDB" onChange={(e) => setTools(e.target.value)} /></label>
           </div>
         )}
+        {n.syllabus && (
+          <div>
+            <strong style={{ fontSize: 13 }}>Syllabus</strong>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 4 }}><input type="checkbox" checked={syllabus} onChange={(e) => setSyllabus(e.target.checked)} style={{ width: 'auto' }} /> Mark every topic done (for the trainer and the student)</label>
+            <small>Now: {n.syllabus.replace(/^Syllabus: /, '')}.</small>
+          </div>
+        )}
         {issue && (
           <div>
             <strong style={{ fontSize: 13 }}>On the certificate</strong>
@@ -466,8 +476,8 @@ function FixModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () => v
 
 /**
  * Head office issues the ticked students' certificates at once. Where something is missing it is filled in as set here
- * (course end date: from the course's length, else today; the attendance; a capstone project named after the course).
- * Whoever still cannot have one (fees due, on hold, syllabus) is left as they were, and listed with why.
+ * (course end date: from the course's length, else today; the attendance; a capstone project named after the course;
+ * every syllabus topic marked done). Whoever still cannot have one (fees due, on hold) is left as they were, and listed with why.
  */
 function BulkModal({ rows, onClose, onDone }: { rows: CertDeskRow[]; onClose: () => void; onDone: (m: string) => void }) {
   const [classes, setClasses] = useState('30')
@@ -494,7 +504,7 @@ function BulkModal({ rows, onClose, onDone }: { rows: CertDeskRow[]; onClose: ()
   )
   return (
     <Modal title={`Issue ${rows.length} certificate${rows.length === 1 ? '' : 's'}`} onClose={onClose}>
-      <p className="section-hint" style={{ margin: '-8px 0 12px' }}>For each student, what is missing is filled in as below, then the certificate is issued with the course&apos;s own name. Students with fees due, on hold, or with syllabus left are not issued and stay as they are.</p>
+      <p className="section-hint" style={{ margin: '-8px 0 12px' }}>For each student, what is missing is filled in as below, then the certificate is issued with the course&apos;s own name. Syllabus topics left are marked done. Students with fees due or on hold are not issued and stay as they are.</p>
       <div style={{ display: 'grid', gap: 12 }}>
         <div>
           <strong style={{ fontSize: 13 }}>Attendance (only where none is recorded or it is too low)</strong>

@@ -1,8 +1,8 @@
-// Head office completes what is missing (course end date, attendance, capstone) and issues, from the certificate desk.
+// Head office completes what is missing (course end date, attendance, capstone, syllabus) and issues, from the certificate desk.
 // Against the real DB in ONE rolled-back transaction.
 import { eq, sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
-import { assessments, branches, departments, lookups, registrations, users } from '../lib/db/schema'
+import { assessments, branches, courses, courseTopics, departments, lookups, registrations, studentTopicMarks, studentTopics, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { bulkFixAndIssue, fixAndIssueCertificate } from '../modules/certificates/override'
 import { setVerifyPageMode, verifyPageModeIn } from '../modules/certificates/verify-page'
@@ -86,6 +86,29 @@ async function main() {
       check('bulk: the student not issued is left exactly as they were', dueReg.end === null && dueReg.ps === 0 && dueCaps.length === 0, JSON.stringify(dueReg))
       const [cp] = await tx.select({ title: assessments.title }).from(assessments).where(eq(assessments.registrationId, ok1.id))
       check('bulk: the project is named after the course', !!cp && cp.title.endsWith(' project') && !cp.title.includes('{course}'), cp?.title)
+
+      // the syllabus: head office marks every topic done (the trainer's tick and the student's), single and bulk
+      await tx.execute(sql`reset role`)
+      const [crs] = await tx.insert(courses).values({ departmentId: dept.id, title: 'Fix Syllabus Course' }).returning()
+      await tx.insert(courseTopics).values([{ courseId: crs.id, title: 'T1', sortOrder: 1 }, { courseId: crs.id, title: 'T2', sortOrder: 2 }])
+      await applyTenant(tx, mgr)
+      const mkC = async (first: string, phone: string) => {
+        const x = await createRegistration(tx, mgr, { person: { firstName: first, lastName: 'Syl', phone }, departmentId: dept.id, courseId: crs.id, totalFee: 300000, enrollmentDate: '2026-09-01' })
+        await recordPayment(tx, mgr, { registrationId: x.id, amount: 300000, modeId: cash.id })
+        return x
+      }
+      const sy1 = await mkC('One', '9866611005'), sy2 = await mkC('Two', '9866611006')
+      await applyTenant(tx, head)
+      const fill = { endDate: today, attendance: { classes: 30, present: 30 }, capstone: { title: 'P project' }, issue: true }
+      const noSy = await fixAndIssueCertificate(tx, head, sy1.id, fill)
+      check('syllabus not ticked: not issued, the syllabus listed', !noSy.certNo && noSy.reasons.some((r) => /^Syllabus: 0 of 2 topics done/.test(r)), noSy.reasons.join(' | '))
+      const withSy = await fixAndIssueCertificate(tx, head, sy1.id, { syllabus: true, issue: true })
+      check('syllabus marked by head office: issued', !!withSy.certNo, JSON.stringify(withSy))
+      const tm = await tx.select().from(studentTopicMarks).where(eq(studentTopicMarks.registrationId, sy1.id))
+      const st = await tx.select().from(studentTopics).where(eq(studentTopics.registrationId, sy1.id))
+      check('both topics marked, for the trainer and the student', tm.length === 2 && st.length === 2 && tm.every((m) => m.markedBy === us.id), `${tm.length} / ${st.length}`)
+      const bs = await bulkFixAndIssue(tx, head, [sy2.id], { attendance: { classes: 30, present: 30 }, projectTitle: '{course} project', issueDate: 'today' })
+      check('bulk: the syllabus is marked done and the certificate issued', bs.issued.length === 1, JSON.stringify(bs))
 
       // what a scanned QR shows
       check('scan page: issued only by default', (await verifyPageModeIn(tx)) === 'simple')

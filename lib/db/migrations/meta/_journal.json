@@ -1219,6 +1219,13 @@
       "when": 1797315200000,
       "tag": "0152_hr_short_leave",
       "breakpoints": true
+    },
+    {
+      "idx": 174,
+      "version": "7",
+      "when": 1797401600000,
+      "tag": "0153_cert_syllabus_by_head_office",
+      "breakpoints": true
     }
   ]
 }
