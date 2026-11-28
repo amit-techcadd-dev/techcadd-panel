@@ -19,11 +19,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const sp = await searchParams
   const range = dashRange(sp.from, sp.to, sp.period === 'all')
   const { actor, ok } = b
-  const d = await withTenant(actor, async (tx) => ({
+  const d = await withTenant(actor, async (tx) => {
+    const base = {
     home: await myHome(tx, actor),
     dash: ok('read', 'report') ? await dashboard(tx, actor, actor.branchId, range) : null,
-    // head office, all branches: a card per branch and the bars comparing them (the same period as the numbers)
-    branches: ok('read', 'report') && b.isSuper && !actor.branchId ? await branchBoard(tx, actor, range ?? monthSoFar()) : null,
     // head office, all branches: the branch list for "Enquiries vs registrations", and that branch's own numbers (?tb=)
     trend: ok('read', 'report') && b.isSuper && !actor.branchId ? await (async () => {
       const list = (await tx.execute<{ id: string; name: string }>(sql`select id, name from branches where is_active order by name`)).rows
@@ -33,7 +32,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
     alerts: await systemAlerts(tx, actor),
     // the person's own leaves, late days and absent days (only with an HR profile)
     mine: await myHr(tx, actor).catch(() => null),
-  }))
+    }
+    // head office, all branches: a card per branch and the bars comparing them, over the dashboard's own period (All
+    // time: from the first day the dashboard worked out, not today)
+    const branches = ok('read', 'report') && b.isSuper && !actor.branchId
+      ? await branchBoard(tx, actor, base.dash ? { from: base.dash.range.from, to: base.dash.range.to } : range ?? monthSoFar()) : null
+    return { ...base, branches }
+  })
   // anyone with an active HR profile: "Mark today's attendance" from their own panel (the face saved once at the tablet)
   const att = d.mine?.profile.isActive ? await withSystem((sys) => phoneAttendanceState(sys, actor.userId)).catch(() => null) : null
   const markToday = att && d.mine ? { checkIn: d.mine.todayRec?.checkIn ?? null, checkOut: d.mine.todayRec?.checkOut ?? null, ...att } : null

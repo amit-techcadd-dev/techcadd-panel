@@ -162,15 +162,19 @@ const descriptorDistance = (a: number[], b: number[]) => Math.sqrt(a.reduce((s, 
 
 /** The face numbers of the one face now in the video (null: no single clear face). */
 export async function faceNumbers(f: FaceApi, v: HTMLVideoElement): Promise<number[] | null> {
-  const run = async (opts: Parameters<FaceApi['detectAllFaces']>[1]) => {
+  // 'none': no face; 'two': two clear faces (never read either)
+  const run = async (opts: Parameters<FaceApi['detectAllFaces']>[1]): Promise<number[] | 'none' | 'two'> => {
     const all = await f.detectAllFaces(v, opts).withFaceLandmarks().withFaceDescriptors()
-    if (!all.length) return null
+    if (!all.length) return 'none'
     all.sort((x, y) => y.detection.box.area - x.detection.box.area)
-    if (all.length > 1 && all[1].detection.box.width > all[0].detection.box.width * 0.6) return null
+    if (all.length > 1 && all[1].detection.box.width > all[0].detection.box.width * 0.6) return 'two'
     return Array.from(all[0].descriptor)
   }
-  // the precise detector first; the tiny one only when it finds nothing (very dim light)
-  return (await run(new f.SsdMobilenetv1Options({ minConfidence: 0.5, maxResults: 2 }))) ?? run(new f.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 }))
+  // the precise detector first; the tiny one only when it finds no face at all (very dim light) - never when it saw two
+  const ssd = await run(new f.SsdMobilenetv1Options({ minConfidence: 0.5, maxResults: 2 }))
+  if (ssd === 'two') return null
+  const got = ssd === 'none' ? await run(new f.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 })) : ssd
+  return Array.isArray(got) ? got : null
 }
 
 /**

@@ -14,6 +14,7 @@ import { recordTap } from '../modules/hr/core'
 import { countedRecord } from '../modules/hr/days'
 import { leavesBetween } from '../modules/hr/core'
 import { todayIST } from '../lib/ist'
+import { myHr } from '../modules/hr/my'
 import { confirmLocation, deviceStatus, enrolFace, faceList, faceStatus, facePeople, faceTap, myPendingConfirm, publicBranches, publicDeviceStatus, phoneTap, rekeyTablet, removeFace, requestDevice, requestTabletPublic, saveBranchGeo, setDevice, tabletLoginCheck } from '../modules/hr/face'
 
 if (!/127\.0\.0\.1:5544|localhost:5544/.test(process.env.DATABASE_URL ?? '')) throw new Error('Refusing to run: DATABASE_URL is not the local dev database (127.0.0.1:5544)')
@@ -157,6 +158,13 @@ async function main() {
       const counted = countedRecord(r4)
       check('not confirmed in 15 minutes: the tap does not count ("Location Not Confirmed")', counted?.checkIn === null && counted.unconfirmed === true)
       await throws(tx, '…and cannot be confirmed late', () => confirmLocation(tx, emp(u4), { lat: 30.7046, lng: 76.7179 }), /15 minutes to confirm have passed/)
+      // My HR / dashboard: the lapsed tap is not "checked in" (else only Check out is offered and the server refuses it)
+      await as(tx, emp(u4))
+      const mine4 = await myHr(tx, emp(u4))
+      await asSys(tx)
+      check('…and My HR / the dashboard show not checked in (Check in offered)', !!mine4 && mine4.todayRec?.checkIn == null, JSON.stringify(mine4?.todayRec))
+      const p4 = await phoneTap(tx, emp(u4), { action: 'in', lat: 30.7047, lng: 76.718, accuracy: 10 }, { data: Buffer.from('jpeg'), mime: 'image/jpeg' })
+      check('…and Check in from their own login then works', p4.ok && p4.result === 'IN', p4.message)
 
       // ---- removing a face, switching a tablet off
       await asSys(tx)

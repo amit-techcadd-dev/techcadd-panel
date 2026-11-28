@@ -88,7 +88,8 @@ async function assertCertCodeFree(tx: Tx, certCode: string, exceptId?: string) {
 
 /** The branch admin login: a Branch Manager account for the branch e-mail (created with the branch, mailed on activation). */
 async function ensureBranchAdmin(tx: Tx, b: { id: string; name: string; email: string }, adminName?: string | null) {
-  const [taken] = await tx.select().from(users).where(eq(users.email, b.email))
+  // staff logins only: a student login may share the e-mail (0156) and is never the branch admin
+  const [taken] = await tx.select().from(users).where(and(eq(users.email, b.email), eq(users.isStudent, false)))
   if (taken?.branchId === b.id) return taken
   const owner = taken?.name ?? await emailOwner(tx, b.email)
   if (owner) throw new Error(`${emailTakenMessage(b.email, owner)} The branch admin login needs the branch's own e-mail.`)
@@ -135,7 +136,7 @@ export async function updateBranch(tx: Tx, actor: Actor, raw: UpdateBranchInput)
     ...(sites ? { websiteUrl: sites[0]?.url ?? null, websiteHost: sites[0]?.host ?? null } : { websiteUrl: b.websiteUrl, websiteHost: b.websiteHost }), websites: sites?.map((w) => w.url) }
   // The branch admin login follows the branch e-mail until that admin has signed in for the first time.
   if (b.email && input.email !== b.email) {
-    const [old] = await tx.select().from(users).where(and(eq(users.email, b.email), eq(users.branchId, b.id)))
+    const [old] = await tx.select().from(users).where(and(eq(users.email, b.email), eq(users.branchId, b.id), eq(users.isStudent, false)))
     const owner = await emailOwner(tx, input.email)
     if (owner) throw new Error(`${emailTakenMessage(input.email, owner)} The branch admin login needs the branch's own e-mail.`)
     if (old && !old.lastLoginAt) await tx.update(users).set({ email: input.email }).where(eq(users.id, old.id))

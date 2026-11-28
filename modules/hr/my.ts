@@ -5,7 +5,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { hrAttendance, hrEmployees, hrLeaves, hrLeaveTypes, hrShiftDays, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
-import { branchRules, countedFrom, holidaysBetween, shortLeaveLeft } from './core'
+import { branchRules, countedFrom, holidaysBetween, lapsed, shortLeaveLeft } from './core'
 import { countedRecord, dayInfo, daysBetween, leaveYearOf, shiftFor, shiftLength, type DayInfo, type LeaveOnDay, type Shift } from './days'
 import { lateCutDays, lateRuleFor, payrollRules } from './payroll'
 import { leaveBalances, listLeaves, typesFor, type Balance, type LeaveRow } from './leaves'
@@ -84,8 +84,13 @@ export async function myHr(tx: Tx, actor: Actor, month?: string | null): Promise
 
   // without late rules: every N late days cost half a day (as payroll counts them)
   totals.lateCut = Math.round((pay.lateRules.length ? totals.lateCut : pay.latesPerHalfDay > 0 ? Math.floor(totals.late / pay.latesPerHalfDay) * 0.5 : 0) * 100) / 100
-  const todayRow = byDay.get(today) ?? (ym === today.slice(0, 7) ? null : (await tx.select({ checkIn: hrAttendance.checkIn, checkOut: hrAttendance.checkOut }).from(hrAttendance)
-    .where(and(eq(hrAttendance.userId, actor.userId), eq(hrAttendance.day, today))))[0] ?? null)
+  // today as the server counts it: a card check-in / check-out never confirmed from the phone in time is not there
+  // (else the screen offers Check out to someone the server sees as not in, and they are stuck for the day)
+  const [raw] = await tx.select({ checkIn: hrAttendance.checkIn, checkOut: hrAttendance.checkOut, inBy: hrAttendance.inConfirmBy, inAt: hrAttendance.inConfirmedAt, outBy: hrAttendance.outConfirmBy, outAt: hrAttendance.outConfirmedAt })
+    .from(hrAttendance).where(and(eq(hrAttendance.userId, actor.userId), eq(hrAttendance.day, today)))
+  const inLive = !!raw?.checkIn && !lapsed(raw.inBy, raw.inAt)
+  const outLive = inLive && !!raw?.checkOut && !lapsed(raw.outBy, raw.outAt)
+  const todayRow = raw ? { checkIn: inLive ? raw.checkIn : null, checkOut: outLive ? raw.checkOut : null } : null
   // one's own only, whatever ticks the person also holds (no ticks = the own-rows path of the leave functions)
   const self: Actor = { ...actor, perms: [] }
   const [balance] = await leaveBalances(tx, self, leaveYearOf(`${ym}-01`))

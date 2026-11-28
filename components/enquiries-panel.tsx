@@ -277,7 +277,7 @@ export function EnquiriesPanel({
                       {can.register && !r.registeredAt && r.status !== 'dead' && <Link className="filter-button icon-only" href={`/registrations/new?enquiry=${r.id}`} prefetch={false} title="Register this student" aria-label={`Register ${r.name}`}><UserPlus size={15} /></Link>}
                       {!can.register && can.reqreg && !r.registeredAt && r.status !== 'dead' && !r.regRequestBy && <button className="filter-button icon-only" onClick={() => setRequesting(r)} title="Request registration: ask a counselor to register this student" aria-label={`Request registration for ${r.name}`}><UserPlus size={15} /></button>}
                       {canUpdate && <button className="filter-button icon-only" onClick={() => setEdit({ row: r, tab: mode === 'update' && manualNext(r.status).length ? 'status' : 'details' })} title="Edit" aria-label={`Edit ${r.name}`}><Pencil size={15} /></button>}
-                      {canDelete && <button className="filter-button icon-only danger" onClick={() => setDeleting(r)} title="Delete (to the Recycle Bin)" aria-label={`Delete ${r.name}`}><Trash2 size={15} /></button>}
+                      {canDelete && !r.registeredAt && <button className="filter-button icon-only danger" onClick={() => setDeleting(r)} title="Delete (to the Recycle Bin)" aria-label={`Delete ${r.name}`}><Trash2 size={15} /></button>}
                     </div>
                   </td>
                 </tr>
@@ -298,7 +298,7 @@ export function EnquiriesPanel({
       {requesting && <RequestRegistrationForm enquiryId={requesting.id} name={requesting.name} onClose={() => setRequesting(null)} onDone={(m) => { setRequesting(null); notify(m) }} />}
       {following && <LeadFollowUpForm row={following} onClose={() => setFollowing(null)} onDone={(m) => { setFollowing(null); notify(m) }} />}
       {deleting && <ConfirmDelete title={`Delete ${mode === 'leads' || mode === 'mine' ? 'lead' : 'enquiry'} — ${deleting.enquiryNo}`} text={`${deleting.name} (${deleting.phone}) will be removed from every list and report. It waits 30 days in the Recycle Bin, where it can be restored.`} onClose={() => setDeleting(null)}
-        onConfirm={async () => { const res = await deleteLeadAction(deleting.id); if (!res.ok) return res.error; setDeleting(null); notify(`Lead ${deleting.enquiryNo} deleted`) }} />}
+        onConfirm={async () => { const res = await deleteLeadAction(deleting.id); if (!res.ok) return res.error; setDeleting(null); notify(`${mode === 'leads' || mode === 'mine' ? 'Lead' : 'Enquiry'} ${deleting.enquiryNo} deleted`) }} />}
       {edit && (() => {
         const canStatus = manualNext(edit.row.status).length > 0
         const tabs = canStatus && (

@@ -210,7 +210,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
     { label: 'Registrations', value: data.registrations.value.toLocaleString('en-IN'), change: data.registrations.changePct, note: conv === null ? vs : `${conv}% of the enquiries · ${vs}`, icon: FileText, go: 'Registration' },
     ...(data.money ? [{ label: 'Fees collected', value: inr(data.feesCollected.value), change: data.feesCollected.changePct, note: vs, icon: CircleDollarSign, go: 'Collection' }] : []),
     { label: 'Courses completed', value: data.completed.value.toLocaleString('en-IN'), change: data.completed.changePct, note: `${data.completed.total.toLocaleString('en-IN')} completed in all · ${vs}`, icon: GraduationCap, go: 'Students' },
-    { label: 'Follow-ups due', value: String(data.followUpsDue), change: undefined, note: 'today or overdue', icon: Clock3, go: 'Enquiry' },
+    { label: 'Follow-ups due', value: String(data.followUpsDue), change: undefined, note: r.to >= todayIST() ? `by ${fmtDay(r.to)}, overdue included` : `dated ${rangeText(r.from, r.to)}`, icon: Clock3, go: 'Enquiry' },
   ]
   const totalDept = data.byDepartment.reduce((n, d) => n + d.count, 0)
   let acc = 0

@@ -8,6 +8,9 @@ import { loginAction } from './actions'
 export default function LoginPage() {
   const [state, action, pending] = useActionState(loginAction, undefined)
   const [show, setShow] = useState(false)
+  // kept in state: the form is cleared after each try, but the "Staff panel / Student portal" step needs them again
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   return (
     <AuthShell tagline="Sign in to continue to your account.">
       <form action={action} className="login-form">
@@ -15,12 +18,12 @@ export default function LoginPage() {
         <p className="login-sub">Enter your email and password to access your account</p>
         <label>
           Email
-          <input name="email" type="email" autoComplete="username" placeholder="Enter your email" required />
+          <input name="email" type="email" autoComplete="username" placeholder="Enter your email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </label>
         <label>
           Password
           <span className="login-password">
-            <input name="password" type={show ? 'text' : 'password'} autoComplete="current-password" placeholder="Enter your password" required />
+            <input name="password" type={show ? 'text' : 'password'} autoComplete="current-password" placeholder="Enter your password" required value={password} onChange={(e) => setPassword(e.target.value)} />
             <button type="button" onClick={() => setShow((v) => !v)} aria-label={show ? 'Hide password' : 'Show password'}>
               {show ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>

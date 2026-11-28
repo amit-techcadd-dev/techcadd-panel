@@ -49,6 +49,12 @@ async function main() {
     const asStudent = await login(email, 'Staff@12345', ctx, 'student')
     const asStaff = await login(email, 'Staff@12345', ctx, 'staff')
     check('…Student portal opens the student login, Staff panel the staff one', asStudent.ok && asStudent.session.userId === student && asStaff.ok && asStaff.session.userId === staff)
+    // removing roles (Settings -> Reset everything, scripts that re-grant roles) must not clash with the staff twin
+    let resetErr = ''
+    try { await pool.query(`delete from user_roles where user_id = $1`, [student]) } catch (e) { resetErr = String(e) }
+    const still = (await pool.query(`select is_student from users where id = $1`, [student])).rows[0].is_student
+    check('removing the student’s roles: no clash, still a student login', !resetErr && still === true, resetErr)
+    await pool.query(`insert into user_roles (user_id, role) values ($1, 'student')`, [student])
     await pool.query(`delete from persons where id = $1`, [p.id])
   } finally {
     for (const id of ids) {

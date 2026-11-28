@@ -39,11 +39,10 @@ export async function loginAction(_: { error?: string; choose?: boolean } | unde
   // a branch tablet's own login signs in only on that tablet (its key, in this browser's cookie), while it is switched on
   const tablet = await withSystem((sys) => tabletLoginCheck(sys, res.session.userId, jar.get(TABLET_COOKIE)?.value))
   // the tablet's own login on a browser without its key (cookies cleared): this browser gets a new key, no new request
-  if (tablet === 'rekey') {
-    const k = await withSystem((sys) => rekeyTablet(sys, res.session.userId, ctx.ip))
-    if (k) jar.set(TABLET_COOKIE, k.secret, { ...tabletCookieOptions, secure: await httpsRequest() })
-    else return { error: 'This tablet has been switched off by head office.' }
-  } else if (tablet && tablet !== 'ok') {
+  // (with a two-step code, only once the code is right: verifyTwoFactorAction)
+  if (tablet === 'rekey' && !res.twoFactor) {
+    if (!(await giveTabletKey(res.session.userId, ctx.ip))) return { error: 'This tablet has been switched off by head office.' }
+  } else if (tablet && tablet !== 'ok' && tablet !== 'rekey') {
     await withSystem((tx) => audit(tx, { userId: res.session.userId, role: res.session.role, branchId: res.session.branchId }, { action: 'login_refused', entity: 'user', entityId: res.session.userId, ip: ctx.ip ?? undefined, after: { reason: 'tablet' } }))
     return { error: tablet }
   }
@@ -58,6 +57,13 @@ export async function loginAction(_: { error?: string; choose?: boolean } | unde
   }
   jar.set(SESSION_COOKIE, await signSession(res.session), { ...cookieOptions, secure: await httpsRequest() })
   redirect('/')
+}
+
+/** A new key for the tablet of this tablet login, into this browser's cookie (false: the tablet is switched off). */
+async function giveTabletKey(userId: string, ip?: string | null): Promise<boolean> {
+  const k = await withSystem((sys) => rekeyTablet(sys, userId, ip))
+  if (k) (await cookies()).set(TABLET_COOKIE, k.secret, { ...tabletCookieOptions, secure: await httpsRequest() })
+  return !!k
 }
 
 export type VerifyState = { error?: string; sent?: boolean } | undefined
@@ -86,6 +92,8 @@ export async function verifyTwoFactorAction(_: VerifyState, form: FormData): Pro
   await logAttempt({ email: c.email, userId: c.userId, result: 'success', ...ctx })
   await withSystem((tx) => audit(tx, { userId: c.userId, role: c.session!.role, branchId: c.session!.branchId }, { action: 'login', entity: 'user', entityId: c.userId, ip: ctx.ip ?? undefined }))
   jar.delete(TWO_FACTOR_COOKIE)
+  // a tablet's own login on a browser without its key: the new key only now, after the code
+  if ((await withSystem((sys) => tabletLoginCheck(sys, c.userId, jar.get(TABLET_COOKIE)?.value))) === 'rekey') await giveTabletKey(c.userId, ctx.ip)
   // getActor checks the account's live state on the very next request, so a user disabled meanwhile is still shut out.
   jar.set(SESSION_COOKIE, await signSession(c.session), { ...cookieOptions, secure: await httpsRequest() })
   redirect('/')
