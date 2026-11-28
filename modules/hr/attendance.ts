@@ -1,7 +1,6 @@
 // Staff attendance (HR): the day-by-day sheet of every employee (absent days too), changing recorded times (head
 // office), marking a leave / absent day present with a remark, marking in / out by hand, the branch's HR rules and
 // holidays, the CSV sheet, and the kiosk's tap. The database (RLS) has the last word on who sees and changes what.
-import { randomUUID } from 'node:crypto'
 import { and, between, eq, inArray, sql } from 'drizzle-orm'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { audit } from '@/lib/audit'
@@ -502,14 +501,8 @@ export async function kioskTap(tx: Tx, actor: Actor, p: { who: string; photo: Bu
   // typed here: a card only (a USB card reader types it); a code goes through the face scan (Check in / Check out)
   if (!e.cardUid || normalizeCard(who) !== e.cardUid) return { ok: false, message: 'Type your employee code and press Check in or Check out, then look at the camera.' }
   if (e.attendanceMode === 'face') return { ok: false, message: `${e.name.split(' ')[0]}, you mark attendance with your face: type your employee code and press Check in or Check out.` }
-  let photoId: string | null = null
-  if (p.photo) {
-    if (p.photo.length > 1024 * 1024) throw new Error('The picture is too large')
-    const mime = p.mime === 'image/webp' || p.mime === 'image/png' ? p.mime : 'image/jpeg'
-    // the kiosk may store a picture but not read pictures back (RLS), so no RETURNING: the id is made here
-    photoId = randomUUID()
-    await tx.insert(hrAttendancePhotos).values({ id: photoId, userId: e.userId, branchId: e.branchId, mime, data: p.photo })
-  }
+  // the tablet / kiosk keeps the location only: no picture, even if an older page sends one (0154)
+  const photoId: string | null = null
   const lat = p.lat != null && Number.isFinite(p.lat) && Math.abs(p.lat) <= 90 ? p.lat : null
   const lng = p.lng != null && Number.isFinite(p.lng) && Math.abs(p.lng) <= 180 ? p.lng : null
   const r = await recordTap(tx, { userId: e.userId, branchId: e.branchId, source: 'kiosk', lat: lat ?? null, lng: lat == null ? null : lng, photoId, card: true, deviceId: p.deviceId ?? null })

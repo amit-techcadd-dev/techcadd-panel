@@ -49,7 +49,7 @@ export function MySummary({ d, link }: { d: MyHr; link?: boolean }) {
   )
 }
 
-export function HrMyPanel({ d, report, corrections, top }: { d: MyHr; report?: React.ReactNode; corrections?: React.ReactNode; top?: React.ReactNode }) {
+export function HrMyPanel({ d, report, corrections, top, phone }: { d: MyHr; report?: React.ReactNode; corrections?: React.ReactNode; top?: React.ReactNode; phone?: React.ReactNode }) {
   const router = useNavRouter()
   const notify = useNotify()
   const path = usePathname()
@@ -89,7 +89,8 @@ export function HrMyPanel({ d, report, corrections, top }: { d: MyHr; report?: R
             <Stat value={d.todayRec?.checkIn ? ampm(d.todayRec.checkIn) : '—'} tone={d.todayRec?.checkIn ? 'text-green' : ''} label="Checked in" />
             <Stat value={d.todayRec?.checkOut ? ampm(d.todayRec.checkOut) : '—'} label="Checked out" />
           </div>
-          {!d.todayRec?.checkIn && <p className="section-hint" style={{ margin: '8px 0 0' }}>Tap your card on the reader, or use the attendance kiosk, when you arrive.</p>}
+          {!d.todayRec?.checkIn && <p className="section-hint" style={{ margin: '8px 0 0' }}>Mark it at the branch tablet (or tap your card), or from your phone below, when you arrive.</p>}
+          {phone}
         </div>
         <div className="panel">
           <div className="panel-header"><div><h2>My profile</h2><span>Changes are made by HR.</span></div></div>

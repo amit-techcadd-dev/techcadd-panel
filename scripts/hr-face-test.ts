@@ -14,7 +14,7 @@ import { recordTap } from '../modules/hr/core'
 import { countedRecord } from '../modules/hr/days'
 import { leavesBetween } from '../modules/hr/core'
 import { todayIST } from '../lib/ist'
-import { confirmLocation, deviceStatus, enrolFace, faceList, faceStatus, facePeople, faceTap, myPendingConfirm, publicBranches, publicDeviceStatus, removeFace, requestDevice, requestTabletPublic, saveBranchGeo, setDevice, tabletLoginCheck } from '../modules/hr/face'
+import { confirmLocation, deviceStatus, enrolFace, faceList, faceStatus, facePeople, faceTap, myPendingConfirm, publicBranches, publicDeviceStatus, phoneTap, removeFace, requestDevice, requestTabletPublic, saveBranchGeo, setDevice, tabletLoginCheck } from '../modules/hr/face'
 
 if (!/127\.0\.0\.1:5544|localhost:5544/.test(process.env.DATABASE_URL ?? '')) throw new Error('Refusing to run: DATABASE_URL is not the local dev database (127.0.0.1:5544)')
 process.env.MESSAGES = 'off'
@@ -228,7 +228,7 @@ async function main() {
       const newLight = shifted(f5)
       const sub = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'in', descriptor: newLight, liveness: live }, { data: Buffer.from('test-jpeg'), mime: 'image/jpeg' }, { token: pre.preview!.token, lat: 30.7047, lng: 76.718 })
       const [r5] = await tx.select().from(hrAttendance).where(sql`${hrAttendance.userId} = ${u5.id}`)
-      check('Submit: checked in, at the scan’s time, with the location and the picture (Staff Attendance shows it)', sub.ok && sub.result === 'IN' && r5.inLat != null && r5.inDeviceId === t2.id && r5.inPhotoId != null, sub.message)
+      check('Submit: checked in, at the scan’s time, with the location only (a picture sent is not kept)', sub.ok && sub.result === 'IN' && r5.inLat != null && r5.inDeviceId === t2.id && r5.inPhotoId == null, sub.message)
       const lr = (await tx.execute<{ n: number }>(sql`select jsonb_array_length(learned) as n from hr_face_profiles where user_id = ${u5.id}`)).rows[0]?.n
       check('learning: a strong match in new light is kept with the profile (and matches next time)', sub.ok && (sub.distance ?? 1) > 0.12 && (sub.distance ?? 1) < 0.38 && lr === 1, `${sub.distance} ${lr}`)
       // ---- short leave at the tablet: out for 1 or 2 hours (within the month's hours), back with the next face scan
@@ -254,6 +254,29 @@ async function main() {
       const late = await faceTap(tx, tx, tab, t2.secret, { who: 'HRTF-5', action: 'out', descriptor: again(f5), liveness: live }, null, { token: pre2.preview!.token })
       Date.now = realNow
       check('Submit more than 3 minutes after the scan: scan again', !late.ok && /Too long/.test(late.message))
+
+      // attendance from the employee's own phone (0154): their face saved at the tablet, the picture and the location kept
+      await tx.execute(sql`reset role`)
+      const u6 = await mk(a.id, 'Six', '6')
+      await asSys(tx)
+      const pic = { data: Buffer.from('phone-jpeg'), mime: 'image/jpeg' }
+      const near = { lat: 30.7050, lng: 76.7181, accuracy: 15 }
+      const noFace = await phoneTap(tx, emp(u6), { action: 'in', descriptor: face(), liveness: live, ...near }, pic)
+      check('Phone: no face saved at the tablet yet: refused', !noFace.ok && /not saved yet/.test(noFace.message), noFace.message)
+      const other = await phoneTap(tx, emp(u5), { action: 'out', descriptor: face(), liveness: live, ...near }, pic)
+      check('Phone: someone else’s face: refused', !other.ok && /did not match/.test(other.message), other.message)
+      const far = await phoneTap(tx, emp(u5), { action: 'out', descriptor: again(f5), liveness: live, lat: 30.7136, lng: 76.7179, accuracy: 10 }, pic)
+      check('Phone: from 1 km away: refused, with how far', !far.ok && /about 1\d{3} m from the branch/.test(far.message), far.message)
+      const noPic = await phoneTap(tx, emp(u5), { action: 'out', descriptor: again(f5), liveness: live, ...near }, null)
+      check('Phone: no picture: refused', !noPic.ok && /No picture/.test(noPic.message), noPic.message)
+      await throws(tx, 'Phone: no location: refused', () => phoneTap(tx, emp(u5), { action: 'out', descriptor: again(f5), liveness: live, lat: NaN, lng: NaN }, pic), /location/)
+      await tx.update(hrAttendance).set({ checkIn: '00:00:01' }).where(sql`${hrAttendance.userId} = ${u5.id}`)
+      const pOut = await phoneTap(tx, emp(u5), { action: 'out', descriptor: again(f5), liveness: live, ...near }, pic)
+      const [r5b] = await tx.select().from(hrAttendance).where(sql`${hrAttendance.userId} = ${u5.id}`)
+      check('Phone: checked out, with the picture and the location (in by tablet: location only)', pOut.ok && pOut.result === 'OUT' && r5b.outSource === 'phone' && r5b.outPhotoId != null && r5b.outLat === 30.705 && r5b.inPhotoId == null, pOut.message)
+      const pAgain = await phoneTap(tx, emp(u5), { action: 'out', descriptor: again(f5), liveness: live, ...near }, pic)
+      const pics = (await tx.execute(sql`select 1 from hr_attendance_photos where user_id = ${u5.id}`)).rows.length
+      check('Phone: again after checking out: nothing saved, no extra picture kept', !pAgain.ok && pics === 1, `${pAgain.message} ${pics}`)
 
       // switched off, on again, removed
       await as(tx, ho)

@@ -6,10 +6,11 @@
 // look, worked out in the tablet's browser) are kept, on the server's own connection - never a photo.
 // Check-in / check-out on the tablet: the employee types their code, presses Check in or Check out, passes the liveness
 // challenge (blink, turn the head) and their face is matched against their own enrolled looks (distance below
-// MATCH_DISTANCE). The check-in picture is kept, as before.
+// MATCH_DISTANCE). The tablet keeps the location only, no picture. From their own phone (My HR, phoneTap) the face
+// saved here is matched too, and the picture and the location are both kept.
 // Card taps: confirmed from the employee's phone ("I am at the branch", GPS within the branch's radius) within
 // CONFIRM_MINUTES, when the branch has its location set.
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { assertCan, can } from '@/lib/auth/permissions'
@@ -402,13 +403,9 @@ export async function faceTap(tx: Tx, sys: Tx, actor: Actor, secret: string | nu
   }
   const loc = (x: number | null | undefined, max: number) => (typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= max ? x : null)
   const lat = loc(step.lat, 90), lng = lat == null ? null : loc(step.lng, 180)
-  let photoId: string | null = null
-  if (photo) {
-    if (photo.data.length > 1024 * 1024) throw new Error('The picture is too large')
-    photoId = (await tx.execute<{ id: string }>(sql`select gen_random_uuid() as id`)).rows[0].id
-    await tx.insert(hrAttendancePhotos).values({ id: photoId, userId: e.userId, branchId: e.branchId, mime: photo.mime === 'image/webp' ? 'image/webp' : 'image/jpeg', data: photo.data })
-  }
-  const r = await recordTap(tx, { userId: e.userId, branchId: e.branchId, source: 'face', expect: action, photoId, faceDistance: Math.round(d * 1000) / 1000, deviceId: device.id, at, lat, lng })
+  // the tablet keeps the location only: no picture, even from an older tablet page that still sends one (0154)
+  void photo
+  const r = await recordTap(tx, { userId: e.userId, branchId: e.branchId, source: 'face', expect: action, photoId: null, faceDistance: Math.round(d * 1000) / 1000, deviceId: device.id, at, lat, lng })
   await audit(tx, actor, { action: 'tap', entity: 'hr_attendance', entityId: e.userId, after: { result: r.result, day: r.day, time: r.time, source: 'face', distance: Math.round(d * 1000) / 1000, device: device.code } })
   // learn: a strong, live match that is not a near copy of a look already kept
   if ((r.result === 'IN' || r.result === 'OUT') && d < LEARN_DISTANCE && looks.every((x) => dist(x, v.descriptor) > 0.12)) {
@@ -463,6 +460,66 @@ export async function confirmLocation(sys: Tx, actor: Actor, p: { lat: number; l
   await sys.update(hrAttendance).set(side === 'out' ? { outConfirmedAt: now, outLat: lat, outLng: lng } : { inConfirmedAt: now, inLat: lat, inLng: lng }).where(eq(hrAttendance.id, r.id))
   await sys.insert(auditLogs).values({ userId: actor.userId, branchId: r.branchId, action: 'confirm_location', entity: 'hr_attendance', entityId: r.id, after: { side, metres: Math.round(m) } as never })
   return { side, metres: Math.round(m) }
+}
+
+// ---- attendance from the employee's own phone (0154) ---------------------------------------------------------------
+
+const phoneInput = z.object({
+  action: z.enum(['in', 'out']),
+  descriptor,
+  liveness: z.object({ blink: z.literal(true, { error: LIVE }), turn: z.boolean().optional() }, { error: LIVE }),
+  lat: z.number({ error: 'Your phone did not give a location: allow location for this site and try again' }).finite().min(-90).max(90),
+  lng: z.number({ error: 'Your phone did not give a location: allow location for this site and try again' }).finite().min(-180).max(180),
+  accuracy: z.number().finite().nullable().optional(),
+})
+export type PhoneTapResult = { ok: boolean; message: string; result?: TapResult['result']; time?: string; metres?: number | null }
+
+/**
+ * My HR → Mark attendance, on the employee's own phone: only themselves. Their face (saved first at the branch tablet)
+ * must match live (blink), the phone must give its location (inside the branch's radius when the branch has it set),
+ * and the picture is required: the picture and the location are kept (Staff Attendance shows both). The tablet keeps
+ * the location only.
+ */
+export async function phoneTap(sys: Tx, actor: Actor, raw: z.input<typeof phoneInput>, photo: { data: Buffer; mime: string } | null): Promise<PhoneTapResult> {
+  const v = phoneInput.parse(raw)
+  if (!photo || !photo.data.length) return { ok: false, message: 'No picture came from the camera: allow the camera for this site and try again.' }
+  if (photo.data.length > 1024 * 1024) return { ok: false, message: 'The picture is too large. Please try again.' }
+  const [e] = await sys.select({ userId: hrEmployees.userId, branchId: hrEmployees.branchId, name: users.name, isActive: hrEmployees.isActive, attendanceMode: hrEmployees.attendanceMode })
+    .from(hrEmployees).innerJoin(users, eq(users.id, hrEmployees.userId))
+    .where(and(eq(hrEmployees.userId, actor.userId), sql`${users.deletedAt} IS NULL AND ${users.isActive}`))
+  if (!e || !e.isActive) return { ok: false, message: 'You have no active HR profile: ask HR.' }
+  const first = e.name.split(' ')[0]
+  if (e.attendanceMode === 'card') return { ok: false, message: `${first}, you mark attendance with your card: tap it on the reader.` }
+  const [prof] = await sys.select({ d: hrFaceProfiles.descriptors, learned: hrFaceProfiles.learned }).from(hrFaceProfiles).where(eq(hrFaceProfiles.userId, e.userId))
+  if (!prof) return { ok: false, message: `${first}, your face is not saved yet: ask HR to save it on the branch tablet first.` }
+  const d = Math.min(...[...prof.d, ...(prof.learned ?? [])].map((x) => dist(x, v.descriptor)))
+  if (d >= MATCH_DISTANCE) {
+    await sys.insert(auditLogs).values({ userId: actor.userId, branchId: e.branchId, action: 'face_mismatch', entity: 'hr_attendance', entityId: e.userId, after: { distance: Math.round(d * 1000) / 1000, via: 'phone' } as never })
+    return { ok: false, message: 'Your face did not match. Look straight at the camera in good light and try again, or ask HR.' }
+  }
+  // the place: inside the branch's radius when it is set (GPS accuracy up to 100 m forgiven)
+  const rules = await branchRules(sys, e.branchId)
+  let m: number | null = null
+  if (rules.geo) {
+    m = metres(rules.geo, { lat: v.lat, lng: v.lng })
+    const slack = Math.min(Math.max(Number(v.accuracy) || 0, 0), 100)
+    if (m > rules.geo.radiusM + slack) {
+      await sys.insert(auditLogs).values({ userId: actor.userId, branchId: e.branchId, action: 'phone_far', entity: 'hr_attendance', entityId: e.userId, after: { metres: Math.round(m), radius: rules.geo.radiusM } as never })
+      return { ok: false, message: `You are about ${Math.round(m)} m from the branch (it must be within ${rules.geo.radiusM} m). Mark attendance from inside the branch.` }
+    }
+  }
+  const r = await recordTap(sys, { userId: e.userId, branchId: e.branchId, source: 'phone', expect: v.action, faceDistance: Math.round(d * 1000) / 1000, lat: v.lat, lng: v.lng })
+  // the picture is kept only with a check-in / check-out that was saved (pictures are never deleted, so not before)
+  if (r.result === 'IN' || r.result === 'OUT') {
+    const photoId = randomUUID()
+    await sys.insert(hrAttendancePhotos).values({ id: photoId, userId: e.userId, branchId: e.branchId, mime: photo.mime === 'image/webp' ? 'image/webp' : 'image/jpeg', data: photo.data })
+    await sys.update(hrAttendance).set(r.result === 'IN' ? { inPhotoId: photoId } : { outPhotoId: photoId }).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, r.day)))
+  }
+  await sys.insert(auditLogs).values({ userId: actor.userId, branchId: e.branchId, action: 'tap', entity: 'hr_attendance', entityId: e.userId,
+    after: { result: r.result, day: r.day, time: r.time, source: 'phone', distance: Math.round(d * 1000) / 1000, metres: m === null ? null : Math.round(m) } as never })
+  const msg = { IN: `Checked in at ${r.time.slice(0, 5)}`, OUT: `Checked out at ${r.time.slice(0, 5)}`, DONE: 'You have already checked in and out today', TOO_SOON: 'You were marked less than a minute ago',
+    ALREADY_IN: 'You are already checked in: press Check out when you leave', NOT_IN: 'You have not checked in today: press Check in' }[r.result]
+  return { ok: r.result === 'IN' || r.result === 'OUT', message: msg, result: r.result, time: r.time, metres: m === null ? null : Math.round(m) }
 }
 
 /** The branch's location for the phone check (Weekly off & holidays tick): latitude, longitude, radius; null clears it. */

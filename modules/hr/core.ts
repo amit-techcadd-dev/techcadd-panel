@@ -64,7 +64,7 @@ export const lapsed = (by: Date | null | undefined, confirmed: Date | null | und
  * once cannot both check in. Runs as the kiosk (RLS), staff, or the system (card readers).
  */
 export async function recordTap(tx: Tx, p: {
-  userId: string; branchId: string; source: 'reader' | 'kiosk' | 'manual' | 'face'; readerId?: string | null
+  userId: string; branchId: string; source: 'reader' | 'kiosk' | 'manual' | 'face' | 'phone'; readerId?: string | null
   lat?: number | null; lng?: number | null; photoId?: string | null; at?: Date
   /** a card (reader, or typed at the kiosk): confirmed from the phone when the branch has its location set */
   card?: boolean

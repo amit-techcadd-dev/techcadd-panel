@@ -12,7 +12,7 @@ import { clientIpFrom } from '@/lib/client-ip'
 import { withSystem, withTenant } from '@/lib/db/withTenant'
 import { userMessage } from '@/lib/errors'
 import { underLimit } from '@/lib/redis'
-import { confirmLocation, deviceStatus, enrolFace, faceTap, publicDeviceStatus, removeFace, requestDevice, requestTabletPublic, saveBranchGeo, setDevice, type FaceTapResult } from '@/modules/hr/face'
+import { confirmLocation, deviceStatus, enrolFace, faceTap, phoneTap, publicDeviceStatus, removeFace, requestDevice, requestTabletPublic, saveBranchGeo, setDevice, type FaceTapResult, type PhoneTapResult } from '@/modules/hr/face'
 
 type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
@@ -137,6 +137,34 @@ export async function confirmLocationAction(p: { lat: number; lng: number; accur
   const r = await run(() => withSystem((sys) => confirmLocation(sys, actor, p)))
   if (r.ok) { revalidatePath('/my-hr'); revalidatePath('/hr/attendance') }
   return r
+}
+
+/**
+ * My HR → Mark attendance from the employee's own phone: FormData with action (in / out), numbers (the face, JSON),
+ * blink, photo (JPEG, at most 1 MB), lat, lng, accuracy. Only themselves; the picture and the location are kept.
+ */
+export async function phoneTapAction(form: FormData): Promise<PhoneTapResult> {
+  const { actor } = await getActor()
+  try {
+    if (!(await underLimit(`phone-tap:${actor.userId}`, 20, 3600))) return { ok: false, message: 'Too many tries. Try again later or ask HR.' }
+    const file = form.get('photo')
+    const blob = file instanceof Blob && file.size > 0 ? file : null
+    if (blob && blob.size > 1024 * 1024) return { ok: false, message: 'The picture is too large. Please try again.' }
+    const photo = blob ? { data: Buffer.from(await blob.arrayBuffer()), mime: blob.type } : null
+    let numbers: unknown = null
+    try { numbers = JSON.parse(String(form.get('numbers') ?? 'null')) } catch { numbers = null }
+    const num = (k: string) => { const v = form.get(k); const n = v === null || v === '' ? NaN : Number(v); return Number.isFinite(n) ? n : null }
+    const r = await withSystem((sys) => phoneTap(sys, actor, {
+      action: form.get('action') === 'out' ? 'out' : 'in', descriptor: numbers as number[],
+      liveness: { blink: form.get('blink') === '1' } as { blink: true },
+      lat: num('lat') as number, lng: num('lng') as number, accuracy: num('accuracy'),
+    }, photo))
+    if (r.ok) { revalidatePath('/my-hr'); revalidatePath('/hr/attendance') }
+    return r
+  } catch (e) {
+    const zod = (e as { issues?: { message: string }[] }).issues
+    return { ok: false, message: zod?.[0]?.message ?? userMessage(e, 'Something went wrong. Please try again.', 'action.error') }
+  }
 }
 
 /** HR rules: the branch's location and radius for the phone check. */

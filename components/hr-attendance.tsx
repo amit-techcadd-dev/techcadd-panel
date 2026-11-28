@@ -24,7 +24,7 @@ type Month = Awaited<ReturnType<typeof import('@/modules/hr/attendance').employe
 const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const fmtDay = (k: string) => new Date(`${k}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
 const iso = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
-const SOURCE: Record<string, string> = { reader: 'Card reader', kiosk: 'Kiosk', manual: 'By hand', edit: 'Edited' }
+const SOURCE: Record<string, string> = { reader: 'Card reader', kiosk: 'Kiosk', manual: 'By hand', edit: 'Edited', face: 'Tablet', phone: 'Phone' }
 const PAGE = 150
 
 const TONE: Record<Tone, { bg: string; fg: string }> = {
@@ -182,9 +182,11 @@ export function HrAttendancePanel({ report: r, branches, isSuper, can, core = []
 
 const daysIn = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000) + 1
 
-/** Where they checked in / out: the location only (no pictures are shown). */
+/** Where they checked in / out: the location; a check-in / out from their own phone also its picture (the tablet keeps none). */
 function Where({ row: x }: { row: AttRow }) {
   const bits: React.ReactNode[] = []
+  if (x.inPhotoId) bits.push(<a key="ip" href={`/hr-photos/${x.inPhotoId}`} target="_blank" rel="noreferrer" title="Picture at check-in (phone)"><img src={`/hr-photos/${x.inPhotoId}`} alt="Check-in" width={34} height={34} style={{ borderRadius: 6, objectFit: 'cover', display: 'block' }} /></a>)
+  if (x.outPhotoId) bits.push(<a key="op" href={`/hr-photos/${x.outPhotoId}`} target="_blank" rel="noreferrer" title="Picture at check-out (phone)"><img src={`/hr-photos/${x.outPhotoId}`} alt="Check-out" width={34} height={34} style={{ borderRadius: 6, objectFit: 'cover', display: 'block' }} /></a>)
   if (x.inLoc) bits.push(<a key="il" href={mapUrl(x.inLoc)} target="_blank" rel="noreferrer noopener" title="Where they checked in" style={{ fontSize: 12, display: 'inline-flex', gap: 2, alignItems: 'center' }}><MapPin size={12} />In</a>)
   if (x.outLoc) bits.push(<a key="ol" href={mapUrl(x.outLoc)} target="_blank" rel="noreferrer noopener" title="Where they checked out" style={{ fontSize: 12, display: 'inline-flex', gap: 2, alignItems: 'center' }}><MapPin size={12} />Out</a>)
   return bits.length ? <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>{bits}</div> : <span style={{ color: '#94a3b8' }}>—</span>

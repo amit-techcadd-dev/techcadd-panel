@@ -1226,6 +1226,13 @@
       "when": 1797401600000,
       "tag": "0153_cert_syllabus_by_head_office",
       "breakpoints": true
+    },
+    {
+      "idx": 175,
+      "version": "7",
+      "when": 1797488000000,
+      "tag": "0154_hr_phone_attendance",
+      "breakpoints": true
     }
   ]
 }
