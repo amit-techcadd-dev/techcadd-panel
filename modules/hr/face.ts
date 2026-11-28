@@ -113,12 +113,27 @@ async function tabletLogin(tx: Tx, actor: Actor, d: typeof hrKioskDevices.$infer
  * Whether a login may sign in here: a tablet's own login only on that tablet (its key, in this browser's cookie), and
  * only while head office keeps it on. Any other login: null (no say).
  */
-export async function tabletLoginCheck(sys: Tx, userId: string, secret: string | null | undefined): Promise<string | null> {
+export async function tabletLoginCheck(sys: Tx, userId: string, secret: string | null | undefined): Promise<'ok' | 'rekey' | string | null> {
   const [d] = await sys.select({ tokenHash: hrKioskDevices.tokenHash, status: hrKioskDevices.status }).from(hrKioskDevices).where(eq(hrKioskDevices.userId, userId))
   if (!d) return null
   if (d.status !== 'approved') return 'This tablet has been switched off by head office.'
-  if (!secret || !SECRET.test(secret) || sha(secret) !== d.tokenHash) return 'This login works only on its own tablet.'
+  // the key is gone (cookies cleared, a new browser on the tablet): the tablet's own login and password bring it back -
+  // a new key for this browser (rekeyTablet), no new registration; the old key stops working
+  if (!secret || !SECRET.test(secret) || sha(secret) !== d.tokenHash) return 'rekey'
   return 'ok'
+}
+
+/**
+ * The approved tablet of this tablet login gets a new key (this browser's cookie): after cookies were cleared, its own
+ * login signing in again is enough - head office does not accept it again. The old key stops working. Audited.
+ */
+export async function rekeyTablet(sys: Tx, userId: string, ip?: string | null): Promise<{ secret: string; code: string } | null> {
+  const [d] = await sys.select({ id: hrKioskDevices.id, branchId: hrKioskDevices.branchId, code: hrKioskDevices.code, status: hrKioskDevices.status }).from(hrKioskDevices).where(eq(hrKioskDevices.userId, userId))
+  if (!d || d.status !== 'approved') return null
+  const secret = randomBytes(32).toString('hex')
+  await sys.update(hrKioskDevices).set({ tokenHash: sha(secret), lastSeenAt: new Date() }).where(eq(hrKioskDevices.id, d.id))
+  await sys.insert(auditLogs).values({ userId, branchId: d.branchId, action: 'tablet_rekey', entity: 'hr_kiosk_device', entityId: d.id, after: { code: d.code, ip: ip ?? null } as never })
+  return { secret, code: d.code }
 }
 
 /** The tablet a secret belongs to (system connection); seen now. */

@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { BadgeCheck, CheckCircle2, Clock, LogIn, LogOut, MapPin, ScanFace, Smartphone, TriangleAlert, UserCheck, XCircle } from 'lucide-react'
 import { kioskTapAction } from '@/app/hr-attendance-actions'
+import { logoutAction } from '@/app/login/actions'
 import { faceTapAction } from '@/app/hr-face-actions'
 import { EnrolForm } from '@/components/hr-faces'
 import { TabletGate } from '@/components/hr-tablet'
@@ -35,6 +36,9 @@ export function HrKiosk({ branch, people, askCode }: { branch: string; people: P
       <nav className="hrk-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={screen === 'attendance'} className={screen === 'attendance' ? 'on' : ''} onClick={() => setScreen('attendance')}><Clock size={18} /> Attendance</button>
         <button type="button" role="tab" aria-selected={screen === 'faces'} className={screen === 'faces' ? 'on' : ''} onClick={() => setScreen('faces')}><ScanFace size={18} /> Face save</button>
+        <form action={logoutAction} style={{ marginLeft: 'auto' }} onSubmit={(e) => { if (!window.confirm('Sign out of this tablet? Its login ID and password are needed to sign in again.')) e.preventDefault() }}>
+          <button type="submit" title="Sign out of this tablet"><LogOut size={18} /> Sign out</button>
+        </form>
       </nav>
       {screen === 'attendance' ? <Kiosk branch={branch} secret={secret} /> : <FaceSave people={people} secret={secret} askCode={askCode} />}
     </div>

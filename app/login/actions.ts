@@ -17,7 +17,8 @@ import { revokeSession } from '@/modules/auth/account'
 import { CODE_MINUTES, codeMatches, newCode, readChallenge, sendCode, signChallenge, TWO_FACTOR_COOKIE, twoFactorCookieOptions } from '@/modules/auth/two-factor'
 import { resetPasswordByLink, resetRequestAllowed, sendResetLink } from '@/modules/auth/reset'
 import { TABLET_COOKIE } from '@/lib/auth/tablet-cookie'
-import { tabletLoginCheck } from '@/modules/hr/face'
+import { rekeyTablet, tabletLoginCheck } from '@/modules/hr/face'
+import { tabletCookieOptions } from '@/lib/auth/tablet-cookie'
 
 const schema = z.object({ email: z.string().email(), password: z.string().min(1) })
 
@@ -36,7 +37,12 @@ export async function loginAction(_: { error?: string } | undefined, form: FormD
   const jar = await cookies()
   // a branch tablet's own login signs in only on that tablet (its key, in this browser's cookie), while it is switched on
   const tablet = await withSystem((sys) => tabletLoginCheck(sys, res.session.userId, jar.get(TABLET_COOKIE)?.value))
-  if (tablet && tablet !== 'ok') {
+  // the tablet's own login on a browser without its key (cookies cleared): this browser gets a new key, no new request
+  if (tablet === 'rekey') {
+    const k = await withSystem((sys) => rekeyTablet(sys, res.session.userId, ctx.ip))
+    if (k) jar.set(TABLET_COOKIE, k.secret, { ...tabletCookieOptions, secure: await httpsRequest() })
+    else return { error: 'This tablet has been switched off by head office.' }
+  } else if (tablet && tablet !== 'ok') {
     await withSystem((tx) => audit(tx, { userId: res.session.userId, role: res.session.role, branchId: res.session.branchId }, { action: 'login_refused', entity: 'user', entityId: res.session.userId, ip: ctx.ip ?? undefined, after: { reason: 'tablet' } }))
     return { error: tablet }
   }

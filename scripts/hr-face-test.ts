@@ -14,7 +14,7 @@ import { recordTap } from '../modules/hr/core'
 import { countedRecord } from '../modules/hr/days'
 import { leavesBetween } from '../modules/hr/core'
 import { todayIST } from '../lib/ist'
-import { confirmLocation, deviceStatus, enrolFace, faceList, faceStatus, facePeople, faceTap, myPendingConfirm, publicBranches, publicDeviceStatus, phoneTap, removeFace, requestDevice, requestTabletPublic, saveBranchGeo, setDevice, tabletLoginCheck } from '../modules/hr/face'
+import { confirmLocation, deviceStatus, enrolFace, faceList, faceStatus, facePeople, faceTap, myPendingConfirm, publicBranches, publicDeviceStatus, phoneTap, rekeyTablet, removeFace, requestDevice, requestTabletPublic, saveBranchGeo, setDevice, tabletLoginCheck } from '../modules/hr/face'
 
 if (!/127\.0\.0\.1:5544|localhost:5544/.test(process.env.DATABASE_URL ?? '')) throw new Error('Refusing to run: DATABASE_URL is not the local dev database (127.0.0.1:5544)')
 process.env.MESSAGES = 'off'
@@ -187,8 +187,7 @@ async function main() {
       const ps2 = await publicDeviceStatus(tx, t2.secret)
       check('the tablet shows its login ID once accepted (never the password)', ps2.status === 'approved' && 'login' in ps2 && ps2.login === login!.email && !JSON.stringify(ps2).includes(login!.password))
       check('the tablet’s login signs in on its own tablet', (await tabletLoginCheck(tx, tu.id, t2.secret)) === 'ok')
-      check('…not on another device', /only on its own tablet/.test(String(await tabletLoginCheck(tx, tu.id, dev.secret))))
-      check('…not without the tablet’s key', /only on its own tablet/.test(String(await tabletLoginCheck(tx, tu.id, null))))
+      check('…on another browser or with cookies cleared: a new key for this browser (no new request)', (await tabletLoginCheck(tx, tu.id, dev.secret)) === 'rekey' && (await tabletLoginCheck(tx, tu.id, null)) === 'rekey')
       check('any other login: no say', (await tabletLoginCheck(tx, u1.id, null)) === null)
       await as(tx, ho)
       const again2 = await setDevice(tx, ho, t2.id, 'password')
@@ -274,9 +273,24 @@ async function main() {
       const pOut = await phoneTap(tx, emp(u5), { action: 'out', descriptor: again(f5), liveness: live, ...near }, pic)
       const [r5b] = await tx.select().from(hrAttendance).where(sql`${hrAttendance.userId} = ${u5.id}`)
       check('Phone: checked out, with the picture and the location (in by tablet: location only)', pOut.ok && pOut.result === 'OUT' && r5b.outSource === 'phone' && r5b.outPhotoId != null && r5b.outLat === 30.705 && r5b.inPhotoId == null, pOut.message)
+      // a first check-in of the day from the phone (a new attendance row), with the picture and the place
+      await tx.execute(sql`reset role`)
+      const u7 = await mk(a.id, 'Seven', '7')
+      await asSys(tx)
+      const f7 = face()
+      await enrolFace(tx, tx, tab, t2.secret, { userId: u7.id, descriptors: [f7, again(f7), again(f7)], consent: true, confirmCode: 'HRTF-7' })
+      const pIn = await phoneTap(tx, emp(u7), { action: 'in', descriptor: again(f7), liveness: live, ...near }, pic)
+      const [r7] = await tx.select().from(hrAttendance).where(sql`${hrAttendance.userId} = ${u7.id}`)
+      check('Phone: first check-in of the day: saved, picture and location', pIn.ok && pIn.result === 'IN' && r7?.inSource === 'phone' && r7.inPhotoId != null && r7.inLat === 30.705, pIn.message)
       const pAgain = await phoneTap(tx, emp(u5), { action: 'out', descriptor: again(f5), liveness: live, ...near }, pic)
       const pics = (await tx.execute(sql`select 1 from hr_attendance_photos where user_id = ${u5.id}`)).rows.length
       check('Phone: again after checking out: nothing saved, no extra picture kept', !pAgain.ok && pics === 1, `${pAgain.message} ${pics}`)
+
+      // cookies cleared on the tablet: its own login signs in again and the same tablet gets a new key
+      const nk = await rekeyTablet(tx, tu.id)
+      check('re-key: the same tablet (its code), the new key works, the old one does not', !!nk && nk.code === t2.code && (await tabletLoginCheck(tx, tu.id, nk!.secret)) === 'ok'
+        && (await tabletLoginCheck(tx, tu.id, t2.secret)) === 'rekey' && (await publicDeviceStatus(tx, nk!.secret)).status === 'approved')
+      check('re-key: only for the tablet’s own login', (await rekeyTablet(tx, u1.id)) === null)
 
       // switched off, on again, removed
       await as(tx, ho)

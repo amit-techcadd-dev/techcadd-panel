@@ -12,7 +12,7 @@ import { clientIpFrom } from '@/lib/client-ip'
 import { withSystem, withTenant } from '@/lib/db/withTenant'
 import { userMessage } from '@/lib/errors'
 import { underLimit } from '@/lib/redis'
-import { confirmLocation, deviceStatus, enrolFace, faceTap, phoneTap, publicDeviceStatus, removeFace, requestDevice, requestTabletPublic, saveBranchGeo, setDevice, type FaceTapResult, type PhoneTapResult } from '@/modules/hr/face'
+import { confirmLocation, rekeyTablet, deviceStatus, enrolFace, faceTap, phoneTap, publicDeviceStatus, removeFace, requestDevice, requestTabletPublic, saveBranchGeo, setDevice, type FaceTapResult, type PhoneTapResult } from '@/modules/hr/face'
 
 type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
@@ -36,7 +36,12 @@ async function keepKey(secret: string) {
 export async function deviceStatusAction(secret: string | null) {
   const { actor } = await getActor()
   const key = await tabletKey(secret)
-  const r = await run(() => withSystem((sys) => deviceStatus(sys, actor, key)))
+  let r = await run(() => withSystem((sys) => deviceStatus(sys, actor, key)))
+  // the tablet's own login, signed in, but no key in this browser at all (cookies cleared): a new key, same tablet
+  if (r.ok && r.data?.status === 'none' && !key) {
+    const k = await withSystem((sys) => rekeyTablet(sys, actor.userId)).catch(() => null)
+    if (k) { await keepKey(k.secret); r = await run(() => withSystem((sys) => deviceStatus(sys, actor, k.secret))) }
+  }
   // an older tablet (key in localStorage only): give it the cookie, so its own login can sign in on it
   if (r.ok && r.data?.status !== 'none' && key && !(await cookies()).get(TABLET_COOKIE)) await keepKey(key)
   return r

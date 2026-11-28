@@ -4,7 +4,8 @@
 // cookie); the server keeps only its hash. Not registered: name it and ask (or use the public /tablet link); waiting:
 // shows its code (head office accepts it in Employees → Face tablets) and checks again every 15 seconds.
 import { useEffect, useState } from 'react'
-import { Loader2, ShieldAlert, ShieldCheck, Tablet } from 'lucide-react'
+import { Loader2, LogOut, ShieldAlert, ShieldCheck, Tablet } from 'lucide-react'
+import { logoutAction } from '@/app/login/actions'
 import { deviceStatusAction, requestDeviceAction } from '@/app/hr-face-actions'
 
 const KEY = 'techcadd.tablet'
@@ -67,6 +68,7 @@ export function TabletGate({ dark, children }: { dark?: boolean; children: (secr
             <p style={{ margin: 0, opacity: 0.8 }}>Sign in with this branch’s login on its own tablet.</p>
           </>
           : <><ShieldAlert size={48} color="#ef4444" /><p>{'message' in st ? st.message : 'This tablet cannot be used'}</p></>}
+        {st.status !== 'loading' && <form action={logoutAction}><button type="submit" className="button" style={{ marginTop: 6 }}><LogOut size={16} /> Sign out</button></form>}
       </div>
     </div>
   )
