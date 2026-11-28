@@ -14,6 +14,8 @@ import type { HomeSection } from '@/modules/home/service'
 import type { SystemAlert } from '@/modules/ops/status'
 import { useNavRouter } from '@/components/nav-progress'
 import { ProfitBars, ProfitLegend } from '@/components/profit-bars'
+import { BranchBoardView } from '@/components/dashboard-branches'
+import type { BranchBoard } from '@/modules/reports/branch-board'
 
 const inr = (paise: number) => {
   const r = paise / 100
@@ -146,9 +148,11 @@ type Props = {
   home?: { sections: HomeSection[]; roleLabel: string }
   /** the person's own HR figures (leaves, late days, absent days): only when they have an HR profile */
   mine?: MyHr | null
+  /** head office, all branches: a card per branch and the bars comparing them */
+  branches?: BranchBoard | null
 }
 
-export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddEnquiry, alerts = [], home, mine = null }: Props) {
+export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddEnquiry, alerts = [], home, mine = null, branches = null }: Props) {
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
   const hour = Number(new Date().toLocaleString('en-IN', { hour: 'numeric', hour12: false, timeZone: 'Asia/Kolkata' }))
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
@@ -207,6 +211,8 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
           </button>
         ))}
       </div>
+
+      {branches && <BranchBoardView data={branches} periodText={r.picked ? rangeText(r.from, r.to) : 'This month'} />}
 
       {/* money in, money out and what is left (Expenses → See, with Reports → See money) */}
       {data.money && data.profit && (

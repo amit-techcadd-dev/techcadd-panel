@@ -2823,3 +2823,31 @@ tbody tr.row-picked td, .table-scroll tbody tr.row-picked td:last-child { backgr
   display: inline-block; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; flex: none; vertical-align: middle; accent-color: var(--indigo); box-shadow: none;
 }
 :is(.wl-form, .col-controls, .form-grid) label.checkbox-row { display: inline-flex; gap: 8px; align-items: center; font-weight: 500; }
+
+/* Dashboard, super admin, all branches (components/dashboard-branches.tsx): a small card per branch, then bars by branch */
+.bb { margin-bottom: 16px; }
+.bb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+.bb-card { padding: 14px 14px 12px; display: grid; gap: 4px; align-content: start; }
+.bb-card-head { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; min-width: 0; }
+.bb-card-head > div { display: grid; min-width: 0; }
+.bb-card-head strong { font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bb-card-head small { color: var(--muted, #64748b); font-size: 11.5px; }
+.bb-ico { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--tint, #eef0ff); color: var(--indigo, #4a4af4); flex: none; }
+.bb-row { display: grid; grid-template-columns: 1fr 58px 76px; gap: 6px; align-items: baseline; font-size: 13px; padding: 3px 0; border-bottom: 1px dashed #eceefa; }
+.bb-row b { text-align: right; font-weight: 800; }
+.bb-row em { text-align: right; font-style: normal; color: var(--muted, #64748b); font-weight: 600; }
+.bb-row-head { border-bottom: 1px solid #eceefa; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #64748b); padding-top: 0; }
+.bb-row-head b, .bb-row-head em { font-weight: 700; color: var(--muted, #64748b); }
+.bb-split { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+.bb-split > div { display: grid; background: var(--tint-2, #f7f8ff); border-radius: 9px; padding: 7px 9px; }
+.bb-split span { font-size: 11px; color: var(--muted, #64748b); font-weight: 600; }
+.bb-split b { font-size: 16px; font-weight: 800; }
+.bb-split small { font-size: 11px; color: var(--muted, #64748b); }
+.bb-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-top: 16px; }
+.bb-bars { display: flex; gap: 10px; align-items: stretch; height: 220px; overflow-x: auto; padding: 4px 2px 0; }
+.bb-group { flex: 1 0 56px; display: grid; grid-template-rows: 1fr auto; gap: 6px; min-width: 56px; }
+.bb-group-bars { display: flex; gap: 3px; align-items: flex-end; justify-content: center; border-bottom: 1px solid #e4e6fb; }
+.bb-group-bars span { flex: 1; max-width: 22px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.bb-group-bars b { font-size: 9.5px; font-weight: 700; color: var(--muted, #64748b); white-space: nowrap; margin-bottom: 2px; }
+.bb-group-bars i { display: block; width: 100%; border-radius: 4px 4px 0 0; }
+.bb-group em { font-style: normal; font-size: 11px; font-weight: 700; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
