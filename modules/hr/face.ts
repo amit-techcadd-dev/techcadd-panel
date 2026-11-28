@@ -522,6 +522,13 @@ export async function phoneTap(sys: Tx, actor: Actor, raw: z.input<typeof phoneI
   return { ok: r.result === 'IN' || r.result === 'OUT', message: msg, result: r.result, time: r.time, metres: m === null ? null : Math.round(m) }
 }
 
+/** For the "Mark today's attendance" button (My HR, dashboard): is their face saved (at the tablet), and how do they mark. */
+export async function phoneAttendanceState(sys: Tx, userId: string): Promise<{ hasFace: boolean; cardOnly: boolean }> {
+  const [r] = (await sys.execute<{ face: boolean; mode: string | null }>(sql`
+    select exists(select 1 from hr_face_profiles f where f.user_id = ${userId}) as face, (select e.attendance_mode from hr_employees e where e.user_id = ${userId}) as mode`)).rows
+  return { hasFace: !!r?.face, cardOnly: r?.mode === 'card' }
+}
+
 /** The branch's location for the phone check (Weekly off & holidays tick): latitude, longitude, radius; null clears it. */
 export async function saveBranchGeo(tx: Tx, actor: Actor, p: { branchId: string; lat: number | null; lng: number | null; radiusM: number }) {
   assertCan(actor, 'plan', 'staff')

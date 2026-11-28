@@ -4,6 +4,8 @@ import { requirePage } from '@/lib/panel/base'
 import { withTenant } from '@/lib/db/withTenant'
 import { myHome } from '@/modules/home/service'
 import { myHr } from '@/modules/hr/my'
+import { phoneAttendanceState } from '@/modules/hr/face'
+import { withSystem } from '@/lib/db/withTenant'
 import { systemAlerts } from '@/modules/ops/status'
 import { dashboard, dashRange } from '@/modules/reports/service'
 import { branchBoard } from '@/modules/reports/branch-board'
@@ -32,7 +34,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
     // the person's own leaves, late days and absent days (only with an HR profile)
     mine: await myHr(tx, actor).catch(() => null),
   }))
+  // anyone with an active HR profile: "Mark today's attendance" from their own panel (the face saved once at the tablet)
+  const att = d.mine?.profile.isActive ? await withSystem((sys) => phoneAttendanceState(sys, actor.userId)).catch(() => null) : null
+  const markToday = att && d.mine ? { checkIn: d.mine.todayRec?.checkIn ?? null, checkOut: d.mine.todayRec?.checkOut ?? null, ...att } : null
   return <Screen name="dashboard"
     home={{ sections: d.home, roleLabel: b.user.roleLabel }}
-    dashboard={{ data: d.dash, firstName: b.user.name.split(' ')[0], scopeLabel: actor.branchId || !b.isSuper ? b.user.branchName : 'All branches', canAddEnquiry: ok('create', 'enquiry'), alerts: d.alerts, mine: d.mine, branches: d.branches, trend: d.trend }} />
+    dashboard={{ data: d.dash, firstName: b.user.name.split(' ')[0], scopeLabel: actor.branchId || !b.isSuper ? b.user.branchName : 'All branches', canAddEnquiry: ok('create', 'enquiry'), alerts: d.alerts, mine: d.mine, branches: d.branches, trend: d.trend, markToday }} />
 }

@@ -15,6 +15,7 @@ import type { SystemAlert } from '@/modules/ops/status'
 import { useNavRouter } from '@/components/nav-progress'
 import { ProfitBars, ProfitLegend } from '@/components/profit-bars'
 import { BranchBoardView } from '@/components/dashboard-branches'
+import { MarkTodayCard } from '@/components/hr-phone-attendance'
 import type { BranchBoard } from '@/modules/reports/branch-board'
 
 const inr = (paise: number) => {
@@ -153,6 +154,8 @@ type Props = {
   /** head office, all branches: a card per branch and the bars comparing them */
   branches?: BranchBoard | null
   /** head office, all branches: the branch picked for "Enquiries vs registrations" (its own numbers), and the list */
+  /** an active HR profile: "Mark today's attendance" from their own panel */
+  markToday?: { checkIn: string | null; checkOut: string | null; hasFace: boolean; cardOnly: boolean } | null
   trend?: { branchId: string | null; list: { id: string; name: string }[]; data: Data | null } | null
 }
 
@@ -170,7 +173,7 @@ function TrendBranch({ trend }: { trend: NonNullable<Props['trend']> }) {
   )
 }
 
-export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddEnquiry, alerts = [], home, mine = null, branches = null, trend = null }: Props) {
+export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddEnquiry, alerts = [], home, mine = null, branches = null, trend = null, markToday = null }: Props) {
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
   const hour = Number(new Date().toLocaleString('en-IN', { hour: 'numeric', hour12: false, timeZone: 'Asia/Kolkata' }))
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
@@ -184,6 +187,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
       </div>
     </div>
   )
+  const mark = markToday && <MarkTodayCard {...markToday} />
   const myHrCard = mine && <MySummary d={mine} link />
   const myDay = home && home.sections.length > 0 && <RoleHome sections={home.sections} roleLabel={home.roleLabel} onNavigate={onNavigate} />
   const alertBox = alerts.length > 0 && (
@@ -192,7 +196,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
       <ul>{alerts.map((a) => <li key={a.job}>{a.text}{a.href && <> <a href={a.href}>See where →</a></>}</li>)}</ul>
     </div>
   )
-  if (!data) return <section className="page-container db">{head}{alertBox}{myHrCard}{myDay || <div className="panel" style={{ padding: 24 }}>Use the menu on the left to get started. Reports are available to managers and accountants.</div>}</section>
+  if (!data) return <section className="page-container db">{head}{alertBox}{mark}{myHrCard}{myDay || <div className="panel" style={{ padding: 24 }}>Use the menu on the left to get started. Reports are available to managers and accountants.</div>}</section>
 
   const r = data.range
   const vs = r.all ? 'all time' : r.picked ? `vs the ${r.days === 1 ? 'day' : `${r.days} days`} before` : 'this month vs the same days before'
@@ -225,6 +229,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
       {head}
       <PeriodBar key={`${r.from}${r.to}`} range={r.picked ? r : null} />
       {alertBox}
+      {mark}
       <div className="db-stats">
         {cards.map(({ label, value, change, note, icon: Icon, go }, i) => (
           <button type="button" className={`panel db-stat tone-${i}`} key={label} onClick={() => onNavigate(go)} title={`Open ${go}`}>

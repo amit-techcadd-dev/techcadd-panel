@@ -11,11 +11,14 @@ import { useNotify } from '@/components/panel-shell'
 import type { Profile } from '@/modules/auth/account'
 import { PasswordInput } from '@/components/password-input'
 import { useNavRouter } from '@/components/nav-progress'
+import { EmployeeDetails } from '@/components/account-employee'
+import type { MyEmployeeDetails } from '@/modules/hr/my-details'
 
 const day = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const dayTime = (d: string | null) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Never')
 
-export function AccountPanel({ profile, tab, initials, roleLabel, branch }: { profile: Profile; tab: 'profile' | 'security'; initials: string; roleLabel: string; branch: string }) {
+export function AccountPanel({ profile, tab, initials, roleLabel, branch, employee }: { profile: Profile; tab: 'profile' | 'security'; initials: string; roleLabel: string; branch: string
+  /** the HR profile (undefined: not a staff login, e.g. the tablet) */ employee?: MyEmployeeDetails | null }) {
   return (
     <section className="page-container acct-page">
       <div className="page-heading"><div><p className="eyebrow">My account</p><h1>{tab === 'profile' ? 'Profile' : 'Security'}</h1><p className="subheading">{tab === 'profile' ? 'Your own details as the panel shows them to your team.' : 'Your password and how you sign in.'}</p></div></div>
@@ -23,7 +26,7 @@ export function AccountPanel({ profile, tab, initials, roleLabel, branch }: { pr
         <Link href="/account" role="tab" aria-selected={tab === 'profile'} className={tab === 'profile' ? 'on' : ''}><UserRound size={15} /> Profile</Link>
         <Link href="/account?tab=security" role="tab" aria-selected={tab === 'security'} className={tab === 'security' ? 'on' : ''}><ShieldCheck size={15} /> Security</Link>
       </div>
-      {tab === 'profile' ? <ProfileTab profile={profile} initials={initials} roleLabel={roleLabel} branch={branch} /> : <SecurityTab profile={profile} />}
+      {tab === 'profile' ? <><ProfileTab profile={profile} initials={initials} roleLabel={roleLabel} branch={branch} />{employee !== undefined && <EmployeeDetails e={employee} />}</> : <SecurityTab profile={profile} />}
     </section>
   )
 }

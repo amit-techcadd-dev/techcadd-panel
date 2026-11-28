@@ -4,12 +4,32 @@
 // are kept (Staff Attendance shows them). The branch tablet keeps the location only.
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Camera, LogIn, LogOut, X } from 'lucide-react'
+import Link from 'next/link'
+import { Camera, Fingerprint, LogIn, LogOut, X } from 'lucide-react'
 import { phoneTapAction } from '@/app/hr-face-actions'
 import { Err } from '@/components/modal'
 import { liveScan, loadFaceId } from '@/lib/face-id'
 
 type Where = { lat: number; lng: number; accuracy: number }
+
+const ampm = (t: string) => { const [h, m] = t.slice(0, 5).split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}` }
+
+/** Dashboard: "Mark today's attendance" from their own panel (phone or computer) - no tablet needed; the face is saved at the tablet once. */
+export function MarkTodayCard({ checkIn, checkOut, hasFace, cardOnly }: { checkIn: string | null; checkOut: string | null; hasFace: boolean; cardOnly: boolean }) {
+  return (
+    <div className="panel" style={{ marginBottom: 16 }}>
+      <div className="panel-header">
+        <div><h2><Fingerprint size={18} style={{ verticalAlign: -3 }} /> Mark today&apos;s attendance</h2>
+          <span>{checkIn ? `Checked in ${ampm(checkIn)}${checkOut ? ` · checked out ${ampm(checkOut)}` : ''}` : 'Not checked in yet'} · from your phone or computer, no tablet needed</span></div>
+        <Link className="text-button" href="/my-hr">My HR</Link>
+      </div>
+      {cardOnly ? <p className="section-hint" style={{ margin: 0 }}>You mark attendance with your card: tap it on the reader.</p>
+        : checkIn && checkOut ? <p className="section-hint" style={{ margin: 0, color: '#15803d' }}>Done for today.</p>
+        : <PhoneAttendance checkedIn={!!checkIn} checkedOut={!!checkOut} hasFace={hasFace} cardOnly={false} />}
+      {!hasFace && !cardOnly && <p className="section-hint" style={{ margin: '6px 0 0' }}>Your face is saved once, on the branch tablet (ask HR). After that you mark here every day.</p>}
+    </div>
+  )
+}
 
 function locate(): Promise<Where> {
   return new Promise((res, rej) => {

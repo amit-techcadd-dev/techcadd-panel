@@ -20,9 +20,8 @@ import { myTeams } from '@/modules/hr/groups'
 import { leavesToRecommend } from '@/modules/hr/leaves'
 import { listTasks } from '@/modules/hr/tasks'
 import { ConfirmLocationCard } from '@/components/hr-confirm-location'
-import { myPendingConfirm } from '@/modules/hr/face'
+import { myPendingConfirm, phoneAttendanceState } from '@/modules/hr/face'
 import { PhoneAttendance } from '@/components/hr-phone-attendance'
-import { sql } from 'drizzle-orm'
 
 // My HR: the employee's one portal - their summary (leaves left and taken, late days and what they cost), own
 // attendance, leaves, corrections, tasks given to them, payslips, personal file and the branch's leaderboards (tasks,
@@ -45,9 +44,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
   })
   // the branch's leaderboards for the month shown: names and counts only, read on the server's own connection
   // attendance from the phone: their face must be saved first (at the branch tablet); card-only people use the card
-  const phone = d.hr ? await withSystem(async (sys) => (await sys.execute<{ face: boolean; mode: string | null }>(sql`
-    select exists(select 1 from hr_face_profiles f where f.user_id = ${actor.userId}) as face, (select e.attendance_mode from hr_employees e where e.user_id = ${actor.userId}) as mode`)).rows[0]).catch(() => null) : null
+  const phone = d.hr ? await withSystem((sys) => phoneAttendanceState(sys, actor.userId)).catch(() => null) : null
   const boards = actor.branchId && d.hr ? await withSystem((sys) => staffLeaderboards(sys, actor.branchId!, d.hr!.month, d.hr!.today)).catch(() => null) : null
   if (!d.hr) return <>{toRecommend.length > 0 && <section className="page-container col-page"><LeaveRecommendCard rows={toRecommend} /></section>}<HrMyNoProfile name={user.name} /></>
-  return <HrMyPanel d={d.hr} top={<ConfirmLocationCard pending={pending} />} phone={phone && d.hr.profile.isActive ? <PhoneAttendance checkedIn={!!d.hr.todayRec?.checkIn} checkedOut={!!d.hr.todayRec?.checkOut} hasFace={!!phone.face} cardOnly={phone.mode === 'card'} /> : null} corrections={<><LeaveRecommendCard rows={toRecommend} /><MyTeamsCard teams={teams} /><MyPayslipsCard slips={d.payslips} /><MyCorrections rows={d.corrections} today={d.hr.today} />{d.file && <MyFilePanel file={d.file} week={d.week} today={d.hr.today} me={actor.userId} />}</>} report={<><MyTasksCard tasks={d.tasks} me={actor.userId} today={d.hr.today} can={{ all: ok('read', 'task'), chart: ok('plan', 'task'), anyone: ok('assign', 'task') }} /><div className="panel"><div className="panel-header"><div><h2>Weekly report</h2><span>Write your week, rate yourself and see your manager’s summary.</span></div><Link className="button primary" href="/my-weekly-report"><NotebookPen size={15} /> My weekly report</Link></div></div>{boards && <StaffBoardsCard boards={boards} me={actor.userId} />}</>} />
+  return <HrMyPanel d={d.hr} top={<ConfirmLocationCard pending={pending} />} phone={phone && d.hr.profile.isActive ? <PhoneAttendance checkedIn={!!d.hr.todayRec?.checkIn} checkedOut={!!d.hr.todayRec?.checkOut} hasFace={phone.hasFace} cardOnly={phone.cardOnly} /> : null} corrections={<><LeaveRecommendCard rows={toRecommend} /><MyTeamsCard teams={teams} /><MyPayslipsCard slips={d.payslips} /><MyCorrections rows={d.corrections} today={d.hr.today} />{d.file && <MyFilePanel file={d.file} week={d.week} today={d.hr.today} me={actor.userId} />}</>} report={<><MyTasksCard tasks={d.tasks} me={actor.userId} today={d.hr.today} can={{ all: ok('read', 'task'), chart: ok('plan', 'task'), anyone: ok('assign', 'task') }} /><div className="panel"><div className="panel-header"><div><h2>Weekly report</h2><span>Write your week, rate yourself and see your manager’s summary.</span></div><Link className="button primary" href="/my-weekly-report"><NotebookPen size={15} /> My weekly report</Link></div></div>{boards && <StaffBoardsCard boards={boards} me={actor.userId} />}</>} />
 }
