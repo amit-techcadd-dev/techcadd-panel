@@ -41,6 +41,7 @@ function presets() {
     { key: '30d', label: 'Last 30 days', from: add(t, -29), to: t },
     { key: '90d', label: 'Last 3 months', from: add(t, -89), to: t },
     { key: 'year', label: 'This year', from: `${t.slice(0, 4)}-01-01`, to: t },
+    { key: 'all', label: 'All time', from: '', to: t },
   ]
 }
 const fmtDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
@@ -52,22 +53,23 @@ function PeriodBar({ range }: { range: Data['range'] | null }) {
   const params = useSearchParams()
   const list = presets()
   const cur = range ?? { from: list[4].from, to: list[4].to, picked: false }
-  const active = list.find((p) => p.from === cur.from && p.to === cur.to)?.key ?? 'custom'
+  const active = range?.all ? 'all' : list.find((p) => p.key !== 'all' && p.from === cur.from && p.to === cur.to)?.key ?? 'custom'
   const [custom, setCustom] = useState(active === 'custom')
   const [from, setFrom] = useState(cur.from)
   const [to, setTo] = useState(cur.to)
   const go = (f: string, t: string, key?: string) => {
     const q = new URLSearchParams(params.toString())
-    if (key === 'month') { q.delete('from'); q.delete('to') } else { q.set('from', f); q.set('to', t) }
+    q.delete('period')
+    if (key === 'month') { q.delete('from'); q.delete('to') } else if (key === 'all') { q.delete('from'); q.delete('to'); q.set('period', 'all') } else { q.set('from', f); q.set('to', t) }
     router.push(`${path}${q.size ? `?${q}` : ''}`, { scroll: false })
   }
   return (
     <div className="db-period" role="group" aria-label="Period of the numbers">
-      <span className="db-period-label"><CalendarRange size={16} /> Showing <b>{rangeText(cur.from, cur.to)}</b></span>
+      <span className="db-period-label"><CalendarRange size={16} /> Showing <b>{range?.all ? `All time (since ${fmtDay(cur.from)})` : rangeText(cur.from, cur.to)}</b></span>
       <div className="db-period-chips">
         {list.map((p) => (
           <button key={p.key} type="button" className={!custom && active === p.key ? 'on' : ''} aria-pressed={!custom && active === p.key}
-            onClick={() => { setCustom(false); setFrom(p.from); setTo(p.to); go(p.from, p.to, p.key) }}>{p.label}</button>
+            onClick={() => { setCustom(false); if (p.from) setFrom(p.from); setTo(p.to); go(p.from, p.to, p.key) }}>{p.label}</button>
         ))}
         <button type="button" className={custom || active === 'custom' ? 'on' : ''} aria-pressed={custom} onClick={() => setCustom(true)}>Custom</button>
       </div>
@@ -150,15 +152,31 @@ type Props = {
   mine?: MyHr | null
   /** head office, all branches: a card per branch and the bars comparing them */
   branches?: BranchBoard | null
+  /** head office, all branches: the branch picked for "Enquiries vs registrations" (its own numbers), and the list */
+  trend?: { branchId: string | null; list: { id: string; name: string }[]; data: Data | null } | null
 }
 
-export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddEnquiry, alerts = [], home, mine = null, branches = null }: Props) {
+/** "Enquiries vs registrations" for one branch or all: ?tb=<branch id> (head office, all branches). */
+function TrendBranch({ trend }: { trend: NonNullable<Props['trend']> }) {
+  const router = useNavRouter()
+  const path = usePathname()
+  const params = useSearchParams()
+  return (
+    <select aria-label="Branch for this chart" value={trend.branchId ?? ''} style={{ maxWidth: 200, height: 32, fontSize: 12.5 }}
+      onChange={(e) => { const q = new URLSearchParams(params.toString()); if (e.target.value) q.set('tb', e.target.value); else q.delete('tb'); router.push(`${path}${q.size ? `?${q}` : ''}`, { scroll: false }) }}>
+      <option value="">All branches</option>
+      {trend.list.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+    </select>
+  )
+}
+
+export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddEnquiry, alerts = [], home, mine = null, branches = null, trend = null }: Props) {
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
   const hour = Number(new Date().toLocaleString('en-IN', { hour: 'numeric', hour12: false, timeZone: 'Asia/Kolkata' }))
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
   const head = (
     <div className="db-head">
-      <div><h1>{greeting}, {firstName} 👋</h1><p>Here&apos;s what&apos;s happening at your institute{data?.range.picked ? ` — ${rangeText(data.range.from, data.range.to)}` : ' today'}.</p></div>
+      <div><h1>{greeting}, {firstName} 👋</h1><p>Here&apos;s what&apos;s happening at your institute{data?.range.all ? ' — all time' : data?.range.picked ? ` — ${rangeText(data.range.from, data.range.to)}` : ' this month'}.</p></div>
       <div className="db-head-actions">
         <span className="db-chip"><CalendarDays size={15} />{today}</span>
         <span className="db-chip"><Building2 size={15} />{scopeLabel}</span>
@@ -177,7 +195,11 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
   if (!data) return <section className="page-container db">{head}{alertBox}{myHrCard}{myDay || <div className="panel" style={{ padding: 24 }}>Use the menu on the left to get started. Reports are available to managers and accountants.</div>}</section>
 
   const r = data.range
-  const vs = r.picked ? `vs the ${r.days === 1 ? 'day' : `${r.days} days`} before` : 'this month vs the same days before'
+  const vs = r.all ? 'all time' : r.picked ? `vs the ${r.days === 1 ? 'day' : `${r.days} days`} before` : 'this month vs the same days before'
+  const span = r.all ? `All time (since ${fmtDay(r.from)})` : rangeText(r.from, r.to)
+  // "Enquiries vs registrations": the branch picked there (head office), else the dashboard's own scope
+  const t = trend?.data ?? data
+  const tName = trend?.branchId ? trend.list.find((x) => x.id === trend.branchId)?.name ?? 'Branch' : null
   const conv = data.enquiries.value ? Math.round((data.registrations.value / data.enquiries.value) * 100) : null
   const cards = [
     { label: 'New enquiries', value: data.enquiries.value.toLocaleString('en-IN'), change: data.enquiries.changePct as number | null | undefined, note: vs, icon: Sparkles, go: 'Enquiry' },
@@ -189,13 +211,14 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
   const totalDept = data.byDepartment.reduce((n, d) => n + d.count, 0)
   let acc = 0
   const stops = data.byDepartment.map((d, i) => { const from = (acc / Math.max(totalDept, 1)) * 100; acc += d.count; return `${COLORS[i % COLORS.length]} ${from}% ${(acc / Math.max(totalDept, 1)) * 100}%` })
-  const bars = data.series.slice(-12)
+  const bars = data.series.slice(-31)
   const maxReg = Math.max(1, ...bars.map((s) => s.registrations))
   const peak = bars.reduce((best, s, i) => (s.registrations > bars[best].registrations ? i : best), 0)
-  const billed = data.feesCollected.total + data.pendingDues
-  const rate = billed > 0 ? Math.round((data.feesCollected.total / billed) * 100) : 0
+  // the period's own registrations: collected of what they owe (discontinued students' unpaid fees count as dead)
+  const billed = data.cohort.collected + data.cohort.pending + data.cohort.deadDues
+  const rate = billed > 0 ? Math.round((data.cohort.collected / billed) * 100) : 0
   const maxSrc = Math.max(1, ...data.sources.map((s) => s.enquiries))
-  const trendSpan = r.picked ? rangeText(r.from, r.to) : 'Last 12 months'
+  const trendSpan = span
 
   return (
     <section className="page-container db">
@@ -235,30 +258,30 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
       <div className="db-main">
         <div className="db-col">
           <div className="panel">
-            <div className="panel-header"><div><h2>Enquiries vs registrations</h2><span>{trendSpan}{data.seriesBy === 'day' ? ', day by day' : ', month by month'}</span></div>
-              <div className="chart-legend"><span><i className="legend-blue" /> Enquiries</span><span><i className="legend-light" /> Registrations</span></div>
+            <div className="panel-header"><div><h2>Enquiries vs registrations{tName ? ` · ${tName}` : ''}</h2><span>{trendSpan}{t.seriesBy === 'day' ? ', day by day' : ', month by month'}</span></div>
+              <div className="chart-legend">{trend && <TrendBranch trend={trend} />}<span><i className="legend-blue" /> Enquiries</span><span><i className="legend-light" /> Registrations</span></div>
             </div>
             <div className="db-trend">
-              <div className="db-big"><strong>{data.series.reduce((n, s) => n + s.enquiries, 0).toLocaleString('en-IN')}</strong><span>Enquiries in the chart · Total enquiries {data.enquiries.total.toLocaleString('en-IN')}</span></div>
-              <Trend series={data.series} />
+              <div className="db-big"><strong>{t.enquiries.value.toLocaleString('en-IN')}</strong><span>Enquiries · {t.registrations.value.toLocaleString('en-IN')} registrations{t.enquiries.value ? ` (${Math.round((t.registrations.value / t.enquiries.value) * 100)}%)` : ''} · {span}</span></div>
+              <Trend series={t.series} />
             </div>
             <div className="db-strip">
-              <div className="navy"><strong>{data.registrations.total.toLocaleString('en-IN')}</strong><span>Total registrations</span></div>
-              <div className="green"><strong>{data.students.toLocaleString('en-IN')}</strong><span>Active students</span></div>
-              <div className="navy"><strong>{data.completed.total.toLocaleString('en-IN')}</strong><span>Courses completed</span></div>
-              {data.money && <div className="amber"><strong>{inr(data.pendingDues)}</strong><span>Pending dues (live students)</span></div>}
-              {data.money && <div className="red"><strong>{inr(data.deadDues)}</strong><span>Dead fees (discontinued)</span></div>}
+              <div className="navy"><strong>{t.cohort.registrations.toLocaleString('en-IN')}</strong><span>Registrations</span></div>
+              <div className="green"><strong>{t.cohort.students.toLocaleString('en-IN')}</strong><span>Of them still studying</span></div>
+              <div className="navy"><strong>{t.completed.value.toLocaleString('en-IN')}</strong><span>Courses completed</span></div>
+              {t.money && <div className="amber"><strong>{inr(t.cohort.pending)}</strong><span>Pending dues (of these, live)</span></div>}
+              {t.money && <div className="red"><strong>{inr(t.cohort.deadDues)}</strong><span>Dead fees (of these, discontinued)</span></div>}
             </div>
           </div>
 
           <div className="db-two">
             <div className="panel db-list">
-              <div className="panel-header"><div><h2>Follow-ups due</h2><span>Today or overdue</span></div><button className="text-button" onClick={() => onNavigate('Enquiry')}>View all <ChevronRight size={14} /></button></div>
+              <div className="panel-header"><div><h2>Follow-ups due</h2><span>{r.to >= todayIST() ? `By ${fmtDay(r.to)}, overdue included · ${data.followUpsDue}` : `Dated ${span} · ${data.followUpsDue}`}</span></div><button className="text-button" onClick={() => onNavigate('Enquiry')}>View all <ChevronRight size={14} /></button></div>
               {data.todaysFollowUps.map((f) => (
                 <div className="db-row" key={f.enquiryNo}>
                   <div className={`small-avatar ${f.overdue ? 'amber' : 'blue'}`}>{initials(f.name)}</div>
                   <div className="db-row-main"><strong>{f.name}</strong><span>{f.course ?? '—'} · {f.enquiryNo}</span></div>
-                  <span className={`db-pill ${f.overdue ? 'down' : 'up'}`}><Clock3 size={12} />{f.overdue ? 'Overdue' : 'Today'}</span>
+                  <span className={`db-pill ${f.overdue ? 'down' : 'up'}`}><Clock3 size={12} />{f.overdue ? 'Overdue' : f.dueDate === todayIST() ? 'Today' : fmtDay(f.dueDate)}</span>
                 </div>
               ))}
               {!data.todaysFollowUps.length && <p className="db-empty">Nothing due — nice.</p>}
@@ -298,7 +321,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
 
         <div className="db-col">
           <div className="panel">
-            <div className="panel-header"><div><h2>Registrations</h2><span>{data.seriesBy === 'day' ? 'Day by day' : 'Month by month'}{bars.length < data.series.length ? `, last ${bars.length}` : ''}</span></div></div>
+            <div className="panel-header"><div><h2>Registrations</h2><span>{span} · {data.seriesBy === 'day' ? 'day by day' : 'month by month'}{bars.length < data.series.length ? `, last ${bars.length}` : ''}</span></div></div>
             <div className="db-bars">
               {bars.map((s, i) => (
                 <div className={i === peak && s.registrations > 0 ? 'peak' : ''} key={i} title={`${s.label}: ${s.registrations}`}>
@@ -311,13 +334,13 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
           </div>
 
           {data.money && <div className="panel db-rate">
-            <div className="panel-header"><div><h2>Fee collection rate</h2><span>All time</span></div></div>
+            <div className="panel-header"><div><h2>Fee collection rate</h2><span>Registrations of {span}</span></div></div>
             <div className="db-gauge-wrap"><Gauge pct={rate} /><div><strong>{rate}%</strong><span>of fees collected</span></div></div>
             <div className="db-rate-legend">
-              <div><i style={{ background: '#4a4af4' }} />Collected<strong>{inr(data.feesCollected.total)}</strong></div>
-              <div><i style={{ background: '#cfd3f5' }} />Pending<strong>{inr(data.pendingDues)}</strong></div>
-              <div><i style={{ background: '#e5484d' }} />Dead (discontinued)<strong>{inr(data.deadDues)}</strong></div>
-              <div><i style={{ background: '#c9f74a' }} />In this period<strong>{inr(data.feesCollected.value)}</strong></div>
+              <div><i style={{ background: '#4a4af4' }} />Collected<strong>{inr(data.cohort.collected)}</strong></div>
+              <div><i style={{ background: '#cfd3f5' }} />Pending<strong>{inr(data.cohort.pending)}</strong></div>
+              <div><i style={{ background: '#e5484d' }} />Dead (discontinued)<strong>{inr(data.cohort.deadDues)}</strong></div>
+              <div><i style={{ background: '#c9f74a' }} />All payments in the period<strong>{inr(data.feesCollected.value)}</strong></div>
             </div>
             <div className="db-rate-actions">
               <button className="button secondary" onClick={() => onNavigate('Fees')}>Show details</button>
@@ -326,9 +349,9 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
           </div>}
 
           <div className="panel">
-            <div className="panel-header"><div><h2>Students by department</h2><span>{totalDept} active now</span></div></div>
+            <div className="panel-header"><div><h2>Registrations by department</h2><span>{totalDept.toLocaleString('en-IN')} · {span}</span></div></div>
             <div className="course-content">
-              <div className="donut" style={totalDept ? { background: `conic-gradient(${stops.join(',')})` } : undefined}><div><strong>{totalDept}</strong><span>Students</span></div></div>
+              <div className="donut" style={totalDept ? { background: `conic-gradient(${stops.join(',')})` } : undefined}><div><strong>{totalDept}</strong><span>Registered</span></div></div>
               <div className="course-legend">{data.byDepartment.map((d, i) => <div key={d.name}><i style={{ background: COLORS[i % COLORS.length] }} /><span>{d.name}</span><strong>{Math.round((d.count / Math.max(totalDept, 1)) * 100)}%</strong></div>)}</div>
             </div>
           </div>

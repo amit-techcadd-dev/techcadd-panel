@@ -7,25 +7,32 @@ import { myHr } from '@/modules/hr/my'
 import { systemAlerts } from '@/modules/ops/status'
 import { dashboard, dashRange } from '@/modules/reports/service'
 import { branchBoard } from '@/modules/reports/branch-board'
+import { sql } from 'drizzle-orm'
 
 // ?from=YYYY-MM-DD&to=YYYY-MM-DD: the period of the numbers (none: this month so far)
 const monthSoFar = () => { const t = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10); return { from: t.slice(0, 8) + '01', to: t } }
 
-export default async function Page({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; period?: string; tb?: string }> }) {
   const b = await requirePage('Dashboard')
   const sp = await searchParams
-  const range = dashRange(sp.from, sp.to)
+  const range = dashRange(sp.from, sp.to, sp.period === 'all')
   const { actor, ok } = b
   const d = await withTenant(actor, async (tx) => ({
     home: await myHome(tx, actor),
     dash: ok('read', 'report') ? await dashboard(tx, actor, actor.branchId, range) : null,
     // head office, all branches: a card per branch and the bars comparing them (the same period as the numbers)
     branches: ok('read', 'report') && b.isSuper && !actor.branchId ? await branchBoard(tx, actor, range ?? monthSoFar()) : null,
+    // head office, all branches: the branch list for "Enquiries vs registrations", and that branch's own numbers (?tb=)
+    trend: ok('read', 'report') && b.isSuper && !actor.branchId ? await (async () => {
+      const list = (await tx.execute<{ id: string; name: string }>(sql`select id, name from branches where is_active order by name`)).rows
+      const branchId = sp.tb && list.some((x) => x.id === sp.tb) ? sp.tb : null
+      return { branchId, list, data: branchId ? await dashboard(tx, actor, branchId, range) : null }
+    })() : null,
     alerts: await systemAlerts(tx, actor),
     // the person's own leaves, late days and absent days (only with an HR profile)
     mine: await myHr(tx, actor).catch(() => null),
   }))
   return <Screen name="dashboard"
     home={{ sections: d.home, roleLabel: b.user.roleLabel }}
-    dashboard={{ data: d.dash, firstName: b.user.name.split(' ')[0], scopeLabel: actor.branchId || !b.isSuper ? b.user.branchName : 'All branches', canAddEnquiry: ok('create', 'enquiry'), alerts: d.alerts, mine: d.mine, branches: d.branches }} />
+    dashboard={{ data: d.dash, firstName: b.user.name.split(' ')[0], scopeLabel: actor.branchId || !b.isSuper ? b.user.branchName : 'All branches', canAddEnquiry: ok('create', 'enquiry'), alerts: d.alerts, mine: d.mine, branches: d.branches, trend: d.trend }} />
 }

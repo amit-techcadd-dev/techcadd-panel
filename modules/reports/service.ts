@@ -12,9 +12,9 @@ import { branchHolds, studentsByStatus, type StatusMoney } from '@/modules/repor
 export type Delta = { value: number; changePct: number | null } // changePct vs the period before, null when no baseline
 
 /** The dashboard's dates (India time, both days included). No range picked: this month so far. */
-export type DashRange = { from: string; to: string }
+export type DashRange = { from: string; to: string; /** everything so far: from the first day anything happened */ all?: boolean }
 export type Dashboard = {
-  range: DashRange & { days: number; prevFrom: string; prevTo: string; picked: boolean }
+  range: DashRange & { days: number; prevFrom: string; prevTo: string; picked: boolean; all: boolean }
   /** false without Reports → "See money": the money in here is 0 and the page hides it */
   money: boolean
   enquiries: Delta & { total: number }
@@ -27,7 +27,11 @@ export type Dashboard = {
   /** what students still studying owe (paise); discontinued students' unpaid fees are in deadDues, never here */
   pendingDues: number
   deadDues: number // paise
-  /** no range picked: the last 12 months; a picked range: by day (up to 62 days) or by month, oldest first */
+  /** the period's own registrations (created in it): still studying, completed, and their fees (paise) - all time = every one */
+  cohort: { registrations: number; students: number; completed: number; fees: number; collected: number; pending: number; deadDues: number }
+  /** follow-ups of the period: due in it, and (when it reaches today) the overdue ones */
+  followUpsSpan: 'today' | 'period'
+  /** the period by day (up to 62 days) or by month, oldest first */
   series: { label: string; enquiries: number; registrations: number }[]
   seriesBy: 'day' | 'month'
   byDepartment: { name: string; count: number }[]
@@ -43,7 +47,8 @@ const ISO = /^\d{4}-\d{2}-\d{2}$/
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
 const todayIn = () => new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10)
 /** A range from the page's ?from / ?to: valid days, from <= to, at most 5 years; null when none or not valid. */
-export function dashRange(from?: string | null, to?: string | null): DashRange | null {
+export function dashRange(from?: string | null, to?: string | null, all = false): DashRange | null {
+  if (all) { const t = todayIn(); return { from: t, to: t, all: true } }
   if (!from || !to || !ISO.test(from) || !ISO.test(to) || Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) return null
   const [a, b] = from <= to ? [from, to] : [to, from]
   return Date.parse(b) - Date.parse(a) > 5 * 366 * 86400000 ? { from: addDays(b, -5 * 365), to: b } : { from: a, to: b }
@@ -54,7 +59,13 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
   const b = branchId
   const one = async <T>(q: SQL) => (await tx.execute<T & Record<string, unknown>>(q)).rows
   const today = todayIn()
-  const { from, to } = picked ?? { from: today.slice(0, 8) + '01', to: today }
+  const all = !!picked?.all
+  const inB = (col: SQL = sql`branch_id`) => sql`(${b}::uuid is null and ${col} in (select id from branches where is_active) or ${col} = ${b})`
+  // all time: from the first enquiry, registration or payment of the scope
+  const first = all ? (await one<{ d: string | null }>(sql`select least(
+      (select min(created_at) from enquiries where ${inB()}), (select min(created_at) from registrations where ${inB()}), (select min(paid_at) from v_live_payments where ${inB()})
+    ) at time zone 'Asia/Kolkata' as d`))[0]?.d : null
+  const { from, to } = all ? { from: first ? new Date(first).toISOString().slice(0, 10) : today, to: today } : picked ?? { from: today.slice(0, 8) + '01', to: today }
   const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1
   const prevTo = addDays(from, -1), prevFrom = addDays(from, -days)
   const inBranch = (col: SQL = sql`branch_id`) => sql`(${b}::uuid is null and ${col} in (select id from branches where is_active) or ${col} = ${b})`
@@ -77,7 +88,7 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
         where ev.to_status = 'completed' and ev.from_status is distinct from ev.to_status and ${within(sql`ev.at`, from, to)} and ${inBranch(sql`r.branch_id`)}) as done_cur,
       (select count(distinct ev.registration_id)::int from registration_events ev join registrations r on r.id = ev.registration_id
         where ev.to_status = 'completed' and ev.from_status is distinct from ev.to_status and ${within(sql`ev.at`, prevFrom, prevTo)} and ${inBranch(sql`r.branch_id`)}) as done_prev,
-      (select count(*)::int from enquiries where next_follow_up <= current_date and status not in ('joined', 'dead') and ${inBranch()}) as due`)
+      (select count(*)::int from enquiries e where ${to >= today ? sql`e.next_follow_up <= ${to}::date` : sql`e.next_follow_up between ${from}::date and ${to}::date`} and e.status not in ('joined', 'dead') and ${inBranch(sql`e.branch_id`)}) as due`)
 
   // collected = payments that stand (a reversed one is not money in), on the day they were PAID (India time)
   // pending: what students still studying owe; dead: what discontinued students left unpaid (never mixed into pending)
@@ -90,20 +101,33 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
       (select coalesce(sum(v.balance) filter (where v.balance > 0 and r.status = 'discontinued'), 0)::bigint from v_fee_balance v join registrations r on r.id = v.registration_id where ${inBranch(sql`v.branch_id`)}) as dead
     from v_live_payments where ${inBranch()}`)
 
-  // the trend: the last 12 months, or the picked range by day (up to 62 days) or by month
-  const seriesBy: 'day' | 'month' = picked && days <= 62 ? 'day' : 'month'
-  const back11 = (() => { const [y, m] = today.split('-').map(Number), k = y * 12 + m - 1 - 11; return `${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, '0')}-01` })()
-  const [sFrom, sTo] = picked ? [from, to] : [back11, today]
+  // the trend: the period, by day (up to 62 days) or by month
+  const seriesBy: 'day' | 'month' = days <= 62 ? 'day' : 'month'
+  const [sFrom, sTo] = [from, to]
   const unit = seriesBy
   const series = await one<{ label: string; enquiries: number; registrations: number }>(sql`
-    select to_char(m, ${seriesBy === 'day' ? 'DD Mon' : 'Mon'}) as label,
+    select to_char(m, ${seriesBy === 'day' ? 'DD Mon' : days > 366 ? 'Mon YY' : 'Mon'}) as label,
       (select count(*)::int from enquiries e where date_trunc(${unit}, ${day(sql`e.created_at`)}) = m and ${inBranch(sql`e.branch_id`)}) as enquiries,
       (select count(*)::int from registrations r where date_trunc(${unit}, ${day(sql`r.created_at`)}) = m and ${inBranch(sql`r.branch_id`)} and ${NOT_TRANSFERRED_IN}) as registrations
     from generate_series(date_trunc(${unit}, ${sFrom}::date), date_trunc(${unit}, ${sTo}::date), ${'1 ' + unit}::interval) m order by m`)
 
+  // the period's registrations by department (all time: every registration)
   const byDepartment = await one<{ name: string; count: number }>(sql`
     select d.name, count(*)::int as count from registrations r join departments d on d.id = r.department_id
-    where r.status = 'active' and ${inBranch(sql`r.branch_id`)} group by d.name order by count desc, d.name`)
+    where ${within(sql`r.created_at`, from, to)} and ${inBranch(sql`r.branch_id`)} and ${NOT_TRANSFERRED_IN} group by d.name order by count desc, d.name`)
+
+  // the period's own registrations: how many still study, completed, and their fees
+  const [co] = await one<{ regs: number; students: number; completed: number; fees: number; paid: number; pending: number; dead: number }>(sql`
+    select count(*)::int as regs, count(*) filter (where r.status = 'active')::int as students, count(*) filter (where r.status = 'completed')::int as completed,
+      coalesce(sum(v.charged - v.discounted), 0)::bigint as fees, coalesce(sum(v.paid), 0)::bigint as paid,
+      coalesce(sum(v.balance) filter (where v.balance > 0 and r.status <> 'discontinued'), 0)::bigint as pending,
+      coalesce(sum(v.balance) filter (where v.balance > 0 and r.status = 'discontinued'), 0)::bigint as dead
+    from registrations r join v_fee_balance v on v.registration_id = r.id
+    where ${within(sql`r.created_at`, from, to)} and ${inBranch(sql`r.branch_id`)} and ${NOT_TRANSFERRED_IN}`)
+
+  // follow-ups: a period reaching today = due by its last day, overdue included; a past period = those dated in it
+  const reachesToday = to >= today
+  const fuWhere = reachesToday ? sql`e.next_follow_up <= ${to}::date` : sql`e.next_follow_up between ${from}::date and ${to}::date`
 
   const sources = await one<{ source: string; enquiries: number; joined: number }>(sql`
     select coalesce(l.value, 'Not given') as source, count(*)::int as enquiries, count(*) filter (where e.status = 'joined')::int as joined
@@ -114,7 +138,7 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
     select e.enquiry_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, coalesce(c.title, d.name) as course,
       e.next_follow_up::text as due, e.next_follow_up < current_date as overdue
     from enquiries e join persons p on p.id = e.person_id left join courses c on c.id = e.course_id left join departments d on d.id = e.department_id
-    where e.next_follow_up <= current_date and e.status not in ('joined', 'dead') and ${inBranch(sql`e.branch_id`)}
+    where ${fuWhere} and e.status not in ('joined', 'dead') and ${inBranch(sql`e.branch_id`)}
     order by e.next_follow_up, e.created_at limit 6`)
 
   const activity = await one<{ who: string | null; action: string; entity: string; at: string }>(sql`
@@ -142,7 +166,9 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
   }
   return withMoney(actor, {
     profit,
-    range: { from, to, days, prevFrom, prevTo, picked: !!picked },
+    range: { from, to, days, prevFrom, prevTo, picked: !!picked, all },
+    cohort: { registrations: n(co?.regs), students: n(co?.students), completed: n(co?.completed), fees: n(co?.fees), collected: n(co?.paid), pending: n(co?.pending), deadDues: n(co?.dead) },
+    followUpsSpan: from === to && to === today ? 'today' : 'period',
     enquiries: { total: n(counts.enq_total), value: n(counts.enq_cur), changePct: pct(n(counts.enq_cur), n(counts.enq_prev)) },
     registrations: { total: n(counts.reg_total), value: n(counts.reg_cur), changePct: pct(n(counts.reg_cur), n(counts.reg_prev)) },
     students: n(counts.students),
