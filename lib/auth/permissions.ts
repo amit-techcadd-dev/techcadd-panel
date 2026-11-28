@@ -87,7 +87,7 @@ const SPEC: Record<Resource, Spec> = {
     export: ['Download list', 'Download leads and enquiries (Excel / CSV).'],
     import: ['Bulk upload', 'Upload many leads and enquiries at once from an Excel / CSV sheet, with their follow-ups and status (Bulk Upload). Nothing is sent to them.'],
     restore: ['Restore', 'Bring back a deleted lead (Logs).'],
-    delete: ['Delete', 'Delete a lead that has not visited (it waits 30 days in the Recycle Bin).'],
+    delete: ['Delete', 'Delete a lead or enquiry not registered yet, from any list (it waits 30 days in the Recycle Bin).'],
   } },
   lead: { label: 'Lead distribution', about: 'Sharing leads out to telecallers, and each telecaller’s own queue.', actions: {
     read: ['Work own queue', 'Work the leads given to this person (My Leads).'],

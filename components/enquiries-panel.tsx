@@ -142,7 +142,7 @@ export function EnquiriesPanel({
   catalogs: Catalogs
   canCreate: boolean
   canUpdate: boolean
-  canDelete?: boolean // leads only: a lead that has not visited can be deleted
+  canDelete?: boolean // the Delete tick (enquiry:delete): any lead / enquiry not registered yet goes to the Recycle Bin, on every list
   /** follow-ups, status changes, registering and asking for a registration are ticks of their own */
   can?: { followup: boolean; status: boolean; register: boolean; reqreg?: boolean; take?: boolean }
   needsBranch: boolean
@@ -180,7 +180,7 @@ export function EnquiriesPanel({
   // ticking rows for a bulk action: export, status, delete (leads)
   const exportList = mode === 'mine' ? 'my-leads' : mode === 'leads' ? 'leads' : mode === 'update' ? 'enquiry-update' : 'enquiries'
   const sel = useSelection(list.rows, (r) => r.id, [list.query, list.page])
-  const bulkDelete = mode === 'leads' && canDelete
+  const bulkDelete = canDelete
   const canExportPicked = useBulkAllowed(exportList)
   const picks = useBulkAllowed(exportList, can.status, bulkDelete)
 
@@ -247,7 +247,7 @@ export function EnquiriesPanel({
             { key: 'interest', label: 'Most interested', dir: 'desc' },
           ]} />
         {picks && <LeadsBulk sel={sel} exportList={canExportPicked ? exportList : undefined} query={list.query} canStatus={can.status} label={(id) => list.rows.find((r) => r.id === id)?.enquiryNo ?? ''} notify={notify} onDone={() => {}}
-          del={bulkDelete ? { text: 'Each lead is removed from every list and report (it waits 30 days in the Recycle Bin). A lead already registered is not deleted and is named afterwards.', run: bulkDeleteLeadsAction } : undefined} />}
+          del={bulkDelete ? { text: `Each ${mode === 'leads' || mode === 'mine' ? 'lead' : 'enquiry'} is removed from every list and report (it waits 30 days in the Recycle Bin). One already registered is not deleted and is named afterwards.`, run: bulkDeleteLeadsAction } : undefined} />}
         <div className="table-scroll">
           <table>
             <thead>
@@ -277,7 +277,7 @@ export function EnquiriesPanel({
                       {can.register && !r.registeredAt && r.status !== 'dead' && <Link className="filter-button icon-only" href={`/registrations/new?enquiry=${r.id}`} prefetch={false} title="Register this student" aria-label={`Register ${r.name}`}><UserPlus size={15} /></Link>}
                       {!can.register && can.reqreg && !r.registeredAt && r.status !== 'dead' && !r.regRequestBy && <button className="filter-button icon-only" onClick={() => setRequesting(r)} title="Request registration: ask a counselor to register this student" aria-label={`Request registration for ${r.name}`}><UserPlus size={15} /></button>}
                       {canUpdate && <button className="filter-button icon-only" onClick={() => setEdit({ row: r, tab: mode === 'update' && manualNext(r.status).length ? 'status' : 'details' })} title="Edit" aria-label={`Edit ${r.name}`}><Pencil size={15} /></button>}
-                      {mode === 'leads' && canDelete && <button className="filter-button icon-only danger" onClick={() => setDeleting(r)} title="Delete" aria-label={`Delete lead ${r.name}`}><Trash2 size={15} /></button>}
+                      {canDelete && <button className="filter-button icon-only danger" onClick={() => setDeleting(r)} title="Delete (to the Recycle Bin)" aria-label={`Delete ${r.name}`}><Trash2 size={15} /></button>}
                     </div>
                   </td>
                 </tr>
@@ -297,7 +297,7 @@ export function EnquiriesPanel({
         onCancelReg={() => { const r = viewing; setViewing(null); start(async () => { const res = await cancelRegistrationRequest(r.id); notify(res.ok ? `Registration request for ${r.name} taken back` : res.error) }) }} />}
       {requesting && <RequestRegistrationForm enquiryId={requesting.id} name={requesting.name} onClose={() => setRequesting(null)} onDone={(m) => { setRequesting(null); notify(m) }} />}
       {following && <LeadFollowUpForm row={following} onClose={() => setFollowing(null)} onDone={(m) => { setFollowing(null); notify(m) }} />}
-      {deleting && <ConfirmDelete title={`Delete lead — ${deleting.enquiryNo}`} text={`${deleting.name} (${deleting.phone}) will be removed from every list and report.`} onClose={() => setDeleting(null)}
+      {deleting && <ConfirmDelete title={`Delete ${mode === 'leads' || mode === 'mine' ? 'lead' : 'enquiry'} — ${deleting.enquiryNo}`} text={`${deleting.name} (${deleting.phone}) will be removed from every list and report. It waits 30 days in the Recycle Bin, where it can be restored.`} onClose={() => setDeleting(null)}
         onConfirm={async () => { const res = await deleteLeadAction(deleting.id); if (!res.ok) return res.error; setDeleting(null); notify(`Lead ${deleting.enquiryNo} deleted`) }} />}
       {edit && (() => {
         const canStatus = manualNext(edit.row.status).length > 0
