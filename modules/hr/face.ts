@@ -251,7 +251,7 @@ export async function faceList(tx: Tx, actor: Actor, p: { branchId?: string | nu
 
 const enrolInput = z.object({
   userId: z.string().regex(UUID, 'Pick the employee'),
-  descriptors: z.array(descriptor).min(3, 'Scan the face 3 times (front, right, left)').max(6),
+  descriptors: z.array(descriptor).min(3, 'Scan the face again: all the looks are needed').max(6),
   consent: z.literal(true, { error: 'The employee must agree (tick the consent box)' }),
   /** on the tablet's own login: the employee types their own ID, which must be the chosen employee's */
   confirmCode: z.string().trim().max(40).optional().nullable(),
@@ -493,8 +493,8 @@ export type PhoneTapResult = { ok: boolean; message: string; result?: TapResult[
 /**
  * Mark attendance from the employee's own login, on any device (dashboard / My HR): only themselves. The picture and
  * the location are required and kept (Staff Attendance shows both); the place must be inside the branch's radius when
- * the branch has it set. When their face is saved (at the branch tablet) it must also match live (blink), so nobody
- * marks for someone else; without a saved face the picture and the place are enough. The tablet keeps the location only.
+ * the branch has it set. No face scan here (quick on any device): HR sees the picture. The branch tablet matches the
+ * face (saved there) and keeps the location only.
  */
 export async function phoneTap(sys: Tx, actor: Actor, raw: z.input<typeof phoneInput>, photo: { data: Buffer; mime: string } | null): Promise<PhoneTapResult> {
   const v = phoneInput.parse(raw)
@@ -508,10 +508,8 @@ export async function phoneTap(sys: Tx, actor: Actor, raw: z.input<typeof phoneI
   if (e.attendanceMode === 'card') return { ok: false, message: `${first}, you mark attendance with your card: tap it on the reader.` }
   const [prof] = await sys.select({ d: hrFaceProfiles.descriptors, learned: hrFaceProfiles.learned }).from(hrFaceProfiles).where(eq(hrFaceProfiles.userId, e.userId))
   let d: number | null = null
-  if (prof) {
-    if (!v.descriptor || v.liveness?.blink !== true) return { ok: false, message: 'Your face is saved: look at the camera and blink when asked, then try again.' }
-    d = Math.min(...[...prof.d, ...(prof.learned ?? [])].map((x) => dist(x, v.descriptor!)))
-  }
+  // from their own login the picture and the place are what is kept (no face scan); face numbers sent anyway are checked
+  if (prof && v.descriptor && v.liveness?.blink === true) d = Math.min(...[...prof.d, ...(prof.learned ?? [])].map((x) => dist(x, v.descriptor!)))
   if (d !== null && d >= MATCH_DISTANCE) {
     await sys.insert(auditLogs).values({ userId: actor.userId, branchId: e.branchId, action: 'face_mismatch', entity: 'hr_attendance', entityId: e.userId, after: { distance: Math.round(d * 1000) / 1000, via: 'phone' } as never })
     return { ok: false, message: 'Your face did not match. Look straight at the camera in good light and try again, or ask HR.' }

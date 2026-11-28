@@ -1,6 +1,8 @@
 'use client'
-// Face enrolment (HR, on an approved branch tablet): pick the employee, they tick consent, look straight, a little to
-// their left and a little to their right; the three looks' face numbers are saved (never a picture). Enrol again
+// Face enrolment (HR, on an approved branch tablet): pick the employee, they tick consent, then five careful looks -
+// straight, a little left, straight, a little right, straight - each the average of 5 frames held still; the five
+// looks' face numbers are saved (never a picture). Three straight looks: the check-in is a straight look, so it
+// matches them closely, in other light and on another camera too. Enrol again
 // replaces them; Remove deletes them (the employee then uses a card until enrolled again).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
@@ -70,10 +72,13 @@ export function HrFacesPanel({ people, isSuper, branch, branches }: { people: Fa
   )
 }
 
+const straight = (y: number) => Math.abs(y) < 0.12
 const LOOKS = [
-  { key: 'front', text: 'Look straight at the camera', ok: (y: number) => Math.abs(y) < 0.14 },
-  { key: 'left', text: 'Turn a little to your LEFT', ok: (y: number) => y < -0.1 && y > -0.5 },
-  { key: 'right', text: 'Turn a little to your RIGHT', ok: (y: number) => y > 0.1 && y < 0.5 },
+  { key: 'front', label: 'Straight', text: 'Look straight at the camera', ok: straight },
+  { key: 'left', label: 'Left', text: 'Turn a little to your LEFT', ok: (y: number) => y < -0.1 && y > -0.45 },
+  { key: 'front2', label: 'Straight', text: 'Look straight at the camera again', ok: straight },
+  { key: 'right', label: 'Right', text: 'Turn a little to your RIGHT', ok: (y: number) => y > 0.1 && y < 0.45 },
+  { key: 'front3', label: 'Straight', text: 'Straight once more, hold still', ok: straight },
 ]
 
 /**
@@ -119,12 +124,13 @@ export function EnrolForm({ person, secret, onClose, onDone, askCode }: { person
           if (!l.ok) { steady = 0; setHint(l.reason ?? ''); await sleep(80); continue }
           if (!next.ok(l.yaw)) { steady = 0; setHint(next.text); await sleep(80); continue }
           setHint('Hold still…')
-          if (++steady < 2) { await sleep(80); continue }
-          setHint('Taking the picture…')
-          const n = await steadyNumbers(f, v)
+          // held the right way for a moment (about half a second), then 5 frames averaged: a careful look
+          if (++steady < 4) { await sleep(80); continue }
+          setHint('Saving this look… hold still')
+          const n = await steadyNumbers(f, v, 5)
           if (!on) return
           steady = 0
-          if (n) { setGot((g) => [...g, n]); setHint(''); setFlash(true); setTimeout(() => setFlash(false), 500); return } // the next look starts its own loop
+          if (n) { setGot((g) => [...g, n]); setHint(''); setFlash(true); setTimeout(() => setFlash(false), 500); await sleep(500); return } // the next look starts its own loop
           setHint('Could not read the face: hold still, face the light')
           await sleep(300)
         } catch (e) {
@@ -164,28 +170,28 @@ export function EnrolForm({ person, secret, onClose, onDone, askCode }: { person
           <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} style={{ width: 26, height: 26, flex: 'none', margin: 0, accentColor: '#22c55e', cursor: 'pointer' }} />
           <span style={{ whiteSpace: 'normal', minWidth: 0, fontSize: 15, lineHeight: 1.45 }}><strong>I agree.</strong> Only my face numbers (not a picture) are kept by techcadd to mark my attendance on this branch tablet; I can ask HR to delete them at any time.</span>
         </label>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', fontWeight: 700, fontSize: 16 }}>{dot(askCode ? 3 : 2, got.length === 3)} Look at the camera: front, a little left, a little right <span style={{ fontWeight: 400, color: '#64748b', fontSize: 14 }}>(taken by itself when the box is green)</span></div>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', fontWeight: 700, fontSize: 16 }}>{dot(askCode ? 3 : 2, got.length === LOOKS.length)} Look at the camera: straight, a little left, straight, a little right, straight <span style={{ fontWeight: 400, color: '#64748b', fontSize: 14 }}>(taken by itself when the box is green)</span></div>
         <div style={{ position: 'relative', borderRadius: 16, overflow: 'hidden', background: '#000', aspectRatio: '4 / 3', width: '100%', maxHeight: '52vh', border: `4px solid ${green ? '#22c55e' : toneOf(guide) === 'warn' ? '#f59e0b' : '#cbd5e1'}` }}>
           <video ref={video} playsInline muted style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)', display: 'block' }} />
           {ready === 'on' && canStart && <FaceGuide look={guide} video={video} label={toneOf(guide) === 'warn' ? guide?.reason : next && guide?.ok && !next.ok(guide.yaw) ? next.text : undefined} />}
           {ready === 'on' && !canStart && <div style={{ position: 'absolute', inset: 0, background: '#0f1437e6', color: '#fff', display: 'grid', placeContent: 'center', justifyItems: 'center', gap: 6, textAlign: 'center', padding: 16 }}>
             <ScanFace size={56} /><strong style={{ fontSize: 18 }}>{!idOk ? 'Type your employee ID first' : 'Tick “I agree” to start the camera'}</strong></div>}
           <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, background: green ? '#166534e6' : '#000b', color: '#fff', padding: '10px 14px', fontSize: 16, fontWeight: 600 }}>
-            {ready === 'off' ? 'Camera or face scan not available on this device.' : ready === 'loading' ? 'Starting the face scan…' : !canStart ? 'Waiting for the steps above' : next ? `${got.length + 1} of 3 · ${hint || next.text}` : 'All 3 looks taken: press Save face'}
+            {ready === 'off' ? 'Camera or face scan not available on this device.' : ready === 'loading' ? 'Starting the face scan…' : !canStart ? 'Waiting for the steps above' : next ? `${got.length + 1} of ${LOOKS.length} · ${hint || next.text}` : `All ${LOOKS.length} looks taken: press Save face`}
           </div>
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: `repeat(${LOOKS.length}, 1fr)`, gap: 6 }}>
           {LOOKS.map((l, i) => {
             const done = i < got.length, on = i === got.length && canStart
-            return <div key={l.key} style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'center', padding: '10px 8px', borderRadius: 12, border: '2px solid', fontWeight: 700, textTransform: 'capitalize', ...stepTone(done, on), color: done ? '#166534' : on ? '#3730a3' : '#64748b' }}>
-              {done ? <CheckCircle2 size={18} /> : <UserCheck size={18} />} {l.key}</div>
+            return <div key={l.key} style={{ display: 'flex', gap: 6, alignItems: 'center', justifyContent: 'center', padding: '8px 4px', fontSize: 13, borderRadius: 12, border: '2px solid', fontWeight: 700, textTransform: 'capitalize', ...stepTone(done, on), color: done ? '#166534' : on ? '#3730a3' : '#64748b' }}>
+              {done ? <CheckCircle2 size={16} /> : <UserCheck size={16} />} {l.label}</div>
           })}
         </div>
         <Err msg={err} />
         <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
           <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
           {got.length > 0 && <button type="button" className="button secondary" disabled={busy} onClick={() => setGot([])}>Start again</button>}
-          <button type="button" className="button primary" style={{ fontSize: 17, padding: '12px 22px' }} disabled={busy || got.length < 3 || !consent || !idOk} onClick={save}>{busy ? 'Saving…' : 'Save face'}</button>
+          <button type="button" className="button primary" style={{ fontSize: 17, padding: '12px 22px' }} disabled={busy || got.length < LOOKS.length || !consent || !idOk} onClick={save}>{busy ? 'Saving…' : 'Save face'}</button>
         </div>
       </div>
     </Modal>

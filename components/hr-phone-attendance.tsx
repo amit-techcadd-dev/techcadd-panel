@@ -8,7 +8,8 @@ import Link from 'next/link'
 import { Camera, Fingerprint, LogIn, LogOut, X } from 'lucide-react'
 import { phoneTapAction } from '@/app/hr-face-actions'
 import { Err } from '@/components/modal'
-import { liveScan, loadFaceId, snapshot } from '@/lib/face-id'
+import { snapshot } from '@/lib/face-id'
+import { reloadIfStale } from '@/lib/stale-page'
 
 type Where = { lat: number; lng: number; accuracy: number }
 
@@ -75,23 +76,13 @@ export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly }: { 
       const v = video.current!
       v.srcObject = s
       await v.play()
-      let scan: { numbers: number[] | null; photo: Blob | null }
-      if (hasFace) {
-        // their face is saved: matched live (blink), so nobody marks for someone else
-        setHint('Loading the face scan…')
-        await loadFaceId()
-        if (!live()) return
-        const f = await liveScan(v, (st) => { if (live()) setHint(st.text) })
-        scan = { numbers: f.numbers, photo: f.photo }
-      } else {
-        // no saved face: the picture and the place are enough
-        setHint('Look at the camera, then tap Take picture')
-        setReady(true)
-        await new Promise<void>((res) => { shoot.current = res })
-        setReady(false)
-        if (!live()) return
-        scan = { numbers: null, photo: await snapshot(v, 640) }
-      }
+      // from their own login: a picture and the place (no face scan - quick on any device)
+      setHint('Look at the camera, then tap Take picture')
+      setReady(true)
+      await new Promise<void>((res) => { shoot.current = res })
+      setReady(false)
+      if (!live()) return
+      const scan = { photo: await snapshot(v, 640) }
       if (!live()) return
       if (!scan.photo) throw new Error('No picture came from the camera: try again')
       setHint('Finding your location…')
@@ -100,7 +91,6 @@ export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly }: { 
       setHint('Saving…')
       const fd = new FormData()
       fd.set('action', action)
-      if (scan.numbers) { fd.set('numbers', JSON.stringify(scan.numbers)); fd.set('blink', '1') }
       fd.set('photo', scan.photo, 'attendance.jpg')
       fd.set('lat', String(w.lat)); fd.set('lng', String(w.lng)); fd.set('accuracy', String(w.accuracy))
       const r = await phoneTapAction(fd)
@@ -112,6 +102,8 @@ export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly }: { 
     } catch (e) {
       if (!live()) return
       stop()
+      // the page is from before an update (its buttons call code the server no longer has): load the new one
+      if (reloadIfStale(e)) return setHint('The app was updated: reloading…')
       const name = (e as { name?: string }).name
       setError(name === 'NotAllowedError' ? 'The camera is blocked: allow the camera for this site in your browser, then try again' : e instanceof Error ? e.message : 'Please try again.')
     }
@@ -127,7 +119,7 @@ export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly }: { 
             : <button type="button" className="button primary" onClick={() => start('out')}><LogOut size={16} /> Check out</button>}
         </div>
       )}
-      {!open && !(checkedIn && checkedOut) && <p className="section-hint" style={{ margin: 0 }}><Camera size={13} style={{ verticalAlign: -2 }} /> From any device: your picture and location are saved{hasFace ? ' and your face is matched' : ''}. Or use the branch tablet.</p>}
+      {!open && !(checkedIn && checkedOut) && <p className="section-hint" style={{ margin: 0 }}><Camera size={13} style={{ verticalAlign: -2 }} /> From any device: your picture and location are saved. Or use the branch tablet (face scan).</p>}
       {open && (
         <div style={{ display: 'grid', gap: 8, justifyItems: 'center' }}>
           <video ref={video} playsInline muted style={{ width: '100%', maxWidth: 360, borderRadius: 12, background: '#0f172a', transform: 'scaleX(-1)' }} />

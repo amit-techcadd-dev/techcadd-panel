@@ -11,6 +11,7 @@ import {
   Globe, Inbox, Palette, Mic, DatabaseZap, LogOut, Menu, Phone, ScrollText, Settings, ShieldCheck, Star, Tags, Target, Users, WalletCards, X, Trash2, ChartColumn, ChartLine, Trophy, ArrowRightLeft, Share2, AlarmClock, MessageSquareText, Ticket, CalendarRange, FileCheck2, FileBadge, BriefcaseBusiness, Medal, FilePenLine, Layers, LifeBuoy, Megaphone, Presentation, HandHelping, ShieldAlert, ShieldX, Send, Printer, UserPlus, School, ReceiptIndianRupee, SlidersHorizontal, GitCompareArrows, FileUp, Handshake, IdCard, ListChecks, NotebookPen, Contact, Fingerprint, CalendarOff, Banknote, UsersRound, ScanFace, Tablet, Timer } from 'lucide-react'
 import { setActingBranchAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
+import { reloadIfStale } from '@/lib/stale-page'
 import { TooltipLayer } from '@/components/tooltip-layer'
 import { NavProgress } from '@/components/nav-progress'
 import { PageSkeleton } from '@/components/page-skeleton'
@@ -63,6 +64,8 @@ export function PanelShell({ user, modules, navLayout = null, maintenanceOn = fa
   const PATHS = Object.fromEntries(MODULES.map((m) => [m.key, m.path])) as Record<ModuleKey, string>
   // Phones and tablets show the sidebar as a drawer: it closes on a new page, on Escape, and on a tap outside it (the scrim).
   useEffect(() => { setSidebarOpen(false) }, [pathname])
+  // a page from before an update calls server code that is gone: reload it instead of showing the error
+  useEffect(() => { const on = (ev: PromiseRejectionEvent) => { reloadIfStale(ev.reason) }; window.addEventListener('unhandledrejection', on); return () => window.removeEventListener('unhandledrejection', on) }, [])
   // A menu click shows the page's skeleton at once (the page itself stays mounted, hidden, in case the move is cancelled).
   const [goingTo, setGoingTo] = useState<string | null>(null)
   useEffect(() => { setGoingTo(null) }, [pathname])

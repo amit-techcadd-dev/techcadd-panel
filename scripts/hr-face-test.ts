@@ -82,7 +82,7 @@ async function main() {
 
       // ---- enrolment
       await throws(tx, 'enrolling needs the employee’s consent', () => enrolFace(tx, tx, hr, dev.secret, { userId: u1.id, descriptors: [f1, again(f1), again(f1)], consent: false as never }), /must agree/)
-      await throws(tx, 'enrolling needs 3 looks', () => enrolFace(tx, tx, hr, dev.secret, { userId: u1.id, descriptors: [f1], consent: true }), /3 times/)
+      await throws(tx, 'enrolling needs 3 looks', () => enrolFace(tx, tx, hr, dev.secret, { userId: u1.id, descriptors: [f1], consent: true }), /all the looks are needed/)
       await throws(tx, 'the looks must be one face', () => enrolFace(tx, tx, hr, dev.secret, { userId: u1.id, descriptors: [f1, again(f1), face()], consent: true }), /same face/)
       await throws(tx, 'an employee cannot enrol faces', () => enrolFace(tx, tx, emp(u2), dev.secret, { userId: u1.id, descriptors: [f1, again(f1), again(f1)], consent: true }), /Forbidden/)
       await enrolFace(tx, tx, hr, dev.secret, { userId: u1.id, descriptors: [f1, again(f1), again(f1)], consent: true })
@@ -265,8 +265,8 @@ async function main() {
       check('Own login, no face saved: the picture and the place are enough (checked in)', noFace.ok && noFace.result === 'IN' && r6?.inSource === 'phone' && r6.inPhotoId != null && r6.inLat === 30.705 && r6.inFaceDistance == null, noFace.message)
       const noFaceFar = await phoneTap(tx, emp(u6), { action: 'out', lat: 30.7136, lng: 76.7179, accuracy: 10 }, pic)
       check('…but still from inside the branch', !noFaceFar.ok && /from the branch/.test(noFaceFar.message), noFaceFar.message)
-      const skip = await phoneTap(tx, emp(u5), { action: 'out', ...near }, pic)
-      check('Own login, face saved: the face scan cannot be skipped', !skip.ok && /blink/.test(skip.message), skip.message)
+      const wrongFace = await phoneTap(tx, emp(u5), { action: 'out', descriptor: face(), liveness: live, ...near }, pic)
+      check('Own login: face numbers sent anyway must still be theirs', !wrongFace.ok && /did not match/.test(wrongFace.message), wrongFace.message)
       const other = await phoneTap(tx, emp(u5), { action: 'out', descriptor: face(), liveness: live, ...near }, pic)
       check('Phone: someone else’s face: refused', !other.ok && /did not match/.test(other.message), other.message)
       const far = await phoneTap(tx, emp(u5), { action: 'out', descriptor: again(f5), liveness: live, lat: 30.7136, lng: 76.7179, accuracy: 10 }, pic)

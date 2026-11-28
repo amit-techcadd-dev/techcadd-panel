@@ -15,6 +15,7 @@ import { useRouter } from 'next/navigation'
 import { BadgeCheck, CheckCircle2, Clock, LogIn, LogOut, MapPin, ScanFace, Smartphone, TriangleAlert, UserCheck, XCircle } from 'lucide-react'
 import { kioskTapAction } from '@/app/hr-attendance-actions'
 import { logoutAction } from '@/app/login/actions'
+import { reloadIfStale } from '@/lib/stale-page'
 import { faceTapAction } from '@/app/hr-face-actions'
 import { EnrolForm } from '@/components/hr-faces'
 import { TabletGate } from '@/components/hr-tablet'
@@ -139,7 +140,7 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
         const straight = l.ok && Math.abs(l.yaw) < 0.15
         setHint(straight ? 'Hold still…' : l.ok ? 'Look straight at the camera' : l.reason ?? 'Look at the camera')
         steady = straight ? steady + 1 : 0
-        if (steady >= 3) {
+        if (steady >= 2) { // held straight a moment (quicker), then the precise face numbers
           setHint('Matching your face…')
           photo = await snapshot(v)
           numbers = await steadyNumbers(f, v)
@@ -177,6 +178,7 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
       if (m.action === 'short') { setPhase('hours'); setHint('How long? 1 hour or 2 hours'); return }
       await save(m, null, live)
     } catch (e) {
+      if (reloadIfStale(e)) return // the tablet page is from before an update: it reloads itself
       if (live()) show({ ok: false, kind: 'err', title: 'Not marked', text: e instanceof Error ? e.message : 'Please try again.' })
     }
   }
@@ -200,6 +202,7 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
         : s.result === 'BACK' ? { ok: true, kind: 'in', title: `Back from short leave · ${s.name}`, text: `${s.message} (${ampm(s.time)})`, photoUrl, match: m.match ? MATCH_TEXT[m.match] : undefined }
         : { ok: true, kind: s.result === 'IN' ? 'in' : 'out', title: `Attendance done · ${s.name}`, text: `${s.result === 'IN' ? 'Checked in' : 'Checked out'} at ${ampm(s.time)}`, photoUrl, match: m.match ? MATCH_TEXT[m.match] : undefined })
     } catch (e) {
+      if (reloadIfStale(e)) return // the tablet page is from before an update: it reloads itself
       if (live()) show({ ok: false, kind: 'err', title: 'Not marked', text: e instanceof Error ? e.message : 'Please try again.' })
     }
   }

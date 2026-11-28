@@ -43,6 +43,9 @@ export function loadFaceId(): Promise<FaceApi> {
     await (f.tf as unknown as { ready: () => Promise<void> }).ready()
     await Promise.all([
       f.nets.tinyFaceDetector.loadFromUri('/models/face'),
+      // SSD MobileNet: finds and frames the face precisely for the face numbers, so the same face gives the same numbers
+      // on the tablet and on another camera (the tiny detector's looser box made them drift)
+      f.nets.ssdMobilenetv1.loadFromUri('/models/face'),
       f.nets.faceLandmark68Net.loadFromUri('/models/face'),
       f.nets.faceRecognitionNet.loadFromUri('/models/face'),
       loadMesh(),
@@ -166,7 +169,8 @@ export async function faceNumbers(f: FaceApi, v: HTMLVideoElement): Promise<numb
     if (all.length > 1 && all[1].detection.box.width > all[0].detection.box.width * 0.6) return null
     return Array.from(all[0].descriptor)
   }
-  return run(new f.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 }))
+  // the precise detector first; the tiny one only when it finds nothing (very dim light)
+  return (await run(new f.SsdMobilenetv1Options({ minConfidence: 0.5, maxResults: 2 }))) ?? run(new f.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 }))
 }
 
 /**
@@ -180,6 +184,7 @@ async function warmUp(f: FaceApi) {
   g.fillStyle = '#888'; g.fillRect(0, 0, 416, 416)
   try {
     await f.detectAllFaces(c, new f.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 })).withFaceLandmarks().withFaceDescriptors()
+    await f.detectAllFaces(c, new f.SsdMobilenetv1Options({ minConfidence: 0.5, maxResults: 2 }))
     await f.computeFaceDescriptor(c) // the recognition network (no face is found on a blank picture)
   } catch { /* warming is only a speed-up */ }
 }
@@ -195,7 +200,7 @@ export function within<T>(p: Promise<T>, ms: number, what = 'The face scan is ta
  */
 export async function steadyNumbers(f: FaceApi, v: HTMLVideoElement, frames = 3): Promise<number[] | null> {
   const got: number[][] = []
-  for (let i = 0; i < 6 && got.length < frames; i++) {
+  for (let i = 0; i < frames * 2 && got.length < frames; i++) {
     const n = await within(faceNumbers(f, v), 8000, 'Reading the face took too long: hold still and try again')
     if (n) {
       // a frame unlike the others (someone moved in or out): start again from it
