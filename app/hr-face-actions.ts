@@ -160,8 +160,8 @@ export async function phoneTapAction(form: FormData): Promise<PhoneTapResult> {
     try { numbers = JSON.parse(String(form.get('numbers') ?? 'null')) } catch { numbers = null }
     const num = (k: string) => { const v = form.get(k); const n = v === null || v === '' ? NaN : Number(v); return Number.isFinite(n) ? n : null }
     const r = await withSystem((sys) => phoneTap(sys, actor, {
-      action: form.get('action') === 'out' ? 'out' : 'in', descriptor: numbers as number[],
-      liveness: { blink: form.get('blink') === '1' } as { blink: true },
+      action: form.get('action') === 'out' ? 'out' : 'in', descriptor: Array.isArray(numbers) ? numbers as number[] : null,
+      liveness: { blink: form.get('blink') === '1' },
       lat: num('lat') as number, lng: num('lng') as number, accuracy: num('accuracy'),
     }, photo))
     if (r.ok) { revalidatePath('/my-hr'); revalidatePath('/hr/attendance') }

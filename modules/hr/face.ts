@@ -481,8 +481,9 @@ export async function confirmLocation(sys: Tx, actor: Actor, p: { lat: number; l
 
 const phoneInput = z.object({
   action: z.enum(['in', 'out']),
-  descriptor,
-  liveness: z.object({ blink: z.literal(true, { error: LIVE }), turn: z.boolean().optional() }, { error: LIVE }),
+  /** the face (with the blink): needed only when their face is saved; without one, the picture and the place are enough */
+  descriptor: descriptor.nullable().optional(),
+  liveness: z.object({ blink: z.boolean().optional(), turn: z.boolean().optional() }).nullable().optional(),
   lat: z.number({ error: 'Your phone did not give a location: allow location for this site and try again' }).finite().min(-90).max(90),
   lng: z.number({ error: 'Your phone did not give a location: allow location for this site and try again' }).finite().min(-180).max(180),
   accuracy: z.number().finite().nullable().optional(),
@@ -490,10 +491,10 @@ const phoneInput = z.object({
 export type PhoneTapResult = { ok: boolean; message: string; result?: TapResult['result']; time?: string; metres?: number | null }
 
 /**
- * My HR → Mark attendance, on the employee's own phone: only themselves. Their face (saved first at the branch tablet)
- * must match live (blink), the phone must give its location (inside the branch's radius when the branch has it set),
- * and the picture is required: the picture and the location are kept (Staff Attendance shows both). The tablet keeps
- * the location only.
+ * Mark attendance from the employee's own login, on any device (dashboard / My HR): only themselves. The picture and
+ * the location are required and kept (Staff Attendance shows both); the place must be inside the branch's radius when
+ * the branch has it set. When their face is saved (at the branch tablet) it must also match live (blink), so nobody
+ * marks for someone else; without a saved face the picture and the place are enough. The tablet keeps the location only.
  */
 export async function phoneTap(sys: Tx, actor: Actor, raw: z.input<typeof phoneInput>, photo: { data: Buffer; mime: string } | null): Promise<PhoneTapResult> {
   const v = phoneInput.parse(raw)
@@ -506,9 +507,12 @@ export async function phoneTap(sys: Tx, actor: Actor, raw: z.input<typeof phoneI
   const first = e.name.split(' ')[0]
   if (e.attendanceMode === 'card') return { ok: false, message: `${first}, you mark attendance with your card: tap it on the reader.` }
   const [prof] = await sys.select({ d: hrFaceProfiles.descriptors, learned: hrFaceProfiles.learned }).from(hrFaceProfiles).where(eq(hrFaceProfiles.userId, e.userId))
-  if (!prof) return { ok: false, message: `${first}, your face is not saved yet: ask HR to save it on the branch tablet first.` }
-  const d = Math.min(...[...prof.d, ...(prof.learned ?? [])].map((x) => dist(x, v.descriptor)))
-  if (d >= MATCH_DISTANCE) {
+  let d: number | null = null
+  if (prof) {
+    if (!v.descriptor || v.liveness?.blink !== true) return { ok: false, message: 'Your face is saved: look at the camera and blink when asked, then try again.' }
+    d = Math.min(...[...prof.d, ...(prof.learned ?? [])].map((x) => dist(x, v.descriptor!)))
+  }
+  if (d !== null && d >= MATCH_DISTANCE) {
     await sys.insert(auditLogs).values({ userId: actor.userId, branchId: e.branchId, action: 'face_mismatch', entity: 'hr_attendance', entityId: e.userId, after: { distance: Math.round(d * 1000) / 1000, via: 'phone' } as never })
     return { ok: false, message: 'Your face did not match. Look straight at the camera in good light and try again, or ask HR.' }
   }
@@ -523,7 +527,7 @@ export async function phoneTap(sys: Tx, actor: Actor, raw: z.input<typeof phoneI
       return { ok: false, message: `You are about ${Math.round(m)} m from the branch (it must be within ${rules.geo.radiusM} m). Mark attendance from inside the branch.` }
     }
   }
-  const r = await recordTap(sys, { userId: e.userId, branchId: e.branchId, source: 'phone', expect: v.action, faceDistance: Math.round(d * 1000) / 1000, lat: v.lat, lng: v.lng })
+  const r = await recordTap(sys, { userId: e.userId, branchId: e.branchId, source: 'phone', expect: v.action, faceDistance: d === null ? null : Math.round(d * 1000) / 1000, lat: v.lat, lng: v.lng })
   // the picture is kept only with a check-in / check-out that was saved (pictures are never deleted, so not before)
   if (r.result === 'IN' || r.result === 'OUT') {
     const photoId = randomUUID()
@@ -531,7 +535,7 @@ export async function phoneTap(sys: Tx, actor: Actor, raw: z.input<typeof phoneI
     await sys.update(hrAttendance).set(r.result === 'IN' ? { inPhotoId: photoId } : { outPhotoId: photoId }).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, r.day)))
   }
   await sys.insert(auditLogs).values({ userId: actor.userId, branchId: e.branchId, action: 'tap', entity: 'hr_attendance', entityId: e.userId,
-    after: { result: r.result, day: r.day, time: r.time, source: 'phone', distance: Math.round(d * 1000) / 1000, metres: m === null ? null : Math.round(m) } as never })
+    after: { result: r.result, day: r.day, time: r.time, source: 'phone', distance: d === null ? null : Math.round(d * 1000) / 1000, metres: m === null ? null : Math.round(m) } as never })
   const msg = { IN: `Checked in at ${r.time.slice(0, 5)}`, OUT: `Checked out at ${r.time.slice(0, 5)}`, DONE: 'You have already checked in and out today', TOO_SOON: 'You were marked less than a minute ago',
     ALREADY_IN: 'You are already checked in: press Check out when you leave', NOT_IN: 'You have not checked in today: press Check in' }[r.result]
   return { ok: r.result === 'IN' || r.result === 'OUT', message: msg, result: r.result, time: r.time, metres: m === null ? null : Math.round(m) }

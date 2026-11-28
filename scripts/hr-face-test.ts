@@ -260,8 +260,13 @@ async function main() {
       await asSys(tx)
       const pic = { data: Buffer.from('phone-jpeg'), mime: 'image/jpeg' }
       const near = { lat: 30.7050, lng: 76.7181, accuracy: 15 }
-      const noFace = await phoneTap(tx, emp(u6), { action: 'in', descriptor: face(), liveness: live, ...near }, pic)
-      check('Phone: no face saved at the tablet yet: refused', !noFace.ok && /not saved yet/.test(noFace.message), noFace.message)
+      const noFace = await phoneTap(tx, emp(u6), { action: 'in', ...near }, pic)
+      const [r6] = await tx.select().from(hrAttendance).where(sql`${hrAttendance.userId} = ${u6.id}`)
+      check('Own login, no face saved: the picture and the place are enough (checked in)', noFace.ok && noFace.result === 'IN' && r6?.inSource === 'phone' && r6.inPhotoId != null && r6.inLat === 30.705 && r6.inFaceDistance == null, noFace.message)
+      const noFaceFar = await phoneTap(tx, emp(u6), { action: 'out', lat: 30.7136, lng: 76.7179, accuracy: 10 }, pic)
+      check('…but still from inside the branch', !noFaceFar.ok && /from the branch/.test(noFaceFar.message), noFaceFar.message)
+      const skip = await phoneTap(tx, emp(u5), { action: 'out', ...near }, pic)
+      check('Own login, face saved: the face scan cannot be skipped', !skip.ok && /blink/.test(skip.message), skip.message)
       const other = await phoneTap(tx, emp(u5), { action: 'out', descriptor: face(), liveness: live, ...near }, pic)
       check('Phone: someone else’s face: refused', !other.ok && /did not match/.test(other.message), other.message)
       const far = await phoneTap(tx, emp(u5), { action: 'out', descriptor: again(f5), liveness: live, lat: 30.7136, lng: 76.7179, accuracy: 10 }, pic)

@@ -8,7 +8,7 @@ import Link from 'next/link'
 import { Camera, Fingerprint, LogIn, LogOut, X } from 'lucide-react'
 import { phoneTapAction } from '@/app/hr-face-actions'
 import { Err } from '@/components/modal'
-import { liveScan, loadFaceId } from '@/lib/face-id'
+import { liveScan, loadFaceId, snapshot } from '@/lib/face-id'
 
 type Where = { lat: number; lng: number; accuracy: number }
 
@@ -20,13 +20,12 @@ export function MarkTodayCard({ checkIn, checkOut, hasFace, cardOnly }: { checkI
     <div className="panel" style={{ marginBottom: 16 }}>
       <div className="panel-header">
         <div><h2><Fingerprint size={18} style={{ verticalAlign: -3 }} /> Mark today&apos;s attendance</h2>
-          <span>{checkIn ? `Checked in ${ampm(checkIn)}${checkOut ? ` · checked out ${ampm(checkOut)}` : ''}` : 'Not checked in yet'} · from your phone or computer, no tablet needed</span></div>
+          <span>{checkIn ? `Checked in ${ampm(checkIn)}${checkOut ? ` · checked out ${ampm(checkOut)}` : ''}` : 'Not checked in yet'} · from any device: picture and location, no tablet needed</span></div>
         <Link className="text-button" href="/my-hr">My HR</Link>
       </div>
       {cardOnly ? <p className="section-hint" style={{ margin: 0 }}>You mark attendance with your card: tap it on the reader.</p>
         : checkIn && checkOut ? <p className="section-hint" style={{ margin: 0, color: '#15803d' }}>Done for today.</p>
         : <PhoneAttendance checkedIn={!!checkIn} checkedOut={!!checkOut} hasFace={hasFace} cardOnly={false} />}
-      {!hasFace && !cardOnly && <p className="section-hint" style={{ margin: '6px 0 0' }}>Your face is saved once, on the branch tablet (ask HR). After that you mark here every day.</p>}
     </div>
   )
 }
@@ -51,13 +50,15 @@ export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly }: { 
   const [hint, setHint] = useState('')
   const [error, setError] = useState('')
   const [done, setDone] = useState('')
+  // no saved face: the camera waits for "Take picture" (this resolves it)
+  const shoot = useRef<(() => void) | null>(null)
+  const [ready, setReady] = useState(false)
 
-  const stop = () => { run.current++; stream.current?.getTracks().forEach((t) => t.stop()); stream.current = null; setOpen(null); setHint('') }
+  const stop = () => { run.current++; shoot.current = null; setReady(false); stream.current?.getTracks().forEach((t) => t.stop()); stream.current = null; setOpen(null); setHint('') }
   useEffect(() => () => { run.current++; stream.current?.getTracks().forEach((t) => t.stop()) }, [])
 
   if (cardOnly) return null
   if (checkedIn && checkedOut && !done) return null
-  if (!hasFace) return <p className="section-hint" style={{ margin: '8px 0 0' }}>To mark attendance from your phone, ask HR to save your face on the branch tablet first.</p>
 
   async function start(action: 'in' | 'out') {
     setError(''); setDone('')
@@ -74,18 +75,33 @@ export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly }: { 
       const v = video.current!
       v.srcObject = s
       await v.play()
-      setHint('Loading the face scan…')
-      await loadFaceId()
+      let scan: { numbers: number[] | null; photo: Blob | null }
+      if (hasFace) {
+        // their face is saved: matched live (blink), so nobody marks for someone else
+        setHint('Loading the face scan…')
+        await loadFaceId()
+        if (!live()) return
+        const f = await liveScan(v, (st) => { if (live()) setHint(st.text) })
+        scan = { numbers: f.numbers, photo: f.photo }
+      } else {
+        // no saved face: the picture and the place are enough
+        setHint('Look at the camera, then tap Take picture')
+        setReady(true)
+        await new Promise<void>((res) => { shoot.current = res })
+        setReady(false)
+        if (!live()) return
+        scan = { numbers: null, photo: await snapshot(v, 640) }
+      }
       if (!live()) return
-      const scan = await liveScan(v, (st) => { if (live()) setHint(st.text) })
-      if (!live()) return
+      if (!scan.photo) throw new Error('No picture came from the camera: try again')
       setHint('Finding your location…')
       const w = await where
       if (!live()) return
       setHint('Saving…')
       const fd = new FormData()
-      fd.set('action', action); fd.set('numbers', JSON.stringify(scan.numbers)); fd.set('blink', '1')
-      if (scan.photo) fd.set('photo', scan.photo, 'phone.jpg')
+      fd.set('action', action)
+      if (scan.numbers) { fd.set('numbers', JSON.stringify(scan.numbers)); fd.set('blink', '1') }
+      fd.set('photo', scan.photo, 'attendance.jpg')
       fd.set('lat', String(w.lat)); fd.set('lng', String(w.lng)); fd.set('accuracy', String(w.accuracy))
       const r = await phoneTapAction(fd)
       if (!live()) return
@@ -107,16 +123,19 @@ export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly }: { 
       {!open && !(checkedIn && checkedOut) && (
         <div className="row-actions" style={{ justifyContent: 'flex-start' }}>
           {!checkedIn
-            ? <button type="button" className="button primary" onClick={() => start('in')}><LogIn size={16} /> Check in from phone</button>
-            : <button type="button" className="button primary" onClick={() => start('out')}><LogOut size={16} /> Check out from phone</button>}
+            ? <button type="button" className="button primary" onClick={() => start('in')}><LogIn size={16} /> Check in</button>
+            : <button type="button" className="button primary" onClick={() => start('out')}><LogOut size={16} /> Check out</button>}
         </div>
       )}
-      {!open && !(checkedIn && checkedOut) && <p className="section-hint" style={{ margin: 0 }}><Camera size={13} style={{ verticalAlign: -2 }} /> Your face is matched and your picture and location are saved. Or use the branch tablet.</p>}
+      {!open && !(checkedIn && checkedOut) && <p className="section-hint" style={{ margin: 0 }}><Camera size={13} style={{ verticalAlign: -2 }} /> From any device: your picture and location are saved{hasFace ? ' and your face is matched' : ''}. Or use the branch tablet.</p>}
       {open && (
         <div style={{ display: 'grid', gap: 8, justifyItems: 'center' }}>
           <video ref={video} playsInline muted style={{ width: '100%', maxWidth: 360, borderRadius: 12, background: '#0f172a', transform: 'scaleX(-1)' }} />
           <strong role="status" aria-live="polite">{hint}</strong>
-          <button type="button" className="button" onClick={stop}><X size={16} /> Cancel</button>
+          <div className="row-actions">
+            {ready && <button type="button" className="button primary" onClick={() => shoot.current?.()}><Camera size={16} /> Take picture &amp; {open === 'in' ? 'check in' : 'check out'}</button>}
+            <button type="button" className="button" onClick={stop}><X size={16} /> Cancel</button>
+          </div>
         </div>
       )}
       <Err msg={error} />
