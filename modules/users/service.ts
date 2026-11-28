@@ -118,11 +118,11 @@ export async function createStudentLogin(tx: Tx, actor: Actor, input: { registra
   if (!person) throw new Error('Student not found')
   if (person.userId) throw new Error('This student already has a login')
   const email = z.string().trim().toLowerCase().email('Enter a valid email').parse(input.email || person.email || '')
-  await assertEmailFree(tx, email)
+  await assertEmailFree(tx, email, null, true) // among student logins: a staff login with the same e-mail is fine
 
   const tempPassword = randomBytes(9).toString('base64url')
   const name = `${person.firstName} ${person.lastName ?? ''}`.trim()
-  const [u] = await tx.insert(users).values({ name, email, branchId: person.branchId, passwordHash: await hashPassword(tempPassword), mustChangePassword: true, branchMade: actor.role !== 'super_admin' }).returning()
+  const [u] = await tx.insert(users).values({ name, email, branchId: person.branchId, passwordHash: await hashPassword(tempPassword), mustChangePassword: true, branchMade: actor.role !== 'super_admin', isStudent: true }).returning()
   await tx.insert(userRoles).values({ userId: u.id, role: 'student' })
   await tx.update(persons).set({ userId: u.id, email }).where(eq(persons.id, person.id)) // the login e-mail becomes the one on record
   await audit(tx, actor, { action: 'create_student_login', entity: 'user', entityId: u.id, after: { personId: person.id, email } })

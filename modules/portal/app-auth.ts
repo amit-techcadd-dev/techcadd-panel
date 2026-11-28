@@ -28,7 +28,7 @@ async function signedIn(s: Session): Promise<AppSignIn> {
 }
 
 export async function appLogin(email: string, password: string, ctx: Ctx): Promise<AppSignIn> {
-  const res = await login(email, password, ctx)
+  const res = await login(email, password, ctx, 'student') // the app is the student's: their student login
   if (!res.ok) throw new AppError(401, res.error, 'sign_in_failed')
   const s = res.session
   // said only after the password was right, so it tells a guesser nothing

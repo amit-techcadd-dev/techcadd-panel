@@ -26,13 +26,16 @@ export async function resetRequestAllowed(email: string, ip?: string): Promise<b
  * so the form cannot be used to find out which emails have accounts.
  */
 export async function sendResetLink(email: string, origin: string, ip?: string): Promise<void> {
-  const u = await withSystem(async (tx) => {
-    const [row] = await tx.select().from(users).where(eq(users.email, email))
-    if (!row || !row.isActive || row.deletedAt) return null
-    await audit(tx, { userId: row.id, role: 'system' as never, branchId: row.branchId }, { action: 'request_password_reset', entity: 'user', entityId: row.id, ip })
-    return row
+  // a student hired as staff may have two logins with this e-mail (0156): each gets its own link, saying which it is
+  const rows = await withSystem(async (tx) => {
+    const found = (await tx.select().from(users).where(eq(users.email, email))).filter((r) => r.isActive && !r.deletedAt)
+    for (const row of found) await audit(tx, { userId: row.id, role: 'system' as never, branchId: row.branchId }, { action: 'request_password_reset', entity: 'user', entityId: row.id, ip })
+    return found
   })
-  if (!u) return
+  for (const u of rows) await sendOneResetLink(u, origin, rows.length > 1)
+}
+
+async function sendOneResetLink(u: typeof users.$inferSelect, origin: string, both: boolean): Promise<void> {
   const link = `${origin}/login/reset?token=${await signResetToken(u.id, u.passwordChangedAt.getTime())}`
   const provider = await providerFor('email')
   if (!provider) {
@@ -41,7 +44,7 @@ export async function sendResetLink(email: string, origin: string, ip?: string):
     if (process.env.NODE_ENV !== 'production') console.log(`Password reset link for ${u.email}: ${link}`)
     return
   }
-  const body = `Hello ${plainText(u.name)},\n\nUse the button below to choose a new password for your techcadd account:\n\n${mailButton('Reset password', link)}\n\nThe button works for ${RESET_MINUTES} minutes and only once. If you did not ask for this, ignore this email - your password stays the same.\n\n- techcadd`
+  const body = `Hello ${plainText(u.name)},\n\nUse the button below to choose a new password for your techcadd ${both ? (u.isStudent ? 'student portal login' : 'staff panel login') : 'account'}:\n\n${mailButton('Reset password', link)}\n\nThe button works for ${RESET_MINUTES} minutes and only once. If you did not ask for this, ignore this email - your password stays the same.\n\n- techcadd`
   const res = await provider.send({ channel: 'email', to: u.email, body, template: 'password_reset' })
   if (!res.ok) log.error('password_reset_email_failed', { userId: u.id, error: res.error })
 }

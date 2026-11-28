@@ -7,7 +7,9 @@ import { withSystem } from '@/lib/db/withTenant'
 import { checkGate, clearFailures, recordAttempt, registerFailure, type AttemptResult, type Ctx } from './guard'
 
 /** twoFactor: the password was right, but the person also asked for a code by e-mail before the session starts. */
-export type LoginResult = { ok: true; session: Session; twoFactor: boolean } | { ok: false; error: string }
+export type LoginResult = { ok: true; session: Session; twoFactor: boolean } | { ok: false; error: string; choose?: boolean }
+/** Which login, when a student and a staff login share the e-mail and the password fits both. */
+export type LoginAs = 'staff' | 'student' | null
 
 export const BRANCH_NOT_READY = 'Your branch is still being set up. You can sign in once head office activates it.'
 
@@ -26,10 +28,10 @@ export function campusLoginMessage(c: { status: string; reason?: string | null }
 let dummy: Promise<string> | null = null
 const dummyHash = () => (dummy ??= hashPassword('not-a-real-password-' + Math.random()))
 
-export async function login(emailRaw: string, password: string, ctx: Ctx = { ip: null, userAgent: null }): Promise<LoginResult> {
+export async function login(emailRaw: string, password: string, ctx: Ctx = { ip: null, userAgent: null }, as: LoginAs = null): Promise<LoginResult> {
   const email = emailRaw.trim().toLowerCase()
 
-  const out = await withSystem(async (tx): Promise<{ error: string } | { session: Session; twoFactor: boolean }> => {
+  const out = await withSystem(async (tx): Promise<{ error: string; choose?: boolean } | { session: Session; twoFactor: boolean }> => {
     // blocked IP, or a running lock on this IP / this account: refused before the password is even looked at
     const gate = await checkGate(tx, email, ctx)
     if (gate) return { error: gate }
@@ -41,9 +43,14 @@ export async function login(emailRaw: string, password: string, ctx: Ctx = { ip:
       return { error: lock ?? message }
     }
 
-    const [u] = await tx.select().from(users).where(eq(users.email, email))
-    if (!u) { await verifyPassword(await dummyHash(), password); return fail('unknown_email', null) }
-    if (!(await verifyPassword(u.passwordHash, password))) return fail('wrong_password', u.id)
+    // a student hired as staff may have two logins with this e-mail (0156): the password picks; both fit -> `as` picks
+    const all = (await tx.select().from(users).where(eq(users.email, email))).filter((x) => as === null || x.isStudent === (as === 'student'))
+    if (!all.length) { await verifyPassword(await dummyHash(), password); return fail('unknown_email', null) }
+    const fits: typeof all = []
+    for (const x of all) if (await verifyPassword(x.passwordHash, password)) fits.push(x)
+    if (!fits.length) return fail('wrong_password', all[0].id)
+    if (fits.length > 1) return { error: 'This e-mail has a staff login and a student login: choose which to open.', choose: true }
+    const u = fits[0]
     if (!u.isActive || u.deletedAt) {
       // Said only AFTER the password is verified, so it reveals nothing to someone guessing.
       const [k] = u.deletedAt ? [] : await tx.select({ status: campusContacts.status, reason: campusContacts.statusReason }).from(campusContacts).where(eq(campusContacts.userId, u.id))
@@ -73,5 +80,5 @@ export async function login(emailRaw: string, password: string, ctx: Ctx = { ip:
     return { session, twoFactor: u.twoFactorEmail }
   })
 
-  return 'error' in out ? { ok: false, error: out.error } : { ok: true, ...out }
+  return 'error' in out ? { ok: false, error: out.error, choose: out.choose } : { ok: true, ...out }
 }

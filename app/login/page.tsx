@@ -27,8 +27,14 @@ export default function LoginPage() {
           </span>
         </label>
         <Link href="/login/forgot" className="login-forgot">Forgot Password?</Link>
-        {state?.error && <p role="alert" className="login-error">{state.error}</p>}
-        <button className="login-submit" disabled={pending}>{pending ? 'Signing in…' : 'Sign In'}</button>
+        {state?.error && <p role="alert" className={state.choose ? 'login-college' : 'login-error'}>{state.error}</p>}
+        {state?.choose ? (
+          // a student hired as staff: the same e-mail and password open two logins - which one now?
+          <div style={{ display: 'grid', gap: 8 }}>
+            <button className="login-submit" name="as" value="staff" disabled={pending}>{pending ? 'Signing in…' : 'Staff panel'}</button>
+            <button className="login-submit" name="as" value="student" disabled={pending} style={{ background: '#fff', color: '#2f2fb5', border: '1px solid #c7c9f5' }}>Student portal</button>
+          </div>
+        ) : <button className="login-submit" disabled={pending}>{pending ? 'Signing in…' : 'Sign In'}</button>}
       </form>
       <p className="login-college">New student? <Link href="/student-guide">Read the student guide</Link> — e-mail, one-time password, uploads and every screen.</p>
       <p className="login-college">From a college? <Link href="/campus/signup">Sign up for Campus Connect</Link></p>

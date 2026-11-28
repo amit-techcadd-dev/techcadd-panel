@@ -34,10 +34,10 @@ async function setUp(): Promise<{ roles: Role[]; logins: Record<string, string> 
       if (r.kind === 'super') { logins[r.key] = process.env.SEED_ADMIN_EMAIL!.toLowerCase(); continue }
       const email = r.kind === 'student' ? STUDENT_EMAIL : `role.${r.key}@roles-check.test`
       const { rows: [u] } = await c.query<{ id: string }>(
-        `insert into users (branch_id, name, email, password_hash, must_change_password, is_active, last_login_at)
-         values ($1, $2, $3, $4, false, true, now())
-         on conflict (email) do update set password_hash = excluded.password_hash, must_change_password = false, is_active = true, deleted_at = null, branch_id = excluded.branch_id
-         returning id`, [branch.id, r.kind === 'student' ? 'Riya Sharma' : `Check ${r.name}`, email, pw])
+        `insert into users (branch_id, name, email, password_hash, must_change_password, is_active, last_login_at, is_student)
+         values ($1, $2, $3, $4, false, true, now(), $5)
+         on conflict (email, is_student) do update set password_hash = excluded.password_hash, must_change_password = false, is_active = true, deleted_at = null, branch_id = excluded.branch_id
+         returning id`, [branch.id, r.kind === 'student' ? 'Riya Sharma' : `Check ${r.name}`, email, pw, r.key === 'student'])
       await c.query('delete from user_roles where user_id = $1', [u.id])
       await c.query('insert into user_roles (user_id, role) values ($1, $2)', [u.id, r.key])
       if (r.kind === 'student') {

@@ -26,14 +26,15 @@ const clientIp = async () => clientIpFrom(await headers()) ?? undefined
 /** Who is signing in, for the sign-in log: the real IP (see lib/client-ip) and the browser. */
 const requestCtx = async (): Promise<Ctx> => { const h = await headers(); return { ip: clientIpFrom(h), userAgent: h.get('user-agent') } }
 
-export async function loginAction(_: { error?: string } | undefined, form: FormData) {
+export async function loginAction(_: { error?: string; choose?: boolean } | undefined, form: FormData) {
   const parsed = schema.safeParse({ email: form.get('email'), password: form.get('password') })
   if (!parsed.success) return { error: 'Enter a valid email and password' }
   const ctx = await requestCtx()
-  const res = await login(parsed.data.email, parsed.data.password, ctx)
+  const asRaw = form.get('as')
+  const res = await login(parsed.data.email, parsed.data.password, ctx, asRaw === 'staff' || asRaw === 'student' ? asRaw : null)
   // where the IP is (city, network) is looked up after the answer is sent, for the sign-in log
   after(() => fillIpGeo(ctx.ip))
-  if (!res.ok) return { error: res.error }
+  if (!res.ok) return { error: res.error, choose: res.choose }
   const jar = await cookies()
   // a branch tablet's own login signs in only on that tablet (its key, in this browser's cookie), while it is switched on
   const tablet = await withSystem((sys) => tabletLoginCheck(sys, res.session.userId, jar.get(TABLET_COOKIE)?.value))

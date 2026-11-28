@@ -520,7 +520,7 @@ const ROW: Record<Kind, (c: Ctx) => Promise<Done>> = {
   async staff(c) {
     const { tx, actor, r } = c
     const email = c.need('email').trim().toLowerCase()
-    const [dup] = await tx.select({ id: users.id }).from(users).where(sql`lower(${users.email}) = ${email}`)
+    const [dup] = await tx.select({ id: users.id }).from(users).where(sql`lower(${users.email}) = ${email} and not ${users.isStudent}`)
     if (dup) return 'skipped'
     const roles = c.need('roles').split(/[,;]+/).map((x) => x.trim()).filter(Boolean).map((x) => c.find('Roles', x, c.lbl('roles')).id)
     await createUser(tx, actor, { name: c.need('name'), email, phone: c.opt('phone') ? r.phone : null, roles, branchId: actor.branchId })

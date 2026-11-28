@@ -90,11 +90,12 @@ export const users = pgTable(
     isActive: boolean('is_active').notNull().default(true),
     lastLoginAt: timestamp('last_login_at', { withTimezone: true }), // null = never signed in (activation mails them their login)
     branchMade: boolean('branch_made').notNull().default(false), // made by branch staff: the branch may change it; otherwise head office's
+    isStudent: boolean('is_student').notNull().default(false), // a student portal login: may share its e-mail with one staff login (0156)
     createdAt: createdAt(),
     deletedAt: deletedAt(),
     deletedBy: uuid('deleted_by').references((): AnyPgColumn => users.id),
   },
-  (t) => [uniqueIndex('users_email_uq').on(t.email), index('users_branch_idx').on(t.branchId)],
+  (t) => [uniqueIndex('users_email_uq').on(t.email, t.isStudent), index('users_branch_idx').on(t.branchId)],
 )
 
 // Roles are data: a super admin creates roles and edits their permissions (lib/auth/permissions.ts has the catalog

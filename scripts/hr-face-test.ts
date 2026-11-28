@@ -33,7 +33,8 @@ async function throws(tx: Tx, name: string, fn: () => Promise<unknown>, match?: 
 }
 const as = async (tx: Tx, a: Actor) => { await tx.execute(sql`reset role`); await applyTenant(tx, a) }
 // the server's own connection (withSystem), on the same transaction: the face functions' app-level checks still run
-const asSys = async (tx: Tx) => { await tx.execute(sql`reset role`); await tx.execute(sql`set local role techcadd_app`); await tx.execute(sql`select set_config('app.is_super', 'true', true), set_config('app.role', 'system', true)`) }
+// exactly as withSystem: nobody signed in (no user id left over from an earlier step of the test)
+const asSys = async (tx: Tx) => { await tx.execute(sql`reset role`); await tx.execute(sql`set local role techcadd_app`); await tx.execute(sql`select set_config('app.is_super', 'true', true), set_config('app.role', 'system', true), set_config('app.user_id', '', true), set_config('app.branch_id', '', true)`) }
 
 // face "numbers": a random face, and the same face seen again (a little noise)
 let seed = 7

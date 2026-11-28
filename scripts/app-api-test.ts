@@ -39,10 +39,10 @@ async function main() {
     const pw = await hash(PW)
     const login = async (email: string, name: string, role: string) => {
       const { rows: [u] } = await c.query<{ id: string }>(
-        `insert into users (branch_id, name, email, password_hash, must_change_password, is_active, two_factor_email)
-         values ($1, $2, $3, $4, false, true, false)
-         on conflict (email) do update set password_hash = excluded.password_hash, must_change_password = false, is_active = true, deleted_at = null, two_factor_email = false, branch_id = excluded.branch_id
-         returning id`, [branch.id, name, email, pw])
+        `insert into users (branch_id, name, email, password_hash, must_change_password, is_active, two_factor_email, is_student)
+         values ($1, $2, $3, $4, false, true, false, $5)
+         on conflict (email, is_student) do update set password_hash = excluded.password_hash, must_change_password = false, is_active = true, deleted_at = null, two_factor_email = false, branch_id = excluded.branch_id
+         returning id`, [branch.id, name, email, pw, role === 'student'])
       await c.query('delete from user_roles where user_id = $1', [u.id])
       await c.query('insert into user_roles (user_id, role) values ($1, $2)', [u.id, role])
       await c.query(`delete from login_locks where key like '%' || $1 || '%'`, [email]) // a lock left by an earlier run
