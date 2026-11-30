@@ -256,6 +256,8 @@ export const taskFiles = pgTable('task_files', {
   mime: text('mime').notNull(),
   sizeBytes: integer('size_bytes').notNull(),
   data: bytea('data').notNull(),
+  /** 0159: a voice note's length in seconds, as recorded */
+  voiceSecs: integer('voice_secs'),
   createdAt: created(),
 }, (t) => [index('task_files_task_idx').on(t.taskId)])
 

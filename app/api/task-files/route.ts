@@ -6,7 +6,8 @@ import { addTaskFile, MAX_TASK_FILE_BYTES } from '@/modules/hr/tasks'
 
 export const dynamic = 'force-dynamic'
 
-// Attach one file to a task (multipart: taskId, file): a PDF or a picture, 5 MB at most; anyone who sees the task (RLS).
+// Attach one file to a task (multipart: taskId, file, seconds for a voice note): a PDF, a picture or a voice note, 5 MB at
+// most; anyone who sees the task (RLS).
 // A route handler rather than a server action, so files up to 5 MB fit without raising the action body limit.
 export async function POST(req: Request) {
   const origin = req.headers.get('origin')
@@ -20,7 +21,8 @@ export async function POST(req: Request) {
     const file = fd.get('file')
     if (!(file instanceof File)) return Response.json({ ok: false, error: 'Choose a file' }, { status: 400 })
     const bytes = Buffer.from(await file.arrayBuffer())
-    const f = await withTenant(actor, (tx) => addTaskFile(tx, actor, { taskId: String(fd.get('taskId') ?? ''), fileName: file.name, bytes }))
+    const secs = Number(fd.get('seconds'))
+    const f = await withTenant(actor, (tx) => addTaskFile(tx, actor, { taskId: String(fd.get('taskId') ?? ''), fileName: file.name, bytes, voiceSecs: fd.get('seconds') === null || !Number.isFinite(secs) ? null : secs }))
     revalidatePath('/tasks')
     return Response.json({ ok: true, id: f.id })
   } catch (e) {

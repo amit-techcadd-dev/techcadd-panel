@@ -197,7 +197,15 @@ async function main() {
       await as(tx, bob)
       await addTaskFile(tx, bob, { taskId: teamT.ids[0], fileName: 'plan.pdf', bytes: Buffer.from('%PDF-1.4\n% test\n') })
       check('a team member attaches a PDF to the task', (await listTaskFiles(tx, teamT.ids[0])).some((f) => f.fileName === 'plan.pdf' && f.mime === 'application/pdf'))
-      await throws(tx, '…but not any other kind of file', () => addTaskFile(tx, bob, { taskId: teamT.ids[0], fileName: 'x.exe', bytes: Buffer.from('MZ\x90\x00') }), /PDF or a picture/)
+      await throws(tx, '…but not any other kind of file', () => addTaskFile(tx, bob, { taskId: teamT.ids[0], fileName: 'x.exe', bytes: Buffer.from('MZ\x90\x00') }), /PDF, a picture/)
+      // a voice note (0159): recorded in the browser - WebM from Chrome / Android, MP4 (M4A) from iPhone - with its length
+      const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.from('voice')])
+      await addTaskFile(tx, bob, { taskId: teamT.ids[0], fileName: 'voice-note.webm', bytes: webm, voiceSecs: 23.4 })
+      const m4a = Buffer.concat([Buffer.from([0, 0, 0, 0x20]), Buffer.from('ftypM4A voice')])
+      await addTaskFile(tx, bob, { taskId: teamT.ids[0], fileName: 'voice-note.m4a', bytes: m4a, voiceSecs: 5 })
+      const vf = (await listTaskFiles(tx, teamT.ids[0])).filter((f) => f.mime.startsWith('audio/'))
+      check('voice notes on a task: saved as audio, with their length', vf.length === 2 && vf.some((f) => f.mime === 'audio/webm' && f.voiceSecs === 23) && vf.some((f) => f.mime === 'audio/mp4' && f.voiceSecs === 5), JSON.stringify(vf.map((f) => [f.mime, f.voiceSecs])))
+      check('…a PDF has no voice length', (await listTaskFiles(tx, teamT.ids[0])).find((f) => f.mime === 'application/pdf')?.voiceSecs == null)
       await as(tx, carol)
       await throws(tx, '…and someone who does not see the task cannot', () => addTaskFile(tx, carol, { taskId: teamT.ids[0], fileName: 'y.pdf', bytes: Buffer.from('%PDF-1.4\n') }), /not found|row-level|policy/i)
 

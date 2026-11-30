@@ -3,12 +3,13 @@
 // only from the people the chart (or "Give tasks to anyone") allows; the receiver moves the task on; both comment.
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import { usePathname } from 'next/navigation'
-import { CalendarClock, CheckCircle2, CircleDot, FileText, LifeBuoy, Link2, MessageSquare, Paperclip, Pencil, Plus, RotateCcw, Save, Users, XCircle } from 'lucide-react'
+import { CalendarClock, CheckCircle2, CircleDot, FileText, LifeBuoy, Link2, MessageSquare, Mic, Paperclip, Pencil, Plus, RotateCcw, Save, Users, XCircle } from 'lucide-react'
 import {
   addTaskCommentAction, addTaskDayAction, askTaskHelpAction, createTaskAction, saveTaskChartAction, setTaskStatusAction, taskCommentsAction, taskExtrasAction, updateTaskAction,
 } from '@/app/hr-task-actions'
 import { RichText, RichTextEditor } from '@/components/rich-text'
 import { TaskReport } from '@/components/task-report'
+import { VoicePlayer, VoiceRecorder, voiceLength, type VoiceNote } from '@/components/voice-recorder'
 import { DateInput } from '@/components/date-input'
 import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
@@ -139,15 +140,18 @@ function QuickStatus({ id, to, label, onDone }: { id: string; to: TaskStatus; la
   return <button type="button" className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await setTaskStatusAction(id, to); if (!r.ok) notify(r.error); else onDone() })}>{to === 'done' ? <CheckCircle2 size={14} /> : <CircleDot size={14} />} {label}</button>
 }
 
-/** Upload files to tasks (PDF or pictures, 5 MB each), one request each. */
-async function uploadFiles(taskIds: string[], files: File[]): Promise<string | null> {
-  for (const id of taskIds) for (const f of files) {
+/** Upload files to tasks (PDF, pictures or a voice note with its length; 5 MB each), one request each. */
+async function uploadFiles(taskIds: string[], files: (File | VoiceNote)[]): Promise<string | null> {
+  for (const id of taskIds) for (const x of files) {
+    const f = x instanceof File ? x : x.file
     const fd = new FormData(); fd.set('taskId', id); fd.set('file', f)
+    if (!(x instanceof File)) fd.set('seconds', String(x.secs))
     const r = await fetch('/api/task-files', { method: 'POST', body: fd }).then((x) => x.json()).catch(() => ({ ok: false, error: 'Upload failed' }))
-    if (!r.ok) return `${f.name}: ${r.error}`
+    if (!r.ok) return `${x instanceof File ? f.name : 'Voice note'}: ${r.error}`
   }
   return null
 }
+const isVoice = (f: { mime: string }) => f.mime.startsWith('audio/')
 
 function TaskForm({ row, receivers, today, onClose, onDone }: { row: TaskRow | null; receivers: Person[]; today: string; onClose: () => void; onDone: (m: string) => void }) {
   const [f, setF] = useState({ title: row?.title ?? '', details: row?.details ?? '', dueOn: row?.dueOn ?? '', priority: (row?.priority ?? 'normal') as TaskPriority,
@@ -156,6 +160,7 @@ function TaskForm({ row, receivers, today, onClose, onDone }: { row: TaskRow | n
   const [mode, setMode] = useState<'each' | 'team'>('each')
   const [find, setFind] = useState('')
   const [files, setFiles] = useState<File[]>([])
+  const [voice, setVoice] = useState<VoiceNote | null>(null)
   const [err, setErr] = useState('')
   const [pending, start] = useTransition()
   const pick = (id: string, on: boolean) => setTo(on ? [...to, id] : to.filter((x) => x !== id))
@@ -168,7 +173,8 @@ function TaskForm({ row, receivers, today, onClose, onDone }: { row: TaskRow | n
     const r = row ? await updateTaskAction(row.id, data) : await createTaskAction({ ...data, assignees: to, mode })
     if (!r.ok) return setErr(r.error)
     const ids = row ? [row.id] : ((r.data as { ids?: string[] } | undefined)?.ids ?? [])
-    if (files.length) { const e = await uploadFiles(ids, files); if (e) return setErr(`The task was given, but a file did not upload: ${e}`) }
+    const all: (File | VoiceNote)[] = [...files, ...(voice ? [voice] : [])]
+    if (all.length) { const e = await uploadFiles(ids, all); if (e) return setErr(`The task was ${row ? 'saved' : 'given'}, but a file did not upload: ${e}`) }
     const names = to.map((id) => receivers.find((p) => p.id === id)?.name ?? '').filter(Boolean)
     onDone(row ? 'Task saved' : to.length === 1 ? `Task given to ${names[0] ?? 'them'}` : mode === 'team' ? `Team task given to ${names.length} people` : `Task given to ${names.length} people (each their own)`)
   })
@@ -201,7 +207,9 @@ function TaskForm({ row, receivers, today, onClose, onDone }: { row: TaskRow | n
             : <label>Every day until<DateInput type="date" value={f.untilOn} min={today} onChange={(e) => setF({ ...f, untilOn: e.target.value })} /><small className="section-hint">Empty: until the task is closed</small></label>}
           <label>Priority<select value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value as TaskPriority })}>{(Object.keys(PRIORITY_LABEL) as TaskPriority[]).map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}</select></label>
           <label>Link<input type="url" maxLength={1000} value={f.link} placeholder="https://…" onChange={(e) => setF({ ...f, link: e.target.value })} /></label>
-          <label className="wide">Files (PDF or pictures, 5 MB each)<input type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => setFiles([...(e.target.files ?? [])])} />
+          <div className="wide" style={{ display: 'grid', gap: 4 }}><span><Mic size={13} style={{ verticalAlign: -2 }} /> Voice note <small className="section-hint">say the task instead of typing it (up to 5 minutes); {row ? 'added to the task' : 'everyone given it hears it'}</small></span>
+            <VoiceRecorder keep onSend={setVoice} onClear={() => setVoice(null)} label="Record voice note" /></div>
+          <label className="wide">Files (PDF, pictures or audio, 5 MB each)<input type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp,audio/*" onChange={(e) => setFiles([...(e.target.files ?? [])])} />
             {files.length > 0 && <small className="section-hint">{files.map((x) => x.name).join(', ')}</small>}</label>
           {f.kind === 'daily' && <p className="section-hint wide" style={{ margin: 0 }}>Every working day (not the weekly off or a holiday) the person writes the day’s update on the task (e.g. “added two pages”); without today’s update the task shows overdue, and missed days are counted.</p>}
         </div>
@@ -259,6 +267,15 @@ function TaskDetail({ task: t, me, can, receivers, today, onClose, onChanged }: 
     if (!r.ok) return setErr(r.error)
     setHelp(note === null ? { at: null, note: null } : { at: new Date().toISOString(), note }); setAsking(false); setHelpNote(''); load(); onChanged(note === null ? 'Marked helped' : 'Help asked: the person who gave the task sees it')
   })
+  const sendVoice = (v: VoiceNote) => new Promise<void>((done) => start(async () => {
+    setErr('')
+    const e = await uploadFiles([t.id], [v])
+    if (e) setErr(e)
+    load(); onChanged(e ? undefined : 'Voice note sent'); done()
+  }))
+  const voices = (files ?? []).filter(isVoice)
+  // the conversation: comments and voice notes, oldest first
+  const talk = [...(comments ?? []).map((c) => ({ at: c.createdAt, c, v: null as TaskFile | null })), ...voices.map((v) => ({ at: v.createdAt, c: null as TaskComment | null, v }))].sort((a, b) => a.at.localeCompare(b.at))
   const attach = (list: FileList | null) => start(async () => {
     if (!list?.length) return
     setErr('')
@@ -286,12 +303,12 @@ function TaskDetail({ task: t, me, can, receivers, today, onClose, onChanged }: 
         {t.link && <a href={t.link} target="_blank" rel="noreferrer noopener" style={{ display: 'inline-flex', gap: 6, alignItems: 'center', wordBreak: 'break-all' }}><Link2 size={15} /> {t.link}</a>}
         <div>
           <h3 style={{ fontSize: 14, margin: '6px 0', display: 'flex', gap: 6, alignItems: 'center' }}><Paperclip size={14} /> Files</h3>
-          {files === null ? <p className="section-hint">Loading…</p> : !files.length ? <p className="section-hint" style={{ margin: 0 }}>No files.</p> : (
+          {files === null ? <p className="section-hint">Loading…</p> : !files.filter((x) => !isVoice(x)).length ? <p className="section-hint" style={{ margin: 0 }}>No files.{voices.length ? ` ${voices.length} voice note${voices.length === 1 ? '' : 's'} in the conversation below.` : ''}</p> : (
             <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 4 }}>
-              {files.map((x) => <li key={x.id}><a href={`/task-files/${x.id}`} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><FileText size={14} /> {x.fileName}</a> <small className="section-hint">{size(x.sizeBytes)} · {x.by} · {when(x.createdAt)}</small></li>)}
+              {files.filter((x) => !isVoice(x)).map((x) => <li key={x.id}><a href={`/task-files/${x.id}`} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><FileText size={14} /> {x.fileName}</a> <small className="section-hint">{size(x.sizeBytes)} · {x.by} · {when(x.createdAt)}</small></li>)}
             </ul>
           )}
-          {(receiver || manager) && live && <label className="filter-button" style={{ marginTop: 6, cursor: 'pointer' }}><Paperclip size={14} /> Attach PDF / picture<input type="file" multiple hidden accept="application/pdf,image/jpeg,image/png,image/webp" onChange={(e) => attach(e.target.files)} /></label>}
+          {(receiver || manager) && live && <label className="filter-button" style={{ marginTop: 6, cursor: 'pointer' }}><Paperclip size={14} /> Attach PDF / picture / audio<input type="file" multiple hidden accept="application/pdf,image/jpeg,image/png,image/webp,audio/*" onChange={(e) => attach(e.target.files)} /></label>}
         </div>
         {t.kind === 'daily' && (
           <div>
@@ -326,19 +343,23 @@ function TaskDetail({ task: t, me, can, receivers, today, onClose, onChanged }: 
           </form>
         )}
         <div>
-          <h3 style={{ fontSize: 14, margin: '6px 0' }}>Comments</h3>
-          {comments === null ? <p className="section-hint">Loading…</p> : !comments.length ? <p className="section-hint" style={{ margin: 0 }}>No comments yet.</p> : (
-            <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8, maxHeight: 280, overflowY: 'auto' }}>
-              {comments.map((c) => <li key={c.id} style={{ background: c.userId === me ? 'rgba(59,130,246,0.07)' : 'rgba(148,163,184,0.12)', borderRadius: 8, padding: '8px 10px' }}>
+          <h3 style={{ fontSize: 14, margin: '6px 0' }}>Comments &amp; voice notes</h3>
+          {comments === null || files === null ? <p className="section-hint">Loading…</p> : !talk.length ? <p className="section-hint" style={{ margin: 0 }}>No comments yet.</p> : (
+            <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 8, maxHeight: 320, overflowY: 'auto' }}>
+              {talk.map(({ c, v }) => c ? <li key={c.id} style={{ background: c.userId === me ? 'rgba(59,130,246,0.07)' : 'rgba(148,163,184,0.12)', borderRadius: 8, padding: '8px 10px' }}>
                 <div style={{ fontSize: 12, color: '#64748b' }}><strong style={{ color: 'inherit' }}>{c.name}</strong> · {when(c.createdAt)}</div>
                 <div style={{ whiteSpace: 'pre-wrap', fontSize: 13.5 }}>{c.body}</div>
-              </li>)}
+              </li> : v ? <li key={v.id} style={{ background: 'rgba(139,92,246,0.08)', borderRadius: 8, padding: '8px 10px' }}>
+                <div style={{ fontSize: 12, color: '#64748b' }}><Mic size={12} style={{ verticalAlign: -2 }} /> <strong style={{ color: 'inherit' }}>{v.by}</strong> · voice note{v.voiceSecs != null ? ` (${voiceLength(v.voiceSecs)})` : ''} · {when(v.createdAt)}</div>
+                <VoicePlayer id={v.id} secs={null} />
+              </li> : null)}
             </ul>
           )}
           <form style={{ display: 'flex', gap: 8, marginTop: 10 }} onSubmit={(e) => { e.preventDefault(); if (text.trim()) comment() }}>
             <input style={{ flex: 1 }} value={text} maxLength={4000} placeholder="Write a comment…" onChange={(e) => setText(e.target.value)} />
             <button className="button primary" disabled={pending || !text.trim()}>Send</button>
           </form>
+          <div style={{ marginTop: 8 }}><VoiceRecorder busy={pending} onSend={sendVoice} label="Record a voice note" /></div>
         </div>
         <Err msg={err} />
       </div>

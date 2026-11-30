@@ -33,7 +33,8 @@ export type TaskRow = {
   todayDone: boolean; missedDays: number
 }
 export type TaskDay = { userId: string; name: string; day: string; note: string; updatedAt: string }
-export type TaskFile = { id: string; fileName: string; mime: string; sizeBytes: number; createdAt: string; by: string }
+/** voiceSecs: a voice note's length (0159); a file is a voice note when its mime starts with audio/ */
+export type TaskFile = { id: string; fileName: string; mime: string; sizeBytes: number; createdAt: string; by: string; voiceSecs: number | null }
 export type TaskComment = { id: string; userId: string; name: string; body: string; createdAt: string }
 export type TaskView = 'mine' | 'given' | 'all'
 
@@ -298,24 +299,38 @@ export async function listTaskDays(tx: Tx, id: string): Promise<TaskDay[]> {
 }
 
 export const MAX_TASK_FILE_BYTES = 5 * 1024 * 1024
-/** A file for a task (PDF or picture, 5 MB at most): by anyone who sees the task. */
-export async function addTaskFile(tx: Tx, actor: Actor, p: { taskId: string; fileName: string; bytes: Buffer }) {
+export const TASK_FILE_MIMES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg'] as const
+
+/** What a file really is, from its first bytes: a PDF or picture (sniffMime), or a voice note / audio file (0159). */
+export function sniffTaskFile(b: Buffer): string | null {
+  const m = sniffMime(b)
+  if (m) return m
+  if (b.length >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'audio/webm' // the browser's recorder (Chrome, Android)
+  if (b.length >= 4 && b.subarray(0, 4).toString('latin1') === 'OggS') return 'audio/ogg' // Firefox
+  if (b.length >= 12 && b.subarray(4, 8).toString('latin1') === 'ftyp') return 'audio/mp4' // iPhone / Safari, .m4a
+  if (b.length >= 3 && (b.subarray(0, 3).toString('latin1') === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0))) return 'audio/mpeg' // .mp3
+  return null
+}
+
+/** A file for a task (PDF, picture or voice note, 5 MB at most): by anyone who sees the task. */
+export async function addTaskFile(tx: Tx, actor: Actor, p: { taskId: string; fileName: string; bytes: Buffer; voiceSecs?: number | null }) {
   if (!UUID_RE.test(p.taskId)) throw new Error('Task not found')
   const t = await loadTask(tx, p.taskId)
   if (p.bytes.length > MAX_TASK_FILE_BYTES) throw new Error('Files must be 5 MB or smaller')
-  const mime = sniffMime(p.bytes)
-  if (!mime || !['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(mime)) throw new Error('Attach a PDF or a picture (JPG, PNG, WebP)')
+  const mime = sniffTaskFile(p.bytes)
+  if (!mime || !(TASK_FILE_MIMES as readonly string[]).includes(mime)) throw new Error('Attach a PDF, a picture (JPG, PNG, WebP) or a voice note')
+  const secs = p.voiceSecs == null || !Number.isFinite(Number(p.voiceSecs)) ? null : Math.min(3600, Math.max(0, Math.round(Number(p.voiceSecs))))
   const n = (await tx.execute<{ n: number }>(sql`select count(*)::int as n from task_files where task_id = ${t.id}`)).rows[0]?.n ?? 0
   if (n >= 20) throw new Error('At most 20 files on a task')
   const name = (p.fileName || 'file').replace(/[\\/:*?"<>|\r\n]+/g, '_').slice(0, 120)
-  const [f] = await tx.insert(taskFiles).values({ taskId: t.id, userId: actor.userId, fileName: name, mime, sizeBytes: p.bytes.length, data: p.bytes }).returning({ id: taskFiles.id })
+  const [f] = await tx.insert(taskFiles).values({ taskId: t.id, userId: actor.userId, fileName: name, mime, sizeBytes: p.bytes.length, data: p.bytes, voiceSecs: mime.startsWith('audio/') ? secs : null }).returning({ id: taskFiles.id })
   await tx.update(tasks).set({ updatedAt: new Date() }).where(eq(tasks.id, t.id))
   await audit(tx, actor, { action: 'create', entity: 'task_file', entityId: f.id, after: { taskId: t.id, fileName: name, mime, sizeBytes: p.bytes.length } })
   return f
 }
 export async function listTaskFiles(tx: Tx, id: string): Promise<TaskFile[]> {
   await loadTask(tx, id)
-  const rows = await tx.select({ id: taskFiles.id, fileName: taskFiles.fileName, mime: taskFiles.mime, sizeBytes: taskFiles.sizeBytes, createdAt: taskFiles.createdAt, by: sql<string>`coalesce(app_task_name(${taskFiles.userId}), '?')` })
+  const rows = await tx.select({ id: taskFiles.id, fileName: taskFiles.fileName, mime: taskFiles.mime, sizeBytes: taskFiles.sizeBytes, createdAt: taskFiles.createdAt, voiceSecs: taskFiles.voiceSecs, by: sql<string>`coalesce(app_task_name(${taskFiles.userId}), '?')` })
     .from(taskFiles).where(eq(taskFiles.taskId, id)).orderBy(taskFiles.createdAt)
   return rows.map((r) => ({ ...r, createdAt: iso(r.createdAt)! }))
 }
