@@ -194,9 +194,14 @@ export function TaskReport({ tasks, from, to, today, onPeriod, onOpen }: {
 }
 
 /** One employee: their figures and charts, every task they have in the period, and the daily work they wrote. */
+/** One person's tasks report on their staff page (Users & Staff -> a name): the same as Tasks -> Report -> the employee. */
+export function PersonTasks({ id, name, tasks, gave, from, to }: { id: string; name: string; tasks: TaskRow[]; gave: number; from: string; to: string }) {
+  return <Employee p={{ id, name, tasks, gave, f: figures(tasks) }} from={from} to={to} />
+}
+
 function Employee({ p, from, to, onBack, onOpen }: {
   p: { id: string; name: string; tasks: TaskRow[]; gave: number; f: ReturnType<typeof figures> }; from: string; to: string
-  onBack: () => void; onOpen: (t: TaskRow) => void
+  onBack?: () => void; onOpen?: (t: TaskRow) => void
 }) {
   const [work, setWork] = useState<TaskWork[] | null>(null)
   const [err, setErr] = useState('')
@@ -216,7 +221,7 @@ function Employee({ p, from, to, onBack, onOpen }: {
 
   return (<>
     <div className="panel" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-      <button type="button" className="filter-button" onClick={onBack}><ArrowLeft size={14} /> Every employee</button>
+      {onBack && <button type="button" className="filter-button" onClick={onBack}><ArrowLeft size={14} /> Every employee</button>}
       <div><h2 style={{ margin: 0 }}>{p.name}</h2><span className="section-hint">Tasks given to {p.name} from {long(from)} to {long(to)}{p.gave ? ` · ${p.name} gave ${p.gave} of them to others` : ''}.</span></div>
     </div>
     <Tiles f={p.f} />
@@ -235,7 +240,7 @@ function Employee({ p, from, to, onBack, onOpen }: {
         <tbody>
           {sorted.map((t) => (
             <tr key={t.id} style={t.overdue ? { background: 'rgba(239,68,68,0.06)' } : undefined}>
-              <td><button type="button" className="link-button" style={{ textAlign: 'left', fontWeight: 600 }} onClick={() => onOpen(t)}>{t.title}</button>
+              <td>{onOpen ? <button type="button" className="link-button" style={{ textAlign: 'left', fontWeight: 600 }} onClick={() => onOpen(t)}>{t.title}</button> : <strong>{t.title}</strong>}
                 <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
                   {t.kind === 'daily' && <small className={t.missedDays ? 'text-red' : ''}><CalendarClock size={12} /> Daily{t.missedDays ? ` · missed ${t.missedDays} day${t.missedDays === 1 ? '' : 's'}` : ''}</small>}
                   {t.team && <small><Users size={12} /> Team of {t.members.length + 1}</small>}
@@ -262,7 +267,7 @@ function Employee({ p, from, to, onBack, onOpen }: {
               <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
                 {ws.map((w) => { const t = fromWork(w.taskId); return (
                   <li key={w.taskId} style={{ whiteSpace: 'pre-wrap' }}>
-                    {t ? <button type="button" className="link-button" style={{ fontWeight: 600 }} onClick={() => onOpen(t)}>{w.title}</button> : <b>{w.title}</b>}: {w.note}
+                    {t && onOpen ? <button type="button" className="link-button" style={{ fontWeight: 600 }} onClick={() => onOpen(t)}>{w.title}</button> : <b>{w.title}</b>}: {w.note}
                   </li>) })}
               </ul>
             </li>

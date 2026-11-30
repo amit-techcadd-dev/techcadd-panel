@@ -194,9 +194,12 @@ export async function listTaskComments(tx: Tx, id: string): Promise<TaskComment[
 }
 
 /** Tasks given to me (or my team's), given by me, or (with "See every task") all of the branch; open ones first. */
-export async function listTasks(tx: Tx, actor: Actor, view: TaskView, opts: { status?: 'active' | 'closed' | 'all'; limit?: number; from?: string; to?: string } = {}): Promise<TaskRow[]> {
+export async function listTasks(tx: Tx, actor: Actor, view: TaskView, opts: { status?: 'active' | 'closed' | 'all'; limit?: number; from?: string; to?: string; of?: string } = {}): Promise<TaskRow[]> {
   if (view === 'all') assertCan(actor, 'read', 'task')
-  const who = view === 'mine' ? sql`(t.assigned_to = ${actor.userId} or exists (select 1 from task_members m where m.task_id = t.id and m.user_id = ${actor.userId}))`
+  // of: one person's tasks (given to them or their team), with "See every task" (a staff member's page)
+  if (opts.of && (view !== 'all' || !UUID_RE.test(opts.of))) throw new Error('Pick a person')
+  const who = opts.of ? sql`(t.assigned_to = ${opts.of} or exists (select 1 from task_members m where m.task_id = t.id and m.user_id = ${opts.of}))`
+    : view === 'mine' ? sql`(t.assigned_to = ${actor.userId} or exists (select 1 from task_members m where m.task_id = t.id and m.user_id = ${actor.userId}))`
     : view === 'given' ? sql`t.assigned_by = ${actor.userId}`
     : actor.branchId ? sql`t.branch_id = ${actor.branchId}` : sql`true`
   const st = opts.status === 'closed' ? sql`t.status in ('done', 'cancelled')` : opts.status === 'all' ? sql`true` : sql`t.status in ('open', 'in_progress')`

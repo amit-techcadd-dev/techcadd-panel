@@ -8,6 +8,7 @@ import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { todayIST } from '../lib/ist'
 import { weekStartOf } from '../modules/hr/days'
 import { myReports, reviewReport, saveMyReport, teamWeek } from '../modules/hr/reports'
+import { staffWorkTx } from '../modules/users/staff-work'
 import { addTaskComment, addTaskDay, addTaskFile, askTaskHelp, createTask, getTaskChart, listTaskComments, listTaskDays, listTaskFiles, listTasks, receiversFor, saveTaskChart, setTaskStatus, taskReport, taskWorkOf } from '../modules/hr/tasks'
 
 if (!/127\.0\.0\.1:5544|localhost:5544/.test(process.env.DATABASE_URL ?? '')) throw new Error('Refusing to run: DATABASE_URL is not the local dev database (127.0.0.1:5544)')
@@ -173,6 +174,16 @@ async function main() {
       await as(tx, carol)
       check('report: someone else without "See every task" does not see it', !(await taskReport(tx, carol, td, td)).some((t) => t.id === daily.id))
       check('report: …nor its daily work', !(await taskWorkOf(tx, alice.userId, td, td)).some((x) => x.taskId === daily.id))
+
+      // the staff page (Users & Staff -> a name): attendance, leaves, tasks and weekly reports together, each with its tick
+      await as(tx, hr)
+      const sw = await staffWorkTx(tx, hr, alice.userId, { from: week < td ? week : td, to: td })
+      check('staff page: the tasks given to the person', !!sw.tasks && sw.tasks.list.some((t) => t.id === daily.id), JSON.stringify(sw.tasks?.list.length))
+      check('staff page: their weekly report with the manager’s summary', !!sw.weekly && sw.weekly.some((r) => r.week === week && !!r.done), JSON.stringify(sw.weekly?.map((r) => [r.week, !!r.done, r.reviewStatus])))
+      check('staff page: attendance for HR (with "See")', !sw.employee || !!sw.attendance, JSON.stringify({ emp: !!sw.employee, att: !!sw.attendance }))
+      await as(tx, carol)
+      const sw2 = await staffWorkTx(tx, carol, alice.userId, { from: td, to: td })
+      check('staff page: without the ticks, no tasks, attendance, leaves or weekly reports', !sw2.tasks && !sw2.attendance && !sw2.weekly && !sw2.leaves)
 
       // each their own: one task per person, in a group
       await as(tx, head)

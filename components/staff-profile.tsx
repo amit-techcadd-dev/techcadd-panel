@@ -49,7 +49,7 @@ function PeriodPick({ from, to, go }: { from: string; to: string; go: (from: str
   )
 }
 
-export function StaffProfilePanel({ p, from, to }: { p: StaffProfile; from: string; to: string }) {
+export function StaffProfilePanel({ p, from, to, work }: { p: StaffProfile; from: string; to: string; work?: React.ReactNode }) {
   const router = useNavRouter()
   const [tab, setTab] = useState<'active' | 'done' | 'other'>('active')
   const go = (f: string, t: string) => router.push(`/users/${p.user.id}?from=${f}&to=${t}`)
@@ -71,6 +71,7 @@ export function StaffProfilePanel({ p, from, to }: { p: StaffProfile; from: stri
         </div>
       </div>
       <div className="panel table-panel"><div className="table-toolbar list-toolbar"><PeriodPick from={from} to={to} go={go} /></div></div>
+      {work}
 
       {p.show.leads && (
         <Section title="Leads & admissions" icon={PhoneCall} hint="Random calls and leads that were theirs in the period (taken by them, given to them, or moved from them to the RM team).">
