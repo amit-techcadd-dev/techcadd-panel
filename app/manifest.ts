@@ -1,7 +1,7 @@
 import type { MetadataRoute } from 'next'
 
 // The web app manifest: lets staff and students install the panel on their phone, tablet or computer like an app (Get
-// the app, /app; on Android the browser makes a real installed app of it, and the APK - ops/android - is built from it).
+// the app, /app; on Android and computers the browser makes a real installed app of it; no APK).
 // Served at /manifest.webmanifest without a sign-in (proxy.ts); the icons are made from public/tce-logo.png.
 export default function manifest(): MetadataRoute.Manifest {
   return {

@@ -1,13 +1,12 @@
 'use client'
-// The "Get the app" page (/app) and the panel's "Install app" button. One app for staff and students: it opens the
-// panel full screen from the home screen / app drawer; signing in decides what it shows.
+// The "Get the app" page (/app) and the panel's "Install app" button: the panel installed from the browser (no APK). One
+// app for staff and students: it opens the panel full screen from the home screen / app list; signing in decides what
+// it shows, and every update of the site is in it at once.
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { CheckCircle2, Download, Laptop, Share, Smartphone, SquarePlus } from 'lucide-react'
 import { useInstall } from '@/components/install-app'
 
-type Apk = { url: string; size: number | null; version: string | null }
-const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`
 
 function useDevice() {
   const [d, setD] = useState<'android' | 'ios' | 'desktop' | null>(null)
@@ -18,7 +17,7 @@ function useDevice() {
   return d
 }
 
-export function GetTheApp({ apk }: { apk: Apk | null }) {
+export function GetTheApp() {
   const device = useDevice()
   const { standalone, canPrompt, install } = useInstall()
   const [done, setDone] = useState('')
@@ -42,15 +41,14 @@ export function GetTheApp({ apk }: { apk: Apk | null }) {
             {(device === 'android' || device === null) && (
               <section style={card}>
                 <h2 style={{ margin: 0, fontSize: 18, display: 'flex', gap: 8, alignItems: 'center' }}><Smartphone size={20} /> Android phone or tablet</h2>
-                {apk && (
-                  <a href={apk.url} download className="button primary" style={{ justifyContent: 'center', padding: '14px 18px', fontSize: 16 }}>
-                    <Download size={18} /> Download APK{apk.size ? ` (${mb(apk.size)})` : ''}{apk.version ? ` · v${apk.version}` : ''}
-                  </a>
-                )}
-                {apk && <p style={{ margin: 0, fontSize: 13, color: '#4a5170' }}>Open the downloaded file and tap <b>Install</b>. If Android asks, allow installing from this browser (Settings → <b>Install unknown apps</b>), then tap Install again.</p>}
                 {canPrompt
-                  ? <button type="button" className={apk ? 'button' : 'button primary'} style={{ justifyContent: 'center', padding: '12px 18px' }} onClick={() => void go()}><SquarePlus size={18} /> {apk ? 'Or install from the browser' : 'Install the app'}</button>
-                  : !apk && <div style={step}><SquarePlus size={18} style={{ flex: 'none', marginTop: 2 }} /><span>In <b>Chrome</b>, tap the <b>⋮</b> menu at the top right, then <b>Install app</b> (or <b>Add to Home screen</b> → Install). It is added to your app list like any app.</span></div>}
+                  ? <button type="button" className="button primary" style={{ justifyContent: 'center', padding: '14px 18px', fontSize: 16 }} onClick={() => void go()}><Download size={18} /> Install the app</button>
+                  : <>
+                    <div style={step}><span style={{ fontWeight: 700 }}>1.</span><span>Open this page in <b>Chrome</b>.</span></div>
+                    <div style={step}><span style={{ fontWeight: 700 }}>2.</span><span>Tap the <b>⋮</b> menu at the top right.</span></div>
+                    <div style={step}><span style={{ fontWeight: 700 }}>3.</span><span>Tap <b>Install app</b> (or <b>Add to Home screen</b> → <b>Install</b>).</span></div>
+                  </>}
+                <p style={{ margin: 0, fontSize: 13, color: '#4a5170' }}>It goes in your app list with the techcadd icon and opens full screen. Nothing to download from outside: updates come by themselves.</p>
               </section>
             )}
             {(device === 'ios' || device === null) && (
@@ -67,7 +65,6 @@ export function GetTheApp({ apk }: { apk: Apk | null }) {
                 {canPrompt
                   ? <button type="button" className="button primary" style={{ justifyContent: 'center', padding: '12px 18px' }} onClick={() => void go()}><Download size={18} /> Install the app</button>
                   : <div style={step}><SquarePlus size={18} style={{ flex: 'none', marginTop: 2 }} /><span>In <b>Chrome</b> or <b>Edge</b>, click the install icon at the right of the address bar (or the menu → <b>Install techcadd</b>).</span></div>}
-                {apk && <a href={apk.url} download style={{ fontSize: 13 }}>Download the Android APK (to send to a phone)</a>}
               </section>
             )}
           </>
@@ -85,5 +82,5 @@ export function InstallAppButton() {
   if (!ready || standalone) return null
   return canPrompt
     ? <button type="button" className="nav-item" onClick={() => void install()} data-tip="Install techcadd on this device as an app" data-tip-side="right"><Download size={16} /><span>Install app</span></button>
-    : <Link className="nav-item" href="/app" data-tip="Get the techcadd app: Android APK, iPhone, computer" data-tip-side="right"><Smartphone size={16} /><span>Get the app</span></Link>
+    : <Link className="nav-item" href="/app" data-tip="Install techcadd as an app: Android, iPhone, computer" data-tip-side="right"><Smartphone size={16} /><span>Get the app</span></Link>
 }

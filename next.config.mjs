@@ -54,15 +54,6 @@ const nextConfig = {
         ],
       },
       {
-        // the Android app (Get the app, /app): downloaded as an APK file, never shown
-        source: '/downloads/:file*.apk',
-        headers: [
-          { key: 'Content-Type', value: 'application/vnd.android.package-archive' },
-          { key: 'Content-Disposition', value: 'attachment; filename="techcadd.apk"' },
-          { key: 'Cache-Control', value: 'no-cache' },
-        ],
-      },
-      {
         // Uploaded files: later rules win, so this replaces the page CSP. Sandboxed, nothing else may load.
         source: '/documents/:path*',
         headers: [{ key: 'Content-Security-Policy', value: "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'" }],
