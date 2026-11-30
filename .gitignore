@@ -28,3 +28,8 @@ import-rejects-*.csv
 # files made by pnpm test:export
 /.export-test/
 .deployment-id
+
+# Android app signing keys (ops/android): never in git
+*.keystore
+*.jks
+signing-key-info.txt

@@ -16,6 +16,7 @@ import { TooltipLayer } from '@/components/tooltip-layer'
 import { NavProgress } from '@/components/nav-progress'
 import { PageSkeleton } from '@/components/page-skeleton'
 import { CollegeBell, GlobalSearch, NotificationBell, ProfileMenu } from '@/components/topbar'
+import { InstallAppButton } from '@/components/get-the-app'
 import { ABOUT, labelOf, MODULES, moduleForPath, type ModuleKey } from '@/lib/panel/modules'
 import { arrangeNav, type NavLayout } from '@/lib/panel/nav-layout'
 import { NavEditor } from '@/components/nav-editor'
@@ -142,6 +143,7 @@ export function PanelShell({ user, modules, navLayout = null, maintenanceOn = fa
                 </div>
               )
             })}
+            <InstallAppButton />
             <button type="button" className="nav-item nav-customise" onClick={() => setEditingNav(true)} data-tip="Hide pages, change their order or groups: your own menu" data-tip-side="right">
               <SlidersHorizontal size={16} /><span>Customise menu</span>
             </button>

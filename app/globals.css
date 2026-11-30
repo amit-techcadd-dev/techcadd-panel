@@ -2851,3 +2851,11 @@ tbody tr.row-picked td, .table-scroll tbody tr.row-picked td:last-child { backgr
 .bb-group-bars b { font-size: 9.5px; font-weight: 700; color: var(--muted, #64748b); white-space: nowrap; margin-bottom: 2px; }
 .bb-group-bars i { display: block; width: 100%; border-radius: 4px 4px 0 0; }
 .bb-group em { font-style: normal; font-size: 11px; font-weight: 700; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* The installed app (Get the app, /app) runs edge to edge: the top bar, the menu and the page stay clear of the phone's
+   notch / status bar and home bar (env() is 0 where there is none) */
+@media (display-mode: standalone) {
+  .topbar { padding-top: env(safe-area-inset-top); height: calc(68px + env(safe-area-inset-top)); }
+  .sidebar { padding-top: calc(22px + env(safe-area-inset-top)); padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .main-content { padding-bottom: env(safe-area-inset-bottom); }
+}

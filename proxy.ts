@@ -42,6 +42,9 @@ function withCsp(req: NextRequest, res?: (headers: Headers) => NextResponse) {
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl
   if (pathname === '/manifest.webmanifest' || pathname === '/sw.js') return NextResponse.next() // installing the panel as an app: no data in them
+  // the app: the Android APK, the file that ties it to this site (full screen), and the Get the app page - all public
+  if (pathname.startsWith('/downloads/') || pathname === '/.well-known/assetlinks.json') return NextResponse.next()
+  if (pathname === '/app') return withCsp(req)
   if (pathname.startsWith('/guides/')) return NextResponse.next() // the how-to PDFs, linked from e-mails: no data in them
   if (pathname === '/verify' || pathname.startsWith('/verify/')) return withCsp(req) // public certificate and receipt checks, and the search
   // Maintenance mode (Settings → Maintenance): everyone but head office sees the maintenance page, the student app gets

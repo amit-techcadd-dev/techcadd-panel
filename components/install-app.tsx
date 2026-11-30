@@ -19,7 +19,7 @@ if (typeof window !== 'undefined') {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).catch(() => {})
 }
 
-function useInstall() {
+export function useInstall() {
   const [, bump] = useState(0)
   const [env, setEnv] = useState<{ standalone: boolean; ios: boolean } | null>(null)
   useEffect(() => {
