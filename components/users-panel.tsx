@@ -139,7 +139,7 @@ export function UsersPanel({ rows, hr = [], hrCan, today = '', roles, branches, 
       {branching && <BranchesForm user={branching} branches={branches} onClose={() => setBranching(null)} notify={notify} onChanged={() => router.refresh()} />}
       {hrEdit && hrCan && <EmployeeForm row={hrEdit} can={hrCan} isSuper={isSuper} onClose={() => setHrEdit(null)} onDone={() => { setHrEdit(null); router.refresh() }} />}
       {hrShifts && <ShiftDays emp={hrShifts} today={today} onClose={() => setHrShifts(null)} />}
-      {editing && <RolesForm user={editing} roles={grantable} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m) }} />}
+      {editing && <RolesForm user={editing} roles={grantable} branches={isSuper ? branches : []} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m); router.refresh() }} />}
       {resetInfo && (
         <Modal title="Password reset" onClose={() => setResetInfo(null)}>
           <p className="section-hint" style={{ margin: '-8px 0 12px' }}>Give <strong>{resetInfo.email}</strong> this one-time password. They will be asked to choose their own at next sign-in, and any open session of theirs has been signed out.</p>
@@ -282,23 +282,36 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
   )
 }
 
-function RolesForm({ user, roles, onClose, onDone }: { user: StaffRow; roles: RoleOpt[]; onClose: () => void; onDone: (m: string) => void }) {
+function RolesForm({ user, roles, branches = [], onClose, onDone }: { user: StaffRow; roles: RoleOpt[]; branches?: { id: string; code: string; name: string; status?: string }[]; onClose: () => void; onDone: (m: string) => void }) {
   const [picked, setPicked] = useState<string[]>(user.roles)
+  const [branch, setBranch] = useState('')
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   const shown = roles.concat(user.roles.filter((k) => !roles.some((r) => r.key === k)).map((k) => ({ key: k, name: k, kind: 'staff', description: 'You cannot grant this role', grantable: false })))
+  // a login without a branch (head office) given a role that needs one: pick the branch they work in, saved with the roles
+  const needing = user.branchId ? [] : picked.map((k) => shown.find((r) => r.key === k)).filter((r): r is RoleOpt => !!r && r.kind !== 'super' && !r.noBranch)
+  const askBranch = needing.length > 0
   return (
     <Modal title={`Roles · ${user.name}`} onClose={onClose}>
       <p className="section-hint" style={{ margin: '-8px 0 12px' }}>Changes apply on their next click; no need to sign out.</p>
       <div className="form-grid"><RolePicks roles={shown} picked={picked} setPicked={setPicked} /></div>
+      {askBranch && (branches.length ? (
+        <label style={{ display: 'grid', gap: 4, marginTop: 12, padding: 12, borderRadius: 10, background: '#eef2ff', border: '1px solid #c7d2fe' }}>
+          <span><strong>Branch they work in</strong><span className="required-mark">*</span> <small className="section-hint">{user.name} has no branch yet; {needing.map((r) => r.name).join(', ')} {needing.length === 1 ? 'needs' : 'need'} one. It becomes their home branch.</small></span>
+          <select value={branch} onChange={(e) => { setBranch(e.target.value); setError('') }}>
+            <option value="">Pick a branch…</option>
+            {branches.map((b) => <option key={b.id} value={b.id}>{b.name}{b.code ? ` (${b.code})` : ''}{b.status && b.status !== 'active' ? ' · not active yet' : ''}</option>)}
+          </select>
+        </label>
+      ) : <p className="text-red" style={{ margin: '12px 0 0', fontSize: 13 }}>{user.name} has no branch, and {needing.map((r) => r.name).join(', ')} {needing.length === 1 ? 'needs' : 'need'} one: only head office can give them a branch.</p>)}
       <Err msg={error} />
       <div className="modal-actions">
         <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
-        <button className="button primary" disabled={pending || !picked.length} onClick={() => start(async () => {
-          const r = await setUserRolesAction(user.id, picked)
+        <button className="button primary" disabled={pending || !picked.length || (askBranch && !branch)} onClick={() => start(async () => {
+          const r = await setUserRolesAction(user.id, picked, askBranch ? branch : null)
           if (!r.ok) return setError(r.error)
-          onDone(`Roles updated for ${user.name}`)
-        })}>{pending ? 'Saving…' : 'Save roles'}</button>
+          onDone(askBranch ? `Roles updated for ${user.name}, now in ${branches.find((b) => b.id === branch)?.name ?? 'the branch'}` : `Roles updated for ${user.name}`)
+        })}>{pending ? 'Saving…' : askBranch ? 'Save roles & branch' : 'Save roles'}</button>
       </div>
     </Modal>
   )

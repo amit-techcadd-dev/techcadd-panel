@@ -5,7 +5,7 @@ import { audit } from '@/lib/audit'
 import { assertCan, DEFAULT_ROLE, mayGrant } from '@/lib/auth/permissions'
 import { hashPassword } from '@/lib/auth/password'
 import { assertEmailFree } from '@/lib/email-taken'
-import { persons, registrations, roles, userRoles, users } from '@/lib/db/schema'
+import { branches, persons, registrations, roles, userBranches, userRoles, users } from '@/lib/db/schema'
 import type { Role } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 
@@ -151,8 +151,12 @@ export async function resetUserPassword(tx: Tx, actor: Actor, userId: string) {
   return { email: u.email, tempPassword }
 }
 
-/** Replace a staff member's roles (several allowed). Same no-escalation rule; takes effect on their next click. */
-export async function setUserRoles(tx: Tx, actor: Actor, userId: string, keys: string[]) {
+/**
+ * Replace a staff member's roles (several allowed). Same no-escalation rule; takes effect on their next click. A login
+ * without a branch (head office, e.g. a Campus Coordinator) given a role that needs one: `branchId` = the branch they
+ * work in, set in the same step (head office only); without it, the roles are refused and the screen asks for it.
+ */
+export async function setUserRoles(tx: Tx, actor: Actor, userId: string, keys: string[], opts: { branchId?: string | null } = {}) {
   assertCan(actor, 'roles', 'user')
   if (userId === actor.userId) throw new Error('You cannot change your own roles')
   const [u] = await tx.select().from(users).where(eq(users.id, userId)) // RLS: own branch (all for super admin)
@@ -166,7 +170,17 @@ export async function setUserRoles(tx: Tx, actor: Actor, userId: string, keys: s
   if (actor.role !== 'super_admin') await assertMayGrant(tx, actor, before) // cannot strip roles you could not grant
   if (u.branchId && granted.some((r) => r.kind === 'super')) throw new Error('A branch user cannot be made super admin here; create a head-office account instead')
   const needBranch = granted.filter((r) => r.kind !== 'super' && !r.noBranch)
-  if (!u.branchId && needBranch.length) throw new Error(`This login has no branch, and these roles need one: ${needBranch.map((r) => r.name).join(', ')}. Give it only roles that work without a branch (such as Campus Coordinator), or make a login with a branch`)
+  if (!u.branchId && needBranch.length) {
+    if (!opts.branchId) throw new Error(`Pick the branch ${u.name} works in: ${needBranch.map((r) => r.name).join(', ')} ${needBranch.length === 1 ? 'needs' : 'need'} one`)
+    if (actor.role !== 'super_admin') throw new Error('Only head office gives a branch to a login without one')
+    if (!z.string().uuid().safeParse(opts.branchId).success) throw new Error('Pick a branch')
+    const [b] = await tx.select({ id: branches.id, name: branches.name }).from(branches).where(eq(branches.id, opts.branchId))
+    if (!b) throw new Error('Branch not found')
+    // their home branch from now on (a branch they were shared with is now simply their own)
+    await tx.update(users).set({ branchId: b.id }).where(eq(users.id, userId))
+    await tx.delete(userBranches).where(and(eq(userBranches.userId, userId), eq(userBranches.branchId, b.id)))
+    await audit(tx, actor, { action: 'set_home_branch', entity: 'user', entityId: userId, before: { branchId: null }, after: { branchId: b.id, reason: 'roles need a branch' } })
+  }
   // only what changes is written: a role GIVEN re-decides what they see in their other branches (trigger, migration 0107)
   const dropped = before.filter((r) => !wanted.includes(r)), added = wanted.filter((r) => !before.includes(r))
   if (dropped.length) await tx.delete(userRoles).where(and(eq(userRoles.userId, userId), inArray(userRoles.role, dropped)))

@@ -30,7 +30,17 @@ async function main() {
       const err = await try_(() => createUser(tx, ho, { name: 'Mix', email: 'mix@branchfree.test.invalid', roles: ['campus_coordinator', 'counselor'], branchId: null }))
       check('with a branch role too, a branch is needed', /branch/i.test(err) && /Counselor/.test(err), err)
       const err2 = await try_(() => setUserRoles(tx, ho, made.user.id, ['campus_coordinator', 'trainer']))
-      check('a no-branch login cannot be given a branch role', /no branch/i.test(err2), err2)
+      check('a no-branch login given a branch role: asked for the branch they work in', /Pick the branch/.test(err2) && /Trainer/.test(err2), err2)
+      // the roles screen asks for the branch and saves it with the roles (head office)
+      const [br] = (await tx.execute<{ id: string }>(sql`select id from branches order by created_at limit 1`)).rows
+      if (br) {
+        await setUserRoles(tx, ho, made.user.id, ['campus_coordinator', 'trainer'], { branchId: br.id })
+        const [after] = (await tx.execute<{ branch_id: string | null }>(sql`select branch_id from users where id = ${made.user.id}`)).rows
+        const held = (await tx.execute<{ role: string }>(sql`select role::text from user_roles where user_id = ${made.user.id} order by role`)).rows.map((r) => r.role)
+        check('…with the branch picked: the branch becomes theirs and the roles are saved', after.branch_id === br.id && held.join() === 'campus_coordinator,trainer', JSON.stringify({ after, held }))
+      }
+      // a fresh no-branch login still holds the role, so it cannot stop working without a branch
+      await createUser(tx, ho, { name: 'Coord2', email: 'coord2@branchfree.test.invalid', roles: ['campus_coordinator'], branchId: null })
       const err3 = await try_(() => saveRole(tx, ho, { key: 'campus_coordinator', name: 'Campus Coordinator', permissions: ['campus:read'], noBranch: false }))
       check('the role cannot stop working without a branch while such a login holds it', /no branch/i.test(err3), err3)
       const custom = await saveRole(tx, ho, { name: 'College Desk Test', permissions: ['campus:read'], noBranch: true })
