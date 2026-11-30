@@ -102,47 +102,35 @@ export function VoicePlayer({ id, secs }: { id: string; secs: number | null }) {
 
 /**
  * Our own small player: play / pause, a bar to move along, and the time. The browser's recorder (Chrome, Android) does
- * not write a length into the file, so the built-in player shows 0:00 and cannot move along it; here the length comes
- * from the recording (secs), or from the file once the browser has worked it out.
+ * not write a length into the file, so the built-in player shows 0:00; here the length is the recording's own (secs),
+ * or the file's when it has one. Nothing jumps around inside the file to find its end (that cut playback short).
  */
 export function AudioNote({ src, secs }: { src: string; secs: number | null }) {
   const a = useRef<HTMLAudioElement>(null)
   const [playing, setPlaying] = useState(false)
   const [at, setAt] = useState(0)
-  const [len, setLen] = useState<number>(secs ?? 0)
+  const [fileLen, setFileLen] = useState(0)
   const [err, setErr] = useState(false)
-  const fixing = useRef(false)
-  const onMeta = () => {
-    const el = a.current
-    if (!el) return
-    if (Number.isFinite(el.duration) && el.duration > 0) return setLen(el.duration)
-    // no length in the file: jumping far ahead makes the browser find the end, then back to the start
-    fixing.current = true
-    el.currentTime = 1e7
-  }
-  const onTime = () => {
-    const el = a.current
-    if (!el) return
-    if (fixing.current) {
-      fixing.current = false
-      if (Number.isFinite(el.duration) && el.duration > 0) setLen(el.duration)
-      el.currentTime = 0
-      return
-    }
-    setAt(el.currentTime)
-  }
+  const total = secs && secs > 0 ? secs : fileLen
+  const readLen = () => { const el = a.current; if (el && Number.isFinite(el.duration) && el.duration > 0) setFileLen(el.duration) }
   const toggle = async () => {
     const el = a.current
     if (!el) return
     setErr(false)
-    if (el.paused) { try { await el.play() } catch { setErr(true) } } else el.pause()
+    if (!el.paused) return el.pause()
+    if (el.ended || (total && el.currentTime >= total - 0.05)) el.currentTime = 0
+    try { await el.play() } catch (e) {
+      // a play cut short by a pause or a move along the bar is not a fault
+      if ((e as { name?: string }).name !== 'AbortError') setErr(true)
+    }
   }
-  const seek = (v: number) => { const el = a.current; if (el && len) { el.currentTime = v; setAt(v) } }
-  const total = len || secs || 0
+  const seek = (v: number) => { const el = a.current; if (!el) return; try { el.currentTime = v } catch { /* not ready yet */ } setAt(v) }
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, padding: '6px 12px 6px 6px', borderRadius: 999, background: '#f1f5f9', border: '1px solid #e2e8f0', maxWidth: '100%', minWidth: 0 }}>
-      <audio ref={a} src={src} preload="metadata" onLoadedMetadata={onMeta} onDurationChange={() => { const el = a.current; if (el && Number.isFinite(el.duration) && el.duration > 0 && !fixing.current) setLen(el.duration) }}
-        onTimeUpdate={onTime} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setAt(0) }} onError={() => setErr(true)} hidden />
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, padding: '6px 14px 6px 6px', borderRadius: 999, background: '#f1f5f9', border: '1px solid #e2e8f0', maxWidth: '100%', minWidth: 0 }}>
+      <audio ref={a} src={src} preload="metadata" hidden onLoadedMetadata={readLen} onDurationChange={readLen}
+        onTimeUpdate={() => { const el = a.current; if (el) setAt(total ? Math.min(el.currentTime, total) : el.currentTime) }}
+        onPlay={() => { setPlaying(true); setErr(false) }} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setAt(total) }}
+        onError={() => { const el = a.current; if (el?.error && el.error.code !== el.error.MEDIA_ERR_ABORTED) setErr(true) }} />
       <button type="button" onClick={() => void toggle()} aria-label={playing ? 'Pause' : 'Play'}
         style={{ width: 32, height: 32, flex: 'none', borderRadius: 16, border: 0, display: 'grid', placeItems: 'center', background: '#4a4af4', color: '#fff', cursor: 'pointer' }}>
         {playing ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" style={{ marginLeft: 2 }} />}
@@ -150,7 +138,7 @@ export function AudioNote({ src, secs }: { src: string; secs: number | null }) {
       <input type="range" min={0} max={total || 1} step={0.1} value={Math.min(at, total || 1)} onChange={(e) => seek(Number(e.target.value))} aria-label="Position"
         style={{ width: 160, maxWidth: '40vw', accentColor: '#4a4af4', margin: 0 }} />
       <small style={{ fontVariantNumeric: 'tabular-nums', color: '#475569', whiteSpace: 'nowrap' }}>{clock(at)} / {clock(total)}</small>
-      {err && <small className="text-red">could not play</small>}
+      {err && <small className="text-red" style={{ whiteSpace: 'nowrap' }}>could not play</small>}
     </span>
   )
 }
