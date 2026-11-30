@@ -84,18 +84,33 @@ export function RegistrationsBulk({ sel, query, canExport, canStatus, canDelete,
 
 const LEAD_STATUS = { contacted: 'Contacted', demo: 'Demo', dead: 'Dead lead' } as const
 /** Leads and enquiries: Export selected, Change status (the ones that need nothing more), Delete (leads). */
+/** The registered ones among ticked leads (Delete asks before): their numbers, and may the person delete registrations. */
+export type LeadRegCheck = (ids: string[]) => Promise<ActionResult<{ canDeleteRegistrations: boolean; leads: { id: string; enquiryNo: string; regs: { id: string; regNo: string }[] }[] }>>
+
 export function LeadsBulk({ sel, exportList, query, canStatus, del, label, notify, onDone }: {
-  sel: Sel; exportList?: string; query: ListQuery; canStatus: boolean; del?: { text: string; run: Run }
+  sel: Sel; exportList?: string; query: ListQuery; canStatus: boolean; del?: { text: string; run: Run; check?: LeadRegCheck }
   label: (id: string) => string; notify: (m: string) => void; onDone: () => void
 }) {
   const [asking, setAsking] = useState<'status' | 'delete' | null>(null)
+  // registered leads among the ticked ones (asked before Delete)
+  const [regInfo, setRegInfo] = useState<{ can: boolean; leads: { enquiryNo: string; regs: string[] }[] } | null>(null)
+  const askDelete = async () => {
+    setRegInfo(null)
+    if (del?.check) {
+      const r = await del.check(sel.ids)
+      if (r.ok) setRegInfo({ can: r.data!.canDeleteRegistrations, leads: r.data!.leads.map((l) => ({ enquiryNo: l.enquiryNo, regs: l.regs.map((x) => x.regNo) })) })
+    }
+    setAsking('delete')
+  }
+  const registered = regInfo?.leads ?? []
+  const withRegs = registered.length > 0 && !!regInfo?.can
   const [to, setTo] = useState<keyof typeof LEAD_STATUS>('contacted')
   return (
     <>
       <BulkBar sel={sel} noun={sel.count === 1 ? 'lead ticked' : 'leads ticked'}>
         {exportList && <ExportButton list={exportList} query={query} ids={sel.ids} label="Export selected" />}
         {canStatus && <button type="button" className="filter-button" onClick={() => setAsking('status')}><RefreshCw size={14} /> Change status</button>}
-        {del && <button type="button" className="filter-button danger" onClick={() => setAsking('delete')}><Trash2 size={14} /> Delete</button>}
+        {del && <button type="button" className="filter-button danger" onClick={() => void askDelete()}><Trash2 size={14} /> Delete</button>}
       </BulkBar>
       {asking === 'status' && (
         <BulkConfirm title={`Change the status of ${sel.count} lead${sel.count === 1 ? '' : 's'}`} confirmLabel="Change status" reason="optional"
@@ -108,8 +123,16 @@ export function LeadsBulk({ sel, exportList, query, canStatus, del, label, notif
         </BulkConfirm>
       )}
       {asking === 'delete' && del && (
-        <BulkConfirm title={`Delete ${sel.count} lead${sel.count === 1 ? '' : 's'}?`} danger confirmLabel={`Delete ${sel.count}`} text={del.text} onClose={() => setAsking(null)}
-          onConfirm={async () => { const err = await finish(await del.run(sel.ids, ''), 'deleted', label, sel, notify, onDone); if (!err) setAsking(null); return err }} />
+        <BulkConfirm title={`Delete ${sel.count} lead${sel.count === 1 ? '' : 's'}?`} danger confirmLabel={withRegs ? `Delete ${sel.count} (and ${registered.length} registration${registered.length === 1 ? '' : 's'})` : `Delete ${sel.count}`}
+          reason={withRegs ? 'required' : undefined} reasonLabel="Why are the registrations being deleted?"
+          text={registered.length ? <>
+            {registered.length} of them {registered.length === 1 ? 'is' : 'are'} registered: {registered.map((l) => `${l.enquiryNo} → ${l.regs.join(', ')}`).join(' · ')}.{' '}
+            {withRegs
+              ? 'Their registrations are deleted with them: payments cancelled (receipts show CANCELLED), a certificate issued revoked, all kept 30 days in the Recycle Bin.'
+              : 'They are skipped: deleting a registration needs “Registrations → Delete” (head office).'}
+            {' '}The others are removed from every list and report (30 days in the Recycle Bin).
+          </> : del.text} onClose={() => setAsking(null)}
+          onConfirm={async (reason) => { const err = await finish(await del.run(sel.ids, withRegs ? reason : ''), 'deleted', label, sel, notify, onDone); if (!err) setAsking(null); return err }} />
       )}
     </>
   )

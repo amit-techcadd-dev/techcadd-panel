@@ -21,6 +21,7 @@ import {
 
 export { TRANSITIONS } from './status'
 import { TRANSITIONS } from './status'
+import { deleteRegistration } from '@/modules/ops/recycle'
 import { rmRules, rmStateOf } from '../leads/rm'
 
 const needBranch = (actor: Actor) => {
@@ -286,13 +287,38 @@ export async function restoreDeleted(tx: Tx, actor: Actor, kind: 'call' | 'lead'
   await audit(tx, actor, { action: 'restore', entity: kind === 'call' ? 'call' : 'enquiry', entityId: rawId })
 }
 
-/** Delete a lead or enquiry (to the Recycle Bin for 30 days). One already registered stays: delete the registration first. */
-export async function deleteLead(tx: Tx, actor: Actor, enquiryId: string) {
+/** The registrations standing on these leads (to ask before deleting them): lead -> its registration numbers. */
+export async function leadRegistrations(tx: Tx, actor: Actor, ids: string[]): Promise<{ canDeleteRegistrations: boolean; leads: { id: string; enquiryNo: string; regs: { id: string; regNo: string }[] }[] }> {
+  assertCan(actor, 'delete', 'enquiry')
+  const list = [...new Set(ids)].filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 2000)
+  if (!list.length) return { canDeleteRegistrations: can(actor, 'delete', 'registration'), leads: [] }
+  const rows = (await tx.execute<{ id: string; enquiry_no: string; reg_id: string; reg_no: string }>(sql`
+    select e.id, e.enquiry_no, r.id as reg_id, r.reg_no from enquiries e join registrations r on r.enquiry_id = e.id
+    where e.id in ${sql.raw(`('${list.join("','")}')`)} order by e.enquiry_no, r.reg_no`)).rows
+  const by = new Map<string, { id: string; enquiryNo: string; regs: { id: string; regNo: string }[] }>()
+  for (const r of rows) { const x = by.get(r.id) ?? { id: r.id, enquiryNo: r.enquiry_no, regs: [] }; x.regs.push({ id: r.reg_id, regNo: r.reg_no }); by.set(r.id, x) }
+  return { canDeleteRegistrations: can(actor, 'delete', 'registration'), leads: [...by.values()] }
+}
+
+/**
+ * Delete a lead or enquiry (to the Recycle Bin for 30 days). One already registered: only with `withRegistrations` (the
+ * reason) and "Registrations -> Delete" - its registrations are deleted first, as Delete registration does (payments
+ * cancelled, a certificate revoked by head office only, to the Recycle Bin), then the lead. Without it, it stays and
+ * the message names the registration.
+ */
+export async function deleteLead(tx: Tx, actor: Actor, enquiryId: string, opts: { withRegistrations?: string | null } = {}) {
   assertCan(actor, 'delete', 'enquiry')
   const [enq] = await tx.select().from(enquiries).where(eq(enquiries.id, enquiryId)).for('update')
   if (!enq) throw new Error('Lead not found')
-  const reg = await tx.execute(sql`select 1 from registrations where enquiry_id = ${enq.id} limit 1`)
-  if (reg.rows.length) throw new Error('This lead is already registered and cannot be deleted')
+  const regs = (await tx.execute<{ id: string; reg_no: string }>(sql`select id, reg_no from registrations where enquiry_id = ${enq.id} order by reg_no`)).rows
+  if (regs.length) {
+    const nos = regs.map((r) => r.reg_no).join(', ')
+    const why = String(opts.withRegistrations ?? '').trim()
+    if (!why) throw new Error(`${enq.enquiryNo} is registered (${nos}): delete its registration too to delete it`)
+    if (!can(actor, 'delete', 'registration')) throw new Error(`${enq.enquiryNo} is registered (${nos}): deleting a registration needs "Registrations → Delete"`)
+    if (why.length < 3) throw new Error('Write why the registration is being deleted')
+    for (const r of regs) await deleteRegistration(tx, actor, r.id, `${why} (deleted with lead ${enq.enquiryNo})`.slice(0, 300))
+  }
   await hide(tx, () => tx.update(enquiries).set({ deletedAt: new Date(), deletedBy: actor.userId }).where(eq(enquiries.id, enq.id)))
   await audit(tx, actor, { action: 'delete', entity: 'enquiry', entityId: enq.id, before: { enquiryNo: enq.enquiryNo, personId: enq.personId, status: enq.status } })
 }

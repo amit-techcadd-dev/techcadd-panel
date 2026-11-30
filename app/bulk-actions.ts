@@ -107,9 +107,10 @@ export async function bulkLeadStatusAction(ids: string[], to: 'contacted' | 'dem
   return res
 }
 
-export async function bulkDeleteLeadsAction(ids: string[]) {
+/** reason: given = the registered ones are deleted with their registrations (that reason); empty = they are skipped. */
+export async function bulkDeleteLeadsAction(ids: string[], reason = '') {
   const { actor } = await getActor()
-  const res = await eachRow(actor, ids, ['delete', 'enquiry'], (tx, id) => deleteLead(tx, actor, id), { gate: true })
+  const res = await eachRow(actor, ids, ['delete', 'enquiry'], (tx, id) => deleteLead(tx, actor, id, { withRegistrations: reason || null }), { gate: true })
   if (res.ok && res.data!.done) fresh()
   return res
 }

@@ -125,7 +125,25 @@ async function main() {
       check('delete: a visited enquiry can be deleted too (to the Recycle Bin)', !(await fails(() => deleteLead(tx, act, e1.enquiry.id))))
       const regd = await createEnquiry(tx, act, { person: { firstName: 'Reggie', phone: '9811100099' }, departmentId: d1.id, proposedFee: 100000 })
       await createRegistration(tx, act, { enquiryId: regd.enquiry.id, enrollmentDate: '2026-01-15' })
-      check('delete: a lead already registered cannot be deleted', await fails(() => deleteLead(tx, act, regd.enquiry.id)))
+      const regNo = (await tx.execute<{ reg_no: string }>(sql`select reg_no from registrations where enquiry_id = ${regd.enquiry.id}`)).rows[0]?.reg_no
+      let msg = ''
+      await tx.execute(sql`savepoint reg_sp`)
+      try { await deleteLead(tx, act, regd.enquiry.id) } catch (e) { msg = (e as Error).message }
+      await tx.execute(sql`rollback to savepoint reg_sp`)
+      check('delete: a registered lead is not deleted on its own, and the message names the registration', !!regNo && msg.includes(regNo), msg)
+      // head office: delete it with its registration (with a reason)
+      const ho = { ...act, role: 'super_admin' as const }
+      await applyTenant(tx, ho)
+      await tx.execute(sql`savepoint reg2_sp`)
+      let noWhy = ''
+      try { await deleteLead(tx, ho, regd.enquiry.id, { withRegistrations: 'x' }) } catch (e) { noWhy = (e as Error).message }
+      await tx.execute(sql`rollback to savepoint reg2_sp`)
+      check('delete with its registration: needs a reason', /why/i.test(noWhy), noWhy)
+      await deleteLead(tx, ho, regd.enquiry.id, { withRegistrations: 'entered by mistake' })
+      await tx.execute(sql`reset role`)
+      const gone = (await tx.execute<{ e: string | null; r: string | null }>(sql`select (select deleted_at::text from enquiries where id = ${regd.enquiry.id}) as e, (select deleted_at::text from registrations where enquiry_id = ${regd.enquiry.id}) as r`)).rows[0]
+      check('delete with its registration: the lead and the registration both go to the Recycle Bin', !!gone.e && !!gone.r, JSON.stringify(gone))
+      await applyTenant(tx, act)
       await tx.execute(sql`rollback to savepoint del_sp`)
       check('delete: a call that became an enquiry cannot be deleted', await fails(() => deleteCall(tx, act, c2.call.id)))
       check('delete: needs the delete permission', await fails(() => deleteLead(tx, { ...act, role: 'counselor' }, lead.enquiry.id)) && await fails(() => deleteCall(tx, { ...act, role: 'counselor' }, c1.call.id)))

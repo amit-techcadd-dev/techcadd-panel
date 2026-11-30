@@ -232,6 +232,7 @@ import {
   createEnquiry,
   deleteCall,
   deleteLead,
+  leadRegistrations,
   enquiryTimeline,
   visitSummary,
   followUpCall,
@@ -680,15 +681,22 @@ export async function leadRecordAction(kind: "call" | "enquiry", id: string) {
   );
 }
 
-export async function deleteLeadAction(enquiryId: string) {
+/** withRegistrations: the reason, when its registration is to be deleted with it (a registered lead). */
+export async function deleteLeadAction(enquiryId: string, withRegistrations?: string | null) {
   const gate = await branchEmailGate();
   if (gate) return gate;
   const { actor } = await getActor();
   const res = await run(() =>
-    withTenant(actor, (tx) => deleteLead(tx, actor, enquiryId)),
+    withTenant(actor, (tx) => deleteLead(tx, actor, enquiryId, { withRegistrations })),
   );
   if (res.ok) revalidatePath("/", "layout");
   return res;
+}
+
+/** Before deleting: which of these leads are registered, and may the person delete registrations. */
+export async function leadRegistrationsAction(ids: string[]) {
+  const { actor } = await getActor();
+  return run(() => withTenant(actor, (tx) => leadRegistrations(tx, actor, ids)));
 }
 
 export async function deleteCallAction(callId: string) {

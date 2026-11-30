@@ -7,9 +7,9 @@ import { BranchMatches, fillForm } from '@/components/branch-matches'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { Eye, Globe, Hand, MapPin, Pencil, PhoneCall, Plus, Trash2, UserPlus, X } from 'lucide-react'
-import { createEnquiryAction, deleteLeadAction, enquiryTimelineAction, followUpLeadAction, queryAllEnquiriesAction, queryEnquiriesAction, queryLeadsAction, queryMyLeadsAction, takeLeadAction, transitionEnquiryAction, updateLeadAction } from '@/app/actions'
+import { createEnquiryAction, deleteLeadAction, leadRegistrationsAction, enquiryTimelineAction, followUpLeadAction, queryAllEnquiriesAction, queryEnquiriesAction, queryLeadsAction, queryMyLeadsAction, takeLeadAction, transitionEnquiryAction, updateLeadAction } from '@/app/actions'
 import { FOLLOW, ListToolbar, opts, SortTh } from '@/components/list-toolbar'
-import { ConfirmDelete, Modal, QuickDate } from '@/components/modal'
+import { ConfirmDelete, Err, Modal, QuickDate } from '@/components/modal'
 import { GroupChip, GroupToggle, groupSizeOf } from '@/components/group-toggle'
 import { LeadSupport, RmChip, TransferToRmButton } from '@/components/rm-controls'
 import { cancelRegistrationRequest, RegistrationRequestsButton, RequestRegistrationForm } from '@/components/reg-requests'
@@ -247,7 +247,7 @@ export function EnquiriesPanel({
             { key: 'interest', label: 'Most interested', dir: 'desc' },
           ]} />
         {picks && <LeadsBulk sel={sel} exportList={canExportPicked ? exportList : undefined} query={list.query} canStatus={can.status} label={(id) => list.rows.find((r) => r.id === id)?.enquiryNo ?? ''} notify={notify} onDone={() => {}}
-          del={bulkDelete ? { text: `Each ${mode === 'leads' || mode === 'mine' ? 'lead' : 'enquiry'} is removed from every list and report (it waits 30 days in the Recycle Bin). One already registered is not deleted and is named afterwards.`, run: bulkDeleteLeadsAction } : undefined} />}
+          del={bulkDelete ? { text: `Each ${mode === 'leads' || mode === 'mine' ? 'lead' : 'enquiry'} is removed from every list and report (it waits 30 days in the Recycle Bin). One already registered is named before you delete, with its registration.`, run: bulkDeleteLeadsAction, check: leadRegistrationsAction } : undefined} />}
         <div className="table-scroll">
           <table>
             <thead>
@@ -297,8 +297,7 @@ export function EnquiriesPanel({
         onCancelReg={() => { const r = viewing; setViewing(null); start(async () => { const res = await cancelRegistrationRequest(r.id); notify(res.ok ? `Registration request for ${r.name} taken back` : res.error) }) }} />}
       {requesting && <RequestRegistrationForm enquiryId={requesting.id} name={requesting.name} onClose={() => setRequesting(null)} onDone={(m) => { setRequesting(null); notify(m) }} />}
       {following && <LeadFollowUpForm row={following} onClose={() => setFollowing(null)} onDone={(m) => { setFollowing(null); notify(m) }} />}
-      {deleting && <ConfirmDelete title={`Delete ${mode === 'leads' || mode === 'mine' ? 'lead' : 'enquiry'} — ${deleting.enquiryNo}`} text={`${deleting.name} (${deleting.phone}) will be removed from every list and report. It waits 30 days in the Recycle Bin, where it can be restored.`} onClose={() => setDeleting(null)}
-        onConfirm={async () => { const res = await deleteLeadAction(deleting.id); if (!res.ok) return res.error; setDeleting(null); notify(`${mode === 'leads' || mode === 'mine' ? 'Lead' : 'Enquiry'} ${deleting.enquiryNo} deleted`) }} />}
+      {deleting && <DeleteLeadConfirm row={deleting} noun={mode === 'leads' || mode === 'mine' ? 'lead' : 'enquiry'} onClose={() => setDeleting(null)} onDone={(m) => { setDeleting(null); notify(m) }} />}
       {edit && (() => {
         const canStatus = manualNext(edit.row.status).length > 0
         const tabs = canStatus && (
@@ -671,4 +670,33 @@ function SiteChip({ url }: { url: string }) {
 /** 'https://www.techcaddludhiana.com/x' -> 'techcaddludhiana.com' */
 function hostOf(url: string) {
   try { return new URL(url).hostname.replace(/^www\./, '') } catch { return url.slice(0, 40) }
+}
+
+/**
+ * Delete one lead / enquiry. A registered one: the registration is named, and someone with "Registrations → Delete"
+ * deletes it together with the lead (with a reason; its payments are cancelled, both wait 30 days in the Recycle Bin).
+ */
+function DeleteLeadConfirm({ row, noun, onClose, onDone }: { row: { id: string; enquiryNo: string; name: string; phone: string }; noun: string; onClose: () => void; onDone: (m: string) => void }) {
+  const [info, setInfo] = useState<{ canDeleteRegistrations: boolean; regs: string[] } | null>(null)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    let on = true
+    void leadRegistrationsAction([row.id]).then((r) => { if (!on) return; if (r.ok) setInfo({ canDeleteRegistrations: r.data!.canDeleteRegistrations, regs: r.data!.leads[0]?.regs.map((x) => x.regNo) ?? [] }); else setErr(r.error) })
+    return () => { on = false }
+  }, [row.id])
+  const Noun = noun[0].toUpperCase() + noun.slice(1)
+  if (!info) return <Modal title={`Delete ${noun} — ${row.enquiryNo}`} onClose={onClose}>{err ? <Err msg={err} /> : <p className="section-hint" style={{ margin: 0 }}>Checking…</p>}</Modal>
+  const regs = info.regs
+  if (regs.length && !info.canDeleteRegistrations) return (
+    <Modal title={`Delete ${noun} — ${row.enquiryNo}`} onClose={onClose}>
+      <p style={{ margin: 0, fontSize: 14 }}><strong>{row.name}</strong> is registered: <strong>{regs.join(', ')}</strong>. To delete this {noun}, its registration must be deleted too, which needs <b>Registrations → Delete</b>. Ask head office.</p>
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>OK</button></div>
+    </Modal>
+  )
+  return <ConfirmDelete title={regs.length ? `Delete ${noun} ${row.enquiryNo} and registration ${regs.join(', ')}?` : `Delete ${noun} — ${row.enquiryNo}`}
+    text={regs.length
+      ? `${row.name} (${row.phone}) is registered: ${regs.join(', ')}. Deleting this ${noun} also deletes the registration: its payments are cancelled (the receipts show CANCELLED), a certificate issued is revoked, and both wait 30 days in the Recycle Bin.`
+      : `${row.name} (${row.phone}) will be removed from every list and report. It waits 30 days in the Recycle Bin, where it can be restored.`}
+    askReason={regs.length > 0} onClose={onClose}
+    onConfirm={async (reason) => { const res = await deleteLeadAction(row.id, regs.length ? reason : null); if (!res.ok) return res.error; onDone(regs.length ? `${Noun} ${row.enquiryNo} and registration ${regs.join(', ')} deleted` : `${Noun} ${row.enquiryNo} deleted`) }} />
 }
