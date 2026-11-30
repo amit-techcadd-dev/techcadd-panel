@@ -3,7 +3,8 @@
 // paid-leave balance with the apply form and their applications, and (server-rendered, passed in) the weekly report.
 import { useState, useTransition } from 'react'
 import { usePathname } from 'next/navigation'
-import { CalendarPlus, ChevronLeft, ChevronRight } from 'lucide-react'
+import { CalendarPlus, ChevronLeft, ChevronRight, Download } from 'lucide-react'
+import { downloadMonth } from '@/components/hr-attendance'
 import { cancelLeaveAction } from '@/app/hr-leave-actions'
 import { LeaveApplyForm, leaveDates, STATUS_LABEL, STATUS_TONE } from '@/components/hr-leave-form'
 import { useNavRouter } from '@/components/nav-progress'
@@ -111,6 +112,7 @@ export function HrMyPanel({ d, report, corrections, top, phone }: { d: MyHr; rep
           <div><h2>{monthName(d.month)}</h2><span>Point at a day for its times. Weekly off, holidays and leaves are never absent.</span></div>
           <div className="row-actions">
             <button type="button" className="filter-button icon-only" aria-label="Previous month" onClick={() => go(shiftMonth(d.month, -1))}><ChevronLeft size={16} /></button>
+            <button type="button" className="filter-button" disabled={pending} onClick={() => start(async () => { const e = await downloadMonth(d.me, d.month); if (e) notify(e) })}><Download size={14} /> Download month</button>
             {d.month !== d.today.slice(0, 7) && <button type="button" className="filter-button" onClick={() => go(d.today.slice(0, 7))}>This month</button>}
             <button type="button" className="filter-button icon-only" aria-label="Next month" onClick={() => go(shiftMonth(d.month, 1))}><ChevronRight size={16} /></button>
           </div>
@@ -121,8 +123,9 @@ export function HrMyPanel({ d, report, corrections, top, phone }: { d: MyHr; rep
           <Stat value={t.absent} tone={t.absent ? 'text-red' : ''} label="Absent" />
           <Stat value={t.leave} label="Leave days" />
           <Stat value={t.late} tone={t.late ? 'text-amber' : ''} label="Late days" />
-          <Stat value={t.deductionMins ? duration(t.deductionMins) : '0 min'} tone={t.deductionMins ? 'text-red' : ''} label="Time deducted (late + left early)" />
+          <Stat value={t.deductionMins ? duration(t.deductionMins) : '0 min'} tone={t.deductionMins ? 'text-red' : ''} label="Time deducted (late + left early + over short leave)" />
           <Stat value={duration(t.workedMins)} label="Hours worked" />
+          {t.awayMins > 0 && <Stat value={duration(t.awayMins)} label="Short leave (taken off hours worked)" />}
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 6 }}>
           {WEEK.map((w) => <div key={w} style={{ textAlign: 'center', fontSize: 12, fontWeight: 700, color: '#64748b' }}>{w}</div>)}
@@ -130,6 +133,8 @@ export function HrMyPanel({ d, report, corrections, top, phone }: { d: MyHr; rep
           {d.days.map((x) => {
             const tip = [x.type || 'Upcoming', x.holiday ? `Holiday: ${x.holiday}` : '', `Shift ${formatShift(x.shift)}${x.shift.custom ? ' (special)' : ''}`,
               x.checkIn ? `In ${ampm(x.checkIn)} (${inRemark(x.timing)})` : '', x.checkOut ? `Out ${ampm(x.checkOut)} (${outRemark(x.timing)})` : '',
+              ...x.shortLeaves.map((s) => `Short leave: out ${ampm(s.out)}${s.back ? `, back ${ampm(s.back)}` : ', not back'}`),
+              x.awayMins ? `Short leave ${duration(x.awayMins)} (off hours worked)` : '', x.workedMins ? `Worked ${duration(x.workedMins)}` : '',
               x.deductionMins ? `Deducted ${duration(x.deductionMins)}` : '', x.presentReason ? `Marked present: ${x.presentReason}` : ''].filter(Boolean).join(' · ')
             return (
               <div key={x.day} title={tip} style={{ minHeight: 74, borderRadius: 10, padding: 6, background: TONE_BG[x.tone], border: x.day === d.today ? '2px solid #4a4af4' : '1px solid #e2e8f0', fontSize: 11.5, display: 'grid', alignContent: 'start', gap: 2 }}>
@@ -137,6 +142,7 @@ export function HrMyPanel({ d, report, corrections, top, phone }: { d: MyHr; rep
                 {x.type && <span style={{ color: TONE_INK[x.tone], fontWeight: 600 }}>{x.type}</span>}
                 {x.checkIn && <span>In {ampm(x.checkIn)}</span>}
                 {x.checkOut && <span>Out {ampm(x.checkOut)}</span>}
+                {x.awayMins > 0 && <span style={{ color: '#7c3aed' }}>Short leave {duration(x.awayMins)}</span>}
                 {x.deductionMins > 0 && <span style={{ color: '#b91c1c' }}>-{duration(x.deductionMins)}</span>}
                 {x.shift.custom && <span style={{ color: '#64748b' }}>{formatShift(x.shift)}</span>}
               </div>

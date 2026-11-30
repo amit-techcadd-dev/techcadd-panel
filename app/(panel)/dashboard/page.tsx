@@ -41,7 +41,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   })
   // anyone with an active HR profile: "Mark today's attendance" from their own panel (the face saved once at the tablet)
   const att = d.mine?.profile.isActive ? await withSystem((sys) => phoneAttendanceState(sys, actor.userId)).catch(() => null) : null
-  const markToday = att && d.mine ? { checkIn: d.mine.todayRec?.checkIn ?? null, checkOut: d.mine.todayRec?.checkOut ?? null, ...att } : null
+  const markToday = att && d.mine ? { checkIn: d.mine.todayRec?.checkIn ?? null, checkOut: d.mine.todayRec?.checkOut ?? null, ...att, short: { now: d.mine.shortNow, today: d.mine.shortToday, left: d.mine.shortLeave.left, allowed: d.mine.shortLeave.allowed } } : null
   return <Screen name="dashboard"
     home={{ sections: d.home, roleLabel: b.user.roleLabel }}
     dashboard={{ data: d.dash, firstName: b.user.name.split(' ')[0], scopeLabel: actor.branchId || !b.isSuper ? b.user.branchName : 'All branches', canAddEnquiry: ok('create', 'enquiry'), alerts: d.alerts, mine: d.mine, branches: d.branches, trend: d.trend, markToday }} />

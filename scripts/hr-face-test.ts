@@ -15,7 +15,9 @@ import { countedRecord } from '../modules/hr/days'
 import { leavesBetween } from '../modules/hr/core'
 import { todayIST } from '../lib/ist'
 import { myHr } from '../modules/hr/my'
-import { confirmLocation, deviceStatus, enrolFace, faceList, faceStatus, facePeople, faceTap, myPendingConfirm, publicBranches, publicDeviceStatus, phoneTap, rekeyTablet, removeFace, requestDevice, requestTabletPublic, saveBranchGeo, setDevice, tabletLoginCheck } from '../modules/hr/face'
+import { employeeMonth, employeeMonthSheet } from '../modules/hr/attendance'
+import { shortLeaveLeft } from '../modules/hr/core'
+import { confirmLocation, deviceStatus, enrolFace, faceList, faceStatus, facePeople, faceTap, myPendingConfirm, phoneShortLeave, publicBranches, publicDeviceStatus, phoneTap, rekeyTablet, removeFace, requestDevice, requestTabletPublic, saveBranchGeo, setDevice, tabletLoginCheck } from '../modules/hr/face'
 
 if (!/127\.0\.0\.1:5544|localhost:5544/.test(process.env.DATABASE_URL ?? '')) throw new Error('Refusing to run: DATABASE_URL is not the local dev database (127.0.0.1:5544)')
 process.env.MESSAGES = 'off'
@@ -299,6 +301,45 @@ async function main() {
       const pAgain = await phoneTap(tx, emp(u5), { action: 'out', descriptor: again(f5), liveness: live, ...near }, pic)
       const pics = (await tx.execute(sql`select 1 from hr_attendance_photos where user_id = ${u5.id}`)).rows.length
       check('Phone: again after checking out: nothing saved, no extra picture kept', !pAgain.ok && pics === 1, `${pAgain.message} ${pics}`)
+
+      // ---- short leave from the employee's own login (0158): out and back saved with the time, the time away counted
+      const slFar = await phoneShortLeave(tx, emp(u7), { action: 'out', lat: 30.7136, lng: 76.7179, accuracy: 10 })
+      check('Own-login short leave: from outside the branch: refused', !slFar.ok && /from the branch/.test(slFar.message), slFar.message)
+      const slNotIn = await phoneShortLeave(tx, emp(u6), { action: 'back', ...near })
+      check('…"I am back" without being out: refused', !slNotIn.ok && /not out on a short leave/.test(slNotIn.message), slNotIn.message)
+      const slOut = await phoneShortLeave(tx, emp(u7), { action: 'out', ...near })
+      const [o7] = (await tx.execute<{ hours: string; via: string; out_lat: number }>(sql`select hours, via, out_lat from hr_short_leaves where user_id = ${u7.id} and back_at is null`)).rows
+      check('…out: the time saved, from their own login, with the place, allowed up to the hours left (2)', slOut.ok && o7?.via === 'phone' && Number(o7.hours) === 2 && o7.out_lat === 30.705, slOut.message)
+      const slTwice = await phoneShortLeave(tx, emp(u7), { action: 'out', ...near })
+      check('…out again while out: refused', !slTwice.ok && /already/.test(slTwice.message), slTwice.message)
+      // went out an hour ago (1 pm out, 2 pm back)
+      await tx.execute(sql`reset role`)
+      await tx.execute(sql`update hr_short_leaves set out_at = now() - interval '60 minutes' where user_id = ${u7.id} and back_at is null`)
+      await asSys(tx)
+      const slBack = await phoneShortLeave(tx, emp(u7), { action: 'back', ...near })
+      const [b7] = (await tx.execute<{ hours: string; back_lat: number }>(sql`select hours, back_lat from hr_short_leaves where user_id = ${u7.id} and back_at is not null`)).rows
+      check('…back after an hour: 1 hour counted (the time actually away), nothing over', slBack.ok && slBack.awayMins === 60 && slBack.overstayMins === 0 && Number(b7?.hours) === 1 && b7.back_lat === 30.705, slBack.message)
+      check('…1 hour of the month’s 2 left', (await shortLeaveLeft(tx, { userId: u7.id, branchId: a.id }, todayIST())).left === 1)
+      // out again for 100 minutes with 1 hour left, and checks out without coming back: ended at the check-out, 40 min over
+      await phoneShortLeave(tx, emp(u7), { action: 'out', ...near })
+      await tx.execute(sql`reset role`)
+      await tx.execute(sql`update hr_short_leaves set out_at = now() - interval '100 minutes' where user_id = ${u7.id} and back_at is null`)
+      await tx.update(hrAttendance).set({ checkIn: '00:00:01' }).where(sql`${hrAttendance.userId} = ${u7.id}`)
+      await asSys(tx)
+      const coOut = await phoneTap(tx, emp(u7), { action: 'out', descriptor: again(f7), liveness: live, ...near }, pic)
+      const left7 = (await tx.execute<{ hours: string; back_at: Date | null }>(sql`select hours, back_at from hr_short_leaves where user_id = ${u7.id} order by out_at desc limit 1`)).rows[0]
+      check('…checking out while out ends the short leave at the check-out, within the hour left', coOut.ok && !!left7?.back_at && Number(left7.hours) === 1, coOut.message)
+      await as(tx, ho)
+      const mon7 = await employeeMonth(tx, ho, u7.id, todayIST().slice(0, 7))
+      const d7 = mon7.rows.find((x) => x.day === todayIST())!
+      check('Staff Attendance: 2 h 40 min away comes off the hours worked, the 40 min over is deducted', d7.info.awayMins === 160 && d7.info.overstayMins === 40 && d7.info.deductionMins >= 40 && d7.shortLeaves.length === 2 && d7.shortLeaves.every((x) => x.via === 'phone' && !!x.back), JSON.stringify(d7.info))
+      const sheet7 = await employeeMonthSheet(tx, ho, u7.id, todayIST().slice(0, 7))
+      check('Download month: the employee’s sheet with the totals and the short leaves', /Short leave time away \(taken off hours worked\),2h 40m/.test(sheet7.csv) && /Over short leave \(deducted\),40 min/.test(sheet7.csv) && sheet7.name.startsWith('attendance_HRTF-7_'), sheet7.csv.split('\r\n').slice(26, 32).join(' | '))
+      await as(tx, emp(u6))
+      await throws(tx, 'Download month: another employee’s needs "Download" (staff:export)', () => employeeMonthSheet(tx, emp(u6), u7.id, todayIST().slice(0, 7)), /Forbidden/)
+      const own6 = await employeeMonthSheet(tx, emp(u6), u6.id, todayIST().slice(0, 7))
+      check('…one’s own month: always', own6.csv.includes('Employee Code,HRTF-6'))
+      await asSys(tx)
 
       // cookies cleared on the tablet: its own login signs in again and the same tablet gets a new key
       const nk = await rekeyTablet(tx, tu.id)

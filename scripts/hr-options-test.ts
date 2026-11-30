@@ -49,6 +49,20 @@ async function main() {
   const noShow = dayInfo({ day: '2031-06-04', today: '2031-06-05', rec: null, shift, weeklyOff: [0], leave: { kind: 'paid', halfDay: false, hours: 2 } })
   check('…an hours leave is not a day off: not coming in is still Absent', noShow.type === 'Absent', noShow.type)
 
+  // short leave (0158): out at 1 pm, back at 2 pm - the hour away comes off the hours worked, still a Full Day
+  const sl = (out: string, back: string | null, hours: number) => ({ out, back, hours })
+  const full = { checkIn: '09:00:00', checkOut: '18:00:00' }
+  const one = dayInfo({ day: '2031-06-04', today: '2031-06-05', rec: full, shift, weeklyOff: [0], leave: { kind: 'paid', halfDay: false, hours: 1 }, shortLeaves: [sl('13:00', '14:00', 1)] })
+  check('short leave 1 pm to 2 pm: 8 h worked (9 h less the hour away), nothing deducted, Full Day', one.workedMins === 480 && one.awayMins === 60 && one.deductionMins === 0 && one.type === 'Full Day', JSON.stringify(one))
+  const over = dayInfo({ day: '2031-06-04', today: '2031-06-05', rec: full, shift, weeklyOff: [0], leave: { kind: 'paid', halfDay: false, hours: 1 }, shortLeaves: [sl('13:00', '14:30', 1)] })
+  check('…back at 2:30 with 1 hour: 90 min away, 30 min over is deducted', over.workedMins === 450 && over.overstayMins === 30 && over.deductionMins === 30, JSON.stringify(over))
+  const usedUp = dayInfo({ day: '2031-06-04', today: '2031-06-05', rec: { checkIn: '09:30:00', checkOut: '18:00:00' }, shift, weeklyOff: [0], leave: { kind: 'paid', halfDay: false, hours: 1 }, shortLeaves: [sl('13:00', '14:00', 1)] })
+  check('…the hour spent away does not also excuse coming 30 min late', usedUp.timing.lateMins === 30 && usedUp.deductionMins === 30, JSON.stringify(usedUp.timing))
+  const spare = dayInfo({ day: '2031-06-04', today: '2031-06-05', rec: { checkIn: '09:30:00', checkOut: '18:00:00' }, shift, weeklyOff: [0], leave: { kind: 'paid', halfDay: false, hours: 2 }, shortLeaves: [sl('13:00', '14:00', 2)] })
+  check('…2 hours chosen, 1 spent away: the other hour still excuses being late', spare.timing.lateMins === 0 && spare.deductionMins === 0, JSON.stringify(spare.timing))
+  const noBack = dayInfo({ day: '2031-06-04', today: '2031-06-05', rec: { checkIn: '09:00:00', checkOut: '17:00:00' }, shift, weeklyOff: [0], leave: { kind: 'paid', halfDay: false, hours: 1 }, shortLeaves: [sl('16:00', null, 1)] })
+  check('…not back, checked out at 5 pm: away until the check-out', noBack.awayMins === 60 && noBack.workedMins === 420, JSON.stringify(noBack))
+
   // the weekly report of the week Mon 2031-06-02 .. Sun 06-08 is due Mon 06-09 12:00 noon India time
   const wk = '2031-06-02'
   const before = reportLateness(wk, null, new Date('2031-06-09T11:59:00+05:30')), after = reportLateness(wk, null, new Date('2031-06-09T12:01:00+05:30'))

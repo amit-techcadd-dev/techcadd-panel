@@ -6,7 +6,7 @@ import { useEffect, useState, useTransition } from 'react'
 import { usePathname } from 'next/navigation'
 import { CalendarDays, ChevronLeft, ChevronRight, Clock, Download, MapPin, Pencil, Settings2, Trash2, UserCheck, Undo2 } from 'lucide-react'
 import {
-  addHolidayAction, attendanceSheetAction, deleteDayAction, deleteHolidayAction, editTimesAction, employeeMonthAction, manualTapAction, markPresentAction, resetAttendanceAction, saveHrRulesAction,
+  addHolidayAction, attendanceSheetAction, deleteDayAction, deleteHolidayAction, editTimesAction, employeeMonthAction, employeeMonthSheetAction, manualTapAction, markPresentAction, resetAttendanceAction, saveHrRulesAction,
 } from '@/app/hr-attendance-actions'
 import { saveBranchGeoAction } from '@/app/hr-face-actions'
 import { DateInput } from '@/components/date-input'
@@ -126,12 +126,12 @@ export function HrAttendancePanel({ report: r, branches, isSuper, can, core = []
             <tbody>
               {rows.map((x) => {
                 const t = x.info.timing
-                const notes = [x.holiday, x.presentReason && `Marked present: ${x.presentReason}`, x.editReason && `Times edited${x.editedByName ? ` by ${x.editedByName}` : ''}: ${x.editReason}`, ...x.shortLeaves.map((sl) => `Short leave ${sl.hours} h: out ${ampm(sl.out)}, ${sl.back ? `back ${ampm(sl.back)}${sl.overstayMins ? ` (${sl.overstayMins} min late)` : ''}` : 'not back yet'}`)].filter(Boolean).join(' · ')
+                const notes = [x.holiday, x.presentReason && `Marked present: ${x.presentReason}`, x.editReason && `Times edited${x.editedByName ? ` by ${x.editedByName}` : ''}: ${x.editReason}`, ...x.shortLeaves.map(slNote)].filter(Boolean).join(' · ')
                 const mayPresent = can.present && !x.checkIn && !x.markedPresent && (x.info.type === 'Absent' || x.info.tone === 'leave' || x.info.type === 'Not In Yet')
                 return (
                   <tr key={`${x.userId}-${x.day}`}>
                     <td style={{ whiteSpace: 'nowrap' }}>{fmtDay(x.day)}</td>
-                    <td><strong>{x.name}</strong><small>{x.empCode}{x.department ? ` · ${x.department}` : ''}</small></td>
+                    <td><button type="button" className="link-button" style={{ fontWeight: 700, textAlign: 'left' }} title="Month, totals and download" onClick={() => setCalendar({ userId: x.userId, name: x.name })}>{x.name}</button><small>{x.empCode}{x.department ? ` · ${x.department}` : ''}</small></td>
                     {multiBranch && <td>{x.branch}</td>}
                     <td style={{ whiteSpace: 'nowrap' }}>{formatShift(x.shift)}{x.shift.custom && <small>Special shift</small>}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>{x.checkIn ? <><strong>{ampm(x.checkIn)}</strong><small>{SOURCE[x.inSource ?? ''] ?? ''}</small></> : '—'}</td>
@@ -141,7 +141,7 @@ export function HrAttendancePanel({ report: r, branches, isSuper, can, core = []
                       {t.hasOut && <div className={t.earlyLeaveMins ? 'text-red' : t.overtimeMins ? 'text-green' : ''}>{outRemark(t)}</div>}
                       {!t.hasIn && '—'}
                     </td>
-                    <td>{x.info.workedMins ? duration(x.info.workedMins) : '—'}</td>
+                    <td>{x.info.workedMins ? duration(x.info.workedMins) : '—'}{x.info.awayMins > 0 && <small>after {duration(x.info.awayMins)} short leave</small>}</td>
                     <td className={x.info.deductionMins ? 'text-red' : ''}>{x.info.deductionMins ? duration(x.info.deductionMins) : '—'}</td>
                     <td title={notes || undefined}>{x.info.type ? <Pill tone={x.info.tone}>{x.info.type}</Pill> : '—'}{notes && <small style={{ maxWidth: 200, whiteSpace: 'normal' }}>{notes}</small>}</td>
                     <td><Where row={x} /></td>
@@ -165,7 +165,7 @@ export function HrAttendancePanel({ report: r, branches, isSuper, can, core = []
 
       {editing && <EditTimes row={editing} isSuper={isSuper} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m); router.refresh() }} />}
       {presenting && <MarkPresent row={presenting.row} undo={presenting.undo} canApprove={can.approve} onClose={() => setPresenting(null)} onDone={(m) => { setPresenting(null); notify(m); router.refresh() }} />}
-      {calendar && <MonthCalendar userId={calendar.userId} name={calendar.name} start={r.to.slice(0, 7)} onClose={() => setCalendar(null)} />}
+      {calendar && <MonthCalendar userId={calendar.userId} name={calendar.name} start={r.to.slice(0, 7)} canExport={can.export} onClose={() => setCalendar(null)} />}
       {core.length > 0 && (
         <div className="panel" style={{ padding: 14, marginTop: 14 }}>
           <div className="panel-header" style={{ padding: 0, marginBottom: 8 }}><div><h2>Under admin · today</h2><span>Employees head office looks after: only whether they are in today ({core.filter((c) => c.present).length} of {core.length}).</span></div></div>
@@ -280,9 +280,24 @@ function ManualTap({ employees, onClose, onDone }: { employees: AttReport['emplo
   )
 }
 
+/** A short leave in words: out, back, the time away and any time past its hours. */
+export const slNote = (sl: { hours: number; out: string; back: string | null; overstayMins: number; awayMins: number | null; via: string }) =>
+  `Short leave${sl.via === 'phone' ? ' (own login)' : ' (tablet)'}: out ${ampm(sl.out)}, ${sl.back ? `back ${ampm(sl.back)} · ${duration(sl.awayMins ?? 0)} away${sl.overstayMins ? `, ${duration(sl.overstayMins)} over (deducted)` : ''}` : 'not back yet'}`
+
+/** Downloads one employee's month as a detailed sheet (CSV, opens in Excel). */
+export async function downloadMonth(userId: string, ym: string): Promise<string | null> {
+  const res = await employeeMonthSheetAction(userId, ym)
+  if (!res.ok) return res.error
+  const url = URL.createObjectURL(new Blob([res.data!.csv], { type: 'text/csv;charset=utf-8' }))
+  const a = document.createElement('a'); a.href = url; a.download = res.data!.name; document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  return null
+}
+
 function shiftYm(ym: string, n: number) { const [y, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7) }
 
-export function MonthCalendar({ userId, name, start: first, onClose }: { userId: string; name: string; start: string; onClose: () => void }) {
+export function MonthCalendar({ userId, name, start: first, onClose, canExport = false }: { userId: string; name: string; start: string; onClose: () => void; canExport?: boolean }) {
+  const [dl, startDl] = useTransition()
   const [ym, setYm] = useState(first)
   const [data, setData] = useState<Month | null>(null)
   const [err, setErr] = useState('')
@@ -297,7 +312,10 @@ export function MonthCalendar({ userId, name, start: first, onClose }: { userId:
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
         <button type="button" className="filter-button icon-only" aria-label="Previous month" onClick={() => load(shiftYm(ym, -1))}><ChevronLeft size={15} /></button>
         <strong>{label}{loading ? ' …' : ''}</strong>
-        <button type="button" className="filter-button icon-only" aria-label="Next month" onClick={() => load(shiftYm(ym, 1))}><ChevronRight size={15} /></button>
+        <div className="row-actions">
+          {canExport && <button type="button" className="filter-button" disabled={dl} onClick={() => startDl(async () => { const e = await downloadMonth(userId, ym); if (e) setErr(e) })}><Download size={14} /> {dl ? 'Preparing…' : 'Download month'}</button>}
+          <button type="button" className="filter-button icon-only" aria-label="Next month" onClick={() => load(shiftYm(ym, 1))}><ChevronRight size={15} /></button>
+        </div>
       </div>
       <Err msg={err} />
       {data && (
@@ -314,6 +332,7 @@ export function MonthCalendar({ userId, name, start: first, onClose }: { userId:
                   {x.info.type && <span style={{ fontWeight: 700 }}>{x.info.type}</span>}
                   {x.checkIn && <span>In {ampm(x.checkIn)}</span>}
                   {x.checkOut && <span>Out {ampm(x.checkOut)}</span>}
+                  {x.info.awayMins > 0 && <span style={{ color: '#7c3aed' }}>Short leave {duration(x.info.awayMins)}</span>}
                   {x.info.deductionMins > 0 && <span style={{ color: '#b91c1c' }}>−{duration(x.info.deductionMins)}</span>}
                 </div>
               )

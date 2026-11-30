@@ -4,11 +4,11 @@
 import { and, between, eq, inArray, sql } from 'drizzle-orm'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { audit } from '@/lib/audit'
-import { branches, hrAttendance, hrAttendancePhotos, hrEmployees, hrHolidays, hrLeaves, hrSettings, hrShortLeaves, users } from '@/lib/db/schema'
+import { branches, hrAttendance, hrAttendancePhotos, hrEmployees, hrHolidays, hrLeaves, hrSettings, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
-import { branchRules, countedFrom, findEmployee, holidaysBetween, leavesBetween, recordTap, shiftDaysBetween, type HrRules, type TapResult } from './core'
-import { ampm, countedRecord, daysBetween, dayInfo, duration, normalizeCard, formatShift, inRemark, leaveDays, outRemark, shiftFor, weekday, type DayInfo, type LeaveOnDay, type Shift } from './days'
+import { branchRules, countedFrom, findEmployee, holidaysBetween, leavesBetween, recordTap, shiftDaysBetween, shortLeavesBetween, type HrRules, type TapResult } from './core'
+import { ampm, countedRecord, daysBetween, dayInfo, duration, shortAway, normalizeCard, formatShift, inRemark, leaveDays, outRemark, shiftFor, weekday, type DayInfo, type LeaveOnDay, type Shift } from './days'
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 const UUID = /^[0-9a-f-]{36}$/i
@@ -30,7 +30,7 @@ export type AttRow = {
   inPhotoId: string | null; outPhotoId: string | null
   markedPresent: boolean; presentReason: string | null; editReason: string | null; editedAt: string | null; editedByName: string | null
   /** short leaves that day (0152): hours, out and back (HH:MM, India time), minutes later than the hours */
-  shortLeaves: { hours: number; out: string; back: string | null; overstayMins: number }[]
+  shortLeaves: { hours: number; out: string; back: string | null; overstayMins: number; awayMins: number | null; via: string }[]
   leave: LeaveOnDay; holiday: string | null; info: DayInfo
   /** a card tap's phone confirmation: waiting, confirmed, or lapsed (no longer counts); null = nothing to confirm */
   confirm: { in: ConfirmState; out: ConfirmState }
@@ -80,16 +80,8 @@ export async function buildRows(tx: Tx, emps: HrEmployeeLite[], from: string, to
   const ids = emps.map((e) => e.userId)
   const recs = await tx.select().from(hrAttendance).where(and(inArray(hrAttendance.userId, ids), between(hrAttendance.day, from, to)))
   const byKey = new Map(recs.map((r) => [`${r.userId}|${String(r.day)}`, r]))
-  const shorts = await tx.select().from(hrShortLeaves).where(and(inArray(hrShortLeaves.userId, ids), between(hrShortLeaves.day, from, to))).orderBy(hrShortLeaves.outAt)
-  const hm = (d: Date) => new Date(d.getTime() + 330 * 60_000).toISOString().slice(11, 16)
-  const shortBy = new Map<string, AttRow['shortLeaves']>()
-  for (const x of shorts) {
-    const k = `${x.userId}|${String(x.day)}`
-    const away = x.backAt ? Math.round((x.backAt.getTime() - x.outAt.getTime()) / 60_000) : null
-    const list = shortBy.get(k) ?? []
-    list.push({ hours: Number(x.hours), out: hm(x.outAt), back: x.backAt ? hm(x.backAt) : null, overstayMins: away === null ? 0 : Math.max(0, away - Number(x.hours) * 60) })
-    shortBy.set(k, list)
-  }
+  // short leaves (tablet or their own login): out, back, the time away and past their hours
+  const shortRaw = await shortLeavesBetween(tx, ids, from, to)
   const editors = [...new Set(recs.map((r) => r.editedBy).filter((x): x is string => !!x))]
   const editorName = new Map(editors.length ? (await tx.execute<{ id: string; name: string }>(sql`select u as id, app_task_name(u) as name from unnest(${`{${editors.join(',')}}`}::uuid[]) as u`)).rows.map((x) => [x.id, x.name]) : [])
   const [leaves, specials] = await Promise.all([leavesBetween(tx, ids, from, to), shiftDaysBetween(tx, ids, from, to)])
@@ -107,13 +99,15 @@ export async function buildRows(tx: Tx, emps: HrEmployeeLite[], from: string, to
       // a card tap never confirmed from the phone in time does not count
       const rec = countedRecord(r)
       const br = rules.get(e.branchId)!
-      const info = dayInfo({ day, today, rec, shift, weeklyOff: br.weeklyOff, graceMins: br.graceMins, holiday, leave, joined: countedFrom(e.since, br.attendanceFrom), exited: e.exitDate })
+      const sl = shortRaw.get(`${e.userId}|${day}`) ?? []
+      const info = dayInfo({ day, today, rec, shift, weeklyOff: br.weeklyOff, graceMins: br.graceMins, holiday, leave, joined: countedFrom(e.since, br.attendanceFrom), exited: e.exitDate, shortLeaves: sl })
       rows.push({
         userId: e.userId, name: e.name, empCode: e.empCode, department: e.department, branchId: e.branchId, branch: e.branch,
         day, weekday: WEEKDAYS[weekday(day)], shift,
         checkIn: r?.checkIn ?? null, checkOut: r?.checkOut ?? null, inSource: r?.inSource ?? null, outSource: r?.outSource ?? null,
         inLoc: r ? loc(r.inLat, r.inLng) : null, outLoc: r ? loc(r.outLat, r.outLng) : null, inPhotoId: r?.inPhotoId ?? null, outPhotoId: r?.outPhotoId ?? null,
-        markedPresent: !!r?.markedPresent, presentReason: r?.presentReason ?? null, editReason: r?.editReason ?? null, editedAt: r?.editedAt ? r.editedAt.toISOString() : null, editedByName: r?.editedBy ? editorName.get(r.editedBy) ?? null : null, shortLeaves: shortBy.get(`${e.userId}|${day}`) ?? [],
+        markedPresent: !!r?.markedPresent, presentReason: r?.presentReason ?? null, editReason: r?.editReason ?? null, editedAt: r?.editedAt ? r.editedAt.toISOString() : null, editedByName: r?.editedBy ? editorName.get(r.editedBy) ?? null : null, shortLeaves: sl.map((x) => { const a = shortAway([x], rec?.checkOut); const ended = !!x.back || !!rec?.checkOut
+          return { hours: x.hours, out: x.out, back: x.back ?? (ended ? rec!.checkOut!.slice(0, 5) : null), via: x.via, awayMins: ended ? a.awayMins : null, overstayMins: ended ? a.overstayMins : 0 } }),
         leave, holiday, info,
         confirm: { in: r ? confirmState(r.inConfirmBy, r.inConfirmedAt) : null, out: r ? confirmState(r.outConfirmBy, r.outConfirmedAt) : null },
       })
@@ -478,10 +472,85 @@ export async function attendanceSheet(tx: Tx, actor: Actor, p: Parameters<typeof
     x.day, x.weekday, x.branch, x.empCode, x.name, x.department ?? '', formatShift(x.shift), x.shift.custom ? 'Special' : 'Default',
     ampm(x.checkIn), x.inSource ?? '', ampm(x.checkOut), x.outSource ?? '', x.info.type || '',
     x.info.timing.hasIn ? x.info.timing.lateMins : '', inRemark(x.info.timing), x.info.timing.hasOut ? x.info.timing.earlyLeaveMins : '', x.info.timing.hasOut ? x.info.timing.overtimeMins : '', outRemark(x.info.timing),
-    x.info.workedMins ? duration(x.info.workedMins) : '', x.info.deductionMins, [x.holiday, x.presentReason && `Present: ${x.presentReason}`, x.editReason && `Edited: ${x.editReason}`].filter(Boolean).join('; '),
+    x.info.workedMins ? duration(x.info.workedMins) : '', x.info.deductionMins, [x.holiday, x.presentReason && `Present: ${x.presentReason}`, x.editReason && `Edited: ${x.editReason}`,
+      ...x.shortLeaves.map((sl) => `Short leave ${ampm(sl.out)} - ${sl.back ? ampm(sl.back) : 'not back'}${sl.awayMins ? ` (${duration(sl.awayMins)} away${sl.overstayMins ? `, ${duration(sl.overstayMins)} over` : ''})` : ''}`)].filter(Boolean).join('; '),
   ])
   await audit(tx, actor, { action: 'export', entity: 'hr_attendance', after: { from: r.from, to: r.to, branchId: r.branchId, rows: lines.length } })
   return { csv: '﻿' + [SHEET_HEADER, ...lines].map((l) => l.map(csvCell).join(',')).join('\r\n'), name: `staff-attendance_${r.from}_to_${r.to}.csv` }
+}
+
+const VIA: Record<string, string> = { reader: 'Card reader', kiosk: 'Kiosk', manual: 'By hand', edit: 'Edited', face: 'Tablet', phone: 'Own login (phone)' }
+const mapLink = (l: { lat: number; lng: number } | null) => (l ? `https://maps.google.com/?q=${l.lat.toFixed(6)},${l.lng.toFixed(6)}` : '')
+const hrs = (m: number) => (m ? duration(m) : '')
+
+/**
+ * One employee's month as a sheet (Staff Attendance -> the employee's month -> Download; My HR -> Download my month):
+ * who and the month, the month's totals, then every day - shift, status, in / out with how and where, late, early,
+ * overtime, each short leave (out, back, time away, over), hours worked, time deducted, leave, holiday and remarks.
+ * The employee themself, or staff with "Download" (staff:export).
+ */
+export async function employeeMonthSheet(tx: Tx, actor: Actor, userId: string, ym: string) {
+  if (userId !== actor.userId) assertCan(actor, 'export', 'staff')
+  const m = await employeeMonth(tx, actor, userId, ym)
+  const e = m.employee
+  const past = m.rows.filter((x) => x.day <= m.today)
+  const sum = (f: (x: AttRow) => number) => past.reduce((n, x) => n + f(x), 0)
+  const count = (f: (x: AttRow) => boolean) => past.filter(f).length
+  const shortList = past.flatMap((x) => x.shortLeaves)
+  const label = new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  const working = count((x) => x.info.type !== 'Weekly Off' && x.info.type !== 'Holiday' && x.info.type !== '')
+  const lines: unknown[][] = [
+    ['Attendance', label],
+    ['Employee', e.name], ['Employee Code', e.empCode], ['Branch', e.branch], ['Designation', e.designation ?? ''], ['Department', e.department ?? ''],
+    ['Shift', formatShift(shiftFor(e, null))], ['Counted up to', m.today < m.to ? m.today : m.to],
+    [],
+    ['Summary'],
+    ['Working days', working],
+    ['Present days', m.summary.present],
+    ['Full days', count((x) => x.info.type === 'Full Day')],
+    ['Half days', count((x) => x.info.type === 'Half Day')],
+    ['Short days', count((x) => x.info.type === 'Short Day')],
+    ['No check-out', count((x) => x.info.type === 'No Check-Out')],
+    ['Marked present', count((x) => x.info.type === 'Marked Present')],
+    ['Absent', m.summary.absent],
+    ['Paid leave days', count((x) => x.info.type === 'Paid Leave') + count((x) => x.info.type === 'Half-Day Leave') * 0.5],
+    ['Unpaid leave days', count((x) => x.info.type === 'Unpaid Leave')],
+    ['Weekly off days', count((x) => x.info.type === 'Weekly Off')],
+    ['Holidays', count((x) => x.info.type === 'Holiday')],
+    ['Late days', m.summary.late],
+    ['Late (total)', hrs(sum((x) => x.info.timing.lateMins))],
+    ['Left early days', count((x) => x.info.timing.earlyLeaveMins > 0)],
+    ['Left early (total)', hrs(sum((x) => x.info.timing.earlyLeaveMins))],
+    ['Overtime (total)', hrs(sum((x) => x.info.timing.overtimeMins))],
+    ['Short leaves taken', shortList.length],
+    ['Short leave time away (taken off hours worked)', hrs(sum((x) => x.info.awayMins))],
+    ['Over short leave (deducted)', hrs(sum((x) => x.info.overstayMins))],
+    ['Hours worked', hrs(sum((x) => x.info.workedMins)) || '0 min'],
+    ['Time deducted (late + left early + over short leave)', hrs(m.summary.deductionMins) || '0 min'],
+    ['Time deducted (minutes)', m.summary.deductionMins],
+    [],
+    ['Date', 'Day', 'Shift', 'Status', 'Check In', 'In Via', 'In Location', 'Check Out', 'Out Via', 'Out Location', 'Late (min)', 'Arrival', 'Early Leave (min)', 'Overtime (min)', 'Departure',
+      'Short Leaves', 'Short Leave Away (min)', 'Over Short Leave (min)', 'Worked', 'Worked (min)', 'Deducted (min)', 'Leave', 'Holiday', 'Remarks'],
+    ...m.rows.map((x) => {
+      const t = x.info.timing
+      return [
+        x.day, x.weekday, formatShift(x.shift) + (x.shift.custom ? ' (special)' : ''), x.info.type || (x.day > m.today ? 'Upcoming' : ''),
+        ampm(x.checkIn), x.checkIn ? VIA[x.inSource ?? ''] ?? x.inSource ?? '' : '', mapLink(x.inLoc),
+        ampm(x.checkOut), x.checkOut ? VIA[x.outSource ?? ''] ?? x.outSource ?? '' : '', mapLink(x.outLoc),
+        t.hasIn ? t.lateMins : '', inRemark(t), t.hasOut ? t.earlyLeaveMins : '', t.hasOut ? t.overtimeMins : '', outRemark(t),
+        x.shortLeaves.map((sl) => `${ampm(sl.out)} - ${sl.back ? ampm(sl.back) : 'not back'}${sl.via === 'phone' ? ' (own login)' : ' (tablet)'}`).join('; '),
+        x.info.awayMins || '', x.info.overstayMins || '',
+        x.info.workedMins ? duration(x.info.workedMins) : '', x.info.workedMins || '', x.info.deductionMins || '',
+        x.leave && !x.leave.hours ? `${x.leave.typeName ?? (x.leave.kind === 'paid' ? 'Paid leave' : 'Unpaid leave')}${x.leave.halfDay ? ' (half day)' : ''}` : x.leave?.hours ? `${x.leave.typeName ?? 'Leave'} ${x.leave.hours} h` : '',
+        x.holiday ?? '',
+        [x.presentReason && `Marked present: ${x.presentReason}`, x.editReason && `Times edited${x.editedByName ? ` by ${x.editedByName}` : ''}: ${x.editReason}`,
+          x.confirm.in === 'lapsed' ? 'Check-in location not confirmed' : '', x.confirm.out === 'lapsed' ? 'Check-out location not confirmed' : ''].filter(Boolean).join('; '),
+      ]
+    }),
+  ]
+  await audit(tx, actor, { action: 'export', entity: 'hr_attendance', entityId: userId, after: { month: ym, employee: true } })
+  const safe = `${e.empCode || e.name}`.replace(/[^A-Za-z0-9_-]+/g, '-')
+  return { csv: '﻿' + lines.map((l) => l.map(csvCell).join(',')).join('\r\n'), name: `attendance_${safe}_${ym}.csv` }
 }
 
 // ---- Kiosk ------------------------------------------------------------------------------------------------------

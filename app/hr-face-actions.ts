@@ -12,7 +12,7 @@ import { clientIpFrom } from '@/lib/client-ip'
 import { withSystem, withTenant } from '@/lib/db/withTenant'
 import { userMessage } from '@/lib/errors'
 import { underLimit } from '@/lib/redis'
-import { confirmLocation, rekeyTablet, deviceStatus, enrolFace, faceTap, phoneTap, publicDeviceStatus, removeFace, requestDevice, requestTabletPublic, saveBranchGeo, setDevice, type FaceTapResult, type PhoneTapResult } from '@/modules/hr/face'
+import { confirmLocation, rekeyTablet, deviceStatus, enrolFace, faceTap, phoneShortLeave, phoneTap, publicDeviceStatus, removeFace, requestDevice, requestTabletPublic, saveBranchGeo, setDevice, type FaceTapResult, type PhoneTapResult, type ShortLeaveResult } from '@/modules/hr/face'
 
 type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
@@ -178,4 +178,18 @@ export async function saveBranchGeoAction(p: { branchId: string; lat: number | n
   const r = await run(() => withTenant(actor, (tx) => saveBranchGeo(tx, actor, p)))
   if (r.ok) revalidatePath('/hr/attendance')
   return r
+}
+
+/** Short leave from the employee's own login: going out ("out") and back ("back"), with the location. */
+export async function phoneShortLeaveAction(input: { action: 'out' | 'back'; lat: number; lng: number; accuracy?: number | null }): Promise<ShortLeaveResult> {
+  const { actor } = await getActor()
+  try {
+    if (!(await underLimit(`short-leave:${actor.userId}`, 20, 3600))) return { ok: false, message: 'Too many tries. Try again later or ask HR.' }
+    const r = await withSystem((sys) => phoneShortLeave(sys, actor, input))
+    if (r.ok) { revalidatePath('/my-hr'); revalidatePath('/dashboard'); revalidatePath('/hr/attendance') }
+    return r
+  } catch (e) {
+    const zod = (e as { issues?: { message: string }[] }).issues
+    return { ok: false, message: zod?.[0]?.message ?? userMessage(e, 'Something went wrong. Please try again.', 'action.error') }
+  }
 }

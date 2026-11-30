@@ -2,22 +2,31 @@
 // leaves, marked present and special-day shifts all counted, days before joining blank), the month's totals, the
 // paid-leave balance and their leave applications. Needs no tick: only one's own rows are read (RLS).
 import { and, eq, sql } from 'drizzle-orm'
-import { hrAttendance, hrEmployees, hrLeaves, hrLeaveTypes, hrShiftDays, users } from '@/lib/db/schema'
+import { hrAttendance, hrEmployees, hrShiftDays, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
-import { branchRules, countedFrom, holidaysBetween, lapsed, shortLeaveLeft } from './core'
+import { branchRules, countedFrom, holidaysBetween, lapsed, leavesBetween, shortLeaveLeft, shortLeavesBetween, type ShortLeaveRow } from './core'
 import { countedRecord, dayInfo, daysBetween, leaveYearOf, shiftFor, shiftLength, type DayInfo, type LeaveOnDay, type Shift } from './days'
 import { lateCutDays, lateRuleFor, payrollRules } from './payroll'
 import { leaveBalances, listLeaves, typesFor, type Balance, type LeaveRow } from './leaves'
 
-export type MyDay = DayInfo & { day: string; checkIn: string | null; checkOut: string | null; shift: Shift; presentReason: string | null }
+export type MyDay = DayInfo & { day: string; checkIn: string | null; checkOut: string | null; shift: Shift; presentReason: string | null
+  /** short leaves that day: out, back (HH:MM) and the hours counted */
+  shortLeaves: ShortLeaveRow[] }
 /** lateCut: the days of pay the month's late days cost (the branch's late rules, or every N late days = half a day). */
-export type MyTotals = { full: number; half: number; short: number; absent: number; leave: number; late: number; deductionMins: number; workedMins: number; present: number; lateCut: number }
+/** awayMins: time out on short leave in the month (off the hours worked) */
+export type MyTotals = { full: number; half: number; short: number; absent: number; leave: number; late: number; deductionMins: number; workedMins: number; present: number; lateCut: number; awayMins: number }
 export type MyHr = {
   /** short leave this month (0152): hours allowed, used, left */
   shortLeave: { allowed: number; used: number; left: number }
+  /** out on a short leave right now (taken today, not back yet): since when (HH:MM) and how it was taken */
+  shortNow: { out: string; via: string } | null
+  /** today's short leaves */
+  shortToday: ShortLeaveRow[]
   profile: { name: string; email: string; empCode: string; cardUid: string | null; designation: string | null; department: string | null; joiningDate: string | null; shift: Shift; isActive: boolean }
   today: string; month: string
+  /** their own login (for Download month) */
+  me: string
   todayRec: { checkIn: string | null; checkOut: string | null } | null
   days: MyDay[]; totals: MyTotals; weeklyOff: number[]
   balance: Balance | null; leaves: LeaveRow[]
@@ -48,24 +57,24 @@ export async function myHr(tx: Tx, actor: Actor, month?: string | null): Promise
     inConfirmBy: hrAttendance.inConfirmBy, inConfirmedAt: hrAttendance.inConfirmedAt, outConfirmBy: hrAttendance.outConfirmBy, outConfirmedAt: hrAttendance.outConfirmedAt })
     .from(hrAttendance).where(and(eq(hrAttendance.userId, actor.userId), sql`${hrAttendance.day} BETWEEN ${from} AND ${to}`))
   const hol = await holidaysBetween(tx, p.branchId, from, to)
-  const leaves = await tx.select({ fromDay: hrLeaves.fromDay, toDay: hrLeaves.toDay, kind: hrLeaves.kind, halfDay: hrLeaves.halfDay, hours: hrLeaves.hours, typeName: hrLeaveTypes.name }).from(hrLeaves)
-    .innerJoin(hrLeaveTypes, eq(hrLeaveTypes.id, hrLeaves.leaveTypeId))
-    .where(and(eq(hrLeaves.userId, actor.userId), eq(hrLeaves.status, 'approved'), sql`${hrLeaves.fromDay} <= ${to} AND ${hrLeaves.toDay} >= ${from}`))
+  // approved leaves, with the hours of short leave taken (as Staff Attendance counts them)
+  const myLeaves = (await leavesBetween(tx, [actor.userId], from, to)).get(actor.userId) ?? new Map<string, NonNullable<LeaveOnDay>>()
+  const shorts = await shortLeavesBetween(tx, [actor.userId], from, today > to ? to : today)
+  const todayShorts = today >= from && today <= to ? shorts.get(`${actor.userId}|${today}`) ?? [] : (await shortLeavesBetween(tx, [actor.userId], today, today)).get(`${actor.userId}|${today}`) ?? []
   const specials = await tx.select({ day: hrShiftDays.day, shiftStart: hrShiftDays.shiftStart, shiftEnd: hrShiftDays.shiftEnd }).from(hrShiftDays)
     .where(and(eq(hrShiftDays.userId, actor.userId), sql`${hrShiftDays.day} BETWEEN ${from} AND ${to}`))
   const byDay = new Map(recs.map((r) => [String(r.day), r]))
-  const myLeaves = new Map<string, NonNullable<LeaveOnDay>>()
-  for (const l of leaves) for (const d of daysBetween(String(l.fromDay) < from ? from : String(l.fromDay), String(l.toDay) > to ? to : String(l.toDay))) { if (l.hours && myLeaves.has(d)) continue; myLeaves.set(d, { kind: l.kind as 'paid' | 'unpaid', halfDay: l.halfDay, typeName: l.typeName, hours: l.hours === null ? null : Number(l.hours) }) }
   const mySpecial = new Map(specials.map((s) => [String(s.day), { shiftStart: s.shiftStart, shiftEnd: s.shiftEnd }]))
   const joined = p.joiningDate ? String(p.joiningDate) : null
 
-  const totals: MyTotals = { full: 0, half: 0, short: 0, absent: 0, leave: 0, late: 0, deductionMins: 0, workedMins: 0, present: 0, lateCut: 0 }
+  const totals: MyTotals = { full: 0, half: 0, short: 0, absent: 0, leave: 0, late: 0, deductionMins: 0, workedMins: 0, present: 0, lateCut: 0, awayMins: 0 }
   const shortLeave = await shortLeaveLeft(tx, { userId: actor.userId, branchId: p.branchId }, today)
   const pay = await payrollRules(tx, p.branchId)
   const days: MyDay[] = daysBetween(from, to).map((day) => {
     const r = byDay.get(day) ?? null
     const shift = shiftFor(p, mySpecial.get(day))
-    const info = dayInfo({ day, today, rec: countedRecord(r), shift, weeklyOff: rules.weeklyOff, graceMins: rules.graceMins, holiday: hol.get(day) ?? null, leave: myLeaves.get(day) ?? null, joined: countedFrom(p.since, rules.attendanceFrom), exited: p.exitDate ? String(p.exitDate) : null })
+    const sl = shorts.get(`${actor.userId}|${day}`) ?? []
+    const info = dayInfo({ day, today, rec: countedRecord(r), shift, weeklyOff: rules.weeklyOff, graceMins: rules.graceMins, holiday: hol.get(day) ?? null, leave: myLeaves.get(day) ?? null, joined: countedFrom(p.since, rules.attendanceFrom), exited: p.exitDate ? String(p.exitDate) : null, shortLeaves: sl })
     if (info.type === 'Full Day') totals.full++
     if (info.type === 'Half Day') totals.half++
     if (info.type === 'Short Day') totals.short++
@@ -79,7 +88,8 @@ export async function myHr(tx: Tx, actor: Actor, month?: string | null): Promise
     }
     totals.deductionMins += info.deductionMins
     totals.workedMins += info.workedMins
-    return { ...info, day, checkIn: r?.checkIn ?? null, checkOut: r?.checkOut ?? null, shift, presentReason: r?.presentReason ?? null }
+    totals.awayMins += info.awayMins
+    return { ...info, day, checkIn: r?.checkIn ?? null, checkOut: r?.checkOut ?? null, shift, presentReason: r?.presentReason ?? null, shortLeaves: sl }
   })
 
   // without late rules: every N late days cost half a day (as payroll counts them)
@@ -97,10 +107,11 @@ export async function myHr(tx: Tx, actor: Actor, month?: string | null): Promise
   const leaves2 = await listLeaves(tx, self, {})
   const types = await typesFor(tx, p.branchId)
 
+  const openNow = todayRow?.checkIn && !todayRow.checkOut ? todayShorts.find((x) => !x.back) : null
   return {
-    shortLeave,
+    shortLeave, shortToday: todayShorts, shortNow: openNow ? { out: openNow.out, via: openNow.via } : null,
     profile: { name: p.name, email: p.email, empCode: p.empCode, cardUid: p.cardUid, designation: p.designation, department: p.department, joiningDate: joined, shift: shiftFor(p, null), isActive: p.isActive },
-    today, month: ym, lateRule: { rules: pay.lateRules.length, perN: pay.latesPerHalfDay },
+    today, month: ym, me: actor.userId, lateRule: { rules: pay.lateRules.length, perN: pay.latesPerHalfDay },
     todayRec: todayRow ? { checkIn: todayRow.checkIn, checkOut: todayRow.checkOut } : null,
     days, totals, weeklyOff: rules.weeklyOff,
     balance: balance ?? null, leaves: leaves2,

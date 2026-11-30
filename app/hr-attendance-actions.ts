@@ -9,7 +9,7 @@ import { approvedDevice } from '@/modules/hr/face'
 import { resetHrData, type ResetParts } from '@/modules/hr/reset'
 import { userMessage } from '@/lib/errors'
 import {
-  addHoliday, attendanceSheet, deleteHoliday, editTimes, employeeMonth, kioskTap, manualTap, markPresent, saveRules, type KioskResult, deleteDay, resetAttendance } from '@/modules/hr/attendance'
+  addHoliday, attendanceSheet, deleteHoliday, editTimes, employeeMonth, employeeMonthSheet, kioskTap, manualTap, markPresent, saveRules, type KioskResult, deleteDay, resetAttendance } from '@/modules/hr/attendance'
 
 type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
@@ -86,6 +86,12 @@ export async function attendanceSheetAction(input: { from?: string; to?: string;
 export async function employeeMonthAction(userId: string, ym: string) {
   const { actor } = await getActor()
   return run(() => withTenant(actor, (tx) => employeeMonth(tx, actor, userId, ym)))
+}
+
+/** One employee's month as a detailed sheet (themself, or "Download" on Staff Attendance). */
+export async function employeeMonthSheetAction(userId: string, ym: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => employeeMonthSheet(tx, actor, userId, ym)))
 }
 
 /** The kiosk: FormData with who (code, card or e-mail), photo (JPEG, at most 1 MB), lat and lng. */

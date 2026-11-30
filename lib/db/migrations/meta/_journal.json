@@ -1254,6 +1254,13 @@
       "when": 1797747200000,
       "tag": "0157_is_student_sticky",
       "breakpoints": true
+    },
+    {
+      "idx": 179,
+      "version": "7",
+      "when": 1797847200000,
+      "tag": "0158_short_leave_from_panel",
+      "breakpoints": true
     }
   ]
 }

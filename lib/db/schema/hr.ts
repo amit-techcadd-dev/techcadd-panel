@@ -541,5 +541,8 @@ export const hrShortLeaves = pgTable('hr_short_leaves', {
   outDevice: uuid('out_device'),
   backDevice: uuid('back_device'),
   leaveId: uuid('leave_id').references(() => hrLeaves.id, { onDelete: 'set null' }),
+  /** 0158: the branch tablet, or their own login (phone / computer) */
+  via: text('via').notNull().default('tablet'),
+  outLat: doublePrecision('out_lat'), outLng: doublePrecision('out_lng'), backLat: doublePrecision('back_lat'), backLng: doublePrecision('back_lng'),
   createdAt: created(),
 }, (t) => [index('hr_short_leaves_user_day_idx').on(t.userId, t.day), index('hr_short_leaves_branch_day_idx').on(t.branchId, t.day)])

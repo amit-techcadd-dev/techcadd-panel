@@ -5,18 +5,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { Camera, Fingerprint, LogIn, LogOut, X } from 'lucide-react'
-import { phoneTapAction } from '@/app/hr-face-actions'
+import { Camera, Coffee, Fingerprint, LogIn, LogOut, Undo2, X } from 'lucide-react'
+import { phoneShortLeaveAction, phoneTapAction } from '@/app/hr-face-actions'
+import { duration } from '@/modules/hr/days'
+import type { ShortLeaveRow } from '@/modules/hr/core'
 import { Err } from '@/components/modal'
 import { snapshot } from '@/lib/face-id'
 import { reloadIfStale } from '@/lib/stale-page'
 
 type Where = { lat: number; lng: number; accuracy: number }
+/** Short leave from their own login: out now (since), today's, and the hours left this month. */
+export type ShortState = { now: { out: string; via: string } | null; today: ShortLeaveRow[]; left: number; allowed: number }
 
 const ampm = (t: string) => { const [h, m] = t.slice(0, 5).split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}` }
 
 /** Dashboard: "Mark today's attendance" from their own panel (phone or computer) - no tablet needed; the face is saved at the tablet once. */
-export function MarkTodayCard({ checkIn, checkOut, hasFace, cardOnly }: { checkIn: string | null; checkOut: string | null; hasFace: boolean; cardOnly: boolean }) {
+export function MarkTodayCard({ checkIn, checkOut, hasFace, cardOnly, short = null }: { checkIn: string | null; checkOut: string | null; hasFace: boolean; cardOnly: boolean; short?: ShortState | null }) {
   return (
     <div className="panel" style={{ marginBottom: 16 }}>
       <div className="panel-header">
@@ -24,9 +28,9 @@ export function MarkTodayCard({ checkIn, checkOut, hasFace, cardOnly }: { checkI
           <span>{checkIn ? `Checked in ${ampm(checkIn)}${checkOut ? ` · checked out ${ampm(checkOut)}` : ''}` : 'Not checked in yet'} · from any device: picture and location, no tablet needed</span></div>
         <Link className="text-button" href="/my-hr">My HR</Link>
       </div>
-      {cardOnly ? <p className="section-hint" style={{ margin: 0 }}>You mark attendance with your card: tap it on the reader.</p>
-        : checkIn && checkOut ? <p className="section-hint" style={{ margin: 0, color: '#15803d' }}>Done for today.</p>
-        : <PhoneAttendance checkedIn={!!checkIn} checkedOut={!!checkOut} hasFace={hasFace} cardOnly={false} />}
+      {cardOnly ? <><p className="section-hint" style={{ margin: 0 }}>You mark attendance with your card: tap it on the reader.</p>{short && <ShortLeaveBox short={short} checkedIn={!!checkIn} checkedOut={!!checkOut} />}</>
+        : checkIn && checkOut ? <><p className="section-hint" style={{ margin: 0, color: '#15803d' }}>Done for today.</p>{short && short.today.length > 0 && <ShortLeaveBox short={short} checkedIn checkedOut />}</>
+        : <PhoneAttendance checkedIn={!!checkIn} checkedOut={!!checkOut} hasFace={hasFace} cardOnly={false} short={short} />}
     </div>
   )
 }
@@ -42,7 +46,7 @@ function locate(): Promise<Where> {
   })
 }
 
-export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly }: { checkedIn: boolean; checkedOut: boolean; hasFace: boolean; cardOnly: boolean }) {
+export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly, short = null }: { checkedIn: boolean; checkedOut: boolean; hasFace: boolean; cardOnly: boolean; short?: ShortState | null }) {
   const router = useRouter()
   const video = useRef<HTMLVideoElement>(null)
   const stream = useRef<MediaStream | null>(null)
@@ -58,8 +62,8 @@ export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly }: { 
   const stop = () => { run.current++; shoot.current = null; setReady(false); stream.current?.getTracks().forEach((t) => t.stop()); stream.current = null; setOpen(null); setHint('') }
   useEffect(() => () => { run.current++; stream.current?.getTracks().forEach((t) => t.stop()) }, [])
 
-  if (cardOnly) return null
-  if (checkedIn && checkedOut && !done) return null
+  if (cardOnly) return short ? <ShortLeaveBox short={short} checkedIn={checkedIn} checkedOut={checkedOut} /> : null
+  if (checkedIn && checkedOut && !done) return short && short.today.length > 0 ? <ShortLeaveBox short={short} checkedIn checkedOut /> : null
 
   async function start(action: 'in' | 'out') {
     setError(''); setDone('')
@@ -116,9 +120,10 @@ export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly }: { 
         <div className="row-actions" style={{ justifyContent: 'flex-start' }}>
           {!checkedIn
             ? <button type="button" className="button primary" onClick={() => start('in')}><LogIn size={16} /> Check in</button>
-            : <button type="button" className="button primary" onClick={() => start('out')}><LogOut size={16} /> Check out</button>}
+            : <button type="button" className={short?.now ? 'button' : 'button primary'} onClick={() => start('out')}><LogOut size={16} /> {short?.now ? 'Check out (not coming back)' : 'Check out'}</button>}
         </div>
       )}
+      {!open && short && <ShortLeaveBox short={short} checkedIn={checkedIn} checkedOut={checkedOut} />}
       {!open && !(checkedIn && checkedOut) && <p className="section-hint" style={{ margin: 0 }}><Camera size={13} style={{ verticalAlign: -2 }} /> From any device: your picture and location are saved. Or use the branch tablet (face scan).</p>}
       {open && (
         <div style={{ display: 'grid', gap: 8, justifyItems: 'center' }}>
@@ -130,6 +135,82 @@ export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly }: { 
           </div>
         </div>
       )}
+      <Err msg={error} />
+    </div>
+  )
+}
+
+const nowHM = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(11, 16)
+const minsBetween = (a: string, b: string) => { const [h1, m1] = a.split(':').map(Number), [h2, m2] = b.split(':').map(Number); return Math.max(0, h2 * 60 + m2 - (h1 * 60 + m1)) }
+
+/**
+ * Short leave from their own login: "Short leave" saves the time they go out, "I am back" the time they return (each
+ * with the location, no camera). The time away comes off the hours worked today; past the month's short leave, deducted.
+ */
+export function ShortLeaveBox({ short, checkedIn, checkedOut }: { short: ShortState; checkedIn: boolean; checkedOut: boolean }) {
+  const router = useRouter()
+  const [busy, setBusy] = useState('')
+  const [ask, setAsk] = useState(false)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState('')
+  const [now, setNow] = useState(nowHM)
+  useEffect(() => { if (!short.now) return; const t = setInterval(() => setNow(nowHM()), 30_000); return () => clearInterval(t) }, [short.now])
+
+  async function go(action: 'out' | 'back') {
+    setError(''); setDone(''); setAsk(false)
+    setBusy('Finding your location…')
+    try {
+      const w = await locate()
+      setBusy('Saving…')
+      const r = await phoneShortLeaveAction({ action, lat: w.lat, lng: w.lng, accuracy: w.accuracy })
+      setBusy('')
+      if (!r.ok) return setError(r.message)
+      setDone(r.message)
+      router.refresh()
+    } catch (e) {
+      setBusy('')
+      if (reloadIfStale(e)) return
+      setError(e instanceof Error ? e.message : 'Please try again.')
+    }
+  }
+
+  const awayNow = short.now ? minsBetween(short.now.out, now) : 0
+  const total = short.today.reduce((n, x) => n + (x.back ? minsBetween(x.out, x.back) : 0), 0)
+  const working = checkedIn && !checkedOut
+  return (
+    <div style={{ display: 'grid', gap: 6, marginTop: 10, paddingTop: 10, borderTop: '1px dashed #e2e8f0' }}>
+      <strong style={{ fontSize: 13.5 }}><Coffee size={14} style={{ verticalAlign: -2 }} /> Short leave <span className="section-hint" style={{ fontWeight: 400 }}>· {short.left} h left this month (of {short.allowed} h)</span></strong>
+      {short.today.length > 0 && (
+        <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>
+          {short.today.map((x, i) => {
+            const away = x.back ? minsBetween(x.out, x.back) : null
+            const over = away === null ? 0 : Math.max(0, away - Math.round(x.hours * 60))
+            return <li key={i}>Out {ampm(x.out)} → {x.back ? <>back {ampm(x.back)} · <b>{duration(away!)}</b> away{over ? <span className="text-red"> ({duration(over)} over the short leave left, deducted)</span> : ''}</> : <b className="text-amber">not back yet</b>}</li>
+          })}
+        </ul>
+      )}
+      {total > 0 && <span className="section-hint" style={{ margin: 0 }}>{duration(total)} taken off today&apos;s hours worked.</span>}
+      {done && <div role="status" className="section-hint" style={{ margin: 0, color: '#15803d' }}>{done}</div>}
+      {working && (short.now ? (
+        <div style={{ display: 'grid', gap: 6 }}>
+          <span className="text-amber" style={{ fontSize: 13 }}>Out since {ampm(short.now.out)} · {duration(awayNow)} so far</span>
+          <div className="row-actions" style={{ justifyContent: 'flex-start' }}><button type="button" className="button primary" disabled={!!busy} onClick={() => go('back')}><Undo2 size={16} /> I am back</button></div>
+        </div>
+      ) : short.left >= 0.1 ? (
+        ask ? (
+          <div className="row-actions" style={{ justifyContent: 'flex-start', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 13 }}>Going out now ({ampm(nowHM())})?</span>
+            <button type="button" className="button primary" disabled={!!busy} onClick={() => go('out')}><Coffee size={16} /> Yes, going out</button>
+            <button type="button" className="button" onClick={() => setAsk(false)}>Cancel</button>
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gap: 4 }}>
+            <div className="row-actions" style={{ justifyContent: 'flex-start' }}><button type="button" className="filter-button" disabled={!!busy} onClick={() => setAsk(true)}><Coffee size={15} /> Short leave</button></div>
+            <span className="section-hint" style={{ margin: 0 }}>Saves the time you go out; press I am back when you return. The time away comes off today&apos;s hours worked.</span>
+          </div>
+        )
+      ) : <span className="section-hint" style={{ margin: 0 }}>No short leave left this month.</span>)}
+      {busy && <strong role="status" aria-live="polite" style={{ fontSize: 13 }}>{busy}</strong>}
       <Err msg={error} />
     </div>
   )

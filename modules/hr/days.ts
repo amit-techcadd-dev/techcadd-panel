@@ -97,7 +97,29 @@ export function workedMins(rec: DayRecord): number {
 
 export type DayType = 'Full Day' | 'Half Day' | 'Short Day' | 'Present' | 'No Check-Out' | 'Absent' | 'Not In Yet' | 'Weekly Off' | 'Holiday' | 'Paid Leave' | 'Unpaid Leave' | 'Half-Day Leave' | 'Marked Present' | 'Location Not Confirmed' | ''
 export type Tone = 'done' | 'info' | 'late' | 'error' | 'off' | 'leave' | ''
-export type DayInfo = { type: DayType; tone: Tone; timing: Timing; deductionMins: number; workedMins: number; holiday?: string }
+/** awayMins: time out on short leave (off the hours worked); overstayMins: of it, past the short leave's hours (deducted) */
+export type DayInfo = { type: DayType; tone: Tone; timing: Timing; deductionMins: number; workedMins: number; holiday?: string; awayMins: number; overstayMins: number }
+
+/** A short leave on a day: out and back (HH:MM, India time; back null = not back yet) and its hours. */
+export type ShortOnDay = { out: string; back: string | null; hours: number }
+
+/**
+ * The time away on a day's short leaves: from going out to coming back (not back: to the check-out, if any). Over its
+ * hours = overstay. usedMins: the part of the short leave hours spent away (the rest still excuses late / early).
+ */
+export function shortAway(list: readonly ShortOnDay[] | null | undefined, checkOut: string | null | undefined): { awayMins: number; overstayMins: number; usedMins: number } {
+  const r = { awayMins: 0, overstayMins: 0, usedMins: 0 }
+  const co = toMinutes(checkOut)
+  for (const s of list ?? []) {
+    const o = toMinutes(s.out)
+    let b = toMinutes(s.back)
+    if (b === null || (co !== null && b > co && co >= (o ?? 0))) b = co
+    if (o === null || b === null || b < o) continue
+    const m = b - o, h = Math.round(s.hours * 60)
+    r.awayMins += m; r.overstayMins += Math.max(0, m - h); r.usedMins += Math.min(m, h)
+  }
+  return r
+}
 
 /** Monday 0 … Sunday 6 would be ISO; here 0 = Sunday … 6 = Saturday, as in JavaScript and hr_settings.weekly_off. */
 export const weekday = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay()
@@ -114,18 +136,24 @@ export function dayInfo(p: {
   exited?: string | null
   /** the branch's grace minutes for a late check-in */
   graceMins?: number
+  /** short leaves that day (0152, 0158): the time away comes off the hours worked; past their hours is deducted */
+  shortLeaves?: readonly ShortOnDay[] | null
 }): DayInfo {
   const t = timing(p.rec, p.shift, p.graceMins ?? 0)
-  // a special leave of some hours: the day is a working day as usual, with that much of being late / leaving early excused
+  const sl = p.rec?.checkIn ? shortAway(p.shortLeaves, p.rec.checkOut) : { awayMins: 0, overstayMins: 0, usedMins: 0 }
+  // a special leave of some hours (and short leave): the day is a working day as usual, with that much of the shift
+  // excused; what of it was not spent away on short leave excuses being late / leaving early
   const excuse = p.leave?.hours ? Math.round(p.leave.hours * 60) : 0
   const leave = excuse ? null : p.leave
-  if (excuse) { const late = Math.min(t.lateMins, excuse); t.lateMins -= late; t.earlyLeaveMins = Math.max(0, t.earlyLeaveMins - (excuse - late)) }
-  const worked = workedMins(p.rec)
-  const base = { timing: t, deductionMins: 0, workedMins: worked }
+  const forTiming = Math.max(0, excuse - sl.usedMins)
+  if (forTiming) { const late = Math.min(t.lateMins, forTiming); t.lateMins -= late; t.earlyLeaveMins = Math.max(0, t.earlyLeaveMins - (forTiming - late)) }
+  const worked = Math.max(0, workedMins(p.rec) - (p.rec?.checkOut ? sl.awayMins : 0))
+  const base = { timing: t, deductionMins: 0, workedMins: worked, awayMins: sl.awayMins, overstayMins: sl.overstayMins }
   if ((p.joined && p.day < p.joined) || (p.exited && p.day > p.exited)) return { ...base, type: '', tone: '' }
   if (p.rec?.checkIn) {
-    const deduction = t.lateMins + t.earlyLeaveMins
-    if (!p.rec.checkOut) return p.day < p.today ? { ...base, deductionMins: t.lateMins, type: 'No Check-Out', tone: 'late' } : { ...base, deductionMins: t.lateMins, type: 'Present', tone: 'info' }
+    // late + left early + back late from short leave
+    const deduction = t.lateMins + t.earlyLeaveMins + sl.overstayMins
+    if (!p.rec.checkOut) return p.day < p.today ? { ...base, deductionMins: t.lateMins + sl.overstayMins, type: 'No Check-Out', tone: 'late' } : { ...base, deductionMins: t.lateMins + sl.overstayMins, type: 'Present', tone: 'info' }
     const len = shiftLength(p.shift) - excuse
     if (worked >= len - FULL_DAY_TOLERANCE_MINS) return { ...base, deductionMins: deduction, type: 'Full Day', tone: 'done' }
     if (worked >= len / 2) return { ...base, deductionMins: deduction, type: 'Half Day', tone: 'late' }

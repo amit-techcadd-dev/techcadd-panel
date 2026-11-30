@@ -20,7 +20,8 @@ import { hashPassword } from '@/lib/auth/password'
 import { serverSecret } from '@/lib/auth/secret'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
-import { branchRules, findEmployee, nowIST, recordTap, shortLeaveLeft, type TapResult } from './core'
+import { duration } from './days'
+import { branchRules, closeShortLeave, findEmployee, lapsed, nowIST, recordTap, shortLeaveLeft, type TapResult } from './core'
 
 const UUID = /^[0-9a-f-]{36}$/i
 const SECRET = /^[a-f0-9]{64}$/
@@ -410,8 +411,10 @@ export async function faceTap(tx: Tx, sys: Tx, actor: Actor, secret: string | nu
         message: `${first}: short leave of ${h} hour${h === 1 ? '' : 's'}. Be back by ${nowIST(back).time.slice(0, 5)} and scan your face.` }
     }
     if (!open) return { ok: false, message: `${first}, you are not out on a short leave.` }
-    await tx.update(hrShortLeaves).set({ backAt: when, backDevice: device.id }).where(eq(hrShortLeaves.id, open.id))
-    const overstayMins = Math.max(0, Math.round((when.getTime() - open.outAt.getTime()) / 60_000 - Number(open.hours) * 60))
+    // one taken from their own login counts the time actually away (closeShortLeave)
+    const closed = await closeShortLeave(tx, e.userId, dayNow, when)
+    await tx.update(hrShortLeaves).set({ backDevice: device.id }).where(eq(hrShortLeaves.id, open.id))
+    const overstayMins = closed?.overstayMins ?? 0
     await audit(tx, actor, { action: 'short_leave_back', entity: 'hr_attendance', entityId: e.userId, after: { day: dayNow, back: when.toISOString(), overstayMins, device: device.code } })
     return { ok: true, result: 'BACK', name: e.name, time: nowIST(when).time, distance: d, overstayMins,
       message: overstayMins ? `Welcome back, ${first}: ${overstayMins} min later than your short leave.` : `Welcome back, ${first}: back in time.` }
@@ -537,6 +540,64 @@ export async function phoneTap(sys: Tx, actor: Actor, raw: z.input<typeof phoneI
   const msg = { IN: `Checked in at ${r.time.slice(0, 5)}`, OUT: `Checked out at ${r.time.slice(0, 5)}`, DONE: 'You have already checked in and out today', TOO_SOON: 'You were marked less than a minute ago',
     ALREADY_IN: 'You are already checked in: press Check out when you leave', NOT_IN: 'You have not checked in today: press Check in' }[r.result]
   return { ok: r.result === 'IN' || r.result === 'OUT', message: msg, result: r.result, time: r.time, metres: m === null ? null : Math.round(m) }
+}
+
+const shortInput = z.object({
+  action: z.enum(['out', 'back']),
+  lat: z.number({ error: 'Your phone did not give a location: allow location for this site and try again' }).finite().min(-90).max(90),
+  lng: z.number({ error: 'Your phone did not give a location: allow location for this site and try again' }).finite().min(-180).max(180),
+  accuracy: z.number().finite().nullable().optional(),
+})
+export type ShortLeaveResult = { ok: boolean; message: string; time?: string; awayMins?: number; overstayMins?: number; hours?: number }
+
+/**
+ * Short leave from the employee's own login (My HR / dashboard, 0158): "Short leave" saves the time they go out, "I am
+ * back" the time they return, each with the location (inside the branch's radius when it is set). Only after checking
+ * in and before checking out, one at a time, while short leave is left this month. The hours are the time actually
+ * away (rounded up to 6 minutes) within what was left when they went out; the time away comes off the hours worked,
+ * and the time past what was left is deducted. Checking out while out ends it at the check-out.
+ */
+export async function phoneShortLeave(sys: Tx, actor: Actor, raw: z.input<typeof shortInput>): Promise<ShortLeaveResult> {
+  const v = shortInput.parse(raw)
+  const [e] = await sys.select({ userId: hrEmployees.userId, branchId: hrEmployees.branchId, name: users.name, isActive: hrEmployees.isActive })
+    .from(hrEmployees).innerJoin(users, eq(users.id, hrEmployees.userId))
+    .where(and(eq(hrEmployees.userId, actor.userId), sql`${users.deletedAt} IS NULL AND ${users.isActive}`))
+  if (!e || !e.isActive) return { ok: false, message: 'You have no active HR profile: ask HR.' }
+  const rules = await branchRules(sys, e.branchId)
+  if (rules.geo) {
+    const m = metres(rules.geo, { lat: v.lat, lng: v.lng })
+    const slack = Math.min(Math.max(Number(v.accuracy) || 0, 0), 100)
+    if (m > rules.geo.radiusM + slack) {
+      await sys.insert(auditLogs).values({ userId: actor.userId, branchId: e.branchId, action: 'phone_far', entity: 'hr_short_leave', entityId: e.userId, after: { metres: Math.round(m), radius: rules.geo.radiusM, action: v.action } as never })
+      return { ok: false, message: `You are about ${Math.round(m)} m from the branch (it must be within ${rules.geo.radiusM} m). ${v.action === 'out' ? 'Take the short leave' : 'Mark that you are back'} from inside the branch.` }
+    }
+  }
+  const at = new Date()
+  const { day, time } = nowIST(at)
+  const [rec] = await sys.select({ checkIn: hrAttendance.checkIn, checkOut: hrAttendance.checkOut, inBy: hrAttendance.inConfirmBy, inAt: hrAttendance.inConfirmedAt, outBy: hrAttendance.outConfirmBy, outAt: hrAttendance.outConfirmedAt })
+    .from(hrAttendance).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, day)))
+  const inLive = !!rec?.checkIn && !lapsed(rec.inBy, rec.inAt, at)
+  const outLive = inLive && !!rec?.checkOut && !lapsed(rec.outBy, rec.outAt, at)
+  const [open] = await sys.select().from(hrShortLeaves).where(and(eq(hrShortLeaves.userId, e.userId), eq(hrShortLeaves.day, day), isNull(hrShortLeaves.backAt)))
+  if (v.action === 'out') {
+    if (open) return { ok: false, message: 'You are out on a short leave already: press I am back when you return.' }
+    if (!inLive) return { ok: false, message: 'Check in first; then take the short leave.' }
+    if (outLive) return { ok: false, message: 'You have checked out today.' }
+    const { left } = await shortLeaveLeft(sys, e, day)
+    if (left < 0.1) return { ok: false, message: 'No short leave left this month: ask HR.' }
+    // the hours it may take (all that is left, at most 8): the time actually away replaces it when they are back
+    const hours = Math.min(8, left)
+    await sys.insert(hrShortLeaves).values({ userId: e.userId, branchId: e.branchId, day, hours, outAt: at, via: 'phone', outLat: v.lat, outLng: v.lng })
+    await sys.insert(auditLogs).values({ userId: actor.userId, branchId: e.branchId, action: 'short_leave', entity: 'hr_attendance', entityId: e.userId, after: { day, out: time, left, via: 'phone' } as never })
+    const by = nowIST(new Date(at.getTime() + hours * 3_600_000)).time.slice(0, 5)
+    return { ok: true, time, hours, message: `Short leave from ${time.slice(0, 5)}. You have ${hours} h left this month: be back by ${by}, then press I am back.` }
+  }
+  if (!open) return { ok: false, message: 'You are not out on a short leave.' }
+  const c = (await closeShortLeave(sys, e.userId, day, at, { lat: v.lat, lng: v.lng }))!
+  await sys.insert(auditLogs).values({ userId: actor.userId, branchId: e.branchId, action: 'short_leave_back', entity: 'hr_attendance', entityId: e.userId, after: { day, back: time, awayMins: c.awayMins, hours: c.hours, overstayMins: c.overstayMins, via: 'phone' } as never })
+  const away = duration(c.awayMins)
+  return { ok: true, time, awayMins: c.awayMins, overstayMins: c.overstayMins, hours: c.hours,
+    message: c.overstayMins ? `Back at ${time.slice(0, 5)}: away ${away}, ${duration(c.overstayMins)} more than your short leave left (deducted).` : `Back at ${time.slice(0, 5)}: away ${away}, taken off your hours worked today.` }
 }
 
 /** For the "Mark today's attendance" button (My HR, dashboard): is their face saved (at the tablet), and how do they mark. */
