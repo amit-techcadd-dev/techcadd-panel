@@ -8,7 +8,7 @@ import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { todayIST } from '../lib/ist'
 import { weekStartOf } from '../modules/hr/days'
 import { myReports, reviewReport, saveMyReport, teamWeek } from '../modules/hr/reports'
-import { addTaskComment, addTaskDay, addTaskFile, askTaskHelp, createTask, getTaskChart, listTaskComments, listTaskDays, listTaskFiles, listTasks, receiversFor, saveTaskChart, setTaskStatus } from '../modules/hr/tasks'
+import { addTaskComment, addTaskDay, addTaskFile, askTaskHelp, createTask, getTaskChart, listTaskComments, listTaskDays, listTaskFiles, listTasks, receiversFor, saveTaskChart, setTaskStatus, taskReport, taskWorkOf } from '../modules/hr/tasks'
 
 if (!/127\.0\.0\.1:5544|localhost:5544/.test(process.env.DATABASE_URL ?? '')) throw new Error('Refusing to run: DATABASE_URL is not the local dev database (127.0.0.1:5544)')
 process.env.MESSAGES = 'off'
@@ -161,6 +161,18 @@ async function main() {
       check('…written again today: replaced, one update a day', ds.length === 1 && ds[0].note === 'added three pages')
       await as(tx, bob)
       await throws(tx, '…someone else cannot write its update', () => addTaskDay(tx, bob, daily.id, 'me too'), /not found|Only the person/)
+
+      // the report (Tasks -> Report): the tasks given in a period, and one person's daily work
+      await as(tx, hr)
+      check('report: "See every task" sees the branch’s tasks given today', (await taskReport(tx, hr, td, td)).some((t) => t.id === daily.id))
+      check('report: an earlier period has none of today’s tasks', !(await taskReport(tx, hr, '2000-01-01', '2000-01-31')).some((t) => t.id === daily.id))
+      const hrWork = await taskWorkOf(tx, alice.userId, td, td)
+      check('report: the person’s daily work of the day, as they wrote it', hrWork.some((x) => x.taskId === daily.id && x.note === 'added three pages' && x.day === td))
+      await as(tx, alice)
+      check('report: without "See every task", the tasks given to me are in mine', (await taskReport(tx, alice, td, td)).some((t) => t.id === daily.id))
+      await as(tx, carol)
+      check('report: someone else without "See every task" does not see it', !(await taskReport(tx, carol, td, td)).some((t) => t.id === daily.id))
+      check('report: …nor its daily work', !(await taskWorkOf(tx, alice.userId, td, td)).some((x) => x.taskId === daily.id))
 
       // each their own: one task per person, in a group
       await as(tx, head)

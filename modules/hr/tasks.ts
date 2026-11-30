@@ -193,12 +193,15 @@ export async function listTaskComments(tx: Tx, id: string): Promise<TaskComment[
 }
 
 /** Tasks given to me (or my team's), given by me, or (with "See every task") all of the branch; open ones first. */
-export async function listTasks(tx: Tx, actor: Actor, view: TaskView, opts: { status?: 'active' | 'closed' | 'all'; limit?: number } = {}): Promise<TaskRow[]> {
+export async function listTasks(tx: Tx, actor: Actor, view: TaskView, opts: { status?: 'active' | 'closed' | 'all'; limit?: number; from?: string; to?: string } = {}): Promise<TaskRow[]> {
   if (view === 'all') assertCan(actor, 'read', 'task')
   const who = view === 'mine' ? sql`(t.assigned_to = ${actor.userId} or exists (select 1 from task_members m where m.task_id = t.id and m.user_id = ${actor.userId}))`
     : view === 'given' ? sql`t.assigned_by = ${actor.userId}`
     : actor.branchId ? sql`t.branch_id = ${actor.branchId}` : sql`true`
   const st = opts.status === 'closed' ? sql`t.status in ('done', 'cancelled')` : opts.status === 'all' ? sql`true` : sql`t.status in ('open', 'in_progress')`
+  // given between (the report): the day the task was given, in India time
+  const given = sql`${opts.from && DAY.test(opts.from) ? sql`and (t.created_at at time zone 'Asia/Kolkata')::date >= ${opts.from}::date` : sql``}
+    ${opts.to && DAY.test(opts.to) ? sql`and (t.created_at at time zone 'Asia/Kolkata')::date <= ${opts.to}::date` : sql``}`
   const today = todayIST()
   const since = new Date(Date.parse(`${today}T00:00:00Z`) - 30 * 86_400_000).toISOString().slice(0, 10)
   type Raw = { id: string; title: string; details: string | null; due_on: string | null; priority: TaskPriority; status: TaskStatus; assigned_by: string; by_name: string; assigned_to: string; to_name: string; branch_id: string
@@ -214,10 +217,10 @@ export async function listTasks(tx: Tx, actor: Actor, view: TaskView, opts: { st
         and (t.team or d.user_id = t.assigned_to)) as done_days,
       (t.created_at at time zone 'Asia/Kolkata')::date::text as start_day
     from tasks t
-    where ${who} and ${st}
+    where ${who} and ${st} ${given}
     order by case t.status when 'in_progress' then 0 when 'open' then 1 when 'done' then 2 else 3 end,
       case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end, t.due_on nulls last, t.created_at desc
-    limit ${Math.min(Math.max(opts.limit ?? 300, 1), 1000)}`)
+    limit ${Math.min(Math.max(opts.limit ?? 300, 1), 5000)}`)
   // a daily task's working days: the branch's weekly off and holidays are not due
   const offOf = new Map<string, { off: number[]; hol: Set<string> }>()
   for (const b of [...new Set(res.rows.filter((r) => r.kind === 'daily').map((r) => r.branch_id))]) {
@@ -246,6 +249,28 @@ export async function listTasks(tx: Tx, actor: Actor, view: TaskView, opts: { st
       helpAt: iso(r.help_at), helpNote: r.help_note, helpByName: r.help_name, todayDone, missedDays,
     }
   })
+}
+
+/**
+ * The task report: tasks given in the period (all of the branch with "See every task", else those given to me or by
+ * me), newest first, and the period's daily updates written on them.
+ */
+export async function taskReport(tx: Tx, actor: Actor, from: string, to: string): Promise<TaskRow[]> {
+  if (can(actor, 'read', 'task')) return listTasks(tx, actor, 'all', { status: 'all', from, to, limit: 5000 })
+  const seen = new Map<string, TaskRow>()
+  for (const v of ['mine', 'given'] as const) for (const t of await listTasks(tx, actor, v, { status: 'all', from, to, limit: 5000 })) seen.set(t.id, t)
+  return [...seen.values()]
+}
+
+export type TaskWork = { taskId: string; title: string; day: string; note: string }
+/** One person's daily updates (what they wrote they did) between two days, on the tasks the viewer can see (RLS). */
+export async function taskWorkOf(tx: Tx, userId: string, from: string, to: string): Promise<TaskWork[]> {
+  if (!UUID_RE.test(userId) || !DAY.test(from) || !DAY.test(to)) throw new Error('Pick a person and a period')
+  const res = await tx.execute<{ task_id: string; title: string; day: string; note: string }>(sql`
+    select d.task_id, t.title, d.day::text as day, d.note from task_days d join tasks t on t.id = d.task_id
+    where d.user_id = ${userId} and d.day between ${from}::date and ${to}::date
+    order by d.day desc, t.title limit 1000`)
+  return res.rows.map((r) => ({ taskId: r.task_id, title: r.title, day: r.day, note: r.note }))
 }
 
 // ---- a daily task's updates, files, "Need help" -------------------------------------------------------------------

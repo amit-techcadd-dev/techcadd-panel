@@ -5,7 +5,7 @@ import { getActor } from '@/lib/auth/current'
 import { withTenant } from '@/lib/db/withTenant'
 import { userMessage } from '@/lib/errors'
 import {
-  addTaskComment, addTaskDay, askTaskHelp, createTask, listTaskComments, listTaskDays, listTaskFiles, saveTaskChart, setTaskStatus, updateTask, type TaskInput, type TaskStatus,
+  addTaskComment, addTaskDay, askTaskHelp, createTask, listTaskComments, listTaskDays, listTaskFiles, saveTaskChart, setTaskStatus, taskWorkOf, updateTask, type TaskInput, type TaskStatus,
 } from '@/modules/hr/tasks'
 
 type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
@@ -79,4 +79,10 @@ export async function askTaskHelpAction(id: string, note: string | null) {
   const r = await run(() => withTenant(actor, (tx) => askTaskHelp(tx, actor, id, note)))
   if (r.ok) fresh()
   return r
+}
+
+/** The task report: one person's daily updates in the period. */
+export async function taskWorkAction(userId: string, from: string, to: string) {
+  const { actor } = await getActor()
+  return run(() => withTenant(actor, (tx) => taskWorkOf(tx, userId, from, to)))
 }

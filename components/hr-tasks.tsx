@@ -8,6 +8,7 @@ import {
   addTaskCommentAction, addTaskDayAction, askTaskHelpAction, createTaskAction, saveTaskChartAction, setTaskStatusAction, taskCommentsAction, taskExtrasAction, updateTaskAction,
 } from '@/app/hr-task-actions'
 import { RichText, RichTextEditor } from '@/components/rich-text'
+import { TaskReport } from '@/components/task-report'
 import { DateInput } from '@/components/date-input'
 import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
@@ -21,16 +22,16 @@ const PRIORITY_LABEL: Record<TaskPriority, string> = { low: 'Low', normal: 'Norm
 const fmt = (k: string) => new Date(`${k}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
-export function TasksPanel({ tab, show, me, today, tasks, receivers, chart, chartError, can, manager }: {
-  manager?: boolean
+export function TasksPanel({ tab, show, me, today, tasks, receivers, chart, chartError, can, manager, from = '', to = '' }: {
+  manager?: boolean; from?: string; to?: string
   tab: string; show: string; me: string; today: string; tasks: TaskRow[]; receivers: Person[]
   chart: TaskChart | null; chartError: string; can: Can
 }) {
   const router = useNavRouter()
   const path = usePathname()
   const notify = useNotify()
-  const go = (patch: Partial<{ tab: string; show: string }>) => {
-    const v = { tab, show, ...patch }
+  const go = (patch: Partial<{ tab: string; show: string; from: string; to: string }>) => {
+    const v = { tab, show, ...(tab === 'report' && patch.tab === undefined ? { from, to } : {}), ...patch }
     router.push(`${path}?${new URLSearchParams(Object.entries(v).filter(([k, x]) => x && !(k === 'tab' && x === 'mine') && !(k === 'show' && x === 'active')))}`)
   }
   const [creating, setCreating] = useState(false)
@@ -53,7 +54,7 @@ export function TasksPanel({ tab, show, me, today, tasks, receivers, chart, char
   const filtered = !!(fq || fwho || fpri || flate || ffrom || fto || fkind)
   const helpAsked = tasks.filter((t) => t.helpAt && t.assignedBy === me).length
   const overdue = tasks.filter((t) => t.overdue).length
-  const tabs: [string, string][] = [['mine', 'Given to me'], ['given', 'Given by me'], ...(can.all ? [['all', 'All of the branch'] as [string, string]] : []), ...(can.chart ? [['chart', 'Task chart'] as [string, string]] : [])]
+  const tabs: [string, string][] = [['mine', 'Given to me'], ['given', 'Given by me'], ...(can.all ? [['all', 'All of the branch'] as [string, string]] : []), ['report', 'Report'], ...(can.chart ? [['chart', 'Task chart'] as [string, string]] : [])]
 
   return (
     <section className="page-container table-page col-page">
@@ -69,10 +70,10 @@ export function TasksPanel({ tab, show, me, today, tasks, receivers, chart, char
       </div>
 
       <div className="cd-tabs" role="tablist">
-        {tabs.map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => go({ tab: k })}>{label}{tab === k && k !== 'chart' && <b>{tasks.length}</b>}</button>)}
+        {tabs.map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => go({ tab: k })}>{label}{tab === k && k !== 'chart' && k !== 'report' && <b>{tasks.length}</b>}</button>)}
       </div>
 
-      {tab === 'chart' ? (chart ? <ChartEditor chart={chart} onSaved={(m) => { notify(m); router.refresh() }} /> : <div className="panel" style={{ padding: 20 }}>{chartError || 'The task chart could not be opened.'}</div>) : (
+      {tab === 'report' ? <TaskReport tasks={tasks} from={from} to={to} today={today} onPeriod={(f, t) => go({ from: f, to: t })} onOpen={setOpen} /> : tab === 'chart' ? (chart ? <ChartEditor chart={chart} onSaved={(m) => { notify(m); router.refresh() }} /> : <div className="panel" style={{ padding: 20 }}>{chartError || 'The task chart could not be opened.'}</div>) : (
         <div className="panel table-panel">
           <div className="panel-header">
             <div><h2>{tabs.find(([k]) => k === tab)?.[1]}</h2><span>{helpAsked ? <button type="button" className="link-button text-red" onClick={() => setFkind('help')}><LifeBuoy size={13} /> {helpAsked} asked you for help · </button> : null}{overdue ? <span className="text-red">{overdue} overdue · </span> : null}Open and in-progress first, urgent first. A daily task is overdue when today’s update is not written.</span></div>

@@ -298,8 +298,8 @@ export function GraphsPanel({ data: g, today, showBranches, scope }: { data: Gra
 }
 
 /** Several counts over time as lines; one tooltip lists them all for the column under the pointer. */
-type Line = { readonly key: string; readonly label: string; readonly color: string }
-function Lines<S extends { key: string }>({ series, lines, name }: { series: S[]; lines: readonly Line[]; name: (k: string) => string }) {
+export type Line = { readonly key: string; readonly label: string; readonly color: string }
+export function Lines<S extends { key: string }>({ series, lines, name }: { series: S[]; lines: readonly Line[]; name: (k: string) => string }) {
   const [hover, setHover] = useState<number | null>(null)
   const v = (s: S, k: string) => Number((s as unknown as Record<string, unknown>)[k] ?? 0)
   const max = Math.max(4, ...series.flatMap((s) => lines.map((l) => v(s, l.key))))
@@ -395,13 +395,13 @@ function Rank({ items, extraLabel }: { items: { name: string; count: number; ext
 const PALETTE = ['#6366f1', '#10b981', '#f59e0b', '#3b82f6', '#ef4444', '#8b5cf6', '#14b8a6', '#f97316', '#ec4899', '#64748b']
 
 /** A circle (donut) chart: each slice is a share; the legend gives every name, figure and percentage. */
-function Donut({ items, unit, money }: { items: { name: string; value: number }[]; unit: string; money?: boolean }) {
+export function Donut({ items, unit, money }: { items: { name: string; value: number; color?: string }[]; unit: string; money?: boolean }) {
   const [hover, setHover] = useState<number | null>(null)
   const list = items.filter((i) => i.value > 0)
   const total = list.reduce((n, i) => n + i.value, 0)
   if (!total) return <p className="section-hint" style={{ margin: 0 }}>Nothing in this period.</p>
   // the top 7 slices, the rest as "Other"
-  const shown = list.length > 8 ? [...list.slice(0, 7), { name: 'Other', value: list.slice(7).reduce((n, i) => n + i.value, 0) }] : list
+  const shown: { name: string; value: number; color?: string }[] = list.length > 8 ? [...list.slice(0, 7), { name: 'Other', value: list.slice(7).reduce((n, i) => n + i.value, 0) }] : list
   const fmt = (v: number) => (money ? inr(v) : v.toLocaleString('en-IN'))
   const R = 70, C = 2 * Math.PI * R
   let acc = 0
@@ -412,7 +412,7 @@ function Donut({ items, unit, money }: { items: { name: string; value: number }[
         {shown.map((s, i) => {
           const len = (s.value / total) * C, off = acc
           acc += len
-          return <circle key={s.name} cx={90} cy={90} r={R} fill="none" stroke={PALETTE[i % PALETTE.length]} strokeWidth={hover === i ? 30 : 24}
+          return <circle key={s.name} cx={90} cy={90} r={R} fill="none" stroke={s.color ?? PALETTE[i % PALETTE.length]} strokeWidth={hover === i ? 30 : 24}
             strokeDasharray={`${Math.max(len - 1.5, 0.5)} ${C}`} strokeDashoffset={-off} transform="rotate(-90 90 90)" onMouseEnter={() => setHover(i)} style={{ cursor: 'pointer', transition: 'stroke-width .15s' }} />
         })}
         <text x={90} y={86} textAnchor="middle" className="gr-donut-big">{h ? `${Math.round((h.value * 100) / total)}%` : money ? short(total) : total.toLocaleString('en-IN')}</text>
@@ -421,7 +421,7 @@ function Donut({ items, unit, money }: { items: { name: string; value: number }[
       <ul className="gr-legend">
         {shown.map((s, i) => (
           <li key={s.name} className={hover === i ? 'on' : ''} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
-            <i style={{ background: PALETTE[i % PALETTE.length] }} /><span>{s.name}</span><b>{fmt(s.value)}</b><small>{Math.round((s.value * 1000) / total) / 10}%</small>
+            <i style={{ background: s.color ?? PALETTE[i % PALETTE.length] }} /><span>{s.name}</span><b>{fmt(s.value)}</b><small>{Math.round((s.value * 1000) / total) / 10}%</small>
           </li>
         ))}
       </ul>
@@ -430,7 +430,7 @@ function Donut({ items, unit, money }: { items: { name: string; value: number }[
 }
 
 /** A ranked bar chart lying on its side, so long names stay readable. */
-function HBars({ items, color, money }: { items: { name: string; value: number; note?: string }[]; color: string; money?: boolean }) {
+export function HBars({ items, color, money }: { items: { name: string; value: number; note?: string }[]; color: string; money?: boolean }) {
   const list = items.filter((i) => i.value > 0)
   if (!list.length) return <p className="section-hint" style={{ margin: 0 }}>Nothing in this period.</p>
   const max = Math.max(...list.map((i) => i.value))
@@ -477,6 +477,6 @@ function PairBars({ items, names = ['Leads', 'Registrations'], colors = ['#8b5cf
   )
 }
 
-const Cell = ({ v, max }: { v: number; max: number }) => (
+export const Cell = ({ v, max }: { v: number; max: number }) => (
   <div className="gr-cell"><span>{v}</span><div className="track"><i style={{ width: `${Math.max(v ? 3 : 0, (v / max) * 100)}%` }} /></div></div>
 )
