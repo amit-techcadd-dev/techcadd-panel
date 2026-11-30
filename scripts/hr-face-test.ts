@@ -305,7 +305,7 @@ async function main() {
       // ---- short leave from the employee's own login (0158): out and back saved with the time, the time away counted
       const slFar = await phoneShortLeave(tx, emp(u7), { action: 'out', lat: 30.7136, lng: 76.7179, accuracy: 10 })
       check('Own-login short leave: from outside the branch: refused', !slFar.ok && /from the branch/.test(slFar.message), slFar.message)
-      const slNotIn = await phoneShortLeave(tx, emp(u6), { action: 'back', ...near })
+      const slNotIn = await phoneShortLeave(tx, emp(u6), { action: 'back', ...near }, pic)
       check('…"I am back" without being out: refused', !slNotIn.ok && /not out on a short leave/.test(slNotIn.message), slNotIn.message)
       const slOut = await phoneShortLeave(tx, emp(u7), { action: 'out', ...near })
       const [o7] = (await tx.execute<{ hours: string; via: string; out_lat: number }>(sql`select hours, via, out_lat from hr_short_leaves where user_id = ${u7.id} and back_at is null`)).rows
@@ -316,9 +316,13 @@ async function main() {
       await tx.execute(sql`reset role`)
       await tx.execute(sql`update hr_short_leaves set out_at = now() - interval '60 minutes' where user_id = ${u7.id} and back_at is null`)
       await asSys(tx)
-      const slBack = await phoneShortLeave(tx, emp(u7), { action: 'back', ...near })
-      const [b7] = (await tx.execute<{ hours: string; back_lat: number }>(sql`select hours, back_lat from hr_short_leaves where user_id = ${u7.id} and back_at is not null`)).rows
+      const noPicBack = await phoneShortLeave(tx, emp(u7), { action: 'back', ...near })
+      check('…"I am back" without a fresh picture: refused (0160)', !noPicBack.ok && /Take your picture/.test(noPicBack.message), noPicBack.message)
+      const slBack = await phoneShortLeave(tx, emp(u7), { action: 'back', ...near }, pic)
+      const [b7] = (await tx.execute<{ hours: string; back_lat: number; back_photo_id: string | null }>(sql`select hours, back_lat, back_photo_id from hr_short_leaves where user_id = ${u7.id} and back_at is not null`)).rows
       check('…back after an hour: 1 hour counted (the time actually away), nothing over', slBack.ok && slBack.awayMins === 60 && slBack.overstayMins === 0 && Number(b7?.hours) === 1 && b7.back_lat === 30.705, slBack.message)
+      const bp = b7?.back_photo_id ? (await tx.execute<{ user_id: string }>(sql`select user_id from hr_attendance_photos where id = ${b7.back_photo_id}`)).rows[0] : null
+      check('…with the picture taken on "I am back", kept as theirs', bp?.user_id === u7.id)
       check('…1 hour of the month’s 2 left', (await shortLeaveLeft(tx, { userId: u7.id, branchId: a.id }, todayIST())).left === 1)
       // out again for 100 minutes with 1 hour left, and checks out without coming back: ended at the check-out, 40 min over
       await phoneShortLeave(tx, emp(u7), { action: 'out', ...near })
@@ -333,6 +337,7 @@ async function main() {
       const mon7 = await employeeMonth(tx, ho, u7.id, todayIST().slice(0, 7))
       const d7 = mon7.rows.find((x) => x.day === todayIST())!
       check('Staff Attendance: 2 h 40 min away comes off the hours worked, the 40 min over is deducted', d7.info.awayMins === 160 && d7.info.overstayMins === 40 && d7.info.deductionMins >= 40 && d7.shortLeaves.length === 2 && d7.shortLeaves.every((x) => x.via === 'phone' && !!x.back), JSON.stringify(d7.info))
+      check('Staff Attendance: the back picture is with that short leave (none when they checked out instead)', d7.shortLeaves.filter((x) => !!x.backPhotoId).length === 1 && d7.shortLeaves.some((x) => x.backPhotoId === null))
       const sheet7 = await employeeMonthSheet(tx, ho, u7.id, todayIST().slice(0, 7))
       check('Download month: the employee’s sheet with the totals and the short leaves', /Short leave time away \(taken off hours worked\),2h 40m/.test(sheet7.csv) && /Over short leave \(deducted\),40 min/.test(sheet7.csv) && sheet7.name.startsWith('attendance_HRTF-7_'), sheet7.csv.split('\r\n').slice(26, 32).join(' | '))
       await as(tx, emp(u6))

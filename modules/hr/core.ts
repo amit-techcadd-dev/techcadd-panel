@@ -132,17 +132,18 @@ export async function leavesBetween(tx: Tx, userIds: string[], from: string, to:
  * the time actually away, rounded up to 6 minutes, within the hours it was allowed when they went out; one taken at
  * the tablet keeps the hours chosen. Returns the minutes away and those past its hours (null = none open).
  */
-export async function closeShortLeave(tx: Tx, userId: string, day: string, at: Date, where: { lat: number; lng: number } | null = null): Promise<{ awayMins: number; hours: number; overstayMins: number; via: string } | null> {
+export async function closeShortLeave(tx: Tx, userId: string, day: string, at: Date, where: { lat: number; lng: number } | null = null, photoId: string | null = null): Promise<{ awayMins: number; hours: number; overstayMins: number; via: string } | null> {
   const [open] = await tx.select().from(hrShortLeaves).where(and(eq(hrShortLeaves.userId, userId), eq(hrShortLeaves.day, day), isNull(hrShortLeaves.backAt)))
   if (!open) return null
   const awayMins = Math.max(0, Math.round((at.getTime() - open.outAt.getTime()) / 60_000))
   const hours = open.via === 'phone' ? Math.min(Number(open.hours), Math.max(0.1, Math.ceil(awayMins / 6) / 10)) : Number(open.hours)
-  await tx.update(hrShortLeaves).set({ backAt: at, hours, backLat: where?.lat ?? null, backLng: where?.lng ?? null }).where(eq(hrShortLeaves.id, open.id))
+  await tx.update(hrShortLeaves).set({ backAt: at, hours, backLat: where?.lat ?? null, backLng: where?.lng ?? null, ...(photoId ? { backPhotoId: photoId } : {}) }).where(eq(hrShortLeaves.id, open.id))
   return { awayMins, hours, overstayMins: Math.max(0, awayMins - Math.round(hours * 60)), via: open.via }
 }
 
 /** The short leaves of these people between from..to, oldest first: userId|day -> list (out / back as HH:MM India time). */
-export type ShortLeaveRow = { out: string; back: string | null; hours: number; via: string }
+/** backPhotoId: the picture taken on "I am back" from their own login (0160) */
+export type ShortLeaveRow = { out: string; back: string | null; hours: number; via: string; backPhotoId: string | null }
 export async function shortLeavesBetween(tx: Tx, userIds: string[], from: string, to: string): Promise<Map<string, ShortLeaveRow[]>> {
   const out = new Map<string, ShortLeaveRow[]>()
   if (!userIds.length) return out
@@ -150,7 +151,7 @@ export async function shortLeavesBetween(tx: Tx, userIds: string[], from: string
   const rows = await tx.select().from(hrShortLeaves).where(and(inArray(hrShortLeaves.userId, userIds), sql`${hrShortLeaves.day} between ${from} and ${to}`)).orderBy(hrShortLeaves.outAt)
   for (const x of rows) {
     const k = `${x.userId}|${String(x.day)}`
-    out.set(k, [...(out.get(k) ?? []), { out: hm(x.outAt), back: x.backAt ? hm(x.backAt) : null, hours: Number(x.hours), via: x.via }])
+    out.set(k, [...(out.get(k) ?? []), { out: hm(x.outAt), back: x.backAt ? hm(x.backAt) : null, hours: Number(x.hours), via: x.via, backPhotoId: x.backPhotoId ?? null }])
   }
   return out
 }

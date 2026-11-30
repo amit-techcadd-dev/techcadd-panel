@@ -181,11 +181,17 @@ export async function saveBranchGeoAction(p: { branchId: string; lat: number | n
 }
 
 /** Short leave from the employee's own login: going out ("out") and back ("back"), with the location. */
-export async function phoneShortLeaveAction(input: { action: 'out' | 'back'; lat: number; lng: number; accuracy?: number | null }): Promise<ShortLeaveResult> {
+/** FormData: action (out / back), lat, lng, accuracy, and photo (JPEG, at most 1 MB) for "back". */
+export async function phoneShortLeaveAction(form: FormData): Promise<ShortLeaveResult> {
   const { actor } = await getActor()
   try {
     if (!(await underLimit(`short-leave:${actor.userId}`, 20, 3600))) return { ok: false, message: 'Too many tries. Try again later or ask HR.' }
-    const r = await withSystem((sys) => phoneShortLeave(sys, actor, input))
+    const file = form.get('photo')
+    const blob = file instanceof Blob && file.size > 0 ? file : null
+    if (blob && blob.size > 1024 * 1024) return { ok: false, message: 'The picture is too large. Please try again.' }
+    const photo = blob ? { data: Buffer.from(await blob.arrayBuffer()), mime: blob.type } : null
+    const num = (k: string) => { const v = form.get(k); const n = v === null || v === '' ? NaN : Number(v); return Number.isFinite(n) ? n : null }
+    const r = await withSystem((sys) => phoneShortLeave(sys, actor, { action: form.get('action') === 'back' ? 'back' : 'out', lat: num('lat') as number, lng: num('lng') as number, accuracy: num('accuracy') }, photo))
     if (r.ok) { revalidatePath('/my-hr'); revalidatePath('/dashboard'); revalidatePath('/hr/attendance') }
     return r
   } catch (e) {

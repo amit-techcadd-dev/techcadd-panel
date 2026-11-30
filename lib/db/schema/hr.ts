@@ -546,5 +546,7 @@ export const hrShortLeaves = pgTable('hr_short_leaves', {
   /** 0158: the branch tablet, or their own login (phone / computer) */
   via: text('via').notNull().default('tablet'),
   outLat: doublePrecision('out_lat'), outLng: doublePrecision('out_lng'), backLat: doublePrecision('back_lat'), backLng: doublePrecision('back_lng'),
+  /** 0160: the picture taken on "I am back" (own login) */
+  backPhotoId: uuid('back_photo_id').references(() => hrAttendancePhotos.id),
   createdAt: created(),
 }, (t) => [index('hr_short_leaves_user_day_idx').on(t.userId, t.day), index('hr_short_leaves_branch_day_idx').on(t.branchId, t.day)])

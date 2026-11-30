@@ -30,7 +30,7 @@ export type AttRow = {
   inPhotoId: string | null; outPhotoId: string | null
   markedPresent: boolean; presentReason: string | null; editReason: string | null; editedAt: string | null; editedByName: string | null
   /** short leaves that day (0152): hours, out and back (HH:MM, India time), minutes later than the hours */
-  shortLeaves: { hours: number; out: string; back: string | null; overstayMins: number; awayMins: number | null; via: string }[]
+  shortLeaves: { hours: number; out: string; back: string | null; overstayMins: number; awayMins: number | null; via: string; backPhotoId: string | null }[]
   leave: LeaveOnDay; holiday: string | null; info: DayInfo
   /** a card tap's phone confirmation: waiting, confirmed, or lapsed (no longer counts); null = nothing to confirm */
   confirm: { in: ConfirmState; out: ConfirmState }
@@ -107,7 +107,7 @@ export async function buildRows(tx: Tx, emps: HrEmployeeLite[], from: string, to
         checkIn: r?.checkIn ?? null, checkOut: r?.checkOut ?? null, inSource: r?.inSource ?? null, outSource: r?.outSource ?? null,
         inLoc: r ? loc(r.inLat, r.inLng) : null, outLoc: r ? loc(r.outLat, r.outLng) : null, inPhotoId: r?.inPhotoId ?? null, outPhotoId: r?.outPhotoId ?? null,
         markedPresent: !!r?.markedPresent, presentReason: r?.presentReason ?? null, editReason: r?.editReason ?? null, editedAt: r?.editedAt ? r.editedAt.toISOString() : null, editedByName: r?.editedBy ? editorName.get(r.editedBy) ?? null : null, shortLeaves: sl.map((x) => { const a = shortAway([x], rec?.checkOut); const ended = !!x.back || !!rec?.checkOut
-          return { hours: x.hours, out: x.out, back: x.back ?? (ended ? rec!.checkOut!.slice(0, 5) : null), via: x.via, awayMins: ended ? a.awayMins : null, overstayMins: ended ? a.overstayMins : 0 } }),
+          return { hours: x.hours, out: x.out, back: x.back ?? (ended ? rec!.checkOut!.slice(0, 5) : null), via: x.via, backPhotoId: x.backPhotoId, awayMins: ended ? a.awayMins : null, overstayMins: ended ? a.overstayMins : 0 } }),
         leave, holiday, info,
         confirm: { in: r ? confirmState(r.inConfirmBy, r.inConfirmedAt) : null, out: r ? confirmState(r.outConfirmBy, r.outConfirmedAt) : null },
       })

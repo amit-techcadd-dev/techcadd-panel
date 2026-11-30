@@ -557,8 +557,11 @@ export type ShortLeaveResult = { ok: boolean; message: string; time?: string; aw
  * away (rounded up to 6 minutes) within what was left when they went out; the time away comes off the hours worked,
  * and the time past what was left is deducted. Checking out while out ends it at the check-out.
  */
-export async function phoneShortLeave(sys: Tx, actor: Actor, raw: z.input<typeof shortInput>): Promise<ShortLeaveResult> {
+export async function phoneShortLeave(sys: Tx, actor: Actor, raw: z.input<typeof shortInput>, photo: { data: Buffer; mime: string } | null = null): Promise<ShortLeaveResult> {
   const v = shortInput.parse(raw)
+  // back: a fresh picture, as at check-in (0160)
+  if (v.action === 'back' && (!photo || !photo.data.length)) return { ok: false, message: 'Take your picture to mark that you are back: allow the camera for this site and try again.' }
+  if (photo && photo.data.length > 1024 * 1024) return { ok: false, message: 'The picture is too large. Please try again.' }
   const [e] = await sys.select({ userId: hrEmployees.userId, branchId: hrEmployees.branchId, name: users.name, isActive: hrEmployees.isActive })
     .from(hrEmployees).innerJoin(users, eq(users.id, hrEmployees.userId))
     .where(and(eq(hrEmployees.userId, actor.userId), sql`${users.deletedAt} IS NULL AND ${users.isActive}`))
@@ -593,7 +596,10 @@ export async function phoneShortLeave(sys: Tx, actor: Actor, raw: z.input<typeof
     return { ok: true, time, hours, message: `Short leave from ${time.slice(0, 5)}. You have ${hours} h left this month: be back by ${by}, then press I am back.` }
   }
   if (!open) return { ok: false, message: 'You are not out on a short leave.' }
-  const c = (await closeShortLeave(sys, e.userId, day, at, { lat: v.lat, lng: v.lng }))!
+  // the picture is kept only with a return that is saved (pictures are never deleted)
+  const photoId = randomUUID()
+  await sys.insert(hrAttendancePhotos).values({ id: photoId, userId: e.userId, branchId: e.branchId, mime: photo!.mime === 'image/webp' ? 'image/webp' : 'image/jpeg', data: photo!.data })
+  const c = (await closeShortLeave(sys, e.userId, day, at, { lat: v.lat, lng: v.lng }, photoId))!
   await sys.insert(auditLogs).values({ userId: actor.userId, branchId: e.branchId, action: 'short_leave_back', entity: 'hr_attendance', entityId: e.userId, after: { day, back: time, awayMins: c.awayMins, hours: c.hours, overstayMins: c.overstayMins, via: 'phone' } as never })
   const away = duration(c.awayMins)
   return { ok: true, time, awayMins: c.awayMins, overstayMins: c.overstayMins, hours: c.hours,

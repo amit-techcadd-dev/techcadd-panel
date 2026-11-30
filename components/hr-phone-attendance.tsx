@@ -144,8 +144,9 @@ const nowHM = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(11, 
 const minsBetween = (a: string, b: string) => { const [h1, m1] = a.split(':').map(Number), [h2, m2] = b.split(':').map(Number); return Math.max(0, h2 * 60 + m2 - (h1 * 60 + m1)) }
 
 /**
- * Short leave from their own login: "Short leave" saves the time they go out, "I am back" the time they return (each
- * with the location, no camera). The time away comes off the hours worked today; past the month's short leave, deducted.
+ * Short leave from their own login: "Short leave" saves the time they go out (with the location); "I am back" opens the
+ * camera - a fresh picture, as at check-in - and saves the time they return with the picture and the location. The time
+ * away comes off the hours worked today; past the month's short leave, deducted.
  */
 export function ShortLeaveBox({ short, checkedIn, checkedOut }: { short: ShortState; checkedIn: boolean; checkedOut: boolean }) {
   const router = useRouter()
@@ -155,22 +156,61 @@ export function ShortLeaveBox({ short, checkedIn, checkedOut }: { short: ShortSt
   const [done, setDone] = useState('')
   const [now, setNow] = useState(nowHM)
   useEffect(() => { if (!short.now) return; const t = setInterval(() => setNow(nowHM()), 30_000); return () => clearInterval(t) }, [short.now])
+  // "I am back": the camera, then "Take picture & mark back"
+  const video = useRef<HTMLVideoElement>(null)
+  const stream = useRef<MediaStream | null>(null)
+  const shoot = useRef<(() => void) | null>(null)
+  const run = useRef(0)
+  const [camera, setCamera] = useState(false)
+  const [ready, setReady] = useState(false)
+  const stopCam = () => { run.current++; shoot.current = null; setReady(false); stream.current?.getTracks().forEach((t) => t.stop()); stream.current = null; setCamera(false) }
+  useEffect(() => () => { run.current++; stream.current?.getTracks().forEach((t) => t.stop()) }, [])
 
   async function go(action: 'out' | 'back') {
     setError(''); setDone(''); setAsk(false)
-    setBusy('Finding your location…')
+    const id = ++run.current
+    const live = () => run.current === id
     try {
-      const w = await locate()
+      const where = locate()
+      where.catch(() => {})
+      let photo: Blob | null = null
+      if (action === 'back') {
+        setCamera(true); setBusy('Starting the camera…')
+        const s = await navigator.mediaDevices?.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
+        if (!s) throw new Error('This browser cannot open the camera: open the panel in Chrome or Safari on your phone')
+        if (!live()) { s.getTracks().forEach((t) => t.stop()); return }
+        stream.current = s
+        const v = video.current!
+        v.srcObject = s
+        await v.play()
+        setBusy('Look at the camera, then tap Take picture'); setReady(true)
+        await new Promise<void>((res) => { shoot.current = res })
+        setReady(false)
+        if (!live()) return
+        photo = await snapshot(v, 640)
+        if (!live()) return
+        if (!photo) throw new Error('No picture came from the camera: try again')
+      }
+      setBusy('Finding your location…')
+      const w = await where
+      if (!live()) return
       setBusy('Saving…')
-      const r = await phoneShortLeaveAction({ action, lat: w.lat, lng: w.lng, accuracy: w.accuracy })
-      setBusy('')
+      const fd = new FormData()
+      fd.set('action', action)
+      fd.set('lat', String(w.lat)); fd.set('lng', String(w.lng)); fd.set('accuracy', String(w.accuracy))
+      if (photo) fd.set('photo', photo, 'back.jpg')
+      const r = await phoneShortLeaveAction(fd)
+      if (!live()) return
+      stopCam(); setBusy('')
       if (!r.ok) return setError(r.message)
-      setDone(r.message)
+      setDone(action === 'back' ? `${r.message} Your picture is saved.` : r.message)
       router.refresh()
     } catch (e) {
-      setBusy('')
+      if (!live()) return
+      stopCam(); setBusy('')
       if (reloadIfStale(e)) return
-      setError(e instanceof Error ? e.message : 'Please try again.')
+      const name = (e as { name?: string }).name
+      setError(name === 'NotAllowedError' ? 'The camera is blocked: allow the camera for this site in your browser, then try again' : e instanceof Error ? e.message : 'Please try again.')
     }
   }
 
@@ -194,7 +234,17 @@ export function ShortLeaveBox({ short, checkedIn, checkedOut }: { short: ShortSt
       {working && (short.now ? (
         <div style={{ display: 'grid', gap: 6 }}>
           <span className="text-amber" style={{ fontSize: 13 }}>Out since {ampm(short.now.out)} · {duration(awayNow)} so far</span>
-          <div className="row-actions" style={{ justifyContent: 'flex-start' }}><button type="button" className="button primary" disabled={!!busy} onClick={() => go('back')}><Undo2 size={16} /> I am back</button></div>
+          {!camera && <div className="row-actions" style={{ justifyContent: 'flex-start' }}><button type="button" className="button primary" disabled={!!busy} onClick={() => go('back')}><Undo2 size={16} /> I am back</button></div>}
+          {!camera && <span className="section-hint" style={{ margin: 0 }}><Camera size={13} style={{ verticalAlign: -2 }} /> Takes your picture again, as at check-in.</span>}
+          {camera && (
+            <div style={{ display: 'grid', gap: 8, justifyItems: 'center' }}>
+              <video ref={video} playsInline muted style={{ width: '100%', maxWidth: 360, borderRadius: 12, background: '#0f172a', transform: 'scaleX(-1)' }} />
+              <div className="row-actions">
+                {ready && <button type="button" className="button primary" onClick={() => shoot.current?.()}><Camera size={16} /> Take picture &amp; mark back</button>}
+                <button type="button" className="button" onClick={() => { stopCam(); setBusy('') }}><X size={16} /> Cancel</button>
+              </div>
+            </div>
+          )}
         </div>
       ) : short.left >= 0.1 ? (
         ask ? (
