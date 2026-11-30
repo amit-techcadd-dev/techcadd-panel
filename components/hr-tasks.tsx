@@ -207,7 +207,7 @@ function TaskForm({ row, receivers, today, onClose, onDone }: { row: TaskRow | n
             : <label>Every day until<DateInput type="date" value={f.untilOn} min={today} onChange={(e) => setF({ ...f, untilOn: e.target.value })} /><small className="section-hint">Empty: until the task is closed</small></label>}
           <label>Priority<select value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value as TaskPriority })}>{(Object.keys(PRIORITY_LABEL) as TaskPriority[]).map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}</select></label>
           <label>Link<input type="url" maxLength={1000} value={f.link} placeholder="https://…" onChange={(e) => setF({ ...f, link: e.target.value })} /></label>
-          <div className="wide" style={{ display: 'grid', gap: 4 }}><span><Mic size={13} style={{ verticalAlign: -2 }} /> Voice note <small className="section-hint">say the task instead of typing it (up to 5 minutes); {row ? 'added to the task' : 'everyone given it hears it'}</small></span>
+          <div className="wide" style={{ display: 'grid', gap: 6 }}><span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}><Mic size={14} style={{ display: 'inline-block', flex: 'none' }} /> <span>Voice note</span> <small className="section-hint">say the task instead of typing it (up to 5 minutes); {row ? 'added to the task' : 'everyone given it hears it'}</small></span>
             <VoiceRecorder keep onSend={setVoice} onClear={() => setVoice(null)} label="Record voice note" /></div>
           <label className="wide">Files (PDF, pictures or audio, 5 MB each)<input type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp,audio/*" onChange={(e) => setFiles([...(e.target.files ?? [])])} />
             {files.length > 0 && <small className="section-hint">{files.map((x) => x.name).join(', ')}</small>}</label>
@@ -351,7 +351,7 @@ function TaskDetail({ task: t, me, can, receivers, today, onClose, onChanged }: 
                 <div style={{ whiteSpace: 'pre-wrap', fontSize: 13.5 }}>{c.body}</div>
               </li> : v ? <li key={v.id} style={{ background: 'rgba(139,92,246,0.08)', borderRadius: 8, padding: '8px 10px' }}>
                 <div style={{ fontSize: 12, color: '#64748b' }}><Mic size={12} style={{ verticalAlign: -2 }} /> <strong style={{ color: 'inherit' }}>{v.by}</strong> · voice note{v.voiceSecs != null ? ` (${voiceLength(v.voiceSecs)})` : ''} · {when(v.createdAt)}</div>
-                <VoicePlayer id={v.id} secs={null} />
+                <VoicePlayer id={v.id} secs={v.voiceSecs} />
               </li> : null)}
             </ul>
           )}

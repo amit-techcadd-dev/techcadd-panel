@@ -2,7 +2,7 @@
 // A voice note from the microphone (tasks): Record -> Stop -> listen -> Send (or record again). Chrome / Android record
 // WebM (Opus), iPhone / Safari MP4 (AAC); about 32 kbit/s, so 5 minutes is well under the 5 MB a task file may be.
 import { useEffect, useRef, useState } from 'react'
-import { Mic, Send, Square, Trash2 } from 'lucide-react'
+import { Mic, Pause, Play, Send, Square, Trash2 } from 'lucide-react'
 
 export const MAX_VOICE_SECS = 300
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
@@ -85,8 +85,7 @@ export function VoiceRecorder({ onSend, onClear, busy = false, keep = false, lab
       )}
       {state === 'done' && note && (
         <div className="row-actions" style={{ justifyContent: 'flex-start', alignItems: 'center', flexWrap: 'wrap' }}>
-          <audio controls src={url} preload="metadata" style={{ height: 36, maxWidth: '100%' }} />
-          <small className="section-hint">{clock(note.secs)}</small>
+          <AudioNote src={url} secs={note.secs} />
           {!keep && <button type="button" className="button primary" disabled={busy} onClick={async () => { await onSend(note); discard() }}><Send size={14} /> {busy ? 'Sending…' : 'Send'}</button>}
           <button type="button" className="filter-button" disabled={busy} onClick={discard}><Trash2 size={14} /> {keep ? 'Remove' : 'Discard'}</button>
         </div>
@@ -96,12 +95,62 @@ export function VoiceRecorder({ onSend, onClear, busy = false, keep = false, lab
   )
 }
 
-/** A voice note in a task: the player and its length. */
+/** A voice note in a task: the player, with its recorded length. */
 export function VoicePlayer({ id, secs }: { id: string; secs: number | null }) {
+  return <AudioNote src={`/task-files/${id}`} secs={secs} />
+}
+
+/**
+ * Our own small player: play / pause, a bar to move along, and the time. The browser's recorder (Chrome, Android) does
+ * not write a length into the file, so the built-in player shows 0:00 and cannot move along it; here the length comes
+ * from the recording (secs), or from the file once the browser has worked it out.
+ */
+export function AudioNote({ src, secs }: { src: string; secs: number | null }) {
+  const a = useRef<HTMLAudioElement>(null)
+  const [playing, setPlaying] = useState(false)
+  const [at, setAt] = useState(0)
+  const [len, setLen] = useState<number>(secs ?? 0)
+  const [err, setErr] = useState(false)
+  const fixing = useRef(false)
+  const onMeta = () => {
+    const el = a.current
+    if (!el) return
+    if (Number.isFinite(el.duration) && el.duration > 0) return setLen(el.duration)
+    // no length in the file: jumping far ahead makes the browser find the end, then back to the start
+    fixing.current = true
+    el.currentTime = 1e7
+  }
+  const onTime = () => {
+    const el = a.current
+    if (!el) return
+    if (fixing.current) {
+      fixing.current = false
+      if (Number.isFinite(el.duration) && el.duration > 0) setLen(el.duration)
+      el.currentTime = 0
+      return
+    }
+    setAt(el.currentTime)
+  }
+  const toggle = async () => {
+    const el = a.current
+    if (!el) return
+    setErr(false)
+    if (el.paused) { try { await el.play() } catch { setErr(true) } } else el.pause()
+  }
+  const seek = (v: number) => { const el = a.current; if (el && len) { el.currentTime = v; setAt(v) } }
+  const total = len || secs || 0
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-      <audio controls preload="none" src={`/task-files/${id}`} style={{ height: 36, maxWidth: '100%' }} />
-      {secs != null && <small className="section-hint">{clock(secs)}</small>}
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, padding: '6px 12px 6px 6px', borderRadius: 999, background: '#f1f5f9', border: '1px solid #e2e8f0', maxWidth: '100%', minWidth: 0 }}>
+      <audio ref={a} src={src} preload="metadata" onLoadedMetadata={onMeta} onDurationChange={() => { const el = a.current; if (el && Number.isFinite(el.duration) && el.duration > 0 && !fixing.current) setLen(el.duration) }}
+        onTimeUpdate={onTime} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setAt(0) }} onError={() => setErr(true)} hidden />
+      <button type="button" onClick={() => void toggle()} aria-label={playing ? 'Pause' : 'Play'}
+        style={{ width: 32, height: 32, flex: 'none', borderRadius: 16, border: 0, display: 'grid', placeItems: 'center', background: '#4a4af4', color: '#fff', cursor: 'pointer' }}>
+        {playing ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" style={{ marginLeft: 2 }} />}
+      </button>
+      <input type="range" min={0} max={total || 1} step={0.1} value={Math.min(at, total || 1)} onChange={(e) => seek(Number(e.target.value))} aria-label="Position"
+        style={{ width: 160, maxWidth: '40vw', accentColor: '#4a4af4', margin: 0 }} />
+      <small style={{ fontVariantNumeric: 'tabular-nums', color: '#475569', whiteSpace: 'nowrap' }}>{clock(at)} / {clock(total)}</small>
+      {err && <small className="text-red">could not play</small>}
     </span>
   )
 }
