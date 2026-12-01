@@ -19,7 +19,14 @@ BEGIN
   END IF;
   -- staff and super roles get an HR profile (students, partners and college contacts are not employees)
   IF NOT EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.key = ur.role WHERE ur.user_id = u AND r.kind IN ('staff', 'super') AND r.key <> 'attendance_kiosk') THEN RETURN; END IF;
-  INSERT INTO hr_employees (user_id, branch_id, emp_code, head_office) VALUES (u, b, hr_next_code(b), true) ON CONFLICT (user_id) DO NOTHING;
+  -- super admin: head_office = true (allow it past the trigger by setting app.role = system)
+  IF coalesce(is_super, false) THEN
+    PERFORM set_config('app.role', 'system', true);
+    INSERT INTO hr_employees (user_id, branch_id, emp_code, head_office) VALUES (u, b, hr_next_code(b), true) ON CONFLICT (user_id) DO NOTHING;
+    PERFORM set_config('app.role', '', true);
+  ELSE
+    INSERT INTO hr_employees (user_id, branch_id, emp_code, head_office) VALUES (u, b, hr_next_code(b), false) ON CONFLICT (user_id) DO NOTHING;
+  END IF;
 END $$;
 --> statement-breakpoint
 -- give existing super admins without a branch their HR profile now
