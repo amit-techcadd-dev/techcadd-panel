@@ -44,11 +44,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const showAtt = d.mine?.profile.isActive || actor.role === 'super_admin'
   const att = showAtt ? await withSystem((sys) => phoneAttendanceState(sys, actor.userId)).catch(() => null) : null
   const markToday = showAtt ? { checkIn: d.mine?.todayRec?.checkIn ?? null, checkOut: d.mine?.todayRec?.checkOut ?? null, wfh: !!d.mine?.todayRec?.wfh, ...att ?? { hasFace: false, cardOnly: false }, short: d.mine ? { now: d.mine.shortNow, today: d.mine.shortToday, left: d.mine.shortLeave.left, allowed: d.mine.shortLeave.allowed } : null } : null
-  // DEBUG: strip non-serializable values – clean each prop through JSON round-trip
-  const safe = (label: string, v: unknown) => { try { return JSON.parse(JSON.stringify(v)) } catch (e) { console.error(`[DASHBOARD] JSON.stringify failed on "${label}":`, e); return null } }
-  const homeData = { sections: safe('home', d.home) ?? [], roleLabel: b.user.roleLabel }
-  const dashData = { data: safe('dash', d.dash), firstName: b.user.name.split(' ')[0], scopeLabel: actor.branchId || !b.isSuper ? b.user.branchName : 'All branches', canAddEnquiry: ok('create', 'enquiry'), alerts: safe('alerts', d.alerts) ?? [], mine: safe('mine', d.mine), branches: safe('branches', d.branches), trend: safe('trend', d.trend), markToday: safe('markToday', markToday) }
   return <Screen name="dashboard"
-    home={homeData as any}
-    dashboard={dashData as any} />
+    home={{ sections: [], roleLabel: 'test' }}
+    dashboard={{ data: null, firstName: 'Test', scopeLabel: 'All branches', canAddEnquiry: false, alerts: [], mine: null, branches: null, trend: null, markToday: null }} />
 }
