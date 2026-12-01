@@ -24,17 +24,19 @@ import { useNavRouter } from '@/components/nav-progress'
 
 export type BatchRow = { id: string; name: string; department: string; course: string | null; trainer: string | null; trainerId?: string | null; timing: string | null; capacity: number | null; members: number
   /** A batch of another branch that this trainer teaches (that branch's name). */
-  otherBranch?: string | null }
+  otherBranch?: string | null
+  /** An online batch (virtual classroom, cross-branch). */
+  isOnline?: boolean }
 export type StudentOpt = { id: string; label: string }
 export type TrainerOpt = { id: string; name: string }
 
 const today = () => todayIST()
 
 export function AttendancePanel({
-  batches, catalogs, trainers, canCreateBatch, canDeleteBatch = false, canEditBatch = false, canAddMember = canCreateBatch, canTakeOut = canCreateBatch, canSetTrainer = canCreateBatch, canMark, canGrade = canMark, canApproveCapstone, needsBranch, notify, top, canAskTrainer = false, requestsOut = [], requestsIn = [],
+  batches, catalogs, trainers, canCreateBatch, canDeleteBatch = false, canEditBatch = false, canAddMember = canCreateBatch, canTakeOut = canCreateBatch, canSetTrainer = canCreateBatch, canMark, canGrade = canMark, canApproveCapstone, needsBranch, canOnline = false, notify, top, canAskTrainer = false, requestsOut = [], requestsIn = [],
 }: {
   batches: BatchRow[]; catalogs: Catalogs; trainers: TrainerOpt[]
-  canCreateBatch: boolean; canDeleteBatch?: boolean; /** Batches → Edit batches */ canEditBatch?: boolean; /** put a student in the batch: the academic manager, or the counselor who admitted them */ canAddMember?: boolean; /** take students out (Batches → Add / remove students) */ canTakeOut?: boolean; /** Batches → Set the trainer */ canSetTrainer?: boolean; canMark: boolean; /** marks and capstone submissions (Tests, marks & capstone → Give marks) */ canGrade?: boolean; canApproveCapstone: boolean; needsBranch: boolean; notify: (m: string) => void
+  canCreateBatch: boolean; canDeleteBatch?: boolean; /** Batches → Edit batches */ canEditBatch?: boolean; /** put a student in the batch: the academic manager, or the counselor who admitted them */ canAddMember?: boolean; /** take students out (Batches → Add / remove students) */ canTakeOut?: boolean; /** Batches → Set the trainer */ canSetTrainer?: boolean; canMark: boolean; /** marks and capstone submissions (Tests, marks & capstone → Give marks) */ canGrade?: boolean; canApproveCapstone: boolean; needsBranch: boolean; /** can create / edit online batches (batch:online) */ canOnline?: boolean; notify: (m: string) => void
   /** Asking a trainer of another branch to take a batch (academic manager), the requests waiting, and those to answer (trainer). */
   canAskTrainer?: boolean; requestsOut?: OutgoingTrainerRequest[]; requestsIn?: IncomingTrainerRequest[]
   /** The Students page's tabs, shown above the heading. */
@@ -97,7 +99,7 @@ export function AttendancePanel({
       ) : (
         <div className="panel table-panel">
           <div className="table-toolbar" style={{ gap: 12, flexWrap: 'wrap' }}>
-            <select value={batchId} onChange={(e) => setPickedBatch(e.target.value)} aria-label="Batch">{batches.map((b) => <option key={b.id} value={b.id}>{b.name} — {b.course ?? b.department} ({b.members}{b.capacity ? `/${b.capacity}` : ''}){b.otherBranch ? ` · ${b.otherBranch}` : ''}</option>)}</select>
+            <select value={batchId} onChange={(e) => setPickedBatch(e.target.value)} aria-label="Batch">{batches.map((b) => <option key={b.id} value={b.id}>{b.isOnline ? '[Online] ' : ''}{b.name} — {b.course ?? b.department} ({b.members}{b.capacity ? `/${b.capacity}` : ''}){b.otherBranch ? ` · ${b.otherBranch}` : ''}</option>)}</select>
             <DateInput type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Class date" />
             {batch && canSetTrainer && !batch.otherBranch
               ? <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#64748b' }}><UserCog size={14} /> Trainer
@@ -150,15 +152,16 @@ export function AttendancePanel({
       {project && <ProjectForm row={project} onClose={() => setProject(null)} onDone={(m) => { setProject(null); notify(m); void refresh() }} />}
       {grading && <GradeForm row={grading} onClose={() => setGrading(null)} onDone={(m) => { setGrading(null); notify(m); void refresh() }} />}
       {asking && batch && <AskTrainer batch={batch} onClose={() => setAsking(false)} onDone={(m) => { setAsking(false); notify(m); router.refresh() }} />}
-      {adding && <BatchForm catalogs={catalogs} trainers={trainers} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
-      {editingBatch && <BatchForm edit={editingBatch} catalogs={catalogs} trainers={trainers} onClose={() => setEditingBatch(null)} onDone={(m) => { setEditingBatch(null); notify(m); router.refresh() }} />}
+      {adding && <BatchForm catalogs={catalogs} trainers={trainers} canOnline={canOnline} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m) }} />}
+      {editingBatch && <BatchForm edit={editingBatch} catalogs={catalogs} trainers={trainers} canOnline={canOnline} onClose={() => setEditingBatch(null)} onDone={(m) => { setEditingBatch(null); notify(m); router.refresh() }} />}
     </section>
   )
 }
 
-function BatchForm({ catalogs, trainers, edit, onClose, onDone }: { catalogs: Catalogs; trainers: TrainerOpt[]; edit?: BatchEdit; onClose: () => void; onDone: (m: string) => void }) {
+function BatchForm({ catalogs, trainers, edit, canOnline = false, onClose, onDone }: { catalogs: Catalogs; trainers: TrainerOpt[]; edit?: BatchEdit; canOnline?: boolean; onClose: () => void; onDone: (m: string) => void }) {
   const [deptId, setDeptId] = useState(edit?.departmentId ?? '')
   const [active, setActive] = useState(edit?.isActive ?? true)
+  const [online, setOnline] = useState(edit?.isOnline ?? false)
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   const g = (fd: FormData, k: string) => { const v = String(fd.get(k) ?? '').trim(); return v || null }
@@ -171,7 +174,7 @@ function BatchForm({ catalogs, trainers, edit, onClose, onDone }: { catalogs: Ca
         name: g(fd, 'name') ?? '', departmentId: deptId, courseId: g(fd, 'courseId'), trainerId: g(fd, 'trainerId'), timing: g(fd, 'timing'), startDate: g(fd, 'startDate'),
         capacity: g(fd, 'capacity') ? Number(g(fd, 'capacity')) : null, days: days.length ? days : null, startTime: g(fd, 'startTime'), endTime: g(fd, 'endTime'), room: g(fd, 'room'),
       }
-      const res = edit ? await updateBatchAction(edit.id, { ...input, isActive: active }) : await createBatchAction(input)
+      const res = edit ? await updateBatchAction(edit.id, { ...input, isActive: active, isOnline: online }) : await createBatchAction({ ...input, isOnline: online })
       if (!res.ok) return setError(res.error)
       onDone(edit ? 'Batch saved' : 'Batch created')
     })
@@ -191,6 +194,7 @@ function BatchForm({ catalogs, trainers, edit, onClose, onDone }: { catalogs: Ca
           <label>Timing note<input name="timing" placeholder="optional, e.g. alternate Saturdays" defaultValue={edit?.timing ?? ''} /></label>
           <label>Start date<DateInput name="startDate" type="date" defaultValue={edit?.startDate ?? ''} /></label>
           <label>Capacity<input name="capacity" type="number" min="1" defaultValue={edit?.capacity ?? ''} /></label>
+          {canOnline && <label>Mode<select value={online ? 'online' : 'offline'} onChange={(e) => setOnline(e.target.value === 'online')}><option value="offline">Offline (classroom)</option><option value="online">Online (virtual, cross-branch)</option></select></label>}
           {edit && <label>Status<select value={active ? 'on' : 'off'} onChange={(e) => setActive(e.target.value === 'on')}><option value="on">Running</option><option value="off">Closed (course over)</option></select></label>}
         </div>
         <Err msg={error} />

@@ -31,7 +31,8 @@ export async function applyTenant(tx: Tx, actor: Actor) {
     set_config('app.branch_id', ${actor.branchId ?? ''}, true),
     set_config('app.is_super', ${isSuper ? 'true' : 'false'}, true),
     set_config('app.person_id', ${actor.personId ?? ''}, true),
-    set_config('app.own_only', ${actor.ownOnly ? 'true' : 'false'}, true)`)
+    set_config('app.own_only', ${actor.ownOnly ? 'true' : 'false'}, true),
+    set_config('app.batch_online', ${actor.perms?.includes('batch:online') ? 'true' : 'false'}, true)`)
 }
 
 /** True when this transaction has written anything (it was given a transaction id). */

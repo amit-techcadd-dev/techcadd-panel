@@ -1303,6 +1303,20 @@
       "when": 1798447200000,
       "tag": "0164_virtual_academic_manager",
       "breakpoints": true
+    },
+    {
+      "idx": 186,
+      "version": "7",
+      "when": 1798547200000,
+      "tag": "0165_online_batches",
+      "breakpoints": true
+    },
+    {
+      "idx": 187,
+      "version": "7",
+      "when": 1798647200000,
+      "tag": "0166_super_admin_attendance",
+      "breakpoints": true
     }
   ]
 }

@@ -24,6 +24,7 @@ export const batches = pgTable(
     room: text('room'),
     startDate: date('start_date'),
     capacity: integer('capacity'),
+    isOnline: boolean('is_online').notNull().default(false),
     isActive: boolean('is_active').notNull().default(true),
     createdAt: ts('created_at').notNull().defaultNow(),
     deletedAt: ts('deleted_at'), // in the Recycle Bin

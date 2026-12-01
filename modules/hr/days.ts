@@ -86,7 +86,7 @@ export function timing(rec: DayRecord, shift: { start: string; end: string }, gr
   return r
 }
 
-export const inRemark = (t: Timing) => (!t.hasIn ? '' : t.lateMins > 0 ? `${duration(t.lateMins)} late` : 'On time')
+export const inRemark = (t: Timing) => (!t.hasIn ? '' : t.lateMins > 0 ? `${duration(t.lateMins)} late` : t.earlyArrivalMins > 0 ? `${duration(t.earlyArrivalMins)} early` : 'On time')
 export const outRemark = (t: Timing) => (!t.hasOut ? '' : t.earlyLeaveMins > 0 ? `Left ${duration(t.earlyLeaveMins)} early` : t.overtimeMins > 0 ? `${duration(t.overtimeMins)} overtime` : 'Full shift')
 
 export function workedMins(rec: DayRecord): number {

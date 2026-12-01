@@ -9,6 +9,6 @@ import { can } from '@/lib/auth/permissions'
 export default async function Page() {
   const { actor, user } = await requirePage('My Classes')
   const batches = await withTenant(actor, (tx) => listBatches(tx, actor, 'mine'))
-  return <TrainerPanel name={user.name} batches={batches.map((b) => ({ id: b.id, name: b.name, course: b.course, department: b.department, members: b.members, timing: b.timing, otherBranch: b.otherBranch, standIn: b.standIn }))}
+  return <TrainerPanel name={user.name} batches={batches.map((b) => ({ id: b.id, name: b.name, course: b.course, department: b.department, members: b.members, timing: b.timing, otherBranch: b.otherBranch, standIn: b.standIn, isOnline: b.isOnline }))}
     powers={{ holiday: can(actor, 'holiday', 'attendance'), standIn: can(actor, 'standin', 'attendance'), everyBranch: actor.role === 'super_admin' }} />
 }

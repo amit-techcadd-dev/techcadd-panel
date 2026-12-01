@@ -505,9 +505,16 @@ export async function phoneTap(sys: Tx, actor: Actor, raw: z.input<typeof phoneI
   const v = phoneInput.parse(raw)
   if (!photo || !photo.data.length) return { ok: false, message: 'No picture came from the camera: allow the camera for this site and try again.' }
   if (photo.data.length > 1024 * 1024) return { ok: false, message: 'The picture is too large. Please try again.' }
-  const [e] = await sys.select({ userId: hrEmployees.userId, branchId: hrEmployees.branchId, name: users.name, isActive: hrEmployees.isActive, attendanceMode: hrEmployees.attendanceMode })
+  let [e] = await sys.select({ userId: hrEmployees.userId, branchId: hrEmployees.branchId, name: users.name, isActive: hrEmployees.isActive, attendanceMode: hrEmployees.attendanceMode })
     .from(hrEmployees).innerJoin(users, eq(users.id, hrEmployees.userId))
     .where(and(eq(hrEmployees.userId, actor.userId), sql`${users.deletedAt} IS NULL AND ${users.isActive}`))
+  // super admin without an HR profile: create one on the spot (the trigger needs a branch; a super admin may have none)
+  if (!e && actor.role === 'super_admin') {
+    await sys.execute(sql`SELECT hr_ensure_employee(${actor.userId}::uuid)`)
+    ;[e] = await sys.select({ userId: hrEmployees.userId, branchId: hrEmployees.branchId, name: users.name, isActive: hrEmployees.isActive, attendanceMode: hrEmployees.attendanceMode })
+      .from(hrEmployees).innerJoin(users, eq(users.id, hrEmployees.userId))
+      .where(and(eq(hrEmployees.userId, actor.userId), sql`${users.deletedAt} IS NULL AND ${users.isActive}`))
+  }
   if (!e || !e.isActive) return { ok: false, message: 'You have no active HR profile: ask HR.' }
   const first = e.name.split(' ')[0]
   if (e.attendanceMode === 'card') return { ok: false, message: `${first}, you mark attendance with your card: tap it on the reader.` }

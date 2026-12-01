@@ -24,7 +24,9 @@ import type { BatchTopic, CalendarDay, NoteRow, StudentSyllabus, TestRow } from 
 
 type Batch = { id: string; name: string; course: string | null; department: string; members: number; timing: string | null; otherBranch: string | null; trainer?: string | null
   /** a class of another trainer this person takes (stand-in): those days */
-  standIn?: string[] }
+  standIn?: string[]
+  /** an online batch (virtual classroom, cross-branch) */
+  isOnline?: boolean }
 /** the ticks for a day's exceptions: Attendance → Holidays / Stand-in trainer; head office may set a holiday for every branch */
 export type DayPowers = { holiday: boolean; standIn: boolean; everyBranch: boolean }
 type Mark = 'P' | 'A' | 'L'
@@ -70,13 +72,25 @@ export function TrainerPanel({ batches, name, manage = false, powers = { holiday
       {!batches.length ? (manage ? <p className="section-hint">No batch of another trainer in this branch.</p> : <NoBatch />) : (
         <>
           <div className="tp-batches">
-            {batches.map((b) => (
-              <button key={b.id} type="button" className={`tp-batch${b.id === batchId ? ' on' : ''}`} onClick={() => setBatchId(b.id)}>
-                <strong>{b.name}</strong><small>{b.course ?? b.department}</small>
-                <span>{b.members} student{b.members === 1 ? '' : 's'}{b.timing ? ` · ${b.timing}` : ''}{b.otherBranch ? ` · ${b.otherBranch}` : ''}{manage ? ` · ${b.trainer ?? 'no trainer yet'}` : ''}</span>
-                {b.standIn && <em className="tp-standin-tag"><Repeat size={11} /> Stand-in · {b.standIn.map((d) => fmt(d)).join(', ')}</em>}
-              </button>
-            ))}
+            {(() => {
+              const hasOnline = batches.some((b) => b.isOnline)
+              const hasOffline = batches.some((b) => !b.isOnline)
+              const showSections = hasOnline && hasOffline
+              const renderBatch = (b: Batch) => (
+                <button key={b.id} type="button" className={`tp-batch${b.id === batchId ? ' on' : ''}`} onClick={() => setBatchId(b.id)}>
+                  <strong>{b.name}</strong><small>{b.course ?? b.department}</small>
+                  <span>{b.members} student{b.members === 1 ? '' : 's'}{b.timing ? ` · ${b.timing}` : ''}{b.otherBranch ? ` · ${b.otherBranch}` : ''}{manage ? ` · ${b.trainer ?? 'no trainer yet'}` : ''}</span>
+                  {b.standIn && <em className="tp-standin-tag"><Repeat size={11} /> Stand-in · {b.standIn.map((d) => fmt(d)).join(', ')}</em>}
+                </button>
+              )
+              if (!showSections) return batches.map(renderBatch)
+              return <>
+                <div className="tp-section-label">Offline (classroom)</div>
+                {batches.filter((b) => !b.isOnline).map(renderBatch)}
+                <div className="tp-section-label">Online (virtual)</div>
+                {batches.filter((b) => b.isOnline).map(renderBatch)}
+              </>
+            })()}
           </div>
           {batch && (
             <div className="panel tp-main">

@@ -1325,7 +1325,7 @@ export async function batchForEditAction(id: string) {
   return run(() => withTenant(actor, (tx) => batchForEdit(tx, actor, id)));
 }
 
-export async function updateBatchAction(id: string, input: CreateBatchInput & { isActive?: boolean }) {
+export async function updateBatchAction(id: string, input: CreateBatchInput & { isActive?: boolean; isOnline?: boolean }) {
   const gate = await branchEmailGate();
   if (gate) return gate;
   const { actor } = await getActor();

@@ -27,6 +27,7 @@ export const createBatchInput = z.object({
   startTime: hhmm.optional().nullable(),
   endTime: hhmm.optional().nullable(),
   room: z.string().trim().max(40).optional().nullable(),
+  isOnline: z.boolean().optional(),
 }).superRefine((v, ctx) => {
   const any = !!(v.days?.length || v.startTime || v.endTime)
   if (any && !(v.days?.length && v.startTime && v.endTime)) ctx.addIssue({ code: 'custom', path: ['days'], message: 'A schedule needs days, a start time and an end time' })
@@ -56,23 +57,23 @@ export async function createBatch(tx: Tx, actor: Actor, raw: CreateBatchInput) {
   const days = input.days?.length ? [...new Set(input.days)].sort() : null
   const branchId = needBranch(actor)
   if (days) await assertNoClash(tx, { days, startTime: input.startTime!, endTime: input.endTime!, trainerId: input.trainerId ?? null, room: input.room || null })
-  const [b] = await tx.insert(batches).values({ ...input, days, room: input.room || null, branchId }).returning()
+  const [b] = await tx.insert(batches).values({ ...input, days, room: input.room || null, branchId, isOnline: !!input.isOnline }).returning()
   await audit(tx, actor, { action: 'create', entity: 'batch', entityId: b.id, after: input })
   return b
 }
 
-export type BatchEdit = { id: string; name: string; departmentId: string; courseId: string | null; timing: string | null; startDate: string | null; capacity: number | null; days: number[] | null; startTime: string | null; endTime: string | null; room: string | null; isActive: boolean }
+export type BatchEdit = { id: string; name: string; departmentId: string; courseId: string | null; timing: string | null; startDate: string | null; capacity: number | null; days: number[] | null; startTime: string | null; endTime: string | null; room: string | null; isActive: boolean; isOnline: boolean }
 
 /** A batch as the edit form shows it. */
 export async function batchForEdit(tx: Tx, actor: Actor, id: string): Promise<BatchEdit> {
   assertCan(actor, 'update', 'batch')
   const [b] = await tx.select().from(batches).where(eq(batches.id, uuid.parse(id)))
   if (!b || b.deletedAt) throw new Error('Batch not found')
-  return { id: b.id, name: b.name, departmentId: b.departmentId, courseId: b.courseId, timing: b.timing, startDate: b.startDate, capacity: b.capacity, days: b.days, startTime: b.startTime?.slice(0, 5) ?? null, endTime: b.endTime?.slice(0, 5) ?? null, room: b.room, isActive: b.isActive }
+  return { id: b.id, name: b.name, departmentId: b.departmentId, courseId: b.courseId, timing: b.timing, startDate: b.startDate, capacity: b.capacity, days: b.days, startTime: b.startTime?.slice(0, 5) ?? null, endTime: b.endTime?.slice(0, 5) ?? null, room: b.room, isActive: b.isActive, isOnline: b.isOnline }
 }
 
 /** Batches → Edit batches: its name, department and course, class days and times, room, start date, capacity, running or closed (the trainer has its own tick). */
-export async function updateBatch(tx: Tx, actor: Actor, id: string, raw: CreateBatchInput & { isActive?: boolean }) {
+export async function updateBatch(tx: Tx, actor: Actor, id: string, raw: CreateBatchInput & { isActive?: boolean; isOnline?: boolean }) {
   assertCan(actor, 'update', 'batch')
   const before = await batchForEdit(tx, actor, id)
   const { trainerId: _ignored, ...input } = createBatchInput.parse(raw)
@@ -82,7 +83,8 @@ export async function updateBatch(tx: Tx, actor: Actor, id: string, raw: CreateB
   if (days && isActive) await assertNoClash(tx, { days, startTime: input.startTime!, endTime: input.endTime!, trainerId: cur?.trainerId ?? null, room: input.room || null, exceptBatch: before.id })
   const [dup] = await tx.select({ id: batches.id }).from(batches).where(and(eq(batches.name, input.name), sql`${batches.id} <> ${before.id}`, sql`${batches.branchId} = (select branch_id from batches where id = ${before.id})`, isNull(batches.deletedAt)))
   if (dup) throw new Error('Another batch of this branch already has this name')
-  const after = { name: input.name, departmentId: input.departmentId, courseId: input.courseId ?? null, timing: input.timing ?? null, startDate: input.startDate ?? null, capacity: input.capacity ?? null, days, startTime: input.startTime ?? null, endTime: input.endTime ?? null, room: input.room || null, isActive }
+  const isOnline = raw.isOnline ?? before.isOnline
+  const after = { name: input.name, departmentId: input.departmentId, courseId: input.courseId ?? null, timing: input.timing ?? null, startDate: input.startDate ?? null, capacity: input.capacity ?? null, days, startTime: input.startTime ?? null, endTime: input.endTime ?? null, room: input.room || null, isActive, isOnline }
   await tx.update(batches).set(after).where(eq(batches.id, before.id))
   await audit(tx, actor, { action: 'update', entity: 'batch', entityId: before.id, before, after })
 }
@@ -264,22 +266,29 @@ export async function approveCapstone(tx: Tx, actor: Actor, assessmentId: string
 /** scope: mine = batches this person teaches (My Classes); others = the rest of the branch (Class Management, "Every batch"). */
 export async function listBatches(tx: Tx, actor: Actor, scope: 'mine' | 'others' | 'all' = 'all') {
   if (!can(actor, 'read', 'batch') && !can(actor, 'read', 'teaching')) throw new Error('Forbidden: read batch') // a trainer sees their own batches
-  const res = await tx.execute<{ id: string; name: string; department: string; course: string | null; trainer: string | null; timing: string | null; capacity: number | null; members: number; trainer_id: string | null; other_branch: string | null; trainer_label: string | null }>(sql`
-    select b.id, b.name, d.name as department, c.title as course, u.name as trainer, b.trainer_id, b.timing, b.capacity,
+  const online = can(actor, 'online', 'batch')
+  const res = await tx.execute<{ id: string; name: string; department: string; course: string | null; trainer: string | null; timing: string | null; capacity: number | null; members: number; trainer_id: string | null; other_branch: string | null; trainer_label: string | null; is_online: boolean; branch_name: string | null }>(sql`
+    select b.id, b.name, d.name as department, c.title as course, u.name as trainer, b.trainer_id, b.timing, b.capacity, b.is_online,
       (select count(*)::int from batch_members m where m.batch_id = b.id) as members,
       -- a batch of another branch that this trainer took on, and a trainer of another branch on this branch's batch
-      case when b.branch_id is distinct from coalesce(app_branch(), b.branch_id) then tr.branch_label end as other_branch, tr.trainer_label
+      case when b.branch_id is distinct from coalesce(app_branch(), b.branch_id) then tr.branch_label end as other_branch, tr.trainer_label,
+      case when b.is_online and b.branch_id is distinct from app_branch() then (select br.name from branches br where br.id = b.branch_id) end as branch_name
     from batches b join departments d on d.id = b.department_id
     left join courses c on c.id = b.course_id left join users u on u.id = b.trainer_id
     left join lateral (select x.branch_label, x.trainer_label from trainer_requests x where x.batch_id = b.id and x.trainer_id = b.trainer_id and x.status = 'accepted' order by x.decided_at desc limit 1) tr on true
     where b.is_active order by b.created_at desc`)
-  const all = res.rows.map((r) => ({ id: r.id, name: r.name, department: r.department, course: r.course, trainer: r.trainer_label ?? r.trainer, trainerId: r.trainer_id, timing: r.timing, capacity: r.capacity, members: r.members, otherBranch: r.other_branch, standIn: undefined as string[] | undefined }))
+  const all = res.rows.map((r) => ({ id: r.id, name: r.name, department: r.department, course: r.course, trainer: r.trainer_label ?? r.trainer, trainerId: r.trainer_id, timing: r.timing, capacity: r.capacity, members: r.members, otherBranch: r.other_branch ?? r.branch_name, isOnline: r.is_online, standIn: undefined as string[] | undefined }))
   if (scope === 'mine' || !everyBatch(actor)) {
     // and the classes they take in place of another trainer (a stand-in), from yesterday on
     const standIn = await myStandIns(tx, actor)
-    return all.filter((b) => b.trainerId === actor.userId || standIn.has(b.id)).map((b) => ({ ...b, standIn: b.trainerId === actor.userId ? undefined : standIn.get(b.id) }))
+    const mine = all.filter((b) => b.trainerId === actor.userId || standIn.has(b.id)).map((b) => ({ ...b, standIn: b.trainerId === actor.userId ? undefined : standIn.get(b.id) }))
+    // a trainer with online permission also sees online batches they don't teach (for browsing)
+    if (online && scope !== 'mine') return [...mine, ...all.filter((b) => b.isOnline && b.trainerId !== actor.userId && !standIn.has(b.id))]
+    return mine
   }
-  return scope === 'others' ? all.filter((b) => b.trainerId !== actor.userId) : all
+  // "Every batch" manager: scope 'others' = everything except their own teaching
+  if (scope === 'others') return all.filter((b) => b.trainerId !== actor.userId)
+  return all
 }
 
 export type RosterRow = { registrationId: string; regNo: string; name: string; pct: number; avgScore: number | null; graded: number; present: boolean | null
