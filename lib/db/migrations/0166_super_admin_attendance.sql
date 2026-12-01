@@ -29,6 +29,9 @@ BEGIN
   END IF;
 END $$;
 --> statement-breakpoint
+-- allow head_office = true past the trigger for the backfill (same GUCs that withSystem sets at runtime)
+SELECT set_config('app.role', 'system', true), set_config('app.is_super', 'true', true);
+--> statement-breakpoint
 -- give existing super admins without a branch their HR profile now
 SELECT hr_ensure_employee(u.id) FROM users u
   JOIN user_roles ur ON ur.user_id = u.id
