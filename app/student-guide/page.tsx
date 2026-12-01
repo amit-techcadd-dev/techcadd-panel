@@ -370,7 +370,7 @@ export default function StudentGuidePage() {
           <div><h4>Check</h4><Link href="/verify">Verify a certificate</Link><a href="#trouble">Problems &amp; answers</a></div>
           <div><h4>Explore</h4><Link href="/">Home</Link><a href="#panel">Your panel</a><a href="#links">All links</a></div>
         </div>
-        <div className="lp-wrap lp-copy">© {year} techcadd Computer Education. All rights reserved. <BadgeCheck size={12} /></div>
+        <div className="lp-wrap lp-copy">© {year} techcadd Computer Education. All rights reserved. · Created by <a href="https://www.linkedin.com/in/aamit-kumar-sharma/" target="_blank" rel="noopener noreferrer">Amit</a> <BadgeCheck size={12} /></div>
       </footer>
     </div>
   )

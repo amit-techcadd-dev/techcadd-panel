@@ -260,7 +260,7 @@ export default function SupportPage() {
           <div><h4>Check</h4><Link href="/verify">Verify a certificate</Link><a href="#help">Help &amp; questions</a></div>
           <div><h4>Explore</h4><Link href="/student-guide">Student guide</Link><a href="#who">Who it’s for</a><a href="#features">Features</a></div>
         </div>
-        <div className="lp-wrap lp-copy">© {year} techcadd Computer Education. All rights reserved.</div>
+        <div className="lp-wrap lp-copy">© {year} techcadd Computer Education. All rights reserved. · Created by <a href="https://www.linkedin.com/in/aamit-kumar-sharma/" target="_blank" rel="noopener noreferrer">Amit</a></div>
       </footer>
     </div>
   )
