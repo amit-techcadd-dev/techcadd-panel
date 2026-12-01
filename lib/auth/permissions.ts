@@ -15,7 +15,7 @@ export const ACTIONS = [
   'read', 'pii', 'money', 'idproof', 'all', 'create', 'update', 'followup', 'fee', 'status', 'backdate', 'members', 'trainer', 'plan', 'discount', 'request',
   'approve', 'reject', 'complete', 'clear', 'assign', 'activate', 'staff', 'roles', 'password', 'numbering', 'refund', 'cancel', 'print', 'campaigns',
   'security', 'integrations', 'letters', 'categories', 'budget', 'import', 'maintenance', 'payout', 'commission', 'export', 'restore', 'delete', 'course',
-  'channels', 'whatsapp', 'sms', 'details', 'reqreg', 'take', 'holiday', 'standin', 'present', 'times', 'leave', 'correct', 'attendance',
+  'channels', 'whatsapp', 'sms', 'details', 'reqreg', 'take', 'holiday', 'standin', 'present', 'times', 'leave', 'correct', 'attendance', 'online',
 ] as const
 export type Action = (typeof ACTIONS)[number]
 export type Perm = `${Resource}:${Action}`
@@ -162,9 +162,10 @@ const SPEC: Record<Resource, Spec> = {
     read: ['See', 'See the receipts of a payment.'],
     print: ['Print / download', 'Print or download receipts and paper slips (PDF).'],
   } },
-  batch: { label: 'Batches', about: 'Batches (class groups) and their class days.', actions: {
+  batch: { label: ‘Batches', about: ‘Batches (class groups) and their class days.', actions: {
     read: ['See', 'See batches (a trainer: their own).'],
     all: ['Every batch', 'Work on every batch of the branch (teaching, attendance, marks), not only one’s own.'],
+    online: ['Online students', 'Manage online students and their batches across all branches: see, create and run batches for online students at any centre.'],
     create: ['Add batches', 'Create new batches.'],
     update: ['Edit batches', 'Change a batch’s name, days, time and room.'],
     members: ['Add / remove students', 'Put students in a batch or take them out.'],
@@ -444,7 +445,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
     ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export'), ...p('reglink', 'read', 'create'), ...p('event', 'read'), ...p('announcement', 'read')] },
   { key: 'virtual_academic_manager', name: 'Virtual Academic Manager', kind: 'staff', locked: false, noBranch: true, description: 'Runs the teaching side for online students across all branches: courses, batches and their trainers, attendance, tests, syllabus and notes; requests certificates and internship letters; can access trainers at any centre and take classes when a batch is running.', perms: [
     ...p('catalog', 'read', 'create', 'update', 'export', 'import'), ...p('registration', 'read', 'export', 'complete'), ...p('document', 'read'), ...p('transfer', 'read', 'assign', 'export'), ...p('share', 'read', 'create', 'approve', 'assign', 'delete'),
-    ...p('batch', 'read', 'all', 'create', 'update', 'members', 'trainer', 'delete', 'import'), ...p('attendance', 'read', 'create', 'update', 'import'),
+    ...p('batch', 'read', 'all', 'online', 'create', 'update', 'members', 'trainer', 'delete', 'import'), ...p('attendance', 'read', 'create', 'update', 'import'),
     ...p('assessment', 'read', 'create', 'approve', 'delete'), ...p('teaching', 'read', 'create', 'delete'), ...p('certificate', 'read', 'create', 'export'), ...p('printing', 'read'), ...p('internship', 'read', 'create', 'update'), ...p('report', 'read', 'export'),
     ...p('event', 'read', 'create', 'update', 'delete', 'export'), ...p('certdesign', 'read', 'update'), ...p('announcement', 'read', 'create', 'delete'), ...p('helpdesk', 'read', 'update'), ...p('staff', 'attendance')] },
   { key: 'campus_coordinator', name: 'Campus Coordinator', kind: 'staff', locked: false, noBranch: true, description: 'Works with colleges (Campus Connect): verifies college sign-ups, answers their bookings and messages, assigns the team, runs the seminars and adds the college leads they bring.', perms: [
