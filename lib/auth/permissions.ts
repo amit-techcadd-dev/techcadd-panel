@@ -162,7 +162,7 @@ const SPEC: Record<Resource, Spec> = {
     read: ['See', 'See the receipts of a payment.'],
     print: ['Print / download', 'Print or download receipts and paper slips (PDF).'],
   } },
-  batch: { label: ‘Batches', about: ‘Batches (class groups) and their class days.', actions: {
+  batch: { label: 'Batches', about: 'Batches (class groups) and their class days.', actions: {
     read: ['See', 'See batches (a trainer: their own).'],
     all: ['Every batch', 'Work on every batch of the branch (teaching, attendance, marks), not only one’s own.'],
     online: ['Online students', 'Manage online students and their batches across all branches: see, create and run batches for online students at any centre.'],
