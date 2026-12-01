@@ -144,7 +144,7 @@ export function HrAttendancePanel({ report: r, branches, isSuper, can, core = []
                     <td>{x.info.workedMins ? duration(x.info.workedMins) : '—'}{x.info.awayMins > 0 && <small>after {duration(x.info.awayMins)} short leave</small>}</td>
                     <td className={x.info.deductionMins ? 'text-red' : ''}>{x.info.deductionMins ? duration(x.info.deductionMins) : '—'}</td>
                     <td title={notes || undefined}>{x.info.type ? <Pill tone={x.info.tone}>{x.info.type}</Pill> : '—'}{x.wfh && <> <Pill tone="info">Work from Home</Pill></>}{notes && <small style={{ maxWidth: 200, whiteSpace: 'normal' }}>{notes}</small>}</td>
-                    <td><Where row={x} /></td>
+                    <td><Where row={x} isSuper={isSuper} /></td>
                     <td>
                       <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
                         <button type="button" className="filter-button icon-only" title="Month calendar" aria-label={`Month calendar of ${x.name}`} onClick={() => setCalendar({ userId: x.userId, name: x.name })}><CalendarDays size={14} /></button>
@@ -182,17 +182,23 @@ export function HrAttendancePanel({ report: r, branches, isSuper, can, core = []
 
 const daysIn = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000) + 1
 
-/** Where they checked in / out: the location; a check-in / out from their own phone also its picture (the tablet keeps none). */
-function Where({ row: x }: { row: AttRow }) {
+/** Where they checked in / out: the location; a check-in / out from their own phone also its picture (the tablet keeps none).
+ *  Photos are only shown to super admin (a "View" button opens a modal); HR and others see no photos. */
+function Where({ row: x, isSuper }: { row: AttRow; isSuper: boolean }) {
+  const [viewing, setViewing] = useState<{ src: string; label: string } | null>(null)
   const bits: React.ReactNode[] = []
-  if (x.inPhotoId) bits.push(<a key="ip" href={`/hr-photos/${x.inPhotoId}`} target="_blank" rel="noreferrer" title="Picture at check-in (phone)"><img src={`/hr-photos/${x.inPhotoId}`} alt="Check-in" width={34} height={34} style={{ borderRadius: 6, objectFit: 'cover', display: 'block' }} /></a>)
-  if (x.outPhotoId) bits.push(<a key="op" href={`/hr-photos/${x.outPhotoId}`} target="_blank" rel="noreferrer" title="Picture at check-out (phone)"><img src={`/hr-photos/${x.outPhotoId}`} alt="Check-out" width={34} height={34} style={{ borderRadius: 6, objectFit: 'cover', display: 'block' }} /></a>)
-  // back from a short leave (own login): the picture taken on "I am back"
-  x.shortLeaves.forEach((sl, i) => { if (sl.backPhotoId) bits.push(<a key={`sl${i}`} href={`/hr-photos/${sl.backPhotoId}`} target="_blank" rel="noreferrer" title={`Back from short leave at ${ampm(sl.back)} (picture)`} style={{ position: 'relative' }}><img src={`/hr-photos/${sl.backPhotoId}`} alt="Back from short leave" width={34} height={34} style={{ borderRadius: 6, objectFit: 'cover', display: 'block', outline: '2px solid #a78bfa' }} /></a>) })
+  if (isSuper) {
+    if (x.inPhotoId) bits.push(<button key="ip" type="button" className="filter-button" style={{ fontSize: 11, padding: '2px 7px' }} title="Picture at check-in (phone)" onClick={() => setViewing({ src: `/hr-photos/${x.inPhotoId}`, label: `${x.name} · check-in · ${fmtDay(x.day)}` })}>View in</button>)
+    if (x.outPhotoId) bits.push(<button key="op" type="button" className="filter-button" style={{ fontSize: 11, padding: '2px 7px' }} title="Picture at check-out (phone)" onClick={() => setViewing({ src: `/hr-photos/${x.outPhotoId}`, label: `${x.name} · check-out · ${fmtDay(x.day)}` })}>View out</button>)
+    x.shortLeaves.forEach((sl, i) => { if (sl.backPhotoId) bits.push(<button key={`sl${i}`} type="button" className="filter-button" style={{ fontSize: 11, padding: '2px 7px', borderColor: '#a78bfa' }} title={`Back from short leave at ${ampm(sl.back)} (picture)`} onClick={() => setViewing({ src: `/hr-photos/${sl.backPhotoId}`, label: `${x.name} · back from short leave · ${ampm(sl.back)}` })}>View back</button>) })
+  }
   if (x.wfh) bits.push(<span key="wfh" style={{ fontSize: 11, fontWeight: 700, color: '#6366f1', display: 'inline-flex', gap: 2, alignItems: 'center' }}><Home size={12} />WFH</span>)
   if (x.inLoc) bits.push(<a key="il" href={mapUrl(x.inLoc)} target="_blank" rel="noreferrer noopener" title="Where they checked in" style={{ fontSize: 12, display: 'inline-flex', gap: 2, alignItems: 'center' }}><MapPin size={12} />In</a>)
   if (x.outLoc) bits.push(<a key="ol" href={mapUrl(x.outLoc)} target="_blank" rel="noreferrer noopener" title="Where they checked out" style={{ fontSize: 12, display: 'inline-flex', gap: 2, alignItems: 'center' }}><MapPin size={12} />Out</a>)
-  return bits.length ? <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>{bits}</div> : <span style={{ color: '#94a3b8' }}>—</span>
+  return <>
+    {bits.length ? <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>{bits}</div> : <span style={{ color: '#94a3b8' }}>—</span>}
+    {viewing && <Modal title={viewing.label} onClose={() => setViewing(null)}><img src={viewing.src} alt={viewing.label} style={{ width: '100%', maxHeight: '70vh', objectFit: 'contain', borderRadius: 8 }} /></Modal>}
+  </>
 }
 
 function EditTimes({ row, isSuper, onClose, onDone }: { row: AttRow; isSuper: boolean; onClose: () => void; onDone: (m: string) => void }) {
