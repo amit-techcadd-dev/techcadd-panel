@@ -335,7 +335,7 @@ const SPEC: Record<Resource, Spec> = {
     plan: ['Weekly off & holidays', 'Choose the branch’s weekly off days and keep its holiday list (those days are never Absent).'],
     export: ['Download', 'Download the attendance sheets (Excel / CSV).'],
     delete: [‘Switch off’, ‘Switch an employee’s HR profile off (they leave): their card stops working and they drop out of attendance; their history stays. Their login is managed in Users & Staff.’],
-    attendance: [‘View attendance’, ‘See the Staff Attendance page: employees’ check-in, check-out times, shifts, late minutes and deductions. No other HR access (employees, leaves, payroll).’],
+    attendance: [‘View attendance’, ‘See the Staff Attendance page: check-in, check-out times, shifts, late minutes and deductions. No other HR access (employees, leaves, payroll).’],
   } },
   task: { label: 'Tasks', about: 'Tasks given from one person to another. Everyone sees the tasks given to them and by them; who may give tasks to whom follows the task chart.', actions: {
     read: ['See every task', 'See all the tasks of the branch, not only one’s own.'],
