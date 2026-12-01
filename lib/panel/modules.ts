@@ -61,7 +61,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Tasks', path: '/tasks', group: 'HR', allowed: () => true },
   { key: 'Weekly Reports', path: '/weekly-reports', group: 'HR', allowed: (ok) => ok('read', 'weeklyreport') || ok('approve', 'weeklyreport') },
   { key: 'Employees', path: '/hr/employees', group: 'HR', allowed: (ok) => ok('read', 'staff') },
-  { key: 'Staff Attendance', path: '/hr/attendance', group: 'HR', allowed: (ok) => ok('read', 'staff') },
+  { key: 'Staff Attendance', path: '/hr/attendance', group: 'HR', allowed: (ok) => ok('read', 'staff') || ok('attendance', 'staff') },
   { key: 'Leaves', path: '/hr/leaves', group: 'HR', allowed: (ok) => ok('read', 'staff') || ok('approve', 'staff') },
   { key: 'Payroll', path: '/hr/payroll', group: 'HR', allowed: (ok) => ok('read', 'payroll') },
   // what being late costs (the same rules as Payroll → Late rules), on a page of its own

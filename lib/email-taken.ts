@@ -6,7 +6,7 @@ import { sql } from 'drizzle-orm'
 import { withSystem, type Tx } from '@/lib/db/withTenant'
 
 const ownerIn = async (tx: Tx, email: string, exceptUserId?: string | null, student = false) => (await tx.execute<{ name: string }>(sql`
-  select name from users where lower(email) = lower(${email.trim()}) and is_student = ${student} and id is distinct from ${exceptUserId ?? null}::uuid limit 1`)).rows[0]?.name ?? null
+  select name from users where lower(email) = lower(${email.trim()}) and is_student = ${student} and deleted_at is null and id is distinct from ${exceptUserId ?? null}::uuid limit 1`)).rows[0]?.name ?? null
 
 /**
  * Who already uses this e-mail (other than `exceptUserId`), or null when it is free: the name when the caller can see

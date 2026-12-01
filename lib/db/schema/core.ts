@@ -95,7 +95,7 @@ export const users = pgTable(
     deletedAt: deletedAt(),
     deletedBy: uuid('deleted_by').references((): AnyPgColumn => users.id),
   },
-  (t) => [uniqueIndex('users_email_uq').on(t.email, t.isStudent), index('users_branch_idx').on(t.branchId)],
+  (t) => [uniqueIndex('users_email_uq').on(sql`lower(${t.email})`, t.isStudent).where(sql`deleted_at IS NULL`), index('users_branch_idx').on(t.branchId)],
 )
 
 // Roles are data: a super admin creates roles and edits their permissions (lib/auth/permissions.ts has the catalog

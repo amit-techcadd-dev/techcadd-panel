@@ -27,7 +27,7 @@ export type MyHr = {
   today: string; month: string
   /** their own login (for Download month) */
   me: string
-  todayRec: { checkIn: string | null; checkOut: string | null } | null
+  todayRec: { checkIn: string | null; checkOut: string | null; wfh?: boolean } | null
   days: MyDay[]; totals: MyTotals; weeklyOff: number[]
   balance: Balance | null; leaves: LeaveRow[]
   /** how late days cost pay at the branch: its own late rules (how many), every N late days, or nothing */
@@ -96,11 +96,11 @@ export async function myHr(tx: Tx, actor: Actor, month?: string | null): Promise
   totals.lateCut = Math.round((pay.lateRules.length ? totals.lateCut : pay.latesPerHalfDay > 0 ? Math.floor(totals.late / pay.latesPerHalfDay) * 0.5 : 0) * 100) / 100
   // today as the server counts it: a card check-in / check-out never confirmed from the phone in time is not there
   // (else the screen offers Check out to someone the server sees as not in, and they are stuck for the day)
-  const [raw] = await tx.select({ checkIn: hrAttendance.checkIn, checkOut: hrAttendance.checkOut, inBy: hrAttendance.inConfirmBy, inAt: hrAttendance.inConfirmedAt, outBy: hrAttendance.outConfirmBy, outAt: hrAttendance.outConfirmedAt })
+  const [raw] = await tx.select({ checkIn: hrAttendance.checkIn, checkOut: hrAttendance.checkOut, wfh: hrAttendance.wfh, inBy: hrAttendance.inConfirmBy, inAt: hrAttendance.inConfirmedAt, outBy: hrAttendance.outConfirmBy, outAt: hrAttendance.outConfirmedAt })
     .from(hrAttendance).where(and(eq(hrAttendance.userId, actor.userId), eq(hrAttendance.day, today)))
   const inLive = !!raw?.checkIn && !lapsed(raw.inBy, raw.inAt)
   const outLive = inLive && !!raw?.checkOut && !lapsed(raw.outBy, raw.outAt)
-  const todayRow = raw ? { checkIn: inLive ? raw.checkIn : null, checkOut: outLive ? raw.checkOut : null } : null
+  const todayRow = raw ? { checkIn: inLive ? raw.checkIn : null, checkOut: outLive ? raw.checkOut : null, wfh: !!raw.wfh } : null
   // one's own only, whatever ticks the person also holds (no ticks = the own-rows path of the leave functions)
   const self: Actor = { ...actor, perms: [] }
   const [balance] = await leaveBalances(tx, self, leaveYearOf(`${ym}-01`))
@@ -112,7 +112,7 @@ export async function myHr(tx: Tx, actor: Actor, month?: string | null): Promise
     shortLeave, shortToday: todayShorts, shortNow: openNow ? { out: openNow.out, via: openNow.via } : null,
     profile: { name: p.name, email: p.email, empCode: p.empCode, cardUid: p.cardUid, designation: p.designation, department: p.department, joiningDate: joined, shift: shiftFor(p, null), isActive: p.isActive },
     today, month: ym, me: actor.userId, lateRule: { rules: pay.lateRules.length, perN: pay.latesPerHalfDay },
-    todayRec: todayRow ? { checkIn: todayRow.checkIn, checkOut: todayRow.checkOut } : null,
+    todayRec: todayRow ? { checkIn: todayRow.checkIn, checkOut: todayRow.checkOut, wfh: todayRow.wfh } : null,
     days, totals, weeklyOff: rules.weeklyOff,
     balance: balance ?? null, leaves: leaves2,
     leaveTypes: types.filter((t) => t.key !== 'special' && t.key !== 'short').map((t) => ({ id: t.id, name: t.name, paid: t.paid, left: balance?.types.find((b) => b.typeId === t.id)?.left ?? null })),

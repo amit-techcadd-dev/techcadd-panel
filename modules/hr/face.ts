@@ -490,6 +490,8 @@ const phoneInput = z.object({
   lat: z.number({ error: 'Your phone did not give a location: allow location for this site and try again' }).finite().min(-90).max(90),
   lng: z.number({ error: 'Your phone did not give a location: allow location for this site and try again' }).finite().min(-180).max(180),
   accuracy: z.number().finite().nullable().optional(),
+  /** 0161: Work from Home - check in from home (no branch radius check) */
+  wfh: z.boolean().optional(),
 })
 export type PhoneTapResult = { ok: boolean; message: string; result?: TapResult['result']; time?: string; metres?: number | null }
 
@@ -517,10 +519,14 @@ export async function phoneTap(sys: Tx, actor: Actor, raw: z.input<typeof phoneI
     await sys.insert(auditLogs).values({ userId: actor.userId, branchId: e.branchId, action: 'face_mismatch', entity: 'hr_attendance', entityId: e.userId, after: { distance: Math.round(d * 1000) / 1000, via: 'phone' } as never })
     return { ok: false, message: 'Your face did not match. Look straight at the camera in good light and try again, or ask HR.' }
   }
-  // the place: inside the branch's radius when it is set (GPS accuracy up to 100 m forgiven)
+  // WFH check-in: the day may already be marked wfh (skip radius for check-out too)
+  const needWfhCheck = !!v.wfh || v.action === 'out'
+  const [curRec] = needWfhCheck ? await sys.select({ wfh: hrAttendance.wfh }).from(hrAttendance).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, todayIST()))) : [undefined]
+  const isWfh = !!v.wfh || !!curRec?.wfh
+  // the place: inside the branch's radius when it is set (GPS accuracy up to 100 m forgiven); WFH skips this
   const rules = await branchRules(sys, e.branchId)
   let m: number | null = null
-  if (rules.geo) {
+  if (rules.geo && !isWfh) {
     m = metres(rules.geo, { lat: v.lat, lng: v.lng })
     const slack = Math.min(Math.max(Number(v.accuracy) || 0, 0), 100)
     if (m > rules.geo.radiusM + slack) {
@@ -528,18 +534,21 @@ export async function phoneTap(sys: Tx, actor: Actor, raw: z.input<typeof phoneI
       return { ok: false, message: `You are about ${Math.round(m)} m from the branch (it must be within ${rules.geo.radiusM} m). Mark attendance from inside the branch.` }
     }
   }
+  if (v.wfh && v.action !== 'in') return { ok: false, message: 'Work from Home is for check-in only.' }
   const r = await recordTap(sys, { userId: e.userId, branchId: e.branchId, source: 'phone', expect: v.action, faceDistance: d === null ? null : Math.round(d * 1000) / 1000, lat: v.lat, lng: v.lng })
   // the picture is kept only with a check-in / check-out that was saved (pictures are never deleted, so not before)
   if (r.result === 'IN' || r.result === 'OUT') {
     const photoId = randomUUID()
     await sys.insert(hrAttendancePhotos).values({ id: photoId, userId: e.userId, branchId: e.branchId, mime: photo.mime === 'image/webp' ? 'image/webp' : 'image/jpeg', data: photo.data })
-    await sys.update(hrAttendance).set(r.result === 'IN' ? { inPhotoId: photoId } : { outPhotoId: photoId }).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, r.day)))
+    const photoSet = r.result === 'IN' ? { inPhotoId: photoId } : { outPhotoId: photoId }
+    // WFH check-in: mark the day as wfh
+    await sys.update(hrAttendance).set(r.result === 'IN' && v.wfh ? { ...photoSet, wfh: true } : photoSet).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, r.day)))
   }
   await sys.insert(auditLogs).values({ userId: actor.userId, branchId: e.branchId, action: 'tap', entity: 'hr_attendance', entityId: e.userId,
-    after: { result: r.result, day: r.day, time: r.time, source: 'phone', distance: d === null ? null : Math.round(d * 1000) / 1000, metres: m === null ? null : Math.round(m) } as never })
-  const msg = { IN: `Checked in at ${r.time.slice(0, 5)}`, OUT: `Checked out at ${r.time.slice(0, 5)}`, DONE: 'You have already checked in and out today', TOO_SOON: 'You were marked less than a minute ago',
+    after: { result: r.result, day: r.day, time: r.time, source: 'phone', distance: d === null ? null : Math.round(d * 1000) / 1000, metres: m === null ? null : Math.round(m), wfh: v.wfh || undefined } as never })
+  const msg = { IN: v.wfh ? `Work from Home: checked in at ${r.time.slice(0, 5)}` : `Checked in at ${r.time.slice(0, 5)}`, OUT: `Checked out at ${r.time.slice(0, 5)}`, DONE: 'You have already checked in and out today', TOO_SOON: 'You were marked less than a minute ago',
     ALREADY_IN: 'You are already checked in: press Check out when you leave', NOT_IN: 'You have not checked in today: press Check in' }[r.result]
-  return { ok: r.result === 'IN' || r.result === 'OUT', message: msg, result: r.result, time: r.time, metres: m === null ? null : Math.round(m) }
+  return { ok: r.result === 'IN' || r.result === 'OUT', message: msg, result: r.result, time: r.time, metres: isWfh ? null : (m === null ? null : Math.round(m)) }
 }
 
 const shortInput = z.object({

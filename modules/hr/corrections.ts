@@ -43,9 +43,9 @@ export async function myCorrections(tx: Tx, actor: Actor) {
   return rowsOf(tx, sql`c.user_id = ${actor.userId}`, 50)
 }
 
-/** The branch's requests for Staff Attendance (staff:read or staff:correct): waiting first, then the last 60 days. */
+/** The branch's requests for Staff Attendance (staff:read, staff:attendance or staff:correct): waiting first, then the last 60 days. */
 export async function listCorrections(tx: Tx, actor: Actor, p: { branchId?: string | null } = {}) {
-  if (!can(actor, 'correct', 'staff')) assertCan(actor, 'read', 'staff')
+  if (!can(actor, 'correct', 'staff') && !can(actor, 'attendance', 'staff')) assertCan(actor, 'read', 'staff')
   const branch = actor.role === 'super_admin' ? (p.branchId && UUID.test(p.branchId) ? p.branchId : null) : actor.branchId
   const since = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10)
   return rowsOf(tx, sql`(c.status = 'pending' or c.day >= ${since}) ${branch ? sql`and c.branch_id = ${branch}` : sql``}`)
@@ -125,9 +125,9 @@ export type MonthSummary = { month: string; from: string; to: string; branchId: 
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
 
-/** One row per employee for a month (staff:read): days of each kind, leave by type, late days, time deducted and worked. */
+/** One row per employee for a month (staff:read or staff:attendance): days of each kind, leave by type, late days, time deducted and worked. */
 export async function monthlySummary(tx: Tx, actor: Actor, p: { month?: string | null; branchId?: string | null }): Promise<MonthSummary> {
-  assertCan(actor, 'read', 'staff')
+  if (!can(actor, 'attendance', 'staff')) assertCan(actor, 'read', 'staff')
   const today = todayIST()
   const month = p.month && MONTH.test(p.month) && p.month <= today.slice(0, 7) ? p.month : today.slice(0, 7)
   const [y, m] = month.split('-').map(Number)

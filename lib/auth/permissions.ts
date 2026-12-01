@@ -15,7 +15,7 @@ export const ACTIONS = [
   'read', 'pii', 'money', 'idproof', 'all', 'create', 'update', 'followup', 'fee', 'status', 'backdate', 'members', 'trainer', 'plan', 'discount', 'request',
   'approve', 'reject', 'complete', 'clear', 'assign', 'activate', 'staff', 'roles', 'password', 'numbering', 'refund', 'cancel', 'print', 'campaigns',
   'security', 'integrations', 'letters', 'categories', 'budget', 'import', 'maintenance', 'payout', 'commission', 'export', 'restore', 'delete', 'course',
-  'channels', 'whatsapp', 'sms', 'details', 'reqreg', 'take', 'holiday', 'standin', 'present', 'times', 'leave', 'correct',
+  'channels', 'whatsapp', 'sms', 'details', 'reqreg', 'take', 'holiday', 'standin', 'present', 'times', 'leave', 'correct', 'attendance',
 ] as const
 export type Action = (typeof ACTIONS)[number]
 export type Perm = `${Resource}:${Action}`
@@ -334,7 +334,8 @@ const SPEC: Record<Resource, Spec> = {
     leave: ['Leave allowance', 'Set the paid leaves a year (the branch’s and one employee’s).'],
     plan: ['Weekly off & holidays', 'Choose the branch’s weekly off days and keep its holiday list (those days are never Absent).'],
     export: ['Download', 'Download the attendance sheets (Excel / CSV).'],
-    delete: ['Switch off', 'Switch an employee’s HR profile off (they leave): their card stops working and they drop out of attendance; their history stays. Their login is managed in Users & Staff.'],
+    delete: [‘Switch off’, ‘Switch an employee’s HR profile off (they leave): their card stops working and they drop out of attendance; their history stays. Their login is managed in Users & Staff.’],
+    attendance: [‘View attendance’, ‘See the Staff Attendance page: employees’ check-in, check-out times, shifts, late minutes and deductions. No other HR access (employees, leaves, payroll).’],
   } },
   task: { label: 'Tasks', about: 'Tasks given from one person to another. Everyone sees the tasks given to them and by them; who may give tasks to whom follows the task chart.', actions: {
     read: ['See every task', 'See all the tasks of the branch, not only one’s own.'],

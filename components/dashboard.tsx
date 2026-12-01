@@ -155,7 +155,7 @@ type Props = {
   branches?: BranchBoard | null
   /** head office, all branches: the branch picked for "Enquiries vs registrations" (its own numbers), and the list */
   /** an active HR profile: "Mark today's attendance" from their own panel */
-  markToday?: { checkIn: string | null; checkOut: string | null; hasFace: boolean; cardOnly: boolean; short?: import('@/components/hr-phone-attendance').ShortState | null } | null
+  markToday?: { checkIn: string | null; checkOut: string | null; wfh?: boolean; hasFace: boolean; cardOnly: boolean; short?: import('@/components/hr-phone-attendance').ShortState | null } | null
   trend?: { branchId: string | null; list: { id: string; name: string }[]; data: Data | null } | null
 }
 

@@ -120,6 +120,8 @@ export const hrAttendance = pgTable('hr_attendance', {
   inConfirmedAt: timestamp('in_confirmed_at', { withTimezone: true }),
   outConfirmBy: timestamp('out_confirm_by', { withTimezone: true }),
   outConfirmedAt: timestamp('out_confirmed_at', { withTimezone: true }),
+  /** 0161: the employee checked in from home (Work from Home) */
+  wfh: boolean('wfh').notNull().default(false),
   inFaceDistance: real('in_face_distance'),
   outFaceDistance: real('out_face_distance'),
   inDeviceId: uuid('in_device_id'),

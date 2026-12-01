@@ -1275,6 +1275,27 @@
       "when": 1798047200000,
       "tag": "0160_short_leave_back_photo",
       "breakpoints": true
+    },
+    {
+      "idx": 182,
+      "version": "7",
+      "when": 1798147200000,
+      "tag": "0161_wfh",
+      "breakpoints": true
+    },
+    {
+      "idx": 183,
+      "version": "7",
+      "when": 1798247200000,
+      "tag": "0162_mandatory_attendance",
+      "breakpoints": true
+    },
+    {
+      "idx": 184,
+      "version": "7",
+      "when": 1798347200000,
+      "tag": "0163_email_reuse_after_delete",
+      "breakpoints": true
     }
   ]
 }

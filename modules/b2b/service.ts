@@ -65,7 +65,7 @@ export async function updatePartner(actor: Actor, id: string, raw: PartnerInput 
     const [p] = await tx.select().from(b2bPartners).where(eq(b2bPartners.id, uuid.parse(id)))
     if (!p) throw new Error('Partner not found')
     if (p.userId && v.email !== p.email.toLowerCase()) {
-      const [taken] = await tx.select({ id: users.id }).from(users).where(and(sql`lower(${users.email}) = ${v.email}`, sql`${users.id} <> ${p.userId}`))
+      const [taken] = await tx.select({ id: users.id }).from(users).where(and(sql`lower(${users.email}) = ${v.email}`, sql`${users.id} <> ${p.userId}`, sql`${users.deletedAt} IS NULL`))
       if (taken) throw new Error('This e-mail already has a login')
     }
     const active = raw.isActive ?? p.isActive

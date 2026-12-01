@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { Camera, Coffee, Fingerprint, LogIn, LogOut, Undo2, X } from 'lucide-react'
+import { Camera, Coffee, Fingerprint, Home, LogIn, LogOut, Undo2, X } from 'lucide-react'
 import { phoneShortLeaveAction, phoneTapAction } from '@/app/hr-face-actions'
 import { duration } from '@/modules/hr/days'
 import type { ShortLeaveRow } from '@/modules/hr/core'
@@ -20,16 +20,16 @@ export type ShortState = { now: { out: string; via: string } | null; today: Shor
 const ampm = (t: string) => { const [h, m] = t.slice(0, 5).split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}` }
 
 /** Dashboard: "Mark today's attendance" from their own panel (phone or computer) - no tablet needed; the face is saved at the tablet once. */
-export function MarkTodayCard({ checkIn, checkOut, hasFace, cardOnly, short = null }: { checkIn: string | null; checkOut: string | null; hasFace: boolean; cardOnly: boolean; short?: ShortState | null }) {
+export function MarkTodayCard({ checkIn, checkOut, hasFace, cardOnly, short = null, wfh = false }: { checkIn: string | null; checkOut: string | null; hasFace: boolean; cardOnly: boolean; short?: ShortState | null; wfh?: boolean }) {
   return (
     <div className="panel" style={{ marginBottom: 16 }}>
       <div className="panel-header">
         <div><h2><Fingerprint size={18} style={{ verticalAlign: -3 }} /> Mark today&apos;s attendance</h2>
-          <span>{checkIn ? `Checked in ${ampm(checkIn)}${checkOut ? ` · checked out ${ampm(checkOut)}` : ''}` : 'Not checked in yet'} · from any device: picture and location, no tablet needed</span></div>
+          <span>{checkIn ? `Checked in ${ampm(checkIn)}${wfh ? ' · Work from Home' : ''}${checkOut ? ` · checked out ${ampm(checkOut)}` : ''}` : 'Not checked in yet'} · from any device: picture and location, no tablet needed</span></div>
         <Link className="text-button" href="/my-hr">My HR</Link>
       </div>
       {cardOnly ? <><p className="section-hint" style={{ margin: 0 }}>You mark attendance with your card: tap it on the reader.</p>{short && <ShortLeaveBox short={short} checkedIn={!!checkIn} checkedOut={!!checkOut} />}</>
-        : checkIn && checkOut ? <><p className="section-hint" style={{ margin: 0, color: '#15803d' }}>Done for today.</p>{short && short.today.length > 0 && <ShortLeaveBox short={short} checkedIn checkedOut />}</>
+        : checkIn && checkOut ? <><p className="section-hint" style={{ margin: 0, color: '#15803d' }}>Done for today.{wfh ? ' (Work from Home)' : ''}</p>{short && short.today.length > 0 && <ShortLeaveBox short={short} checkedIn checkedOut />}</>
         : <PhoneAttendance checkedIn={!!checkIn} checkedOut={!!checkOut} hasFace={hasFace} cardOnly={false} short={short} />}
     </div>
   )
@@ -51,7 +51,7 @@ export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly, shor
   const video = useRef<HTMLVideoElement>(null)
   const stream = useRef<MediaStream | null>(null)
   const run = useRef(0)
-  const [open, setOpen] = useState<null | 'in' | 'out'>(null)
+  const [open, setOpen] = useState<null | 'in' | 'out' | 'wfh'>(null)
   const [hint, setHint] = useState('')
   const [error, setError] = useState('')
   const [done, setDone] = useState('')
@@ -65,7 +65,7 @@ export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly, shor
   if (cardOnly) return short ? <ShortLeaveBox short={short} checkedIn={checkedIn} checkedOut={checkedOut} /> : null
   if (checkedIn && checkedOut && !done) return short && short.today.length > 0 ? <ShortLeaveBox short={short} checkedIn checkedOut /> : null
 
-  async function start(action: 'in' | 'out') {
+  async function start(action: 'in' | 'out' | 'wfh') {
     setError(''); setDone('')
     const id = ++run.current
     const live = () => run.current === id
@@ -94,9 +94,10 @@ export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly, shor
       if (!live()) return
       setHint('Saving…')
       const fd = new FormData()
-      fd.set('action', action)
+      fd.set('action', action === 'wfh' ? 'in' : action)
       fd.set('photo', scan.photo, 'attendance.jpg')
       fd.set('lat', String(w.lat)); fd.set('lng', String(w.lng)); fd.set('accuracy', String(w.accuracy))
+      if (action === 'wfh') fd.set('wfh', '1')
       const r = await phoneTapAction(fd)
       if (!live()) return
       stop()
@@ -119,7 +120,7 @@ export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly, shor
       {!open && !(checkedIn && checkedOut) && (
         <div className="row-actions" style={{ justifyContent: 'flex-start' }}>
           {!checkedIn
-            ? <button type="button" className="button primary" onClick={() => start('in')}><LogIn size={16} /> Check in</button>
+            ? <><button type="button" className="button primary" onClick={() => start('in')}><LogIn size={16} /> Check in</button><button type="button" className="button" onClick={() => start('wfh')}><Home size={16} /> Work from Home</button></>
             : <button type="button" className={short?.now ? 'button' : 'button primary'} onClick={() => start('out')}><LogOut size={16} /> {short?.now ? 'Check out (not coming back)' : 'Check out'}</button>}
         </div>
       )}
@@ -130,7 +131,7 @@ export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly, shor
           <video ref={video} playsInline muted style={{ width: '100%', maxWidth: 360, borderRadius: 12, background: '#0f172a', transform: 'scaleX(-1)' }} />
           <strong role="status" aria-live="polite">{hint}</strong>
           <div className="row-actions">
-            {ready && <button type="button" className="button primary" onClick={() => shoot.current?.()}><Camera size={16} /> Take picture &amp; {open === 'in' ? 'check in' : 'check out'}</button>}
+            {ready && <button type="button" className="button primary" onClick={() => shoot.current?.()}><Camera size={16} /> Take picture &amp; {open === 'wfh' ? 'work from home' : open === 'in' ? 'check in' : 'check out'}</button>}
             <button type="button" className="button" onClick={stop}><X size={16} /> Cancel</button>
           </div>
         </div>

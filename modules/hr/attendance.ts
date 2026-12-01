@@ -4,7 +4,7 @@
 import { and, between, eq, inArray, sql } from 'drizzle-orm'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { audit } from '@/lib/audit'
-import { branches, hrAttendance, hrAttendancePhotos, hrEmployees, hrHolidays, hrLeaves, hrSettings, users } from '@/lib/db/schema'
+import { branches, hrAttendance, hrAttendancePhotos, hrEmployees, hrHolidays, hrLeaves, hrSettings, roles, userRoles, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
 import { branchRules, countedFrom, findEmployee, holidaysBetween, leavesBetween, recordTap, shiftDaysBetween, shortLeavesBetween, type HrRules, type TapResult } from './core'
@@ -31,6 +31,8 @@ export type AttRow = {
   markedPresent: boolean; presentReason: string | null; editReason: string | null; editedAt: string | null; editedByName: string | null
   /** short leaves that day (0152): hours, out and back (HH:MM, India time), minutes later than the hours */
   shortLeaves: { hours: number; out: string; back: string | null; overstayMins: number; awayMins: number | null; via: string; backPhotoId: string | null }[]
+  /** 0161: the employee checked in from home */
+  wfh: boolean
   leave: LeaveOnDay; holiday: string | null; info: DayInfo
   /** a card tap's phone confirmation: waiting, confirmed, or lapsed (no longer counts); null = nothing to confirm */
   confirm: { in: ConfirmState; out: ConfirmState }
@@ -105,7 +107,7 @@ export async function buildRows(tx: Tx, emps: HrEmployeeLite[], from: string, to
         userId: e.userId, name: e.name, empCode: e.empCode, department: e.department, branchId: e.branchId, branch: e.branch,
         day, weekday: WEEKDAYS[weekday(day)], shift,
         checkIn: r?.checkIn ?? null, checkOut: r?.checkOut ?? null, inSource: r?.inSource ?? null, outSource: r?.outSource ?? null,
-        inLoc: r ? loc(r.inLat, r.inLng) : null, outLoc: r ? loc(r.outLat, r.outLng) : null, inPhotoId: r?.inPhotoId ?? null, outPhotoId: r?.outPhotoId ?? null,
+        inLoc: r ? loc(r.inLat, r.inLng) : null, outLoc: r ? loc(r.outLat, r.outLng) : null, inPhotoId: r?.inPhotoId ?? null, outPhotoId: r?.outPhotoId ?? null, wfh: !!r?.wfh,
         markedPresent: !!r?.markedPresent, presentReason: r?.presentReason ?? null, editReason: r?.editReason ?? null, editedAt: r?.editedAt ? r.editedAt.toISOString() : null, editedByName: r?.editedBy ? editorName.get(r.editedBy) ?? null : null, shortLeaves: sl.map((x) => { const a = shortAway([x], rec?.checkOut); const ended = !!x.back || !!rec?.checkOut
           return { hours: x.hours, out: x.out, back: x.back ?? (ended ? rec!.checkOut!.slice(0, 5) : null), via: x.via, backPhotoId: x.backPhotoId, awayMins: ended ? a.awayMins : null, overstayMins: ended ? a.overstayMins : 0 } }),
         leave, holiday, info,
@@ -131,13 +133,22 @@ function summarize(rows: AttRow[], employees: number, days: number): AttSummary 
   return s
 }
 
-/** The Staff Attendance sheet (staff:read). Head office: one branch or all; a branch: its own. */
+/** staff:read or the lighter staff:attendance (view only) */
+const canSeeAttendance = (actor: Actor) => can(actor, 'read', 'staff') || can(actor, 'attendance', 'staff')
+const assertCanSeeAttendance = (actor: Actor) => { if (!canSeeAttendance(actor)) assertCan(actor, 'read', 'staff') }
+
+/** The Staff Attendance sheet (staff:read or staff:attendance). Head office: one branch or all; a branch: its own. */
 export async function attendanceReport(tx: Tx, actor: Actor, p: { from?: string | null; to?: string | null; branchId?: string | null; userId?: string | null; q?: string | null }): Promise<AttReport> {
-  assertCan(actor, 'read', 'staff')
+  assertCanSeeAttendance(actor)
   const { today, from, to } = cleanPeriod(p.from, p.to)
   const isSuper = actor.role === 'super_admin'
   const branchId = isSuper ? (p.branchId && UUID.test(p.branchId) ? p.branchId : null) : actor.branchId
-  const all = await listEmployees(tx, actor, branchId)
+  let all = await listEmployees(tx, actor, branchId)
+  // super admin's attendance is visible only to other super admins
+  if (!isSuper) {
+    const superIds = new Set((await tx.select({ userId: userRoles.userId }).from(userRoles).innerJoin(roles, eq(roles.key, userRoles.role)).where(eq(roles.kind, 'super'))).map((r) => r.userId))
+    all = all.filter((e) => !superIds.has(e.userId))
+  }
   const q = String(p.q ?? '').trim().toLowerCase()
   const userId = p.userId && UUID.test(p.userId) ? p.userId : null
   const emps = all.filter((e) => (!userId || e.userId === userId) && (!q || `${e.name} ${e.empCode} ${e.department ?? ''} ${e.designation ?? ''}`.toLowerCase().includes(q)))
@@ -152,10 +163,17 @@ export async function attendanceReport(tx: Tx, actor: Actor, p: { from?: string 
   return { from, to, today, branchId, userId, q: p.q ?? '', employees: all, rows, summary: summarize(rows, emps.length, daysBetween(from, to, MAX_DAYS).length), rules }
 }
 
-/** One employee's month (calendar): staff with "See", or the employee themself. */
+/** One employee's month (calendar): staff with "See" or "View attendance", or the employee themself. */
 export async function employeeMonth(tx: Tx, actor: Actor, userId: string, ym: string) {
   if (!UUID.test(userId) || !/^\d{4}-\d{2}$/.test(ym)) throw new Error('Pick an employee and a month')
-  if (userId !== actor.userId) assertCan(actor, 'read', 'staff')
+  if (userId !== actor.userId) {
+    assertCanSeeAttendance(actor)
+    // super admin's attendance visible only to super admins
+    if (actor.role !== 'super_admin') {
+      const [isTarget] = (await tx.select({ k: roles.kind }).from(userRoles).innerJoin(roles, eq(roles.key, userRoles.role)).where(and(eq(userRoles.userId, userId), eq(roles.kind, 'super')))).slice(0, 1)
+      if (isTarget) throw new Error('Employee not found')
+    }
+  }
   const today = todayIST()
   const [y, m] = ym.split('-').map(Number)
   const from = `${ym}-01`, to = `${ym}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`
@@ -264,7 +282,7 @@ export type CoreToday = { userId: string; name: string; empCode: string; present
  * or anything else (staff:read; head office: any branch).
  */
 export async function coreToday(tx: Tx, actor: Actor, branchId: string | null): Promise<CoreToday[]> {
-  if (!can(actor, 'read', 'staff')) return []
+  if (!canSeeAttendance(actor)) return []
   const b = actor.role === 'super_admin' ? branchId : actor.branchId
   if (!b || !UUID.test(b)) return []
   const res = await tx.execute<{ user_id: string; name: string; emp_code: string; present: boolean }>(sql`select * from hr_core_today(${b}::uuid, app_is_super())`)
@@ -456,7 +474,7 @@ export async function getPhoto(tx: Tx, _actor: Actor, id: string) {
 
 // ---- CSV sheet --------------------------------------------------------------------------------------------------
 const SHEET_HEADER = ['Date', 'Day', 'Branch', 'Employee Code', 'Employee Name', 'Department', 'Shift', 'Shift Type', 'Check In', 'In Source', 'Check Out', 'Out Source',
-  'Status', 'Late (min)', 'Arrival', 'Early Leave (min)', 'Overtime (min)', 'Departure', 'Worked', 'Deduction (min)', 'Remark']
+  'Status', 'WFH', 'Late (min)', 'Arrival', 'Early Leave (min)', 'Overtime (min)', 'Departure', 'Worked', 'Deduction (min)', 'Remark']
 
 function csvCell(v: unknown) {
   let s = String(v ?? '')
@@ -470,9 +488,9 @@ export async function attendanceSheet(tx: Tx, actor: Actor, p: Parameters<typeof
   const r = await attendanceReport(tx, actor, p)
   const lines = [...r.rows].sort((a, b) => (a.day === b.day ? a.name.localeCompare(b.name) : a.day.localeCompare(b.day))).map((x) => [
     x.day, x.weekday, x.branch, x.empCode, x.name, x.department ?? '', formatShift(x.shift), x.shift.custom ? 'Special' : 'Default',
-    ampm(x.checkIn), x.inSource ?? '', ampm(x.checkOut), x.outSource ?? '', x.info.type || '',
+    ampm(x.checkIn), x.inSource ?? '', ampm(x.checkOut), x.outSource ?? '', x.info.type || '', x.wfh ? 'Yes' : '',
     x.info.timing.hasIn ? x.info.timing.lateMins : '', inRemark(x.info.timing), x.info.timing.hasOut ? x.info.timing.earlyLeaveMins : '', x.info.timing.hasOut ? x.info.timing.overtimeMins : '', outRemark(x.info.timing),
-    x.info.workedMins ? duration(x.info.workedMins) : '', x.info.deductionMins, [x.holiday, x.presentReason && `Present: ${x.presentReason}`, x.editReason && `Edited: ${x.editReason}`,
+    x.info.workedMins ? duration(x.info.workedMins) : '', x.info.deductionMins, [x.wfh && 'Work from Home', x.holiday, x.presentReason && `Present: ${x.presentReason}`, x.editReason && `Edited: ${x.editReason}`,
       ...x.shortLeaves.map((sl) => `Short leave ${ampm(sl.out)} - ${sl.back ? ampm(sl.back) : 'not back'}${sl.awayMins ? ` (${duration(sl.awayMins)} away${sl.overstayMins ? `, ${duration(sl.overstayMins)} over` : ''})` : ''}`)].filter(Boolean).join('; '),
   ])
   await audit(tx, actor, { action: 'export', entity: 'hr_attendance', after: { from: r.from, to: r.to, branchId: r.branchId, rows: lines.length } })
@@ -529,12 +547,12 @@ export async function employeeMonthSheet(tx: Tx, actor: Actor, userId: string, y
     ['Time deducted (late + left early + over short leave)', hrs(m.summary.deductionMins) || '0 min'],
     ['Time deducted (minutes)', m.summary.deductionMins],
     [],
-    ['Date', 'Day', 'Shift', 'Status', 'Check In', 'In Via', 'In Location', 'Check Out', 'Out Via', 'Out Location', 'Late (min)', 'Arrival', 'Early Leave (min)', 'Overtime (min)', 'Departure',
+    ['Date', 'Day', 'Shift', 'Status', 'WFH', 'Check In', 'In Via', 'In Location', 'Check Out', 'Out Via', 'Out Location', 'Late (min)', 'Arrival', 'Early Leave (min)', 'Overtime (min)', 'Departure',
       'Short Leaves', 'Short Leave Away (min)', 'Over Short Leave (min)', 'Worked', 'Worked (min)', 'Deducted (min)', 'Leave', 'Holiday', 'Remarks'],
     ...m.rows.map((x) => {
       const t = x.info.timing
       return [
-        x.day, x.weekday, formatShift(x.shift) + (x.shift.custom ? ' (special)' : ''), x.info.type || (x.day > m.today ? 'Upcoming' : ''),
+        x.day, x.weekday, formatShift(x.shift) + (x.shift.custom ? ' (special)' : ''), x.info.type || (x.day > m.today ? 'Upcoming' : ''), x.wfh ? 'Yes' : '',
         ampm(x.checkIn), x.checkIn ? VIA[x.inSource ?? ''] ?? x.inSource ?? '' : '', mapLink(x.inLoc),
         ampm(x.checkOut), x.checkOut ? VIA[x.outSource ?? ''] ?? x.outSource ?? '' : '', mapLink(x.outLoc),
         t.hasIn ? t.lateMins : '', inRemark(t), t.hasOut ? t.earlyLeaveMins : '', t.hasOut ? t.overtimeMins : '', outRemark(t),

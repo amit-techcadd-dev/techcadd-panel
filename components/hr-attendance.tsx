@@ -4,7 +4,7 @@
 // month calendar per employee. Period and filters live in the address (as on Expenses).
 import { useEffect, useState, useTransition } from 'react'
 import { usePathname } from 'next/navigation'
-import { CalendarDays, ChevronLeft, ChevronRight, Clock, Download, MapPin, Pencil, Settings2, Trash2, UserCheck, Undo2 } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, Clock, Download, Home, MapPin, Pencil, Settings2, Trash2, UserCheck, Undo2 } from 'lucide-react'
 import {
   addHolidayAction, attendanceSheetAction, deleteDayAction, deleteHolidayAction, editTimesAction, employeeMonthAction, employeeMonthSheetAction, manualTapAction, markPresentAction, resetAttendanceAction, saveHrRulesAction,
 } from '@/app/hr-attendance-actions'
@@ -143,7 +143,7 @@ export function HrAttendancePanel({ report: r, branches, isSuper, can, core = []
                     </td>
                     <td>{x.info.workedMins ? duration(x.info.workedMins) : '—'}{x.info.awayMins > 0 && <small>after {duration(x.info.awayMins)} short leave</small>}</td>
                     <td className={x.info.deductionMins ? 'text-red' : ''}>{x.info.deductionMins ? duration(x.info.deductionMins) : '—'}</td>
-                    <td title={notes || undefined}>{x.info.type ? <Pill tone={x.info.tone}>{x.info.type}</Pill> : '—'}{notes && <small style={{ maxWidth: 200, whiteSpace: 'normal' }}>{notes}</small>}</td>
+                    <td title={notes || undefined}>{x.info.type ? <Pill tone={x.info.tone}>{x.info.type}</Pill> : '—'}{x.wfh && <> <Pill tone="info">Work from Home</Pill></>}{notes && <small style={{ maxWidth: 200, whiteSpace: 'normal' }}>{notes}</small>}</td>
                     <td><Where row={x} /></td>
                     <td>
                       <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
@@ -189,6 +189,7 @@ function Where({ row: x }: { row: AttRow }) {
   if (x.outPhotoId) bits.push(<a key="op" href={`/hr-photos/${x.outPhotoId}`} target="_blank" rel="noreferrer" title="Picture at check-out (phone)"><img src={`/hr-photos/${x.outPhotoId}`} alt="Check-out" width={34} height={34} style={{ borderRadius: 6, objectFit: 'cover', display: 'block' }} /></a>)
   // back from a short leave (own login): the picture taken on "I am back"
   x.shortLeaves.forEach((sl, i) => { if (sl.backPhotoId) bits.push(<a key={`sl${i}`} href={`/hr-photos/${sl.backPhotoId}`} target="_blank" rel="noreferrer" title={`Back from short leave at ${ampm(sl.back)} (picture)`} style={{ position: 'relative' }}><img src={`/hr-photos/${sl.backPhotoId}`} alt="Back from short leave" width={34} height={34} style={{ borderRadius: 6, objectFit: 'cover', display: 'block', outline: '2px solid #a78bfa' }} /></a>) })
+  if (x.wfh) bits.push(<span key="wfh" style={{ fontSize: 11, fontWeight: 700, color: '#6366f1', display: 'inline-flex', gap: 2, alignItems: 'center' }}><Home size={12} />WFH</span>)
   if (x.inLoc) bits.push(<a key="il" href={mapUrl(x.inLoc)} target="_blank" rel="noreferrer noopener" title="Where they checked in" style={{ fontSize: 12, display: 'inline-flex', gap: 2, alignItems: 'center' }}><MapPin size={12} />In</a>)
   if (x.outLoc) bits.push(<a key="ol" href={mapUrl(x.outLoc)} target="_blank" rel="noreferrer noopener" title="Where they checked out" style={{ fontSize: 12, display: 'inline-flex', gap: 2, alignItems: 'center' }}><MapPin size={12} />Out</a>)
   return bits.length ? <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>{bits}</div> : <span style={{ color: '#94a3b8' }}>—</span>
@@ -332,6 +333,7 @@ export function MonthCalendar({ userId, name, start: first, onClose, canExport =
                   style={{ minHeight: 74, padding: 5, borderRadius: 8, border: x.day === data.today ? '2px solid #1e1b4b' : '1px solid #e2e8f0', background: t.bg, color: t.fg, fontSize: 11, display: 'grid', alignContent: 'start', gap: 1 }}>
                   <strong style={{ fontSize: 12.5 }}>{Number(x.day.slice(8))}</strong>
                   {x.info.type && <span style={{ fontWeight: 700 }}>{x.info.type}</span>}
+                  {x.wfh && <span style={{ color: '#6366f1', fontWeight: 700 }}>WFH</span>}
                   {x.checkIn && <span>In {ampm(x.checkIn)}</span>}
                   {x.checkOut && <span>Out {ampm(x.checkOut)}</span>}
                   {x.info.awayMins > 0 && <span style={{ color: '#7c3aed' }}>Short leave {duration(x.info.awayMins)}</span>}
