@@ -31,7 +31,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
     })() : null,
     alerts: await systemAlerts(tx, actor),
     // the person's own leaves, late days and absent days (only with an HR profile)
-    mine: await myHr(tx, actor).catch(() => null),
+    mine: await myHr(tx, actor).then((v) => v && JSON.parse(JSON.stringify(v)) as typeof v).catch(() => null),
     }
     // head office, all branches: a card per branch and the bars comparing them, over the dashboard's own period (All
     // time: from the first day the dashboard worked out, not today)
