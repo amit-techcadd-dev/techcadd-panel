@@ -1296,6 +1296,13 @@
       "when": 1798347200000,
       "tag": "0163_email_reuse_after_delete",
       "breakpoints": true
+    },
+    {
+      "idx": 185,
+      "version": "7",
+      "when": 1798447200000,
+      "tag": "0164_virtual_academic_manager",
+      "breakpoints": true
     }
   ]
 }
