@@ -32,6 +32,10 @@ const nextConfig = {
     unoptimized: true,
   },
   poweredByHeader: false,
+  // Lighter builds on the shared server (see the Dockerfile): 2 build workers instead of one per core, and no source maps
+  // (the server logs never used them), so a deploy takes less memory from the apps already running.
+  experimental: { cpus: 2, serverSourceMaps: false },
+  enablePrerenderSourceMaps: false,
   // `next dev` refuses its scripts to any host but localhost, so a phone or tablet opening http://192.168.x.x:3000
   // got the page with no JavaScript (menu, pop-ups and buttons dead). Allow the private LAN ranges; dev only.
   allowedDevOrigins: ['192.168.*.*', '10.*.*.*', ...Array.from({ length: 16 }, (_, i) => `172.${16 + i}.*.*`), '*.local'],

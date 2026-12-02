@@ -4,11 +4,15 @@ FROM node:22-alpine AS build
 RUN corepack enable
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
+# The build shares one 4-core server with the live site, its database, Coolify and other projects: it runs at the lowest
+# CPU priority (nice 19) and with its memory capped, so a deploy never starves what is already running (before: load
+# over 200, the live site and Coolify timing out with 504 while a build ran). Slower to build, nothing else slows down.
+ENV NODE_OPTIONS=--max-old-space-size=2560
+RUN nice -n 19 pnpm install --frozen-lockfile
 COPY . .
 # The build needs no secrets: pages that read the database are rendered on request.
 # One id per build (next.config.mjs reads it): a page left open across a deploy reloads instead of failing.
-RUN date +%s > .deployment-id && pnpm exec next build && pnpm prune --prod
+RUN date +%s > .deployment-id && nice -n 19 pnpm exec next build && pnpm prune --prod
 
 FROM node:22-alpine AS runtime
 RUN corepack enable && apk add --no-cache tini
