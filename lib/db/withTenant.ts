@@ -20,6 +20,16 @@ export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
  * non-superuser `techcadd_app` role (so RLS is enforced even if the login role
  * owns the tables) and publish who is asking. RLS policies read these settings.
  */
+/**
+ * The class modes this person's students are limited to ("online,hybrid"), from the role ticks registration:modeonline /
+ * modeoffline / modehybrid; '' = every student (none ticked, all three ticked, or head office). Read by the RLS rule of 0170.
+ */
+function classModes(actor: Actor, isSuper: boolean): string {
+  if (isSuper) return ''
+  const modes = (['online', 'offline', 'hybrid'] as const).filter((m) => actor.perms?.includes(`registration:mode${m}`))
+  return modes.length === 3 ? '' : modes.join(',')
+}
+
 /** Applies the tenant context to an open transaction. Exported so tests use the exact production path. */
 export async function applyTenant(tx: Tx, actor: Actor) {
   const isSuper = actor.role === 'super_admin'
@@ -32,7 +42,8 @@ export async function applyTenant(tx: Tx, actor: Actor) {
     set_config('app.is_super', ${isSuper ? 'true' : 'false'}, true),
     set_config('app.person_id', ${actor.personId ?? ''}, true),
     set_config('app.own_only', ${actor.ownOnly ? 'true' : 'false'}, true),
-    set_config('app.batch_online', ${actor.perms?.includes('batch:online') ? 'true' : 'false'}, true)`)
+    set_config('app.batch_online', ${actor.perms?.includes('batch:online') ? 'true' : 'false'}, true),
+    set_config('app.class_modes', ${classModes(actor, isSuper)}, true)`)
 }
 
 /** True when this transaction has written anything (it was given a transaction id). */

@@ -1338,6 +1338,13 @@
       "when": 1798947200000,
       "tag": "0169_money_check_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 191,
+      "version": "7",
+      "when": 1799047200000,
+      "tag": "0170_students_by_class_mode",
+      "breakpoints": true
     }
   ]
 }

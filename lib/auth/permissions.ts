@@ -16,6 +16,7 @@ export const ACTIONS = [
   'approve', 'reject', 'complete', 'clear', 'assign', 'activate', 'staff', 'roles', 'password', 'numbering', 'refund', 'cancel', 'print', 'campaigns',
   'security', 'integrations', 'letters', 'categories', 'budget', 'import', 'maintenance', 'payout', 'commission', 'export', 'restore', 'delete', 'course',
   'channels', 'whatsapp', 'sms', 'details', 'reqreg', 'take', 'holiday', 'standin', 'present', 'times', 'leave', 'correct', 'attendance', 'online',
+  'modeonline', 'modeoffline', 'modehybrid',
 ] as const
 export type Action = (typeof ACTIONS)[number]
 export type Perm = `${Resource}:${Action}`
@@ -117,6 +118,10 @@ const SPEC: Record<Resource, Spec> = {
     export: ['Download list', 'Download the student list (Excel / CSV; fees only with “See their fees”).'],
     import: ['Bulk upload', 'Upload many admissions at once from an Excel / CSV sheet, with the fees already paid (Bulk Upload).'],
     delete: ['Delete', 'Delete a registration with a reason: its payments are cancelled, and it waits 30 days in the Recycle Bin before it goes for good with them.'],
+    // Class mode: which students this role sees. None ticked (or all three) = every student, as before.
+    modeonline: ['Only these modes: Online', 'Tick one or more of the three class modes to show this role only those students (here Online) — in lists, search, fees and classes. With none of the three ticked, every student shows. Together with “Online students” in Batches, the Online students of every branch show.'],
+    modeoffline: ['Only these modes: Offline', 'Show this role the Offline (classroom) students. See “Only these modes: Online”.'],
+    modehybrid: ['Only these modes: Hybrid', 'Show this role the Hybrid students. See “Only these modes: Online”.'],
   } },
   document: { label: 'Student documents', about: 'Files kept with a registration: photo, marksheets, ID proof, payment proofs.', actions: {
     read: ['See', 'See and open a student’s documents (not ID proofs).'],
@@ -445,7 +450,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'front_desk', name: 'Front Desk', kind: 'staff', locked: false, description: 'Walk-ins: logs calls and enquiries, and gives a registration link to those who join.', perms: [
     ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export'), ...p('reglink', 'read', 'create'), ...p('event', 'read'), ...p('announcement', 'read')] },
   { key: 'virtual_academic_manager', name: 'Virtual Academic Manager', kind: 'staff', locked: false, noBranch: true, description: 'Runs the teaching side for online students across all branches: courses, batches and their trainers, attendance, tests, syllabus and notes; requests certificates and internship letters; can access trainers at any centre and take classes when a batch is running.', perms: [
-    ...p('catalog', 'read', 'create', 'update', 'export', 'import'), ...p('registration', 'read', 'export', 'complete'), ...p('document', 'read'), ...p('transfer', 'read', 'assign', 'export'), ...p('share', 'read', 'create', 'approve', 'assign', 'delete'),
+    ...p('catalog', 'read', 'create', 'update', 'export', 'import'), ...p('registration', 'read', 'export', 'complete', 'modeonline'), ...p('document', 'read'), ...p('transfer', 'read', 'assign', 'export'), ...p('share', 'read', 'create', 'approve', 'assign', 'delete'),
     ...p('batch', 'read', 'all', 'online', 'create', 'update', 'members', 'trainer', 'delete', 'import'), ...p('attendance', 'read', 'create', 'update', 'import'),
     ...p('assessment', 'read', 'create', 'approve', 'delete'), ...p('teaching', 'read', 'create', 'delete'), ...p('certificate', 'read', 'create', 'export'), ...p('printing', 'read'), ...p('internship', 'read', 'create', 'update'), ...p('report', 'read', 'export'),
     ...p('event', 'read', 'create', 'update', 'delete', 'export'), ...p('certdesign', 'read', 'update'), ...p('announcement', 'read', 'create', 'delete'), ...p('helpdesk', 'read', 'update'), ...p('staff', 'attendance')] },
