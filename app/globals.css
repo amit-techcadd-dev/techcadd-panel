@@ -1952,6 +1952,11 @@ html:has(.sp) { scroll-behavior: smooth; }
 .hd-layout { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: 14px; align-items: start; }
 .hd-list { padding: 10px; }
 .hd-list .cd-tabs { margin-bottom: 8px; }
+/* the ticket filters: an even grid (two to a row), not tabs wrapping one, two and three to a line */
+.hd-list .cd-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding-bottom: 8px; }
+.hd-list .cd-tabs button { justify-content: space-between; margin: 0; padding: 7px 10px; border: 1px solid transparent; border-radius: 8px; font-size: 13px; white-space: nowrap; }
+.hd-list .cd-tabs button:hover { background: var(--tint); }
+.hd-list .cd-tabs button.on { border-color: var(--navy); background: var(--tint); }
 .hd-item { width: 100%; display: grid; gap: 3px; padding: 11px 12px; border: 1px solid transparent; border-radius: 12px; background: transparent; font: inherit; text-align: left; cursor: pointer; }
 .hd-item:hover { background: var(--tint-2); }
 .hd-item.on { border-color: #c7d2fe; background: var(--tint); }

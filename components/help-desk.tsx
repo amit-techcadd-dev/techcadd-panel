@@ -77,7 +77,7 @@ export function HelpDesk({ rows, categories, internalCategories = [], priorities
       </div>
       <div className="hd-layout">
         <div className="panel hd-list">
-          <div className="cd-tabs" role="tablist" style={{ flexWrap: 'wrap' }}>
+          <div className="cd-tabs" role="tablist">
             {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={filter === k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{l}<b>{rows.filter(test[k]).length}</b></button>)}
           </div>
           {shown.map((t) => {
