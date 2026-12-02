@@ -9,6 +9,7 @@ import { cleanQuery, inRange, orderFrom, escapeLike } from '@/lib/list-query-sql
 import { assertCan, can } from '@/lib/auth/permissions'
 import { branches, courses, departments, enquiries, lookups, personOccupations, persons, registrationEvents, registrations } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
+import { finishDate, registrationRunDays } from './course-days'
 import { nextRegNo, peekRegNo } from '@/lib/numbering'
 import { transitionEnquiry } from '../enquiries/service'
 import { postCharge, writeFeePlan } from '../fees/service'
@@ -188,6 +189,8 @@ export async function listRegistrations(
       id: registrations.id, branchId: registrations.branchId, enquiryId: registrations.enquiryId, regNo: registrations.regNo, status: registrations.status, kind: registrations.kind,
       enrollmentDate: registrations.enrollmentDate, totalFee: registrations.totalFee,
       joiningDate: sql<string | null>`${registrations.joiningDate}::text`, expectedEndDate: sql<string | null>`${registrations.expectedEndDate}::text`,
+      // the course's length (Edit dates works the finish date out from it)
+      courseHours: registrations.courseHours, classMinutesPerDay: registrations.classMinutesPerDay, classDaysPerWeek: registrations.classDaysPerWeek,
       // Paid so far (anything that brought the balance down other than a discount). Below the minimum the student is not active yet.
       settled: sql<number>`coalesce((select b.charged - b.discounted - b.balance from v_fee_balance b where b.registration_id = ${registrations.id}), 0)::int`,
       feeRequest: sql<boolean>`exists (select 1 from fee_change_requests q where q.registration_id = ${registrations.id} and q.status = 'pending')`,
@@ -403,7 +406,11 @@ export async function updateRegistrationDates(tx: Tx, actor: Actor, raw: RegDate
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, input.registrationId)).for('update')
   if (!reg) throw new Error('Registration not found')
   const before = { enrollmentDate: String(reg.enrollmentDate), joiningDate: reg.joiningDate ? String(reg.joiningDate) : null, expectedEndDate: reg.expectedEndDate ? String(reg.expectedEndDate) : null }
-  const after = { enrollmentDate: input.enrollmentDate, joiningDate: input.joiningDate ?? null, expectedEndDate: input.expectedEndDate ?? null }
+  // The finish date is not typed: it is the joining date plus the course's length, off the weekend. The length is the
+  // course's hours at the class time, or (an old registration without them) the days it had between joining and finish.
+  const runDays = registrationRunDays({ ...reg, joiningDate: before.joiningDate, expectedEndDate: before.expectedEndDate })
+  const start = input.joiningDate ?? input.enrollmentDate
+  const after = { enrollmentDate: input.enrollmentDate, joiningDate: input.joiningDate ?? null, expectedEndDate: runDays ? finishDate(start, runDays) : input.expectedEndDate ?? null }
   if (JSON.stringify(before) === JSON.stringify(after)) throw new Error('No date was changed')
   await tx.update(registrations).set({ ...after, updatedAt: new Date() }).where(eq(registrations.id, reg.id))
   await tx.insert(registrationEvents).values({ registrationId: reg.id, branchId: reg.branchId, byUser: actor.userId, fromStatus: reg.status, toStatus: reg.status, note: `Dates changed: ${input.note}` })

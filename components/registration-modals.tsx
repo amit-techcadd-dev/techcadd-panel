@@ -13,6 +13,7 @@ import { formatAadhaar } from '@/modules/people/aadhaar'
 import type { RegistrationDetails } from '@/modules/registrations/service'
 import { REG_STATUS_LABEL, type RegistrationStatus } from '@/modules/registrations/status'
 import type { RegistrationRow } from '@/components/registrations-panel'
+import { finishDate, registrationRunDays } from '@/modules/registrations/course-days'
 
 const inr = (paise: number | null) => (paise == null ? '—' : '₹' + (paise / 100).toLocaleString('en-IN'))
 const fmt = (d: string | null) => (d ? new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -113,12 +114,14 @@ export function DatesForm({ row, onClose, onDone }: { row: RegistrationRow; onCl
   const [d, setD] = useState({ enrollmentDate: row.enrollmentDate.slice(0, 10), joiningDate: row.joiningDate ?? '', expectedEndDate: row.expectedEndDate ?? '', note: '' })
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
-  // The course keeps its length: moving the joining date moves the finish date with it. A joining date on the
-  // registration date (or before a new one) follows the registration date.
-  const span = row.joiningDate && row.expectedEndDate ? Math.round((Date.parse(row.expectedEndDate) - Date.parse(row.joiningDate)) / 86400000) : null
-  const shift = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10)
-  const withJoining = (joiningDate: string) => ({ joiningDate, ...(span != null && joiningDate ? { expectedEndDate: shift(joiningDate, span) } : {}) })
-  const setEnrollment = (enrollmentDate: string) => setD((cur) => ({ ...cur, enrollmentDate, ...(enrollmentDate && (!cur.joiningDate || cur.joiningDate === cur.enrollmentDate || cur.joiningDate < enrollmentDate) ? withJoining(enrollmentDate) : {}) }))
+  // The finish date is not typed: it is the joining date (or, without one, the registration date) plus the course's
+  // length, moved off a Saturday or Sunday to the Monday after. The server works it out the same way.
+  const span = registrationRunDays(row)
+  const withStart = (cur: typeof d, next: Partial<typeof d>) => {
+    const x = { ...cur, ...next }
+    return span ? { ...x, expectedEndDate: finishDate(x.joiningDate || x.enrollmentDate, span) } : x
+  }
+  const setEnrollment = (enrollmentDate: string) => setD((cur) => withStart(cur, { enrollmentDate, ...(enrollmentDate && (!cur.joiningDate || cur.joiningDate === cur.enrollmentDate || cur.joiningDate < enrollmentDate) ? { joiningDate: enrollmentDate } : {}) }))
   function submit(e: React.FormEvent) {
     e.preventDefault()
     if (!d.enrollmentDate) return setError('Choose the registration date.')
@@ -135,9 +138,9 @@ export function DatesForm({ row, onClose, onDone }: { row: RegistrationRow; onCl
       <form onSubmit={submit} noValidate>
         <div className="form-grid">
           <label>Registration date<span className="required-mark">*</span><DateInput type="date" value={d.enrollmentDate} onChange={(e) => setEnrollment(e.target.value)} /></label>
-          <label>Joining date<DateInput type="date" min={d.enrollmentDate} value={d.joiningDate} onChange={(e) => setD((cur) => ({ ...cur, ...withJoining(e.target.value) }))} /></label>
-          <label>Expected finish date<DateInput type="date" min={d.joiningDate || d.enrollmentDate} value={d.expectedEndDate} onChange={(e) => setD({ ...d, expectedEndDate: e.target.value })} />
-            {span != null && <small className="reg-note">Moves with the joining date ({span} days of course). It can still be changed by hand.</small>}</label>
+          <label>Joining date<DateInput type="date" min={d.enrollmentDate} value={d.joiningDate} onChange={(e) => setD((cur) => withStart(cur, { joiningDate: e.target.value }))} /></label>
+          <label>Expected finish date<DateInput type="date" min={d.joiningDate || d.enrollmentDate} value={d.expectedEndDate} disabled={!!span} onChange={(e) => setD({ ...d, expectedEndDate: e.target.value })} />
+            {span ? <small className="reg-note">Set by itself: the joining date + {span} days of course, never on a Saturday or Sunday (moves to Monday).</small> : <small className="reg-note">This registration has no course length saved, so choose the finish date.</small>}</label>
         </div>
         <label className="full-label">Reason<span className="required-mark">*</span><textarea value={d.note} onChange={(e) => setD({ ...d, note: e.target.value })} placeholder="Why the dates are being changed" /></label>
         <Err msg={error} />

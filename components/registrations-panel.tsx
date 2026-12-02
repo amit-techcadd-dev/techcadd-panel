@@ -39,6 +39,8 @@ export type RegistrationRow = {
   enrollmentDate: string
   joiningDate: string | null
   expectedEndDate: string | null
+  /** the course's length: its hours at the class time (Edit dates works the finish date out from them) */
+  courseHours: number | null; classMinutesPerDay: number | null; classDaysPerWeek: number | null
   totalFee: number | null // paise; null without "See their fees"
   /** Paid so far (paise). Under the minimum first payment the student is not active yet. */
   settled: number

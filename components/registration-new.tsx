@@ -26,6 +26,7 @@ import { formatAadhaar, isValidAadhaar } from '@/modules/people/aadhaar'
 import type { CallForRegistration, EnquiryForRegistration, RegistrationForUpgrade, SourceFilter, StudentPrefill } from '@/modules/registrations/service'
 import type { LinkDetails } from '@/modules/registrations/links'
 import { useNavRouter } from '@/components/nav-progress'
+import { finishDate } from '@/modules/registrations/course-days'
 
 const money = (paise: number) => (paise ? `₹${(paise / 100).toLocaleString('en-IN')}` : '₹0')
 const inr = (paise: number | null) => (paise ? `₹${(paise / 100).toLocaleString('en-IN')}` : '—')
@@ -45,7 +46,6 @@ const BASE_DAYS_PER_WEEK = 6
 const DAILY = [['60', '1 hour'], ['90', '1½ hours'], ['120', '2 hours'], ['180', '3 hours'], ['240', '4 hours']]
 // Class slots can start on the hour from 7 AM to 8 PM; how long a slot is comes from the daily class time.
 const SLOT_STARTS = Array.from({ length: 14 }, (_, i) => `${String(i + 7).padStart(2, '0')}:00`)
-const addDays = (iso: string, n: number) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
 /** "11 AM", "12:30 PM" */
 const clock = (hhmm: string, plusMin = 0) => { const [h, m] = hhmm.split(':').map(Number); const t = (h * 60 + m + plusMin) % 1440; const hh = Math.floor(t / 60); return `${hh % 12 || 12}${t % 60 ? `:${String(t % 60).padStart(2, '0')}` : ''} ${hh < 12 ? 'AM' : 'PM'}` }
 /** "about 6 weeks" / "about 3 months" */
@@ -166,7 +166,8 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
   const totalHours = !custom.on && course?.durationUnit === 'hours' && course.durationValue ? course.durationValue : weeks * BASE_DAYS_PER_WEEK * BASE_HOURS_PER_DAY
   const classDays = totalHours ? Math.ceil(totalHours * 60 / Number(f.dailyMin)) : 0
   const runDays = classDays ? Math.ceil(classDays / Number(f.daysPerWeek) * 7) : 0
-  const endDate = runDays && f.joiningDate ? addDays(f.joiningDate, runDays) : ''
+  // never on a Saturday or Sunday: it moves to the Monday after (course-days.ts, shared with Edit dates and the server)
+  const endDate = finishDate(f.joiningDate, runDays)
   // installments: fewer than the course's months, the last a month before it ends. With today, a back-dated course whose
   // last date has gone by takes the fee in one payment on any date (as the server allows) instead of being refused.
   const limits = planLimits(f.joiningDate, endDate, today())
