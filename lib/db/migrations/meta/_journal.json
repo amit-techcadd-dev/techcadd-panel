@@ -1317,6 +1317,13 @@
       "when": 1798647200000,
       "tag": "0166_super_admin_attendance",
       "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "7",
+      "when": 1798747200000,
+      "tag": "0167_online_batches_no_recursion",
+      "breakpoints": true
     }
   ]
 }

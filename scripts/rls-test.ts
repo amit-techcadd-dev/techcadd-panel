@@ -62,6 +62,23 @@ try {
       check('registration number format', (await nextRegNo(tx, a.id, 'TA1', new Date('2026-09-30'))) === 'REG-2026-TA1-0001')
       await expectError(tx, 'branch A cannot mint numbers for branch B', () => nextRegNo(tx, b.id, 'TB1'))
     })
+    // every table with row security can be read under every combination of flags: a rule that reads a table whose own
+    // rules read back the first ("infinite recursion detected in policy") fails EVERY query on it, whatever the flags
+    // (0165's online-batch rules took the live dashboard, registrations and classes down this way)
+    const rlsTables = (await tx.execute<{ t: string }>(sql`select c.relname as t from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity order by 1`)).rows.map((r) => r.t)
+    for (const [role, flags] of [['branch_manager', { own: 'false', online: 'false' }], ['trainer', { own: 'true', online: 'true' }], ['student', { own: 'false', online: 'false' }], ['super_admin', { own: 'false', online: 'true' }]] as const) {
+      const broken: string[] = []
+      await as(tx, role, role === 'super_admin' ? null : a.id, async () => {
+        await tx.execute(sql`select set_config('app.own_only', ${flags.own}, true), set_config('app.batch_online', ${flags.online}, true)`)
+        for (const t of rlsTables) {
+          await tx.execute(sql`savepoint r`)
+          try { await tx.execute(sql.raw(`select 1 from "${t}" limit 1`)) }
+          catch (e) { broken.push(`${t}: ${(e as { cause?: Error }).cause?.message ?? (e as Error).message}`); await tx.execute(sql`rollback to savepoint r`) }
+        }
+      })
+      check(`every table with row security can be read (${role}, own work ${flags.own}, online ${flags.online})`, !broken.length, broken.slice(0, 5).join('; '))
+    }
     throw new Rollback()
   })
 } catch (e) {
