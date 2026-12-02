@@ -3,6 +3,7 @@
 // Each problem names where it is (branch, student, receipt, amount, day) so the Money Check page can show it.
 import { sql } from 'drizzle-orm'
 import type { Tx } from '@/lib/db/withTenant'
+import { withHashJoins } from '@/lib/db/hash-joins'
 
 export type Problem = {
   branch: string; check: string; detail: string
@@ -19,6 +20,12 @@ export type ReconcileResult = { branches: number; payments: number; problems: Pr
 const rupees = (paise: number | string) => `₹${(Number(paise) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
 
 export async function reconcile(tx: Tx): Promise<ReconcileResult> {
+  // Whole-table checks: read each table once (hash joins). Under row security the planner guesses a few dozen rows where
+  // there are thousands and would otherwise loop row by row; on live the page never finished.
+  return withHashJoins(tx, () => checks(tx))
+}
+
+async function checks(tx: Tx): Promise<ReconcileResult> {
   const rows = async <T>(q: ReturnType<typeof sql>) => (await tx.execute<T & Record<string, unknown>>(q)).rows
   const problems: Problem[] = []
   const add = (p: Problem) => problems.push(p)
@@ -35,26 +42,35 @@ export async function reconcile(tx: Tx): Promise<ReconcileResult> {
   // 2. Every payment has exactly one ledger row (same amount) and one receipt; no orphan ledger payment rows.
   type Row2 = { code: string; id: string; issue: string; reg_id: string | null; reg_no: string | null; student: string | null; receipt_no: string | null; amount: number | null; day: string | null; note: string | null }
   for (const r of await rows<Row2>(sql`
-    with x as (
-      select p.branch_id, p.id, 'payment has no matching ledger row' as issue, p.registration_id, p.amount, p.paid_at,
-        (select string_agg((l.amount / 100.0)::text, ', ') from fee_ledger l where l.ref_id = p.id and l.entry_type = 'payment') as note
-        from payments p
-        where (select count(*) from fee_ledger l where l.ref_id = p.id and l.entry_type = 'payment' and l.amount = -p.amount) <> 1
+    with
+      -- each payment against its ledger payment rows, read once and grouped (no lookup per payment)
+      lp as (
+        select p.id, count(l.id) filter (where l.amount = -p.amount) as matching, string_agg((l.amount / 100.0)::text, ', ') as note
+        from payments p left join fee_ledger l on l.ref_id = p.id and l.entry_type = 'payment'
+        group by p.id),
+      rv as (
+        select v.payment_id as id, count(l.id) filter (where l.amount = p.amount) as matching
+        from payment_reversals v join payments p on p.id = v.payment_id
+        left join fee_ledger l on l.ref_id = v.payment_id and l.entry_type = 'refund'
+        group by v.payment_id),
+      x as (
+      select p.branch_id, p.id, 'payment has no matching ledger row' as issue, p.registration_id, p.amount, p.paid_at, lp.note
+        from payments p join lp on lp.id = p.id where lp.matching <> 1
       union all
       select p.branch_id, p.id, 'payment has no receipt', p.registration_id, p.amount, p.paid_at, null
-        from payments p where not exists (select 1 from receipts r where r.payment_id = p.id)
+        from payments p left join receipts r on r.payment_id = p.id where r.id is null
       union all
       select v.branch_id, p.id, 'reversed payment has no matching refund ledger row', p.registration_id, p.amount, p.paid_at, null
-        from payment_reversals v join payments p on p.id = v.payment_id
-        where (select count(*) from fee_ledger l where l.ref_id = v.payment_id and l.entry_type = 'refund' and l.amount = p.amount) <> 1
+        from payment_reversals v join payments p on p.id = v.payment_id join rv on rv.id = v.payment_id where rv.matching <> 1
       union all
       select l.branch_id, l.id, 'ledger payment row has no payment', l.registration_id, -l.amount, l.created_at, l.note
-        from fee_ledger l
-        where l.entry_type = 'payment' and not exists (select 1 from payments p where p.id = l.ref_id)
+        from fee_ledger l left join payments p on p.id = l.ref_id
+        where l.entry_type = 'payment' and p.id is null
     )
     select b.code, x.id::text as id, x.issue, g.id::text as reg_id, g.reg_no, trim(pe.first_name || ' ' || coalesce(pe.last_name, '')) as student,
-      (select rc.receipt_no from receipts rc where rc.payment_id = x.id) as receipt_no, x.amount, (x.paid_at at time zone 'Asia/Kolkata')::date::text as day, x.note
+      rc.receipt_no, x.amount, (x.paid_at at time zone 'Asia/Kolkata')::date::text as day, x.note
     from x join branches b on b.id = x.branch_id
+    left join receipts rc on rc.payment_id = x.id
     left join registrations g on g.id = x.registration_id left join persons pe on pe.id = g.person_id
     order by b.code, x.paid_at`)) {
     const extra = r.issue === 'payment has no matching ledger row' ? (r.note ? `; ledger has ${r.note.split(', ').map((n) => rupees(Math.round(Number(n) * 100))).join(', ')}` : '; no ledger row at all') : r.note ? `; note: ${r.note}` : ''
@@ -86,10 +102,12 @@ export async function reconcile(tx: Tx): Promise<ReconcileResult> {
 
   // 4. The registration's total fee (after discounts) equals the ledger's charges less its discounts.
   for (const r of await rows<{ code: string; id: string; reg_no: string; student: string; fee: number; charged: string; day: string }>(sql`
+    with c as (select l.registration_id, sum(l.amount) as charged from fee_ledger l where l.entry_type in ('charge', 'discount') group by 1)
     select b.code, g.id::text as id, g.reg_no, trim(pe.first_name || ' ' || coalesce(pe.last_name, '')) as student, g.total_fee as fee, g.enrollment_date::text as day,
-      (select coalesce(sum(l.amount), 0) from fee_ledger l where l.registration_id = g.id and l.entry_type in ('charge', 'discount'))::text as charged
+      coalesce(c.charged, 0)::text as charged
     from registrations g join branches b on b.id = g.branch_id join persons pe on pe.id = g.person_id
-    where g.total_fee <> (select coalesce(sum(l.amount), 0) from fee_ledger l where l.registration_id = g.id and l.entry_type in ('charge', 'discount'))
+    left join c on c.registration_id = g.id
+    where g.total_fee <> coalesce(c.charged, 0)
     order by b.code, g.reg_no`)) {
     add({ branch: r.code, check: 'total fee = charges less discounts', detail: `${r.reg_no}: total fee ${rupees(r.fee)}, charges less discounts ${rupees(r.charged)} (difference ${rupees(r.fee - Number(r.charged))})`,
       registrationId: r.id, regNo: r.reg_no, student: r.student, amount: r.fee - Number(r.charged), date: r.day })
