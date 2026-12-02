@@ -7,6 +7,8 @@ import { sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
 import { branches, hrAttendance, hrUnknownCards, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
+import { shareStaff } from '../modules/branches/service'
+import { DEFAULT_ROLES } from '../lib/auth/permissions'
 import {
   approveReader, assignCard, createEmployee, saveProfile, switchOffLeavers, dismissUnknownCard, listEmployees, listReaders, listUnknownCards, readerPing, readerTap,
   registerReader, removeReader, revokeReader, setEmployeeActive, setShiftDays, listShiftDays, updateEmployee,
@@ -81,6 +83,32 @@ async function main() {
       await as(tx, emp)
       await throws(tx, 'an employee cannot add employees', () => createEmployee(tx, emp, { newLogin: { name: 'HR Test No', email: 'hr-test-no2@test.invalid' }, profile: profile('HRT021') }), /Forbidden/)
       await throws(tx, 'an employee cannot switch anyone off', () => setEmployeeActive(tx, emp, e1.userId, false), /Forbidden/)
+
+      // ---- HR gives a new employee any staff role (never super admin), and works in every branch it is shared with --
+      await as(tx, hrA)
+      const rolesOf = async (id: string) => (await tx.execute<{ r: string[] }>(sql`select array(select role::text from user_roles where user_id = ${id} order by 1) as r`)).rows[0].r.join()
+      const cr = await createEmployee(tx, hrA, { newLogin: { name: 'HR Test Cora', email: 'hr-test-cora@test.invalid' }, profile: profile('HRT030'), roles: ['counselor', 'trainer'] })
+      const crProfile = (await tx.execute<{ emp_code: string; branch_id: string }>(sql`select emp_code, branch_id from hr_employees where user_id = ${cr.userId}`)).rows[0]
+      check('HR adds an employee as counselor + trainer (the roles picked, with the HR profile in HR’s branch)', (await rolesOf(cr.userId)) === 'counselor,trainer' && crProfile?.emp_code === 'HRT030' && crProfile.branch_id === a.id && cr.login?.roles.join() === 'counselor,trainer')
+      const bm = await createEmployee(tx, hrA, { newLogin: { name: 'HR Test Bram', email: 'hr-test-bram@test.invalid' }, profile: profile('HRT031'), roles: ['branch_manager'] })
+      check('HR adds a branch manager too', (await rolesOf(bm.userId)) === 'branch_manager')
+      await throws(tx, 'HR cannot make a super admin', () => createEmployee(tx, hrA, { newLogin: { name: 'HR Test Sup', email: 'hr-test-sup@test.invalid' }, profile: profile('HRT032'), roles: ['super_admin'] }), /super admin/i)
+      await throws(tx, 'HR cannot make a super admin hidden among other roles', () => createEmployee(tx, hrA, { newLogin: { name: 'HR Test Sup2', email: 'hr-test-sup2@test.invalid' }, profile: profile('HRT033'), roles: ['counselor', 'super_admin'] }), /super admin/i)
+      await throws(tx, 'HR cannot make a student login here', () => createEmployee(tx, hrA, { newLogin: { name: 'HR Test Stu', email: 'hr-test-stu@test.invalid' }, profile: profile('HRT034'), roles: ['student'] }), /cannot give/i)
+      const hrNoRoles: Actor = { ...hrA, perms: DEFAULT_ROLES.find((r) => r.key === 'hr')!.perms.filter((x) => x !== 'staff:roles') }
+      await throws(tx, 'HR without “Any role for new employees” gives only Employee', () => createEmployee(tx, hrNoRoles, { newLogin: { name: 'HR Test Nor', email: 'hr-test-nor@test.invalid' }, profile: profile('HRT035'), roles: ['counselor'] }), /Any role for new employees/)
+      const plain = await createEmployee(tx, hrNoRoles, { newLogin: { name: 'HR Test Pla', email: 'hr-test-pla@test.invalid' }, profile: profile('HRT036') })
+      check('…and without roles picked, Employee as before', (await rolesOf(plain.userId)) === 'employee')
+      // head office shares HR A with branch B: full access there (HR is branch-wide), so B's employees and adding them work
+      const sup: Actor = { userId: hrA.userId, role: 'super_admin', branchId: null }
+      await as(tx, sup)
+      const shared = await shareStaff(tx, sup, b.id, hrA.userId)
+      check('HR shared with another branch gets full access there (not own work only)', shared.access === 'full', shared.access)
+      const hrAinB: Actor = { ...hrA, branchId: b.id, ownOnly: false }
+      await as(tx, hrAinB)
+      const inB = await createEmployee(tx, hrAinB, { newLogin: { name: 'HR Test Bina', email: 'hr-test-bina@test.invalid' }, profile: profile('HRB030'), roles: ['accountant'] })
+      const listB = await listEmployees(tx, hrAinB)
+      check('working in branch B, HR adds there and sees B’s employees (only B’s)', inB.branchId === b.id && listB.some((e) => e.userId === inB.userId) && listB.every((e) => e.branchId === b.id), `${listB.length} in B`)
 
       // ---- special shifts ---------------------------------------------------------------------------------------
       await as(tx, hrA)

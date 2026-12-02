@@ -257,11 +257,12 @@ export async function staffElsewhere(tx: Tx, actor: Actor, branchId: string, rol
 
 /**
  * Roles whose work is the whole branch, not records of their own: an academic manager batches every student, an
- * accountant checks every fee. "Own work only" would show them nothing (no student is "theirs"), so they start with full access.
+ * accountant checks every fee, HR looks after every employee (0168). "Own work only" would show them nothing (no student is
+ * "theirs"), so they start with full access. Employee has no records of anyone else's, so it never narrows the others.
  * Not the branch manager: full access there runs that branch (its staff, roles, settings), which head office opens by hand.
  * Same list as app_branch_wide_role() in migration 0107 (it re-decides when someone is given a role).
  */
-export const BRANCH_WIDE_ROLES: readonly string[] = ['academic_manager', 'accountant', 'support', 'helpdesk', 'printing']
+export const BRANCH_WIDE_ROLES: readonly string[] = ['academic_manager', 'accountant', 'support', 'helpdesk', 'printing', 'hr', 'employee']
 /**
  * What a person sees in a branch they are newly shared with: full only when EVERY role they hold is branch-wide (a
  * counselor who is also accountant would otherwise see every lead there); else their own work.

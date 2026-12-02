@@ -189,7 +189,7 @@ async function main() {
       await tx.execute(sql`insert into audit_logs (action, entity, entity_id, after) values ('set_staff_access', 'branch', ${b.id}, ${JSON.stringify({ userId: bm.id, access: 'full' })}::jsonb)`)
       await tx.execute(sql.raw(readFileSync('lib/db/migrations/0107_shared_access_follows_roles.sql', 'utf8').split('--> statement-breakpoint').pop()!))
       check('migration 0107: counselor + accountant back to own work; a branch manager opened by hand stays full', (await access(mixed.id)) === 'own' && (await access(bm.id)) === 'full')
-      check('TS and SQL agree on the branch-wide roles', (await tx.execute<{ r: string[] }>(sql`select array(select k from unnest(${'{branch_manager,academic_manager,accountant,support,helpdesk,printing,counselor,trainer,hr,telecaller,front_desk}'}::text[]) k where app_branch_wide_role(k) order by k) as r`)).rows[0].r.join() === [...BRANCH_WIDE_ROLES].sort().join())
+      check('TS and SQL agree on the branch-wide roles', (await tx.execute<{ r: string[] }>(sql`select array(select k from unnest(${'{branch_manager,academic_manager,accountant,support,helpdesk,printing,counselor,trainer,hr,employee,telecaller,front_desk}'}::text[]) k where app_branch_wide_role(k) order by k) as r`)).rows[0].r.join() === [...BRANCH_WIDE_ROLES].sort().join())
       throw new Rollback()
     })
   } catch (e) {

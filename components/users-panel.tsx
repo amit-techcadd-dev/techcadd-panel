@@ -25,7 +25,7 @@ import { bulkDeleteUsersAction } from '@/app/bulk-actions'
 /** A role this viewer may hand out (computed on the server: no privilege escalation). */
 export type RoleOpt = { key: string; name: string; kind: string; description: string | null; grantable: boolean; /** works without a branch */ noBranch?: boolean }
 
-export function UsersPanel({ rows, hr = [], hrCan, today = '', roles, branches, isSuper, canCreate, canStaffLogins = canCreate, canPartner = false, canHr = false, canLeave = false, canPay = false, openAdd = false, presetCard = '', canEdit, can = { roles: canEdit, password: canEdit, status: canEdit, delete: canEdit }, canBranches, currentUserId, actingBranchId, canProfile = false, notify }: {
+export function UsersPanel({ rows, hr = [], hrCan, today = '', roles, branches, isSuper, canCreate, canStaffLogins = canCreate, canPartner = false, canHr = false, canHrRoles = false, canLeave = false, canPay = false, openAdd = false, presetCard = '', canEdit, can = { roles: canEdit, password: canEdit, status: canEdit, delete: canEdit }, canBranches, currentUserId, actingBranchId, canProfile = false, notify }: {
   /** "See staff performance": the name opens the person's page */
   canProfile?: boolean
 
@@ -37,6 +37,8 @@ export function UsersPanel({ rows, hr = [], hrCan, today = '', roles, branches, 
   currentUserId: string; actingBranchId: string | null; notify: (m: string) => void
   /** "Add staff" (any role) vs only "Add employees" (HR: role Employee with an HR profile) */
   canStaffLogins?: boolean; canHr?: boolean; canLeave?: boolean; canPay?: boolean
+  /** HR "Any role for new employees": Add staff offers every staff role (never Super Admin), not only Employee */
+  canHrRoles?: boolean
   /** B2B "Onboard partners": a B2B partner can be added here too (made exactly as on the B2B Partners page) */
   canPartner?: boolean
   /** HR ("See" in HR): each person's employee profile, shown and edited in this same list */
@@ -58,7 +60,7 @@ export function UsersPanel({ rows, hr = [], hrCan, today = '', roles, branches, 
   const label = (k: string) => roles.find((r) => r.key === k)?.name ?? k
   const grantable = roles.filter((r) => r.grantable && r.kind !== 'student' && r.kind !== 'partner')
   // the roles Add staff offers: staff roles (with "Add"), and the B2B partner for whoever onboards partners
-  const addable = [...(canStaffLogins ? grantable : []), ...roles.filter((r) => r.key === 'b2b_partner' && canPartner)]
+  const addable = [...(canStaffLogins ? grantable : canHrRoles ? roles.filter((r) => r.kind === 'staff') : []), ...roles.filter((r) => r.key === 'b2b_partner' && canPartner)]
   const branchOf = (u: StaffRow) => (u.branchCode ? `${u.branchCode} — ${u.branchName}` : 'Head office')
   // a branch changes only the logins made in the branch; head office's own (and those it made for the branch) stay locked
   const mayChange = (u: StaffRow) => isSuper || u.branchMade
@@ -135,7 +137,7 @@ export function UsersPanel({ rows, hr = [], hrCan, today = '', roles, branches, 
         </div>
         <Pager size={list.size} setSize={list.setSize} page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={false} setPage={list.setPage} noun="people" />
       </div>
-      {adding && <StaffForm roles={addable} branches={branches} isSuper={isSuper} defaultBranch={actingBranchId} onClose={() => setAdding(false)} onCreated={(c) => { setAdding(false); setCreated(c) }} canStaffLogins={canStaffLogins || canPartner} canHr={canHr} canLeave={canLeave} canPay={canPay} presetCard={presetCard} />}
+      {adding && <StaffForm roles={addable} branches={branches} isSuper={isSuper} defaultBranch={actingBranchId} onClose={() => setAdding(false)} onCreated={(c) => { setAdding(false); setCreated(c) }} canStaffLogins={canStaffLogins || canHrRoles || canPartner} startAsEmployee={!canStaffLogins && canHrRoles} canHr={canHr} canLeave={canLeave} canPay={canPay} presetCard={presetCard} />}
       {branching && <BranchesForm user={branching} branches={branches} onClose={() => setBranching(null)} notify={notify} onChanged={() => router.refresh()} />}
       {hrEdit && hrCan && <EmployeeForm row={hrEdit} can={hrCan} isSuper={isSuper} onClose={() => setHrEdit(null)} onDone={() => { setHrEdit(null); router.refresh() }} />}
       {hrShifts && <ShiftDays emp={hrShifts} today={today} onClose={() => setHrShifts(null)} />}
@@ -181,12 +183,12 @@ function RolePicks({ roles, picked, setPicked }: { roles: RoleOpt[]; picked: str
   )
 }
 
-function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated, canStaffLogins = true, canHr = false, canLeave = false, canPay = false, presetCard = '' }: {
+function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated, canStaffLogins = true, startAsEmployee = false, canHr = false, canLeave = false, canPay = false, presetCard = '' }: {
   roles: RoleOpt[]; branches: { id: string; code: string; name: string }[]; isSuper: boolean; defaultBranch: string | null
   onClose: () => void; onCreated: (c: NewMember) => void
-  canStaffLogins?: boolean; canHr?: boolean; canLeave?: boolean; canPay?: boolean; presetCard?: string
+  canStaffLogins?: boolean; startAsEmployee?: boolean; canHr?: boolean; canLeave?: boolean; canPay?: boolean; presetCard?: string
 }) {
-  const [picked, setPickedRaw] = useState<string[]>(canStaffLogins ? [] : ['employee'])
+  const [picked, setPickedRaw] = useState<string[]>(canStaffLogins && !startAsEmployee ? [] : ['employee'])
   // B2B Partner is a role of its own: picking it drops the staff roles, picking a staff role drops it
   const setPicked = (keys: string[]) => setPickedRaw((cur) => {
     const added = keys.filter((k) => !cur.includes(k))

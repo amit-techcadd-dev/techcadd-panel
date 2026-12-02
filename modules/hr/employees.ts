@@ -4,13 +4,13 @@
 import { auditLogs } from '@/lib/db/schema'
 import { todayIST } from '@/lib/ist'
 import { createHash, randomBytes } from 'crypto'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { hashPassword } from '@/lib/auth/password'
 import { assertEmailFree } from '@/lib/email-taken'
-import { branches, hrEmployees, hrReaders, hrShiftDays, hrUnknownCards, userRoles, users } from '@/lib/db/schema'
+import { branches, hrEmployees, hrReaders, hrShiftDays, hrUnknownCards, roles as rolesTable, userRoles, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { recordTap } from './core'
 import { daysBetween, normalizeCard, validShiftTime } from './days'
@@ -112,20 +112,36 @@ function friendly(e: unknown): never {
 export type CreatedEmployee = { userId: string; branchId: string; login: { name: string; email: string; password: string; roles: string[] } | null }
 
 /**
- * HR without "Add staff" adding a person (Users & Staff → Add staff): a login with the Employee role only. The database
- * gives every staff login its HR profile (migration 0133); this then fills in the details from the form.
+ * HR without "Add staff" adding a person (Users & Staff → Add staff): a login with the Employee role, or, with "Any role
+ * for new employees" (staff:roles), any staff role (counselor, trainer, accountant, branch manager…), never Super Admin,
+ * a student or a partner. The database gives every staff login its HR profile (migration 0133); this then fills in the
+ * details from the form.
  */
-export async function createEmployee(tx: Tx, actor: Actor, input: { newLogin: NewLoginInput; branchId?: string | null; profile: ProfileInput }): Promise<CreatedEmployee> {
+export async function createEmployee(tx: Tx, actor: Actor, input: { newLogin: NewLoginInput; branchId?: string | null; profile: ProfileInput; roles?: string[] | null }): Promise<CreatedEmployee> {
   assertCan(actor, 'create', 'staff')
   const branchId = branchFor(actor, input.branchId)
   const n = newLoginInput.parse(input.newLogin)
+  const keys = await employeeRoles(tx, actor, input.roles)
   await assertEmailFree(tx, n.email)
   const password = randomBytes(9).toString('base64url')
   const [u] = await tx.insert(users).values({ name: n.name, email: n.email, phone: n.phone || null, branchId, passwordHash: await hashPassword(password), mustChangePassword: true, branchMade: actor.role !== 'super_admin' }).returning({ id: users.id })
-  await tx.insert(userRoles).values({ userId: u.id, role: 'employee' })
-  await audit(tx, actor, { action: 'create', entity: 'user', entityId: u.id, after: { email: n.email, roles: ['employee'], branchId, by: 'hr' } })
+  await tx.insert(userRoles).values(keys.map((role) => ({ userId: u.id, role })))
+  await audit(tx, actor, { action: 'create', entity: 'user', entityId: u.id, after: { email: n.email, roles: keys, branchId, by: 'hr' } })
   await saveProfile(tx, actor, u.id, input.profile)
-  return { userId: u.id, branchId, login: { name: n.name, email: n.email, password, roles: ['employee'] } }
+  return { userId: u.id, branchId, login: { name: n.name, email: n.email, password, roles: keys } }
+}
+
+/** The roles HR gives a new employee: Employee by default; others need "Any role for new employees" and must be staff roles. */
+async function employeeRoles(tx: Tx, actor: Actor, picked?: string[] | null): Promise<string[]> {
+  const keys = [...new Set((picked ?? []).map((k) => k.trim()).filter(Boolean))]
+  if (!keys.length || (keys.length === 1 && keys[0] === 'employee')) return ['employee']
+  if (!can(actor, 'roles', 'staff')) throw new Error('Giving a new employee a role other than Employee needs “Any role for new employees” (HR)')
+  const rows = await tx.select({ key: rolesTable.key, name: rolesTable.name, kind: rolesTable.kind }).from(rolesTable).where(inArray(rolesTable.key, keys))
+  const missing = keys.filter((k) => !rows.some((r) => r.key === k))
+  if (missing.length) throw new Error(`Unknown role: ${missing.join(', ')}`)
+  const notStaff = rows.filter((r) => r.kind !== 'staff')
+  if (notStaff.length) throw new Error(`HR cannot give the role ${notStaff.map((r) => r.name).join(', ')}${notStaff.some((r) => r.kind === 'super') ? ' (only head office makes a super admin)' : ''}`)
+  return keys
 }
 
 /** The HR details given with a new login (Add staff): its profile already exists (the database made it). */

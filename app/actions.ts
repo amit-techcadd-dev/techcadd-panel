@@ -1730,12 +1730,14 @@ export async function createUserAction(
     withTenant(actor, async (tx) => {
       let made: { id: string; name: string; email: string; branchId: string | null; tempPassword: string; roles: string[] };
       if (!can(actor, "create", "user")) {
-        // HR ("Add employees" without "Add staff"): a login with the Employee role only, and its HR profile is required
+        // HR ("Add employees" without "Add staff"): Employee, or with "Any role for new employees" any staff role (never
+        // super admin); its HR profile is required
         if (!hr) throw new Error("Fill in the employee details (code and shift)");
         const e = await createEmployee(tx, actor, {
           newLogin: { name: input.name, email: input.email, phone: input.phone ?? null },
           branchId: input.branchId ?? null,
           profile: hr,
+          roles: input.roles?.length ? input.roles : input.role ? [input.role] : null,
         });
         made = { id: e.userId, name: e.login!.name, email: e.login!.email, branchId: e.branchId, tempPassword: e.login!.password, roles: e.login!.roles };
       } else {
