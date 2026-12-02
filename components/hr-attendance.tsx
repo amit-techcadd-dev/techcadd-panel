@@ -111,10 +111,13 @@ export function HrAttendancePanel({ report: r, branches, isSuper, can, core = []
       <div className="table-summary">
         <Stat value={s.employees} label={`Employee${s.employees === 1 ? '' : 's'}${single ? '' : ` · ${s.days} days`}`} />
         <Stat value={s.present} tone="text-green" label="Present (days)" />
-        <Stat value={s.late} tone={s.late ? 'text-amber' : ''} label="Late arrivals" />
         <Stat value={s.absent} tone={s.absent ? 'text-red' : ''} label="Absent (days)" />
         <Stat value={s.onLeave} label="On leave (days)" />
-        <Stat value={s.deductionMins ? duration(s.deductionMins) : '0 min'} tone={s.deductionMins ? 'text-red' : ''} label="Time deducted (late + early)" />
+        <TimeStat days={s.late} mins={s.lateMins} tone="text-red" label="Late check-in" />
+        <TimeStat days={s.earlyOut} mins={s.earlyOutMins} tone="text-red" label="Early check-out" />
+        <TimeStat days={s.earlyIn} mins={s.earlyInMins} tone="text-green" label="Came early" />
+        <TimeStat days={s.overtime} mins={s.overtimeMins} tone="text-green" label="Overtime" />
+        <Stat value={s.deductionMins ? duration(s.deductionMins) : '0 min'} tone={s.deductionMins ? 'text-red' : ''} label="Time deducted (late in + early out)" />
         <Stat value={s.workedMins ? duration(s.workedMins) : '0 min'} label="Time worked" />
       </div>
 
@@ -349,8 +352,9 @@ export function MonthCalendar({ userId, name, start: first, onClose, canExport =
             })}
           </div>
           {s && <div className="table-summary" style={{ marginTop: 12 }}>
-            <Stat value={s.present} tone="text-green" label="Present" /><Stat value={s.late} label="Late" /><Stat value={s.absent} tone={s.absent ? 'text-red' : ''} label="Absent" />
-            <Stat value={s.onLeave} label="Leave" /><Stat value={s.deductionMins ? duration(s.deductionMins) : '0 min'} label="Deducted" /><Stat value={s.workedMins ? duration(s.workedMins) : '0 min'} label="Worked" />
+            <Stat value={s.present} tone="text-green" label="Present" /><Stat value={s.absent} tone={s.absent ? 'text-red' : ''} label="Absent" /><Stat value={s.onLeave} label="Leave" />
+            <TimeStat days={s.late} mins={s.lateMins} tone="text-red" label="Late check-in" /><TimeStat days={s.earlyOut} mins={s.earlyOutMins} tone="text-red" label="Early check-out" />
+            <TimeStat days={s.earlyIn} mins={s.earlyInMins} tone="text-green" label="Came early" /><TimeStat days={s.overtime} mins={s.overtimeMins} tone="text-green" label="Overtime" /><Stat value={s.deductionMins ? duration(s.deductionMins) : '0 min'} label="Deducted" /><Stat value={s.workedMins ? duration(s.workedMins) : '0 min'} label="Worked" />
           </div>}
         </>
       )}
@@ -505,4 +509,9 @@ function BranchGeo({ rules, onChanged }: { rules: NonNullable<AttReport['rules']
       <Err msg={err} />{msg && <p className="text-green" style={{ fontSize: 12.5, margin: 0 }}>{msg}</p>}
     </div>
   )
+}
+
+/** A card for one kind of timing: the total time big, and on how many days under it ("1h 20m" · "Late check-in · 3 days"). */
+function TimeStat({ days, mins, label, tone }: { days: number; mins: number; label: string; tone: string }) {
+  return <Stat value={mins ? duration(mins) : '0 min'} tone={mins ? tone : ''} label={`${label} · ${days} day${days === 1 ? '' : 's'}`} />
 }

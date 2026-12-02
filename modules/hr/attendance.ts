@@ -40,7 +40,17 @@ export type AttRow = {
 export type ConfirmState = 'pending' | 'confirmed' | 'lapsed' | null
 const confirmState = (by: Date | null | undefined, ok: Date | null | undefined): ConfirmState => (!by ? null : ok ? 'confirmed' : by < new Date() ? 'lapsed' : 'pending')
 
-export type AttSummary = { employees: number; days: number; present: number; late: number; absent: number; onLeave: number; off: number; deductionMins: number; workedMins: number }
+export type AttSummary = {
+  employees: number; days: number; present: number; absent: number; onLeave: number; off: number; deductionMins: number; workedMins: number
+  /** days with a late check-in, and the minutes late in all */
+  late: number; lateMins: number
+  /** days checked in before the shift began, and those minutes */
+  earlyIn: number; earlyInMins: number
+  /** days checked out before the shift ended, and those minutes */
+  earlyOut: number; earlyOutMins: number
+  /** days checked out after the shift ended, and those minutes */
+  overtime: number; overtimeMins: number
+}
 
 export type AttReport = {
   from: string; to: string; today: string; branchId: string | null; userId: string | null; q: string
@@ -119,11 +129,15 @@ export async function buildRows(tx: Tx, emps: HrEmployeeLite[], from: string, to
 }
 
 function summarize(rows: AttRow[], employees: number, days: number): AttSummary {
-  const s: AttSummary = { employees, days, present: 0, late: 0, absent: 0, onLeave: 0, off: 0, deductionMins: 0, workedMins: 0 }
+  const s: AttSummary = { employees, days, present: 0, absent: 0, onLeave: 0, off: 0, deductionMins: 0, workedMins: 0,
+    late: 0, lateMins: 0, earlyIn: 0, earlyInMins: 0, earlyOut: 0, earlyOutMins: 0, overtime: 0, overtimeMins: 0 }
   for (const r of rows) {
-    const t = r.info.type
+    const t = r.info.type, tm = r.info.timing
     if ((r.checkIn && t !== 'Location Not Confirmed') || t === 'Marked Present') s.present++
-    if (r.info.timing.lateMins > 0) s.late++
+    if (tm.lateMins > 0) { s.late++; s.lateMins += tm.lateMins }
+    if (tm.earlyArrivalMins > 0) { s.earlyIn++; s.earlyInMins += tm.earlyArrivalMins }
+    if (tm.earlyLeaveMins > 0) { s.earlyOut++; s.earlyOutMins += tm.earlyLeaveMins }
+    if (tm.overtimeMins > 0) { s.overtime++; s.overtimeMins += tm.overtimeMins }
     if (t === 'Absent') s.absent++
     if (r.info.tone === 'leave') s.onLeave++
     if (r.info.tone === 'off') s.off++
