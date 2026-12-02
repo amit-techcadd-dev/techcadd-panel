@@ -36,9 +36,16 @@ async function tick() {
         const lock = (await client.query<{ ok: boolean }>('select pg_try_advisory_lock(hashtext($1)) as ok', [`job:${key}`])).rows[0]?.ok
         if (!lock) continue
         try {
-          const ran = await withSystem(async (tx) => (await tx.execute<{ n: number }>(sql`
-            select count(*)::int as n from job_runs where job = ${key} and (started_at at time zone 'Asia/Kolkata')::date = ${now.day}::date`)).rows[0]?.n)
-          if (!ran) {
+          // once a day; a run that broke with an error (a database fault, a deploy mid-run) is tried again 30 min later,
+          // up to 3 times a day, instead of waiting for tomorrow. A finished run (a money mismatch included) or one still
+          // running counts as done (one unfinished after an hour was cut off: broken). Re-running is safe: reminders and
+          // wishes carry a dedupe key, so none goes out twice.
+          const today = await withSystem(async (tx) => (await tx.execute<{ done: number; errors: number; recent: boolean | null }>(sql`
+            with r as (select started_at, error is not null or (finished_at is null and started_at < now() - interval '1 hour') as broke
+              from job_runs where job = ${key} and (started_at at time zone 'Asia/Kolkata')::date = ${now.day}::date)
+            select count(*) filter (where not broke)::int as done, count(*) filter (where broke)::int as errors,
+              max(started_at) filter (where broke) > now() - interval '30 minutes' as recent from r`)).rows[0])
+          if (!today?.done && (today?.errors ?? 0) < 3 && !today?.recent) {
             log.info('scheduler.run', { job: key, at: now })
             await runNamedJob(key)
           }
