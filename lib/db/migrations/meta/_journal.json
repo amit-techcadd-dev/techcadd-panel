@@ -1331,6 +1331,13 @@
       "when": 1798847200000,
       "tag": "0168_hr_all_branches_any_role",
       "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "7",
+      "when": 1798947200000,
+      "tag": "0169_money_check_indexes",
+      "breakpoints": true
     }
   ]
 }

@@ -72,13 +72,15 @@ export async function reconcile(tx: Tx): Promise<ReconcileResult> {
     join branches b on b.id = x.branch_id
     left join number_sequences s on s.branch_id = x.branch_id and s.kind = 'RCP' and s.period = x.period`)) {
     if (r.n === r.top && r.seq === r.top) continue
-    // only for a year that does not add up: which numbers are missing
-    const [m] = await rows<{ missing: string | null }>(sql`
-      select string_agg(g::text, ', ' order by g) as missing from generate_series(1, least(${r.top}::int, 200000)) g
-      where not exists (select 1 from receipts r2 where r2.branch_id = ${r.branch_id}::uuid and r2.receipt_no like ${'%' + r.period + '-%'}
-        and substring(r2.receipt_no from '(\\d+)$')::int = g)`)
+    // only for a year that does not add up: which numbers are missing. One pass (the year's numbers read once, then
+    // matched against 1..highest), not a search of the receipts for every number: that never finished on live data.
+    const [m] = await rows<{ missing: string | null; count: number }>(sql`
+      with have as (select distinct substring(r2.receipt_no from '(\\d+)$')::int as n from receipts r2
+          where r2.branch_id = ${r.branch_id}::uuid and r2.receipt_no like ${'%' + r.period + '-%'}),
+        gap as (select g from generate_series(1, least(${r.top}::int, 200000)) g left join have on have.n = g where have.n is null)
+      select (select string_agg(g::text, ', ' order by g) from (select g from gap order by g limit 30) f) as missing, (select count(*)::int from gap) as count`)
     const list = m?.missing ? m.missing.split(', ') : []
-    const gaps = list.length ? `; missing no. ${list.slice(0, 30).join(', ')}${list.length > 30 ? ` … (${list.length} in all)` : ''}` : ''
+    const gaps = list.length ? `; missing no. ${list.join(', ')}${m.count > list.length ? ` … (${m.count} in all)` : ''}` : ''
     add({ branch: r.code, check: 'receipt numbers gapless', detail: `${r.period}: ${r.n} receipts, highest no. ${r.top}, counter ${r.seq ?? 'missing'}${gaps}` })
   }
 

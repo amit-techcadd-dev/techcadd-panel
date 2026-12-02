@@ -24,7 +24,8 @@ export const feeLedger = pgTable(
     createdBy: uuid('created_by').references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('fee_ledger_reg_idx').on(t.registrationId, t.createdAt)],
+  // 0169: the ledger row of a payment / refund (Money Check, every payment), and a branch's rows of one kind
+  (t) => [index('fee_ledger_reg_idx').on(t.registrationId, t.createdAt), index('fee_ledger_ref_idx').on(t.refId, t.entryType), index('fee_ledger_branch_type_idx').on(t.branchId, t.entryType)],
 )
 
 export const installments = pgTable(
@@ -57,7 +58,7 @@ export const payments = pgTable(
     receivedBy: uuid('received_by').references(() => users.id),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('payments_reg_idx').on(t.registrationId, t.paidAt), index('payments_registration_idx2').on(t.registrationId), index('payments_manual_slip_idx').on(t.branchId, sql`lower(manual_slip_no)`).where(sql`manual_slip_no IS NOT NULL`)],
+  (t) => [index('payments_reg_idx').on(t.registrationId, t.paidAt), index('payments_registration_idx2').on(t.registrationId), index('payments_manual_slip_idx').on(t.branchId, sql`lower(manual_slip_no)`).where(sql`manual_slip_no IS NOT NULL`), index('payments_branch_idx').on(t.branchId)],
 )
 
 // Immutable, gapless (per branch per financial year), 1:1 with a payment.
@@ -71,6 +72,7 @@ export const receipts = pgTable(
     pdfObjectKey: text('pdf_object_key'), // filled by the receipt-PDF job (later)
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
+  (t) => [index('receipts_branch_idx').on(t.branchId)],
 )
 
 // A request to change a student's total fees: admissions asks, accounts approves (the change is then made) or rejects.
