@@ -34,8 +34,9 @@ export async function branchBoard(tx: Tx, actor: Actor, range: { from: string; t
     select br.id, br.code, br.name,
       (select count(*) filter (where ${day(sql`e.created_at`)} = ${today}::date)::int from enquiries e where e.branch_id = br.id and ${day(sql`e.created_at`)} between least(${from}::date, ${today}::date) and greatest(${to}::date, ${today}::date)) as enq_today,
       (select count(*)::int from enquiries e where e.branch_id = br.id and ${day(sql`e.created_at`)} between ${from}::date and ${to}::date) as enq_period,
-      (select count(*) filter (where ${day(sql`r.created_at`)} = ${today}::date)::int from registrations r where r.branch_id = br.id and ${NOT_TRANSFERRED_IN} and ${day(sql`r.created_at`)} >= least(${from}::date, ${today}::date)) as reg_today,
-      (select count(*)::int from registrations r where r.branch_id = br.id and ${NOT_TRANSFERRED_IN} and ${day(sql`r.created_at`)} between ${from}::date and ${to}::date) as reg_period,
+      (select count(*)::int from registrations r where r.branch_id = br.id and ${NOT_TRANSFERRED_IN} and r.enrollment_date = ${today}::date) as reg_today,
+      -- registrations on their registration date (back-dated: in that month)
+      (select count(*)::int from registrations r where r.branch_id = br.id and ${NOT_TRANSFERRED_IN} and r.enrollment_date between ${from}::date and ${to}::date) as reg_period,
       (select count(*) filter (where ${day(sql`c.called_at`)} = ${today}::date)::int from calls c where c.branch_id = br.id and ${day(sql`c.called_at`)} >= least(${from}::date, ${today}::date)) as calls_today,
       (select count(*)::int from calls c where c.branch_id = br.id and ${day(sql`c.called_at`)} between ${from}::date and ${to}::date) as calls_period,
       (select count(distinct ev.registration_id) filter (where ${day(sql`ev.at`)} = ${today}::date)::int from registration_events ev join registrations r on r.id = ev.registration_id

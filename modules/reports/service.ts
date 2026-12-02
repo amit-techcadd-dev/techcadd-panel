@@ -27,7 +27,7 @@ export type Dashboard = {
   /** what students still studying owe (paise); discontinued students' unpaid fees are in deadDues, never here */
   pendingDues: number
   deadDues: number // paise
-  /** the period's own registrations (created in it): still studying, completed, and their fees (paise) - all time = every one */
+  /** the period's own registrations (registration date in it): still studying, completed, and their fees (paise) - all time = every one */
   cohort: { registrations: number; students: number; completed: number; fees: number; collected: number; pending: number; deadDues: number }
   /** follow-ups of the period: due in it, and (when it reaches today) the overdue ones */
   followUpsSpan: 'today' | 'period'
@@ -62,15 +62,17 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
   const all = !!picked?.all
   const inB = (col: SQL = sql`branch_id`) => sql`(${b}::uuid is null and ${col} in (select id from branches where is_active) or ${col} = ${b})`
   // all time: from the first enquiry, registration or payment of the scope
-  const first = all ? (await one<{ d: string | null }>(sql`select least(
-      (select min(created_at) from enquiries where ${inB()}), (select min(created_at) from registrations where ${inB()}), (select min(paid_at) from v_live_payments where ${inB()})
-    ) at time zone 'Asia/Kolkata' as d`))[0]?.d : null
-  const { from, to } = all ? { from: first ? new Date(first).toISOString().slice(0, 10) : today, to: today } : picked ?? { from: today.slice(0, 8) + '01', to: today }
+  const first = all ? (await one<{ d: string | null }>(sql`select (least(
+      (select min(created_at) from enquiries where ${inB()}), (select min(enrollment_date)::timestamp at time zone 'Asia/Kolkata' from registrations where ${inB()}), (select min(paid_at) from v_live_payments where ${inB()})
+    ) at time zone 'Asia/Kolkata')::date::text as d`))[0]?.d : null
+  const { from, to } = all ? { from: first ?? today, to: today } : picked ?? { from: today.slice(0, 8) + '01', to: today }
   const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1
   const prevTo = addDays(from, -1), prevFrom = addDays(from, -days)
   const inBranch = (col: SQL = sql`branch_id`) => sql`(${b}::uuid is null and ${col} in (select id from branches where is_active) or ${col} = ${b})`
   const day = (col: SQL) => sql`(${col} at time zone 'Asia/Kolkata')::date`
   const within = (col: SQL, f: string, t: string) => sql`${day(col)} between ${f}::date and ${t}::date`
+  // a registration counts on its registration date (back-dated: in that month), not on the day it was typed in
+  const regOn = (f: string, t: string) => sql`r.enrollment_date between ${f}::date and ${t}::date`
 
   const [counts] = await one<{
     enq_total: number; enq_cur: number; enq_prev: number; reg_total: number; reg_cur: number; reg_prev: number; students: number; due: number; done_total: number; done_cur: number; done_prev: number
@@ -80,8 +82,8 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
       (select count(*)::int from enquiries where ${within(sql`created_at`, from, to)} and ${inBranch()}) as enq_cur,
       (select count(*)::int from enquiries where ${within(sql`created_at`, prevFrom, prevTo)} and ${inBranch()}) as enq_prev,
       (select count(*)::int from registrations r where ${inBranch()} and ${NOT_TRANSFERRED_IN}) as reg_total,
-      (select count(*)::int from registrations r where ${within(sql`created_at`, from, to)} and ${inBranch()} and ${NOT_TRANSFERRED_IN}) as reg_cur,
-      (select count(*)::int from registrations r where ${within(sql`created_at`, prevFrom, prevTo)} and ${inBranch()} and ${NOT_TRANSFERRED_IN}) as reg_prev,
+      (select count(*)::int from registrations r where ${regOn(from, to)} and ${inBranch()} and ${NOT_TRANSFERRED_IN}) as reg_cur,
+      (select count(*)::int from registrations r where ${regOn(prevFrom, prevTo)} and ${inBranch()} and ${NOT_TRANSFERRED_IN}) as reg_prev,
       (select count(*)::int from registrations where status = 'active' and ${inBranch()}) as students,
       (select count(*)::int from registrations where status = 'completed' and ${inBranch()}) as done_total,
       (select count(distinct ev.registration_id)::int from registration_events ev join registrations r on r.id = ev.registration_id
@@ -108,13 +110,13 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
   const series = await one<{ label: string; enquiries: number; registrations: number }>(sql`
     select to_char(m, ${seriesBy === 'day' ? 'DD Mon' : days > 366 ? 'Mon YY' : 'Mon'}) as label,
       (select count(*)::int from enquiries e where date_trunc(${unit}, ${day(sql`e.created_at`)}) = m and ${inBranch(sql`e.branch_id`)}) as enquiries,
-      (select count(*)::int from registrations r where date_trunc(${unit}, ${day(sql`r.created_at`)}) = m and ${inBranch(sql`r.branch_id`)} and ${NOT_TRANSFERRED_IN}) as registrations
+      (select count(*)::int from registrations r where date_trunc(${unit}, r.enrollment_date) = m and ${inBranch(sql`r.branch_id`)} and ${NOT_TRANSFERRED_IN}) as registrations
     from generate_series(date_trunc(${unit}, ${sFrom}::date), date_trunc(${unit}, ${sTo}::date), ${'1 ' + unit}::interval) m order by m`)
 
   // the period's registrations by department (all time: every registration)
   const byDepartment = await one<{ name: string; count: number }>(sql`
     select d.name, count(*)::int as count from registrations r join departments d on d.id = r.department_id
-    where ${within(sql`r.created_at`, from, to)} and ${inBranch(sql`r.branch_id`)} and ${NOT_TRANSFERRED_IN} group by d.name order by count desc, d.name`)
+    where ${regOn(from, to)} and ${inBranch(sql`r.branch_id`)} and ${NOT_TRANSFERRED_IN} group by d.name order by count desc, d.name`)
 
   // the period's own registrations: how many still study, completed, and their fees
   const [co] = await one<{ regs: number; students: number; completed: number; fees: number; paid: number; pending: number; dead: number }>(sql`
@@ -123,7 +125,7 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
       coalesce(sum(v.balance) filter (where v.balance > 0 and r.status <> 'discontinued'), 0)::bigint as pending,
       coalesce(sum(v.balance) filter (where v.balance > 0 and r.status = 'discontinued'), 0)::bigint as dead
     from registrations r join v_fee_balance v on v.registration_id = r.id
-    where ${within(sql`r.created_at`, from, to)} and ${inBranch(sql`r.branch_id`)} and ${NOT_TRANSFERRED_IN}`)
+    where ${regOn(from, to)} and ${inBranch(sql`r.branch_id`)} and ${NOT_TRANSFERRED_IN}`)
 
   // follow-ups: a period reaching today = due by its last day, overdue included; a past period = those dated in it
   const reachesToday = to >= today

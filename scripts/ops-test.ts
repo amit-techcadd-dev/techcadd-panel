@@ -68,6 +68,20 @@ async function main() {
       const before = await dashboard(tx, mgr, a.id, dashRange(istDay(-40), istDay(-10)))
       check('a range before anything happened shows nothing', before.enquiries.value === 0 && before.feesCollected.value === 0 && before.recentActivity.length === 0)
       check('a bad range is no range', dashRange('2026-13-40', 'x') === null && dashRange('2026-10-12', '2026-10-01')?.from === '2026-10-01')
+      // a registration back-dated (Change dates) counts on its registration date, in that month, not on the day typed in;
+      // its payment stays on the day it was paid
+      await tx.execute(sql`savepoint backdate_sp`)
+      await tx.execute(sql`reset role`); await tx.execute(sql`update registrations set enrollment_date = ${istDay(-40)}::date where id = ${reg.id}`); await applyTenant(tx, mgr)
+      const nowB = await dashboard(tx, mgr, a.id, dashRange(istDay(0), istDay(0)))
+      const thenB = await dashboard(tx, mgr, a.id, dashRange(istDay(-45), istDay(-35)))
+      check('back-dated registration: not today, but in its own period (with its department and fees), payment still today',
+        nowB.registrations.value === 0 && nowB.cohort.registrations === 0 && nowB.feesCollected.value === 400000
+          && thenB.registrations.value === 1 && thenB.byDepartment[0]?.count === 1 && thenB.cohort.registrations === 1 && thenB.cohort.fees === 1000000 && thenB.feesCollected.value === 0
+          && thenB.series.reduce((n, s) => n + s.registrations, 0) === 1,
+        JSON.stringify({ now: nowB.registrations, then: thenB.registrations, thenCohort: thenB.cohort.registrations }))
+      const allB = await dashboard(tx, mgr, a.id, dashRange(null, null, true))
+      check('All time starts at the back-dated registration', allB.range.from === istDay(-40) && allB.registrations.value === 1, allB.range.from)
+      await tx.execute(sql`rollback to savepoint backdate_sp`)
 
       const r = await reports(tx, mgr, null)
       const bucket = Object.fromEntries(r.dues.map((x) => [x.bucket, x]))

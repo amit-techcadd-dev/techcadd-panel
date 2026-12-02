@@ -143,8 +143,9 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
     ] })
   }
   if (can(actor, 'create', 'registration')) {
-    const r = await one(sql`select count(*) filter (where created_at::date = current_date)::int as today,
-        count(*) filter (where date_trunc('month', created_at) = date_trunc('month', now()))::int as month
+    // on the registration date (back-dated: in that month), India time
+    const r = await one(sql`select count(*) filter (where enrollment_date = (now() at time zone 'Asia/Kolkata')::date)::int as today,
+        count(*) filter (where date_trunc('month', enrollment_date) = date_trunc('month', (now() at time zone 'Asia/Kolkata')::date))::int as month
       from registrations r where (${actor.role === 'super_admin' && !actor.branchId} or branch_id = ${actor.branchId}) and ${NOT_TRANSFERRED_IN}`)
     out.push({ title: 'Admissions', tiles: [
       { label: 'Admissions today', value: String(n(r.today)), tone: 'green', goTo: 'Registration' },
