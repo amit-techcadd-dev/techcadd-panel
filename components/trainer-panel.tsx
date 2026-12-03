@@ -78,7 +78,7 @@ export function TrainerPanel({ batches, name, manage = false, powers = { holiday
     <section className="page-container tp">
       <div className="page-heading"><div><p className="eyebrow">Teaching / {manage ? 'Class Management' : 'My Classes'}</p><h1>{manage ? 'Class Management' : 'My Classes'}</h1>
         <p className="subheading">{manage ? 'The batches other trainers teach: see their attendance and syllabus (marked by the trainer), tests and marks, notes and capstone projects. Your own batches are in My Classes.' : <>Hello {name.split(' ')[0]}: the batches you teach. Mark today&apos;s class, tick the syllabus, give marks and share notes.</>}</p></div></div>
-      {!batches.length ? (manage ? <p className="section-hint">No batch of another trainer in this branch.</p> : <NoBatch />) : (
+      {!batches.length ? (manage ? <p className="section-hint">No batch of another trainer to look after yet.</p> : <NoBatch />) : (
         <>
           {manage ? <BatchBrowser batches={batches} picked={batchId || null} onPick={pickManaged} storageKey="class-management-view" />
             : batches.length > 1 || batches.some((b) => b.standIn) ? <>

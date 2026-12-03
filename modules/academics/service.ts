@@ -10,6 +10,7 @@ import { PROJECT_PLACEHOLDER } from '@/lib/project-title'
 import { fitsBatch } from '@/lib/class-time'
 import { assertRunsOnline, isOnlineStudent } from './online-cover'
 import { courseAttendance } from './course-attendance'
+import { onlineOnly } from './trainer-board'
 import { classDayInfo, holidayOf, holidaysOf, myStandIns, standsIn, type ClassDayInfo } from './class-days'
 
 const uuid = z.string().uuid()
@@ -314,12 +315,16 @@ export async function listBatches(tx: Tx, actor: Actor, scope: 'mine' | 'others'
     where b.is_active order by b.created_at desc`)
   const all = res.rows.map((r) => ({ id: r.id, name: r.name, department: r.department, course: r.course, trainer: r.trainer_label ?? r.trainer, trainerId: r.trainer_id, timing: r.timing, capacity: r.capacity, members: r.members, otherBranch: r.other_branch ?? r.branch_name, isOnline: r.is_online, standIn: undefined as string[] | undefined,
     startTime: r.start_time, endTime: r.end_time, days: r.days, startDate: r.start_date, room: r.room, classToday: !!r.class_today, markedToday: !!r.marked_today, lastClass: r.last_class }))
-  if (scope === 'mine' || !everyBatch(actor)) {
+  if (scope === 'mine' || !everyBatch(actor) || onlineOnly(actor)) {
+    // the Online Academic Manager runs the online batches only: theirs, the online ones, never the branch's classroom ones
     // and the classes they take in place of another trainer (a stand-in), from yesterday on
     const standIn = await myStandIns(tx, actor)
     const mine = all.filter((b) => b.trainerId === actor.userId || standIn.has(b.id)).map((b) => ({ ...b, standIn: b.trainerId === actor.userId ? undefined : standIn.get(b.id) }))
     // a trainer with online permission also sees online batches they don't teach (for browsing)
-    if (online && scope !== 'mine') return [...mine, ...all.filter((b) => b.isOnline && b.trainerId !== actor.userId && !standIn.has(b.id))]
+    if (online && scope !== 'mine') {
+      const others = all.filter((b) => b.isOnline && b.trainerId !== actor.userId && !standIn.has(b.id))
+      return scope === 'others' ? others : [...mine, ...others]
+    }
     return mine
   }
   // "Every batch" manager: scope 'others' = everything except their own teaching

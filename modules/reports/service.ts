@@ -7,6 +7,7 @@ import { assertCan, can } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { NOT_TRANSFERRED_IN } from '@/lib/report-filters'
 import { expenseSeries, periodKeys, seesExpenses } from '@/modules/expenses/service'
+import { studentListScope } from '@/modules/academics/trainer-board'
 import { branchHolds, studentsByStatus, type StatusMoney } from '@/modules/reports/statuses'
 
 export type Delta = { value: number; changePct: number | null } // changePct vs the period before, null when no baseline
@@ -277,10 +278,11 @@ export async function summaries(tx: Tx, actor: Actor): Promise<Summaries> {
       count(*) filter (where e.registration_status in ('active','completed') and e.fee_balance <= 0 and e.sessions_total > 0
                          and e.attendance_pct >= e.min_attendance_pct and e.capstone_ok and e.course_ended and e.syllabus_done
                          and not exists (select 1 from certificates c where c.registration_id = e.registration_id and not c.is_revoked))::int as eligible
-    from v_certificate_eligibility e where app_branch() is null or e.branch_id = app_branch()`)
-  const aw = await one(sql`select count(*)::int as n from certificate_requests q where q.status = 'pending'
+    from v_certificate_eligibility e join registrations r on r.id = e.registration_id where ${studentListScope(actor)}`)
+  // requests and certificates of the students this person sees (the same students as the list)
+  const aw = await one(sql`select count(*)::int as n from certificate_requests q join registrations r on r.id = q.registration_id where q.status = 'pending' and ${studentListScope(actor)}
     and not exists (select 1 from certificates c where c.registration_id = q.registration_id and not c.is_revoked)`)
-  const iss = await one(sql`select count(*)::int as n from certificates where not is_revoked and (app_branch() is null or branch_id = app_branch())`)
+  const iss = await one(sql`select count(*)::int as n from certificates x join registrations r on r.id = x.registration_id where not x.is_revoked and ${studentListScope(actor)}`)
   // money only for whoever sees fees (the list screens show these counters)
   const fees = can(actor, 'read', 'fee')
   return {

@@ -14,6 +14,7 @@ import { pendingReturns } from '@/modules/leads/rm'
 import { myTaskCounts } from '@/modules/hr/tasks'
 import { waitingCorrections } from '@/modules/hr/corrections'
 import { onlineOnly, studentCounts } from '@/modules/academics/trainer-board'
+import { todayIST } from '@/lib/ist'
 
 export type HomeTile = { label: string; value: string; tone: 'blue' | 'amber' | 'green' | 'violet' | 'red'; goTo: string }
 export type HomeSection = { title: string; tiles: HomeTile[] }
@@ -86,9 +87,10 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
   // the academic managers, first: their students (the Online Academic Manager: online students of every branch)
   if (can(actor, 'details', 'batch')) {
     const c = await studentCounts(tx, actor)
-    out.push({ title: onlineOnly(actor) ? 'Online students' : 'Students', tiles: [
-      { label: 'Total students', value: String(c.total), tone: 'blue', goTo: 'Trainers' },
-      { label: 'Active students', value: String(c.active), tone: 'green', goTo: 'Trainers' },
+    out.push({ title: onlineOnly(actor) ? 'Online students and my batches' : 'Students', tiles: [
+      // the Online Academic Manager's total holds their own classroom batch too: the Students list shows the same students
+      { label: 'Total students', value: String(c.total), tone: 'blue', goTo: onlineOnly(actor) ? 'Students' : 'Trainers' },
+      { label: 'Active students', value: String(c.active), tone: 'green', goTo: onlineOnly(actor) ? 'Students' : 'Trainers' },
       { label: 'Online students', value: String(c.online), tone: 'violet', goTo: 'Trainers' },
       { label: 'On hold', value: String(c.hold), tone: 'violet', goTo: 'Trainers' },
       { label: 'Class taken this month', value: String(c.taking), tone: 'green', goTo: 'Trainers' },
@@ -203,10 +205,12 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
   if (certTiles.length) out.push({ title: 'Certificates', tiles: certTiles })
   if (can(actor, 'read', 'teaching')) {
     const own = !can(actor, 'all', 'batch')
+    // today in India; the Online Academic Manager: the online batches and their own classes (not the branch's classroom ones)
+    const day = todayIST(), online = onlineOnly(actor)
     const r = await one(sql`select count(*)::int as today,
-        count(*) filter (where not exists (select 1 from class_sessions s where s.batch_id = b.id and s.session_date = current_date))::int as unmarked
-      from batches b where b.is_active and extract(isodow from current_date)::int = any(coalesce(b.days, '{}'))
-        and (${!own} or b.trainer_id = ${actor.userId})`)
+        count(*) filter (where not exists (select 1 from class_sessions s where s.batch_id = b.id and s.session_date = ${day}::date))::int as unmarked
+      from batches b where b.is_active and b.deleted_at is null and extract(isodow from ${day}::date)::int = any(coalesce(b.days, '{}'))
+        and (${!own} or b.trainer_id = ${actor.userId}) and (${!online} or b.is_online or b.trainer_id = ${actor.userId})`)
     const h = await one(sql`select count(*)::int as n from help_requests q where q.status = 'open'
       and not exists (select 1 from help_offers o where o.request_id = q.id and o.trainer_id = ${actor.userId})`)
     out.push({ title: own ? 'My classes' : 'Classes', tiles: [

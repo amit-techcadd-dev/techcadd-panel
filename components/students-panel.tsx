@@ -37,7 +37,22 @@ function Documents({ r }: { r: CertOverviewRow }) {
   )
 }
 
-type ListProps = { rows: CertOverviewRow[]; total: number; summary: Summaries['students']; departments: { id: string; name: string }[]; canCreateLogin: boolean; canResetLogin?: boolean; canToggleLogin?: boolean; canSeeAttendance: boolean; /** Admissions → Mark completed */ canComplete?: boolean
+/** The batches the student is in, each with its trainer (two batches: two trainers), or "Not in a batch". */
+function BatchList({ r }: { r: CertOverviewRow }) {
+  if (!r.batches.length) return r.status === 'active' || r.status === 'on_hold' ? <span className="status-badge status-amber"><span className="status-dot" />Not in a batch</span> : <span>—</span>
+  return (
+    <div style={{ display: 'grid', gap: 6 }}>
+      {r.batches.map((b) => (
+        <div key={b.name}>
+          <strong>{b.name}</strong>{b.online && <span className="bb-tag" style={{ marginLeft: 6 }}>Online</span>}
+          <small style={{ display: 'block' }} className={b.hasTrainer ? undefined : 'text-amber'}>{b.hasTrainer ? `Trainer: ${b.trainer ?? '—'}` : 'No trainer yet'}{b.time ? ` · ${b.time}` : ''}</small>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+type ListProps = { rows: CertOverviewRow[]; total: number; summary: Summaries['students']; departments: { id: string; name: string }[]; trainers?: { id: string; name: string }[]; canCreateLogin: boolean; canResetLogin?: boolean; canToggleLogin?: boolean; canSeeAttendance: boolean; /** Admissions → Mark completed */ canComplete?: boolean
   /** Admissions → status: on hold / discontinued / back to active (with a reason); canReactivate: a discontinued one back */
   canStatus?: boolean; canReactivate?: boolean }
 
@@ -46,7 +61,7 @@ export function StudentsPanel({ list, notify }: { list: ListProps; notify: (m: s
   return <StudentsList {...list} notify={notify} />
 }
 
-function StudentsList({ rows, total, summary, departments, canCreateLogin, canResetLogin, canToggleLogin, canSeeAttendance, canComplete, canStatus, canReactivate, notify }: ListProps & { notify?: (m: string) => void }) {
+function StudentsList({ rows, total, summary, departments, trainers = [], canCreateLogin, canResetLogin, canToggleLogin, canSeeAttendance, canComplete, canStatus, canReactivate, notify }: ListProps & { notify?: (m: string) => void }) {
   const list = usePagedList({ rows, total }, queryStudentsAction)
   const cards = cardCounts(summary, list.summary) // the cards recount for the search and filters, with the original under them
   const [loginFor, setLoginFor] = useState<CertOverviewRow | null>(null)
@@ -59,6 +74,7 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canRe
   const [attendanceFor, setAttendanceFor] = useState<CertOverviewRow | null>(null)
   const [helpFor, setHelpFor] = useState<CertOverviewRow | null>(null)
   const showFee = list.rows.some((r) => r.fee)
+  const cols = 7 + (showFee ? 1 : 0)
 
   return (
     <section className="page-container table-page">
@@ -70,11 +86,13 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canRe
         <Stat {...cards('issued')} tone="text-blue" label="Issued" />
       </div>
       <div className="panel table-panel">
-        <ListToolbar list={list} exportList={'students'} placeholder="Search name, phone, registration ID or certificate no.…" dateLabel="Enrolled"
+        <ListToolbar list={list} exportList={'students'} placeholder="Search name, phone, registration ID, batch, trainer or certificate no.…" dateLabel="Enrolled"
           filters={[
             { key: 'cert', label: 'Certificate', options: [{ value: 'eligible', label: 'Eligible now' }, { value: 'blocked', label: 'Not yet eligible' }, { value: 'pending', label: 'Awaiting approval' }, { value: 'issued', label: 'Issued' }, { value: 'revoked', label: 'Revoked' }] },
             { key: 'status', label: 'Registration', options: [{ value: 'active', label: 'Active' }, { value: 'on_hold', label: 'On hold' }, { value: 'discontinued', label: 'Discontinued' }, { value: 'completed', label: 'Completed' }, { value: 'transferred', label: 'Transferred' }] },
             { key: 'dept', label: 'Department', options: opts(departments, (d) => d.id, (d) => d.name) },
+            { key: 'batch', label: 'Batch', options: [{ value: 'in', label: 'In a batch' }, { value: 'none', label: 'Not in a batch yet' }] },
+            ...(trainers.length ? [{ key: 'trainer', label: 'Trainer', options: opts(trainers, (t) => t.id, (t) => t.name) }] : []),
           ]}
           sorts={[
             { key: 'name', label: 'Name A–Z', dir: 'asc' }, { key: 'reg', label: 'Registration ID', dir: 'asc' },
@@ -83,12 +101,13 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canRe
           ]} />
         <div className="table-scroll">
           <table>
-            <thead><tr><SortTh list={list} k="name">Student</SortTh><th>Course</th><SortTh list={list} k="enrolled" first="desc">Joined</SortTh><th>Ends</th>{showFee && <SortTh list={list} k="balance" first="desc">Fees</SortTh>}<th>Documents</th><th /></tr></thead>
+            <thead><tr><SortTh list={list} k="name">Student</SortTh><th>Course</th><th>Batch &amp; trainer</th><SortTh list={list} k="enrolled" first="desc">Joined</SortTh><th>Ends</th>{showFee && <SortTh list={list} k="balance" first="desc">Fees</SortTh>}<th>Documents</th><th /></tr></thead>
             <tbody>
               {list.rows.map((r) => (
                 <tr key={r.registrationId}>
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.regNo}</span>{(r.status === 'on_hold' || r.status === 'discontinued') && <StudentStatus status={r.status} note={r.statusNote} />}</div></td>
-                  <td>{r.course}{r.phone && <small style={{ display: 'block' }}>{r.phone}</small>}</td>
+                  <td>{r.course}{r.phone && <small style={{ display: 'block' }}>{r.phone}</small>}{r.branch && <small style={{ display: 'block' }}>{r.branch}</small>}</td>
+                  <td><BatchList r={r} /></td>
                   <td>{day(r.joined)}</td>
                   <td>{day(r.ends)}</td>
                   {showFee && <td>{r.fee ? <div title={`Total ${inr(r.fee.total)} · paid ${inr(r.fee.paid)} · balance ${inr(r.fee.balance)}`}><strong className={r.fee.balance > 0 ? 'text-red' : 'text-green'}>{r.fee.balance > 0 ? `${inr(r.fee.balance)} due` : 'Paid'}</strong><small style={{ display: 'block' }}>{inr(r.fee.paid)} of {inr(r.fee.total)}</small></div> : '—'}</td>}
@@ -113,7 +132,7 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canRe
                   </td>
                 </tr>
               ))}
-              {!list.rows.length && !list.loading && <tr><td colSpan={showFee ? 7 : 6} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No students match these filters.' : 'No students registered yet.'}</td></tr>}
+              {!list.rows.length && !list.loading && <tr><td colSpan={cols} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No students match these filters.' : 'No students registered yet.'}</td></tr>}
             </tbody>
           </table>
         </div>

@@ -16,6 +16,7 @@ import type { ListQuery } from '@/lib/list-query'
 import { cleanQuery, inRange } from '@/lib/list-query-sql'
 import { namedProject } from '@/lib/project-title'
 import { findLegacyCertificateIn, legacyHref } from './legacy'
+import { onlineOnly, studentListScope } from '@/modules/academics/trainer-board'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 
@@ -216,6 +217,10 @@ export type CertOverviewRow = {
   /** The student's documents: project certificate and internship letters only when the registration includes them. */
   projectCertificate: boolean
   internship: { offer: boolean; completion: boolean; offerIssued: boolean; completionIssued: boolean; completionRequested: boolean }
+  /** the batches the student is in now (a 3-hour student can be in two), each with its trainer */
+  batches: { name: string; trainer: string | null; hasTrainer: boolean; online: boolean; time: string | null }[]
+  /** the student's branch (filled when the list spans branches: the Online Academic Manager, head office) */
+  branch: string | null
 }
 
 const CERT_FROM = sql`
@@ -244,9 +249,16 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
   const money = can(actor, 'money', 'registration')
   assertCan(actor, 'read', 'certificate')
   const c = cleanQuery({ ...opts.query, q: opts.query?.q ?? opts.q })
-  // the branch's own students only: a student shared INTO this branch for some classes is not one of its registrations
-  const parts = [sql`(app_branch() is null or r.branch_id = app_branch())`]
-  if (c.like) parts.push(sql`(p.first_name ilike ${c.like} or p.last_name ilike ${c.like} or trim(p.first_name || ' ' || coalesce(p.last_name, '')) ilike ${c.like} or p.phone ilike ${c.like} or r.reg_no ilike ${c.like} or ce.cert_no ilike ${c.like})`)
+  const parts = [studentListScope(actor)]
+  const spans = onlineOnly(actor) || (actor.role === 'super_admin' && !actor.branchId) // the list spans branches: say whose
+  // the search also finds a batch or a trainer by name
+  const inBatch = (cond: SQL) => sql`exists (select 1 from batch_members bm join batches bb on bb.id = bm.batch_id where bm.registration_id = r.id and bb.is_active and bb.deleted_at is null and ${cond})`
+  if (c.like) parts.push(sql`(p.first_name ilike ${c.like} or p.last_name ilike ${c.like} or trim(p.first_name || ' ' || coalesce(p.last_name, '')) ilike ${c.like} or p.phone ilike ${c.like} or r.reg_no ilike ${c.like} or ce.cert_no ilike ${c.like}
+    or ${inBatch(sql`(bb.name ilike ${c.like} or exists (select 1 from users bu where bu.id = bb.trainer_id and bu.name ilike ${c.like}))`)})`)
+  const batch = c.one(['in', 'none'] as const, 'batch')
+  if (batch === 'in') parts.push(inBatch(sql`true`))
+  if (batch === 'none') parts.push(sql`not ${inBatch(sql`true`)}`)
+  if (c.id('trainer')) parts.push(inBatch(sql`bb.trainer_id = ${c.id('trainer')}`))
   const cert = c.one(['eligible', 'blocked', 'pending', 'issued', 'revoked'] as const, 'cert')
   if (cert === 'issued') parts.push(sql`ce.id is not null and not ce.is_revoked`)
   if (cert === 'revoked') parts.push(sql`ce.is_revoked`)
@@ -266,6 +278,7 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
     joined: string; ends: string | null; project_certificate: boolean; internship_offer: boolean; internship_completion: boolean
     offer_issued: boolean; completion_issued: boolean; completion_requested: boolean; has_intern: boolean; wants_offer: boolean | null
     status_note: string | null; total_fee: number | null; fee_paid: number | null; phone: string | null
+    batches: { name: string; trainer: string | null; has_trainer: boolean; online: boolean; start: string | null; end: string | null; timing: string | null }[] | null; branch: string | null
   }>(sql`
     select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, coalesce(c.title, r.custom_course_title, d.name) as course,
       e.fee_balance, e.attendance_pct, e.min_attendance_pct, e.sessions_total, e.capstone_ok, e.registration_status,
@@ -275,6 +288,11 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
       r.project_certificate, r.internship_offer, r.internship_completion, it.status is not null as has_intern, it.wants_offer,
       ${money ? sql`r.total_fee, (select coalesce(-sum(x.amount) filter (where x.entry_type in ('payment', 'adjustment', 'refund')), 0)::int from fee_ledger x where x.registration_id = r.id) as fee_paid,` : sql`null::int as total_fee, null::int as fee_paid,`}
       ${can(actor, 'pii', 'registration') ? sql`p.phone,` : sql`null::text as phone,`}
+      (select json_agg(json_build_object('name', b.name, 'trainer', tu.name, 'has_trainer', b.trainer_id is not null, 'online', b.is_online,
+          'start', to_char(b.start_time, 'HH24:MI'), 'end', to_char(b.end_time, 'HH24:MI'), 'timing', b.timing) order by b.start_time nulls last, b.name)
+        from batch_members m join batches b on b.id = m.batch_id left join users tu on tu.id = b.trainer_id
+        where m.registration_id = r.id and b.is_active and b.deleted_at is null) as batches,
+      (select br.name from branches br where br.id = r.branch_id) as branch,
       it.offer_issued_at is not null as offer_issued, it.completed_at is not null as completion_issued, it.status = 'completion_requested' as completion_requested,
       -- why it is on hold / discontinued (the remark given with the latest change to the current status)
       case when r.status in ('on_hold', 'discontinued') then (select e2.note from registration_events e2 where e2.registration_id = r.id and e2.to_status = r.status and e2.from_status is distinct from e2.to_status order by e2.at desc limit 1) end as status_note
@@ -310,9 +328,13 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
         offer: !!r.internship_offer || (!!r.has_intern && !!r.wants_offer), completion: !!r.internship_completion || !!r.has_intern,
         offerIssued: !!r.offer_issued, completionIssued: !!r.completion_issued, completionRequested: !!r.completion_requested,
       },
+      batches: (r.batches ?? []).map((b) => ({ name: b.name, trainer: b.trainer, hasTrainer: b.has_trainer, online: b.online, time: b.start ? `${t12(b.start)}${b.end ? ` – ${t12(b.end)}` : ''}` : b.timing })),
+      branch: spans ? r.branch : null,
     })),
   }
 }
+
+const t12 = (t: string) => { const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}` }
 
 /** Everything (no paging). Fine for a student's own portal and for tests; the staff screen uses certificatePage. */
 export async function certificateOverview(tx: Tx, actor: Actor): Promise<CertOverviewRow[]> {

@@ -21,6 +21,11 @@ export const onlineOnly = (actor: Actor) =>
   actor.role !== 'super_admin' && can(actor, 'online', 'batch') && !!actor.perms?.includes('registration:modeonline')
   && !actor.perms?.includes('registration:modeoffline') && !actor.perms?.includes('registration:modehybrid')
 
+/** Whose students the Students list (and its cards) holds, as `r` = registrations: the branch's own (a student shared
+ * INTO the branch for some classes is not one of its registrations), or every branch's online students for the Online
+ * Academic Manager, as on their dashboard (the database limits them to what they may see). */
+export const studentListScope = (actor: Actor) => (onlineOnly(actor) ? sql`true` : sql`(app_branch() is null or r.branch_id = app_branch())`)
+
 const add = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
 function periodRange(p: BoardPeriod, today = todayIST()): { from: string | null; to: string } {
   if (p === 'all') return { from: null, to: today }
@@ -56,7 +61,9 @@ export async function studentCounts(tx: Tx, actor: Actor): Promise<StudentCounts
       count(*) filter (where r.status = 'active' and ${tookClass(from, to)})::int as taking,
       (select count(distinct b.trainer_id)::int from batches b where b.is_active and b.trainer_id is not null ${only ? sql`and b.is_online` : sql``}
         and (${actor.role === 'super_admin' && !actor.branchId} or ${only} or b.branch_id = ${actor.branchId ?? null}::uuid)) as trainers
-    from registrations r where ${studentScope(only)}
+    from registrations r where r.status <> 'transferred'
+      -- the Online Academic Manager: the online students, and the students of the batches they teach themselves (as on Students)
+      and (${!only} or r.id in (select app_online_students()) or r.id in (select app_taught_students()))
       and (${actor.role !== 'super_admin' || !actor.branchId} or r.branch_id = ${actor.branchId ?? null}::uuid)`)).rows
   const n = (v: unknown) => Number(v ?? 0)
   return { total: n(r?.total), active: n(r?.active), online: n(r?.online), hold: n(r?.hold), taking: n(r?.taking), trainers: n(r?.trainers) }
