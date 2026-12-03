@@ -12,6 +12,7 @@ import { lowRatingsToday } from '@/modules/academics/class-ratings'
 import { pendingReturns } from '@/modules/leads/rm'
 import { myTaskCounts } from '@/modules/hr/tasks'
 import { waitingCorrections } from '@/modules/hr/corrections'
+import { onlineOnly, studentCounts } from '@/modules/academics/trainer-board'
 
 export type HomeTile = { label: string; value: string; tone: 'blue' | 'amber' | 'green' | 'violet' | 'red'; goTo: string }
 export type HomeSection = { title: string; tiles: HomeTile[] }
@@ -74,6 +75,19 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
   const one = async (q: ReturnType<typeof sql>) => (await tx.execute<Record<string, number>>(q)).rows[0] ?? {}
   const n = (v: unknown) => Number(v ?? 0)
   const out: HomeSection[] = []
+
+  // the academic managers, first: their students (the Online Academic Manager: online students of every branch)
+  if (can(actor, 'details', 'batch')) {
+    const c = await studentCounts(tx, actor)
+    out.push({ title: onlineOnly(actor) ? 'Online students' : 'Students', tiles: [
+      { label: 'Total students', value: String(c.total), tone: 'blue', goTo: 'Trainers' },
+      { label: 'Active students', value: String(c.active), tone: 'green', goTo: 'Trainers' },
+      { label: 'Online students', value: String(c.online), tone: 'violet', goTo: 'Trainers' },
+      { label: 'On hold', value: String(c.hold), tone: 'violet', goTo: 'Trainers' },
+      { label: 'Class taken this month', value: String(c.taking), tone: 'green', goTo: 'Trainers' },
+      { label: 'Trainers', value: String(c.trainers), tone: 'blue', goTo: 'Trainers' },
+    ] })
+  }
 
   // class ratings: today's classes students rated under 4 stars (branch manager and head office)
   if (can(actor, 'read', 'classrating')) {

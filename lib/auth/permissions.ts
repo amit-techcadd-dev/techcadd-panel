@@ -177,6 +177,7 @@ const SPEC: Record<Resource, Spec> = {
     trainer: ['Set the trainer', 'Choose a batch’s trainer, or ask another branch for one.'],
     delete: ['Delete', 'Delete a batch (it waits 30 days in the Recycle Bin; attendance stays).'],
     import: ['Bulk upload', 'Add many batches, and put many students into batches, from an Excel / CSV sheet (Bulk Upload).'],
+    details: ['Trainers overview', 'The Trainers page and the students cards on the dashboard: how many students are total, active, online, on hold and taking classes; each trainer’s students (online / offline), classes taken, and each student’s syllabus %, attendance % and flags. With "Online students" only: the online students of every branch.'],
   } },
   attendance: { label: 'Attendance', about: 'Daily student attendance.', actions: {
     read: ['See', 'See attendance.'],
@@ -188,6 +189,7 @@ const SPEC: Record<Resource, Spec> = {
   } },
   classrating: { label: 'Class ratings', about: 'The stars (and remarks) students give each day’s class from their portal.', actions: {
     read: ['See class ratings', 'See the stars and remarks students give their classes (Class Ratings page and the dashboard tile). Trainers are not given this by default: it is how head office and the branch manager hear about the classes.'],
+    details: ['Ratings on the Trainers page', 'On the Trainers page, see each student’s class rating (average stars, and ratings under 4) and each trainer’s average. Does not open the Class Ratings page.'],
   } },
   assessment: { label: 'Tests, marks & capstone', about: 'Grades, tests with marks, and the capstone project.', actions: {
     read: ['See', 'See grades and marks.'],
@@ -409,7 +411,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'branch_manager', name: 'Branch Manager', kind: 'staff', locked: false, description: 'Branch head: everything a super admin can do, inside their own branch.', perms: ALL_PERMS.filter((x) => !NOT_MANAGER.includes(x)) },
   { key: 'academic_manager', name: 'Academic Manager', kind: 'staff', locked: false, description: 'Runs the teaching side: courses, batches and their trainers, attendance, tests and capstones, syllabus and notes; requests certificates and internship letters; notices and students’ questions.', perms: [
     ...p('catalog', 'read', 'create', 'update', 'export', 'import'), ...p('registration', 'read', 'export', 'complete'), ...p('document', 'read'), ...p('transfer', 'read', 'assign', 'export'), ...p('share', 'read', 'create', 'approve', 'assign', 'delete'),
-    ...p('batch', 'read', 'all', 'create', 'update', 'members', 'trainer', 'delete', 'import'), ...p('attendance', 'read', 'create', 'update', 'import'),
+    ...p('batch', 'read', 'all', 'create', 'update', 'members', 'trainer', 'delete', 'import', 'details'), ...p('attendance', 'read', 'create', 'update', 'import'), ...p('classrating', 'details'),
     ...p('assessment', 'read', 'create', 'approve', 'delete'), ...p('teaching', 'read', 'create', 'delete'), ...p('certificate', 'read', 'create', 'export'), ...p('printing', 'read'), ...p('internship', 'read', 'create', 'update'), ...p('report', 'read', 'export'),
     ...p('event', 'read', 'create', 'update', 'delete', 'export'), ...p('certdesign', 'read', 'update'), ...p('announcement', 'read', 'create', 'delete'), ...p('helpdesk', 'read', 'update')] },
   { key: 'counselor', name: 'Counselor', kind: 'staff', locked: false, description: 'Enquiries and admissions: works their leads (handed-out, website and college ones), registers students, collects fee payments and asks accounts for fee changes; requests transfers, classes and internship letters; requests and issues certificates once accounts has cleared the fees.', perms: [
@@ -449,9 +451,9 @@ export const DEFAULT_ROLES: RoleDef[] = [
     ...p('certificate', 'read', 'create', 'export'), ...p('internship', 'read', 'create', 'update'), ...p('helpdesk', 'read', 'update', 'assign', 'export'), ...p('announcement', 'read', 'create')] },
   { key: 'front_desk', name: 'Front Desk', kind: 'staff', locked: false, description: 'Walk-ins: logs calls and enquiries, and gives a registration link to those who join.', perms: [
     ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export'), ...p('reglink', 'read', 'create'), ...p('event', 'read'), ...p('announcement', 'read')] },
-  { key: 'virtual_academic_manager', name: 'Virtual Academic Manager', kind: 'staff', locked: false, noBranch: true, description: 'Runs the teaching side for online students across all branches: courses, batches and their trainers, attendance, tests, syllabus and notes; requests certificates and internship letters; can access trainers at any centre and take classes when a batch is running.', perms: [
+  { key: 'virtual_academic_manager', name: 'Online Academic Manager', kind: 'staff', locked: false, noBranch: true, description: 'Runs the teaching side for online students across all branches: courses, batches and their trainers, attendance, tests, syllabus and notes; requests certificates and internship letters; can access trainers at any centre and take classes when a batch is running.', perms: [
     ...p('catalog', 'read', 'create', 'update', 'export', 'import'), ...p('registration', 'read', 'export', 'complete', 'modeonline'), ...p('document', 'read'), ...p('transfer', 'read', 'assign', 'export'), ...p('share', 'read', 'create', 'approve', 'assign', 'delete'),
-    ...p('batch', 'read', 'all', 'online', 'create', 'update', 'members', 'trainer', 'delete', 'import'), ...p('attendance', 'read', 'create', 'update', 'import'),
+    ...p('batch', 'read', 'all', 'online', 'create', 'update', 'members', 'trainer', 'delete', 'import', 'details'), ...p('attendance', 'read', 'create', 'update', 'import'), ...p('classrating', 'details'),
     ...p('assessment', 'read', 'create', 'approve', 'delete'), ...p('teaching', 'read', 'create', 'delete'), ...p('certificate', 'read', 'create', 'export'), ...p('printing', 'read'), ...p('internship', 'read', 'create', 'update'), ...p('report', 'read', 'export'),
     ...p('event', 'read', 'create', 'update', 'delete', 'export'), ...p('certdesign', 'read', 'update'), ...p('announcement', 'read', 'create', 'delete'), ...p('helpdesk', 'read', 'update'), ...p('staff', 'attendance')] },
   { key: 'campus_coordinator', name: 'Campus Coordinator', kind: 'staff', locked: false, noBranch: true, description: 'Works with colleges (Campus Connect): verifies college sign-ups, answers their bookings and messages, assigns the team, runs the seminars and adds the college leads they bring.', perms: [
