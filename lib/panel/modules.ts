@@ -33,7 +33,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Lead Categories', path: '/lead-categories', group: 'Overview', allowed: (ok) => ok('read', 'enquiry') || ok('read', 'call') },
   // calls and leads that went to the RM team (modules/leads/rm.ts): counselors and telecallers of the branch, and the RM team
   { key: 'Transferred Leads', path: '/transferred-leads', group: 'RM Team', allowed: (ok) => ok('read', 'enquiry') || ok('read', 'call') || ok('read', 'lead') },
-  { key: 'Team Progress', path: '/team-progress', group: 'RM Team', allowed: (ok) => ok('read', 'report') || ok('assign', 'lead') },
+  { key: 'Team Progress', path: '/team-progress', group: 'RM Team', allowed: (ok) => (ok('read', 'report') && (ok('read', 'enquiry') || ok('read', 'call') || ok('read', 'lead'))) || ok('assign', 'lead') },
   { key: 'My Leads', path: '/my-leads', group: 'Admissions', allowed: (ok) => ok('read', 'lead') },
   { key: 'Lead Distribution', path: '/lead-distribution', group: 'RM Team', allowed: (ok) => ok('assign', 'lead') },
   { key: 'Enquiry', path: '/enquiries', group: 'Admissions', allowed: (ok) => ok('read', 'enquiry') },

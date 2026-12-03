@@ -1373,6 +1373,20 @@
       "when": 1799447200000,
       "tag": "0174_trainer_requests_time_complete",
       "breakpoints": true
+    },
+    {
+      "idx": 196,
+      "version": "7",
+      "when": 1799547200000,
+      "tag": "0175_teaching_roles_no_hr",
+      "breakpoints": true
+    },
+    {
+      "idx": 197,
+      "version": "7",
+      "when": 1799647200000,
+      "tag": "0176_own_batch_students_any_mode",
+      "breakpoints": true
     }
   ]
 }

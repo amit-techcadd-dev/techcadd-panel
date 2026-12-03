@@ -19,10 +19,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const sp = await searchParams
   const range = dashRange(sp.from, sp.to, sp.period === 'all')
   const { actor, ok } = b
+  // the admissions numbers (enquiries, follow-ups with the leads' names, registrations): for whoever works leads or
+  // admissions, not for teaching staff (trainers, academic managers), who have "See reports" for their own pages
+  const admissions = ok('read', 'report') && (ok('read', 'enquiry') || ok('read', 'call') || ok('read', 'lead') || ok('create', 'registration') || b.isSuper)
   const d = await withTenant(actor, async (tx) => {
     const base = {
     home: await myHome(tx, actor),
-    dash: ok('read', 'report') ? await dashboard(tx, actor, actor.branchId, range) : null,
+    dash: admissions ? await dashboard(tx, actor, actor.branchId, range) : null,
     // head office, all branches: the branch list for "Enquiries vs registrations", and that branch's own numbers (?tb=)
     trend: ok('read', 'report') && b.isSuper && !actor.branchId ? await (async () => {
       const list = (await tx.execute<{ id: string; name: string }>(sql`select id, name from branches where is_active order by name`)).rows
