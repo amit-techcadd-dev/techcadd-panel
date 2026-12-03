@@ -1348,13 +1348,14 @@ export async function createBatchAction(input: CreateBatchInput) {
 export async function addBatchMemberAction(
   batchId: string,
   registrationId: string,
+  joinedOn?: string | null,
 ) {
   const gate = await branchEmailGate();
   if (gate) return gate;
   const { actor } = await getActor();
   const res = await run(() =>
     withTenant(actor, (tx) =>
-      addBatchMember(tx, actor, batchId, registrationId),
+      addBatchMember(tx, actor, batchId, registrationId, joinedOn ?? null),
     ),
   );
   if (res.ok) revalidatePath("/", "layout");

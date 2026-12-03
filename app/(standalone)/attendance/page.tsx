@@ -17,7 +17,7 @@ export const metadata = { title: 'Attendance | techcadd' }
 export default async function Page() {
   const { actor, mustChange } = await getActor({ allowMustChange: true })
   if (mustChange) redirect('/')
-  if (actor.role === 'super_admin' || !actor.branchId || !can(actor, 'create', 'kiosk')) redirect('/students?tab=batches')
+  if (actor.role === 'super_admin' || !actor.branchId || !can(actor, 'create', 'kiosk')) redirect('/batches')
   const [branch, people] = await withTenant(actor, async (tx) => [await kioskBranch(tx, actor), await facePeople(tx, actor)] as const)
   const hr = can(actor, 'update', 'staff')
   // Face save on the tablet: names only (no employee IDs), so the ID the employee types proves it is them

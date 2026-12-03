@@ -4,7 +4,7 @@ import type { Action, Resource } from '@/lib/auth/permissions'
 type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
   | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Class Management' | 'Trainers' | 'Class Ratings' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'B2B Partners' | 'Lead Categories' | 'Transferred Leads' | 'Team Progress' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students' | 'Student Requests'
-  | 'Fees' | 'Collection' | 'Expenses' | 'Students' | 'Courses' | 'Reports' | 'Graphs' | 'Compare' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Print Certificates' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Seminars & Workshops' | 'Campus Connect' | 'College Leads' | 'Certificate Designs' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Bulk WhatsApp' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Money Check' | 'Old System Import' | 'Bulk Upload' | 'Settings'
+  | 'Fees' | 'Collection' | 'Expenses' | 'Students' | 'Batches' | 'Courses' | 'Reports' | 'Graphs' | 'Compare' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Print Certificates' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Seminars & Workshops' | 'Campus Connect' | 'College Leads' | 'Certificate Designs' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Bulk WhatsApp' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Money Check' | 'Old System Import' | 'Bulk Upload' | 'Settings'
   | 'My HR' | 'My Weekly Report' | 'Tasks' | 'Weekly Reports' | 'Employees' | 'Staff Attendance' | 'Leaves' | 'Payroll' | 'Teams' | 'Face Enrolment' | 'Tablet Requests' | 'Late Rules'
 
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
@@ -84,7 +84,9 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Leaderboards', path: '/leaderboards', group: 'Reports', allowed: (ok) => ok('read', 'report') || ok('read', 'enquiry') || ok('read', 'lead') || ok('read', 'teaching') },
   { key: 'Calendar', path: '/calendar', group: 'Reports', allowed: (ok) => ok('read', 'call') || ok('read', 'enquiry') || ok('read', 'registration') || ok('read', 'fee') },
   { key: 'Fees', path: '/fees', group: 'Management', allowed: (ok) => ok('read', 'fee') },
-  { key: 'Students', path: '/students', group: 'Management', allowed: (ok) => ok('read', 'certificate') || ok('read', 'batch') },
+  { key: 'Students', path: '/students', group: 'Management', allowed: (ok) => ok('read', 'certificate') },
+  // batches: make them, set the trainer and timetable, put students in (with the day they join the batch)
+  { key: 'Batches', path: '/batches', group: 'Management', allowed: (ok) => ok('read', 'batch') },
   { key: 'Courses', path: '/courses', group: 'Management', allowed: (ok) => ok('read', 'catalog') },
   { key: 'Course Categories', path: '/course-categories', group: 'Management', allowed: (ok) => ok('read', 'catalog') },
   // the student portal's help tickets, answered by the branch; and the notice board students see
@@ -119,6 +121,7 @@ export const ABOUT: Record<ModuleKey, string> = {
   'My Tickets': 'Tickets you raised to your branch manager or head office, and tickets given to you.',
   'My Classes': 'The batches you teach: mark today’s class, tick the syllabus, give marks and share notes.',
   'Class Ratings': 'The stars and remarks students give each day’s class (under 4 stars always with a remark).',
+  Batches: 'Make batches, set their trainer, days and time, and put students in them with the day they join.',
   Trainers: 'Students (total, active, online, on hold, taking classes) and each trainer’s students: syllabus %, attendance %, ratings and flags.',
   'Class Management': 'The batches other trainers teach: attendance, syllabus, tests and marks, notes and capstone approval.',
   'Project Help': 'Students asking for project or study help: offer to help and follow up.',
@@ -155,7 +158,7 @@ export const ABOUT: Record<ModuleKey, string> = {
   Leaderboards: 'Who leads: counselors by conversion, trainers and students by score.',
   Calendar: 'Calls, follow-ups, visits and admissions day by day.',
   Fees: 'Each student’s fee plan, payments, receipts and discounts.',
-  Students: 'Students’ certificates, documents and portal login; batches and attendance.',
+  Students: 'Every student: details, fees, certificates and documents, portal login and attendance calendar.',
   Courses: 'The course list every enquiry, registration and batch picks from.',
   'Course Categories': 'Course categories and the head whose signature goes on their certificates.',
   Announcements: 'Notices shown on the students’ notice board.',

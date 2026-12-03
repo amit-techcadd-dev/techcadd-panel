@@ -183,6 +183,7 @@ const SPEC: Record<Resource, Spec> = {
     read: ['See', 'See attendance.'],
     create: ['Mark', 'Mark attendance (today, or a day not marked yet; the same day it can be corrected).'],
     update: ['Change earlier days', 'Change attendance already marked on an earlier day.'],
+    all: ['Mark in other trainers’ batches', 'Mark attendance and tick the syllabus in a batch one does not teach. Without it only the batch’s trainer (or the stand-in of that day) marks them; the academic managers see them in Class Management. Head office only by default.'],
     import: ['Bulk upload', 'Mark the attendance of many students and days at once from an Excel / CSV sheet (Bulk Upload).'],
     holiday: ['Holidays', 'Mark a day as a holiday (no class) for a batch, the whole branch or every branch, with a remark: it is not a class day, so it does not count in anyone’s attendance.'],
     standin: ['Stand-in trainer', 'When a batch’s trainer is away, pick another trainer to take that day’s class, with a remark: they mark that day’s attendance and topics.'],

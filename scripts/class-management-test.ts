@@ -80,6 +80,12 @@ async function main() {
       await tx.execute(sql`insert into attendance (session_id, registration_id, branch_id, present) values (${s.id}, ${r2.id}, ${b.id}, false)`)
       check('an old mark before the joining date is left out of the %', (await pct(r2.id)).pct === 100)
 
+      // attendance and the syllabus are the trainer's only: the academic manager sees them, does not mark them
+      await as(tx, am)
+      await throws(tx, 'the academic manager cannot mark attendance (only the trainer)', () => markAttendance(tx, am, s2.id, [{ registrationId: r1.id, present: false }]), /Only the batch’s trainer/)
+      await throws(tx, 'the academic manager cannot tick the syllabus', () => setStudentTopics(tx, am, x.id, r1.id, [a1], '2026-10-12'), /Only the batch’s trainer/)
+      check('the academic manager still sees the roster, with the day each student joined the batch', (await batchRoster(tx, am, x.id)).rows.every((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.batchJoinedOn)))
+
       // syllabus per student
       await as(tx, trainer)
       await setStudentTopics(tx, trainer, x.id, r1.id, [a1], '2026-10-12')

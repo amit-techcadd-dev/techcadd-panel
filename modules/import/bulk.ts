@@ -581,7 +581,7 @@ const ROW: Record<Kind, (c: Ctx) => Promise<Done>> = {
     if (before && before.present === present) return 'skipped'
     const [existing] = (await tx.execute<{ id: string; topic: string | null }>(sql`select id, topic from class_sessions where batch_id = ${batch.id} and session_date = ${day}::date`)).rows
     const s = existing && !c.opt('topic') ? existing : await createSession(tx, actor, { batchId: batch.id, sessionDate: day, topic: c.opt('topic') ?? existing?.topic ?? null })
-    await markAttendance(tx, actor, s.id, [{ registrationId: reg.id, present }])
+    await markAttendance(tx, actor, s.id, [{ registrationId: reg.id, present }], { byImport: true })
     return 'created'
   },
 

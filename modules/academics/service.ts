@@ -51,6 +51,16 @@ async function assertBatchAccess(tx: Tx, actor: Actor, batchId: string, day?: st
   return b
 }
 
+/**
+ * Attendance and the syllabus ticks are the trainer's own: the batch's trainer, whoever stands in for them that day, or
+ * someone given "Mark in other trainers' batches" (attendance:all, head office). The academic managers see them in
+ * Class Management but do not mark them.
+ */
+export async function assertMarksBatch(tx: Tx, actor: Actor, b: { id: string; trainerId: string | null }, day?: string) {
+  if (can(actor, 'all', 'attendance') || (b.trainerId && b.trainerId === actor.userId) || (await standsIn(tx, actor.userId, b.id, day))) return
+  throw new Error('Only the batch’s trainer marks its attendance and syllabus (the academic manager sees them in Class Management)')
+}
+
 export async function createBatch(tx: Tx, actor: Actor, raw: CreateBatchInput) {
   assertCan(actor, 'create', 'batch')
   const input = createBatchInput.parse(raw)
@@ -108,7 +118,9 @@ async function assertNoClash(tx: Tx, s: { days: number[]; startTime: string; end
 }
 
 /** Puts a student in a batch (with its trainer): the academic manager / branch, or the counselor who admitted them. */
-export async function addBatchMember(tx: Tx, actor: Actor, batchId: string, registrationId: string) {
+/** joinedOn: the day the student joins this batch (default today, India time); shown on the batch's student list. */
+export async function addBatchMember(tx: Tx, actor: Actor, batchId: string, registrationId: string, joinedOn?: string | null) {
+  const joinDay = joinedOn ? isoDate.parse(joinedOn) : todayIST()
   const counselor = !can(actor, 'members', 'batch') && can(actor, 'update', 'registration')
   if (!counselor) assertCan(actor, 'members', 'batch')
   const b = counselor
@@ -122,8 +134,11 @@ export async function addBatchMember(tx: Tx, actor: Actor, batchId: string, regi
     const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(batchMembers).where(eq(batchMembers.batchId, batchId))
     if (n >= b.capacity) throw new Error('Batch is full')
   }
-  await tx.insert(batchMembers).values({ batchId, registrationId, branchId: b.branchId }).onConflictDoNothing()
-  await audit(tx, actor, { action: 'add_member', entity: 'batch', entityId: batchId, after: { registrationId } })
+  const startOn = reg.joiningDate ?? reg.enrollmentDate
+  if (startOn && joinDay < String(startOn)) throw new Error(`The batch join date cannot be before the student's course joining date (${String(startOn)})`)
+  const at = joinDay === todayIST() ? new Date() : new Date(`${joinDay}T00:00:00+05:30`)
+  await tx.insert(batchMembers).values({ batchId, registrationId, branchId: b.branchId, joinedAt: at }).onConflictDoNothing()
+  await audit(tx, actor, { action: 'add_member', entity: 'batch', entityId: batchId, after: { registrationId, joinedOn: joinDay } })
 }
 
 /** Changes (or removes) the trainer of a batch of this branch: the academic manager / branch. */
@@ -159,14 +174,16 @@ export async function createSession(tx: Tx, actor: Actor, input: { batchId: stri
 /** A student's mark for a class: present, absent, or on leave (leave: true, present false; the day is not held against them). */
 export type AttendanceMark = { registrationId: string; present: boolean; leave?: boolean }
 
-export async function markAttendance(tx: Tx, actor: Actor, sessionId: string, marks: AttendanceMark[]) {
+/** byImport: Bulk Upload of old attendance (its own tick, attendance:import) is not held to the trainer-only rule. */
+export async function markAttendance(tx: Tx, actor: Actor, sessionId: string, marks: AttendanceMark[], opts: { byImport?: boolean } = {}) {
   assertCan(actor, 'create', 'attendance')
   if (!marks.length) return
   const [s] = await tx.select().from(classSessions).where(eq(classSessions.id, sessionId))
   if (!s) throw new Error('Session not found')
   // attendance is for a class that has happened: marking days ahead would lift attendance % (and certificate eligibility)
   if (String(s.sessionDate) > todayIST()) throw new Error('Attendance can be marked only for today or an earlier day')
-  await assertBatchAccess(tx, actor, s.batchId, String(s.sessionDate))
+  const b = await assertBatchAccess(tx, actor, s.batchId, String(s.sessionDate))
+  if (!opts.byImport) await assertMarksBatch(tx, actor, b, String(s.sessionDate))
   const off = await holidayOf(tx, s.batchId, String(s.sessionDate))
   if (off) throw new Error(`${String(s.sessionDate)} is a holiday (${off.remark}): no attendance is marked on it`)
   marks = marks.map((m) => ({ registrationId: m.registrationId, present: !!m.present && !m.leave, leave: !!m.leave }))
@@ -267,8 +284,14 @@ export async function approveCapstone(tx: Tx, actor: Actor, assessmentId: string
 export async function listBatches(tx: Tx, actor: Actor, scope: 'mine' | 'others' | 'all' = 'all') {
   if (!can(actor, 'read', 'batch') && !can(actor, 'read', 'teaching')) throw new Error('Forbidden: read batch') // a trainer sees their own batches
   const online = can(actor, 'online', 'batch')
-  const res = await tx.execute<{ id: string; name: string; department: string; course: string | null; trainer: string | null; timing: string | null; capacity: number | null; members: number; trainer_id: string | null; other_branch: string | null; trainer_label: string | null; is_online: boolean; branch_name: string | null }>(sql`
+  const res = await tx.execute<{ id: string; name: string; department: string; course: string | null; trainer: string | null; timing: string | null; capacity: number | null; members: number; trainer_id: string | null; other_branch: string | null; trainer_label: string | null; is_online: boolean; branch_name: string | null
+    start_time: string | null; end_time: string | null; days: number[] | null; start_date: string | null; room: string | null; class_today: boolean; marked_today: boolean; last_class: string | null }>(sql`
     select b.id, b.name, d.name as department, c.title as course, u.name as trainer, b.trainer_id, b.timing, b.capacity, b.is_online,
+      to_char(b.start_time, 'HH24:MI') as start_time, to_char(b.end_time, 'HH24:MI') as end_time, b.days, b.start_date::text as start_date, b.room,
+      -- today (India time): does the batch meet, and has its attendance been marked
+      (extract(isodow from ${todayIST()}::date)::int = any(coalesce(b.days, '{}'))) as class_today,
+      exists (select 1 from class_sessions s join attendance a on a.session_id = s.id where s.batch_id = b.id and s.session_date = ${todayIST()}::date) as marked_today,
+      (select max(s.session_date)::text from class_sessions s where s.batch_id = b.id and exists (select 1 from attendance a where a.session_id = s.id)) as last_class,
       (select count(*)::int from batch_members m where m.batch_id = b.id) as members,
       -- a batch of another branch that this trainer took on, and a trainer of another branch on this branch's batch
       case when b.branch_id is distinct from coalesce(app_branch(), b.branch_id) then tr.branch_label end as other_branch, tr.trainer_label,
@@ -277,7 +300,8 @@ export async function listBatches(tx: Tx, actor: Actor, scope: 'mine' | 'others'
     left join courses c on c.id = b.course_id left join users u on u.id = b.trainer_id
     left join lateral (select x.branch_label, x.trainer_label from trainer_requests x where x.batch_id = b.id and x.trainer_id = b.trainer_id and x.status = 'accepted' order by x.decided_at desc limit 1) tr on true
     where b.is_active order by b.created_at desc`)
-  const all = res.rows.map((r) => ({ id: r.id, name: r.name, department: r.department, course: r.course, trainer: r.trainer_label ?? r.trainer, trainerId: r.trainer_id, timing: r.timing, capacity: r.capacity, members: r.members, otherBranch: r.other_branch ?? r.branch_name, isOnline: r.is_online, standIn: undefined as string[] | undefined }))
+  const all = res.rows.map((r) => ({ id: r.id, name: r.name, department: r.department, course: r.course, trainer: r.trainer_label ?? r.trainer, trainerId: r.trainer_id, timing: r.timing, capacity: r.capacity, members: r.members, otherBranch: r.other_branch ?? r.branch_name, isOnline: r.is_online, standIn: undefined as string[] | undefined,
+    startTime: r.start_time, endTime: r.end_time, days: r.days, startDate: r.start_date, room: r.room, classToday: !!r.class_today, markedToday: !!r.marked_today, lastClass: r.last_class }))
   if (scope === 'mine' || !everyBatch(actor)) {
     // and the classes they take in place of another trainer (a stand-in), from yesterday on
     const standIn = await myStandIns(tx, actor)
@@ -291,7 +315,7 @@ export async function listBatches(tx: Tx, actor: Actor, scope: 'mine' | 'others'
   return all
 }
 
-export type RosterRow = { registrationId: string; regNo: string; name: string; pct: number; avgScore: number | null; graded: number; present: boolean | null
+export type RosterRow = { /** the day the student was put in this batch (India time) */ batchJoinedOn: string; registrationId: string; regNo: string; name: string; pct: number; avgScore: number | null; graded: number; present: boolean | null
   /** on leave the day asked for (present is then false) */
   leave: boolean; capstoneId: string | null; capstoneApproved: boolean
   /** attendance counts from this day (joining date, else registration date) */
@@ -312,8 +336,8 @@ export async function batchRoster(tx: Tx, actor: Actor, batchId: string, date?: 
   const d = date ? isoDate.parse(date) : null
   await assertBatchAccess(tx, actor, batchId, d ?? undefined) // a trainer: their own batches' rosters only (or the day they stand in)
   const [session] = d ? await tx.select().from(classSessions).where(and(eq(classSessions.batchId, batchId), eq(classSessions.sessionDate, d))) : []
-  const res = await tx.execute<{ registration_id: string; reg_no: string; name: string; avg_score: number | null; graded: number; present: boolean | null; leave: boolean; capstone_id: string | null; capstone_approved: boolean | null; capstone_title: string | null; capstone_tools: string | null; joined_on: string; course: string | null }>(sql`
-    select m.registration_id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, sc.avg_score, coalesce(sc.graded, 0) as graded,
+  const res = await tx.execute<{ batch_joined_on: string; registration_id: string; reg_no: string; name: string; avg_score: number | null; graded: number; present: boolean | null; leave: boolean; capstone_id: string | null; capstone_approved: boolean | null; capstone_title: string | null; capstone_tools: string | null; joined_on: string; course: string | null }>(sql`
+    select m.registration_id, (m.joined_at at time zone 'Asia/Kolkata')::date::text as batch_joined_on, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, sc.avg_score, coalesce(sc.graded, 0) as graded,
       coalesce(r.joining_date, r.enrollment_date)::text as joined_on, (select c.title from courses c where c.id = r.course_id) as course,
       (select t.present from attendance t where t.session_id = ${session?.id ?? null}::uuid and t.registration_id = r.id) as present,
       coalesce((select t.on_leave from attendance t where t.session_id = ${session?.id ?? null}::uuid and t.registration_id = r.id), false) as leave,
@@ -327,7 +351,7 @@ export async function batchRoster(tx: Tx, actor: Actor, batchId: string, date?: 
   return {
     sessionId: session?.id ?? null,
     day: d ? await classDayInfo(tx, batchId, d) : null,
-    rows: res.rows.map((r) => ({ registrationId: r.registration_id, regNo: r.reg_no, name: r.name,
+    rows: res.rows.map((r) => ({ batchJoinedOn: r.batch_joined_on, registrationId: r.registration_id, regNo: r.reg_no, name: r.name,
       ...(({ classDays, presentDays, markedDays, pct }) => ({ classDays, presentDays, markedDays, pct }))(att.get(r.registration_id) ?? none), avgScore: r.avg_score, graded: r.graded, present: r.present, leave: !!r.leave, capstoneId: r.capstone_id, capstoneApproved: !!r.capstone_approved, capstoneTitle: r.capstone_title, capstoneTools: r.capstone_tools, joinedOn: r.joined_on, notJoined: !!d && r.joined_on > d, course: r.course })),
   }
 }

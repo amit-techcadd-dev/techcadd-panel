@@ -2,9 +2,8 @@
 
 import { useEffect, useState, useTransition } from 'react'
 
-import { BadgeCheck, CalendarCheck, CalendarDays, Eye, GraduationCap, HandHelping, KeyRound, PauseCircle, Power } from 'lucide-react'
+import { BadgeCheck, CalendarCheck, Eye, HandHelping, KeyRound, PauseCircle, Power } from 'lucide-react'
 import { StudentStatus, StudentStatusModal } from '@/components/student-status'
-import { AttendancePanel } from '@/components/attendance-panel'
 import { AttendanceCalendar } from '@/components/attendance-calendar'
 import { completionStatusAction, createStudentLoginAction, markCompletedAction, queryStudentsAction, resetUserPasswordAction, setUserActiveAction, studentHelpAction } from '@/app/actions'
 import type { Completion } from '@/modules/registrations/completion'
@@ -19,6 +18,7 @@ import type { CertOverviewRow } from '@/modules/certificates/service'
 import type { StudentHelpRow } from '@/modules/teaching/service'
 import { useNavRouter } from '@/components/nav-progress'
 
+const inr = (paise: number) => '₹' + Math.round(paise / 100).toLocaleString('en-IN')
 const day = (d: string | null) => (d ? new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 
 /** One chip per document: green when issued, orange while still to be made (amber when it is asked for and waiting). */
@@ -37,32 +37,16 @@ function Documents({ r }: { r: CertOverviewRow }) {
   )
 }
 
-type BatchesView = Omit<React.ComponentProps<typeof AttendancePanel>, 'notify' | 'top'>
 type ListProps = { rows: CertOverviewRow[]; total: number; summary: Summaries['students']; departments: { id: string; name: string }[]; canCreateLogin: boolean; canResetLogin?: boolean; canToggleLogin?: boolean; canSeeAttendance: boolean; /** Admissions → Mark completed */ canComplete?: boolean
   /** Admissions → status: on hold / discontinued / back to active (with a reason); canReactivate: a discontinued one back */
   canStatus?: boolean; canReactivate?: boolean }
 
-/**
- * Students, with a second tab for Batches & attendance (the academic manager puts students in a batch with a
- * trainer; the trainer marks attendance there). The tab sits in the address (?tab=batches).
- */
-export function StudentsPanel({ list, batchesView, initialTab, notify }: { list: ListProps | null; batchesView: BatchesView | null; initialTab: 'students' | 'batches'; notify: (m: string) => void }) {
-  const [tab, setTab] = useState<'students' | 'batches'>(list ? (batchesView ? initialTab : 'students') : 'batches')
-  const go = (t: 'students' | 'batches') => {
-    setTab(t)
-    try { const u = new URL(window.location.href); if (t === 'batches') u.searchParams.set('tab', 'batches'); else u.searchParams.delete('tab'); window.history.replaceState(null, '', u) } catch { /* ignore */ }
-  }
-  const top = list && batchesView ? (
-    <div className="seg-tabs page-tabs" role="tablist" aria-label="Students">
-      <button type="button" role="tab" aria-selected={tab === 'students'} className={tab === 'students' ? 'on' : ''} onClick={() => go('students')}><GraduationCap size={15} /> Students</button>
-      <button type="button" role="tab" aria-selected={tab === 'batches'} className={tab === 'batches' ? 'on' : ''} onClick={() => go('batches')}><CalendarDays size={15} /> Batches &amp; attendance</button>
-    </div>
-  ) : null
-  if (tab === 'batches' && batchesView) return <AttendancePanel {...batchesView} notify={notify} top={top} />
-  return list ? <StudentsList {...list} notify={notify} top={top} /> : null
+/** Students: the list only, with their details, fees and documents. Batches (and who is in them) are on the Batches page. */
+export function StudentsPanel({ list, notify }: { list: ListProps; notify: (m: string) => void }) {
+  return <StudentsList {...list} notify={notify} />
 }
 
-function StudentsList({ rows, total, summary, departments, canCreateLogin, canResetLogin, canToggleLogin, canSeeAttendance, canComplete, canStatus, canReactivate, notify, top }: ListProps & { notify?: (m: string) => void; top?: React.ReactNode }) {
+function StudentsList({ rows, total, summary, departments, canCreateLogin, canResetLogin, canToggleLogin, canSeeAttendance, canComplete, canStatus, canReactivate, notify }: ListProps & { notify?: (m: string) => void }) {
   const list = usePagedList({ rows, total }, queryStudentsAction)
   const cards = cardCounts(summary, list.summary) // the cards recount for the search and filters, with the original under them
   const [loginFor, setLoginFor] = useState<CertOverviewRow | null>(null)
@@ -74,11 +58,11 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canRe
   const [viewing, setViewing] = useState<CertOverviewRow | null>(null)
   const [attendanceFor, setAttendanceFor] = useState<CertOverviewRow | null>(null)
   const [helpFor, setHelpFor] = useState<CertOverviewRow | null>(null)
+  const showFee = list.rows.some((r) => r.fee)
 
   return (
     <section className="page-container table-page">
-      {top}
-      <div className="page-heading"><div><p className="eyebrow">Management / Students</p><h1>Students &amp; certificates</h1><p className="subheading">A certificate needs zero fee balance, the attendance minimum and an approved capstone. Blockers are shown exactly.</p></div></div>
+      <div className="page-heading"><div><p className="eyebrow">Management / Students</p><h1>Students</h1><p className="subheading">A certificate needs zero fee balance, the attendance minimum and an approved capstone. Blockers are shown exactly.</p></div></div>
       <div className="table-summary">
         <Stat {...cards('total')} label="Registrations" />
         <Stat {...cards('eligible')} tone="text-green" label="Eligible now" />
@@ -99,14 +83,15 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canRe
           ]} />
         <div className="table-scroll">
           <table>
-            <thead><tr><SortTh list={list} k="name">Student</SortTh><th>Course</th><SortTh list={list} k="enrolled" first="desc">Joined</SortTh><th>Ends</th><th>Documents</th><th /></tr></thead>
+            <thead><tr><SortTh list={list} k="name">Student</SortTh><th>Course</th><SortTh list={list} k="enrolled" first="desc">Joined</SortTh><th>Ends</th>{showFee && <SortTh list={list} k="balance" first="desc">Fees</SortTh>}<th>Documents</th><th /></tr></thead>
             <tbody>
               {list.rows.map((r) => (
                 <tr key={r.registrationId}>
                   <td><div><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.regNo}</span>{(r.status === 'on_hold' || r.status === 'discontinued') && <StudentStatus status={r.status} note={r.statusNote} />}</div></td>
-                  <td>{r.course}</td>
+                  <td>{r.course}{r.phone && <small style={{ display: 'block' }}>{r.phone}</small>}</td>
                   <td>{day(r.joined)}</td>
                   <td>{day(r.ends)}</td>
+                  {showFee && <td>{r.fee ? <div title={`Total ${inr(r.fee.total)} · paid ${inr(r.fee.paid)} · balance ${inr(r.fee.balance)}`}><strong className={r.fee.balance > 0 ? 'text-red' : 'text-green'}>{r.fee.balance > 0 ? `${inr(r.fee.balance)} due` : 'Paid'}</strong><small style={{ display: 'block' }}>{inr(r.fee.paid)} of {inr(r.fee.total)}</small></div> : '—'}</td>}
                   <td><Documents r={r} /></td>
                   <td>
                     <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center' }}>
@@ -128,7 +113,7 @@ function StudentsList({ rows, total, summary, departments, canCreateLogin, canRe
                   </td>
                 </tr>
               ))}
-              {!list.rows.length && !list.loading && <tr><td colSpan={6} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No students match these filters.' : 'No students registered yet.'}</td></tr>}
+              {!list.rows.length && !list.loading && <tr><td colSpan={showFee ? 7 : 6} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{list.filtered ? 'No students match these filters.' : 'No students registered yet.'}</td></tr>}
             </tbody>
           </table>
         </div>

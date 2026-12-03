@@ -208,6 +208,10 @@ export type CertOverviewRow = {
   hasLogin: boolean; email: string | null
   /** the portal login, for whoever looks after logins (reset its password, turn it off / on); null otherwise */
   login: { userId: string; active: boolean } | null
+  /** the fee (paise), only with "See their fees" (registration:money) */
+  fee: { total: number; paid: number; balance: number } | null
+  /** phone, only with the personal-details tick */
+  phone: string | null
   joined: string; ends: string | null
   /** The student's documents: project certificate and internship letters only when the registration includes them. */
   projectCertificate: boolean
@@ -261,7 +265,7 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
     cert_id: string | null; cert_no: string | null; hash: string | null; revoked: boolean | null; user_id: string | null; login_active: boolean | null; email: string | null
     joined: string; ends: string | null; project_certificate: boolean; internship_offer: boolean; internship_completion: boolean
     offer_issued: boolean; completion_issued: boolean; completion_requested: boolean; has_intern: boolean; wants_offer: boolean | null
-    status_note: string | null
+    status_note: string | null; total_fee: number | null; fee_paid: number | null; phone: string | null
   }>(sql`
     select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, coalesce(c.title, r.custom_course_title, d.name) as course,
       e.fee_balance, e.attendance_pct, e.min_attendance_pct, e.sessions_total, e.capstone_ok, e.registration_status,
@@ -269,6 +273,8 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
       rq.id as req_id, rq.status as req_status, rq.cleared as req_cleared, ce.id as cert_id, ce.cert_no, ce.verification_hash as hash, ce.is_revoked as revoked,
       p.user_id, (select lu.is_active from users lu where lu.id = p.user_id) as login_active, p.email, coalesce(r.joining_date, r.enrollment_date)::text as joined, r.expected_end_date::text as ends,
       r.project_certificate, r.internship_offer, r.internship_completion, it.status is not null as has_intern, it.wants_offer,
+      ${money ? sql`r.total_fee, (select coalesce(-sum(x.amount) filter (where x.entry_type in ('payment', 'adjustment', 'refund')), 0)::int from fee_ledger x where x.registration_id = r.id) as fee_paid,` : sql`null::int as total_fee, null::int as fee_paid,`}
+      ${can(actor, 'pii', 'registration') ? sql`p.phone,` : sql`null::text as phone,`}
       it.offer_issued_at is not null as offer_issued, it.completed_at is not null as completion_issued, it.status = 'completion_requested' as completion_requested,
       -- why it is on hold / discontinued (the remark given with the latest change to the current status)
       case when r.status in ('on_hold', 'discontinued') then (select e2.note from registration_events e2 where e2.registration_id = r.id and e2.to_status = r.status and e2.from_status is distinct from e2.to_status order by e2.at desc limit 1) end as status_note
@@ -298,7 +304,8 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
       // the fee amount only with "See their fees": otherwise 1 when something is due (the reasons just say "Fees pending")
       eligibility: money ? eligibilityFrom(r.id, r) : { ...eligibilityFrom(r.id, { ...r, fee_balance: r.fee_balance > 0 ? 1 : 0 }), reasons: eligibilityFrom(r.id, r).reasons.map((x) => (x.startsWith('Fees:') ? 'Fees pending' : x)) },
       requestId: r.req_id, requestStatus: r.req_status, feeCleared: !!r.req_cleared, certificateId: r.cert_id, certNo: r.cert_no, verificationHash: r.hash, revoked: r.revoked ?? false,
-      hasLogin: !!r.user_id, login: r.user_id && (can(actor, 'password', 'user') || can(actor, 'status', 'user')) ? { userId: r.user_id, active: r.login_active !== false } : null, email: can(actor, 'pii', 'registration') || can(actor, 'create', 'user') ? r.email : null, joined: r.joined, ends: r.ends, projectCertificate: !!r.project_certificate,
+      hasLogin: !!r.user_id, login: r.user_id && (can(actor, 'password', 'user') || can(actor, 'status', 'user')) ? { userId: r.user_id, active: r.login_active !== false } : null, email: can(actor, 'pii', 'registration') || can(actor, 'create', 'user') ? r.email : null, joined: r.joined,
+      fee: money ? { total: Number(r.total_fee ?? 0), paid: Number(r.fee_paid ?? 0), balance: Number(r.fee_balance ?? 0) } : null, phone: r.phone, ends: r.ends, projectCertificate: !!r.project_certificate,
       internship: {
         offer: !!r.internship_offer || (!!r.has_intern && !!r.wants_offer), completion: !!r.internship_completion || !!r.has_intern,
         offerIssued: !!r.offer_issued, completionIssued: !!r.completion_issued, completionRequested: !!r.completion_requested,

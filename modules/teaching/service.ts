@@ -13,6 +13,7 @@ import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
 import { MAX_DOC_BYTES, sniffMime } from '@/modules/documents/service'
 import { monthIST } from '@/lib/ist'
 import { standsIn } from '@/modules/academics/class-days'
+import { assertMarksBatch } from '@/modules/academics/service'
 import { mailButton } from '@/lib/notify/layout'
 import { fillTemplate, resolveTemplate } from '@/modules/templates/service'
 
@@ -199,6 +200,13 @@ async function teachBatch(tx: Tx, actor: Actor, batchId: string, day?: string): 
   return b
 }
 
+/** teachBatch, for a change to attendance or the syllabus: only the batch's trainer (or stand-in, or attendance:all). */
+async function markBatch(tx: Tx, actor: Actor, batchId: string, day?: string): Promise<BatchRef> {
+  const b = await teachBatch(tx, actor, batchId, day)
+  await assertMarksBatch(tx, actor, { id: b.id, trainerId: b.trainer_id }, day)
+  return b
+}
+
 /** confirmed: students of the batch who ticked it too; locked once the trainer ticked it and a student confirmed it. */
 export type BatchTopic = Topic & { coveredOn: string | null; confirmed: number; members: number; locked: boolean }
 export type TestFileRow = { id: string; name: string; size: number }
@@ -234,7 +242,7 @@ export async function batchTeaching(tx: Tx, actor: Actor, batchId: string, day?:
  */
 export async function setDayTopics(tx: Tx, actor: Actor, batchId: string, date: string, topicIds: string[], extra?: string | null, forStudents?: string[] | null) {
   const d = isoDate.parse(date)
-  const b = await teachBatch(tx, actor, batchId, d)
+  const b = await markBatch(tx, actor, batchId, d)
   const ids = z.array(uuid).max(50).parse(topicIds)
   const titles = ids.length ? (await tx.execute<{ id: string; title: string }>(sql`select id, title from course_topics where course_id = ${b.course_id}::uuid and id in (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)})`)).rows : []
   if (titles.length !== ids.length) throw new Error('A topic is not in this course’s syllabus')
@@ -270,7 +278,7 @@ async function lockedTopics(tx: Tx, batchId: string, topicId?: string) {
 
 /** Ticks one topic on or off without a class (catching up the record). A topic a student confirmed is locked. */
 export async function setTopicCovered(tx: Tx, actor: Actor, batchId: string, topicId: string, coveredOn: string | null) {
-  const b = await teachBatch(tx, actor, batchId)
+  const b = await markBatch(tx, actor, batchId)
   if ((await lockedTopics(tx, b.id, uuid.parse(topicId))).length) throw new Error('Locked: you and your students both marked this topic complete')
   if (!coveredOn) { await tx.execute(sql`delete from batch_topics where batch_id = ${b.id} and topic_id = ${uuid.parse(topicId)}`); return }
   await tx.execute(sql`
@@ -325,7 +333,7 @@ export async function batchStudentSyllabus(tx: Tx, actor: Actor, batchId: string
 
 /** The trainer ticks topics (on a day) or unticks them (coveredOn null) for one student of the batch. Complete topics stay. */
 export async function setStudentTopics(tx: Tx, actor: Actor, batchId: string, registrationId: string, topicIds: string[], coveredOn: string | null, skipOtherCourse = false) {
-  const b = await teachBatch(tx, actor, batchId)
+  const b = await markBatch(tx, actor, batchId)
   const rid = uuid.parse(registrationId)
   let ids = z.array(uuid).max(300).parse(topicIds)
   if (!ids.length) return 0
@@ -764,7 +772,7 @@ export async function studentHelp(tx: Tx, actor: Actor, registrationId: string):
 /** The class of a day (made when there is none) without touching the topics recorded for it: bulk attendance. */
 export async function ensureSession(tx: Tx, actor: Actor, batchId: string, date: string) {
   const d = isoDate.parse(date)
-  const b = await teachBatch(tx, actor, batchId, d)
+  const b = await markBatch(tx, actor, batchId, d)
   const [s] = (await tx.execute<{ id: string }>(sql`
     insert into class_sessions (batch_id, branch_id, session_date, created_by) values (${b.id}, ${b.branch_id}, ${d}, ${actor.userId})
     on conflict (batch_id, session_date) do update set session_date = excluded.session_date returning id`)).rows
@@ -776,7 +784,7 @@ export async function ensureSession(tx: Tx, actor: Actor, batchId: string, date:
  * confirmed are locked and left as they are; the result says how many changed and how many were locked.
  */
 export async function setTopicsCovered(tx: Tx, actor: Actor, batchId: string, topicIds: string[], coveredOn: string | null) {
-  const b = await teachBatch(tx, actor, batchId)
+  const b = await markBatch(tx, actor, batchId)
   const ids = [...new Set(z.array(uuid).max(300).parse(topicIds))]
   if (coveredOn && isoDate.parse(coveredOn) > new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })) throw new Error('A topic can be marked taught today or on an earlier day')
   const locked = new Set(await lockedTopics(tx, b.id))

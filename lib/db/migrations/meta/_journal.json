@@ -1352,6 +1352,13 @@
       "when": 1799147200000,
       "tag": "0171_online_academic_manager_trainers",
       "breakpoints": true
+    },
+    {
+      "idx": 193,
+      "version": "7",
+      "when": 1799247200000,
+      "tag": "0172_trainer_only_marks",
+      "breakpoints": true
     }
   ]
 }
