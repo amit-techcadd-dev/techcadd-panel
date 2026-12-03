@@ -154,6 +154,20 @@ async function main() {
       const marks = (await tx.execute<{ r: string }>(sql`select registration_id r from student_topic_marks where topic_id = ${a2}`)).rows.map((m) => m.r)
       check('bulk syllabus per student: the topic ticked for the ABC students; the CDA student is left out (not their syllabus)', bst.students === 3 && marks.includes(r1.id) && marks.includes(r2.id) && !marks.includes(r3.id), JSON.stringify({ bst, n: marks.length }))
 
+      // modules go in order: module 2 waits until module 1 is complete (trainer AND student) for the student
+      await tx.execute(sql`reset role`)
+      const m1 = (await tx.execute<{ id: string }>(sql`insert into course_topics (course_id, title, module, sort_order) values (${cA.id}, 'M1 topic', 'Module 1', 10) returning id`)).rows[0].id
+      const m2 = (await tx.execute<{ id: string }>(sql`insert into course_topics (course_id, title, module, sort_order) values (${cA.id}, 'M2 topic', 'Module 2', 20) returning id`)).rows[0].id
+      await as(tx, trainer)
+      await throws(tx, 'modules: module 2 cannot be marked before module 1', () => setStudentTopics(tx, trainer, x.id, r1.id, [m2], '2026-10-13'), /Module 2.*Module 1/)
+      await setStudentTopics(tx, trainer, x.id, r1.id, [m1], '2026-10-13')
+      await throws(tx, 'modules: nor while the student has not marked module 1 in the portal', () => setStudentTopics(tx, trainer, x.id, r1.id, [m2], '2026-10-13'), /not complete/)
+      await tx.execute(sql`reset role`)
+      await tx.execute(sql`insert into student_topics (registration_id, topic_id, branch_id) values (${r1.id}, ${m1}, ${b.id})`)
+      await as(tx, trainer)
+      check('modules: once both marked module 1, module 2 can be marked', (await setStudentTopics(tx, trainer, x.id, r1.id, [m2], '2026-10-13')) === 1)
+      await throws(tx, 'modules: the whole batch waits for every student (one tick for all)', () => setTopicsCovered(tx, trainer, x.id, [m2], '2026-10-13'), /not complete for/)
+
       // online batches: the branch's academic manager runs them while no Online Academic Manager covers the branch
       await tx.execute(sql`reset role`)
       const coveredBefore = await onlineCovered(tx, b.id)
