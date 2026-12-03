@@ -10,6 +10,7 @@ import { DayPicks } from '@/components/timetable'
 import { DeleteButton } from '@/components/delete-button'
 import { batchForEditAction, deleteBatchAction, updateBatchAction } from '@/app/actions'
 import type { BatchEdit } from '@/modules/academics/service'
+import type { BranchOnlineBatch } from '@/modules/academics/online-cover'
 import { addBatchMemberAction, removeBatchMemberAction, setBatchTrainerAction, findStudentsAction, cancelTrainerRequestAction, createBatchAction, decideTrainerRequestAction, loadRosterAction, otherBranchTrainersAction, requestTrainerAction } from '@/app/actions'
 import { BatchBrowser, ClassTimeCell, daysText, timeText, TodayBadge, type BrowsableBatch } from '@/components/batch-browser'
 import { Err, Modal } from '@/components/modal'
@@ -37,8 +38,12 @@ const today = () => todayIST()
 const fmtDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 
 export function BatchesPanel({
-  batches, catalogs, trainers, canCreateBatch, canDeleteBatch = false, canEditBatch = false, canAddMember = canCreateBatch, canTakeOut = canCreateBatch, canSetTrainer = canCreateBatch, needsBranch, canOnline = false, notify: notifyProp, canAskTrainer = false, requestsOut = [], requestsIn = [], studentsInBatches,
+  batches, catalogs, trainers, canCreateBatch, canDeleteBatch = false, canEditBatch = false, canAddMember = canCreateBatch, canTakeOut = canCreateBatch, canSetTrainer = canCreateBatch, needsBranch, canOnline = false, notify: notifyProp, canAskTrainer = false, requestsOut = [], requestsIn = [], studentsInBatches, onlineViewOnly = false, onlineElsewhere = [],
 }: {
+  /** an Online Academic Manager covers this branch: its online batches are shown, not changed */
+  onlineViewOnly?: boolean
+  /** online batches of other branches that hold this branch's students (read only) */
+  onlineElsewhere?: BranchOnlineBatch[]
   /** students in at least one batch, each once (a student in two batches for a longer class counts once) */
   studentsInBatches?: number
   batches: BatchRow[]; catalogs: Catalogs; trainers: TrainerOpt[]
@@ -92,17 +97,31 @@ export function BatchesPanel({
         ? <div className="panel" style={{ padding: 28, textAlign: 'center', color: '#8b98aa' }}>No batches yet.{canCreateBatch && ' Start with “New batch”.'}</div>
         : <BatchBrowser batches={batches} picked={picked} onPick={pick} storageKey="batches-view" />}
       <div ref={detailRef} className="bb-detail">
-        {batch ? <BatchDetail key={batch.id} batch={batch} trainers={trainers} catalogs={catalogs} canOnline={canOnline} canEditBatch={canEditBatch} canDeleteBatch={canDeleteBatch} canAddMember={canAddMember} canTakeOut={canTakeOut}
+        {batch ? <BatchDetail key={batch.id} viewOnly={!!batch.isOnline && onlineViewOnly} batch={batch} trainers={trainers} catalogs={catalogs} canOnline={canOnline} canEditBatch={canEditBatch} canDeleteBatch={canDeleteBatch} canAddMember={canAddMember} canTakeOut={canTakeOut}
           canSetTrainer={canSetTrainer} canAskTrainer={canAskTrainer} waiting={requestsOut.find((r) => r.batchId === batch.id)} notify={notify} onClose={() => setPicked(null)} />
           : batches.length > 0 && <p className="section-hint" style={{ textAlign: 'center' }}>Click a batch to see its students and details here.</p>}
       </div>
+      {onlineElsewhere.length > 0 && (
+        <div className="panel table-panel" style={{ marginTop: 16 }}>
+          <div className="table-toolbar list-toolbar"><strong>Online batches with this branch’s students</strong><small style={{ marginLeft: 8, color: '#8b98aa' }}>Run by the Online Academic Manager: seen here, changed by them</small></div>
+          <div className="table-scroll"><table>
+            <thead><tr><th>Batch</th><th>Course</th><th>Trainer</th><th>Days &amp; time</th><th>This branch’s students</th></tr></thead>
+            <tbody>{onlineElsewhere.map((x) => (
+              <tr key={x.id}><td><strong>{x.name}</strong> <span className="bb-tag">Online</span><small style={{ display: 'block' }}>{x.branch}</small></td><td>{x.course ?? '—'}</td>
+                <td className={x.trainer ? undefined : 'text-amber'}>{x.trainer ?? 'No trainer yet'}</td>
+                <td>{daysText(x.days) ?? '—'}<small style={{ display: 'block' }}>{timeText({ startTime: x.start, endTime: x.end, timing: null }) ?? ''}</small></td>
+                <td>{x.here} of {x.total}</td></tr>))}</tbody>
+          </table></div>
+        </div>
+      )}
       {adding && <BatchForm catalogs={catalogs} trainers={trainers} canOnline={canOnline} onClose={() => setAdding(false)} onDone={(m) => { setAdding(false); notify(m); router.refresh() }} />}
     </section>
   )
 }
 
 /** One batch: its details and actions, adding a student (with the day they join the batch) and its students. */
-function BatchDetail({ batch, trainers, catalogs, canOnline, canEditBatch, canDeleteBatch, canAddMember, canTakeOut, canSetTrainer, canAskTrainer, waiting, notify, onClose }: {
+function BatchDetail({ viewOnly = false, batch, trainers, catalogs, canOnline, canEditBatch, canDeleteBatch, canAddMember, canTakeOut, canSetTrainer, canAskTrainer, waiting, notify, onClose }: {
+  /** an online batch this person only sees (the Online Academic Manager runs it) */ viewOnly?: boolean
   batch: BatchRow; trainers: TrainerOpt[]; catalogs: Catalogs; canOnline: boolean; canEditBatch: boolean; canDeleteBatch: boolean; canAddMember: boolean; canTakeOut: boolean; canSetTrainer: boolean; canAskTrainer: boolean
   waiting?: OutgoingTrainerRequest; notify: (m: string) => void; onClose: () => void
 }) {
@@ -114,7 +133,7 @@ function BatchDetail({ batch, trainers, catalogs, canOnline, canEditBatch, canDe
   const [q, setQ] = useState('')
   const [pending, start] = useTransition()
   const router = useNavRouter()
-  const own = !batch.otherBranch
+  const own = !batch.otherBranch && !viewOnly
   const load = async () => {
     const res = await loadRosterAction(batch.id, today())
     if (!res.ok || !res.data) { notify(res.ok ? 'Could not load the students' : res.error); setRoster([]); return }
@@ -141,6 +160,7 @@ function BatchDetail({ batch, trainers, catalogs, canOnline, canEditBatch, canDe
           <button type="button" className="filter-button icon-only" aria-label="Close" onClick={onClose}><X size={15} /></button>
         </div>
       </div>
+      {viewOnly && <p className="tp-note-line" style={{ margin: '0 18px 12px' }}>This online batch is run by the Online Academic Manager: you see its trainer, time and students, but changes are theirs.</p>}
       <div className="bb-facts">
         <div><span>Trainer</span>{canSetTrainer && own
           ? <select value={batch.trainerId ?? ''} disabled={pending} aria-label="Trainer of this batch" onChange={(e) => { const id = e.target.value || null; start(async () => { const r = await setBatchTrainerAction(batch.id, id); notify(r.ok ? (id ? 'Trainer set: the batch is now in their My Classes' : 'Trainer removed') : r.error); if (r.ok) router.refresh() }) }}>

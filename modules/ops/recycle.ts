@@ -7,6 +7,7 @@
 // Removing for good deletes the item's own rows (its history, installments, documents...) and lets go of links from
 // other records. It refuses anything that has money or a certificate behind it: payments, receipts and issued
 // certificates are never deleted.
+import { assertRunsOnline } from '@/modules/academics/online-cover'
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
@@ -119,8 +120,9 @@ export async function deleteCourse(tx: Tx, actor: Actor, rawId: string) {
 export async function deleteBatch(tx: Tx, actor: Actor, rawId: string) {
   assertCan(actor, 'delete', 'batch')
   const id = uuid.parse(rawId)
-  const [b] = (await tx.execute<{ name: string }>(sql`select name from batches where id = ${id}`)).rows
+  const [b] = (await tx.execute<{ name: string; is_online: boolean; branch_id: string }>(sql`select name, is_online, branch_id from batches where id = ${id}`)).rows
   if (!b) throw new Error('Batch not found')
+  if (b.is_online) await assertRunsOnline(tx, actor, b.branch_id)
   await softDelete(tx, actor, 'batch', id, { name: b.name }, sql`, is_active = false`)
 }
 

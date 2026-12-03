@@ -12,6 +12,7 @@ import { batchStudentSyllabus, markMyTopic, setDayTopics, setStudentTopics, setS
 import { attendanceGrid, saveAttendanceGrid } from '../modules/teaching/bulk-attendance'
 import { myStudy } from '../modules/portal/study'
 import { fitsBatch } from '../lib/class-time'
+import { onlineCovered } from '../modules/academics/online-cover'
 
 class Rollback extends Error {}
 let failed = 0
@@ -152,6 +153,29 @@ async function main() {
       const bst = await setStudentsTopics(tx, trainer, x.id, [r1.id, r2.id, r3.id], [a2], '2026-10-12')
       const marks = (await tx.execute<{ r: string }>(sql`select registration_id r from student_topic_marks where topic_id = ${a2}`)).rows.map((m) => m.r)
       check('bulk syllabus per student: the topic ticked for the ABC students; the CDA student is left out (not their syllabus)', bst.students === 3 && marks.includes(r1.id) && marks.includes(r2.id) && !marks.includes(r3.id), JSON.stringify({ bst, n: marks.length }))
+
+      // online batches: the branch's academic manager runs them while no Online Academic Manager covers the branch
+      await tx.execute(sql`reset role`)
+      const coveredBefore = await onlineCovered(tx, b.id)
+      await as(tx, am)
+      let ob: { id: string } | null = null
+      if (!coveredBefore) {
+        ob = await createBatch(tx, am, { name: 'Online ABC', departmentId: dept.id, courseId: cA.id, isOnline: true })
+        await setBatchTrainer(tx, am, ob.id, ut.id)
+        check('online: no Online Academic Manager for the branch, its own manager runs the online batch', true)
+      }
+      await tx.execute(sql`reset role`)
+      const uo = await mk('onl')
+      await tx.execute(sql`insert into user_roles (user_id, role) values (${uo.id}, 'virtual_academic_manager')`)
+      check('online: an Online Academic Manager of the branch covers it', await onlineCovered(tx, b.id))
+      if (!ob) { await as(tx, { userId: uo.id, role: 'virtual_academic_manager', branchId: b.id }); ob = await createBatch(tx, { userId: uo.id, role: 'virtual_academic_manager', branchId: b.id }, { name: 'Online ABC', departmentId: dept.id, courseId: cA.id, isOnline: true }) }
+      await as(tx, am)
+      await throws(tx, 'online: now the branch manager cannot change the online batch’s trainer', () => setBatchTrainer(tx, am, ob!.id, null), /Online Academic Manager/)
+      await throws(tx, 'online: nor make a new online batch', () => createBatch(tx, am, { name: 'Online 2', departmentId: dept.id, isOnline: true }), /Online Academic Manager/)
+      const onl: Actor = { userId: uo.id, role: 'virtual_academic_manager', branchId: b.id }
+      await as(tx, onl)
+      await setBatchTrainer(tx, onl, ob.id, null)
+      check('online: the Online Academic Manager changes it', true)
       throw new Rollback()
     })
   } catch (e) { if (!(e instanceof Rollback)) { console.error(e); failed++ } }

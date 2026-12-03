@@ -8,6 +8,7 @@ import type { Actor, Tx } from '@/lib/db/withTenant'
 import { monthIST, todayIST } from '@/lib/ist'
 import { PROJECT_PLACEHOLDER } from '@/lib/project-title'
 import { fitsBatch } from '@/lib/class-time'
+import { assertRunsOnline, isOnlineStudent } from './online-cover'
 import { courseAttendance } from './course-attendance'
 import { classDayInfo, holidayOf, holidaysOf, myStandIns, standsIn, type ClassDayInfo } from './class-days'
 
@@ -67,6 +68,7 @@ export async function createBatch(tx: Tx, actor: Actor, raw: CreateBatchInput) {
   const input = createBatchInput.parse(raw)
   const days = input.days?.length ? [...new Set(input.days)].sort() : null
   const branchId = needBranch(actor)
+  if (input.isOnline) await assertRunsOnline(tx, actor, branchId)
   if (days) await assertNoClash(tx, { days, startTime: input.startTime!, endTime: input.endTime!, trainerId: input.trainerId ?? null, room: input.room || null })
   const [b] = await tx.insert(batches).values({ ...input, days, room: input.room || null, branchId, isOnline: !!input.isOnline }).returning()
   await audit(tx, actor, { action: 'create', entity: 'batch', entityId: b.id, after: input })
@@ -95,6 +97,7 @@ export async function updateBatch(tx: Tx, actor: Actor, id: string, raw: CreateB
   const [dup] = await tx.select({ id: batches.id }).from(batches).where(and(eq(batches.name, input.name), sql`${batches.id} <> ${before.id}`, sql`${batches.branchId} = (select branch_id from batches where id = ${before.id})`, isNull(batches.deletedAt)))
   if (dup) throw new Error('Another batch of this branch already has this name')
   const isOnline = raw.isOnline ?? before.isOnline
+  if (before.isOnline || isOnline) await assertRunsOnline(tx, actor, (await tx.select({ b: batches.branchId }).from(batches).where(eq(batches.id, before.id)))[0]?.b)
   const after = { name: input.name, departmentId: input.departmentId, courseId: input.courseId ?? null, timing: input.timing ?? null, startDate: input.startDate ?? null, capacity: input.capacity ?? null, days, startTime: input.startTime ?? null, endTime: input.endTime ?? null, room: input.room || null, isActive, isOnline }
   await tx.update(batches).set(after).where(eq(batches.id, before.id))
   await audit(tx, actor, { action: 'update', entity: 'batch', entityId: before.id, before, after })
@@ -130,6 +133,9 @@ export async function addBatchMember(tx: Tx, actor: Actor, batchId: string, regi
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, registrationId))
   if (!reg) throw new Error('Registration not found')
   if (reg.status !== 'active') throw new Error('Only active registrations can join a batch')
+  // an online batch, or an online student: the Online Academic Manager's (or the branch's own while none covers it)
+  if (b.isOnline) await assertRunsOnline(tx, actor, b.branchId)
+  if (await isOnlineStudent(tx, reg.id)) await assertRunsOnline(tx, actor, reg.branchId)
   if (counselor && reg.createdBy !== actor.userId) throw new Error('Only the counselor who admitted this student (or the academic manager) can put them in a batch')
   // the student's class time must fit the batch's hours (one inside the other); a longer class can sit in two batches
   const fit = fitsBatch({ start: reg.classStartTime, minutes: reg.classMinutesPerDay }, { start: b.startTime ? String(b.startTime) : null, end: b.endTime ? String(b.endTime) : null })
@@ -149,6 +155,7 @@ export async function addBatchMember(tx: Tx, actor: Actor, batchId: string, regi
 export async function setBatchTrainer(tx: Tx, actor: Actor, batchId: string, trainerId: string | null) {
   assertCan(actor, 'trainer', 'batch')
   const b = await assertBatchAccess(tx, actor, uuid.parse(batchId))
+  if (b.isOnline) await assertRunsOnline(tx, actor, b.branchId)
   const id = trainerId ? uuid.parse(trainerId) : null
   if (id && !(await listTrainers(tx)).some((t) => t.id === id)) throw new Error('Pick an active trainer')
   // a trainer may teach several batches at the same time: no clash check on the trainer
@@ -160,6 +167,7 @@ export async function setBatchTrainer(tx: Tx, actor: Actor, batchId: string, tra
 export async function removeBatchMember(tx: Tx, actor: Actor, batchId: string, registrationId: string) {
   assertCan(actor, 'members', 'batch')
   const b = await assertBatchAccess(tx, actor, uuid.parse(batchId))
+  if (b.isOnline) await assertRunsOnline(tx, actor, b.branchId)
   await tx.delete(batchMembers).where(and(eq(batchMembers.batchId, b.id), eq(batchMembers.registrationId, uuid.parse(registrationId))))
   await audit(tx, actor, { action: 'remove_member', entity: 'batch', entityId: b.id, before: { registrationId } })
 }

@@ -2,6 +2,7 @@
 // another branch; the trainer accepts or declines in their own login. Accepting makes them the batch's trainer, and
 // row-level security then lets them (only them) see that batch's students and mark their attendance and grades.
 // Changing the batch's trainer later ends that access by itself.
+import { assertRunsOnline } from './online-cover'
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
@@ -38,6 +39,8 @@ export async function requestTrainer(tx: Tx, actor: Actor, raw: { batchId: strin
     from batches b join branches br on br.id = b.branch_id join departments d on d.id = b.department_id left join courses c on c.id = b.course_id
     where b.id = ${batchId}`)).rows
   if (!b) throw new Error('Batch not found')
+  const [on] = (await tx.execute<{ o: boolean }>(sql`select is_online as o from batches where id = ${batchId}`)).rows
+  if (on?.o) await assertRunsOnline(tx, actor, b.branch_id)
   if (b.trainer_id === trainerId) throw new Error('This trainer already teaches this batch')
   const [t] = await withSystem(async (s) => (await s.execute<{ name: string; branch: string; branch_id: string | null }>(sql`
     select u.name, coalesce(br.name, 'Head office') as branch, u.branch_id from users u left join branches br on br.id = u.branch_id
