@@ -11,6 +11,7 @@ import { createRegistration } from '../modules/registrations/service'
 import { batchStudentSyllabus, markMyTopic, setDayTopics, setStudentTopics, setStudentsTopics, setTopicsCovered } from '../modules/teaching/service'
 import { attendanceGrid, saveAttendanceGrid } from '../modules/teaching/bulk-attendance'
 import { myStudy } from '../modules/portal/study'
+import { fitsBatch } from '../lib/class-time'
 
 class Rollback extends Error {}
 let failed = 0
@@ -23,6 +24,13 @@ async function throws(tx: Tx, name: string, fn: () => Promise<unknown>, match: R
 const as = async (tx: Tx, a: Actor) => { await tx.execute(sql`reset role`); await applyTenant(tx, a) }
 
 async function main() {
+  // class time against batch hours: one must lie inside the other
+  check('time: a 3-hour class (10–1) fits a 10–12 batch', fitsBatch({ start: '10:00', minutes: 180 }, { start: '10:00', end: '12:00' }).ok)
+  check('time: … and a 12–1 batch (the same student in two batches)', fitsBatch({ start: '10:00', minutes: 180 }, { start: '12:00', end: '13:00' }).ok)
+  check('time: a 1-hour class (10–11) fits a 10–12 batch', fitsBatch({ start: '10:00', minutes: 60 }, { start: '10:00', end: '12:00' }).ok)
+  check('time: 11–1 against a 10–12 batch is a wrong match', !fitsBatch({ start: '11:00', minutes: 120 }, { start: '10:00', end: '12:00' }).ok)
+  check('time: no overlap is a wrong match', !fitsBatch({ start: '15:00', minutes: 60 }, { start: '10:00', end: '12:00' }).ok)
+  check('time: unknown times always fit', fitsBatch({ start: null, minutes: null }, { start: '10:00', end: '12:00' }).ok)
   try {
     await db.transaction(async (tx) => {
       const [b] = await tx.insert(branches).values({ code: 'CMT', name: 'Class mgmt test', status: 'active' }).returning()

@@ -5,6 +5,7 @@ import { withTenant } from '@/lib/db/withTenant'
 import { listBatches, listTrainers } from '@/modules/academics/service'
 import { incomingTrainerRequests, outgoingTrainerRequests } from '@/modules/academics/trainer-requests'
 import { cachedCatalogs } from '@/modules/catalog/service'
+import { sql } from 'drizzle-orm'
 
 // Batches: make a batch (course, days, time), choose its trainer, add students with the day they join the batch.
 // Attendance and the syllabus are not marked here: the trainer does that in My Classes.
@@ -16,8 +17,10 @@ export default async function Page() {
     trainers: await listTrainers(tx),
     requestsOut: ok('trainer', 'batch') ? await outgoingTrainerRequests(tx) : [],
     requestsIn: await incomingTrainerRequests(tx, actor),
+    // each student once, though a longer class puts them in two batches
+    inBatches: Number((await tx.execute<{ n: number }>(sql`select count(distinct m.registration_id)::int as n from batch_members m join batches b on b.id = m.batch_id where b.is_active`)).rows[0]?.n ?? 0),
   }))
   return <BatchesPanel batches={d.batches} catalogs={d.catalogs} trainers={d.trainers} needsBranch={needsBranch}
     canCreateBatch={ok('create', 'batch')} canDeleteBatch={ok('delete', 'batch')} canEditBatch={ok('update', 'batch')} canAddMember={ok('members', 'batch') || ok('update', 'registration')}
-    canTakeOut={ok('members', 'batch')} canSetTrainer={ok('trainer', 'batch')} canOnline={ok('online', 'batch')} canAskTrainer={ok('trainer', 'batch')} requestsOut={d.requestsOut} requestsIn={d.requestsIn} />
+    canTakeOut={ok('members', 'batch')} canSetTrainer={ok('trainer', 'batch')} canOnline={ok('online', 'batch')} canAskTrainer={ok('trainer', 'batch')} requestsOut={d.requestsOut} requestsIn={d.requestsIn} studentsInBatches={d.inBatches} />
 }

@@ -11,7 +11,7 @@ import { DeleteButton } from '@/components/delete-button'
 import { batchForEditAction, deleteBatchAction, updateBatchAction } from '@/app/actions'
 import type { BatchEdit } from '@/modules/academics/service'
 import { addBatchMemberAction, removeBatchMemberAction, setBatchTrainerAction, findStudentsAction, cancelTrainerRequestAction, createBatchAction, decideTrainerRequestAction, loadRosterAction, otherBranchTrainersAction, requestTrainerAction } from '@/app/actions'
-import { BatchBrowser, daysText, timeText, TodayBadge, type BrowsableBatch } from '@/components/batch-browser'
+import { BatchBrowser, ClassTimeCell, daysText, timeText, TodayBadge, type BrowsableBatch } from '@/components/batch-browser'
 import { Err, Modal } from '@/components/modal'
 import { Picker } from '@/components/picker'
 import type { RosterRow } from '@/modules/academics/service'
@@ -37,8 +37,10 @@ const today = () => todayIST()
 const fmtDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 
 export function BatchesPanel({
-  batches, catalogs, trainers, canCreateBatch, canDeleteBatch = false, canEditBatch = false, canAddMember = canCreateBatch, canTakeOut = canCreateBatch, canSetTrainer = canCreateBatch, needsBranch, canOnline = false, notify: notifyProp, canAskTrainer = false, requestsOut = [], requestsIn = [],
+  batches, catalogs, trainers, canCreateBatch, canDeleteBatch = false, canEditBatch = false, canAddMember = canCreateBatch, canTakeOut = canCreateBatch, canSetTrainer = canCreateBatch, needsBranch, canOnline = false, notify: notifyProp, canAskTrainer = false, requestsOut = [], requestsIn = [], studentsInBatches,
 }: {
+  /** students in at least one batch, each once (a student in two batches for a longer class counts once) */
+  studentsInBatches?: number
   batches: BatchRow[]; catalogs: Catalogs; trainers: TrainerOpt[]
   canCreateBatch: boolean; canDeleteBatch?: boolean; /** Batches → Edit batches */ canEditBatch?: boolean; /** put a student in the batch: the academic manager, or the counselor who admitted them */ canAddMember?: boolean; /** take students out (Batches → Add / remove students) */ canTakeOut?: boolean; /** Batches → Set the trainer */ canSetTrainer?: boolean; needsBranch: boolean; /** can create / edit online batches (batch:online) */ canOnline?: boolean; notify?: (m: string) => void
   /** Asking a trainer of another branch to take a batch (academic manager), the requests waiting, and those to answer (trainer). */
@@ -58,7 +60,7 @@ export function BatchesPanel({
     notify(r.ok ? (accept ? 'Accepted: the batch is now in your list' : 'Request declined') : r.error)
     if (r.ok) router.refresh()
   })
-  const students = batches.reduce((n, b) => n + b.members, 0)
+  const students = studentsInBatches ?? batches.reduce((n, b) => n + b.members, 0)
   const noTrainer = batches.filter((b) => !b.trainerId && !b.otherBranch).length
   const full = batches.filter((b) => b.capacity && b.members >= b.capacity).length
 
@@ -82,7 +84,7 @@ export function BatchesPanel({
       )}
       <div className="table-summary">
         <div><strong>{batches.length}</strong><span>Running batches</span></div>
-        <div><strong className="text-blue">{students}</strong><span>Students in batches</span></div>
+        <div><strong className="text-blue">{students}</strong><span>Students in batches (each once)</span></div>
         <div><strong className={noTrainer ? 'text-amber' : 'text-green'}>{noTrainer}</strong><span>Without a trainer</span></div>
         <div><strong className={full ? 'text-red' : undefined}>{full}</strong><span>Full</span></div>
       </div>
@@ -166,13 +168,14 @@ function BatchDetail({ batch, trainers, catalogs, canOnline, canEditBatch, canDe
       </div>
       <div className="table-scroll">
         <table>
-          <thead><tr><th>Student</th><th>Course</th><th>Joined the batch</th><th>Course joining date</th><th>Attendance</th><th>Avg. score</th><th>Capstone</th>{canTakeOut && own && <th />}</tr></thead>
+          <thead><tr><th>Student</th><th>Course</th><th>Class time</th><th>Joined the batch</th><th>Course joining date</th><th>Attendance</th><th>Avg. score</th><th>Capstone</th>{canTakeOut && own && <th />}</tr></thead>
           <tbody>
-            {roster === null && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 24, color: '#8b98aa' }}>Loading…</td></tr>}
+            {roster === null && <tr><td colSpan={9} style={{ textAlign: 'center', padding: 24, color: '#8b98aa' }}>Loading…</td></tr>}
             {shown.map((r) => (
               <tr key={r.registrationId}>
                 <td><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.regNo}</span></td>
                 <td>{r.course ?? batch.course ?? '—'}</td>
+                <td><ClassTimeCell r={r} /></td>
                 <td><strong>{fmtDay(r.batchJoinedOn)}</strong></td>
                 <td>{fmtDay(r.joinedOn)}{r.notJoined && <small style={{ display: 'block' }} className="text-amber">Not started yet</small>}</td>
                 <td><AttendanceCell r={r} /></td>
@@ -182,7 +185,7 @@ function BatchDetail({ batch, trainers, catalogs, canOnline, canEditBatch, canDe
                 {canTakeOut && own && <td><DeleteButton word="Take out" icon={<UserMinus size={14} />} what={`${r.name} from the batch`} text={`${r.name} leaves this batch. Their attendance and marks stay on their record.`} done={`${r.name} taken out of the batch`} run={() => removeBatchMemberAction(batch.id, r.registrationId)} onDone={() => { void load(); router.refresh() }} /></td>}
               </tr>
             ))}
-            {roster !== null && !shown.length && <tr><td colSpan={8} style={{ textAlign: 'center', padding: 24, color: '#8b98aa' }}>{q ? 'No student matches.' : 'No students in this batch yet.'}</td></tr>}
+            {roster !== null && !shown.length && <tr><td colSpan={9} style={{ textAlign: 'center', padding: 24, color: '#8b98aa' }}>{q ? 'No student matches.' : 'No students in this batch yet.'}</td></tr>}
           </tbody>
         </table>
       </div>

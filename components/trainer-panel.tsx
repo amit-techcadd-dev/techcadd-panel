@@ -14,7 +14,7 @@ import {
   setTopicsCoveredAction, setStudentsTopicsAction, setClassHolidayAction, removeClassHolidayAction, standInTrainersAction, setStandInAction,
 } from '@/app/actions'
 import { BulkAttendance } from '@/components/bulk-attendance'
-import { BatchBrowser, TodayBadge, daysText, timeText, type BrowsableBatch } from '@/components/batch-browser'
+import { BatchBrowser, ClassTimeCell, TodayBadge, daysText, timeText, type BrowsableBatch } from '@/components/batch-browser'
 import { DeleteButton } from '@/components/delete-button'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
@@ -913,10 +913,11 @@ function StudentsTab({ roster, onChanged }: { roster: RosterRow[]; onChanged: (m
   return (
     <>
       <div className="table-scroll"><table>
-        <thead><tr><th>Student</th><th>Joined the batch</th><th>Course joining date</th><th>Attendance</th><th>Average score</th><th>Capstone project</th><th /></tr></thead>
+        <thead><tr><th>Student</th><th>Class time</th><th>Joined the batch</th><th>Course joining date</th><th>Attendance</th><th>Average score</th><th>Capstone project</th><th /></tr></thead>
         <tbody>{roster.map((r) => (
           <tr key={r.registrationId}>
             <td><strong>{r.name}</strong><small style={{ display: 'block' }}>{r.regNo}{r.course ? ` · ${r.course}` : ''}</small></td>
+            <td><ClassTimeCell r={r} /></td>
             <td><strong>{fmt(r.batchJoinedOn)}</strong></td>
             <td title="Attendance counts from this day">{fmt(r.joinedOn)}</td>
             <td><AttendanceCell r={r} /></td>

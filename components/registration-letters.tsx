@@ -1,18 +1,20 @@
 ﻿'use client'
-// Edit registration (after registering): project certificate, mode of classes, and the internship letters the
+// Edit registration (after registering): project certificate, mode of classes, class time (start, hours a day, days a
+// week), and the internship letters the
 // student needs with their templates. Letters not issued yet follow the change; issued ones keep their wording.
 // Dates have their own window (with a reason), as do status and fees.
 import { useEffect, useState, useTransition } from 'react'
 import { changeRegistrationCourseAction, registrationLettersAction, saveRegistrationEditAction } from '@/app/actions'
 import { courseChangeFees, type CourseFeeNow } from '@/modules/fees/course-change'
 import { Err, Modal } from '@/components/modal'
+import { classWindowText } from '@/lib/class-time'
 import type { TemplateRef } from '@/modules/letters/service'
 import { companyTemplateOptions, letterCompaniesOf } from '@/lib/letters/options'
 
 type CourseInfo = { courseId: string | null; title: string | null; transferred: boolean; now: CourseFeeNow; courses: { id: string; title: string; baseFee: number; department: string | null }[] }
 const inr = (p: number) => '₹' + (p / 100).toLocaleString('en-IN')
 
-type Edit = { projectCertificate: boolean; classModeId: string | null; offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null; companyId: string | null }
+type Edit = { projectCertificate: boolean; classModeId: string | null; classStartTime: string | null; classMinutesPerDay: number | null; classDaysPerWeek: number | null; offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null; companyId: string | null }
 
 function YesNo({ label, value, set, note }: { label: string; value: boolean; set: (v: boolean) => void; note?: string }) {
   return (
@@ -45,6 +47,7 @@ export function RegistrationEditModal({ registrationId, title, classModes, onClo
       setCourse(r.data!.course ?? null)
       setV({
         projectCertificate: options?.projectCertificate ?? false, classModeId: options?.classModeId ?? null,
+        classStartTime: options?.classStartTime ?? null, classMinutesPerDay: options?.classMinutesPerDay ?? null, classDaysPerWeek: options?.classDaysPerWeek ?? null,
         offer: letters?.offer ?? false, completion: letters?.completion ?? false, offerTemplateId: letters?.offerTemplateId ?? null, completionTemplateId: letters?.completionTemplateId ?? null,
         companyId: letters?.companyId ?? null,
       })
@@ -90,6 +93,12 @@ export function RegistrationEditModal({ registrationId, title, classModes, onClo
           </div>}
           <div className="wl-form">
             <label className="wide">Mode of classes<select value={v.classModeId ?? ''} onChange={(e) => setV({ ...v, classModeId: e.target.value || null })}><option value="">—</option>{classModes.map((m) => <option key={m.id} value={m.id}>{m.value}</option>)}</select></label>
+            <label>Class starts at<input type="time" value={v.classStartTime ?? ''} onChange={(e) => setV({ ...v, classStartTime: e.target.value || null })} /></label>
+            <label>Class hours a day<select value={v.classMinutesPerDay ?? ''} onChange={(e) => setV({ ...v, classMinutesPerDay: e.target.value ? Number(e.target.value) : null })}>
+              <option value="">—</option>{[...new Set([60, 90, 120, 150, 180, 240, 300, 360, ...(v.classMinutesPerDay ? [v.classMinutesPerDay] : [])])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{m / 60} hour{m === 60 ? '' : 's'}</option>)}
+            </select></label>
+            <label>Class days a week<select value={v.classDaysPerWeek ?? ''} onChange={(e) => setV({ ...v, classDaysPerWeek: e.target.value ? Number(e.target.value) : null })}><option value="">—</option>{[1, 2, 3, 4, 5, 6, 7].map((d) => <option key={d} value={d}>{d}</option>)}</select></label>
+            {v.classStartTime && v.classMinutesPerDay && <small className="reg-note wide">Class {classWindowText(v.classStartTime, v.classMinutesPerDay)}. The student fits a batch whose hours lie inside this time (or that holds it); a longer class can sit in two batches. A new length moves the finish date.</small>}
             <YesNo label="Project certificate included" value={v.projectCertificate} set={(x) => setV({ ...v, projectCertificate: x })} note="Yes: a project certificate comes with the course certificate (signed by the category head)." />
             {(v.offer || v.completion) && <label className="wide">Company the letters come from<select value={v.companyId ?? letterCompaniesOf(templates)[0]?.id ?? ''} onChange={(e) => setV({ ...v, companyId: e.target.value, offerTemplateId: null, completionTemplateId: null })}>{letterCompaniesOf(templates).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select><small className="reg-note">Its templates, letterhead and stamp make the letters (Letter Templates â†’ Companies).</small></label>}
             <YesNo label="Internship selection letter" value={v.offer} set={(x) => setV({ ...v, offer: x })} />

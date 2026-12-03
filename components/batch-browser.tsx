@@ -5,6 +5,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { LayoutGrid, List, Search, Wifi } from 'lucide-react'
 import { WEEKDAYS } from '@/components/timetable'
+import { classWindowText } from '@/lib/class-time'
+import type { RosterRow } from '@/modules/academics/service'
 
 export type BrowsableBatch = {
   id: string; name: string; course: string | null; department: string; trainer?: string | null; trainerId?: string | null
@@ -114,3 +116,19 @@ export function BatchBrowser<T extends BrowsableBatch>({ batches, picked, onPick
     </div>
   )
 }
+
+/** A student's daily class against this batch: the time, the hours held here, their other batches and any mismatch. */
+export function ClassTimeCell({ r }: { r: RosterRow }) {
+  if (!r.classStart) return <small className="text-amber" title="Set it in Registration → Edit">Class time not set</small>
+  const h = (m: number) => `${m % 60 ? (m / 60).toFixed(1) : m / 60}h`
+  return (
+    <div>
+      <strong>{classWindowText(r.classStart, r.classMinutes)}</strong>
+      {r.classMinutes && r.minutesHere > 0 && r.minutesHere < r.classMinutes && <small style={{ display: 'block' }}>{h(r.minutesHere)} of {h(r.classMinutes)} in this batch</small>}
+      {r.otherBatches.length > 0 && <small style={{ display: 'block' }}>Also in: {r.otherBatches.map((o) => o.name).join(', ')}</small>}
+      {r.timeProblem && <span className="status-badge status-red" title={r.timeProblem}><span className="status-dot" />Time does not match</span>}
+      {!r.timeProblem && r.uncovered > 0 && <span className="status-badge status-amber" title="Put the student in another batch for the rest of their class"><span className="status-dot" />{h(r.uncovered)} without a batch</span>}
+    </div>
+  )
+}
+

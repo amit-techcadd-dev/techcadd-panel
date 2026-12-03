@@ -7,6 +7,7 @@ import { assessments, attendance, batchMembers, batches, classSessions, registra
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { monthIST, todayIST } from '@/lib/ist'
 import { PROJECT_PLACEHOLDER } from '@/lib/project-title'
+import { fitsBatch } from '@/lib/class-time'
 import { courseAttendance } from './course-attendance'
 import { classDayInfo, holidayOf, holidaysOf, myStandIns, standsIn, type ClassDayInfo } from './class-days'
 
@@ -130,6 +131,9 @@ export async function addBatchMember(tx: Tx, actor: Actor, batchId: string, regi
   if (!reg) throw new Error('Registration not found')
   if (reg.status !== 'active') throw new Error('Only active registrations can join a batch')
   if (counselor && reg.createdBy !== actor.userId) throw new Error('Only the counselor who admitted this student (or the academic manager) can put them in a batch')
+  // the student's class time must fit the batch's hours (one inside the other); a longer class can sit in two batches
+  const fit = fitsBatch({ start: reg.classStartTime, minutes: reg.classMinutesPerDay }, { start: b.startTime ? String(b.startTime) : null, end: b.endTime ? String(b.endTime) : null })
+  if (!fit.ok) throw new Error(`${fit.reason}. Change the student's class time (Registration → Edit) or pick a batch at that time.`)
   if (b.capacity) {
     const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(batchMembers).where(eq(batchMembers.batchId, batchId))
     if (n >= b.capacity) throw new Error('Batch is full')
@@ -328,7 +332,12 @@ export type RosterRow = { /** the day the student was put in this batch (India t
    * (or today), every class day of their batches; pct = present / class days, so a day not marked counts as not present */
   classDays: number; presentDays: number; markedDays: number
   /** the project's title and tools as the student (or trainer) gave them */
-  capstoneTitle: string | null; capstoneTools: string | null }
+  capstoneTitle: string | null; capstoneTools: string | null
+  /** the student's daily class (start 'HH:MM', minutes), how many of those minutes this batch holds, and their other batches */
+  classStart: string | null; classMinutes: number | null; minutesHere: number; timeProblem: string | null
+  otherBatches: { name: string; start: string | null; end: string | null }[]
+  /** minutes of the student's daily class that none of their batches holds (0 when the times are unknown) */
+  uncovered: number }
 
 /** Roster of a batch, with the given day's attendance (if a session exists) and capstone state. */
 export async function batchRoster(tx: Tx, actor: Actor, batchId: string, date?: string): Promise<{ sessionId: string | null; rows: RosterRow[]; day: ClassDayInfo | null }> {
@@ -336,9 +345,13 @@ export async function batchRoster(tx: Tx, actor: Actor, batchId: string, date?: 
   const d = date ? isoDate.parse(date) : null
   await assertBatchAccess(tx, actor, batchId, d ?? undefined) // a trainer: their own batches' rosters only (or the day they stand in)
   const [session] = d ? await tx.select().from(classSessions).where(and(eq(classSessions.batchId, batchId), eq(classSessions.sessionDate, d))) : []
-  const res = await tx.execute<{ batch_joined_on: string; registration_id: string; reg_no: string; name: string; avg_score: number | null; graded: number; present: boolean | null; leave: boolean; capstone_id: string | null; capstone_approved: boolean | null; capstone_title: string | null; capstone_tools: string | null; joined_on: string; course: string | null }>(sql`
+  const res = await tx.execute<{ batch_joined_on: string; registration_id: string; reg_no: string; name: string; avg_score: number | null; graded: number; present: boolean | null; leave: boolean; capstone_id: string | null; capstone_approved: boolean | null; capstone_title: string | null; capstone_tools: string | null; joined_on: string; course: string | null
+    class_start: string | null; class_minutes: number | null; other_batches: { name: string; start: string | null; end: string | null }[] | null }>(sql`
     select m.registration_id, (m.joined_at at time zone 'Asia/Kolkata')::date::text as batch_joined_on, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, sc.avg_score, coalesce(sc.graded, 0) as graded,
       coalesce(r.joining_date, r.enrollment_date)::text as joined_on, (select c.title from courses c where c.id = r.course_id) as course,
+      r.class_start_time as class_start, r.class_minutes_per_day as class_minutes,
+      (select json_agg(json_build_object('name', b2.name, 'start', to_char(b2.start_time, 'HH24:MI'), 'end', to_char(b2.end_time, 'HH24:MI')) order by b2.start_time)
+        from batch_members m2 join batches b2 on b2.id = m2.batch_id where m2.registration_id = r.id and m2.batch_id <> ${batchId}::uuid and b2.is_active) as other_batches,
       (select t.present from attendance t where t.session_id = ${session?.id ?? null}::uuid and t.registration_id = r.id) as present,
       coalesce((select t.on_leave from attendance t where t.session_id = ${session?.id ?? null}::uuid and t.registration_id = r.id), false) as leave,
       cap.id as capstone_id, (cap.approved_at is not null) as capstone_approved, cap.title as capstone_title, cap.tools as capstone_tools
@@ -348,11 +361,20 @@ export async function batchRoster(tx: Tx, actor: Actor, batchId: string, date?: 
     where m.batch_id = ${batchId} order by name`)
   const att = await courseAttendance(tx, res.rows.map((r) => r.registration_id))
   const none = { classDays: 0, presentDays: 0, markedDays: 0, pct: 0 }
+  const [bt] = (await tx.execute<{ start: string | null; end: string | null }>(sql`select to_char(start_time, 'HH24:MI') as start, to_char(end_time, 'HH24:MI') as end from batches where id = ${batchId}`)).rows
+  const times = (r: (typeof res.rows)[number]) => {
+    const st = { start: r.class_start, minutes: r.class_minutes }
+    const here = fitsBatch(st, { start: bt?.start ?? null, end: bt?.end ?? null })
+    const others = r.other_batches ?? []
+    const held = here.overlap + others.reduce((n, o) => n + fitsBatch(st, o).overlap, 0)
+    return { classStart: r.class_start, classMinutes: r.class_minutes, minutesHere: here.overlap, timeProblem: here.ok ? null : here.reason, otherBatches: others,
+      uncovered: r.class_start && r.class_minutes && bt?.start ? Math.max(0, r.class_minutes - held) : 0 }
+  }
   return {
     sessionId: session?.id ?? null,
     day: d ? await classDayInfo(tx, batchId, d) : null,
     rows: res.rows.map((r) => ({ batchJoinedOn: r.batch_joined_on, registrationId: r.registration_id, regNo: r.reg_no, name: r.name,
-      ...(({ classDays, presentDays, markedDays, pct }) => ({ classDays, presentDays, markedDays, pct }))(att.get(r.registration_id) ?? none), avgScore: r.avg_score, graded: r.graded, present: r.present, leave: !!r.leave, capstoneId: r.capstone_id, capstoneApproved: !!r.capstone_approved, capstoneTitle: r.capstone_title, capstoneTools: r.capstone_tools, joinedOn: r.joined_on, notJoined: !!d && r.joined_on > d, course: r.course })),
+      ...(({ classDays, presentDays, markedDays, pct }) => ({ classDays, presentDays, markedDays, pct }))(att.get(r.registration_id) ?? none), avgScore: r.avg_score, graded: r.graded, present: r.present, leave: !!r.leave, capstoneId: r.capstone_id, capstoneApproved: !!r.capstone_approved, capstoneTitle: r.capstone_title, capstoneTools: r.capstone_tools, joinedOn: r.joined_on, notJoined: !!d && r.joined_on > d, course: r.course, ...times(r) })),
   }
 }
 

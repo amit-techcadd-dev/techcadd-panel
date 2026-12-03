@@ -2880,6 +2880,9 @@ export async function saveRegistrationEditAction(
   v: {
     projectCertificate: boolean;
     classModeId: string | null;
+    classStartTime?: string | null;
+    classMinutesPerDay?: number | null;
+    classDaysPerWeek?: number | null;
     offer: boolean;
     completion: boolean;
     offerTemplateId: string | null;
@@ -2895,6 +2898,9 @@ export async function saveRegistrationEditAction(
       await updateRegistrationOptions(tx, actor, registrationId, {
         projectCertificate: v.projectCertificate,
         classModeId: v.classModeId,
+        classStartTime: v.classStartTime,
+        classMinutesPerDay: v.classMinutesPerDay,
+        classDaysPerWeek: v.classDaysPerWeek,
       });
       await setRegistrationLetters(tx, actor, registrationId, {
         offer: v.offer,

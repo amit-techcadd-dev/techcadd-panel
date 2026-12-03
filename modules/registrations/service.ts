@@ -1,4 +1,5 @@
 // The ONLY place registrations are written. Callers pass an open tenant transaction (withTenant).
+import { z } from 'zod'
 import { emitRegistration } from '@/modules/integrations/webhooks'
 import { confirmRegistration } from '@/modules/notifications/whatsapp-events'
 import { and, eq, ilike, or, sql } from 'drizzle-orm'
@@ -9,7 +10,8 @@ import { cleanQuery, inRange, orderFrom, escapeLike } from '@/lib/list-query-sql
 import { assertCan, can } from '@/lib/auth/permissions'
 import { branches, courses, departments, enquiries, lookups, personOccupations, persons, registrationEvents, registrations } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
-import { finishDate, registrationRunDays } from './course-days'
+import { courseRunDays, finishDate, registrationRunDays } from './course-days'
+import { classWindowText } from '@/lib/class-time'
 import { nextRegNo, peekRegNo } from '@/lib/numbering'
 import { transitionEnquiry } from '../enquiries/service'
 import { postCharge, writeFeePlan } from '../fees/service'
@@ -235,12 +237,13 @@ export async function registrationHistory(tx: Tx, actor: Actor, registrationId: 
 export async function searchActiveRegistrations(tx: Tx, actor: Actor, q: string) {
   assertCan(actor, 'read', 'registration')
   const like = `%${escapeLike(q.trim())}%`
-  const res = await tx.execute<{ id: string; reg_no: string; name: string }>(sql`
-    select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name
-    from registrations r join persons p on p.id = r.person_id
-    where r.status = 'active' and (app_branch() is null or r.branch_id = app_branch()) and (${q.trim() === ''} or p.first_name ilike ${like} or p.last_name ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like} or r.legacy_reg_no ilike ${like})
+  const res = await tx.execute<{ id: string; reg_no: string; name: string; mode: string | null; start: string | null; minutes: number | null }>(sql`
+    select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, l.value as mode, r.class_start_time as start, r.class_minutes_per_day as minutes
+    from registrations r join persons p on p.id = r.person_id left join lookups l on l.id = r.class_mode_id
+    -- the branch's own students; whoever runs online batches also finds the online students of every branch
+    where r.status = 'active' and (app_branch() is null or r.branch_id = app_branch() or (app_batch_online() and r.id in (select app_online_students()))) and (${q.trim() === ''} or p.first_name ilike ${like} or p.last_name ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like} or r.legacy_reg_no ilike ${like})
     order by r.created_at desc limit 20`)
-  return res.rows.map((r) => ({ id: r.id, label: `${r.reg_no} · ${r.name}` }))
+  return res.rows.map((r) => ({ id: r.id, label: [`${r.reg_no} · ${r.name}`, r.mode, r.start ? classWindowText(r.start, r.minutes) : null].filter(Boolean).join(' · ') }))
 }
 
 export type EnquiryForRegistration = {
@@ -507,16 +510,45 @@ async function lettersView(tx: Tx, id: string): Promise<RegistrationLettersView>
   }
 }
 
-/** Options changeable after registering: the project certificate and the mode of classes (letters: see modules/letters). */
-export async function updateRegistrationOptions(tx: Tx, actor: Actor, id: string, v: { projectCertificate: boolean; classModeId: string | null }) {
+export const classTimeInput = z.object({
+  classStartTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Class start time: HH:MM').nullable().optional(),
+  classMinutesPerDay: z.number().int().min(15).max(720).nullable().optional(),
+  classDaysPerWeek: z.number().int().min(1).max(7).nullable().optional(),
+})
+export type ClassTimeInput = z.infer<typeof classTimeInput>
+
+/**
+ * Options changeable after registering: the project certificate, the mode of classes and the class time (start, hours a
+ * day, days a week; letters: see modules/letters). A new class length moves the finish date (joining date + the course's
+ * hours at the new time, off the weekend).
+ */
+export async function updateRegistrationOptions(tx: Tx, actor: Actor, id: string, v: { projectCertificate: boolean; classModeId: string | null } & ClassTimeInput) {
   assertCan(actor, 'update', 'registration')
-  const [reg] = await tx.select({ id: registrations.id, projectCertificate: registrations.projectCertificate, classModeId: registrations.classModeId }).from(registrations).where(eq(registrations.id, id)).for('update')
+  const t = classTimeInput.parse({ classStartTime: v.classStartTime, classMinutesPerDay: v.classMinutesPerDay, classDaysPerWeek: v.classDaysPerWeek })
+  const [reg] = await tx.select().from(registrations).where(eq(registrations.id, id)).for('update')
   if (!reg) throw new Error('Registration not found')
-  await tx.update(registrations).set({ projectCertificate: v.projectCertificate, classModeId: v.classModeId || null, updatedAt: new Date() }).where(eq(registrations.id, id))
-  await audit(tx, actor, { action: 'update', entity: 'registration_options', entityId: id, before: reg, after: v })
+  const before = { projectCertificate: reg.projectCertificate, classModeId: reg.classModeId, classStartTime: reg.classStartTime, classMinutesPerDay: reg.classMinutesPerDay, classDaysPerWeek: reg.classDaysPerWeek, expectedEndDate: reg.expectedEndDate ? String(reg.expectedEndDate) : null }
+  const time = {
+    classStartTime: t.classStartTime === undefined ? reg.classStartTime : t.classStartTime,
+    classMinutesPerDay: t.classMinutesPerDay === undefined ? reg.classMinutesPerDay : t.classMinutesPerDay,
+    classDaysPerWeek: t.classDaysPerWeek === undefined ? reg.classDaysPerWeek : t.classDaysPerWeek,
+  }
+  // the class length changed: the finish date follows (only when the course's hours are known)
+  let expectedEndDate = before.expectedEndDate
+  if ((time.classMinutesPerDay !== reg.classMinutesPerDay || time.classDaysPerWeek !== reg.classDaysPerWeek) && reg.courseHours) {
+    const days = courseRunDays(reg.courseHours, time.classMinutesPerDay, time.classDaysPerWeek)
+    const end = days ? finishDate(String(reg.joiningDate ?? reg.enrollmentDate), days) : ''
+    if (end) expectedEndDate = end
+  }
+  const after = { projectCertificate: v.projectCertificate, classModeId: v.classModeId || null, ...time, expectedEndDate }
+  await tx.update(registrations).set({ ...after, updatedAt: new Date() }).where(eq(registrations.id, id))
+  if (before.classStartTime !== time.classStartTime || before.classMinutesPerDay !== time.classMinutesPerDay || before.classDaysPerWeek !== time.classDaysPerWeek)
+    await tx.insert(registrationEvents).values({ registrationId: reg.id, branchId: reg.branchId, byUser: actor.userId, fromStatus: reg.status, toStatus: reg.status,
+      note: `Class time changed: ${time.classStartTime ? classWindowText(time.classStartTime, time.classMinutesPerDay) : 'no start time'}, ${time.classMinutesPerDay ? `${time.classMinutesPerDay / 60} h a day` : '—'}, ${time.classDaysPerWeek ?? '—'} days a week` })
+  await audit(tx, actor, { action: 'update', entity: 'registration_options', entityId: id, before, after })
 }
 
 export async function registrationOptions(tx: Tx, id: string) {
-  const [r] = await tx.select({ projectCertificate: registrations.projectCertificate, classModeId: registrations.classModeId }).from(registrations).where(eq(registrations.id, id))
+  const [r] = await tx.select({ projectCertificate: registrations.projectCertificate, classModeId: registrations.classModeId, classStartTime: registrations.classStartTime, classMinutesPerDay: registrations.classMinutesPerDay, classDaysPerWeek: registrations.classDaysPerWeek }).from(registrations).where(eq(registrations.id, id))
   return r ?? null
 }
