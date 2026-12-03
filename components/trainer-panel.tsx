@@ -49,12 +49,16 @@ const todayIso = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice
 const fmt = (d: string) => new Date(d.length > 10 ? d : `${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 
 /** manage: Class Management (other trainers' batches) instead of My Classes (one's own). */
-export function TrainerPanel({ batches, name, manage = false, powers = { holiday: false, standIn: false, everyBranch: false } }: { batches: Batch[]; name: string; manage?: boolean; powers?: DayPowers }) {
+export function TrainerPanel({ batches, name, manage = false, powers = { holiday: false, standIn: false, everyBranch: false }, start }: { batches: Batch[]; name: string; manage?: boolean; powers?: DayPowers
+  /** opened from the dashboard: this batch, on this tab, on this day (?batch=&tab=&day=) */
+  start?: { batch?: string; tab?: string; day?: string } }) {
+  const startBatch = start?.batch && batches.some((b) => b.id === start.batch) ? start.batch : null
+  const startDay = startBatch && start?.day && /^\d{4}-\d{2}-\d{2}$/.test(start.day) && start.day <= todayIso() ? start.day : undefined
   // Class Management: nothing picked until a batch is clicked (its details open under the list)
-  const [batchId, setBatchId] = useState(manage ? '' : batches[0]?.id ?? '')
+  const [batchId, setBatchId] = useState(startBatch ?? (manage ? '' : batches[0]?.id ?? ''))
   const detailRef = useRef<HTMLDivElement>(null)
   const pickManaged = (id: string) => { setBatchId(id === batchId ? '' : id); setTab('today'); setTimeout(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) }
-  const [tab, setTab] = useState<Tab>('today')
+  const [tab, setTab] = useState<Tab>(startBatch && TABS.some(([k]) => k === start?.tab) ? (start!.tab as Tab) : 'today')
   // a student picked on the Students tab: their own syllabus opens
   const [focus, setFocus] = useState<string | null>(null)
   const pickMine = (id: string) => { setBatchId(id); setFocus(null); setTab('students'); setTimeout(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) }
@@ -72,6 +76,8 @@ export function TrainerPanel({ batches, name, manage = false, powers = { holiday
     if (r.ok) setRoster(r.data!.rows)
   }
   useEffect(() => { setT(null); if (batch?.standIn) setTab('today'); void reload() }, [batchId]) // eslint-disable-line react-hooks/exhaustive-deps
+  // opened on a batch from the dashboard: bring its details into view
+  useEffect(() => { if (startBatch) setTimeout(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const covered = t?.topics.filter((x) => x.coveredOn).length ?? 0
 
   return (
@@ -121,7 +127,7 @@ export function TrainerPanel({ batches, name, manage = false, powers = { holiday
               <div className="tp-body">
                 {!t ? <p className="section-hint">Loading…</p> : (
                   <>
-                    {tab === 'today' && (manage ? <DayView key={batchId} batchId={batchId} t={t} powers={powers} onChanged={(m) => { notify(m); void reload() }} /> : <TodayTab batchId={batchId} t={t} powers={powers} standDay={standDay} onSaved={(m) => { notify(m); void reload() }} />)}
+                    {tab === 'today' && (manage ? <DayView key={batchId} batchId={batchId} t={t} powers={powers} startDay={batchId === startBatch ? startDay : undefined} onChanged={(m) => { notify(m); void reload() }} /> : <TodayTab batchId={batchId} t={t} powers={powers} standDay={standDay} startDay={batchId === startBatch ? startDay : undefined} onSaved={(m) => { notify(m); void reload() }} />)}
                     {tab === 'syllabus' && (manage ? <SyllabusView batchId={batchId} t={t} /> : <SyllabusTab key={focus ?? 'all'} batchId={batchId} t={t} focus={focus} onChanged={reload} />)}
                     {tab === 'tests' && <TestsTab batchId={batchId} t={t} roster={roster} onChanged={(m) => { if (m) notify(m); void reload() }} />}
                     {tab === 'notes' && <NotesTab batchId={batchId} batchName={batch.name} />}
@@ -146,8 +152,8 @@ export function TrainerPanel({ batches, name, manage = false, powers = { holiday
  * Class Management: a day's attendance as the trainer marked it (read only: only the trainer marks attendance). The
  * holiday and stand-in buttons stay for whoever has those ticks.
  */
-function DayView({ batchId, t, powers, onChanged }: { batchId: string; t: Teaching; powers: DayPowers; onChanged: (m: string) => void }) {
-  const [date, setDate] = useState(todayIso())
+function DayView({ batchId, t, powers, startDay, onChanged }: { batchId: string; t: Teaching; powers: DayPowers; startDay?: string; onChanged: (m: string) => void }) {
+  const [date, setDate] = useState(startDay ?? todayIso())
   const [rows, setRows] = useState<RosterRow[] | null>(null)
   const [day, setDay] = useState<ClassDayInfo | null>(null)
   const [dayModal, setDayModal] = useState<'holiday' | 'standin' | null>(null)
@@ -244,7 +250,7 @@ function SyllabusView({ batchId, t }: { batchId: string; t: Teaching }) {
 }
 
 /** "Everyone present" is the start: the trainer taps only who is absent. A student who joined after the day is left out. */
-function TodayTab({ batchId, t, powers, standDay, onSaved }: { batchId: string; t: Teaching; powers: DayPowers; standDay: string | null; onSaved: (m: string) => void }) {
+function TodayTab({ batchId, t, powers, standDay, startDay, onSaved }: { batchId: string; t: Teaching; powers: DayPowers; standDay: string | null; startDay?: string; onSaved: (m: string) => void }) {
   const [many, setMany] = useState(false)
   // a stand-in marks only the day they take the class
   if (standDay) return <OneDay batchId={batchId} t={t} powers={powers} fixedDay={standDay} onSaved={onSaved} />
@@ -257,13 +263,13 @@ function TodayTab({ batchId, t, powers, standDay, onSaved }: { batchId: string; 
         </div>
         <small>{many ? 'A grid of students × days: mark a whole week or month at once.' : 'Today’s (or one day’s) class: attendance and the topic taught.'}</small>
       </div>
-      {many ? <BulkAttendance batchId={batchId} onSaved={onSaved} /> : <OneDay batchId={batchId} t={t} powers={powers} onSaved={onSaved} />}
+      {many ? <BulkAttendance batchId={batchId} onSaved={onSaved} /> : <OneDay batchId={batchId} t={t} powers={powers} startDay={startDay} onSaved={onSaved} />}
     </>
   )
 }
 
-function OneDay({ batchId, t, powers, fixedDay, onSaved }: { batchId: string; t: Teaching; powers: DayPowers; fixedDay?: string; onSaved: (m: string) => void }) {
-  const [date, setDate] = useState(fixedDay ?? todayIso())
+function OneDay({ batchId, t, powers, fixedDay, startDay, onSaved }: { batchId: string; t: Teaching; powers: DayPowers; fixedDay?: string; startDay?: string; onSaved: (m: string) => void }) {
+  const [date, setDate] = useState(fixedDay ?? startDay ?? todayIso())
   const [rows, setRows] = useState<RosterRow[] | null>(null)
   const [day, setDay] = useState<ClassDayInfo | null>(null)
   const [dayModal, setDayModal] = useState<'holiday' | 'standin' | null>(null)

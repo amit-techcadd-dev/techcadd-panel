@@ -3,6 +3,7 @@ import { Screen } from '@/components/screen'
 import { requirePage } from '@/lib/panel/base'
 import { withTenant } from '@/lib/db/withTenant'
 import { myHome } from '@/modules/home/service'
+import { hasTeachDash, teachingDash } from '@/modules/home/teaching-dash'
 import { myHr } from '@/modules/hr/my'
 import { phoneAttendanceState } from '@/modules/hr/face'
 import { withSystem } from '@/lib/db/withTenant'
@@ -25,6 +26,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const d = await withTenant(actor, async (tx) => {
     const base = {
     home: await myHome(tx, actor),
+    // trainers and academic managers (branch and online): the day's teaching work, in the order it happens
+    teaching: hasTeachDash(actor) ? await teachingDash(tx, actor) : null,
     dash: admissions ? await dashboard(tx, actor, actor.branchId, range) : null,
     // head office, all branches: the branch list for "Enquiries vs registrations", and that branch's own numbers (?tb=)
     trend: ok('read', 'report') && b.isSuper && !actor.branchId ? await (async () => {
@@ -48,6 +51,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   const att = showAtt ? await withSystem((sys) => phoneAttendanceState(sys, actor.userId)).catch(() => null) : null
   const markToday = showAtt ? { checkIn: d.mine?.todayRec?.checkIn ?? null, checkOut: d.mine?.todayRec?.checkOut ?? null, wfh: !!d.mine?.todayRec?.wfh, ...att ?? { hasFace: false, cardOnly: false }, short: d.mine ? { now: d.mine.shortNow, today: d.mine.shortToday, left: d.mine.shortLeave.left, allowed: d.mine.shortLeave.allowed } : null } : null
   return <Screen name="dashboard"
-    home={{ sections: d.home, roleLabel: b.user.roleLabel }}
-    dashboard={{ data: d.dash, firstName: b.user.name.split(' ')[0], scopeLabel: actor.branchId || !b.isSuper ? b.user.branchName : 'All branches', canAddEnquiry: ok('create', 'enquiry'), alerts: d.alerts, mine: d.mine, branches: d.branches, trend: d.trend, markToday }} />
+    home={{ sections: d.teaching ? d.home.filter((x) => !x.teaching) : d.home, roleLabel: b.user.roleLabel }}
+    dashboard={{ data: d.dash, firstName: b.user.name.split(' ')[0], scopeLabel: actor.branchId || !b.isSuper ? b.user.branchName : 'All branches', canAddEnquiry: ok('create', 'enquiry'), alerts: d.alerts, mine: d.mine, branches: d.branches, trend: d.trend, markToday, teaching: d.teaching }} />
 }

@@ -13,6 +13,7 @@ import { attendanceGrid, saveAttendanceGrid } from '../modules/teaching/bulk-att
 import { myStudy } from '../modules/portal/study'
 import { fitsBatch } from '../lib/class-time'
 import { onlineCovered } from '../modules/academics/online-cover'
+import { teachingDash } from '../modules/home/teaching-dash'
 import { askClassTime, askCourseComplete, closeCompleteAsk, decideTimeAsk } from '../modules/academics/trainer-asks'
 
 class Rollback extends Error {}
@@ -189,6 +190,15 @@ async function main() {
       await tx.execute(sql`update registrations set status = 'active' where id = ${r2.id}`)
       const [trole] = (await tx.execute<{ has: boolean }>(sql`select 'registration:complete' = any(permissions) as has from roles where key = 'trainer'`)).rows
       check('a trainer cannot mark a course completed by hand (sends Course complete instead)', !trole?.has)
+
+      // the teaching dashboard: a trainer's own batches; the manager's whole branch (students without a batch, trainers)
+      await as(tx, trainer)
+      const td = await teachingDash(tx, trainer)
+      check('dashboard: the trainer sees only their own classes, no manager parts', !td.manager && td.noBatch === null && td.trainers === null && td.classes.every((c) => c.mine) && td.missed.every((m) => m.mine), JSON.stringify({ c: td.classes.length, m: td.missed.length }))
+      await as(tx, am)
+      const md = await teachingDash(tx, am)
+      check('dashboard: the academic manager sees students without a batch and each trainer’s day', md.manager && md.noBatch !== null && md.trainers !== null && Array.isArray(md.noTrainer), JSON.stringify({ nb: md.noBatch?.total, c: md.classes.length, a: md.absent.length, r: md.ready.length }))
+      await tx.execute(sql`reset role`)
 
       // online batches: the branch's academic manager runs them while no Online Academic Manager covers the branch
       await tx.execute(sql`reset role`)

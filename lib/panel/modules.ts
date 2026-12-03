@@ -7,6 +7,10 @@ export type ModuleKey =
   | 'Fees' | 'Collection' | 'Expenses' | 'Students' | 'Batches' | 'Courses' | 'Reports' | 'Graphs' | 'Compare' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Print Certificates' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Seminars & Workshops' | 'Campus Connect' | 'College Leads' | 'Certificate Designs' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Bulk WhatsApp' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Money Check' | 'Old System Import' | 'Bulk Upload' | 'Settings'
   | 'My HR' | 'My Weekly Report' | 'Tasks' | 'Weekly Reports' | 'Employees' | 'Staff Attendance' | 'Leaves' | 'Payroll' | 'Teams' | 'Face Enrolment' | 'Tablet Requests' | 'Late Rules'
 
+/** Teaching staff (My Classes) holding only a read tick of an admissions area, and none of its working powers: its
+ * page stays out of their menu (the tick is there so their own batches' students show; trainers work in My Classes). */
+const teachOnly = (ok: Ok, r: Resource, powers: Action[]) => ok('read', 'teaching') && !powers.some((a) => ok(a, r))
+
 export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
   { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
   // leads past their follow-up date and fees past their installment date, escalated to the branch manager and head office
@@ -37,17 +41,17 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'My Leads', path: '/my-leads', group: 'Admissions', allowed: (ok) => ok('read', 'lead') },
   { key: 'Lead Distribution', path: '/lead-distribution', group: 'RM Team', allowed: (ok) => ok('assign', 'lead') },
   { key: 'Enquiry', path: '/enquiries', group: 'Admissions', allowed: (ok) => ok('read', 'enquiry') },
-  { key: 'Registration', path: '/registrations', group: 'Admissions', allowed: (ok) => ok('read', 'registration') },
+  { key: 'Registration', path: '/registrations', group: 'Admissions', allowed: (ok) => ok('read', 'registration') && !teachOnly(ok, 'registration', ['create', 'update', 'complete', 'money', 'details', 'status']) },
   { key: 'Enquiry Update', path: '/enquiries/update', group: 'Admissions', allowed: (ok) => ok('read', 'enquiry') },
   // students moving between branches: asked by the branch they leave, accepted by the branch they go to
-  { key: 'Transfers', path: '/transfers', group: 'Admissions', allowed: (ok) => ok('read', 'transfer') },
+  { key: 'Transfers', path: '/transfers', group: 'Admissions', allowed: (ok) => ok('read', 'transfer') && !teachOnly(ok, 'transfer', ['create', 'approve', 'assign']) },
   // students of one branch taking some classes in another: asked by their branch, accepted into a batch by the other
-  { key: 'Shared Students', path: '/shared-students', group: 'Admissions', allowed: (ok) => ok('read', 'share') },
+  { key: 'Shared Students', path: '/shared-students', group: 'Admissions', allowed: (ok) => ok('read', 'share') && !teachOnly(ok, 'share', ['create', 'approve', 'assign']) },
   // students coming in from another branch (transferred or shared): the counselor accepts, the academic manager puts them in a trainer's batch
   { key: 'Student Requests', path: '/student-requests', group: 'Admissions', allowed: (ok) => ok('approve', 'transfer') || ok('approve', 'share') || ok('assign', 'transfer') || ok('assign', 'share') },
   // Documents: certificates, from the request to the certificate in the student's hand.
-  { key: 'Certificate Requests', path: '/certificate-requests', group: 'Documents', allowed: (ok) => ok('read', 'certificate') },
-  { key: 'Issue Certificate', path: '/issue-certificate', group: 'Documents', allowed: (ok) => ok('read', 'certificate') },
+  { key: 'Certificate Requests', path: '/certificate-requests', group: 'Documents', allowed: (ok) => ok('read', 'certificate') && !teachOnly(ok, 'certificate', ['create', 'approve', 'reject', 'clear']) },
+  { key: 'Issue Certificate', path: '/issue-certificate', group: 'Documents', allowed: (ok) => ok('read', 'certificate') && !teachOnly(ok, 'certificate', ['create', 'approve', 'reject', 'clear']) },
   // the printing queue: every certificate issued, until it is downloaded to print (the download marks it printed)
   { key: 'Print Certificates', path: '/print-certificates', group: 'Documents', allowed: (ok) => ok('read', 'printing') },
   { key: 'Internship Requests', path: '/internships', group: 'Documents', allowed: (ok) => ok('read', 'internship') },

@@ -9,6 +9,8 @@ import { usePathname, useSearchParams } from 'next/navigation'
 import { ArrowDownRight, ArrowUpRight, Building2, CalendarDays, CalendarRange, ChevronRight, CircleDollarSign, Clock3, FileText, GraduationCap, Plus, Sparkles, Target } from 'lucide-react'
 import { DateInput } from '@/components/date-input'
 import { RoleHome } from '@/components/role-home'
+import { TeachingDash } from '@/components/teaching-dash'
+import type { TeachDash } from '@/modules/home/teaching-dash'
 import type { Dashboard as Data } from '@/modules/reports/service'
 import type { HomeSection } from '@/modules/home/service'
 import type { SystemAlert } from '@/modules/ops/status'
@@ -157,6 +159,8 @@ type Props = {
   /** an active HR profile: "Mark today's attendance" from their own panel */
   markToday?: { checkIn: string | null; checkOut: string | null; wfh?: boolean; hasFace: boolean; cardOnly: boolean; short?: import('@/components/hr-phone-attendance').ShortState | null } | null
   trend?: { branchId: string | null; list: { id: string; name: string }[]; data: Data | null } | null
+  /** trainers and academic managers: the day's teaching work */
+  teaching?: TeachDash | null
 }
 
 /** "Enquiries vs registrations" for one branch or all: ?tb=<branch id> (head office, all branches). */
@@ -173,7 +177,7 @@ function TrendBranch({ trend }: { trend: NonNullable<Props['trend']> }) {
   )
 }
 
-export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddEnquiry, alerts = [], home, mine = null, branches = null, trend = null, markToday = null }: Props) {
+export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddEnquiry, alerts = [], home, mine = null, branches = null, trend = null, markToday = null, teaching = null }: Props) {
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
   const hour = Number(new Date().toLocaleString('en-IN', { hour: 'numeric', hour12: false, timeZone: 'Asia/Kolkata' }))
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
@@ -189,6 +193,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
   )
   const mark = markToday && <MarkTodayCard {...markToday} />
   const myHrCard = mine && <MySummary d={mine} link />
+  const teach = teaching && <TeachingDash d={teaching} />
   const myDay = home && home.sections.length > 0 && <RoleHome sections={home.sections} roleLabel={home.roleLabel} onNavigate={onNavigate} />
   const alertBox = alerts.length > 0 && (
     <div className="panel system-alerts" role="alert">
@@ -196,7 +201,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
       <ul>{alerts.map((a) => <li key={a.job}>{a.text}{a.href && <> <a href={a.href}>See where →</a></>}</li>)}</ul>
     </div>
   )
-  if (!data) return <section className="page-container db">{head}{alertBox}{mark}{myHrCard}{myDay || <div className="panel" style={{ padding: 24 }}>Use the menu on the left to get started. Reports are available to managers and accountants.</div>}</section>
+  if (!data) return <section className="page-container db">{head}{alertBox}{mark}{teach}{myDay || (!teach && <div className="panel" style={{ padding: 24 }}>Use the menu on the left to get started. Reports are available to managers and accountants.</div>)}{myHrCard}</section>
 
   const r = data.range
   const vs = r.all ? 'all time' : r.picked ? `vs the ${r.days === 1 ? 'day' : `${r.days} days`} before` : 'this month vs the same days before'
@@ -257,6 +262,7 @@ export function DashboardView({ data, firstName, scopeLabel, onNavigate, canAddE
         </div>
       )}
 
+      {teach}
       {myHrCard && <div className="db-myday">{myHrCard}</div>}
       {myDay && <div className="db-myday">{myDay}</div>}
 

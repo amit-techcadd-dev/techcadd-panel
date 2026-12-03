@@ -17,7 +17,8 @@ import { onlineOnly, studentCounts } from '@/modules/academics/trainer-board'
 import { todayIST } from '@/lib/ist'
 
 export type HomeTile = { label: string; value: string; tone: 'blue' | 'amber' | 'green' | 'violet' | 'red'; goTo: string }
-export type HomeSection = { title: string; tiles: HomeTile[] }
+/** teaching: shown on the dashboard by the teaching panel instead (the bell still counts it) */
+export type HomeSection = { title: string; tiles: HomeTile[]; teaching?: boolean }
 
 /** One line in the bell: something waiting for this person, how many, and the page that deals with it. */
 export type Alert = { label: string; count: number; tone: 'amber' | 'red'; goTo: string }
@@ -87,7 +88,7 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
   // the academic managers, first: their students (the Online Academic Manager: online students of every branch)
   if (can(actor, 'details', 'batch')) {
     const c = await studentCounts(tx, actor)
-    out.push({ title: onlineOnly(actor) ? 'Online students and my batches' : 'Students', tiles: [
+    out.push({ title: onlineOnly(actor) ? 'Online students and my batches' : 'Students', teaching: true, tiles: [
       // the Online Academic Manager's total holds their own classroom batch too: the Students list shows the same students
       { label: 'Total students', value: String(c.total), tone: 'blue', goTo: onlineOnly(actor) ? 'Students' : 'Trainers' },
       { label: 'Active students', value: String(c.active), tone: 'green', goTo: onlineOnly(actor) ? 'Students' : 'Trainers' },
@@ -213,7 +214,7 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
         and (${!own} or b.trainer_id = ${actor.userId}) and (${!online} or b.is_online or b.trainer_id = ${actor.userId})`)
     const h = await one(sql`select count(*)::int as n from help_requests q where q.status = 'open'
       and not exists (select 1 from help_offers o where o.request_id = q.id and o.trainer_id = ${actor.userId})`)
-    out.push({ title: own ? 'My classes' : 'Classes', tiles: [
+    out.push({ title: own ? 'My classes' : 'Classes', teaching: true, tiles: [
       { label: 'Students asking trainers for help', value: String(n(h.n)), tone: n(h.n) ? 'amber' : 'green', goTo: 'Project Help' },
       { label: 'Classes today', value: String(n(r.today)), tone: 'blue', goTo: 'My Classes' },
       { label: 'Attendance not marked yet', value: String(n(r.unmarked)), tone: n(r.unmarked) ? 'amber' : 'green', goTo: 'My Classes' },

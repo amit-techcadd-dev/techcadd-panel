@@ -23,8 +23,11 @@ export function storeSize(n: number) {
  */
 export function usePagedList<T, S = unknown>(initial: { rows: T[]; total: number }, fetcher: (lq: ListQuery, page: number) => Promise<ActionResult<{ rows: T[]; total: number; summary?: S }>>) {
   // ?q=... in the address (the top bar's search opens a list this way) starts the list already searched.
-  const urlQ = useSearchParams().get('q') ?? ''
-  const [lq, setLq] = useState<ListQuery>(urlQ ? { q: urlQ } : {})
+  // ?f.<filter>=<value> starts it already filtered (a dashboard line opens "students without a batch" this way)
+  const sp = useSearchParams()
+  const urlQ = sp.get('q') ?? ''
+  const urlF = Object.fromEntries([...sp.entries()].filter(([k, v]) => k.startsWith('f.') && v).map(([k, v]) => [k.slice(2), v]))
+  const [lq, setLq] = useState<ListQuery>(() => ({ ...(urlQ ? { q: urlQ } : {}), ...(Object.keys(urlF).length ? { f: urlF } : {}) }))
   const [page, setPage] = useState(0)
   const [data, setData] = useState<{ rows: T[]; total: number; summary?: S }>(initial)
   const [loading, setLoading] = useState(false)
