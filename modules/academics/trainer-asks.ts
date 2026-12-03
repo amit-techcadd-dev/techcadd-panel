@@ -12,6 +12,7 @@ import { assertCan, can } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { classWindowText } from '@/lib/class-time'
 import { updateRegistrationOptions } from '@/modules/registrations/service'
+import { markCompleted } from '@/modules/registrations/completion'
 
 const uuid = z.string().uuid()
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Class start time: HH:MM')
@@ -154,8 +155,15 @@ export async function listCompleteAsks(tx: Tx, actor: Actor, open = true): Promi
 /** The academic manager or the counselor has taken it from there. */
 export async function closeCompleteAsk(tx: Tx, actor: Actor, id: string) {
   if (!can(actor, 'update', 'registration') && !can(actor, 'all', 'batch')) throw new Error('Forbidden')
-  const r = await tx.execute(sql`update course_complete_requests set status = 'done', done_by = ${actor.userId}, done_at = now() where id = ${uuid.parse(id)} and status = 'open' returning registration_id`)
+  const r = await tx.execute<{ registration_id: string }>(sql`update course_complete_requests set status = 'done', done_by = ${actor.userId}, done_at = now() where id = ${uuid.parse(id)} and status = 'open' returning registration_id`)
   if (!r.rows.length) throw new Error('Already done')
+  // whoever may complete a course: the registration is completed now (the trainer's checks passed when they asked)
+  if (can(actor, 'complete', 'registration')) {
+    const [reg] = (await tx.execute<{ status: string }>(sql`select status from registrations where id = ${r.rows[0].registration_id}`)).rows
+    if (reg && (reg.status === 'active' || reg.status === 'on_hold')) await markCompleted(tx, actor, { registrationId: r.rows[0].registration_id, note: 'The trainer marked the course complete (attendance, syllabus and project checked)' })
+    return { completed: true }
+  }
+  return { completed: false }
 }
 
 /** The bell: what waits for this person. */

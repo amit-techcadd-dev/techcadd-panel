@@ -13,5 +13,5 @@ export default async function Page() {
     time: await listTimeAsks(tx, actor, true), timeDone: await listTimeAsks(tx, actor, false),
     complete: await listCompleteAsks(tx, actor, true), completeDone: await listCompleteAsks(tx, actor, false),
   }))
-  return <TrainerRequestsPanel {...d} canDecide={ok('update', 'registration')} canClose={ok('update', 'registration') || ok('all', 'batch')} />
+  return <TrainerRequestsPanel {...d} canDecide={ok('update', 'registration')} canClose={ok('update', 'registration') || ok('all', 'batch')} canComplete={ok('complete', 'registration')} />
 }

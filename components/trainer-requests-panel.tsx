@@ -10,8 +10,10 @@ import type { CompleteAsk, TimeAsk } from '@/modules/academics/trainer-asks'
 
 const when = (d: string) => new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
-export function TrainerRequestsPanel({ time, timeDone, complete, completeDone, canDecide, canClose }: {
+export function TrainerRequestsPanel({ time, timeDone, complete, completeDone, canDecide, canClose, canComplete = false }: {
   time: TimeAsk[]; timeDone: TimeAsk[]; complete: CompleteAsk[]; completeDone: CompleteAsk[]; canDecide: boolean; canClose: boolean
+  /** may complete a course: the button marks the registration completed too */
+  canComplete?: boolean
 }) {
   const [tab, setTab] = useState<'time' | 'complete'>(complete.length && !time.length ? 'complete' : 'time')
   const [past, setPast] = useState(false)
@@ -57,7 +59,9 @@ export function TrainerRequestsPanel({ time, timeDone, complete, completeDone, c
                 <td>{q.course ?? '—'}<small style={{ display: 'block' }}>{q.batch ?? ''}</small></td>
                 <td><small style={{ display: 'block' }}>Attendance {q.checks.attendance.pct}% (min {q.checks.attendance.min}%)</small><small style={{ display: 'block' }}>Syllabus {q.checks.syllabus.covered}/{q.checks.syllabus.total}</small><small style={{ display: 'block' }}>Project approved</small></td>
                 <td>{q.by}<small style={{ display: 'block' }}>{when(q.at)}</small></td>
-                <td>{q.status === 'open' && canClose ? <button type="button" className="filter-button" disabled={pending} title="The completion and certificate are taken care of" onClick={() => go(() => closeCompleteAskAction(q.id), `${q.student}: marked done`)}><Check size={13} /> Done</button>
+                <td>{q.status === 'open' && canClose ? (canComplete && (q.regStatus === 'active' || q.regStatus === 'on hold' || q.regStatus === 'on_hold')
+                    ? <button type="button" className="button primary" style={{ padding: '4px 10px' }} disabled={pending} title="Marks the course completed (the trainer's checks passed) and closes the request" onClick={() => go(() => closeCompleteAskAction(q.id), `${q.student}: course marked completed`)}><Check size={13} /> Mark completed</button>
+                    : <button type="button" className="filter-button" disabled={pending} title="The completion and certificate are taken care of" onClick={() => go(() => closeCompleteAskAction(q.id), `${q.student}: marked done`)}><Check size={13} /> Done</button>)
                   : <span className={`status-badge status-${q.status === 'open' ? 'amber' : 'green'}`}><span className="status-dot" />{q.status === 'open' ? 'Sent' : 'Done'}</span>}</td>
               </tr>))}</tbody>
           </table>

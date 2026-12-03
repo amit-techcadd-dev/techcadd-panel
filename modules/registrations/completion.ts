@@ -65,6 +65,8 @@ async function complete(tx: Tx, actor: Actor, id: string, from: string, note: st
   if (!reg) return false
   await tx.insert(registrationEvents).values({ registrationId: id, branchId: reg.branchId, byUser: actor.userId, fromStatus: from as 'active', toStatus: 'completed', note })
   await audit(tx, actor, { action: 'transition', entity: 'registration', entityId: id, before: { status: from }, after: { status: 'completed', note } })
+  // the trainer's "course complete" request for this student is answered now
+  await tx.execute(sql`update course_complete_requests set status = 'done', done_by = ${actor.userId}, done_at = now() where registration_id = ${id} and status = 'open'`)
   return true
 }
 

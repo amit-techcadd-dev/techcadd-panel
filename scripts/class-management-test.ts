@@ -13,7 +13,7 @@ import { attendanceGrid, saveAttendanceGrid } from '../modules/teaching/bulk-att
 import { myStudy } from '../modules/portal/study'
 import { fitsBatch } from '../lib/class-time'
 import { onlineCovered } from '../modules/academics/online-cover'
-import { askClassTime, askCourseComplete, decideTimeAsk } from '../modules/academics/trainer-asks'
+import { askClassTime, askCourseComplete, closeCompleteAsk, decideTimeAsk } from '../modules/academics/trainer-asks'
 
 class Rollback extends Error {}
 let failed = 0
@@ -180,6 +180,15 @@ async function main() {
       await decideTimeAsk(tx, boss, q.id, true, null)
       const [rt] = (await tx.execute<{ s: string; m: number }>(sql`select class_start_time s, class_minutes_per_day m from registrations where id = ${r2.id}`)).rows
       check('asks: approved, the registration has the new class time', rt.s === '16:00' && rt.m === 90, JSON.stringify(rt))
+      // a course-complete request: "Mark completed" on Requests from Trainers completes the course and closes the request
+      const [cq] = (await tx.execute<{ id: string }>(sql`insert into course_complete_requests (branch_id, registration_id, batch_id, requested_by, checks)
+        values (${b.id}, ${r2.id}, ${x.id}, ${ut.id}, '{}'::jsonb) returning id`)).rows
+      const closed = await closeCompleteAsk(tx, boss, cq.id)
+      const [rc] = (await tx.execute<{ s: string; q: string }>(sql`select r.status s, q.status q from registrations r, course_complete_requests q where r.id = ${r2.id} and q.id = ${cq.id}`)).rows
+      check('asks: course complete closed by a manager completes the registration', closed.completed && rc.s === 'completed' && rc.q === 'done', JSON.stringify(rc))
+      await tx.execute(sql`update registrations set status = 'active' where id = ${r2.id}`)
+      const [trole] = (await tx.execute<{ has: boolean }>(sql`select 'registration:complete' = any(permissions) as has from roles where key = 'trainer'`)).rows
+      check('a trainer cannot mark a course completed by hand (sends Course complete instead)', !trole?.has)
 
       // online batches: the branch's academic manager runs them while no Online Academic Manager covers the branch
       await tx.execute(sql`reset role`)
