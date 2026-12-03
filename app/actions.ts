@@ -29,6 +29,7 @@ import {
   type InternInput,
 } from "@/modules/letters/service";
 import { revalidatePath } from "next/cache";
+import { askClassTime, askCourseComplete, closeCompleteAsk, decideTimeAsk, type TimeAskInput } from "@/modules/academics/trainer-asks";
 import { after } from "next/server";
 import { cancelRegistrationRequest, listRegistrationRequests, requestRegistration, requestRegistrationForm } from "@/modules/enquiries/reg-requests";
 import { alertSyllabusChange, alertTicketEscalated } from "@/modules/notifications/head-office-alert";
@@ -4379,4 +4380,30 @@ export async function standInTrainersAction() {
 export async function setStandInAction(input: { batchId: string; day: string; trainerId: string | null; note?: string | null }) {
   const { actor } = await getActor();
   return run(() => withTenant(actor, (tx) => setStandIn(tx, actor, input)));
+}
+
+// ---- trainer asks: a new class time for a student, and "course complete" (modules/academics/trainer-asks.ts) ----
+export async function askClassTimeAction(input: TimeAskInput) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => askClassTime(tx, actor, input)));
+  if (res.ok) revalidatePath("/trainer-requests");
+  return res;
+}
+export async function decideTimeAskAction(id: string, approve: boolean, note: string | null) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => decideTimeAsk(tx, actor, id, approve, note)));
+  if (res.ok) revalidatePath("/trainer-requests");
+  return res;
+}
+export async function askCourseCompleteAction(batchId: string, registrationId: string) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => askCourseComplete(tx, actor, batchId, registrationId)));
+  if (res.ok) revalidatePath("/trainer-requests");
+  return res;
+}
+export async function closeCompleteAskAction(id: string) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => closeCompleteAsk(tx, actor, id)));
+  if (res.ok) revalidatePath("/trainer-requests");
+  return res;
 }

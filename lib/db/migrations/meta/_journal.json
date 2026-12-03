@@ -1366,6 +1366,13 @@
       "when": 1799347200000,
       "tag": "0173_online_manager_cover",
       "breakpoints": true
+    },
+    {
+      "idx": 195,
+      "version": "7",
+      "when": 1799447200000,
+      "tag": "0174_trainer_requests_time_complete",
+      "breakpoints": true
     }
   ]
 }

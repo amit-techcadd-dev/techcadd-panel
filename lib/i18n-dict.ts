@@ -3,7 +3,7 @@
 // translated. English → [Hindi, Punjabi].
 const D: Record<string, [string, string]> = {
   // menu groups
-  Overview: ['अवलोकन', 'ਝਲਕ'], Admissions: ['प्रवेश', 'ਦਾਖਲੇ'], 'RM Team': ['आरएम टीम', 'ਆਰਐਮ ਟੀਮ'], Documents: ['दस्तावेज़', 'ਦਸਤਾਵੇਜ਼'], Events: ['कार्यक्रम', 'ਸਮਾਗਮ'],
+  Overview: ['अवलोकन', 'ਝਲਕ'], Teaching: ['शिक्षण', 'ਪੜ੍ਹਾਈ'], 'Requests from Trainers': ['ट्रेनर के अनुरोध', 'ਟ੍ਰੇਨਰ ਦੀਆਂ ਬੇਨਤੀਆਂ'], Admissions: ['प्रवेश', 'ਦਾਖਲੇ'], 'RM Team': ['आरएम टीम', 'ਆਰਐਮ ਟੀਮ'], Documents: ['दस्तावेज़', 'ਦਸਤਾਵੇਜ਼'], Events: ['कार्यक्रम', 'ਸਮਾਗਮ'],
   Reports: ['रिपोर्ट', 'ਰਿਪੋਰਟਾਂ'], Management: ['प्रबंधन', 'ਪ੍ਰਬੰਧ'], Administration: ['प्रशासन', 'ਪ੍ਰਸ਼ਾਸਨ'],
   // menu
   Dashboard: ['डैशबोर्ड', 'ਡੈਸ਼ਬੋਰਡ'], Overdues: ['बकाया', 'ਬਕਾਇਆ'], 'Help Desk': ['हेल्प डेस्क', 'ਹੈਲਪ ਡੈਸਕ'], 'My Tickets': ['मेरे टिकट', 'ਮੇਰੀਆਂ ਟਿਕਟਾਂ'],

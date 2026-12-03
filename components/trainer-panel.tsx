@@ -7,12 +7,14 @@
 // trainer for a day the batch's trainer is away (the stand-in then sees the class in their My Classes).
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { BookOpen, Camera, CalendarDays, CalendarOff, CalendarRange, Check, ChevronLeft, ChevronRight, ClipboardCheck, ExternalLink, FileText, Link2, NotebookPen, Lock, Pencil, Plus, Repeat, UserCheck, UserX, Users } from 'lucide-react'
+import { Award, Clock, BookOpen, Camera, CalendarDays, CalendarOff, CalendarRange, Check, ChevronLeft, ChevronRight, ClipboardCheck, ExternalLink, FileText, Link2, NotebookPen, Lock, Pencil, Plus, Repeat, UserCheck, UserX, Users } from 'lucide-react'
 import {
   batchTeachingAction, createTestAction, deleteNoteAction, deleteTestAction, deleteTestFileAction, listNotesAction, loadRosterAction, saveClassAction, saveTestMarksAction,
   approveCapstoneAction, batchStudentSyllabusAction, setModuleCoveredAction, setStudentTopicsAction, setTopicCoveredAction, teachingCalendarAction,
   setTopicsCoveredAction, setStudentsTopicsAction, setClassHolidayAction, removeClassHolidayAction, standInTrainersAction, setStandInAction,
+  askClassTimeAction, askCourseCompleteAction,
 } from '@/app/actions'
+import { classWindowText } from '@/lib/class-time'
 import { BulkAttendance } from '@/components/bulk-attendance'
 import { BatchBrowser, ClassTimeCell, TodayBadge, daysText, timeText, type BrowsableBatch } from '@/components/batch-browser'
 import { DeleteButton } from '@/components/delete-button'
@@ -53,6 +55,9 @@ export function TrainerPanel({ batches, name, manage = false, powers = { holiday
   const detailRef = useRef<HTMLDivElement>(null)
   const pickManaged = (id: string) => { setBatchId(id === batchId ? '' : id); setTab('today'); setTimeout(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) }
   const [tab, setTab] = useState<Tab>('today')
+  // a student picked on the Students tab: their own syllabus opens
+  const [focus, setFocus] = useState<string | null>(null)
+  const pickMine = (id: string) => { setBatchId(id); setFocus(null); setTab('students'); setTimeout(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) }
   const [t, setT] = useState<Teaching | null>(null)
   const [roster, setRoster] = useState<RosterRow[]>([])
   const notify = useNotify()
@@ -75,7 +80,11 @@ export function TrainerPanel({ batches, name, manage = false, powers = { holiday
         <p className="subheading">{manage ? 'The batches other trainers teach: see their attendance and syllabus (marked by the trainer), tests and marks, notes and capstone projects. Your own batches are in My Classes.' : <>Hello {name.split(' ')[0]}: the batches you teach. Mark today&apos;s class, tick the syllabus, give marks and share notes.</>}</p></div></div>
       {!batches.length ? (manage ? <p className="section-hint">No batch of another trainer in this branch.</p> : <NoBatch />) : (
         <>
-          {manage ? <BatchBrowser batches={batches} picked={batchId || null} onPick={pickManaged} storageKey="class-management-view" /> : <div className="tp-batches">
+          {manage ? <BatchBrowser batches={batches} picked={batchId || null} onPick={pickManaged} storageKey="class-management-view" />
+            : batches.length > 1 || batches.some((b) => b.standIn) ? <>
+              {batches.some((b) => b.standIn) && <p className="tp-note-line">Stand-in classes: {batches.filter((b) => b.standIn).map((b) => `${b.name} (${b.standIn!.map((d) => fmt(d)).join(', ')})`).join(' · ')}</p>}
+              <BatchBrowser batches={batches} picked={batchId || null} onPick={pickMine} showTrainer={false} storageKey="my-classes-view" />
+            </> : <div className="tp-batches">
             {(() => {
               const hasOnline = batches.some((b) => b.isOnline)
               const hasOffline = batches.some((b) => !b.isOnline)
@@ -113,11 +122,13 @@ export function TrainerPanel({ batches, name, manage = false, powers = { holiday
                 {!t ? <p className="section-hint">Loading…</p> : (
                   <>
                     {tab === 'today' && (manage ? <DayView key={batchId} batchId={batchId} t={t} powers={powers} onChanged={(m) => { notify(m); void reload() }} /> : <TodayTab batchId={batchId} t={t} powers={powers} standDay={standDay} onSaved={(m) => { notify(m); void reload() }} />)}
-                    {tab === 'syllabus' && (manage ? <SyllabusView batchId={batchId} t={t} /> : <SyllabusTab batchId={batchId} t={t} onChanged={reload} />)}
+                    {tab === 'syllabus' && (manage ? <SyllabusView batchId={batchId} t={t} /> : <SyllabusTab key={focus ?? 'all'} batchId={batchId} t={t} focus={focus} onChanged={reload} />)}
                     {tab === 'tests' && <TestsTab batchId={batchId} t={t} roster={roster} onChanged={(m) => { if (m) notify(m); void reload() }} />}
                     {tab === 'notes' && <NotesTab batchId={batchId} batchName={batch.name} />}
                     {tab === 'calendar' && <CalendarTab />}
-                    {tab === 'students' && <StudentsTab roster={roster} onChanged={(m) => { if (m) notify(m); void reload() }} />}
+                    {tab === 'students' && <StudentsTab batchId={batchId} roster={roster} asks={!manage && !batch.standIn}
+                      onSyllabus={(rid) => { setFocus(rid); setTab('syllabus') }} onAttendance={() => setTab('today')}
+                      onChanged={(m) => { if (m) notify(m); void reload() }} />}
                   </>
                 )}
               </div>
@@ -494,8 +505,8 @@ function StandInModal({ batchId, day, current, onClose, onDone }: { batchId: str
 // A topic is complete when the trainer ticked it AND the student ticked it in their portal; once a student confirmed a
 // topic the trainer ticked, it is locked (neither side can untick it). Whole batch: one tick for everyone; Each student:
 // every student has their own syllabus (their own course, their own pace).
-function SyllabusTab({ batchId, t, onChanged }: { batchId: string; t: Teaching; onChanged: () => void }) {
-  const [mode, setMode] = useState<'batch' | 'student'>('batch')
+function SyllabusTab({ batchId, t, focus = null, onChanged }: { batchId: string; t: Teaching; focus?: string | null; onChanged: () => void }) {
+  const [mode, setMode] = useState<'batch' | 'student'>(focus ? 'student' : 'batch')
   return (
     <div className="tp-syl">
       <div className="tp-syl-mode">
@@ -505,7 +516,7 @@ function SyllabusTab({ batchId, t, onChanged }: { batchId: string; t: Teaching; 
         </div>
         <small>{mode === 'batch' ? 'One tick marks the topic done for every student of the batch.' : 'Every student has their own syllabus: tick what you taught each one.'}</small>
       </div>
-      {mode === 'batch' ? <BatchSyllabus batchId={batchId} t={t} onChanged={onChanged} /> : <StudentsSyllabus batchId={batchId} onChanged={onChanged} />}
+      {mode === 'batch' ? <BatchSyllabus batchId={batchId} t={t} onChanged={onChanged} /> : <StudentsSyllabus batchId={batchId} focus={focus} onChanged={onChanged} />}
     </div>
   )
 }
@@ -565,10 +576,10 @@ function BatchSyllabus({ batchId, t, onChanged }: { batchId: string; t: Teaching
 }
 
 /** Each student's own syllabus (of their own course): the trainer ticks what they taught that student. */
-function StudentsSyllabus({ batchId, onChanged }: { batchId: string; onChanged: () => void }) {
+function StudentsSyllabus({ batchId, focus = null, onChanged }: { batchId: string; focus?: string | null; onChanged: () => void }) {
   const notify = useNotify()
   const [list, setList] = useState<StudentSyllabus[] | null>(null)
-  const [who, setWho] = useState<string | null>(null)
+  const [who, setWho] = useState<string | null>(focus)
   const [q, setQ] = useState('')
   const [pending, start] = useTransition()
   const [sel, setSel] = useState<string[]>([])
@@ -579,7 +590,7 @@ function StudentsSyllabus({ batchId, onChanged }: { batchId: string; onChanged: 
     if (!r.ok) { notify(r.error); setList([]); return }
     setList(r.data!); setWho((w) => w ?? r.data![0]?.registrationId ?? null)
   })
-  useEffect(() => { setList(null); setWho(null); void load() }, [batchId]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setList(null); setWho(focus); void load() }, [batchId]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!list) return <p className="section-hint">Loading…</p>
   if (!list.length) return <p className="section-hint">No students in this batch yet.</p>
   const s = list.find((x) => x.registrationId === who) ?? list[0]
@@ -907,13 +918,26 @@ function CalendarTab() {
 }
 
 /** The batch's students; their capstone project: the title and tools the student gave, checked (and corrected) and approved here. */
-function StudentsTab({ roster, onChanged }: { roster: RosterRow[]; onChanged: (m?: string) => void }) {
+function StudentsTab({ batchId, roster, asks = false, onSyllabus, onAttendance, onChanged }: {
+  batchId: string; roster: RosterRow[]
+  /** the batch's own trainer: per-student syllabus / attendance, a new class time, course complete */
+  asks?: boolean
+  onSyllabus: (registrationId: string) => void; onAttendance: () => void; onChanged: (m?: string) => void
+}) {
   const [checking, setChecking] = useState<RosterRow | null>(null)
+  const [timeFor, setTimeFor] = useState<RosterRow | null>(null)
+  const [notDone, setNotDone] = useState<{ name: string; msg: string } | null>(null)
+  const [pending, start] = useTransition()
+  const complete = (r: RosterRow) => start(async () => {
+    const x = await askCourseCompleteAction(batchId, r.registrationId)
+    if (!x.ok) { setNotDone({ name: r.name, msg: x.error }); return }
+    onChanged(`${r.name}: course complete sent to the academic manager and the counselor`)
+  })
   if (!roster.length) return <p className="section-hint">No students in this batch yet.</p>
   return (
     <>
       <div className="table-scroll"><table>
-        <thead><tr><th>Student</th><th>Class time</th><th>Joined the batch</th><th>Course joining date</th><th>Attendance</th><th>Average score</th><th>Capstone project</th><th /></tr></thead>
+        <thead><tr><th>Student</th><th>Class time</th><th>Joined the batch</th><th>Course joining date</th><th>Attendance</th><th>Average score</th><th>Capstone project</th><th />{asks && <th>Actions</th>}</tr></thead>
         <tbody>{roster.map((r) => (
           <tr key={r.registrationId}>
             <td><strong>{r.name}</strong><small style={{ display: 'block' }}>{r.regNo}{r.course ? ` · ${r.course}` : ''}</small></td>
@@ -925,9 +949,21 @@ function StudentsTab({ roster, onChanged }: { roster: RosterRow[]; onChanged: (m
             <td>{r.capstoneId ? <><strong>{r.capstoneTitle ?? 'Untitled'}</strong>{r.capstoneTools && <small style={{ display: 'block' }}>{r.capstoneTools}</small>}</> : <small>Not sent yet</small>}</td>
             <td>{r.capstoneApproved ? <span className="status-badge status-green"><span className="status-dot" />Approved</span>
               : r.capstoneId ? <button type="button" className="filter-button" onClick={() => setChecking(r)}><Check size={13} /> Check &amp; approve</button> : null}</td>
+            {asks && <td><div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+              <button type="button" className="filter-button" title="Tick this student's own syllabus" onClick={() => onSyllabus(r.registrationId)}><BookOpen size={13} /> Syllabus</button>
+              <button type="button" className="filter-button" title="Mark this student present / absent / leave in today's class" onClick={onAttendance}><ClipboardCheck size={13} /> Attendance</button>
+              <button type="button" className="filter-button" title="The student now comes at another time: ask the counselor to change it" onClick={() => setTimeFor(r)}><Clock size={13} /> New class time</button>
+              <button type="button" className="filter-button" disabled={pending} title="Checks attendance, syllabus and project; then tells the academic manager and the counselor" onClick={() => complete(r)}><Award size={13} /> Course complete</button>
+            </div></td>}
           </tr>
         ))}</tbody>
       </table></div>
+      {timeFor && <AskTimeModal batchId={batchId} r={timeFor} onClose={() => setTimeFor(null)} onDone={() => { const n = timeFor.name; setTimeFor(null); onChanged(`New class time for ${n} sent to the counselor`) }} />}
+      {notDone && <Modal title={`Course not complete — ${notDone.name}`} onClose={() => setNotDone(null)}>
+        <div className="form-error" role="alert" style={{ whiteSpace: 'pre-line' }}>{notDone.msg}</div>
+        <p className="section-hint">When every point above is done, press Course complete again.</p>
+        <div className="modal-actions"><button type="button" className="button primary" onClick={() => setNotDone(null)}>OK</button></div>
+      </Modal>}
       {checking && <ApproveProject r={checking} onClose={() => setChecking(null)} onDone={() => { setChecking(null); onChanged(`${checking.name}’s project approved: it prints on the project certificate`) }} />}
     </>
   )
@@ -959,6 +995,33 @@ function ApproveProject({ r, onClose, onDone }: { r: RosterRow; onClose: () => v
       <Err msg={error} />
       <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button>
         <button type="button" className="button primary" disabled={pending || f.title.trim().length < 3} onClick={() => start(async () => { const x = await approveCapstoneAction(r.capstoneId!, f); if (!x.ok) return setError(x.error); onDone() })}><Check size={14} /> {pending ? 'Approving…' : 'Approve project'}</button></div>
+    </Modal>
+  )
+}
+
+const HOURS = [60, 90, 120, 150, 180, 240, 300, 360]
+/** The trainer asks the counselor for a student's new class time (the registration still has the old one). */
+function AskTimeModal({ batchId, r, onClose, onDone }: { batchId: string; r: RosterRow; onClose: () => void; onDone: () => void }) {
+  const [f, setF] = useState({ start: r.classStart ?? '10:00', minutes: r.classMinutes ?? 120, days: '', note: '' })
+  const [error, setError] = useState('')
+  const [pending, start] = useTransition()
+  return (
+    <Modal title={`New class time — ${r.name}`} onClose={onClose}>
+      <p className="section-hint" style={{ margin: '-8px 0 12px' }}>Now on the registration: <strong>{r.classStart ? classWindowText(r.classStart, r.classMinutes) : 'not set'}</strong>. The counselor approves the new time, and the registration (and the finish date) follow it.</p>
+      <div className="form-grid">
+        <label>Class starts at<span className="required-mark">*</span><input type="time" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></label>
+        <label>Class hours a day<span className="required-mark">*</span><select value={f.minutes} onChange={(e) => setF({ ...f, minutes: Number(e.target.value) })}>
+          {[...new Set([...HOURS, f.minutes])].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{m % 60 ? `${(m / 60).toFixed(1)} hours` : `${m / 60} hour${m === 60 ? '' : 's'}`}</option>)}</select></label>
+        <label>Class days a week<select value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })}><option value="">No change</option>{[1, 2, 3, 4, 5, 6, 7].map((d) => <option key={d} value={d}>{d}</option>)}</select></label>
+        <label style={{ gridColumn: '1 / -1' }}>Why (for the counselor)<input value={f.note} maxLength={300} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="e.g. college timings changed" /></label>
+      </div>
+      <small>New: {classWindowText(f.start, f.minutes)}</small>
+      <Err msg={error} />
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button>
+        <button type="button" className="button primary" disabled={pending || !f.start} onClick={() => start(async () => {
+          const x = await askClassTimeAction({ batchId, registrationId: r.registrationId, start: f.start, minutes: f.minutes, days: f.days ? Number(f.days) : null, note: f.note || null })
+          if (!x.ok) return setError(x.error); onDone()
+        })}><Clock size={14} /> {pending ? 'Sending…' : 'Send to the counselor'}</button></div>
     </Modal>
   )
 }

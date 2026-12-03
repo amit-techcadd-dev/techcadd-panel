@@ -13,6 +13,7 @@ import { attendanceGrid, saveAttendanceGrid } from '../modules/teaching/bulk-att
 import { myStudy } from '../modules/portal/study'
 import { fitsBatch } from '../lib/class-time'
 import { onlineCovered } from '../modules/academics/online-cover'
+import { askClassTime, askCourseComplete, decideTimeAsk } from '../modules/academics/trainer-asks'
 
 class Rollback extends Error {}
 let failed = 0
@@ -167,6 +168,18 @@ async function main() {
       await as(tx, trainer)
       check('modules: once both marked module 1, module 2 can be marked', (await setStudentTopics(tx, trainer, x.id, r1.id, [m2], '2026-10-13')) === 1)
       await throws(tx, 'modules: the whole batch waits for every student (one tick for all)', () => setTopicsCovered(tx, trainer, x.id, [m2], '2026-10-13'), /not complete for/)
+
+      // trainer asks: a new class time (the counselor approves, the registration takes it) and course complete (checked first)
+      await as(tx, trainer)
+      await askClassTime(tx, trainer, { batchId: x.id, registrationId: r2.id, start: '16:00', minutes: 90, note: 'college' })
+      await throws(tx, 'asks: one new time at a time per student', () => askClassTime(tx, trainer, { batchId: x.id, registrationId: r2.id, start: '17:00', minutes: 90 }), /already waiting/)
+      await throws(tx, 'asks: course complete refused with what is missing', () => askCourseComplete(tx, trainer, x.id, r2.id), /not complete yet[\s\S]*Capstone/)
+      await tx.execute(sql`reset role`)
+      const [q] = (await tx.execute<{ id: string }>(sql`select id from class_time_requests where registration_id = ${r2.id}`)).rows
+      const boss: Actor = { userId: ua.id, role: 'super_admin', branchId: b.id }
+      await decideTimeAsk(tx, boss, q.id, true, null)
+      const [rt] = (await tx.execute<{ s: string; m: number }>(sql`select class_start_time s, class_minutes_per_day m from registrations where id = ${r2.id}`)).rows
+      check('asks: approved, the registration has the new class time', rt.s === '16:00' && rt.m === 90, JSON.stringify(rt))
 
       // online batches: the branch's academic manager runs them while no Online Academic Manager covers the branch
       await tx.execute(sql`reset role`)

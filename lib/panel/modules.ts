@@ -3,7 +3,7 @@ import type { Action, Resource } from '@/lib/auth/permissions'
 
 type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
-  | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Class Management' | 'Trainers' | 'Class Ratings' | 'Project Help' | 'Random Call' | 'Leads' | 'Web Leads' | 'B2B Partners' | 'Lead Categories' | 'Transferred Leads' | 'Team Progress' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students' | 'Student Requests'
+  | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Class Management' | 'Trainers' | 'Class Ratings' | 'Project Help' | 'Trainer Requests' | 'Random Call' | 'Leads' | 'Web Leads' | 'B2B Partners' | 'Lead Categories' | 'Transferred Leads' | 'Team Progress' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students' | 'Student Requests'
   | 'Fees' | 'Collection' | 'Expenses' | 'Students' | 'Batches' | 'Courses' | 'Reports' | 'Graphs' | 'Compare' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Print Certificates' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Seminars & Workshops' | 'Campus Connect' | 'College Leads' | 'Certificate Designs' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Bulk WhatsApp' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Money Check' | 'Old System Import' | 'Bulk Upload' | 'Settings'
   | 'My HR' | 'My Weekly Report' | 'Tasks' | 'Weekly Reports' | 'Employees' | 'Staff Attendance' | 'Leaves' | 'Payroll' | 'Teams' | 'Face Enrolment' | 'Tablet Requests' | 'Late Rules'
 
@@ -16,13 +16,15 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   // every staff member: internal tickets they raised (to the branch manager or head office) and tickets given to them
   { key: 'My Tickets', path: '/my-tickets', group: 'Overview', allowed: () => true },
   // the trainer's own panel, and students' project / study help from every branch
-  { key: 'My Classes', path: '/my-classes', group: 'Overview', allowed: (ok) => ok('read', 'teaching') },
+  { key: 'My Classes', path: '/my-classes', group: 'Teaching', allowed: (ok) => ok('read', 'teaching') },
   // the batches other trainers teach, for whoever works on every batch (the academic manager): the same tools as My Classes
-  { key: 'Class Management', path: '/class-management', group: 'Overview', allowed: (ok) => ok('all', 'batch') && (ok('read', 'teaching') || ok('read', 'batch')) },
+  { key: 'Class Management', path: '/class-management', group: 'Teaching', allowed: (ok) => ok('all', 'batch') && (ok('read', 'teaching') || ok('read', 'batch')) },
   // the academic managers: students (total / active / online / on hold / taking classes) and each trainer's students in full
-  { key: 'Trainers', path: '/trainers', group: 'Overview', allowed: (ok) => ok('details', 'batch') },
-  { key: 'Class Ratings', path: '/class-ratings', group: 'Overview', allowed: (ok) => ok('read', 'classrating') },
-  { key: 'Project Help', path: '/project-help', group: 'Overview', allowed: (ok) => ok('read', 'teaching') },
+  { key: 'Trainers', path: '/trainers', group: 'Teaching', allowed: (ok) => ok('details', 'batch') },
+  { key: 'Class Ratings', path: '/class-ratings', group: 'Teaching', allowed: (ok) => ok('read', 'classrating') },
+  { key: 'Project Help', path: '/project-help', group: 'Teaching', allowed: (ok) => ok('read', 'teaching') },
+  // what trainers ask about a student: a new class time (the counselor approves) and "course complete" (to the academic manager and the counselor)
+  { key: 'Trainer Requests', path: '/trainer-requests', group: 'Teaching', allowed: (ok) => ok('update', 'registration') || ok('all', 'batch') || ok('read', 'teaching') },
   { key: 'Random Call', path: '/calls', group: 'Overview', allowed: (ok) => ok('read', 'call') },
   { key: 'Leads', path: '/leads', group: 'Overview', allowed: (ok) => ok('read', 'enquiry') },
   { key: 'Web Leads', path: '/web-leads', group: 'Overview', allowed: (ok) => ok('read', 'weblead') },
@@ -86,7 +88,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Fees', path: '/fees', group: 'Management', allowed: (ok) => ok('read', 'fee') },
   { key: 'Students', path: '/students', group: 'Management', allowed: (ok) => ok('read', 'certificate') },
   // batches: make them, set the trainer and timetable, put students in (with the day they join the batch)
-  { key: 'Batches', path: '/batches', group: 'Management', allowed: (ok) => ok('read', 'batch') },
+  { key: 'Batches', path: '/batches', group: 'Teaching', allowed: (ok) => ok('read', 'batch') },
   { key: 'Courses', path: '/courses', group: 'Management', allowed: (ok) => ok('read', 'catalog') },
   { key: 'Course Categories', path: '/course-categories', group: 'Management', allowed: (ok) => ok('read', 'catalog') },
   // the student portal's help tickets, answered by the branch; and the notice board students see
@@ -111,7 +113,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Settings', path: '/settings', group: 'Administration', allowed: () => true },
 ]
 /** What the menu and the breadcrumb show, where it differs from the key. */
-export const LABEL: Partial<Record<ModuleKey, string>> = { Employees: 'Cards & Readers', Enquiry: 'Visited Enquiry', Collection: 'Collections', Transfers: 'Transfer Requests', 'Shared Students': 'Class Requests' }
+export const LABEL: Partial<Record<ModuleKey, string>> = { Employees: 'Cards & Readers', Enquiry: 'Visited Enquiry', Collection: 'Collections', 'Trainer Requests': 'Requests from Trainers', Transfers: 'Transfer Requests', 'Shared Students': 'Class Requests' }
 export const labelOf = (k: ModuleKey) => LABEL[k] ?? k
 /** What each page is for, shown as a tooltip on the menu. */
 export const ABOUT: Record<ModuleKey, string> = {
@@ -124,6 +126,7 @@ export const ABOUT: Record<ModuleKey, string> = {
   Batches: 'Make batches, set their trainer, days and time, and put students in them with the day they join.',
   Trainers: 'Students (total, active, online, on hold, taking classes) and each trainer’s students: syllabus %, attendance %, ratings and flags.',
   'Class Management': 'The batches other trainers teach: attendance, syllabus, tests and marks, notes and capstone approval.',
+  'Trainer Requests': 'Trainers asking for a student’s new class time (the counselor approves it) and saying a course is complete (attendance, syllabus and project checked).',
   'Project Help': 'Students asking for project or study help: offer to help and follow up.',
   'Random Call': 'Log walk-in and phone calls, and follow them up.',
   Leads: 'People who contacted you (website, e-mail, other) but have not visited yet.',

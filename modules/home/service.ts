@@ -1,5 +1,6 @@
 // "My day": what a signed-in person should act on, built from THEIR permissions (so it follows their roles, and a
 // person with several roles sees every matching section). RLS keeps every number inside their branch / their leads.
+import { trainerAskCounts } from '@/modules/academics/trainer-asks'
 import { sql } from 'drizzle-orm'
 import { can } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
@@ -59,6 +60,12 @@ export async function myAlerts(tx: Tx, actor: Actor): Promise<Alert[]> {
       from enquiries e where e.reg_request_at is not null and e.status <> 'dead' and not exists (select 1 from registrations r where r.enquiry_id = e.id)
         and (${actor.branchId ?? null}::uuid is null or e.branch_id = ${actor.branchId ?? null}::uuid)`)).rows[0]
     if (Number(r?.n ?? 0) > 0) out.push({ label: `Registration requests from telecallers${Number(r.mine) ? ` (${r.mine} to you)` : ''}`, count: Number(r.n), tone: 'red', goTo: 'Leads' })
+  }
+  // trainers' requests: a student's new class time (the counselor), "course complete" (the academic manager and the counselor)
+  if (can(actor, 'update', 'registration') || can(actor, 'all', 'batch')) {
+    const a = await trainerAskCounts(tx, actor)
+    if (a.time) out.push({ label: 'New class times asked by trainers', count: a.time, tone: 'amber', goTo: 'Trainer Requests' })
+    if (a.complete) out.push({ label: 'Students whose course the trainer says is complete', count: a.complete, tone: 'amber', goTo: 'Trainer Requests' })
   }
   const up = await escalatedToMe(tx, actor)
   if (up.leads) out.push({ label: 'Overdue leads escalated to you', count: up.leads, tone: 'red', goTo: 'Overdues' })
