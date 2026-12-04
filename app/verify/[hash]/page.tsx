@@ -32,7 +32,6 @@ export default async function VerifyPage({ params }: { params: Promise<{ hash: s
   const issuedOn = new Date(v.issuedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })
   const facts: [typeof Award, string, string | null][] = [
     [BookOpen, 'Course', v.course],
-    [Building2, 'Department', v.department],
     [CalendarDays, 'Course period', span || null],
     [Clock, 'Duration', v.durationLabel ? v.durationLabel : v.durationWeeks ? durationText(v.durationWeeks, v.hours) : studied ? spanText(studied) : durationText(null, v.hours) || null], // the course's length first (lib/cert-course-input.ts)
     [MonitorSmartphone, 'Mode', v.sheet.mode],
