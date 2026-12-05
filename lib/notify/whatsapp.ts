@@ -88,7 +88,7 @@ export const WA_MESSAGES = {
     campaign: 'techcadd_master_class',
     template: {
       name: 'techcadd_master_class', category: 'MARKETING', language: 'en',
-      body: 'Hello {{1}},\n\nYou are invited to a techcadd Master Class!\n\nTopic: {{2}}\nBy: {{3}}\nWhen: {{4}}\nWhere: {{5}}\n\nSeats are limited. Open your student panel and press “I’m interested” to book your seat:\n{{6}}',
+      body: 'Hello {{1}},\n\nYou are invited to a techcadd Master Class!\n\nTopic: {{2}}\nBy: {{3}}\nWhen: {{4}}\nWhere: {{5}}\n\nSeats are limited. Open your student panel and press “I’m interested” to book your seat:\n{{6}}\n\nSee you there! Team techcadd',
     },
     params: ['first_name', 'title', 'instructor', 'when', 'where', 'link'],
     maxAgeHours: 24,
