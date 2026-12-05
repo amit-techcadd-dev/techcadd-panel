@@ -2974,3 +2974,13 @@ tbody tr.row-picked td, .table-scroll tbody tr.row-picked td:last-child { backgr
 html.dark-ui .td-kpi { --b: color-mix(in srgb, var(--c) 18%, transparent); }
 html.dark-ui .td-kpi.tone-blue { --c: #93b4ff; } html.dark-ui .td-kpi.tone-amber { --c: #fbbf63; } html.dark-ui .td-kpi.tone-green { --c: #6ee7a0; }
 html.dark-ui .td-kpi.tone-violet { --c: #c4b5fd; } html.dark-ui .td-kpi.tone-red { --c: #fca5a5; }
+
+/* Batches → Add many (checklist) */
+.bb-many-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 10px; }
+.bb-many-bar .toolbar-select { flex: 1 1 240px; max-width: 340px; }
+.bb-many { max-height: 52vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.bb-many tbody tr { cursor: pointer; }
+.bb-many tbody tr.bb-many-on { background: #eef2ff; }
+.bb-many tbody tr.bb-many-off { cursor: default; opacity: .6; }
+.bb-many input[type=checkbox] { width: auto; margin: 0; }
+.bb-many-failed { margin: 10px 0 0; padding: 8px 12px 8px 28px; border-radius: 10px; background: #fff7ed; color: #9a3412; font-size: 12.5px; }

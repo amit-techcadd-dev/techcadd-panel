@@ -1255,6 +1255,7 @@ import {
 import {
   addAssessment,
   addBatchMember,
+  batchCandidates,
   approveCapstone,
   batchRoster,
   projectInput,
@@ -1341,6 +1342,39 @@ export async function createBatchAction(input: CreateBatchInput) {
   const { actor } = await getActor();
   const res = await run(() =>
     withTenant(actor, async (tx) => (await createBatch(tx, actor, input)).id),
+  );
+  if (res.ok) revalidatePath("/", "layout");
+  return res;
+}
+
+/** "Add many" on a batch: the students who could join it (not in it yet). */
+export async function batchCandidatesAction(batchId: string) {
+  const { actor } = await getActor();
+  return run(() => withTenant(actor, (tx) => batchCandidates(tx, actor, batchId)));
+}
+
+/** Adds the students ticked on the "Add many" list, each on its own: one that cannot join (class time, full batch)
+ * is reported and the others are still added. */
+export async function addBatchMembersAction(batchId: string, registrationIds: string[], joinedOn?: string | null) {
+  const gate = await branchEmailGate();
+  if (gate) return gate;
+  const { actor } = await getActor();
+  const ids = [...new Set(z.array(z.string().uuid()).max(500).parse(registrationIds))];
+  const res = await run(() =>
+    withTenant(actor, async (tx) => {
+      const failed: { registrationId: string; error: string }[] = [];
+      let added = 0;
+      for (const id of ids) {
+        try {
+          // a savepoint each: a refused student leaves the others' additions standing
+          await tx.transaction((sp) => addBatchMember(sp, actor, batchId, id, joinedOn ?? null));
+          added++;
+        } catch (e) {
+          failed.push({ registrationId: id, error: userMessage(e, "Could not add", "batch.add_many") });
+        }
+      }
+      return { added, failed };
+    }),
   );
   if (res.ok) revalidatePath("/", "layout");
   return res;

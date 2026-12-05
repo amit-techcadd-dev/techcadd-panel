@@ -5,17 +5,17 @@ import { UploadButton } from '@/components/upload-button'
 import { AddButton } from '@/components/branch-gate'
 import { useEffect, useRef, useState, useTransition } from 'react'
 
-import { ArrowLeftRight, Pencil, Plus, UserMinus, UserPlus, X } from 'lucide-react'
+import { ArrowLeftRight, ListChecks, Pencil, Plus, UserMinus, UserPlus, X } from 'lucide-react'
 import { DayPicks } from '@/components/timetable'
 import { DeleteButton } from '@/components/delete-button'
 import { batchForEditAction, deleteBatchAction, updateBatchAction } from '@/app/actions'
 import type { BatchEdit } from '@/modules/academics/service'
 import type { BranchOnlineBatch } from '@/modules/academics/online-cover'
-import { addBatchMemberAction, removeBatchMemberAction, setBatchTrainerAction, findStudentsAction, cancelTrainerRequestAction, createBatchAction, decideTrainerRequestAction, loadRosterAction, otherBranchTrainersAction, requestTrainerAction } from '@/app/actions'
+import { addBatchMemberAction, addBatchMembersAction, batchCandidatesAction, removeBatchMemberAction, setBatchTrainerAction, findStudentsAction, cancelTrainerRequestAction, createBatchAction, decideTrainerRequestAction, loadRosterAction, otherBranchTrainersAction, requestTrainerAction } from '@/app/actions'
 import { BatchBrowser, ClassTimeCell, daysText, timeText, TodayBadge, type BrowsableBatch } from '@/components/batch-browser'
 import { Err, Modal } from '@/components/modal'
 import { Picker } from '@/components/picker'
-import type { RosterRow } from '@/modules/academics/service'
+import type { BatchCandidate, RosterRow } from '@/modules/academics/service'
 import { AttendanceCell } from '@/components/trainer-panel'
 import { namedProject } from '@/lib/project-title'
 import type { Catalogs } from '@/modules/catalog/service'
@@ -127,6 +127,7 @@ function BatchDetail({ viewOnly = false, batch, trainers, catalogs, canOnline, c
 }) {
   const [roster, setRoster] = useState<RosterRow[] | null>(null)
   const [memberPick, setMemberPick] = useState<{ id: string; label: string } | null>(null)
+  const [addingMany, setAddingMany] = useState(false)
   const [joinOn, setJoinOn] = useState(today())
   const [editing, setEditing] = useState<BatchEdit | null>(null)
   const [asking, setAsking] = useState(false)
@@ -179,6 +180,7 @@ function BatchDetail({ viewOnly = false, batch, trainers, catalogs, canOnline, c
           <label style={{ flex: '1 1 260px' }}>Add a student<Picker ariaLabel="Add student" placeholder="Search name, phone or registration ID…" search={findStudentsAction} onPick={(id, label) => setMemberPick({ id, label })} /></label>
           <label>Joins the batch on<DateInput type="date" value={joinOn} onChange={(e) => setJoinOn(e.target.value || today())} aria-label="Joins the batch on" /></label>
           <button type="button" className="button primary" disabled={!memberPick || pending} onClick={add}><UserPlus size={15} /> Add to batch</button>
+          <button type="button" className="button secondary" onClick={() => setAddingMany(true)}><ListChecks size={15} /> Add many</button>
           <small className="section-hint" style={{ flexBasis: '100%', margin: 0 }}>The join date is shown on the list below; attendance counts from the student’s course joining date.</small>
         </div>
       )}
@@ -209,9 +211,83 @@ function BatchDetail({ viewOnly = false, batch, trainers, catalogs, canOnline, c
           </tbody>
         </table>
       </div>
+      {addingMany && <AddMany batch={batch} onClose={() => setAddingMany(false)} onDone={async (m) => { setAddingMany(false); notify(m); await load(); router.refresh() }} />}
       {asking && <AskTrainer batch={batch} onClose={() => setAsking(false)} onDone={(m) => { setAsking(false); notify(m); router.refresh() }} />}
       {editing && <BatchForm edit={editing} catalogs={catalogs} trainers={trainers} canOnline={canOnline} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m); router.refresh() }} />}
     </div>
+  )
+}
+
+/** "Add many": tick several students and add them to the batch in one go, with one join date. The batch's course comes
+ * first; a student whose class time does not fit the batch cannot be ticked (the reason shows). */
+function AddMany({ batch, onClose, onDone }: { batch: BatchRow; onClose: () => void; onDone: (m: string) => void }) {
+  const [rows, setRows] = useState<BatchCandidate[] | null>(null)
+  const [error, setError] = useState('')
+  const [q, setQ] = useState('')
+  const [sameCourse, setSameCourse] = useState(true)
+  const [noBatch, setNoBatch] = useState(false)
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [joinOn, setJoinOn] = useState(today())
+  const [failed, setFailed] = useState<{ name: string; error: string }[]>([])
+  const [pending, start] = useTransition()
+  useEffect(() => { batchCandidatesAction(batch.id).then((r) => (r.ok ? setRows(r.data ?? []) : setError(r.error))) }, [batch.id])
+  const t = q.trim().toLowerCase()
+  const hasCourse = (rows ?? []).some((r) => r.sameCourse) // students of the batch's course are waiting
+  const shown = (rows ?? []).filter((r) => (!sameCourse || !hasCourse || r.sameCourse) && (!noBatch || !r.batches.length) && (!t || `${r.name} ${r.regNo} ${r.course ?? ''}`.toLowerCase().includes(t)))
+  const can = shown.filter((r) => !r.noFit)
+  const allOn = can.length > 0 && can.every((r) => picked.has(r.registrationId))
+  const flip = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const seatsLeft = batch.capacity ? Math.max(0, batch.capacity - batch.members) : null
+  const add = () => start(async () => {
+    setError(''); setFailed([])
+    const ids = [...picked]
+    const r = await addBatchMembersAction(batch.id, ids, joinOn)
+    if (!r.ok || !r.data) return setError(r.ok ? 'Could not add' : r.error)
+    const { added, failed: bad } = r.data
+    if (!bad.length) return onDone(`${added} student${added === 1 ? '' : 's'} added: they join the batch on ${fmtDay(joinOn)}`)
+    const name = new Map((rows ?? []).map((x) => [x.registrationId, `${x.name} (${x.regNo})`]))
+    setFailed(bad.map((f) => ({ name: name.get(f.registrationId) ?? f.registrationId, error: f.error })))
+    setRows((rs) => (rs ?? []).filter((x) => !ids.includes(x.registrationId) || bad.some((f) => f.registrationId === x.registrationId)))
+    setPicked(new Set(bad.map((f) => f.registrationId)))
+    if (added) setError(`${added} added. ${bad.length} could not be added (below).`)
+  })
+  return (
+    <Modal title={`Add students to ${batch.name}`} onClose={onClose} wide>
+      <div className="bb-many-bar">
+        <input className="toolbar-select" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, registration ID or course…" aria-label="Search students" />
+        {hasCourse && <label className="checkbox-row"><input type="checkbox" checked={sameCourse} onChange={(e) => setSameCourse(e.target.checked)} /> Only {batch.course ?? 'this course'}</label>}
+        <label className="checkbox-row"><input type="checkbox" checked={noBatch} onChange={(e) => setNoBatch(e.target.checked)} /> Only students in no batch</label>
+      </div>
+      <div className="table-scroll bb-many">
+        <table>
+          <thead><tr>
+            <th style={{ width: 34 }}><input type="checkbox" aria-label="Tick all shown" checked={allOn} disabled={!can.length} onChange={() => setPicked((p) => { const n = new Set(p); for (const r of can) { if (allOn) n.delete(r.registrationId); else n.add(r.registrationId) } return n })} /></th>
+            <th>Student</th><th>Course</th><th>Class time</th><th>Batch now</th>
+          </tr></thead>
+          <tbody>
+            {rows === null && !error && <tr><td colSpan={5} style={{ textAlign: 'center', padding: 20, color: '#8b98aa' }}>Loading…</td></tr>}
+            {shown.map((r) => (
+              <tr key={r.registrationId} className={r.noFit ? 'bb-many-off' : picked.has(r.registrationId) ? 'bb-many-on' : undefined} onClick={() => !r.noFit && flip(r.registrationId)}>
+                <td><input type="checkbox" aria-label={`Tick ${r.name}`} checked={picked.has(r.registrationId)} disabled={!!r.noFit} onChange={() => flip(r.registrationId)} onClick={(e) => e.stopPropagation()} /></td>
+                <td><strong>{r.name}</strong><span style={{ display: 'block' }}>{r.regNo}</span></td>
+                <td>{r.course ?? '—'}</td>
+                <td>{r.classTime ?? <small>not set</small>}{r.noFit && <small className="text-amber" style={{ display: 'block' }}>{r.noFit}</small>}</td>
+                <td>{r.batches.length ? r.batches.join(', ') : <span className="status-badge status-amber"><span className="status-dot" />No batch</span>}</td>
+              </tr>
+            ))}
+            {rows !== null && !shown.length && <tr><td colSpan={5} style={{ textAlign: 'center', padding: 20, color: '#8b98aa' }}>No student matches.{sameCourse && hasCourse ? ' Untick “Only this course” to see every course.' : ''}</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {failed.length > 0 && <ul className="bb-many-failed">{failed.map((f, i) => <li key={i}><b>{f.name}</b>: {f.error}</li>)}</ul>}
+      <Err msg={error} />
+      <div className="modal-actions" style={{ alignItems: 'flex-end' }}>
+        <label style={{ marginRight: 'auto' }}>Joins the batch on<DateInput type="date" value={joinOn} onChange={(e) => setJoinOn(e.target.value || today())} aria-label="Joins the batch on" /></label>
+        {seatsLeft != null && <small className={picked.size > seatsLeft ? 'text-amber' : undefined}>{seatsLeft} seat{seatsLeft === 1 ? '' : 's'} left</small>}
+        <button type="button" className="button secondary" onClick={onClose}>Close</button>
+        <button type="button" className="button primary" disabled={!picked.size || pending} onClick={add}><UserPlus size={15} /> {pending ? 'Adding…' : `Add ${picked.size || ''} student${picked.size === 1 ? '' : 's'}`}</button>
+      </div>
+    </Modal>
   )
 }
 

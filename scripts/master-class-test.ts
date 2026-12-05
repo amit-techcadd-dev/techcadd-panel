@@ -6,8 +6,9 @@ import { db, pool } from '../lib/db/client'
 import { batchMembers, batches, branches, courses, departments, notifications, registrations, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { createRegistration } from '../modules/registrations/service'
+import { addBatchMember, batchCandidates } from '../modules/academics/service'
 import {
-  checkBooking, listMasterClasses, masterClassSeats, myMasterClassRows, previewAudience, removeMasterClass, saveMasterClass, seatsTaken, sendMasterClassWhatsApp,
+  checkBooking, listMasterClasses, masterClassOptions, masterClassSeats, myMasterClassRows, previewAudience, removeMasterClass, saveMasterClass, seatsTaken, sendMasterClassWhatsApp,
   setMasterClassOpen, takeSeat, toMyMasterClasses,
 } from '../modules/masterclasses/service'
 
@@ -63,6 +64,25 @@ async function main() {
       check('a branch is limited to its own students, whatever it picks', (await previewAudience(tx, manager, { branchIds: [b2.id] })).total === 2)
       await applyTenant(tx, telecaller)
       await throws('a telecaller has no master classes', () => previewAudience(tx, telecaller, {}), /Forbidden/)
+
+      // what the form offers: each course and trainer with the branches they are in (the form filters by the branches picked)
+      await applyTenant(tx, head)
+      const opts = await masterClassOptions(tx, head)
+      const rev = opts.courses.find((c) => c.id === c1.id), py = opts.courses.find((c) => c.id === c2.id), tt = opts.trainers.find((t) => t.id === tr.id)
+      check('a course knows the branches with its students', !!rev && rev.branchIds.includes(b.id) && rev.branchIds.includes(b2.id) && !!py && py.branchIds.length === 1 && py.branchIds[0] === b.id, JSON.stringify({ rev, py }))
+      check('a trainer knows the branches they teach in', !!tt && tt.branchIds.length === 1 && tt.branchIds[0] === b.id)
+      await applyTenant(tx, other)
+      const otherOpts = await masterClassOptions(tx, other)
+      check('a branch is offered its own courses and trainers only', !otherOpts.courses.some((c) => c.id === c2.id) && otherOpts.courses.some((c) => c.id === c1.id) && !otherOpts.trainers.some((t) => t.id === tr.id))
+
+      // Batches → Add many: the students who could join, the batch's course first; each added on its own
+      await applyTenant(tx, manager)
+      const cands = await batchCandidates(tx, manager, bt.id)
+      check('add many: lists the students not in the batch (each marked same course or not)', !cands.some((c) => c.registrationId === regA.id) && cands.some((c) => c.registrationId === regB.id && !c.sameCourse), JSON.stringify(cands.map((c) => [c.name, c.sameCourse])))
+      check('add many: shows who is in no batch yet', cands.find((c) => c.registrationId === regB.id)?.batches.length === 0)
+      await tx.transaction((sp) => addBatchMember(sp, manager, bt.id, regB.id, null))
+      check('add many: an added student leaves the list', !(await batchCandidates(tx, manager, bt.id)).some((c) => c.registrationId === regB.id))
+      await tx.execute(sql`delete from batch_members where batch_id = ${bt.id} and registration_id = ${regB.id}`)
 
       // making one
       const base = { title: 'Revit for real projects', instructor: 'Er. Guest', date: day(3), time: '16:00', durationMin: 90, mode: 'online' as const, link: 'https://meet.test/x' }

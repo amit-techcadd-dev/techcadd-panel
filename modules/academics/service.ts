@@ -7,7 +7,7 @@ import { assessments, attendance, batchMembers, batches, classSessions, registra
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { monthIST, todayIST } from '@/lib/ist'
 import { PROJECT_PLACEHOLDER } from '@/lib/project-title'
-import { fitsBatch } from '@/lib/class-time'
+import { classWindowText, fitsBatch } from '@/lib/class-time'
 import { assertRunsOnline, isOnlineStudent } from './online-cover'
 import { courseAttendance } from './course-attendance'
 import { onlineOnly } from './trainer-board'
@@ -150,6 +150,42 @@ export async function addBatchMember(tx: Tx, actor: Actor, batchId: string, regi
   const at = joinDay === todayIST() ? new Date() : new Date(`${joinDay}T00:00:00+05:30`)
   await tx.insert(batchMembers).values({ batchId, registrationId, branchId: b.branchId, joinedAt: at }).onConflictDoNothing()
   await audit(tx, actor, { action: 'add_member', entity: 'batch', entityId: batchId, after: { registrationId, joinedOn: joinDay } })
+}
+
+export type BatchCandidate = {
+  registrationId: string; regNo: string; name: string; course: string | null; sameCourse: boolean; classTime: string | null
+  /** the other batches the student is in now (none: waiting for a batch) */
+  batches: string[]
+  /** the student's class time does not fit this batch's hours: why (they cannot be added) */
+  noFit: string | null
+}
+
+/**
+ * "Add many" on a batch: the active students who could join it (not in it yet), the batch's course first and those in
+ * no batch next. Same students as the Add a student search (the branch's own; online students for whoever runs online).
+ */
+export async function batchCandidates(tx: Tx, actor: Actor, batchId: string): Promise<BatchCandidate[]> {
+  if (!can(actor, 'members', 'batch')) assertCan(actor, 'update', 'registration')
+  const [b] = await tx.select().from(batches).where(eq(batches.id, uuid.parse(batchId)))
+  if (!b) throw new Error('Batch not found')
+  const rows = (await tx.execute<{ id: string; reg_no: string; name: string; course: string | null; course_id: string | null; start: string | null; minutes: number | null; batches: string[] }>(sql`
+    select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, coalesce(co.title, r.custom_course_title, d.name) as course, r.course_id,
+      r.class_start_time as start, r.class_minutes_per_day as minutes,
+      array(select bt.name from batch_members bm join batches bt on bt.id = bm.batch_id where bm.registration_id = r.id and bt.deleted_at is null order by bt.name) as batches
+    from registrations r join persons p on p.id = r.person_id left join courses co on co.id = r.course_id left join departments d on d.id = r.department_id
+    where r.status = 'active' and p.deleted_at is null
+      and (app_branch() is null or r.branch_id = app_branch() or (app_batch_online() and r.id in (select app_online_students())))
+      and not exists (select 1 from batch_members bm where bm.batch_id = ${b.id} and bm.registration_id = r.id)
+    order by (r.course_id is not distinct from ${b.courseId}::uuid) desc, r.created_at desc
+    limit 500`)).rows
+  const window = { start: b.startTime ? String(b.startTime) : null, end: b.endTime ? String(b.endTime) : null }
+  return rows.map((r) => {
+    const fit = fitsBatch({ start: r.start, minutes: r.minutes }, window)
+    return {
+      registrationId: r.id, regNo: r.reg_no, name: r.name, course: r.course, sameCourse: !!b.courseId && r.course_id === b.courseId,
+      classTime: r.start ? classWindowText(r.start, r.minutes) : null, batches: r.batches, noFit: fit.ok ? null : fit.reason,
+    }
+  })
 }
 
 /** Changes (or removes) the trainer of a batch of this branch: the academic manager / branch. */

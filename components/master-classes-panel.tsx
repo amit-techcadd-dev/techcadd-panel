@@ -133,6 +133,16 @@ function McForm({ row, options, branches, isSuper, onClose, onDone }: { row: Mas
   const [count, setCount] = useState<{ total: number; sample: string[] } | null>(null)
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
+  // branches picked: only the courses with students there and the trainers who teach there (none picked: all)
+  const inBranches = (ids: string[]) => !branchIds.length || ids.some((b) => branchIds.includes(b))
+  const courseList = options.courses.filter((c) => inBranches(c.branchIds) || courseIds.includes(c.id))
+  const trainerList = options.trainers.filter((t) => inBranches(t.branchIds) || trainerIds.includes(t.id))
+  const pickBranches = (next: string[]) => {
+    setBranchIds(next)
+    const keep = (ids: string[]) => !next.length || ids.some((b) => next.includes(b))
+    setCourseIds((v) => v.filter((id) => keep(options.courses.find((c) => c.id === id)?.branchIds ?? [])))
+    setTrainerIds((v) => v.filter((id) => keep(options.trainers.find((t) => t.id === id)?.branchIds ?? [])))
+  }
   const put = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value })
   // how many students the filter picks, as it changes
   const key = JSON.stringify([branchIds, courseIds, trainerIds, statuses])
@@ -169,13 +179,13 @@ function McForm({ row, options, branches, isSuper, onClose, onDone }: { row: Mas
           <label className="full-label">About the class<textarea rows={3} value={f.about} onChange={put('about')} maxLength={3000} placeholder="What students will learn, what to bring…" /></label>
         </div>
         <h3 className="mc-sub">Which students</h3>
-        <p className="reg-note" style={{ marginTop: 0 }}>A student is picked when one of their courses matches every part below. Nothing ticked in a part = all.</p>
+        <p className="reg-note" style={{ marginTop: 0 }}>A student is picked when one of their courses matches every part below. Nothing ticked in a part = all. Tick branches first: the courses and trainers then show only those of the branches picked.</p>
         <div className="mc-picks">
           {isSuper
-            ? <MultiPick label="Branches" allWord="All branches" items={branches.map((b) => ({ id: b.id, name: b.name, hint: b.code }))} value={branchIds} onChange={setBranchIds} />
+            ? <MultiPick label="Branches" allWord="All branches" items={branches.map((b) => ({ id: b.id, name: b.name, hint: b.code }))} value={branchIds} onChange={pickBranches} />
             : <div className="mc-pick"><div className="mc-pick-head"><b>Branches</b><span>Your branch</span></div><small>A branch makes master classes for its own students.</small></div>}
-          <MultiPick label="Courses" allWord="All courses" items={options.courses.map((c) => ({ id: c.id, name: c.title, group: c.department }))} value={courseIds} onChange={setCourseIds} />
-          <MultiPick label="Trainers" allWord="All trainers" items={options.trainers.map((t) => ({ id: t.id, name: t.name, hint: t.branches }))} value={trainerIds} onChange={setTrainerIds} />
+          <MultiPick label="Courses" allWord="All courses" items={courseList.map((c) => ({ id: c.id, name: c.title, group: c.department }))} value={courseIds} onChange={setCourseIds} />
+          <MultiPick label="Trainers" allWord="All trainers" items={trainerList.map((t) => ({ id: t.id, name: t.name, hint: t.branches }))} value={trainerIds} onChange={setTrainerIds} />
         </div>
         <div className="mc-status">
           <b>Student status</b>

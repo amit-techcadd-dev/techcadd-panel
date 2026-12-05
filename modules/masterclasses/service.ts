@@ -77,18 +77,25 @@ function matchSql(f: { alias: string } | McFilter): SQL {
 // ---- the panel ---------------------------------------------------------------------------------------------------
 
 export type McOptions = {
-  courses: { id: string; title: string; department: string }[]
-  trainers: { id: string; name: string; branches: string }[]
+  /** branchIds: the branches with students in the course (the form shows only those of the branches picked) */
+  courses: { id: string; title: string; department: string; branchIds: string[] }[]
+  /** branchIds: the branches whose batches the trainer teaches */
+  trainers: { id: string; name: string; branches: string; branchIds: string[] }[]
 }
 
 /** What the filter offers: approved courses, and the trainers who teach a batch (a branch: its own). */
 export async function masterClassOptions(tx: Tx, actor: Actor): Promise<McOptions> {
   assertCan(actor, 'read', 'masterclass')
-  const courses = (await tx.execute<{ id: string; title: string; department: string }>(sql`
-    select c.id, c.title, d.name as department from courses c join departments d on d.id = c.department_id
+  const courses = (await tx.execute<{ id: string; title: string; department: string; branch_ids: string[] }>(sql`
+    select c.id, c.title, d.name as department,
+      array(select distinct r.branch_id::text from registrations r where r.course_id = c.id and r.status in ('active', 'on_hold', 'completed')) as branch_ids
+    from courses c join departments d on d.id = c.department_id
     where c.is_active and c.status = 'approved' and c.deleted_at is null and c.merged_into is null order by d.name, c.title`)).rows
-  const trainers = (await tx.execute<{ id: string; name: string; branches: string }>(sql`
-    select u.id, u.name, string_agg(distinct br.name, ', ') as branches
+    .map((c) => ({ id: c.id, title: c.title, department: c.department, branchIds: c.branch_ids }))
+    // a branch makes them for its own students: its own courses only
+    .filter((c) => isSuper(actor) || (!!actor.branchId && c.branchIds.includes(actor.branchId)))
+  const trainers = (await tx.execute<{ id: string; name: string; branches: string; branchIds: string[] }>(sql`
+    select u.id, u.name, string_agg(distinct br.name, ', ') as branches, array_agg(distinct br.id::text) as "branchIds"
     from batches bt join users u on u.id = bt.trainer_id join branches br on br.id = bt.branch_id
     where bt.deleted_at is null and bt.is_active ${isSuper(actor) ? sql`` : sql`and bt.branch_id = ${actor.branchId}::uuid`}
     group by u.id, u.name order by u.name`)).rows
