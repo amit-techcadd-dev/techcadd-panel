@@ -30,6 +30,7 @@ export const KINDS = {
   user: { table: 'users', label: 'Staff login', purge: false },
   note: { table: 'notes', label: 'Note', purge: true },
   announcement: { table: 'announcements', label: 'Announcement', purge: true },
+  master_class: { table: 'master_classes', label: 'Master class', purge: true },
 } as const
 export type Kind = keyof typeof KINDS
 const PROTECTED = ['payments', 'receipts', 'certificates', 'audit_logs']
@@ -205,6 +206,9 @@ export async function listRecycle(tx: Tx, actor: Actor): Promise<BinRow[]> {
     union all
     select 'announcement', an.id, an.title, null, b.name, an.deleted_at, u.name, an.deleted_by::text
       from announcements an left join branches b on b.id = an.branch_id left join users u on u.id = an.deleted_by where an.deleted_at is not null and ${fresh('an.deleted_at', 'an.branch_id')}
+    union all
+    select 'master_class', mc.id, mc.title, mc.instructor, b.name, mc.deleted_at, u.name, mc.deleted_by::text
+      from master_classes mc left join branches b on b.id = mc.branch_id left join users u on u.id = mc.deleted_by where mc.deleted_at is not null and ${fresh('mc.deleted_at', 'mc.branch_id')}
     order by 6 desc limit 1000`)).rows
   await showDeleted(tx, false)
   const left = (at: string) => Math.max(0, KEEP_DAYS - Math.floor((Date.now() - new Date(at).getTime()) / 864e5))

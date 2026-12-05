@@ -81,6 +81,18 @@ export const WA_MESSAGES = {
     params: ['first_name', 'course', 'cert_no', 'link'],
     maxAgeHours: 168,
   },
+  master_class: {
+    label: 'Master class invitation',
+    when: 'Send WhatsApp is pressed on a master class (Master Classes): to every student it is for, once per class',
+    covers: ['master_class'],
+    campaign: 'techcadd_master_class',
+    template: {
+      name: 'techcadd_master_class', category: 'MARKETING', language: 'en',
+      body: 'Hello {{1}},\n\nYou are invited to a techcadd Master Class!\n\nTopic: {{2}}\nBy: {{3}}\nWhen: {{4}}\nWhere: {{5}}\n\nSeats are limited. Open your student panel and press “I’m interested” to book your seat:\n{{6}}',
+    },
+    params: ['first_name', 'title', 'instructor', 'when', 'where', 'link'],
+    maxAgeHours: 24,
+  },
   lead_alert: {
     label: 'New lead alert (to staff)',
     when: 'A lead comes from a website: sent to each number under “New lead alert numbers”',

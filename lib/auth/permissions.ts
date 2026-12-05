@@ -6,7 +6,7 @@ export const RESOURCES = [
   'branch', 'user', 'role', 'catalog', 'setting',
   'call', 'enquiry', 'lead', 'weblead', 'registration', 'document', 'reglink', 'transfer', 'share', 'fee', 'receipt',
   'batch', 'attendance', 'assessment', 'teaching', 'certificate', 'internship', 'report', 'audit',
-  'expense', 'b2b', 'helpdesk', 'announcement', 'template', 'overdue', 'branchmail', 'recycle', 'broadcast', 'event', 'certdesign', 'printing', 'campus', 'collegelead', 'lettertemplate', 'classrating',
+  'expense', 'b2b', 'helpdesk', 'announcement', 'template', 'overdue', 'branchmail', 'recycle', 'broadcast', 'event', 'certdesign', 'printing', 'campus', 'collegelead', 'lettertemplate', 'classrating', 'masterclass',
   'staff', 'task', 'weeklyreport', 'kiosk', 'payroll',
 ] as const
 export type Resource = (typeof RESOURCES)[number]
@@ -191,6 +191,13 @@ const SPEC: Record<Resource, Spec> = {
   classrating: { label: 'Class ratings', about: 'The stars (and remarks) students give each day’s class from their portal.', actions: {
     read: ['See class ratings', 'See the stars and remarks students give their classes (Class Ratings page and the dashboard tile). Trainers are not given this by default: it is how head office and the branch manager hear about the classes.'],
     details: ['Ratings on the Trainers page', 'On the Trainers page, see each student’s class rating (average stars, and ratings under 4) and each trainer’s average. Does not open the Class Ratings page.'],
+  } },
+  masterclass: { label: 'Master classes', about: 'Special classes (a title, an instructor, a date and time) for the students a filter picks: by branch, course and trainer. Students see them in their portal and press “I’m interested” to book a seat.', actions: {
+    read: ['See', 'Open Master Classes: the classes, who they are for and the students who booked a seat (names, registration no, branch, course; phone numbers need “Personal details” under Registrations).'],
+    create: ['Add', 'Make a master class and pick its students (head office: any branches; a branch: its own students).'],
+    update: ['Edit', 'Change a master class, its students filter, close or reopen its booking.'],
+    delete: ['Remove', 'Take a master class down (it waits 30 days in the Recycle Bin).'],
+    whatsapp: ['Send WhatsApp', 'Send the master class invitation on WhatsApp (AiSensy) to every student it is for (each student gets it once per class).'],
   } },
   assessment: { label: 'Tests, marks & capstone', about: 'Grades, tests with marks, and the capstone project.', actions: {
     read: ['See', 'See grades and marks.'],
@@ -379,7 +386,7 @@ export const ALL_PERMS: Perm[] = RESOURCES.flatMap((r) => (ACTIONS.filter((a) =>
 export const PERM_GROUPS: { title: string; hint: string; areas: Resource[] }[] = [
   { title: 'Leads & admissions', hint: 'From the first call to an admitted student', areas: ['call', 'enquiry', 'lead', 'weblead', 'b2b', 'registration', 'document', 'reglink', 'transfer', 'share'] },
   { title: 'Fees & expenses', hint: 'Money coming in and going out', areas: ['fee', 'receipt', 'expense'] },
-  { title: 'Academics', hint: 'Classes, teaching, grades and certificates', areas: ['batch', 'attendance', 'classrating', 'assessment', 'teaching', 'certificate', 'printing', 'internship', 'lettertemplate'] },
+  { title: 'Academics', hint: 'Classes, teaching, grades and certificates', areas: ['batch', 'attendance', 'classrating', 'masterclass', 'assessment', 'teaching', 'certificate', 'printing', 'internship', 'lettertemplate'] },
   { title: 'Students & messages', hint: 'Help desk, notices, e-mail wording, the branch mailbox and bulk WhatsApp', areas: ['helpdesk', 'announcement', 'template', 'branchmail', 'broadcast'] },
   { title: 'Events & colleges', hint: 'Seminars, workshops and webinars; the colleges’ portal and the leads that come from them', areas: ['event', 'certdesign', 'campus', 'collegelead'] },
   { title: 'Administration', hint: 'People, branches and how the panel is set up', areas: ['branch', 'user', 'role', 'catalog', 'setting', 'recycle'] },
@@ -412,7 +419,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
   { key: 'branch_manager', name: 'Branch Manager', kind: 'staff', locked: false, description: 'Branch head: everything a super admin can do, inside their own branch.', perms: ALL_PERMS.filter((x) => !NOT_MANAGER.includes(x)) },
   { key: 'academic_manager', name: 'Academic Manager', kind: 'staff', locked: false, description: 'Runs the teaching side: courses, batches and their trainers, attendance, tests and capstones, syllabus and notes; requests certificates and internship letters; notices and students’ questions.', perms: [
     ...p('catalog', 'read', 'create', 'update', 'export', 'import'), ...p('registration', 'read', 'export', 'complete'), ...p('document', 'read'), ...p('transfer', 'read', 'assign', 'export'), ...p('share', 'read', 'create', 'approve', 'assign', 'delete'),
-    ...p('batch', 'read', 'all', 'create', 'update', 'members', 'trainer', 'delete', 'import', 'details'), ...p('attendance', 'read', 'create', 'update', 'import'), ...p('classrating', 'details'),
+    ...p('batch', 'read', 'all', 'create', 'update', 'members', 'trainer', 'delete', 'import', 'details'), ...p('attendance', 'read', 'create', 'update', 'import'), ...p('classrating', 'details'), ...p('masterclass', 'read', 'create', 'update', 'delete', 'whatsapp'),
     ...p('assessment', 'read', 'create', 'approve', 'delete'), ...p('teaching', 'read', 'create', 'delete'), ...p('certificate', 'read', 'create', 'export'), ...p('printing', 'read'), ...p('internship', 'read', 'create', 'update'), ...p('report', 'read', 'export'),
     ...p('event', 'read', 'create', 'update', 'delete', 'export'), ...p('certdesign', 'read', 'update'), ...p('announcement', 'read', 'create', 'delete'), ...p('helpdesk', 'read', 'update')] },
   { key: 'counselor', name: 'Counselor', kind: 'staff', locked: false, description: 'Enquiries and admissions: works their leads (handed-out, website and college ones), registers students, collects fee payments and asks accounts for fee changes; requests transfers, classes and internship letters; requests and issues certificates once accounts has cleared the fees.', perms: [
@@ -443,7 +450,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
     ...p('printing', 'read', 'update', 'complete')] },
   { key: 'trainer', name: 'Trainer', kind: 'staff', locked: false, description: 'Their own batches: classes and syllabus, notes, attendance, tests and marks, capstone sign-off and students’ project help.', perms: [
     ...p('catalog', 'read'), ...p('registration', 'read', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'), ...p('batch', 'read'), ...p('attendance', 'read', 'create'),
-    ...p('assessment', 'read', 'create', 'approve', 'delete'), ...p('teaching', 'read', 'create'), ...p('certificate', 'read', 'export'), ...p('internship', 'read'), ...p('event', 'read'), ...p('announcement', 'read')] },
+    ...p('assessment', 'read', 'create', 'approve', 'delete'), ...p('teaching', 'read', 'create'), ...p('certificate', 'read', 'export'), ...p('internship', 'read'), ...p('event', 'read'), ...p('announcement', 'read'), ...p('masterclass', 'read')] },
   { key: 'support', name: 'Support Team', kind: 'staff', locked: false, description: 'Answers questions: sees students, fees, receipts and certificates (read-only) and answers help-desk tickets.', perms: [
     ...p('catalog', 'read'), ...p('enquiry', 'read', 'export'), ...p('registration', 'read', 'money', 'export'), ...p('document', 'read'), ...p('transfer', 'read', 'export'), ...p('share', 'read'), ...p('fee', 'read', 'export'), ...p('receipt', 'read', 'print'),
     ...p('batch', 'read'), ...p('attendance', 'read'), ...p('certificate', 'read', 'export'), ...p('internship', 'read'), ...p('helpdesk', 'read', 'update'), ...p('announcement', 'read')] },
@@ -454,7 +461,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
     ...p('catalog', 'read'), ...p('call', 'read', 'create', 'update', 'followup', 'export'), ...p('enquiry', 'read', 'create', 'update', 'fee', 'followup', 'status', 'export'), ...p('reglink', 'read', 'create'), ...p('event', 'read'), ...p('announcement', 'read')] },
   { key: 'virtual_academic_manager', name: 'Online Academic Manager', kind: 'staff', locked: false, noBranch: true, description: 'Runs the teaching side for online students across all branches: courses, batches and their trainers, attendance, tests, syllabus and notes; requests certificates and internship letters; can access trainers at any centre and take classes when a batch is running.', perms: [
     ...p('catalog', 'read', 'create', 'update', 'export', 'import'), ...p('registration', 'read', 'export', 'complete', 'modeonline'), ...p('document', 'read'), ...p('transfer', 'read', 'assign', 'export'), ...p('share', 'read', 'create', 'approve', 'assign', 'delete'),
-    ...p('batch', 'read', 'all', 'online', 'create', 'update', 'members', 'trainer', 'delete', 'import', 'details'), ...p('attendance', 'read', 'create', 'update', 'import'), ...p('classrating', 'details'),
+    ...p('batch', 'read', 'all', 'online', 'create', 'update', 'members', 'trainer', 'delete', 'import', 'details'), ...p('attendance', 'read', 'create', 'update', 'import'), ...p('classrating', 'details'), ...p('masterclass', 'read'),
     ...p('assessment', 'read', 'create', 'approve', 'delete'), ...p('teaching', 'read', 'create', 'delete'), ...p('certificate', 'read', 'create', 'export'), ...p('printing', 'read'), ...p('internship', 'read', 'create', 'update'), ...p('report', 'read', 'export'),
     ...p('event', 'read', 'create', 'update', 'delete', 'export'), ...p('certdesign', 'read', 'update'), ...p('announcement', 'read', 'create', 'delete'), ...p('helpdesk', 'read', 'update')] },
   { key: 'campus_coordinator', name: 'Campus Coordinator', kind: 'staff', locked: false, noBranch: true, description: 'Works with colleges (Campus Connect): verifies college sign-ups, answers their bookings and messages, assigns the team, runs the seminars and adds the college leads they bring.', perms: [

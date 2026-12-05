@@ -1988,6 +1988,32 @@ html:has(.sp) { scroll-behavior: smooth; }
 .an-head h2 svg { color: var(--indigo); }
 .an-head small { color: var(--muted); font-size: 12px; }
 .an-body { margin: 10px 0 0; color: var(--text); font-size: 14px; white-space: pre-line; }
+/* ===== Master Classes (panel) ===== */
+.mc-card .an-head small { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 3px; }
+.mc-card .an-head h2 .status-badge { margin-left: 6px; font-size: 11px; }
+.mc-for { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); color: var(--muted); font-size: 12.5px; }
+.mc-for b { color: var(--ink); font-weight: 600; }
+.mc-for a { color: var(--indigo); word-break: break-all; }
+.mc-sub { margin: 18px 0 4px; font-size: 14px; color: var(--ink); }
+.mc-picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 900px) { .mc-picks { grid-template-columns: 1fr; } }
+.mc-pick { display: grid; gap: 6px; align-content: start; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: #fbfcff; min-width: 0; }
+.mc-pick-head { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.mc-pick-head span { color: var(--muted); font-size: 12px; }
+.mc-pick-head .link-button { margin-left: auto; font-size: 12px; }
+.mc-search { display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--faint); }
+.mc-search input { flex: 1; height: 30px; border: 0 !important; outline: 0; box-shadow: none !important; padding: 0; font-size: 13px; background: transparent; }
+.mc-pick-list { max-height: 210px; overflow: auto; display: grid; gap: 1px; }
+.mc-pick-list label { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--text); cursor: pointer; }
+.mc-pick-list label:hover { background: var(--tint); }
+.mc-pick-list label input, .mc-status label input { width: auto; margin: 0; }
+.mc-pick-list label small { color: var(--faint); }
+.mc-pick-list .mc-pick-group { font-weight: 700; color: var(--ink); }
+.mc-pick-list .in-group { padding-left: 22px; }
+.mc-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 12px; font-size: 13px; }
+.mc-status label { display: flex; align-items: center; gap: 6px; font-weight: 500; }
+.mc-count { display: flex; align-items: center; gap: 6px; margin: 12px 0 0; padding: 8px 12px; border-radius: 10px; background: #eef2ff; color: #3730a3; font-size: 13px; }
+
 
 /* ===== Syllabus editor (Courses → Syllabus) ===== */
 .syl-rows { display: grid; gap: 6px; max-height: 52vh; overflow-y: auto; padding-right: 4px; }
@@ -2232,6 +2258,21 @@ div.tp-roll-who { cursor: default; }
 .pt-offer p { margin: 4px 0 0; color: var(--pt-text); font-size: 13px; font-style: italic; }
 .pt-help-act { display: flex; gap: 14px; flex-wrap: wrap; }
 .pt-link.muted { color: var(--pt-muted); }
+/* master classes (portal) */
+.pt-card-head .pt-link { margin-top: 0; color: var(--pt-indigo); }
+.pt-mc-list { display: grid; gap: 10px; }
+.pt-mc { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding: 14px; border: 1px solid var(--pt-line); border-radius: 14px; background: #fff; }
+.pt-mc.booked { border-color: #bbf7d0; background: #f6fef9; }
+.pt-mc.over { opacity: .6; }
+.pt-mc-txt { display: grid; gap: 3px; min-width: 0; }
+.pt-mc-txt strong { color: var(--pt-ink); font-size: 14.5px; }
+.pt-mc-txt small { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--pt-muted); font-size: 12px; }
+.pt-mc-txt p { margin: 4px 0 0; color: var(--pt-ink); font-size: 13px; white-space: pre-line; }
+.pt-mc-link { display: inline-flex; align-items: center; gap: 5px; width: fit-content; margin-top: 4px; color: var(--pt-indigo); font-size: 13px; font-weight: 700; }
+.pt-mc-act { display: grid; justify-items: end; gap: 4px; }
+.pt-mc-act .pt-link { margin-top: 0; color: var(--pt-muted); font-size: 12px; }
+@media (max-width: 640px) { .pt-mc { grid-template-columns: auto 1fr; } .pt-mc-act { grid-column: 1 / -1; justify-items: stretch; } .pt-mc-act .pt-btn { width: 100%; } }
+
 .pt-pop-bg { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 16px; background: #060a3070; backdrop-filter: blur(3px); animation: pt-fade .2s ease both; }
 .pt-pop { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; padding: 22px; border-radius: 24px; background: #f4f5fb; box-shadow: 0 30px 80px -30px #060a30; animation: pt-up .25s ease both; }
 .pt-pop-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }

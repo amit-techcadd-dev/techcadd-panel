@@ -60,3 +60,42 @@ export const announcements = pgTable('announcements', {
   deletedBy: uuid('deleted_by').references(() => users.id),
 },
   (t) => [index('announcements_branch_idx').on(t.branchId, t.createdAt)])
+
+// Master classes (migration 0178): a special class for the students a filter picks (branches, courses, trainers;
+// empty = every one). They see it in their portal and press "I'm interested" (a seat); the invitation goes on WhatsApp.
+export const masterClasses = pgTable('master_classes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  branchId: uuid('branch_id').references(() => branches.id), // who made it: null = head office
+  title: text('title').notNull(),
+  instructor: text('instructor').notNull(),
+  about: text('about'),
+  startsAt: timestamp('starts_at', { withTimezone: true }).notNull(),
+  durationMin: integer('duration_min').notNull().default(60),
+  mode: text('mode').$type<'online' | 'offline' | 'hybrid'>().notNull().default('online'),
+  venue: text('venue'),
+  link: text('link'),
+  seats: integer('seats'),
+  branchIds: uuid('branch_ids').array().notNull().default(sql`'{}'`),
+  courseIds: uuid('course_ids').array().notNull().default(sql`'{}'`),
+  trainerIds: uuid('trainer_ids').array().notNull().default(sql`'{}'`),
+  statuses: text('statuses').array().notNull().default(sql`'{active,on_hold}'`),
+  isOpen: boolean('is_open').notNull().default(true),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  sentCount: integer('sent_count').notNull().default(0),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+  deletedBy: uuid('deleted_by').references(() => users.id),
+},
+  (t) => [index('master_classes_starts_idx').on(t.startsAt), index('master_classes_branch_idx').on(t.branchId, t.startsAt)])
+
+export const masterClassSeats = pgTable('master_class_seats', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  masterClassId: uuid('master_class_id').notNull().references(() => masterClasses.id, { onDelete: 'cascade' }),
+  branchId: uuid('branch_id').notNull().references(() => branches.id),
+  personId: uuid('person_id').notNull().references(() => persons.id),
+  registrationId: uuid('registration_id').notNull().references(() => registrations.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+},
+  (t) => [uniqueIndex('master_class_seats_uq').on(t.masterClassId, t.personId), index('master_class_seats_branch_idx').on(t.branchId), index('master_class_seats_person_idx').on(t.personId)])

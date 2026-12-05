@@ -3,7 +3,7 @@ import type { Action, Resource } from '@/lib/auth/permissions'
 
 type Ok = (a: Action, r: Resource) => boolean
 export type ModuleKey =
-  | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Class Management' | 'Trainers' | 'Class Ratings' | 'Project Help' | 'Trainer Requests' | 'Random Call' | 'Leads' | 'Web Leads' | 'B2B Partners' | 'Lead Categories' | 'Transferred Leads' | 'Team Progress' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students' | 'Student Requests'
+  | 'Dashboard' | 'Overdues' | 'My Tickets' | 'My Classes' | 'Class Management' | 'Trainers' | 'Class Ratings' | 'Master Classes' | 'Project Help' | 'Trainer Requests' | 'Random Call' | 'Leads' | 'Web Leads' | 'B2B Partners' | 'Lead Categories' | 'Transferred Leads' | 'Team Progress' | 'Enquiry' | 'Registration' | 'Enquiry Update' | 'My Leads' | 'Lead Distribution' | 'Transfers' | 'Shared Students' | 'Student Requests'
   | 'Fees' | 'Collection' | 'Expenses' | 'Students' | 'Batches' | 'Courses' | 'Reports' | 'Graphs' | 'Compare' | 'Leaderboards' | 'Calendar' | 'Certificate Requests' | 'Issue Certificate' | 'Print Certificates' | 'Internship Requests' | 'Internship Complete' | 'Letter Templates' | 'Seminars & Workshops' | 'Campus Connect' | 'College Leads' | 'Certificate Designs' | 'Course Categories' | 'Help Desk' | 'Announcements' | 'Message Templates' | 'Bulk WhatsApp' | 'Users & Staff' | 'Roles & Permissions' | 'Branches' | 'Logs' | 'Sign-in Security' | 'Recycle Bin' | 'Money Check' | 'Old System Import' | 'Bulk Upload' | 'Settings'
   | 'My HR' | 'My Weekly Report' | 'Tasks' | 'Weekly Reports' | 'Employees' | 'Staff Attendance' | 'Leaves' | 'Payroll' | 'Teams' | 'Face Enrolment' | 'Tablet Requests' | 'Late Rules'
 
@@ -26,6 +26,8 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   // the academic managers: students (total / active / online / on hold / taking classes) and each trainer's students in full
   { key: 'Trainers', path: '/trainers', group: 'Teaching', allowed: (ok) => ok('details', 'batch') },
   { key: 'Class Ratings', path: '/class-ratings', group: 'Teaching', allowed: (ok) => ok('read', 'classrating') },
+  // special classes for the students a filter picks (branches, courses, trainers); students book a seat from their portal
+  { key: 'Master Classes', path: '/master-classes', group: 'Teaching', allowed: (ok) => ok('read', 'masterclass') },
   { key: 'Project Help', path: '/project-help', group: 'Teaching', allowed: (ok) => ok('read', 'teaching') },
   // what trainers ask about a student: a new class time (the counselor approves) and "course complete" (to the academic manager and the counselor)
   { key: 'Trainer Requests', path: '/trainer-requests', group: 'Teaching', allowed: (ok) => ok('update', 'registration') || ok('all', 'batch') || ok('read', 'teaching') },
@@ -127,6 +129,7 @@ export const ABOUT: Record<ModuleKey, string> = {
   'My Tickets': 'Tickets you raised to your branch manager or head office, and tickets given to you.',
   'My Classes': 'The batches you teach: mark today’s class, tick the syllabus, give marks and share notes.',
   'Class Ratings': 'The stars and remarks students give each day’s class (under 4 stars always with a remark).',
+  'Master Classes': 'Special classes with a title, instructor, date and link, for the students you pick by branch, course and trainer. Students press “I’m interested” in their portal; send the invitation on WhatsApp.',
   Batches: 'Make batches, set their trainer, days and time, and put students in them with the day they join.',
   Trainers: 'Students (total, active, online, on hold, taking classes) and each trainer’s students: syllabus %, attendance %, ratings and flags.',
   'Class Management': 'The batches other trainers teach: attendance, syllabus, tests and marks, notes and capstone approval.',

@@ -12,10 +12,11 @@ import { InstallBanner, InstallCard } from '@/components/install-app'
 import { useSearchParams } from 'next/navigation'
 import {
   ArrowRight, Award, Download, BadgeCheck, BookMarked, BookOpen, Briefcase, ExternalLink, HandHelping, Link2, CalendarCheck, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock,
-  FileText, GraduationCap, Home, IdCard, LifeBuoy, LogOut, Mail, MapPin, Megaphone, MoreHorizontal, Phone, Pin, Printer, Receipt,
-  Send, ShieldCheck, Smartphone, Sparkles, Star, User, Wallet, X, Lock } from 'lucide-react'
+  FileText, GraduationCap, Home, IdCard, LifeBuoy, LogOut, Mail, MapPin, Megaphone, MoreHorizontal, Phone, Pin, Presentation, Printer, Receipt,
+  Send, ShieldCheck, Smartphone, Sparkles, Star, User, Users, Video, Wallet, X, Lock } from 'lucide-react'
 import { askHelpAction, chooseHelperAction, closeHelpAction, closeTicketAction, markMyTopicsAction, raiseTicketAction, rateMyClassAction, replyTicketAction, requestCertificateAction, submitMyProjectAction, ticketMessagesAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
+import { bookMasterClassAction } from '@/app/master-class-actions'
 import { ChangePasswordForm } from '@/components/change-password'
 import { Err } from '@/components/modal'
 import { PortalProfile } from '@/components/portal-profile'
@@ -27,6 +28,7 @@ import { namedProject } from '@/lib/project-title'
 import type { Announcement, TicketMessage, TicketRow } from '@/modules/support/service'
 import type { HelpRequest, NoteRow } from '@/modules/teaching/service'
 import type { MyRating } from '@/modules/academics/class-ratings'
+import type { MyMasterClass } from '@/modules/masterclasses/service'
 import { useNavRouter } from '@/components/nav-progress'
 
 const inr = (paise: number) => '₹' + Math.round(paise / 100).toLocaleString('en-IN')
@@ -39,13 +41,13 @@ const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).filter(Boolean).
 const pctOf = (a: number, b: number) => (b > 0 ? Math.max(0, Math.min(100, Math.round((a / b) * 100))) : 0)
 
 const TABS = [
-  ['home', 'Home', Home], ['course', 'My course', BookOpen], ['learn', 'Syllabus & notes', BookMarked], ['fees', 'Fees', Wallet], ['attendance', 'Attendance', CalendarCheck],
+  ['home', 'Home', Home], ['course', 'My course', BookOpen], ['learn', 'Syllabus & notes', BookMarked], ['masterclass', 'Master classes', Presentation], ['fees', 'Fees', Wallet], ['attendance', 'Attendance', CalendarCheck],
   ['grades', 'Grades', Award], ['documents', 'Documents', FileText], ['interview', 'Interview prep', Briefcase], ['help', 'Help desk', LifeBuoy], ['trainer', 'Ask a trainer', HandHelping], ['account', 'Account', User],
 ] as const
 type Tab = (typeof TABS)[number][0]
 const BOTTOM: Tab[] = ['home', 'course', 'fees', 'attendance']
 const SUBTITLE: Record<Tab, string> = {
-  home: 'Your day at a glance', course: 'Your course, batch and trainer', learn: 'What you have covered, and your trainer’s notes', fees: 'What you paid and what is next', attendance: 'Every class, day by day',
+  home: 'Your day at a glance', course: 'Your course, batch and trainer', learn: 'What you have covered, and your trainer’s notes', masterclass: 'Special classes for your course: book your seat', fees: 'What you paid and what is next', attendance: 'Every class, day by day',
   grades: 'Tests, assignments and your project', documents: 'ID card, certificate and letters', interview: 'Practise, polish your resume and get job-ready', help: 'Ask your branch anything', trainer: 'Project or study help from any trainer', account: 'Your details and password',
 }
 
@@ -55,6 +57,8 @@ type Props = {
   notes: NoteRow[]; help: HelpRequest[]; helpKinds: { key: string; label: string }[]
   /** today's class ratings already given (one per course) */
   ratings?: MyRating[]
+  /** the master classes picked for this student (from yesterday on) */
+  masterClasses?: MyMasterClass[]
 }
 
 export function StudentPortal(p: Props) {
@@ -78,7 +82,8 @@ export function StudentPortal(p: Props) {
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 6000); return () => clearTimeout(t) }, [toast])
   const answered = p.tickets.filter((t) => t.status === 'answered').length
   const offered = p.help.filter((h) => h.status === 'open' && h.offers.length > 0).length // trainers offered: the student picks one
-  const badge = (k: Tab) => { const c = k === 'help' ? answered : k === 'trainer' ? offered : 0; return c > 0 ? <b className="pt-badge">{c}</b> : null }
+  const invites = (p.masterClasses ?? []).filter((m) => !m.over && !m.booked && m.open && m.seatsLeft !== 0).length // master classes not booked yet
+  const badge = (k: Tab) => { const c = k === 'help' ? answered : k === 'trainer' ? offered : k === 'masterclass' ? invites : 0; return c > 0 ? <b className="pt-badge">{c}</b> : null }
   const current = TABS.find((t) => t[0] === tab)!
   const avatar = (cls = '') => p.profile?.photoId
     ? <img src={`/documents/${p.profile.photoId}`} alt="" className={`pt-avatar ${cls}`} />
@@ -138,6 +143,7 @@ export function StudentPortal(p: Props) {
               {tab === 'home' && <HomeTab p={p} s={s} item={item} go={go} say={say} />}
               {tab === 'course' && <CourseTab s={s} />}
               {tab === 'learn' && <LearnTab s={s} notes={p.notes} />}
+              {tab === 'masterclass' && <MasterClassTab list={p.masterClasses ?? []} say={say} />}
               {tab === 'fees' && <FeesTab s={s} item={item} />}
               {tab === 'attendance' && <AttendanceTab s={s} min={item.cert?.eligibility.minAttendancePct ?? 80} />}
               {tab === 'grades' && <GradesTab s={s} say={say} />}
@@ -154,7 +160,7 @@ export function StudentPortal(p: Props) {
       {/* bottom bar (phone) */}
       <nav className="pt-bottom" aria-label="Portal sections">
         {BOTTOM.map((k) => { const [, l, I] = TABS.find((t) => t[0] === k)!; return <button key={k} type="button" className={tab === k ? 'on' : ''} onClick={() => go(k)}><I size={20} /><span>{k === 'course' ? 'Course' : l}</span></button> })}
-        <button type="button" className={!BOTTOM.includes(tab) ? 'on' : ''} onClick={() => setMore(true)}><MoreHorizontal size={20} /><span>More</span>{answered + offered > 0 && <b className="pt-badge dot" />}</button>
+        <button type="button" className={!BOTTOM.includes(tab) ? 'on' : ''} onClick={() => setMore(true)}><MoreHorizontal size={20} /><span>More</span>{answered + offered + invites > 0 && <b className="pt-badge dot" />}</button>
       </nav>
       {/* the student's birthday: balloons, confetti and a card (a small pill brings it back once closed) */}
       <BirthdayCelebration birthday={p.profile?.birthday} />
@@ -321,6 +327,11 @@ function HomeTab({ p, s, item, go, say }: { p: Props; s: Study; item: PortalItem
           <Card title="Notice board" icon={Megaphone} aside={p.announcements.length ? <Pill tone="indigo">{p.announcements.length} new</Pill> : undefined}>
             <Notices list={p.announcements} />
           </Card>
+          {(p.masterClasses ?? []).some((m) => !m.over) && (
+            <Card title="Master classes for you" icon={Presentation} aside={<button type="button" className="pt-link" onClick={() => go('masterclass')}>See all <ArrowRight size={13} /></button>}>
+              <div className="pt-mc-list">{(p.masterClasses ?? []).filter((m) => !m.over).slice(0, 2).map((m) => <MasterClassItem key={m.id} m={m} say={say} />)}</div>
+            </Card>
+          )}
         </div>
         <Card title="Quick actions" icon={Sparkles} className="pt-col-side">
           <div className="pt-actions">
@@ -369,6 +380,55 @@ function Notices({ list }: { list: Announcement[] }) {
           {open === a.id && <p>{a.body}</p>}
         </div>
       ))}
+    </div>
+  )
+}
+
+// ---- Master classes
+
+const mcWhen = (iso: string) => new Date(iso).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
+
+function MasterClassTab({ list, say }: { list: MyMasterClass[]; say: (m: string) => void }) {
+  const coming = list.filter((m) => !m.over), over = list.filter((m) => m.over)
+  return (
+    <Card title="Master classes" icon={Presentation} aside={coming.length ? <Pill tone="indigo">{coming.length} coming up</Pill> : undefined}>
+      {!coming.length && !over.length
+        ? <Empty icon={Presentation} title="No master class right now" text="Special classes for your course (by experts and trainers) show up here. Press “I’m interested” to book your seat." />
+        : <div className="pt-mc-list">{[...coming, ...over].map((m) => <MasterClassItem key={m.id} m={m} say={say} full />)}</div>}
+    </Card>
+  )
+}
+
+/** One master class: when, who, where, and "I'm interested" (book a seat) or the seat booked (with the online link). */
+function MasterClassItem({ m, say, full }: { m: MyMasterClass; say: (m: string) => void; full?: boolean }) {
+  const [pending, start] = useTransition()
+  const [err, setErr] = useState('')
+  const book = (on: boolean) => start(async () => {
+    setErr('')
+    const r = await bookMasterClassAction(m.id, on)
+    if (!r.ok) return setErr(r.error)
+    say(on ? `Seat booked for “${m.title}”. See you there!` : 'Your seat is cancelled')
+  })
+  const full_ = m.seatsLeft === 0 && !m.booked
+  return (
+    <div className={`pt-mc${m.booked ? ' booked' : ''}${m.over ? ' over' : ''}`}>
+      <span className="pt-date"><b>{new Date(m.startsAt).toLocaleDateString('en-IN', { day: 'numeric', timeZone: 'Asia/Kolkata' })}</b><small>{new Date(m.startsAt).toLocaleDateString('en-IN', { month: 'short', timeZone: 'Asia/Kolkata' })}</small></span>
+      <div className="pt-mc-txt">
+        <strong>{m.title}</strong>
+        <small><User size={12} /> {m.instructor} · <Clock size={12} /> {mcWhen(m.startsAt)} · {m.durationMin} min</small>
+        <small>{m.mode === 'offline' ? <><MapPin size={12} /> {m.venue}</> : m.mode === 'hybrid' ? <><MapPin size={12} /> {m.venue} or <Video size={12} /> online</> : <><Video size={12} /> Online</>}
+          {m.seatsLeft != null && !m.over && <> · <Users size={12} /> {m.seatsLeft} seat{m.seatsLeft === 1 ? '' : 's'} left</>}</small>
+        {full && m.about && <p>{m.about}</p>}
+        {m.booked && m.link && !m.over && <a className="pt-mc-link" href={m.link} target="_blank" rel="noreferrer"><Video size={13} /> {m.live ? 'Join now' : 'Class link'} <ExternalLink size={12} /></a>}
+        <Err msg={err} />
+      </div>
+      <div className="pt-mc-act">
+        {m.over ? <Pill tone="grey">{m.booked ? 'You booked · over' : 'Over'}</Pill>
+          : m.booked ? <><Pill tone="green"><Check size={12} /> Seat booked</Pill><button type="button" className="pt-link" disabled={pending} onClick={() => book(false)}>Cancel seat</button></>
+            : !m.open ? <Pill tone="amber">Booking closed</Pill>
+              : full_ ? <Pill tone="red">Seats full</Pill>
+                : <button type="button" className="pt-btn" disabled={pending} onClick={() => book(true)}><Star size={14} /> {pending ? 'Booking…' : 'I’m interested'}</button>}
+      </div>
     </div>
   )
 }

@@ -2,7 +2,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import {
   AlertTriangle, ArrowRight, Award, BadgeCheck, BookMarked, BookOpen, Briefcase, CalendarCheck, Camera, Check, ClipboardList, FileText, HandHelping,
-  Home, IdCard, KeyRound, LifeBuoy, Link2, LogIn, Mail, MailCheck, ShieldCheck, Smartphone, User, Wallet,
+  Home, IdCard, KeyRound, LifeBuoy, Link2, LogIn, Mail, MailCheck, Presentation, ShieldCheck, Smartphone, User, Wallet,
 } from 'lucide-react'
 import { LANDING_CSS, LandingNav } from '@/components/landing'
 
@@ -36,6 +36,7 @@ const TABS: { icon: typeof Home; name: string; sub: string; items: string[] }[] 
     'Tiles for Attendance, Fees due, Grades and Certificate (Issued / Requested / Ready / In progress).',
     'Up next: your next class, today’s topic and your next instalment. A red alert shows if a payment is overdue.',
     'Notice board: announcements from your branch (pinned ones first).',
+    'Master classes for you: the next special classes for your course, with the “I’m interested” button.',
     'Quick actions: ID card, Receipts, Attendance, Grades, Certificate, Get help, Interview prep.',
     'Rate today’s class (1 to 5 stars). Below 4 stars, write what went wrong. The rating goes to your branch manager, not to your trainer, and you can change it the same day.',
   ] },
@@ -50,6 +51,12 @@ const TABS: { icon: typeof Home; name: string; sub: string; items: string[] }[] 
     'A topic shows “Complete · locked” once both you and your trainer have ticked it.',
     'Syllabus PDF: download it when your course has one.',
     'Notes from your trainer: links (Open) and files (File).',
+  ] },
+  { icon: Presentation, name: 'Master classes', sub: 'Special classes for your course: book your seat', items: [
+    'Special classes by experts and trainers, picked for your branch, course or trainer: the title, who takes it, the date and time, and where (online or at the branch).',
+    'Press “I’m interested” to book your seat. “Seat booked” shows once it is yours; “Cancel seat” gives it back (until the class starts).',
+    'An online class shows its link once you have booked; it says “Join now” from 15 minutes before the start.',
+    'Some classes have limited seats (“seats left”); “Booking closed” or “Seats full” means no more bookings. You may also get the invitation on WhatsApp.',
   ] },
   { icon: Wallet, name: 'Fees', sub: 'What you paid and what is next', items: [
     'Total fees, Paid and Balance.',
