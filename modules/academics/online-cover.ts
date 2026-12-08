@@ -15,7 +15,10 @@ export async function onlineCovered(tx: Tx, branchId: string | null | undefined)
 
 /** May this person change online batches / online students of this branch? */
 export async function runsOnline(tx: Tx, actor: Actor, branchId: string | null | undefined): Promise<boolean> {
-  if (actor.role === 'super_admin' || can(actor, 'online', 'batch')) return true
+  if (actor.role === 'super_admin') return true
+  // the Online Academic Manager: the branches picked on their login (none = every branch), and their own (where
+  // the online batches they make are kept)
+  if (can(actor, 'online', 'batch')) return !actor.onlineBranches?.length || !branchId || branchId === actor.branchId || actor.onlineBranches.includes(branchId)
   return !(await onlineCovered(tx, branchId))
 }
 

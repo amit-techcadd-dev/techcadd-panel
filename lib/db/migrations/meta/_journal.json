@@ -1401,6 +1401,13 @@
       "when": 1799654400000,
       "tag": "0178_master_classes",
       "breakpoints": true
+    },
+    {
+      "idx": 200,
+      "version": "7",
+      "when": 1799740800000,
+      "tag": "0179_online_manager_branches",
+      "breakpoints": true
     }
   ]
 }

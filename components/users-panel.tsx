@@ -23,7 +23,7 @@ import { UsersBulk, useBulkAllowed } from '@/components/list-bulk'
 import { bulkDeleteUsersAction } from '@/app/bulk-actions'
 
 /** A role this viewer may hand out (computed on the server: no privilege escalation). */
-export type RoleOpt = { key: string; name: string; kind: string; description: string | null; grantable: boolean; /** works without a branch */ noBranch?: boolean }
+export type RoleOpt = { key: string; name: string; kind: string; description: string | null; grantable: boolean; /** works without a branch */ noBranch?: boolean; /** runs online batches (Online students): head office picks its branches */ online?: boolean }
 
 export function UsersPanel({ rows, hr = [], hrCan, today = '', roles, branches, isSuper, canCreate, canStaffLogins = canCreate, canPartner = false, canHr = false, canHrRoles = false, canLeave = false, canPay = false, openAdd = false, presetCard = '', canEdit, can = { roles: canEdit, password: canEdit, status: canEdit, delete: canEdit }, canBranches, currentUserId, actingBranchId, canProfile = false, notify }: {
   /** "See staff performance": the name opens the person's page */
@@ -109,7 +109,7 @@ export function UsersPanel({ rows, hr = [], hrCan, today = '', roles, branches, 
                   {picks && <SelectTd sel={sel} id={u.id} label={u.name} disabled={!sel.canPick(u)} />}
                   <td>{canProfile && !u.roles.includes('student') ? <Link href={`/users/${u.id}`} prefetch={false} className="lead-name-link" title="Open: everything this person did (leads, admissions, classes, students…)"><strong>{u.name}</strong></Link> : <strong>{u.name}</strong>}{u.phone && <small style={{ display: 'block' }}>{u.phone}</small>}</td>
                   <td>{u.email}</td>
-                  <td style={{ whiteSpace: 'normal', maxWidth: 260 }}>{u.roles.map(label).join(', ')}</td>
+                  <td style={{ whiteSpace: 'normal', maxWidth: 260 }}>{u.roles.map(label).join(', ')}{u.roles.some((k) => roles.find((r) => r.key === k)?.online) && <small style={{ display: 'block', marginTop: 3 }} title="The branches whose online students and trainers this person looks after">Online for: {u.onlineBranchIds.length ? u.onlineBranchIds.map((id) => branches.find((b) => b.id === id)?.code ?? 'other').join(', ') : 'all branches'}</small>}</td>
                   {showHr && <td style={{ whiteSpace: 'normal', maxWidth: 220 }}>{(() => { const e = hrOf.get(u.id); return e ? (<div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
                     <div><strong className="mono">{e.empCode}</strong>{e.headOffice && <span className="status-badge status-blue" style={{ marginLeft: 6 }} title="Core employee: under head office (leaves, corrections and pay are head office’s)">Core</span>}{e.isManager && <span className="status-badge status-slate" style={{ marginLeft: 6 }} title="Manager: gives tasks to the staff of every branch">Manager</span>}{e.cardUid ? <small style={{ display: 'block' }} className="mono">Card {e.cardUid}</small> : <small style={{ display: 'block', color: '#b45309' }}>No card</small>}<small style={{ display: 'block' }}>{formatShift({ start: e.shiftStart, end: e.shiftEnd })}{e.designation ? ` · ${e.designation}` : ''}</small></div>
                     {hrCan && (hrCan.update || hrCan.leave || hrCan.pii) && <button type="button" className="filter-button icon-only" title="Employee details: code, card, shift, dates, personal file" aria-label={`Employee details of ${u.name}`} onClick={() => setHrEdit(e)}><IdCard size={14} /></button>}
@@ -183,6 +183,24 @@ function RolePicks({ roles, picked, setPicked }: { roles: RoleOpt[]; picked: str
   )
 }
 
+/** Online Academic Manager: the branches whose online students (and their trainers) they look after; none = every branch. */
+function OnlineBranches({ branches, value, onChange }: { branches: { id: string; code: string; name: string }[]; value: string[]; onChange: (v: string[]) => void }) {
+  const flip = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id])
+  return (
+    <div style={{ gridColumn: '1 / -1', marginTop: 12, padding: 12, borderRadius: 10, background: '#eef2ff', border: '1px solid #c7d2fe' }}>
+      <span><strong>Online manager for</strong> <small className="section-hint">{value.length ? `${value.length} branch${value.length === 1 ? '' : 'es'}: only their online students and trainers are shown` : 'All branches: every online student and trainer'}</small></span>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 6, marginTop: 8 }}>
+        <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 11, fontWeight: 600 }}><input type="checkbox" checked={!value.length} onChange={() => onChange([])} />All branches</label>
+        {branches.map((b) => (
+          <label key={b.id} title={b.name} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 11, fontWeight: 500 }}>
+            <input type="checkbox" checked={value.includes(b.id)} onChange={() => flip(b.id)} />{b.name}{b.code ? ` (${b.code})` : ''}
+          </label>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated, canStaffLogins = true, startAsEmployee = false, canHr = false, canLeave = false, canPay = false, presetCard = '' }: {
   roles: RoleOpt[]; branches: { id: string; code: string; name: string }[]; isSuper: boolean; defaultBranch: string | null
   onClose: () => void; onCreated: (c: NewMember) => void
@@ -206,6 +224,8 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
   const [pay, setPay] = useState<Record<SalaryKey, string>>({ total: '', basic: '', hra: '', conveyance: '', fuel: '', allowances: '', pf: '', esi: '', profTax: '', tds: '' })
   const [payMode, setPayMode] = useState('bank')
   const superPicked = picked.some((k) => roles.find((r) => r.key === k)?.kind === 'super')
+  const [onlineFor, setOnlineFor] = useState<string[]>([])
+  const onlinePicked = isSuper && !superPicked && picked.some((k) => roles.find((r) => r.key === k)?.online)
   // only roles that work without a branch (Campus Coordinator…): the branch is optional
   const branchFree = picked.length > 0 && picked.every((k) => roles.find((r) => r.key === k)?.noBranch)
   function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -228,7 +248,7 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
     const salary = isEmp && canPay && (pay.total || earn) ? { basic: n('basic'), hra: n('hra'), conveyance: n('conveyance'), fuel: n('fuel'), allowances: n('allowances'), pf: n('pf'), esi: n('esi'), profTax: n('profTax'), tds: n('tds'), payMode: payMode as 'bank' | 'cash' | 'upi' | 'cheque' } : null
     if (salary && pay.total && Math.round(n('total')) !== Math.round(earn)) return setError(`Salary: the parts add up to ₹${earn.toLocaleString('en-IN')}, not the total ₹${n('total').toLocaleString('en-IN')}. Press “Split the total” or correct a part.`)
     start(async () => {
-      const res = await createUserAction({ name: String(fd.get('name') ?? ''), email: String(fd.get('email') ?? ''), phone: String(fd.get('phone') ?? '') || null, roles: picked, branchId: String(fd.get('branch') ?? '') || null }, hr, salary)
+      const res = await createUserAction({ name: String(fd.get('name') ?? ''), email: String(fd.get('email') ?? ''), phone: String(fd.get('phone') ?? '') || null, roles: picked, branchId: String(fd.get('branch') ?? '') || null, onlineBranchIds: onlinePicked ? onlineFor : [] }, hr, salary)
       if (!res.ok) return setError(res.error)
       onCreated(res.data!)
     })
@@ -246,6 +266,7 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
             <label key="branch">Branch / centre<span className="required-mark">*</span><select name="branch" required defaultValue={defaultBranch ?? ''}><option value="" disabled>Select branch</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</select></label>
           ))}
           {canStaffLogins ? <RolePicks roles={roles} picked={picked} setPicked={setPicked} /> : <p className="subheading" style={{ gridColumn: '1 / -1' }}>Role: <strong>Employee</strong> (their own attendance, leaves, tasks and weekly report). Other roles are given by someone who may add staff.</p>}
+          {onlinePicked && <OnlineBranches branches={branches} value={onlineFor} onChange={setOnlineFor} />}
         </div>
         {partner && (
           <fieldset className="form-grid" style={{ marginTop: 14, border: '1px solid var(--line, #e5e7eb)', borderRadius: 12, padding: '10px 14px' }}>
@@ -293,6 +314,9 @@ function RolesForm({ user, roles, branches = [], onClose, onDone }: { user: Staf
   // a login without a branch (head office) given a role that needs one: pick the branch they work in, saved with the roles
   const needing = user.branchId ? [] : picked.map((k) => shown.find((r) => r.key === k)).filter((r): r is RoleOpt => !!r && r.kind !== 'super' && !r.noBranch)
   const askBranch = needing.length > 0
+  // head office: the branches of an Online Academic Manager
+  const [onlineFor, setOnlineFor] = useState<string[]>(user.onlineBranchIds)
+  const onlinePicked = branches.length > 0 && picked.some((k) => shown.find((r) => r.key === k)?.online)
   return (
     <Modal title={`Roles · ${user.name}`} onClose={onClose}>
       <p className="section-hint" style={{ margin: '-8px 0 12px' }}>Changes apply on their next click; no need to sign out.</p>
@@ -306,11 +330,12 @@ function RolesForm({ user, roles, branches = [], onClose, onDone }: { user: Staf
           </select>
         </label>
       ) : <p className="text-red" style={{ margin: '12px 0 0', fontSize: 13 }}>{user.name} has no branch, and {needing.map((r) => r.name).join(', ')} {needing.length === 1 ? 'needs' : 'need'} one: only head office can give them a branch.</p>)}
+      {onlinePicked && <OnlineBranches branches={branches} value={onlineFor} onChange={setOnlineFor} />}
       <Err msg={error} />
       <div className="modal-actions">
         <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
         <button className="button primary" disabled={pending || !picked.length || (askBranch && !branch)} onClick={() => start(async () => {
-          const r = await setUserRolesAction(user.id, picked, askBranch ? branch : null)
+          const r = await setUserRolesAction(user.id, picked, askBranch ? branch : null, onlinePicked ? onlineFor : undefined)
           if (!r.ok) return setError(r.error)
           onDone(askBranch ? `Roles updated for ${user.name}, now in ${branches.find((b) => b.id === branch)?.name ?? 'the branch'}` : `Roles updated for ${user.name}`)
         })}>{pending ? 'Saving…' : askBranch ? 'Save roles & branch' : 'Save roles'}</button>

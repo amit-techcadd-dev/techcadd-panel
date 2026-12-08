@@ -2459,12 +2459,12 @@ export async function deleteDocumentAction(id: string) {
 }
 
 // ---- Roles & permissions ---------------------------------------------------------------------
-export async function setUserRolesAction(userId: string, roles: string[], branchId?: string | null) {
+export async function setUserRolesAction(userId: string, roles: string[], branchId?: string | null, onlineBranchIds?: string[]) {
   const gate = await branchEmailGate();
   if (gate) return gate;
   const { actor } = await getActor();
   const res = await run(() =>
-    withTenant(actor, (tx) => setUserRoles(tx, actor, userId, roles, { branchId })),
+    withTenant(actor, (tx) => setUserRoles(tx, actor, userId, roles, { branchId, onlineBranchIds })),
   );
   if (res.ok) revalidatePath("/", "layout");
   return res;

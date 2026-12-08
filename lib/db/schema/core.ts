@@ -91,6 +91,7 @@ export const users = pgTable(
     lastLoginAt: timestamp('last_login_at', { withTimezone: true }), // null = never signed in (activation mails them their login)
     branchMade: boolean('branch_made').notNull().default(false), // made by branch staff: the branch may change it; otherwise head office's
     isStudent: boolean('is_student').notNull().default(false), // a student portal login: may share its e-mail with one staff login (0156)
+    onlineBranchIds: uuid('online_branch_ids').array().notNull().default(sql`'{}'::uuid[]`), // an Online Academic Manager's branches; empty = every branch (0179)
     createdAt: createdAt(),
     deletedAt: deletedAt(),
     deletedBy: uuid('deleted_by').references((): AnyPgColumn => users.id),

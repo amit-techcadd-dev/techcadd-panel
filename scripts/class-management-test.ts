@@ -222,6 +222,39 @@ async function main() {
       await as(tx, onl)
       await setBatchTrainer(tx, onl, ob.id, null)
       check('online: the Online Academic Manager changes it', true)
+
+      // the branches an Online Academic Manager looks after (0179): none picked = every branch; picked = only those
+      await tx.execute(sql`reset role`)
+      const [b2] = await tx.insert(branches).values({ code: 'CMU', name: 'Class mgmt test 2', status: 'active' }).returning()
+      const [u2] = await tx.insert(users).values({ branchId: b2.id, name: 'c2', email: 'c2@cm.test.invalid', passwordHash: 'x' }).returning()
+      const [mode] = (await tx.execute<{ id: string }>(sql`select id from lookups where kind = 'class_mode' and lower(trim(value)) = 'online' limit 1`)).rows
+      const [onlPerms] = (await tx.execute<{ p: string[] }>(sql`select permissions as p from roles where key = 'virtual_academic_manager'`)).rows
+      if (!mode) check('online branches: an Online class mode exists', false)
+      else {
+        const regOnline = async (c: Actor, n: string, p: string) => { await as(tx, c); return createRegistration(tx, c, { person: { firstName: n, phone: p }, departmentId: dept.id, courseId: cA.id, classModeId: mode.id, totalFee: 1000, enrollmentDate: '2026-09-01' } as never) }
+        const o1 = await regOnline(counselor, 'OnlineHere', '9877700011')
+        const o2 = await regOnline({ userId: u2.id, role: 'counselor', branchId: b2.id }, 'OnlineThere', '9877700012')
+        const sees = async (a: Actor) => {
+          await as(tx, a)
+          const regs = (await tx.execute<{ id: string }>(sql`select id from registrations where id in (${o1.id}, ${o2.id})`)).rows.map((r) => r.id)
+          const bats = (await tx.execute<{ id: string }>(sql`select id from batches where id = ${ob!.id}`)).rows.length
+          return { here: regs.includes(o1.id), there: regs.includes(o2.id), batch: bats > 0 }
+        }
+        const all: Actor = { ...onl, perms: onlPerms.p, onlineBranches: [] }
+        const s1 = await sees(all)
+        check('online branches: none picked = the online students of every branch', s1.here && s1.there && s1.batch, JSON.stringify(s1))
+        const only2: Actor = { ...onl, perms: onlPerms.p, onlineBranches: [b2.id] }
+        const s2 = await sees(only2)
+        check('online branches: branch 2 picked = only its online students, not the home branch’s', !s2.here && s2.there, JSON.stringify(s2))
+        check('online branches: an empty online batch made at home stays visible (to fill it)', s2.batch, JSON.stringify(s2))
+        await tx.execute(sql`reset role`)
+        await tx.update(users).set({ onlineBranchIds: [b2.id] }).where(sql`id = ${uo.id}`)
+        check('online branches: a branch not picked is no longer covered (its own manager runs it)', !(await onlineCovered(tx, b.id)) || (await tx.execute(sql`select 1 from users u join user_roles ur on ur.user_id = u.id where ur.role = 'virtual_academic_manager' and u.id <> ${uo.id} and u.is_active and u.deleted_at is null`)).rows.length > 0)
+        check('online branches: the picked branch is covered', await onlineCovered(tx, b2.id))
+        await as(tx, am)
+        const amSees = (await tx.execute<{ id: string }>(sql`select id from registrations where id = ${o1.id}`)).rows.length
+        check('online branches: a branch manager is not limited by it', amSees === 1)
+      }
       throw new Rollback()
     })
   } catch (e) { if (!(e instanceof Rollback)) { console.error(e); failed++ } }

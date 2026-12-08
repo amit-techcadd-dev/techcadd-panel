@@ -11,6 +11,7 @@ export type Actor = {
   ownOnly?: boolean // working in a second branch for their own work only: the database shows only their own work there
   roles?: string[] // every role the person holds
   perms?: string[] // live union of those roles' permissions; when absent, the default role definitions apply
+  onlineBranches?: string[] // the branches an Online Academic Manager looks after; empty / absent = every branch
 }
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0]
@@ -30,6 +31,12 @@ function classModes(actor: Actor, isSuper: boolean): string {
   return modes.length === 3 ? '' : modes.join(',')
 }
 
+/** The branches whose online students this person runs ("uuid,uuid"; '' = every branch). Read by the rules of 0179. */
+function onlineBranches(actor: Actor, isSuper: boolean): string {
+  if (isSuper || !actor.perms?.includes('batch:online')) return ''
+  return (actor.onlineBranches ?? []).filter((b) => /^[0-9a-f-]{36}$/i.test(b)).join(',')
+}
+
 /** Applies the tenant context to an open transaction. Exported so tests use the exact production path. */
 export async function applyTenant(tx: Tx, actor: Actor) {
   const isSuper = actor.role === 'super_admin'
@@ -43,7 +50,8 @@ export async function applyTenant(tx: Tx, actor: Actor) {
     set_config('app.person_id', ${actor.personId ?? ''}, true),
     set_config('app.own_only', ${actor.ownOnly ? 'true' : 'false'}, true),
     set_config('app.batch_online', ${actor.perms?.includes('batch:online') ? 'true' : 'false'}, true),
-    set_config('app.class_modes', ${classModes(actor, isSuper)}, true)`)
+    set_config('app.class_modes', ${classModes(actor, isSuper)}, true),
+    set_config('app.online_branches', ${onlineBranches(actor, isSuper)}, true)`)
 }
 
 /** True when this transaction has written anything (it was given a transaction id). */

@@ -16,6 +16,8 @@ export const createUserInput = z.object({
   roles: z.array(z.string().trim()).optional(), // several (a person can be counselor + telecaller + branch head)
   phone: z.string().trim().transform((v) => v.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '')).refine((v) => v === '' || /^[6-9]\d{9}$/.test(v), 'Enter a 10-digit mobile number').optional().nullable(),
   branchId: z.string().uuid().optional().nullable(),
+  /** an Online Academic Manager's branches (head office picks; empty = every branch) */
+  onlineBranchIds: z.array(z.string().uuid()).max(500).optional(),
 })
 export type CreateUserInput = z.infer<typeof createUserInput>
 
@@ -36,9 +38,25 @@ async function assertMayGrant(tx: Tx, actor: Actor, keys: string[]) {
   return rows
 }
 
+/** A role that runs online batches and online students ("Online students", batch:online). */
+const runsOnlineRole = (r: { permissions?: string[] | null; kind?: string }) => r.kind !== 'super' && !!r.permissions?.includes('batch:online')
+
+/** The branches an Online Academic Manager looks after: only head office picks them, only for a role that runs online
+ * batches; none = every branch. Checked against the branches that exist. */
+async function onlineBranchPick(tx: Tx, actor: Actor, granted: { permissions?: string[] | null; kind?: string }[], raw: string[] | undefined): Promise<string[]> {
+  const ids = [...new Set(z.array(z.string().uuid()).max(500).parse(raw ?? []))].sort()
+  if (!ids.length || !granted.some(runsOnlineRole)) return []
+  if (actor.role !== 'super_admin') throw new Error('Only head office picks the branches of an Online Academic Manager')
+  const found = await tx.select({ id: branches.id }).from(branches).where(inArray(branches.id, ids))
+  if (found.length !== ids.length) throw new Error('A branch picked was not found')
+  return ids
+}
+
 export type StaffRow = { id: string; name: string; email: string; phone: string | null; roles: Role[]; branchCode: string | null; branchName: string | null; isActive: boolean; createdAt: string; lastLoginAt: string | null; branchMade: boolean
   /** Home branch, and the other branches the person also works in (shared staff). */
-  branchId: string | null; alsoBranches: { id: string; code: string; name: string; access?: 'own' | 'full' }[] }
+  branchId: string | null; alsoBranches: { id: string; code: string; name: string; access?: 'own' | 'full' }[]
+  /** Online Academic Manager: the branches whose online students they look after (empty = every branch) */
+  onlineBranchIds: string[] }
 
 /**
  * A branch changes (roles, password, active, delete) only the logins made in the branch; those head office made -
@@ -58,8 +76,8 @@ export async function assertBranchMayChange(tx: Tx, actor: Actor, userId: string
 
 export async function listUsers(tx: Tx, actor: Actor): Promise<StaffRow[]> {
   assertCan(actor, 'read', 'user')
-  const res = await tx.execute<{ id: string; name: string; email: string; phone: string | null; roles: Role[]; code: string | null; bname: string | null; is_active: boolean; created_at: string; last_login_at: string | null; branch_made: boolean; branch_id: string | null; also: { id: string; code: string; name: string; access: 'own' | 'full' }[] }>(sql`
-    select u.id, u.name, u.email, u.phone, u.is_active, u.branch_made, u.branch_id,
+  const res = await tx.execute<{ id: string; name: string; email: string; phone: string | null; roles: Role[]; code: string | null; bname: string | null; is_active: boolean; created_at: string; last_login_at: string | null; branch_made: boolean; branch_id: string | null; online_branch_ids: string[] | null; also: { id: string; code: string; name: string; access: 'own' | 'full' }[] }>(sql`
+    select u.id, u.name, u.email, u.phone, u.is_active, u.branch_made, u.branch_id, u.online_branch_ids,
       coalesce((select json_agg(json_build_object('id', ob.id, 'code', ob.code, 'name', ob.name, 'access', ub.access) order by ob.code) from user_branches ub join branches ob on ob.id = ub.branch_id where ub.user_id = u.id), '[]') as also, b.code, b.name as bname, to_json(u.created_at) #>> '{}' as created_at, to_json(u.last_login_at) #>> '{}' as last_login_at,
       coalesce((select array_agg(ur.role::text order by ur.role) from user_roles ur where ur.user_id = u.id), '{}') as roles
     from users u left join branches b on b.id = u.branch_id
@@ -72,7 +90,7 @@ export async function listUsers(tx: Tx, actor: Actor): Promise<StaffRow[]> {
   return res.rows.map((r) => ({
     id: r.id, name: r.name, email: r.email, phone: r.phone, roles: r.roles, branchCode: r.code, branchName: r.bname, isActive: r.is_active,
     createdAt: new Date(r.created_at).toISOString(), lastLoginAt: r.last_login_at ? new Date(r.last_login_at).toISOString() : null, branchMade: r.branch_made,
-    branchId: r.branch_id, alsoBranches: r.also,
+    branchId: r.branch_id, alsoBranches: r.also, onlineBranchIds: r.online_branch_ids ?? [],
   }))
 }
 
@@ -93,9 +111,10 @@ export async function createUser(tx: Tx, actor: Actor, raw: CreateUserInput) {
   await assertEmailFree(tx, input.email)
 
   const tempPassword = randomBytes(9).toString('base64url')
-  const [u] = await tx.insert(users).values({ name: input.name, email: input.email, phone: input.phone || null, branchId, passwordHash: await hashPassword(tempPassword), mustChangePassword: true, branchMade: actor.role !== 'super_admin' }).returning()
+  const onlineBranchIds = await onlineBranchPick(tx, actor, granted, input.onlineBranchIds)
+  const [u] = await tx.insert(users).values({ name: input.name, email: input.email, phone: input.phone || null, branchId, onlineBranchIds, passwordHash: await hashPassword(tempPassword), mustChangePassword: true, branchMade: actor.role !== 'super_admin' }).returning()
   await tx.insert(userRoles).values(keys.map((role) => ({ userId: u.id, role })))
-  await audit(tx, actor, { action: 'create', entity: 'user', entityId: u.id, after: { email: input.email, roles: keys, branchId } })
+  await audit(tx, actor, { action: 'create', entity: 'user', entityId: u.id, after: { email: input.email, roles: keys, branchId, ...(onlineBranchIds.length ? { onlineBranchIds } : {}) } })
   return { user: u, tempPassword, roles: keys }
 }
 
@@ -156,7 +175,7 @@ export async function resetUserPassword(tx: Tx, actor: Actor, userId: string) {
  * without a branch (head office, e.g. a Campus Coordinator) given a role that needs one: `branchId` = the branch they
  * work in, set in the same step (head office only); without it, the roles are refused and the screen asks for it.
  */
-export async function setUserRoles(tx: Tx, actor: Actor, userId: string, keys: string[], opts: { branchId?: string | null } = {}) {
+export async function setUserRoles(tx: Tx, actor: Actor, userId: string, keys: string[], opts: { branchId?: string | null; onlineBranchIds?: string[] } = {}) {
   assertCan(actor, 'roles', 'user')
   if (userId === actor.userId) throw new Error('You cannot change your own roles')
   const [u] = await tx.select().from(users).where(eq(users.id, userId)) // RLS: own branch (all for super admin)
@@ -186,5 +205,13 @@ export async function setUserRoles(tx: Tx, actor: Actor, userId: string, keys: s
   if (dropped.length) await tx.delete(userRoles).where(and(eq(userRoles.userId, userId), inArray(userRoles.role, dropped)))
   if (added.length) await tx.insert(userRoles).values(added.map((role) => ({ userId, role })))
   await audit(tx, actor, { action: 'set_roles', entity: 'user', entityId: userId, before: { roles: before }, after: { roles: wanted } })
+  // an Online Academic Manager's branches: head office sets them with the roles (left as they are when not sent); a
+  // login that no longer runs online batches keeps none
+  const was = u.onlineBranchIds ?? []
+  const next = !granted.some(runsOnlineRole) ? [] : opts.onlineBranchIds !== undefined && actor.role === 'super_admin' ? await onlineBranchPick(tx, actor, granted, opts.onlineBranchIds) : was
+  if (next.join() !== was.join()) {
+    await tx.update(users).set({ onlineBranchIds: next }).where(eq(users.id, userId))
+    await audit(tx, actor, { action: 'set_online_branches', entity: 'user', entityId: userId, before: { onlineBranchIds: was }, after: { onlineBranchIds: next } })
+  }
   return wanted
 }

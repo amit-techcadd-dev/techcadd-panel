@@ -30,7 +30,7 @@ export async function appAuth(req: Request, opts: { allowMustChange?: boolean } 
   if (state.mustChange && !opts.allowMustChange) throw new AppError(403, 'Choose a new password first', 'must_change_password')
   return {
     session, mustChange: state.mustChange,
-    actor: { userId: session.userId, role, roles: state.roles, perms: state.perms, branchId: state.homeBranchId, personId: session.personId, ownOnly: false },
+    actor: { userId: session.userId, role, roles: state.roles, perms: state.perms, branchId: state.homeBranchId, personId: session.personId, ownOnly: false, onlineBranches: state.onlineBranches },
   }
 }
 

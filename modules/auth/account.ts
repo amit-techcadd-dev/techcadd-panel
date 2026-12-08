@@ -9,7 +9,7 @@ import { branches, roles, userBranches, userRoles, users } from '@/lib/db/schema
 import { withSystem, type Tx } from '@/lib/db/withTenant'
 import { clearLimit, underLimit } from '@/lib/redis'
 
-export type LiveUser = UserState & { mustChange: boolean; roles: string[]; perms: string[]; /** every role works without a branch */ branchFree: boolean; branchActive: boolean; branches: WorkBranch[]; homeBranchId: string | null }
+export type LiveUser = UserState & { mustChange: boolean; roles: string[]; perms: string[]; /** every role works without a branch */ branchFree: boolean; branchActive: boolean; branches: WorkBranch[]; homeBranchId: string | null; /** an Online Academic Manager's branches (empty = every branch) */ onlineBranches: string[] }
 /** A branch the person may work in: their home branch first, then the active branches they are shared with ('own': only their own work there). */
 export type WorkBranch = { id: string; code: string; name: string; access?: 'own' | 'full' }
 
@@ -23,7 +23,7 @@ export async function loadUserStateIn(tx: Tx, userId: string, sid?: string): Pro
   const perms = [...new Set(rs.flatMap((r) => (r.kind === 'super' ? ALL_PERMS : r.perms)))]
   const [b] = u.branchId ? await tx.select({ id: branches.id, code: branches.code, name: branches.name, status: branches.status }).from(branches).where(eq(branches.id, u.branchId)) : []
   const shared = b ? await tx.select({ id: branches.id, code: branches.code, name: branches.name, access: userBranches.access }).from(userBranches).innerJoin(branches, eq(branches.id, userBranches.branchId)).where(and(eq(userBranches.userId, userId), eq(branches.status, 'active'), eq(branches.isActive, true))) : []
-  return { isActive: u.isActive, deleted: !!u.deletedAt, signedOut, passwordChangedAt: u.passwordChangedAt, mustChange: u.mustChangePassword, roles: rs.map((r) => r.key), perms, branchFree: rs.length > 0 && rs.every((r) => r.kind === 'super' || r.noBranch), branchActive: !u.branchId || b?.status === 'active', homeBranchId: u.branchId,
+  return { isActive: u.isActive, deleted: !!u.deletedAt, signedOut, passwordChangedAt: u.passwordChangedAt, mustChange: u.mustChangePassword, roles: rs.map((r) => r.key), perms, branchFree: rs.length > 0 && rs.every((r) => r.kind === 'super' || r.noBranch), branchActive: !u.branchId || b?.status === 'active', homeBranchId: u.branchId, onlineBranches: u.onlineBranchIds ?? [],
     branches: b ? [{ id: b.id, code: b.code, name: b.name, access: 'full' as const }, ...shared.map((x) => ({ ...x, access: (x.access === 'full' ? 'full' : 'own') as 'own' | 'full' }))] : [] }
 }
 
