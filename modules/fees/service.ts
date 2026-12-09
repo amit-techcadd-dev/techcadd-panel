@@ -270,13 +270,13 @@ export async function courseChangeInfo(tx: Tx, actor: Actor, rawId: string) {
   const [reg] = await tx.select().from(registrations).where(eq(registrations.id, id))
   if (!reg) return null
   const { paid } = await getBalance(tx, reg.id)
-  const courses = (await tx.execute<{ id: string; title: string; base_fee: number; department: string | null }>(sql`
-    select c.id, c.title, c.base_fee, d.name as department from courses c left join departments d on d.id = c.department_id
+  const courses = (await tx.execute<{ id: string; title: string; base_fee: number; department_id: string; department: string | null }>(sql`
+    select c.id, c.title, c.base_fee, c.department_id, d.name as department from courses c left join departments d on d.id = c.department_id
     where c.is_active and c.deleted_at is null and c.status = 'approved' order by d.name, c.title`)).rows
   return {
-    courseId: reg.courseId, title: reg.customCourseTitle, transferred: reg.status === 'transferred',
+    courseId: reg.courseId, departmentId: reg.departmentId, title: reg.customCourseTitle, transferred: reg.status === 'transferred',
     now: { listFee: reg.listFee, totalFee: reg.totalFee, courseFee: reg.courseFee, gstAmount: reg.gstAmount, paid: Number(paid) },
-    courses: courses.map((c) => ({ id: c.id, title: c.title, baseFee: Number(c.base_fee), department: c.department })),
+    courses: courses.map((c) => ({ id: c.id, title: c.title, baseFee: Number(c.base_fee), departmentId: c.department_id, department: c.department })),
   }
 }
 

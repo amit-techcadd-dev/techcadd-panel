@@ -11,7 +11,7 @@ import { classWindowText } from '@/lib/class-time'
 import type { TemplateRef } from '@/modules/letters/service'
 import { companyTemplateOptions, letterCompaniesOf } from '@/lib/letters/options'
 
-type CourseInfo = { courseId: string | null; title: string | null; transferred: boolean; now: CourseFeeNow; courses: { id: string; title: string; baseFee: number; department: string | null }[] }
+type CourseInfo = { courseId: string | null; departmentId: string; title: string | null; transferred: boolean; now: CourseFeeNow; courses: { id: string; title: string; baseFee: number; departmentId: string; department: string | null }[] }
 const inr = (p: number) => '₹' + (p / 100).toLocaleString('en-IN')
 
 type Edit = { projectCertificate: boolean; classModeId: string | null; classStartTime: string | null; classMinutesPerDay: number | null; classDaysPerWeek: number | null; offer: boolean; completion: boolean; offerTemplateId: string | null; completionTemplateId: string | null; companyId: string | null }
@@ -36,6 +36,7 @@ export function RegistrationEditModal({ registrationId, title, classModes, onClo
   const [templates, setTemplates] = useState<TemplateRef[]>([])
   const [course, setCourse] = useState<CourseInfo | null>(null)
   const [newCourse, setNewCourse] = useState('')
+  const [dept, setDept] = useState('') // the department whose courses are listed ('' = the registration's own)
   const [why, setWhy] = useState('')
   const [err, setErr] = useState('')
   const [pending, start] = useTransition()
@@ -53,6 +54,10 @@ export function RegistrationEditModal({ registrationId, title, classModes, onClo
       })
     })
   }, [registrationId])
+  const deptId = dept || course?.departmentId || ''
+  const depts = course ? [...new Map(course.courses.map((c) => [c.departmentId, c.department ?? 'Other'])).entries()] : []
+  if (course && !depts.some(([id]) => id === course.departmentId)) depts.unshift([course.departmentId, 'Current department'])
+  const deptCourses = course ? course.courses.filter((c) => c.departmentId === deptId) : []
   const picked = course && newCourse ? course.courses.find((c) => c.id === newCourse) ?? null : null
   const calc = course && picked ? courseChangeFees(course.now, picked.baseFee) : null
   const tplSelect = (kind: TemplateRef['kind'], key: 'offerTemplateId' | 'completionTemplateId', label: string) => (
@@ -72,11 +77,19 @@ export function RegistrationEditModal({ registrationId, title, classModes, onClo
           const r = await saveRegistrationEditAction(registrationId, v); if (!r.ok) return setErr(r.error); onSaved() }) }}>
           <p className="section-hint">Change what was chosen at registration. Dates, status and fees have their own buttons in the row.</p>
           {course && !course.transferred && <div className="course-change">
-            <label className="full-label" style={{ marginTop: 0 }}>Course
-              <select value={newCourse || course.courseId || ''} onChange={(e) => setNewCourse(e.target.value === course.courseId ? '' : e.target.value)}>
-                {!course.courseId && <option value="">{course.title ?? 'Custom course'} (now)</option>}
-                {course.courses.map((c) => <option key={c.id} value={c.id}>{c.title}{c.department ? ` · ${c.department}` : ''} — {inr(c.baseFee)}{c.id === course.courseId ? ' (now)' : ''}</option>)}
+            <label className="full-label" style={{ marginTop: 0 }}>Department
+              <select value={deptId} onChange={(e) => { const d = e.target.value; setDept(d === course.departmentId ? '' : d); setNewCourse('') }}>
+                {depts.map(([id, name]) => <option key={id} value={id}>{name}{id === course.departmentId ? ' (now)' : ''}</option>)}
               </select>
+            </label>
+            <label className="full-label">Course
+              <select value={newCourse || (deptId === course.departmentId ? course.courseId ?? '' : '')} onChange={(e) => setNewCourse(e.target.value === course.courseId ? '' : e.target.value)}>
+                {deptId === course.departmentId
+                  ? !course.courseId && <option value="">{course.title ?? 'Custom course'} (now)</option>
+                  : <option value="">Choose the course</option>}
+                {deptCourses.map((c) => <option key={c.id} value={c.id}>{c.title} — {inr(c.baseFee)}{c.id === course.courseId ? ' (now)' : ''}</option>)}
+              </select>
+              {deptId !== course.departmentId && !newCourse && <small className="reg-note">Pick a course of this department; the department changes with it.</small>}
             </label>
             {picked && calc && <>
               <table className="course-change-fees"><thead><tr><th /><th>Now</th><th>After the change</th></tr></thead><tbody>
