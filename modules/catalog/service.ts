@@ -1,5 +1,5 @@
 // Read side of the catalogs (P3): every dropdown in the UI comes from here.
-import { and, asc, eq, sql } from 'drizzle-orm'
+import { and, asc, eq, isNull, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
@@ -62,7 +62,7 @@ export const canAddCourse = (a: Actor) => can(a, 'create', 'catalog') || canRequ
 export async function createCourse(tx: Tx, actor: Actor, raw: CreateCourseInput) {
   if (!canAddCourse(actor)) throw new Error('Forbidden: create catalog')
   const input = createCourseInput.parse(raw)
-  const [dup] = await tx.select({ status: courses.status }).from(courses).where(and(eq(courses.departmentId, input.departmentId), sql`lower(${courses.title}) = lower(${input.title})`))
+  const [dup] = await tx.select({ status: courses.status }).from(courses).where(and(eq(courses.departmentId, input.departmentId), sql`lower(${courses.title}) = lower(${input.title})`, isNull(courses.deletedAt))) // a deleted course (in the Recycle Bin) does not hold its name
   if (dup) throw new Error(dup.status === 'pending' ? 'This course is already waiting for head office to approve it' : 'This course already exists in this category')
   const head = isSuper(actor)
   const stated = input.durationValue && input.durationUnit ? { durationValue: input.durationValue, durationUnit: input.durationUnit, durationWeeks: weeksOf(input.durationValue, input.durationUnit) } : { durationValue: null, durationUnit: null }
@@ -134,7 +134,7 @@ export async function updateCourseDetails(tx: Tx, actor: Actor, id: string, raw:
   if (!before) throw new Error('Course not found')
   const title = input.title ?? before.title, departmentId = input.departmentId ?? before.departmentId
   if (title.toLowerCase() !== before.title.toLowerCase() || departmentId !== before.departmentId) {
-    const [dup] = await tx.select({ id: courses.id }).from(courses).where(and(eq(courses.departmentId, departmentId), sql`lower(${courses.title}) = lower(${title})`, sql`${courses.id} <> ${id}`))
+    const [dup] = await tx.select({ id: courses.id }).from(courses).where(and(eq(courses.departmentId, departmentId), sql`lower(${courses.title}) = lower(${title})`, sql`${courses.id} <> ${id}`, isNull(courses.deletedAt)))
     if (dup) throw new Error('Another course in this category already has this name (use Merge courses to join them)')
   }
   const after = { title, departmentId, baseFee: input.baseFee ?? before.baseFee, ...set, skills }

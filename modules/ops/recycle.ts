@@ -230,6 +230,12 @@ export async function restoreItem(tx: Tx, actor: Actor, kind: Kind | 'archive', 
   const id = uuid.parse(rawId)
   await assertMayTouch(actor, kind, id)
   await showDeleted(tx, true)
+  if (kind === 'course') {
+    // its name may have been given to a new course since it was deleted
+    const [dup] = (await tx.execute<{ title: string }>(sql`select o.title from courses c join courses o on o.department_id = c.department_id and lower(o.title) = lower(c.title)
+      and o.id <> c.id and o.deleted_at is null where c.id = ${id}`)).rows
+    if (dup) throw new Error(`A course named "${dup.title}" was added in this category after this one was deleted: rename one of them first`)
+  }
   const extra = kind === 'course' || kind === 'batch' || kind === 'user' ? sql`, is_active = true` : sql``
   const res = await tx.execute(sql`update ${sql.raw(KINDS[kind].table)} set deleted_at = null, deleted_by = null ${extra} where id = ${id} and deleted_at is not null returning id`)
   await showDeleted(tx, false)

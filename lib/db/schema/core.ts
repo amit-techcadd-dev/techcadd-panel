@@ -190,7 +190,7 @@ export const courses = pgTable(
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     rejectionReason: text('rejection_reason'),
   },
-  (t) => [uniqueIndex('courses_dept_title_uq').on(t.departmentId, t.title),
+  (t) => [uniqueIndex('courses_dept_title_uq').on(t.departmentId, t.title).where(sql`deleted_at IS NULL`), // a deleted course frees its name
     check('courses_duration_ck', sql`(duration_value IS NULL AND duration_unit IS NULL) OR (duration_value > 0 AND duration_unit IN ('hours', 'days', 'weeks', 'months'))`)],
 )
 

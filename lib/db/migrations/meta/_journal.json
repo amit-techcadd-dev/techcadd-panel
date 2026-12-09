@@ -1422,6 +1422,13 @@
       "when": 1799913600000,
       "tag": "0181_attendance_remarks",
       "breakpoints": true
+    },
+    {
+      "idx": 203,
+      "version": "7",
+      "when": 1800000000000,
+      "tag": "0182_course_name_after_delete",
+      "breakpoints": true
     }
   ]
 }
