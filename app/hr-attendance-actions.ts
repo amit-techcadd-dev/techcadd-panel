@@ -22,7 +22,7 @@ async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
 }
 const fresh = () => { revalidatePath('/hr/attendance'); revalidatePath('/my-hr'); revalidatePath('/hr/leaves') }
 
-export async function editTimesAction(input: { userId: string; day: string; checkIn?: string | null; checkOut?: string | null; reason?: string | null }) {
+export async function editTimesAction(input: { userId: string; day: string; checkIn?: string | null; checkOut?: string | null; breakOut?: string | null; breakIn?: string | null; reason?: string | null }) {
   const { actor } = await getActor()
   const r = await run(() => withTenant(actor, (tx) => editTimes(tx, actor, input)))
   if (r.ok) fresh()

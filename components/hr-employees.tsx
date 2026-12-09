@@ -145,7 +145,7 @@ export function EmployeeForm({ row, isSuper, can, onClose, onDone }: {
   const [tab, setTab] = useState<string>(tabs[0]?.[0] ?? 'personal')
   const [f, setF] = useState({
     empCode: row.empCode, cardUid: row.cardUid ?? '', designation: row.designation ?? '', department: row.department ?? '',
-    joiningDate: row.joiningDate ?? '', shiftStart: row.shiftStart, shiftEnd: row.shiftEnd, paidLeavesYear: row.paidLeavesYear == null ? '' : String(row.paidLeavesYear),
+    joiningDate: row.joiningDate ?? '', shiftStart: row.shiftStart, shiftEnd: row.shiftEnd, breakStart: row.breakStart ?? '', breakEnd: row.breakEnd ?? '', paidLeavesYear: row.paidLeavesYear == null ? '' : String(row.paidLeavesYear),
     probationEnd: row.probationEnd ?? '', confirmedOn: row.confirmedOn ?? '', exitDate: row.exitDate ?? '', exitReason: row.exitReason ?? '',
     attendanceMode: row.attendanceMode ?? 'both',
   })
@@ -180,6 +180,10 @@ export function EmployeeForm({ row, isSuper, can, onClose, onDone }: {
             <label>Department<input maxLength={80} value={f.department} disabled={!editFields} onChange={set('department')} /></label>
             <label>Shift starts<span className="required-mark">*</span><input required type="time" value={f.shiftStart} disabled={!editFields} onChange={set('shiftStart')} /></label>
             <label>Shift ends<span className="required-mark">*</span><input required type="time" value={f.shiftEnd} disabled={!editFields} onChange={set('shiftEnd')} /></label>
+            <label>Free time from<input type="time" value={f.breakStart} disabled={!editFields} onChange={set('breakStart')} />
+              <small className="reg-note">Optional: a gap in the shift, e.g. shift 9 AM - 8 PM, free 4 - 6 PM (works 9-4 and 6-8). They check out for it and check in again after it.</small></label>
+            <label>Free time to<input type="time" value={f.breakEnd} disabled={!editFields} onChange={set('breakEnd')} />
+              {(f.breakStart || f.breakEnd) && <small className="reg-note">Works {formatShift({ start: f.shiftStart, end: f.shiftEnd, breakStart: f.breakStart, breakEnd: f.breakEnd })} · <button type="button" className="link-button" disabled={!editFields} onClick={() => setF({ ...f, breakStart: '', breakEnd: '' })}>No free time</button></small>}</label>
             <label>Attendance by<select value={f.attendanceMode} disabled={!editFields} onChange={set('attendanceMode')}>
               <option value="both">Card or face</option><option value="card">Card only</option><option value="face">Face only</option></select>
               <small className="reg-note">The other way is refused at the reader / tablet.</small></label>
@@ -359,27 +363,29 @@ function PersonalFile({ userId, name, onClose }: { userId: string; name: string;
 
 export function ShiftDays({ emp, today, onClose }: { emp: EmployeeRow; today: string; onClose: () => void }) {
   const notify = useNotify()
-  const [list, setList] = useState<{ day: string; shiftStart: string; shiftEnd: string }[] | null>(null)
-  const [f, setF] = useState({ from: today, to: today, start: emp.shiftStart, end: emp.shiftEnd })
+  const [list, setList] = useState<{ day: string; shiftStart: string; shiftEnd: string; breakStart: string | null; breakEnd: string | null }[] | null>(null)
+  const [f, setF] = useState({ from: today, to: today, start: emp.shiftStart, end: emp.shiftEnd, breakStart: emp.breakStart ?? '', breakEnd: emp.breakEnd ?? '' })
   const [err, setErr] = useState('')
   const [pending, start] = useTransition()
   const load = () => listShiftDaysAction(emp.userId, today).then((r) => (r.ok ? setList(r.data!) : setErr(r.error)))
   useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const save = (reset: boolean) => start(async () => {
     setErr('')
-    const r = await setShiftDaysAction({ userId: emp.userId, from: f.from, to: f.to || f.from, start: f.start, end: f.end, reset })
+    const r = await setShiftDaysAction({ userId: emp.userId, from: f.from, to: f.to || f.from, start: f.start, end: f.end, breakStart: f.breakStart || null, breakEnd: f.breakEnd || null, reset })
     if (!r.ok) return setErr(r.error)
     notify(reset ? 'Back to the usual shift on those days' : `Special shift set on ${r.data} day${r.data === 1 ? '' : 's'}`)
     load()
   })
   return (
     <Modal title={`Special-day shifts · ${emp.name}`} onClose={onClose}>
-      <p className="reg-note">Usual shift: {formatShift({ start: emp.shiftStart, end: emp.shiftEnd })}. A special shift changes late / early on those days only.</p>
+      <p className="reg-note">Usual shift: {formatShift({ start: emp.shiftStart, end: emp.shiftEnd, breakStart: emp.breakStart, breakEnd: emp.breakEnd })}. A special shift changes late / early on those days only.</p>
       <div className="wl-form">
         <label>From<DateInput type="date" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value, to: f.to < e.target.value ? e.target.value : f.to })} /></label>
         <label>To<DateInput type="date" value={f.to} min={f.from} onChange={(e) => setF({ ...f, to: e.target.value })} /></label>
         <label>Starts<input type="time" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></label>
         <label>Ends<input type="time" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} /></label>
+        <label>Free time from<input type="time" value={f.breakStart} onChange={(e) => setF({ ...f, breakStart: e.target.value })} /><small className="reg-note">Optional (a gap in the shift)</small></label>
+        <label>Free time to<input type="time" value={f.breakEnd} onChange={(e) => setF({ ...f, breakEnd: e.target.value })} /></label>
       </div>
       <Err msg={err} />
       <div className="modal-actions">
@@ -388,7 +394,7 @@ export function ShiftDays({ emp, today, onClose }: { emp: EmployeeRow; today: st
       </div>
       <h3 style={{ fontSize: 13, margin: '14px 0 6px' }}>Coming special shifts</h3>
       {list === null ? <p className="reg-note">Loading…</p> : list.length ? (
-        <ul style={{ display: 'grid', gap: 4, fontSize: 13, paddingLeft: 16 }}>{list.map((x) => <li key={x.day}>{fmtDay(x.day)}: {formatShift({ start: x.shiftStart, end: x.shiftEnd })}</li>)}</ul>
+        <ul style={{ display: 'grid', gap: 4, fontSize: 13, paddingLeft: 16 }}>{list.map((x) => <li key={x.day}>{fmtDay(x.day)}: {formatShift({ start: x.shiftStart, end: x.shiftEnd, breakStart: x.breakStart, breakEnd: x.breakEnd })}</li>)}</ul>
       ) : <p className="reg-note">None from today on.</p>}
     </Modal>
   )

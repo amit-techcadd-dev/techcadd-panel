@@ -49,7 +49,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ f
   // super admin without an HR profile yet: show the card anyway (phoneTap auto-creates the profile on first check-in)
   const showAtt = d.mine?.profile.isActive || actor.role === 'super_admin'
   const att = showAtt ? await withSystem((sys) => phoneAttendanceState(sys, actor.userId)).catch(() => null) : null
-  const markToday = showAtt ? { checkIn: d.mine?.todayRec?.checkIn ?? null, checkOut: d.mine?.todayRec?.checkOut ?? null, wfh: !!d.mine?.todayRec?.wfh, ...att ?? { hasFace: false, cardOnly: false }, short: d.mine ? { now: d.mine.shortNow, today: d.mine.shortToday, left: d.mine.shortLeave.left, allowed: d.mine.shortLeave.allowed } : null } : null
+  const markToday = showAtt ? { checkIn: d.mine?.todayRec?.checkIn ?? null, checkOut: d.mine?.todayRec?.checkOut ?? null, wfh: !!d.mine?.todayRec?.wfh, free: d.mine?.todayRec?.freeTime ? { ...d.mine.todayRec.freeTime, out: d.mine.todayRec.breakOut ?? null, back: d.mine.todayRec.breakIn ?? null } : null, ...att ?? { hasFace: false, cardOnly: false }, short: d.mine ? { now: d.mine.shortNow, today: d.mine.shortToday, left: d.mine.shortLeave.left, allowed: d.mine.shortLeave.allowed } : null } : null
   return <Screen name="dashboard"
     home={{ sections: d.teaching ? d.home.filter((x) => !x.teaching) : d.home, roleLabel: b.user.roleLabel }}
     dashboard={{ data: d.dash, firstName: b.user.name.split(' ')[0], scopeLabel: actor.branchId || !b.isSuper ? b.user.branchName : 'All branches', canAddEnquiry: ok('create', 'enquiry'), alerts: d.alerts, mine: d.mine, branches: d.branches, trend: d.trend, markToday, teaching: d.teaching }} />

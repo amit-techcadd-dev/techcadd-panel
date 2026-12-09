@@ -16,21 +16,23 @@ import { reloadIfStale } from '@/lib/stale-page'
 type Where = { lat: number; lng: number; accuracy: number }
 /** Short leave from their own login: out now (since), today's, and the hours left this month. */
 export type ShortState = { now: { out: string; via: string } | null; today: ShortLeaveRow[]; left: number; allowed: number }
+/** A shift with free time today (0180): its times (HH:MM), and whether they are out for it now / have checked out for it. */
+export type FreeTimeState = { start: string; end: string; out: string | null; back: string | null }
 
 const ampm = (t: string) => { const [h, m] = t.slice(0, 5).split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}` }
 
 /** Dashboard: "Mark today's attendance" from their own panel (phone or computer) - no tablet needed; the face is saved at the tablet once. */
-export function MarkTodayCard({ checkIn, checkOut, hasFace, cardOnly, short = null, wfh = false }: { checkIn: string | null; checkOut: string | null; hasFace: boolean; cardOnly: boolean; short?: ShortState | null; wfh?: boolean }) {
+export function MarkTodayCard({ checkIn, checkOut, hasFace, cardOnly, short = null, wfh = false, free = null }: { checkIn: string | null; checkOut: string | null; hasFace: boolean; cardOnly: boolean; short?: ShortState | null; wfh?: boolean; free?: FreeTimeState | null }) {
   return (
     <div className="panel" style={{ marginBottom: 16 }}>
       <div className="panel-header">
         <div><h2><Fingerprint size={18} style={{ verticalAlign: -3 }} /> Mark today&apos;s attendance</h2>
-          <span>{checkIn ? `Checked in ${ampm(checkIn)}${wfh ? ' · Work from Home' : ''}${checkOut ? ` · checked out ${ampm(checkOut)}` : ''}` : 'Not checked in yet'} · from any device: picture and location, no tablet needed</span></div>
+          <span>{checkIn ? `Checked in ${ampm(checkIn)}${wfh ? ' · Work from Home' : ''}${free?.out ? ` · out for free time ${ampm(free.out)}` : ''}${free?.back ? ` · back ${ampm(free.back)}` : ''}${checkOut ? ` · checked out ${ampm(checkOut)}` : ''}` : 'Not checked in yet'} · from any device: picture and location, no tablet needed</span></div>
         <Link className="text-button" href="/my-hr">My HR</Link>
       </div>
       {cardOnly ? <><p className="section-hint" style={{ margin: 0 }}>You mark attendance with your card: tap it on the reader.</p>{short && <ShortLeaveBox short={short} checkedIn={!!checkIn} checkedOut={!!checkOut} />}</>
         : checkIn && checkOut ? <><p className="section-hint" style={{ margin: 0, color: '#15803d' }}>Done for today.{wfh ? ' (Work from Home)' : ''}</p>{short && short.today.length > 0 && <ShortLeaveBox short={short} checkedIn checkedOut />}</>
-        : <PhoneAttendance checkedIn={!!checkIn} checkedOut={!!checkOut} hasFace={hasFace} cardOnly={false} short={short} />}
+        : <PhoneAttendance checkedIn={!!checkIn} checkedOut={!!checkOut} hasFace={hasFace} cardOnly={false} short={short} free={free} />}
     </div>
   )
 }
@@ -46,7 +48,7 @@ function locate(): Promise<Where> {
   })
 }
 
-export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly, short = null }: { checkedIn: boolean; checkedOut: boolean; hasFace: boolean; cardOnly: boolean; short?: ShortState | null }) {
+export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly, short = null, free = null }: { checkedIn: boolean; checkedOut: boolean; hasFace: boolean; cardOnly: boolean; short?: ShortState | null; free?: FreeTimeState | null }) {
   const router = useRouter()
   const video = useRef<HTMLVideoElement>(null)
   const stream = useRef<MediaStream | null>(null)
@@ -121,9 +123,15 @@ export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly, shor
         <div className="row-actions" style={{ justifyContent: 'flex-start' }}>
           {!checkedIn
             ? <><button type="button" className="button primary" onClick={() => start('in')}><LogIn size={16} /> Check in</button><button type="button" className="button" onClick={() => start('wfh')}><Home size={16} /> Work from Home</button></>
+            : free?.out && !free.back
+            ? <button type="button" className="button primary" onClick={() => start('in')}><LogIn size={16} /> Check in (back from free time)</button>
+            : free && !free.out && !free.back
+            ? <><button type="button" className="button primary" onClick={() => start('out')}><LogOut size={16} /> Check out</button><button type="button" className="button" title="Use this if you did not check out when your free time began" onClick={() => start('in')}><LogIn size={16} /> Check in (back from free time)</button></>
             : <button type="button" className={short?.now ? 'button' : 'button primary'} onClick={() => start('out')}><LogOut size={16} /> {short?.now ? 'Check out (not coming back)' : 'Check out'}</button>}
         </div>
       )}
+      {!open && free && !(checkedIn && checkedOut) && <p className="section-hint" style={{ margin: 0, color: '#7c3aed' }}>
+        Your shift has free time {ampm(free.start)} - {ampm(free.end)}: {free.out && !free.back ? `you checked out for it at ${ampm(free.out)}. Check in when you are back.` : free.back ? 'done. Check out when you leave for the day.' : 'check out when it begins and check in again after it. Not back = your day ended when you checked out.'}</p>}
       {!open && short && <ShortLeaveBox short={short} checkedIn={checkedIn} checkedOut={checkedOut} />}
       {!open && !(checkedIn && checkedOut) && <p className="section-hint" style={{ margin: 0 }}><Camera size={13} style={{ verticalAlign: -2 }} /> From any device: your picture and location are saved. Or use the branch tablet (face scan).</p>}
       {open && (

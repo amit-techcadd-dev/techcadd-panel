@@ -111,7 +111,7 @@ export function UsersPanel({ rows, hr = [], hrCan, today = '', roles, branches, 
                   <td>{u.email}</td>
                   <td style={{ whiteSpace: 'normal', maxWidth: 260 }}>{u.roles.map(label).join(', ')}{u.roles.some((k) => roles.find((r) => r.key === k)?.online) && <small style={{ display: 'block', marginTop: 3 }} title="The branches whose online students and trainers this person looks after">Online for: {u.onlineBranchIds.length ? u.onlineBranchIds.map((id) => branches.find((b) => b.id === id)?.code ?? 'other').join(', ') : 'all branches'}</small>}</td>
                   {showHr && <td style={{ whiteSpace: 'normal', maxWidth: 220 }}>{(() => { const e = hrOf.get(u.id); return e ? (<div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
-                    <div><strong className="mono">{e.empCode}</strong>{e.headOffice && <span className="status-badge status-blue" style={{ marginLeft: 6 }} title="Core employee: under head office (leaves, corrections and pay are head office’s)">Core</span>}{e.isManager && <span className="status-badge status-slate" style={{ marginLeft: 6 }} title="Manager: gives tasks to the staff of every branch">Manager</span>}{e.cardUid ? <small style={{ display: 'block' }} className="mono">Card {e.cardUid}</small> : <small style={{ display: 'block', color: '#b45309' }}>No card</small>}<small style={{ display: 'block' }}>{formatShift({ start: e.shiftStart, end: e.shiftEnd })}{e.designation ? ` · ${e.designation}` : ''}</small></div>
+                    <div><strong className="mono">{e.empCode}</strong>{e.headOffice && <span className="status-badge status-blue" style={{ marginLeft: 6 }} title="Core employee: under head office (leaves, corrections and pay are head office’s)">Core</span>}{e.isManager && <span className="status-badge status-slate" style={{ marginLeft: 6 }} title="Manager: gives tasks to the staff of every branch">Manager</span>}{e.cardUid ? <small style={{ display: 'block' }} className="mono">Card {e.cardUid}</small> : <small style={{ display: 'block', color: '#b45309' }}>No card</small>}<small style={{ display: 'block' }}>{formatShift({ start: e.shiftStart, end: e.shiftEnd, breakStart: e.breakStart, breakEnd: e.breakEnd })}{e.designation ? ` · ${e.designation}` : ''}</small></div>
                     {hrCan && (hrCan.update || hrCan.leave || hrCan.pii) && <button type="button" className="filter-button icon-only" title="Employee details: code, card, shift, dates, personal file" aria-label={`Employee details of ${u.name}`} onClick={() => setHrEdit(e)}><IdCard size={14} /></button>}
                     {hrCan?.update && <button type="button" className="filter-button icon-only" title="Special shifts on some days" aria-label={`Special shifts of ${u.name}`} onClick={() => setHrShifts(e)}><CalendarClock size={14} /></button>}
                   </div>) : <small style={{ color: '#8b98aa' }}>—</small> })()}</td>}
@@ -241,7 +241,7 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
       })
       return
     }
-    const hr = isEmp ? { empCode: g('empCode'), cardUid: g('cardUid') || null, designation: g('designation') || null, department: g('department') || null, joiningDate: g('joiningDate') || null, shiftStart: g('shiftStart'), shiftEnd: g('shiftEnd'), paidLeavesYear: g('paidLeavesYear') || null,
+    const hr = isEmp ? { empCode: g('empCode'), cardUid: g('cardUid') || null, designation: g('designation') || null, department: g('department') || null, joiningDate: g('joiningDate') || null, shiftStart: g('shiftStart'), shiftEnd: g('shiftEnd'), breakStart: g('breakStart') || null, breakEnd: g('breakEnd') || null, paidLeavesYear: g('paidLeavesYear') || null,
       attendanceMode: (g('attendanceMode') || 'both') as 'card' | 'face' | 'both', isManager: fd.get('isManager') === 'on' } : null
     const n = (k: SalaryKey) => Number(pay[k] || 0)
     const earn = n('basic') + n('hra') + n('conveyance') + n('fuel') + n('allowances')
@@ -291,6 +291,8 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
               <label>Joining date<input name="joiningDate" type="date" /></label>
               <label>Shift starts<span className="required-mark">*</span><input name="shiftStart" type="time" required defaultValue="09:00" /></label>
               <label>Shift ends<span className="required-mark">*</span><input name="shiftEnd" type="time" required defaultValue="18:00" /></label>
+              <label>Free time from<input name="breakStart" type="time" /><small className="reg-note">Optional gap in the shift, e.g. 4 - 6 PM in 9 AM - 8 PM</small></label>
+              <label>Free time to<input name="breakEnd" type="time" /></label>
               {canLeave && <label>Paid leaves a year<input name="paidLeavesYear" type="number" min={0} max={365} step={0.5} placeholder="Branch’s number" /></label>}
               <label>Attendance by<select name="attendanceMode" defaultValue="both"><option value="both">Card or face</option><option value="card">Card only</option><option value="face">Face only</option></select></label>
               <label className="checkbox-row" style={{ alignSelf: 'end', whiteSpace: 'normal' }}><input type="checkbox" name="isManager" /> <span><strong>Manager</strong>: gives tasks to the staff of every branch</span></label>

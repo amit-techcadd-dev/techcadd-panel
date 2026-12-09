@@ -27,7 +27,7 @@ export function EmployeeDetails({ e }: { e: MyEmployeeDetails | null }) {
     ['Joined', day(e.joiningDate)],
     ['Probation ends', day(e.probationEnd)],
     ['Confirmed on', day(e.confirmedOn)],
-    ['Shift', `${ampm(e.shiftStart)} – ${ampm(e.shiftEnd)}`],
+    ['Shift', e.breakStart && e.breakEnd ? `${ampm(e.shiftStart)} – ${ampm(e.breakStart)}, ${ampm(e.breakEnd)} – ${ampm(e.shiftEnd)} (free ${ampm(e.breakStart)} – ${ampm(e.breakEnd)})` : `${ampm(e.shiftStart)} – ${ampm(e.shiftEnd)}`],
     ['Paid leaves', e.monthlyPaidLeaves != null ? `${e.monthlyPaidLeaves} a month` : e.paidLeavesYear != null ? `${e.paidLeavesYear} a year` : 'The branch’s rule'],
     ['Short leave', e.shortLeaveHours != null ? `${e.shortLeaveHours} hours a month` : 'The branch’s rule'],
     ['Attendance by', MODE[e.attendanceMode] ?? e.attendanceMode],

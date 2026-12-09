@@ -200,7 +200,7 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
       show(!s.ok ? { ok: false, kind: s.result ? 'done' : 'err', title: s.result ? (s.name ?? 'Already marked') : 'Not marked', text: s.message }
         : s.result === 'SHORT_OUT' ? { ok: true, kind: 'out', title: `Short leave · ${s.name}`, text: s.message, photoUrl, match: m.match ? MATCH_TEXT[m.match] : undefined }
         : s.result === 'BACK' ? { ok: true, kind: 'in', title: `Back from short leave · ${s.name}`, text: `${s.message} (${ampm(s.time)})`, photoUrl, match: m.match ? MATCH_TEXT[m.match] : undefined }
-        : { ok: true, kind: s.result === 'IN' ? 'in' : 'out', title: `Attendance done · ${s.name}`, text: `${s.result === 'IN' ? 'Checked in' : 'Checked out'} at ${ampm(s.time)}`, photoUrl, match: m.match ? MATCH_TEXT[m.match] : undefined })
+        : { ok: true, kind: s.result === 'IN' || s.result === 'BREAK_IN' ? 'in' : 'out', title: `Attendance done · ${s.name}`, text: `${s.result === 'IN' ? 'Checked in' : s.result === 'BREAK_IN' ? 'Checked in again after your free time' : s.result === 'BREAK_OUT' ? 'Checked out for your free time' : 'Checked out'} at ${ampm(s.time)}`, photoUrl, match: m.match ? MATCH_TEXT[m.match] : undefined })
     } catch (e) {
       if (reloadIfStale(e)) return // the tablet page is from before an update: it reloads itself
       if (live()) show({ ok: false, kind: 'err', title: 'Not marked', text: e instanceof Error ? e.message : 'Please try again.' })
@@ -219,6 +219,8 @@ function Kiosk({ branch, secret }: { branch: string; secret: string }) {
       const note = r.confirmBy ? 'Now confirm on your phone within 15 minutes: My HR → Today → “I am at the branch”. Not confirmed, it does not count.' : undefined
       show(r.result === 'IN' ? { ok: true, kind: 'in', title: `Welcome, ${r.name}`, text: `Checked in at ${ampm(r.time)}${r.lateBy ? ` · ${r.lateBy} late` : ''}`, note }
         : r.result === 'OUT' ? { ok: true, kind: 'out', title: `Goodbye, ${r.name}`, text: `Checked out at ${ampm(r.time)}`, note }
+        : r.result === 'BREAK_OUT' ? { ok: true, kind: 'out', title: `See you soon, ${r.name}`, text: `Checked out for your free time at ${ampm(r.time)}. Tap again when you are back.` }
+        : r.result === 'BREAK_IN' ? { ok: true, kind: 'in', title: `Welcome back, ${r.name}`, text: `Checked in again at ${ampm(r.time)} after your free time` }
         : { ok: false, kind: 'done', title: r.name, text: r.result === 'DONE' ? 'You have already checked in and out today.' : 'Already marked a moment ago.' })
     } catch {
       show({ ok: false, kind: 'err', title: 'Not marked', text: 'Could not reach the server. Please try again.' })

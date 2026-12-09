@@ -15,7 +15,7 @@ import { useNavRouter } from '@/components/nav-progress'
 import { useNotify } from '@/components/panel-shell'
 import { Stat } from '@/components/summary-cards'
 import type { AttReport, AttRow, CoreToday } from '@/modules/hr/attendance'
-import { ampm, duration, formatShift, inRemark, outRemark, type Tone } from '@/modules/hr/days'
+import { ampm, breakRemark, duration, formatShift, inRemark, outRemark, type Tone } from '@/modules/hr/days'
 
 type Can = { times: boolean; present: boolean; approve: boolean; tap: boolean; plan: boolean; leave: boolean; export: boolean }
 type Opt = { id: string; name: string }
@@ -137,10 +137,12 @@ export function HrAttendancePanel({ report: r, branches, isSuper, can, core = []
                     <td><button type="button" className="link-button" style={{ fontWeight: 700, textAlign: 'left' }} title="Month, totals and download" onClick={() => setCalendar({ userId: x.userId, name: x.name })}>{x.name}</button><small>{x.empCode}{x.department ? ` · ${x.department}` : ''}</small></td>
                     {multiBranch && <td>{x.branch}</td>}
                     <td style={{ whiteSpace: 'nowrap' }}>{formatShift(x.shift)}{x.shift.custom && <small>Special shift</small>}</td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{x.checkIn ? <><strong>{ampm(x.checkIn)}</strong><small>{SOURCE[x.inSource ?? ''] ?? ''}</small></> : '—'}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{x.checkIn ? <><strong>{ampm(x.checkIn)}</strong><small>{SOURCE[x.inSource ?? ''] ?? ''}</small></> : '—'}
+                      {(x.breakOut || x.breakIn) && <small title="Free time in the shift: checked out for it, and in again after it" style={{ color: '#7c3aed' }}>Free time: out {x.breakOut ? ampm(x.breakOut) : '—'}, back {x.breakIn ? ampm(x.breakIn) : x.info.type === 'On Free Time' ? 'not yet' : '—'}</small>}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>{x.checkOut ? <><strong>{ampm(x.checkOut)}</strong><small>{SOURCE[x.outSource ?? ''] ?? ''}</small></> : '—'}</td>
                     <td style={{ fontSize: 12.5 }}>
                       {t.hasIn && <div className={t.lateMins ? 'text-red' : 'text-green'}>{inRemark(t)}</div>}
+                      {breakRemark(t) && <div className="text-red">Free time: {breakRemark(t)}</div>}
                       {t.hasOut && <div className={t.earlyLeaveMins ? 'text-red' : t.overtimeMins ? 'text-green' : ''}>{outRemark(t)}</div>}
                       {!t.hasIn && '—'}
                     </td>
@@ -192,11 +194,15 @@ function Where({ row: x, isSuper }: { row: AttRow; isSuper: boolean }) {
   const bits: React.ReactNode[] = []
   if (isSuper) {
     if (x.inPhotoId) bits.push(<button key="ip" type="button" className="filter-button" style={{ fontSize: 11, padding: '2px 7px' }} title="Picture at check-in (phone)" onClick={() => setViewing({ src: `/hr-photos/${x.inPhotoId}`, label: `${x.name} · check-in · ${fmtDay(x.day)}` })}>View in</button>)
+    if (x.breakOutPhotoId) bits.push(<button key="bop" type="button" className="filter-button" style={{ fontSize: 11, padding: '2px 7px' }} title="Picture when checking out for the free time (phone)" onClick={() => setViewing({ src: `/hr-photos/${x.breakOutPhotoId}`, label: `${x.name} · out for free time · ${fmtDay(x.day)}` })}>View free-time out</button>)
+    if (x.breakInPhotoId) bits.push(<button key="bip" type="button" className="filter-button" style={{ fontSize: 11, padding: '2px 7px' }} title="Picture when checking in after the free time (phone)" onClick={() => setViewing({ src: `/hr-photos/${x.breakInPhotoId}`, label: `${x.name} · back from free time · ${fmtDay(x.day)}` })}>View free-time back</button>)
     if (x.outPhotoId) bits.push(<button key="op" type="button" className="filter-button" style={{ fontSize: 11, padding: '2px 7px' }} title="Picture at check-out (phone)" onClick={() => setViewing({ src: `/hr-photos/${x.outPhotoId}`, label: `${x.name} · check-out · ${fmtDay(x.day)}` })}>View out</button>)
     x.shortLeaves.forEach((sl, i) => { if (sl.backPhotoId) bits.push(<button key={`sl${i}`} type="button" className="filter-button" style={{ fontSize: 11, padding: '2px 7px', borderColor: '#a78bfa' }} title={`Back from short leave at ${ampm(sl.back)} (picture)`} onClick={() => setViewing({ src: `/hr-photos/${sl.backPhotoId}`, label: `${x.name} · back from short leave · ${ampm(sl.back)}` })}>View back</button>) })
   }
   if (x.wfh) bits.push(<span key="wfh" style={{ fontSize: 11, fontWeight: 700, color: '#6366f1', display: 'inline-flex', gap: 2, alignItems: 'center' }}><Home size={12} />WFH</span>)
   if (x.inLoc) bits.push(<a key="il" href={mapUrl(x.inLoc)} target="_blank" rel="noreferrer noopener" title="Where they checked in" style={{ fontSize: 12, display: 'inline-flex', gap: 2, alignItems: 'center' }}><MapPin size={12} />In</a>)
+  if (x.breakOutLoc) bits.push(<a key="bol" href={mapUrl(x.breakOutLoc)} target="_blank" rel="noreferrer noopener" title="Where they checked out for the free time" style={{ fontSize: 12, display: 'inline-flex', gap: 2, alignItems: 'center' }}><MapPin size={12} />Free out</a>)
+  if (x.breakInLoc) bits.push(<a key="bil" href={mapUrl(x.breakInLoc)} target="_blank" rel="noreferrer noopener" title="Where they checked in after the free time" style={{ fontSize: 12, display: 'inline-flex', gap: 2, alignItems: 'center' }}><MapPin size={12} />Free back</a>)
   if (x.outLoc) bits.push(<a key="ol" href={mapUrl(x.outLoc)} target="_blank" rel="noreferrer noopener" title="Where they checked out" style={{ fontSize: 12, display: 'inline-flex', gap: 2, alignItems: 'center' }}><MapPin size={12} />Out</a>)
   return <>
     {bits.length ? <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>{bits}</div> : <span style={{ color: '#94a3b8' }}>—</span>}
@@ -207,6 +213,9 @@ function Where({ row: x, isSuper }: { row: AttRow; isSuper: boolean }) {
 function EditTimes({ row, isSuper, onClose, onDone }: { row: AttRow; isSuper: boolean; onClose: () => void; onDone: (m: string) => void }) {
   const [inT, setIn] = useState(row.checkIn ?? '')
   const [outT, setOut] = useState(row.checkOut ?? '')
+  const freeTime = !!(row.shift.breakStart || row.breakOut || row.breakIn)
+  const [bOut, setBOut] = useState(row.breakOut ?? '')
+  const [bIn, setBIn] = useState(row.breakIn ?? '')
   const [reason, setReason] = useState('')
   const [err, setErr] = useState('')
   const [sure, setSure] = useState(false)
@@ -215,7 +224,7 @@ function EditTimes({ row, isSuper, onClose, onDone }: { row: AttRow; isSuper: bo
   const needReason = !isSuper
   const save = () => start(async () => {
     setErr('')
-    const res = await editTimesAction({ userId: row.userId, day: row.day, checkIn: inT || null, checkOut: outT || null, reason: reason.trim() || null })
+    const res = await editTimesAction({ userId: row.userId, day: row.day, checkIn: inT || null, checkOut: outT || null, ...(freeTime ? { breakOut: bOut || null, breakIn: bIn || null } : {}), reason: reason.trim() || null })
     if (!res.ok) setErr(res.error)
     else onDone(`${row.name}, ${fmtDay(row.day)}: ${inT || outT ? `in ${ampm(inT) || '—'}, out ${ampm(outT) || '—'}` : 'times cleared'}.`)
   })
@@ -232,6 +241,10 @@ function EditTimes({ row, isSuper, onClose, onDone }: { row: AttRow; isSuper: bo
       <div className="wl-form">
         <label>Check-in<input type="time" step={1} value={inT} onChange={(e) => setIn(e.target.value)} /></label>
         <label>Check-out<input type="time" step={1} value={outT} onChange={(e) => setOut(e.target.value)} /></label>
+        {freeTime && <>
+          <label>Out for free time<input type="time" step={1} value={bOut} onChange={(e) => setBOut(e.target.value)} /></label>
+          <label>Back from free time<input type="time" step={1} value={bIn} onChange={(e) => setBIn(e.target.value)} /></label>
+        </>}
         <label className="wide">Remark (why){needReason ? <span className="required-mark">*</span> : <small> (optional)</small>}<textarea rows={3} value={reason} maxLength={500} placeholder="e.g. Card reader was off; came in at 9:10 (seen by the branch manager)" onChange={(e) => setReason(e.target.value)} /></label>
       </div>
       <Err msg={err} />
@@ -275,12 +288,13 @@ function ManualTap({ employees, onClose, onDone }: { employees: AttReport['emplo
   const [userId, setUserId] = useState('')
   const [err, setErr] = useState('')
   const [busy, start] = useTransition()
-  const RES = { IN: 'checked in', OUT: 'checked out', DONE: 'has already checked in and out today', TOO_SOON: 'was marked less than a minute ago; nothing changed', ALREADY_IN: 'is already checked in', NOT_IN: 'has not checked in yet' } as const
+  const RES = { IN: 'checked in', OUT: 'checked out', DONE: 'has already checked in and out today', TOO_SOON: 'was marked less than a minute ago; nothing changed', ALREADY_IN: 'is already checked in', NOT_IN: 'has not checked in yet',
+    BREAK_OUT: 'checked out for the free time', BREAK_IN: 'checked in again after the free time', ON_BREAK: 'is out for the free time' } as const
   const save = () => start(async () => {
     setErr('')
     const res = await manualTapAction(userId)
     if (!res.ok) setErr(res.error)
-    else onDone(`${res.data!.name} ${RES[res.data!.result]}${res.data!.result === 'IN' || res.data!.result === 'OUT' ? ` at ${ampm(res.data!.time)}` : ''}.`)
+    else onDone(`${res.data!.name} ${RES[res.data!.result]}${['IN', 'OUT', 'BREAK_OUT', 'BREAK_IN'].includes(res.data!.result) ? ` at ${ampm(res.data!.time)}` : ''}.`)
   })
   return (
     <Modal title="Mark in / out by hand" onClose={onClose}>

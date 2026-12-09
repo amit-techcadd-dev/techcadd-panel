@@ -82,7 +82,7 @@ export async function listShiftDaysAction(userId: string, from: string) {
   return run(() => withTenant(actor, (tx) => listShiftDays(tx, actor, userId, from)))
 }
 
-export async function setShiftDaysAction(input: { userId: string; from: string; to: string; start?: string; end?: string; reset?: boolean }) {
+export async function setShiftDaysAction(input: { userId: string; from: string; to: string; start?: string; end?: string; breakStart?: string | null; breakEnd?: string | null; reset?: boolean }) {
   const { actor } = await getActor()
   const r = await run(() => withTenant(actor, (tx) => setShiftDays(tx, actor, input)))
   if (r.ok) fresh()

@@ -13,7 +13,7 @@ import { assertEmailFree } from '@/lib/email-taken'
 import { branches, hrEmployees, hrReaders, hrShiftDays, hrUnknownCards, roles as rolesTable, userRoles, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { recordTap } from './core'
-import { daysBetween, normalizeCard, validShiftTime } from './days'
+import { breakError, daysBetween, normalizeCard, validShiftTime } from './days'
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 const opt = (max: number) => z.string().trim().max(max).optional().nullable().transform((v) => (v ? v : null))
@@ -31,6 +31,9 @@ export const profileInput = z.object({
   exitReason: opt(500),
   shiftStart: z.string().refine(validShiftTime, 'Shift start: pick a time'),
   shiftEnd: z.string().refine(validShiftTime, 'Shift end: pick a time'),
+  /** free time inside the shift (0180), e.g. 16:00-18:00 in 09:00-20:00; blank = none; left out = keep as it is */
+  breakStart: z.string().nullable().optional().transform((v) => (v === undefined ? undefined : v || null)),
+  breakEnd: z.string().nullable().optional().transform((v) => (v === undefined ? undefined : v || null)),
   paidLeavesYear: z.union([z.number(), z.string(), z.null()]).optional().transform((v) => (v === '' || v === null || v === undefined ? null : Number(v)))
     .refine((v) => v === null || (Number.isFinite(v) && v >= 0 && v <= 365 && Math.round(v * 2) === v * 2), 'Paid leaves a year: 0 to 365 (halves allowed)'),
   /** how they mark attendance (0144): a card tap or a face check of the other way is refused */
@@ -38,6 +41,11 @@ export const profileInput = z.object({
   /** marked as a manager: gives tasks to the staff of every branch (0149) */
   isManager: z.boolean().optional().default(false),
 }).refine((p) => p.shiftStart !== p.shiftEnd, { message: 'The shift cannot start and end at the same time', path: ['shiftEnd'] })
+  .superRefine((p, ctx) => {
+    if (p.breakStart === undefined && p.breakEnd === undefined) return
+    const err = breakError(p.shiftStart, p.shiftEnd, p.breakStart, p.breakEnd)
+    if (err) ctx.addIssue({ code: 'custom', message: err, path: ['breakStart'] })
+  })
   .refine((p) => !p.exitDate || !p.joiningDate || p.exitDate >= p.joiningDate, { message: 'The last working day cannot be before the joining date', path: ['exitDate'] })
 export type ProfileInput = z.input<typeof profileInput>
 
@@ -52,7 +60,7 @@ export type NewLoginInput = z.input<typeof newLoginInput>
 export type EmployeeRow = {
   userId: string; name: string; email: string; phone: string | null; loginActive: boolean; branchId: string; branchName: string
   empCode: string; cardUid: string | null; designation: string | null; department: string | null; joiningDate: string | null
-  shiftStart: string; shiftEnd: string; paidLeavesYear: number | null; isActive: boolean; roles: string[]
+  shiftStart: string; shiftEnd: string; breakStart: string | null; breakEnd: string | null; paidLeavesYear: number | null; isActive: boolean; roles: string[]
   probationEnd: string | null; confirmedOn: string | null; exitDate: string | null; exitReason: string | null
   /** under head office: leaves, corrections and pay decided by head office only */
   headOffice: boolean
@@ -72,7 +80,7 @@ export async function listEmployees(tx: Tx, actor: Actor, opts: { branchId?: str
   const branch = actor.role === 'super_admin' ? opts.branchId || null : actor.branchId
   const res = await tx.execute<Record<string, unknown>>(sql`
     select e.user_id, u.name, u.email, u.phone, u.is_active as login_active, e.branch_id, b.name as branch_name, e.emp_code, e.card_uid,
-      e.designation, e.department, e.joining_date::text as joining_date, e.probation_end::text as probation_end, e.confirmed_on::text as confirmed_on, e.exit_date::text as exit_date, e.exit_reason, e.shift_start, e.shift_end, e.paid_leaves_year::float as paid_leaves_year, e.is_active, e.head_office, e.attendance_mode, e.is_manager, e.monthly_paid_leaves::float as monthly_paid_leaves,
+      e.designation, e.department, e.joining_date::text as joining_date, e.probation_end::text as probation_end, e.confirmed_on::text as confirmed_on, e.exit_date::text as exit_date, e.exit_reason, e.shift_start, e.shift_end, e.break_start, e.break_end, e.paid_leaves_year::float as paid_leaves_year, e.is_active, e.head_office, e.attendance_mode, e.is_manager, e.monthly_paid_leaves::float as monthly_paid_leaves,
       coalesce((select array_agg(ur.role::text order by ur.role) from user_roles ur where ur.user_id = u.id), '{}') as roles
     from hr_employees e join users u on u.id = e.user_id join branches b on b.id = e.branch_id
     where u.deleted_at is null ${branch ? sql`and e.branch_id = ${branch}` : sql``}
@@ -81,7 +89,7 @@ export async function listEmployees(tx: Tx, actor: Actor, opts: { branchId?: str
     userId: String(r.user_id), name: String(r.name), email: String(r.email), phone: (r.phone as string) ?? null, loginActive: !!r.login_active,
     branchId: String(r.branch_id), branchName: String(r.branch_name), empCode: String(r.emp_code), cardUid: (r.card_uid as string) ?? null,
     designation: (r.designation as string) ?? null, department: (r.department as string) ?? null, joiningDate: (r.joining_date as string) ?? null,
-    shiftStart: String(r.shift_start), shiftEnd: String(r.shift_end), paidLeavesYear: r.paid_leaves_year === null ? null : Number(r.paid_leaves_year),
+    shiftStart: String(r.shift_start), shiftEnd: String(r.shift_end), breakStart: r.break_start ? String(r.break_start) : null, breakEnd: r.break_end ? String(r.break_end) : null, paidLeavesYear: r.paid_leaves_year === null ? null : Number(r.paid_leaves_year),
     isActive: !!r.is_active && !!r.login_active, roles: (r.roles as string[]) ?? [],
     probationEnd: (r.probation_end as string) ?? null, confirmedOn: (r.confirmed_on as string) ?? null, exitDate: (r.exit_date as string) ?? null, exitReason: (r.exit_reason as string) ?? null,
     headOffice: !!r.head_office,
@@ -165,6 +173,7 @@ export async function updateEmployee(tx: Tx, actor: Actor, userId: string, raw: 
   const leaveChanged = (profile.paidLeavesYear ?? null) !== (before.paidLeavesYear === null ? null : Number(before.paidLeavesYear))
   const rest = { ...profile, paidLeavesYear: undefined } as Record<string, unknown>
   delete rest.paidLeavesYear
+  for (const k of Object.keys(rest)) if (rest[k] === undefined) delete rest[k] // left out: kept as it is
   const restChanged = Object.entries(rest).some(([k, v]) => (v ?? null) !== ((before as Record<string, unknown>)[k] ?? null))
   if (restChanged) assertCan(actor, opts.creating ? 'create' : 'update', 'staff')
   if (leaveChanged) assertCan(actor, 'leave', 'staff')
@@ -217,11 +226,11 @@ export async function setEmployeeActive(tx: Tx, actor: Actor, userId: string, ac
 export async function listShiftDays(tx: Tx, actor: Actor, userId: string, from: string) {
   assertCan(actor, 'read', 'staff')
   const rows = await tx.select().from(hrShiftDays).where(and(eq(hrShiftDays.userId, userId), sql`${hrShiftDays.day} >= ${from}`)).orderBy(hrShiftDays.day).limit(120)
-  return rows.map((r) => ({ day: String(r.day), shiftStart: r.shiftStart, shiftEnd: r.shiftEnd }))
+  return rows.map((r) => ({ day: String(r.day), shiftStart: r.shiftStart, shiftEnd: r.shiftEnd, breakStart: r.breakStart ?? null, breakEnd: r.breakEnd ?? null }))
 }
 
 /** Sets (or, reset, removes) a special shift on every day from..to (at most a year). */
-export async function setShiftDays(tx: Tx, actor: Actor, input: { userId: string; from: string; to: string; start?: string; end?: string; reset?: boolean }) {
+export async function setShiftDays(tx: Tx, actor: Actor, input: { userId: string; from: string; to: string; start?: string; end?: string; breakStart?: string | null; breakEnd?: string | null; reset?: boolean }) {
   assertCan(actor, 'update', 'staff')
   if (!ISO.test(input.from) || !ISO.test(input.to) || input.to < input.from) throw new Error('Pick the days: “To” on or after “From”')
   const days = daysBetween(input.from, input.to, 367)
@@ -231,12 +240,15 @@ export async function setShiftDays(tx: Tx, actor: Actor, input: { userId: string
     await tx.delete(hrShiftDays).where(and(eq(hrShiftDays.userId, input.userId), sql`${hrShiftDays.day} BETWEEN ${input.from} AND ${input.to}`))
   } else {
     if (!validShiftTime(input.start) || !validShiftTime(input.end) || input.start === input.end) throw new Error('Enter a valid start and end time')
+    const bs = input.breakStart || null, be = input.breakEnd || null
+    const err = breakError(input.start!, input.end!, bs, be)
+    if (err) throw new Error(err)
     for (const day of days) {
-      await tx.insert(hrShiftDays).values({ userId: input.userId, branchId: e.branchId, day, shiftStart: input.start!, shiftEnd: input.end! })
-        .onConflictDoUpdate({ target: [hrShiftDays.userId, hrShiftDays.day], set: { shiftStart: input.start!, shiftEnd: input.end! } })
+      await tx.insert(hrShiftDays).values({ userId: input.userId, branchId: e.branchId, day, shiftStart: input.start!, shiftEnd: input.end!, breakStart: bs, breakEnd: be })
+        .onConflictDoUpdate({ target: [hrShiftDays.userId, hrShiftDays.day], set: { shiftStart: input.start!, shiftEnd: input.end!, breakStart: bs, breakEnd: be } })
     }
   }
-  await audit(tx, actor, { action: input.reset ? 'reset_shift' : 'set_shift', entity: 'hr_employee', entityId: input.userId, after: { from: input.from, to: input.to, start: input.start, end: input.end } })
+  await audit(tx, actor, { action: input.reset ? 'reset_shift' : 'set_shift', entity: 'hr_employee', entityId: input.userId, after: { from: input.from, to: input.to, start: input.start, end: input.end, breakStart: input.breakStart || null, breakEnd: input.breakEnd || null } })
   return days.length
 }
 
@@ -358,7 +370,9 @@ export async function readerTap(sys: Tx, secret: string | null, rawCard: unknown
   if (!emp.active) return { status: 200, body: { result: 'INACTIVE', name: first } }
   if (emp.attendance_mode === 'face') return { status: 200, body: { result: 'FACE_ONLY', name: first } } // marks by face only (0144)
   const t = await recordTap(sys, { userId: emp.user_id, branchId: r.branchId, source: 'reader', readerId: r.id, card: true })
-  return { status: 200, body: { result: t.result, name: first, time: t.time } }
+  // the reader's screen knows IN / OUT: out for the free time shows as OUT, back from it as IN (0180)
+  const shown = t.result === 'BREAK_OUT' ? 'OUT' : t.result === 'BREAK_IN' ? 'IN' : t.result
+  return { status: 200, body: { result: shown, name: first, time: t.time, ...(shown !== t.result ? { freeTime: true } : {}) } }
 }
 
 /**

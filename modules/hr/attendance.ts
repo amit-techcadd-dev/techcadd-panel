@@ -7,8 +7,8 @@ import { audit } from '@/lib/audit'
 import { branches, hrAttendance, hrAttendancePhotos, hrEmployees, hrHolidays, hrLeaves, hrSettings, roles, userRoles, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
-import { branchRules, countedFrom, findEmployee, holidaysBetween, leavesBetween, recordTap, shiftDaysBetween, shortLeavesBetween, type HrRules, type TapResult } from './core'
-import { ampm, countedRecord, daysBetween, dayInfo, duration, shortAway, normalizeCard, formatShift, inRemark, leaveDays, outRemark, shiftFor, weekday, type DayInfo, type LeaveOnDay, type Shift } from './days'
+import { branchRules, countedFrom, findEmployee, holidaysBetween, leavesBetween, recordTap, shiftDaysBetween, shiftOn, shortLeavesBetween, type HrRules, type TapResult } from './core'
+import { ampm, breakRemark, countedRecord, daysBetween, dayInfo, duration, shortAway, normalizeCard, formatShift, inRemark, leaveDays, outRemark, shiftFor, weekday, type DayInfo, type LeaveOnDay, type Shift } from './days'
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 const UUID = /^[0-9a-f-]{36}$/i
@@ -19,6 +19,8 @@ export const MAX_DAYS = 62
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 export type HrEmployeeLite = { userId: string; branchId: string; branch: string; name: string; empCode: string; designation: string | null; department: string | null; cardUid: string | null; joiningDate: string | null; exitDate: string | null; shiftStart: string; shiftEnd: string
+  /** free time inside the shift (0180); null = none */
+  breakStart?: string | null; breakEnd?: string | null
   /** the first day that counts: the joining date, else the day their HR profile was made (never absent before it) */
   since: string }
 
@@ -26,6 +28,9 @@ export type AttRow = {
   userId: string; name: string; empCode: string; department: string | null; branchId: string; branch: string
   day: string; weekday: string; shift: Shift
   checkIn: string | null; checkOut: string | null; inSource: string | null; outSource: string | null
+  /** a shift with free time (0180): checked out for it and in again after it, how and where */
+  breakOut: string | null; breakIn: string | null; breakOutSource: string | null; breakInSource: string | null
+  breakOutLoc: { lat: number; lng: number } | null; breakInLoc: { lat: number; lng: number } | null; breakOutPhotoId: string | null; breakInPhotoId: string | null
   inLoc: { lat: number; lng: number } | null; outLoc: { lat: number; lng: number } | null
   inPhotoId: string | null; outPhotoId: string | null
   markedPresent: boolean; presentReason: string | null; editReason: string | null; editedAt: string | null; editedByName: string | null
@@ -66,7 +71,7 @@ export async function listEmployees(tx: Tx, actor: Actor, branchId: string | nul
   const rows = await tx.select({
     userId: hrEmployees.userId, branchId: hrEmployees.branchId, branch: branches.name, name: users.name, empCode: hrEmployees.empCode,
     designation: hrEmployees.designation, department: hrEmployees.department, cardUid: hrEmployees.cardUid, joiningDate: hrEmployees.joiningDate, exitDate: hrEmployees.exitDate,
-    shiftStart: hrEmployees.shiftStart, shiftEnd: hrEmployees.shiftEnd,
+    shiftStart: hrEmployees.shiftStart, shiftEnd: hrEmployees.shiftEnd, breakStart: hrEmployees.breakStart, breakEnd: hrEmployees.breakEnd,
     since: sql<string>`coalesce(${hrEmployees.joiningDate}, (${hrEmployees.createdAt} at time zone 'Asia/Kolkata')::date)::text`,
   }).from(hrEmployees).innerJoin(users, eq(users.id, hrEmployees.userId)).innerJoin(branches, eq(branches.id, hrEmployees.branchId))
     .where(and(eq(hrEmployees.isActive, true), sql`${users.deletedAt} IS NULL`, branchId ? eq(hrEmployees.branchId, branchId) : undefined))
@@ -117,6 +122,8 @@ export async function buildRows(tx: Tx, emps: HrEmployeeLite[], from: string, to
         userId: e.userId, name: e.name, empCode: e.empCode, department: e.department, branchId: e.branchId, branch: e.branch,
         day, weekday: WEEKDAYS[weekday(day)], shift,
         checkIn: r?.checkIn ?? null, checkOut: r?.checkOut ?? null, inSource: r?.inSource ?? null, outSource: r?.outSource ?? null,
+        breakOut: r?.breakOut ?? null, breakIn: r?.breakIn ?? null, breakOutSource: r?.breakOutSource ?? null, breakInSource: r?.breakInSource ?? null,
+        breakOutLoc: r ? loc(r.breakOutLat, r.breakOutLng) : null, breakInLoc: r ? loc(r.breakInLat, r.breakInLng) : null, breakOutPhotoId: r?.breakOutPhotoId ?? null, breakInPhotoId: r?.breakInPhotoId ?? null,
         inLoc: r ? loc(r.inLat, r.inLng) : null, outLoc: r ? loc(r.outLat, r.outLng) : null, inPhotoId: r?.inPhotoId ?? null, outPhotoId: r?.outPhotoId ?? null, wfh: !!r?.wfh,
         markedPresent: !!r?.markedPresent, presentReason: r?.presentReason ?? null, editReason: r?.editReason ?? null, editedAt: r?.editedAt ? r.editedAt.toISOString() : null, editedByName: r?.editedBy ? editorName.get(r.editedBy) ?? null : null, shortLeaves: sl.map((x) => { const a = shortAway([x], rec?.checkOut); const ended = !!x.back || !!rec?.checkOut
           return { hours: x.hours, out: x.out, back: x.back ?? (ended ? rec!.checkOut!.slice(0, 5) : null), via: x.via, backPhotoId: x.backPhotoId, awayMins: ended ? a.awayMins : null, overstayMins: ended ? a.overstayMins : 0 } }),
@@ -242,22 +249,32 @@ export const mayEditTimes = (actor: Actor) => actor.role === 'super_admin' || ca
  * Changes a day's check-in / check-out. Head office: no reason needed, and the change leaves no mark on the day (the
  * logs keep it). Anyone else (HR): a reason is required, and the day shows "Times edited by <name>: <reason>".
  */
-export async function editTimes(tx: Tx, actor: Actor, p: { userId: string; day: string; checkIn?: string | null; checkOut?: string | null; reason?: string | null }) {
+export async function editTimes(tx: Tx, actor: Actor, p: { userId: string; day: string; checkIn?: string | null; checkOut?: string | null
+  /** a shift with free time (0180): out for it / back from it; left out = kept as they are */
+  breakOut?: string | null; breakIn?: string | null; reason?: string | null }) {
   if (!mayEditTimes(actor)) assertCan(actor, 'times', 'staff')
   const day = cleanDay(p.day)
   const head = actor.role === 'super_admin'
   const reason = head && !String(p.reason ?? '').trim() ? null : cleanReason(p.reason)
   const checkIn = cleanTime(p.checkIn, 'Check-in'), checkOut = cleanTime(p.checkOut, 'Check-out')
   const e = await employeeOf(tx, p.userId)
-  return applyTimes(tx, actor, e, day, checkIn, checkOut, reason, { quiet: head })
+  const brk = p.breakOut === undefined && p.breakIn === undefined ? undefined : { breakOut: cleanTime(p.breakOut, 'Out for free time'), breakIn: cleanTime(p.breakIn, 'Back from free time') }
+  return applyTimes(tx, actor, e, day, checkIn, checkOut, reason, { quiet: head, brk })
 }
 
 /**
  * Writes one day's times (the caller has checked who may): a changed time becomes source 'edit', the editor and the
  * reason are kept. Used by Edit times and by an approved attendance correction.
  */
-export async function applyTimes(tx: Tx, actor: Actor, e: { userId: string; branchId: string; name: string }, day: string, checkIn: string | null, checkOut: string | null, reason: string | null, opts: { quiet?: boolean } = {}) {
+export async function applyTimes(tx: Tx, actor: Actor, e: { userId: string; branchId: string; name: string }, day: string, checkIn: string | null, checkOut: string | null, reason: string | null, opts: { quiet?: boolean; brk?: { breakOut: string | null; breakIn: string | null } } = {}) {
   if (checkOut && !checkIn) throw new Error('Set the check-in before the check-out')
+  const b = opts.brk
+  if (b && (b.breakOut || b.breakIn)) {
+    if (!checkIn) throw new Error('Set the check-in before the free time')
+    if (b.breakOut && b.breakOut < checkIn) throw new Error('Out for free time must be after the check-in')
+    if (b.breakIn && b.breakIn < (b.breakOut ?? checkIn)) throw new Error('Back from free time must be after going out for it')
+    if (checkOut && checkOut > checkIn && (b.breakIn ?? b.breakOut)! > checkOut) throw new Error('The free time must be before the check-out')
+  }
   const [cur] = await tx.select().from(hrAttendance).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, day))).for('update')
   if (!cur && !checkIn) throw new Error('Nothing to change: this day has no times')
   // quiet (head office): the times change and the day keeps its source and any earlier note - nothing shows it was edited
@@ -271,9 +288,14 @@ export async function applyTimes(tx: Tx, actor: Actor, e: { userId: string; bran
     outSource: checkOut ? (cur?.checkOut === checkOut ? cur.outSource : 'edit') : null,
     editedBy: actor.userId, editedAt: new Date(), editReason: reason,
   }
-  if (cur) await tx.update(hrAttendance).set(v).where(eq(hrAttendance.id, cur.id))
-  else await tx.insert(hrAttendance).values({ userId: e.userId, branchId: e.branchId, day, ...v })
-  await audit(tx, actor, { action: 'update', entity: 'hr_attendance_times', entityId: e.userId, before: cur ? { day, checkIn: cur.checkIn, checkOut: cur.checkOut } : { day }, after: { day, checkIn, checkOut, reason } })
+  // the free time: as given, or (no check-in left) cleared with the day's times
+  const bv = !checkIn ? { breakOut: null, breakIn: null, breakOutSource: null, breakInSource: null }
+    : b ? { breakOut: b.breakOut, breakIn: b.breakIn,
+      breakOutSource: b.breakOut ? (cur?.breakOut === b.breakOut ? cur.breakOutSource : opts.quiet ? cur?.breakOutSource ?? 'manual' : 'edit') : null,
+      breakInSource: b.breakIn ? (cur?.breakIn === b.breakIn ? cur.breakInSource : opts.quiet ? cur?.breakInSource ?? 'manual' : 'edit') : null } : {}
+  if (cur) await tx.update(hrAttendance).set({ ...v, ...bv }).where(eq(hrAttendance.id, cur.id))
+  else await tx.insert(hrAttendance).values({ userId: e.userId, branchId: e.branchId, day, ...v, ...bv })
+  await audit(tx, actor, { action: 'update', entity: 'hr_attendance_times', entityId: e.userId, before: cur ? { day, checkIn: cur.checkIn, checkOut: cur.checkOut, ...(b ? { breakOut: cur.breakOut, breakIn: cur.breakIn } : {}) } : { day }, after: { day, checkIn, checkOut, ...(b ? b : {}), reason } })
   return { name: e.name, day, checkIn, checkOut }
 }
 
@@ -504,11 +526,18 @@ export async function attendanceSheet(tx: Tx, actor: Actor, p: Parameters<typeof
     x.day, x.weekday, x.branch, x.empCode, x.name, x.department ?? '', formatShift(x.shift), x.shift.custom ? 'Special' : 'Default',
     ampm(x.checkIn), x.inSource ?? '', ampm(x.checkOut), x.outSource ?? '', x.info.type || '', x.wfh ? 'Yes' : '',
     x.info.timing.hasIn ? x.info.timing.lateMins : '', inRemark(x.info.timing), x.info.timing.hasOut ? x.info.timing.earlyLeaveMins : '', x.info.timing.hasOut ? x.info.timing.overtimeMins : '', outRemark(x.info.timing),
-    x.info.workedMins ? duration(x.info.workedMins) : '', x.info.deductionMins, [x.wfh && 'Work from Home', x.holiday, x.presentReason && `Present: ${x.presentReason}`, x.editReason && `Edited: ${x.editReason}`,
+    x.info.workedMins ? duration(x.info.workedMins) : '', x.info.deductionMins, [x.wfh && 'Work from Home', freeTimeNote(x), x.holiday, x.presentReason && `Present: ${x.presentReason}`, x.editReason && `Edited: ${x.editReason}`,
       ...x.shortLeaves.map((sl) => `Short leave ${ampm(sl.out)} - ${sl.back ? ampm(sl.back) : 'not back'}${sl.awayMins ? ` (${duration(sl.awayMins)} away${sl.overstayMins ? `, ${duration(sl.overstayMins)} over` : ''})` : ''}`)].filter(Boolean).join('; '),
   ])
   await audit(tx, actor, { action: 'export', entity: 'hr_attendance', after: { from: r.from, to: r.to, branchId: r.branchId, rows: lines.length } })
   return { csv: '﻿' + [SHEET_HEADER, ...lines].map((l) => l.map(csvCell).join(',')).join('\r\n'), name: `staff-attendance_${r.from}_to_${r.to}.csv` }
+}
+
+/** "Free time: out 4:02 PM, back 6:10 PM (back 10 min late)", or '' (a shift with free time, 0180) */
+export function freeTimeNote(x: Pick<AttRow, 'breakOut' | 'breakIn' | 'info'>): string {
+  if (!x.breakOut && !x.breakIn) return ''
+  const rem = breakRemark(x.info.timing)
+  return `Free time: out ${x.breakOut ? ampm(x.breakOut) : 'not marked'}, back ${x.breakIn ? ampm(x.breakIn) : 'not back'}${rem ? ` (${rem})` : ''}`
 }
 
 const VIA: Record<string, string> = { reader: 'Card reader', kiosk: 'Kiosk', manual: 'By hand', edit: 'Edited', face: 'Tablet', phone: 'Own login (phone)' }
@@ -575,7 +604,7 @@ export async function employeeMonthSheet(tx: Tx, actor: Actor, userId: string, y
         x.info.workedMins ? duration(x.info.workedMins) : '', x.info.workedMins || '', x.info.deductionMins || '',
         x.leave && !x.leave.hours ? `${x.leave.typeName ?? (x.leave.kind === 'paid' ? 'Paid leave' : 'Unpaid leave')}${x.leave.halfDay ? ' (half day)' : ''}` : x.leave?.hours ? `${x.leave.typeName ?? 'Leave'} ${x.leave.hours} h` : '',
         x.holiday ?? '',
-        [x.presentReason && `Marked present: ${x.presentReason}`, x.editReason && `Times edited${x.editedByName ? ` by ${x.editedByName}` : ''}: ${x.editReason}`,
+        [freeTimeNote(x), x.presentReason && `Marked present: ${x.presentReason}`, x.editReason && `Times edited${x.editedByName ? ` by ${x.editedByName}` : ''}: ${x.editReason}`,
           x.confirm.in === 'lapsed' ? 'Check-in location not confirmed' : '', x.confirm.out === 'lapsed' ? 'Check-out location not confirmed' : ''].filter(Boolean).join('; '),
       ]
     }),
@@ -609,10 +638,8 @@ export async function kioskTap(tx: Tx, actor: Actor, p: { who: string; photo: Bu
   const r = await recordTap(tx, { userId: e.userId, branchId: e.branchId, source: 'kiosk', lat: lat ?? null, lng: lat == null ? null : lng, photoId, card: true, deviceId: p.deviceId ?? null })
   let lateBy: string | null = null
   if (r.result === 'IN') {
-    const [emp] = await tx.select({ shiftStart: hrEmployees.shiftStart, shiftEnd: hrEmployees.shiftEnd }).from(hrEmployees).where(eq(hrEmployees.userId, e.userId))
-    const special = (await shiftDaysBetween(tx, [e.userId], r.day, r.day)).get(e.userId)?.get(r.day)
     const { graceMins } = await branchRules(tx, e.branchId)
-    const t = dayInfo({ day: r.day, today: r.day, rec: { checkIn: r.time, checkOut: null }, shift: shiftFor(emp, special), weeklyOff: [], graceMins }).timing
+    const t = dayInfo({ day: r.day, today: r.day, rec: { checkIn: r.time, checkOut: null }, shift: await shiftOn(tx, e.userId, r.day), weeklyOff: [], graceMins }).timing
     if (t.lateMins > 0) lateBy = duration(t.lateMins)
   }
   await audit(tx, actor, { action: 'tap', entity: 'hr_attendance', entityId: e.userId, after: { result: r.result, day: r.day, time: r.time, source: 'kiosk', photo: !!photoId, located: lat != null } })

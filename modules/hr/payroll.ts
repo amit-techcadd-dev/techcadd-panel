@@ -395,7 +395,7 @@ async function monthEmployees(tx: Tx, branchId: string, month: string, scope: Pa
   const rows = await tx.select({
     userId: hrEmployees.userId, branchId: hrEmployees.branchId, branch: branches.name, location: sql<string>`coalesce(nullif(trim(${branches.city}), ''), ${branches.name})`, name: users.name, empCode: hrEmployees.empCode,
     designation: hrEmployees.designation, department: hrEmployees.department, cardUid: hrEmployees.cardUid, joiningDate: hrEmployees.joiningDate, exitDate: hrEmployees.exitDate,
-    shiftStart: hrEmployees.shiftStart, shiftEnd: hrEmployees.shiftEnd,
+    shiftStart: hrEmployees.shiftStart, shiftEnd: hrEmployees.shiftEnd, breakStart: hrEmployees.breakStart, breakEnd: hrEmployees.breakEnd,
     since: sql<string>`coalesce(${hrEmployees.joiningDate}, (${hrEmployees.createdAt} at time zone 'Asia/Kolkata')::date)::text`,
     s: hrSalaries,
   }).from(hrEmployees).innerJoin(users, eq(users.id, hrEmployees.userId)).innerJoin(branches, eq(branches.id, hrEmployees.branchId))

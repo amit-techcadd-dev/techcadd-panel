@@ -48,6 +48,9 @@ export const hrEmployees = pgTable('hr_employees', {
   joiningDate: date('joining_date'),
   shiftStart: text('shift_start').notNull().default('09:00'),
   shiftEnd: text('shift_end').notNull().default('18:00'),
+  // free time inside the shift (0180), e.g. shift 09:00-20:00 with 16:00-18:00 free = works 9-4 and 6-8; null = none
+  breakStart: text('break_start'),
+  breakEnd: text('break_end'),
   paidLeavesYear: numeric('paid_leaves_year', { precision: 5, scale: 1, mode: 'number' }), // null = the branch's
   // employment (migration 0136): an exit date in the past takes them out of attendance from the day after
   probationEnd: date('probation_end'),
@@ -77,6 +80,8 @@ export const hrShiftDays = pgTable('hr_shift_days', {
   day: date('day').notNull(),
   shiftStart: text('shift_start').notNull(),
   shiftEnd: text('shift_end').notNull(),
+  breakStart: text('break_start'), // that day's free time (0180); null = none that day
+  breakEnd: text('break_end'),
 }, (t) => [primaryKey({ columns: [t.userId, t.day] })])
 
 // The kiosk's pictures, taken at check-in / check-out.
@@ -126,6 +131,17 @@ export const hrAttendance = pgTable('hr_attendance', {
   outFaceDistance: real('out_face_distance'),
   inDeviceId: uuid('in_device_id'),
   outDeviceId: uuid('out_device_id'),
+  // a shift with free time (0180): out for the free time and back in (HH:MM:SS India time), how and where
+  breakOut: text('break_out'),
+  breakIn: text('break_in'),
+  breakOutSource: text('break_out_source'),
+  breakInSource: text('break_in_source'),
+  breakOutLat: doublePrecision('break_out_lat'),
+  breakOutLng: doublePrecision('break_out_lng'),
+  breakInLat: doublePrecision('break_in_lat'),
+  breakInLng: doublePrecision('break_in_lng'),
+  breakOutPhotoId: uuid('break_out_photo_id').references(() => hrAttendancePhotos.id),
+  breakInPhotoId: uuid('break_in_photo_id').references(() => hrAttendancePhotos.id),
   createdAt: created(),
 }, (t) => [uniqueIndex('hr_attendance_user_day_uq').on(t.userId, t.day), index('hr_attendance_branch_day_idx').on(t.branchId, t.day)])
 

@@ -51,7 +51,7 @@ async function employeeLite(tx: Tx, userId: string): Promise<HrEmployeeLite | nu
   const [r] = await tx.select({
     userId: hrEmployees.userId, branchId: hrEmployees.branchId, branch: branches.name, name: users.name, empCode: hrEmployees.empCode,
     designation: hrEmployees.designation, department: hrEmployees.department, cardUid: hrEmployees.cardUid, joiningDate: hrEmployees.joiningDate, exitDate: hrEmployees.exitDate,
-    shiftStart: hrEmployees.shiftStart, shiftEnd: hrEmployees.shiftEnd,
+    shiftStart: hrEmployees.shiftStart, shiftEnd: hrEmployees.shiftEnd, breakStart: hrEmployees.breakStart, breakEnd: hrEmployees.breakEnd,
     since: sql<string>`coalesce(${hrEmployees.joiningDate}, (${hrEmployees.createdAt} at time zone 'Asia/Kolkata')::date)::text`,
   }).from(hrEmployees).innerJoin(users, eq(users.id, hrEmployees.userId)).innerJoin(branches, eq(branches.id, hrEmployees.branchId)).where(eq(hrEmployees.userId, userId))
   return r ? { ...r, joiningDate: r.joiningDate ? String(r.joiningDate) : null, exitDate: r.exitDate ? String(r.exitDate) : null } : null

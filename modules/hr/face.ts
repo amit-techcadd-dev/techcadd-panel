@@ -20,8 +20,11 @@ import { hashPassword } from '@/lib/auth/password'
 import { serverSecret } from '@/lib/auth/secret'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
-import { duration } from './days'
-import { branchRules, closeShortLeave, findEmployee, lapsed, nowIST, recordTap, shortLeaveLeft, type TapResult } from './core'
+import { branchRules, closeShortLeave, findEmployee, lapsed, nowIST, recordTap, shiftOn, shortLeaveLeft, type TapResult } from './core'
+import { breakSpan, duration, toMinutes } from './days'
+
+/** a tap that changed the day (a check-in / check-out, or out for / back from the free time) */
+const saved = (r: TapResult['result']) => r === 'IN' || r === 'OUT' || r === 'BREAK_OUT' || r === 'BREAK_IN'
 
 const UUID = /^[0-9a-f-]{36}$/i
 const SECRET = /^[a-f0-9]{64}$/
@@ -363,7 +366,7 @@ export async function faceTap(tx: Tx, sys: Tx, actor: Actor, secret: string | nu
   }
   const first = e.name.split(' ')[0]
   const dayNow = nowIST().day
-  const [today] = await tx.select({ i: hrAttendance.checkIn, o: hrAttendance.checkOut }).from(hrAttendance).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, dayNow)))
+  const [today] = await tx.select({ i: hrAttendance.checkIn, o: hrAttendance.checkOut, bo: hrAttendance.breakOut, bi: hrAttendance.breakIn }).from(hrAttendance).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, dayNow)))
   const [open] = await tx.select().from(hrShortLeaves).where(and(eq(hrShortLeaves.userId, e.userId), eq(hrShortLeaves.day, dayNow), isNull(hrShortLeaves.backAt)))
   let action: FaceAction = v.action === 'out' ? 'out' : 'in'
   let shortLeft: number | undefined
@@ -381,6 +384,14 @@ export async function faceTap(tx: Tx, sys: Tx, actor: Actor, secret: string | nu
     else {
       if (today?.i && today.o) return { ok: false, message: `${first}, you have already checked in and out today.`, name: e.name, result: 'DONE' }
       action = today?.i ? 'out' : 'in'
+      // a shift with free time (0180): out for it -> the next scan is back in; in the free time or after it, never
+      // checked out for it -> back in too (a missed tap), until the shift ends
+      if (today?.i && today.bo && !today.bi) action = 'in'
+      else if (today?.i && !today.bo && !today.bi) {
+        const sh = await shiftOn(tx, e.userId, dayNow), br = breakSpan(sh)
+        const now = toMinutes(nowIST().time)!, end = toMinutes(sh.end)!
+        if (br && now >= br.e && now < end && end > br.e) action = 'in'
+      }
     }
   }
   // the check: nothing saved yet; the tablet shows the name, time and place and the employee presses Submit
@@ -426,14 +437,16 @@ export async function faceTap(tx: Tx, sys: Tx, actor: Actor, secret: string | nu
   const r = await recordTap(tx, { userId: e.userId, branchId: e.branchId, source: 'face', expect: action, photoId: null, faceDistance: Math.round(d * 1000) / 1000, deviceId: device.id, at, lat, lng })
   await audit(tx, actor, { action: 'tap', entity: 'hr_attendance', entityId: e.userId, after: { result: r.result, day: r.day, time: r.time, source: 'face', distance: Math.round(d * 1000) / 1000, device: device.code } })
   // learn: a strong, live match that is not a near copy of a look already kept
-  if ((r.result === 'IN' || r.result === 'OUT') && d < LEARN_DISTANCE && looks.every((x) => dist(x, v.descriptor) > 0.12)) {
+  if (saved(r.result) && d < LEARN_DISTANCE && looks.every((x) => dist(x, v.descriptor) > 0.12)) {
     const keep = [...(prof.learned ?? []), v.descriptor.map((x) => Math.round(x * 1e6) / 1e6)].slice(-LEARN_KEEP)
     await sys.update(hrFaceProfiles).set({ learned: keep }).where(eq(hrFaceProfiles.userId, e.userId))
   }
 
   const msg = { IN: `Welcome, ${first}: checked in`, OUT: `Bye, ${first}: checked out`, DONE: `${first}, you have already checked in and out today`, TOO_SOON: `${first}, you were marked less than a minute ago`,
-    ALREADY_IN: `${first}, you are already checked in: press Check out when you leave`, NOT_IN: `${first}, you have not checked in today: press Check in` }[r.result]
-  return { ok: r.result === 'IN' || r.result === 'OUT', message: msg, name: e.name, result: r.result, time: r.time, distance: d }
+    ALREADY_IN: `${first}, you are already checked in: press Check out when you leave`, NOT_IN: `${first}, you have not checked in today: press Check in`,
+    BREAK_OUT: `Bye, ${first}: checked out for your free time. Check in again when you are back`, BREAK_IN: `Welcome back, ${first}: checked in after your free time`,
+    ON_BREAK: `${first}, you are out for your free time: press Check in when you are back` }[r.result]
+  return { ok: saved(r.result), message: msg, name: e.name, result: r.result, time: r.time, distance: d }
 }
 
 // ---- card taps confirmed from the phone ---------------------------------------------------------------------------
@@ -544,18 +557,20 @@ export async function phoneTap(sys: Tx, actor: Actor, raw: z.input<typeof phoneI
   if (v.wfh && v.action !== 'in') return { ok: false, message: 'Work from Home is for check-in only.' }
   const r = await recordTap(sys, { userId: e.userId, branchId: e.branchId, source: 'phone', expect: v.action, faceDistance: d === null ? null : Math.round(d * 1000) / 1000, lat: v.lat, lng: v.lng })
   // the picture is kept only with a check-in / check-out that was saved (pictures are never deleted, so not before)
-  if (r.result === 'IN' || r.result === 'OUT') {
+  if (saved(r.result)) {
     const photoId = randomUUID()
     await sys.insert(hrAttendancePhotos).values({ id: photoId, userId: e.userId, branchId: e.branchId, mime: photo.mime === 'image/webp' ? 'image/webp' : 'image/jpeg', data: photo.data })
-    const photoSet = r.result === 'IN' ? { inPhotoId: photoId } : { outPhotoId: photoId }
+    const photoSet = r.result === 'IN' ? { inPhotoId: photoId } : r.result === 'OUT' ? { outPhotoId: photoId } : r.result === 'BREAK_OUT' ? { breakOutPhotoId: photoId } : { breakInPhotoId: photoId }
     // WFH check-in: mark the day as wfh
     await sys.update(hrAttendance).set(r.result === 'IN' && v.wfh ? { ...photoSet, wfh: true } : photoSet).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, r.day)))
   }
   await sys.insert(auditLogs).values({ userId: actor.userId, branchId: e.branchId, action: 'tap', entity: 'hr_attendance', entityId: e.userId,
     after: { result: r.result, day: r.day, time: r.time, source: 'phone', distance: d === null ? null : Math.round(d * 1000) / 1000, metres: m === null ? null : Math.round(m), wfh: v.wfh || undefined } as never })
   const msg = { IN: v.wfh ? `Work from Home: checked in at ${r.time.slice(0, 5)}` : `Checked in at ${r.time.slice(0, 5)}`, OUT: `Checked out at ${r.time.slice(0, 5)}`, DONE: 'You have already checked in and out today', TOO_SOON: 'You were marked less than a minute ago',
-    ALREADY_IN: 'You are already checked in: press Check out when you leave', NOT_IN: 'You have not checked in today: press Check in' }[r.result]
-  return { ok: r.result === 'IN' || r.result === 'OUT', message: msg, result: r.result, time: r.time, metres: isWfh ? null : (m === null ? null : Math.round(m)) }
+    ALREADY_IN: 'You are already checked in: press Check out when you leave', NOT_IN: 'You have not checked in today: press Check in',
+    BREAK_OUT: `Checked out for your free time at ${r.time.slice(0, 5)}: check in again when you are back`, BREAK_IN: `Checked in again at ${r.time.slice(0, 5)} after your free time`,
+    ON_BREAK: 'You are out for your free time: press Check in when you are back' }[r.result]
+  return { ok: saved(r.result), message: msg, result: r.result, time: r.time, metres: isWfh ? null : (m === null ? null : Math.round(m)) }
 }
 
 const shortInput = z.object({

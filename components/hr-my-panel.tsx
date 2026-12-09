@@ -88,6 +88,8 @@ export function HrMyPanel({ d, report, corrections, top, phone }: { d: MyHr; rep
           <div className="panel-header"><div><h2>Today</h2><span>{fmtDay(d.today)} · Shift {formatShift(p.shift)}</span></div></div>
           <div className="table-summary" style={{ margin: 0 }}>
             <Stat value={d.todayRec?.checkIn ? ampm(d.todayRec.checkIn) : '—'} tone={d.todayRec?.checkIn ? 'text-green' : ''} label="Checked in" />
+            {d.todayRec?.freeTime && <Stat value={d.todayRec.breakOut ? ampm(d.todayRec.breakOut) : '—'} label="Out for free time" />}
+            {d.todayRec?.freeTime && <Stat value={d.todayRec.breakIn ? ampm(d.todayRec.breakIn) : '—'} label="Back from free time" />}
             <Stat value={d.todayRec?.checkOut ? ampm(d.todayRec.checkOut) : '—'} label="Checked out" />
           </div>
           {!d.todayRec?.checkIn && <p className="section-hint" style={{ margin: '8px 0 0' }}>Mark it at the branch tablet (or tap your card), or from your phone below, when you arrive.</p>}

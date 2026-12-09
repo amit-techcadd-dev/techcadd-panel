@@ -4,7 +4,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { hrAttendance, hrEmployees, hrHolidays, hrLeaves, hrLeaveTypes, hrSettings, hrShiftDays, hrShortLeaves, users } from '@/lib/db/schema'
 import type { Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
-import { daysBetween, normalizeCard, TAP_GAP_SECONDS, type LeaveOnDay } from './days'
+import { breakSpan, daysBetween, normalizeCard, shiftFor, TAP_GAP_SECONDS, toMinutes, type LeaveOnDay, type Shift } from './days'
 
 /** graceMins: a check-in at most this many minutes late is On time (0 = to the minute). */
 /** leaveRecommenders: the roles whose people allow a leave before HR decides (the leave chain, 0139). */
@@ -51,15 +51,27 @@ export async function findEmployee(tx: Tx, branchId: string, raw: string): Promi
   return rows.length === 1 && rows[0].isActive ? rows[0] : null
 }
 
-export type TapResult = { result: 'IN' | 'OUT' | 'DONE' | 'TOO_SOON' | 'ALREADY_IN' | 'NOT_IN'; time: string; day: string; checkIn: string | null; checkOut: string | null
+/** BREAK_OUT / BREAK_IN: a shift with free time (0180) - checked out for the free time / checked in again after it;
+ *  ON_BREAK: "Check out" pressed while out for the free time (press Check in when back) */
+export type TapResult = { result: 'IN' | 'OUT' | 'DONE' | 'TOO_SOON' | 'ALREADY_IN' | 'NOT_IN' | 'BREAK_OUT' | 'BREAK_IN' | 'ON_BREAK'; time: string; day: string; checkIn: string | null; checkOut: string | null
   /** a card tap: confirm from the phone by this time (null = nothing to confirm) */
   confirmBy?: string | null }
+
+/** An employee's shift on a day: that day's special shift, else their own (with its free time, if any). */
+export async function shiftOn(tx: Tx, userId: string, day: string): Promise<Shift> {
+  const [emp] = await tx.select({ shiftStart: hrEmployees.shiftStart, shiftEnd: hrEmployees.shiftEnd, breakStart: hrEmployees.breakStart, breakEnd: hrEmployees.breakEnd }).from(hrEmployees).where(eq(hrEmployees.userId, userId))
+  const [sp] = await tx.select({ shiftStart: hrShiftDays.shiftStart, shiftEnd: hrShiftDays.shiftEnd, breakStart: hrShiftDays.breakStart, breakEnd: hrShiftDays.breakEnd }).from(hrShiftDays)
+    .where(and(eq(hrShiftDays.userId, userId), eq(hrShiftDays.day, day)))
+  return shiftFor(emp ?? { shiftStart: '09:00', shiftEnd: '18:00' }, sp ?? null)
+}
 
 /** A check-in / check-out that waited for the phone and was never confirmed in time does not count. */
 export const lapsed = (by: Date | null | undefined, confirmed: Date | null | undefined, now: Date = new Date()) => !!by && !confirmed && by < now
 
 /**
- * Records a tap for today: no record -> check-in; checked in -> check-out; both -> "already done". A second tap within
+ * Records a tap for today: no record -> check-in; checked in -> check-out; both -> "already done". A shift with free time
+ * (0180) has four: check-in, out for the free time (BREAK_OUT), back (BREAK_IN), check-out. Out for the free time and
+ * never back: the day ended then (days.ts dayInfo). A second tap within
  * TAP_GAP_SECONDS of the last one is ignored (a card left on the reader). The row is locked, so two readers tapped at
  * once cannot both check in. Runs as the kiosk (RLS), staff, or the system (card readers).
  */
@@ -80,8 +92,38 @@ export async function recordTap(tx: Tx, p: {
   // a card check-in / check-out never confirmed from the phone in time does not count: as if it never happened
   const inLive = !!cur?.checkIn && !lapsed(cur.inConfirmBy, cur.inConfirmedAt, at)
   const outLive = inLive && !!cur?.checkOut && !lapsed(cur.outConfirmBy, cur.outConfirmedAt, at)
-  const last = outLive ? cur!.checkOut : inLive ? cur!.checkIn : null
+  const boLive = inLive && !outLive && !!cur?.breakOut, biLive = inLive && !outLive && !!cur?.breakIn
+  const last = outLive ? cur!.checkOut : biLive ? cur!.breakIn : boLive ? cur!.breakOut : inLive ? cur!.checkIn : null
   if (last && secs(time) - secs(last) < TAP_GAP_SECONDS && secs(time) >= secs(last)) return { result: 'TOO_SOON', time, day, checkIn: cur!.checkIn, checkOut: cur!.checkOut }
+
+  // a shift with free time, checked in and not out: out for the free time, back from it, or the check-out
+  if (inLive && !outLive) {
+    const shift = await shiftOn(tx, p.userId, day)
+    const br = breakSpan(shift)
+    if (br || boLive || biLive) {
+      const s0 = toMinutes(shift.start)!, e0 = toMinutes(shift.end)!
+      const now = toMinutes(time)! + (e0 <= s0 && toMinutes(time)! < s0 ? 1440 : 0) // the shift's clock
+      const where = { lat: loc(p.lat), lng: loc(p.lat) == null ? null : loc(p.lng) }
+      const breakIn = async (): Promise<TapResult> => {
+        await tx.update(hrAttendance).set({ breakIn: time, breakInSource: p.source, breakInLat: where.lat, breakInLng: where.lng, breakInPhotoId: p.photoId ?? null }).where(eq(hrAttendance.id, cur!.id))
+        return { result: 'BREAK_IN', time, day, checkIn: cur!.checkIn, checkOut: null }
+      }
+      const breakOut = async (): Promise<TapResult> => {
+        await tx.update(hrAttendance).set({ breakOut: time, breakOutSource: p.source, breakOutLat: where.lat, breakOutLng: where.lng, breakOutPhotoId: p.photoId ?? null }).where(eq(hrAttendance.id, cur!.id))
+        await closeShortLeave(tx, p.userId, day, at, where.lat != null && where.lng != null ? { lat: where.lat, lng: where.lng } : null)
+        return { result: 'BREAK_OUT', time, day, checkIn: cur!.checkIn, checkOut: null }
+      }
+      if (boLive && !biLive) return p.expect === 'out' ? { result: 'ON_BREAK', time, day, checkIn: cur!.checkIn, checkOut: null } : breakIn()
+      if (!boLive && !biLive && br) {
+        // "Check in" (or a card) after the free time began, never checked out for it: back from it
+        if (p.expect === 'in') { if (now >= br.s) return breakIn(); return { result: 'ALREADY_IN', time, day, checkIn: cur!.checkIn, checkOut: null } }
+        // before the free time ends: out for it (not back = the day ended then)
+        if (now < br.e) return breakOut()
+        // a card after the free time, before the shift ends: back from it (a missed tap); "Check out": the check-out
+        if (!p.expect && now < (e0 <= s0 ? e0 + 1440 : e0)) return breakIn()
+      }
+    }
+  }
   if (p.expect === 'in' && inLive) return { result: outLive ? 'DONE' : 'ALREADY_IN', time, day, checkIn: cur!.checkIn, checkOut: outLive ? cur!.checkOut : null }
   if (p.expect === 'out' && !inLive) return { result: 'NOT_IN', time, day, checkIn: null, checkOut: null }
   const confirmBy = p.card && (await branchRules(tx, p.branchId)).geo ? new Date(at.getTime() + CONFIRM_MINUTES * 60_000) : null
@@ -89,7 +131,8 @@ export async function recordTap(tx: Tx, p: {
   if (!inLive) {
     const v = { checkIn: time, inSource: p.source, inReaderId: p.readerId ?? null, inLat: loc(p.lat), inLng: loc(p.lng), inPhotoId: p.photoId ?? null,
       inConfirmBy: confirmBy, inConfirmedAt: null, inFaceDistance: p.faceDistance ?? null, inDeviceId: p.deviceId ?? null,
-      checkOut: null, outSource: null, outConfirmBy: null, outConfirmedAt: null, outFaceDistance: null, outDeviceId: null }
+      checkOut: null, outSource: null, outConfirmBy: null, outConfirmedAt: null, outFaceDistance: null, outDeviceId: null,
+      breakOut: null, breakIn: null, breakOutSource: null, breakInSource: null, breakOutPhotoId: null, breakInPhotoId: null }
     if (cur) await tx.update(hrAttendance).set(v).where(eq(hrAttendance.id, cur.id))
     else await tx.insert(hrAttendance).values({ userId: p.userId, branchId: p.branchId, day, ...v })
     return { result: 'IN', time, day, checkIn: time, checkOut: null, confirmBy: confirmBy?.toISOString() ?? null }
@@ -176,13 +219,14 @@ export async function shortLeaveLeft(tx: Tx, e: { userId: string; branchId: stri
 }
 
 /** Special-day shifts of these people between from..to: userId -> day -> shift. */
-export async function shiftDaysBetween(tx: Tx, userIds: string[], from: string, to: string): Promise<Map<string, Map<string, { shiftStart: string; shiftEnd: string }>>> {
-  const out = new Map<string, Map<string, { shiftStart: string; shiftEnd: string }>>()
+export type ShiftDay = { shiftStart: string; shiftEnd: string; breakStart: string | null; breakEnd: string | null }
+export async function shiftDaysBetween(tx: Tx, userIds: string[], from: string, to: string): Promise<Map<string, Map<string, ShiftDay>>> {
+  const out = new Map<string, Map<string, ShiftDay>>()
   if (!userIds.length) return out
   const rows = await tx.select().from(hrShiftDays).where(sql`${inArray(hrShiftDays.userId, userIds)} AND ${hrShiftDays.day} BETWEEN ${from} AND ${to}`)
   for (const r of rows) {
     const m = out.get(r.userId) ?? new Map()
-    m.set(String(r.day), { shiftStart: r.shiftStart, shiftEnd: r.shiftEnd })
+    m.set(String(r.day), { shiftStart: r.shiftStart, shiftEnd: r.shiftEnd, breakStart: r.breakStart ?? null, breakEnd: r.breakEnd ?? null })
     out.set(r.userId, m)
   }
   return out
