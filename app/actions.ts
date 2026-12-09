@@ -774,13 +774,14 @@ export async function registerStudentAction(
 }
 
 /** Registration links: the office makes a one-time link for a student to fill in their details, or takes one back. */
-export async function createRegLinkAction() {
+export async function createRegLinkAction(maxUses: number = 1) {
   const { actor } = await getActor();
   const res = await run(async () => {
-    const l = await withTenant(actor, (tx) => createRegLink(tx, actor));
+    const l = await withTenant(actor, (tx) => createRegLink(tx, actor, maxUses));
     return {
       url: `${await appOrigin()}/join/${l.token}`,
       expiresAt: l.expiresAt,
+      maxUses: l.maxUses,
     };
   });
   if (res.ok) revalidatePath("/registrations");

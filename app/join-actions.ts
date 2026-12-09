@@ -21,7 +21,7 @@ export async function openRegLinkAction(token: string): Promise<PublicLink> {
 /** Sending the details. Problems come back per field, so the page can mark them. */
 export async function submitRegLinkAction(token: string, details: unknown): Promise<{ ok: true } | { ok: false; error: string; fields?: Record<string, string> }> {
   const ip = clientIpFrom(await headers()) ?? 'unknown'
-  if (!(await underLimit(`reglink-send:${ip}`, 20, 3600))) return { ok: false, error: 'Too many tries from this connection: please try again later.' }
+  if (!(await underLimit(`reglink-send:${ip}`, 60, 3600))) return { ok: false, error: 'Too many tries from this connection: please try again later.' }
   try {
     await submitRegLink(String(token), details)
     return { ok: true }

@@ -3,6 +3,9 @@
 // computer, and closes once the details are sent (one submission only), or after 7 days. The request then waits on the Registrations page
 // (reglink:read): the counselor opens it in the new-registration form, where the details are already filled in, adds the
 // course and the fees, and registers as usual; the link is then marked registered with that registration.
+// A link for many students (max_uses > 1, e.g. one link sent to a class): each student who sends their details makes a
+// request of their own (a row with parent_id = the link); the link stays open for the next one until max_uses requests
+// stand (a request taken back frees its place), it expires, or it is taken back. One mobile number sends once per link.
 import { createHash, randomBytes } from 'crypto'
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
@@ -13,6 +16,7 @@ import { isValidPhone } from '@/modules/people/phone'
 import { cleanAadhaar, isValidAadhaar } from '@/modules/people/aadhaar'
 
 export const LINK_DAYS = 7
+export const MAX_USES = 500
 const uuid = z.string().uuid()
 const hash = (s: string) => createHash('sha256').update(s).digest('hex')
 const TOKEN = /^[\w-]{20,64}$/
@@ -43,25 +47,29 @@ export type LinkDetails = z.output<typeof linkDetailsInput>
 export type RegLinkRow = {
   id: string; status: 'open' | 'submitted' | 'registered' | 'cancelled'; createdAt: string; expiresAt: string; openedAt: string | null; submittedAt: string | null
   createdBy: string | null; name: string | null; phone: string | null; registrationId: string | null; regNo: string | null
+  /** how many students may send their details with the link (1 = one student) and how many have (requests not taken back) */
+  maxUses: number; used: number; shared: boolean
 }
 
 /** The office makes a one-time link; the token is shown once (only its hash is kept). */
-export async function createRegLink(tx: Tx, actor: Actor) {
+export async function createRegLink(tx: Tx, actor: Actor, rawMax: unknown = 1) {
   assertCan(actor, 'create', 'reglink')
   if (!actor.branchId) throw new Error('Pick the branch first (top left)')
+  const maxUses = z.coerce.number().int('Enter a whole number of students').min(1, 'At least 1 student').max(MAX_USES, `At most ${MAX_USES} students on one link`).parse(rawMax ?? 1)
   const token = randomBytes(24).toString('base64url')
   const [l] = (await tx.execute<{ id: string; expires_at: string }>(sql`
-    insert into registration_links (branch_id, token_hash, created_by, expires_at) values (${actor.branchId}, ${hash(token)}, ${actor.userId}, now() + make_interval(days => ${LINK_DAYS}))
+    insert into registration_links (branch_id, token_hash, created_by, expires_at, max_uses) values (${actor.branchId}, ${hash(token)}, ${actor.userId}, now() + make_interval(days => ${LINK_DAYS}), ${maxUses})
     returning id, expires_at`)).rows
-  await audit(tx, actor, { action: 'create', entity: 'registration_link', entityId: l.id })
-  return { id: l.id, token, expiresAt: new Date(l.expires_at).toISOString() }
+  await audit(tx, actor, { action: 'create', entity: 'registration_link', entityId: l.id, after: { maxUses } })
+  return { id: l.id, token, expiresAt: new Date(l.expires_at).toISOString(), maxUses }
 }
 
 /** The links of the branch, newest first: the requests sent in, and the links still open. */
 export async function listRegLinks(tx: Tx, actor: Actor): Promise<RegLinkRow[]> {
   if (!can(actor, 'read', 'reglink')) return []
   const rows = (await tx.execute<Record<string, never>>(sql`
-    select l.id, l.status, l.created_at, l.expires_at, l.opened_at, l.submitted_at, u.name as created_by, l.details, l.registration_id, r.reg_no
+    select l.id, l.status, l.created_at, l.expires_at, l.opened_at, l.submitted_at, u.name as created_by, l.details, l.registration_id, r.reg_no, l.max_uses, l.parent_id,
+      (select count(*)::int from registration_links k where k.parent_id = l.id and k.status <> 'cancelled') as used
     from registration_links l left join users u on u.id = l.created_by left join registrations r on r.id = l.registration_id
     where l.status <> 'cancelled' and (l.status <> 'open' or l.expires_at > now()) and l.created_at > now() - interval '60 days'
     order by (l.status = 'submitted') desc, l.created_at desc limit 200`)).rows as Record<string, unknown>[]
@@ -72,6 +80,7 @@ export async function listRegLinks(tx: Tx, actor: Actor): Promise<RegLinkRow[]> 
       id: String(l.id), status: l.status as RegLinkRow['status'], createdAt: iso(l.created_at)!, expiresAt: iso(l.expires_at)!, openedAt: iso(l.opened_at), submittedAt: iso(l.submitted_at),
       createdBy: (l.created_by as string) ?? null, name: d ? [d.firstName, d.lastName].filter(Boolean).join(' ') : null, phone: d?.phone ?? null,
       registrationId: (l.registration_id as string) ?? null, regNo: (l.reg_no as string) ?? null,
+      maxUses: Number(l.max_uses ?? 1), used: Number(l.used ?? 0), shared: Number(l.max_uses ?? 1) > 1 || !!l.parent_id,
     }
   })
 }
@@ -107,12 +116,15 @@ export type PublicLink = { ok: true; branch: string; occupationTypes: { id: stri
 export async function openRegLink(token: string): Promise<PublicLink> {
   if (!TOKEN.test(token)) return { ok: false, why: 'This link is not valid.' }
   return withSystem(async (tx) => {
-    const [l] = (await tx.execute<{ id: string; status: string; expired: boolean; branch: string }>(sql`
-      select l.id, l.status, l.expires_at < now() as expired, b.name as branch from registration_links l join branches b on b.id = l.branch_id
-      where l.token_hash = ${hash(token)} for update of l`)).rows
+    const [l] = (await tx.execute<{ id: string; status: string; expired: boolean; branch: string; max_uses: number; used: number }>(sql`
+      select l.id, l.status, l.expires_at < now() as expired, b.name as branch, l.max_uses,
+        (select count(*)::int from registration_links k where k.parent_id = l.id and k.status <> 'cancelled') as used
+      from registration_links l join branches b on b.id = l.branch_id
+      where l.token_hash = ${hash(token)} and l.parent_id is null for update of l`)).rows
     if (!l || l.status === 'cancelled') return { ok: false, why: 'This link is not valid any more. Ask the institute for a new one.' }
     if (l.status !== 'open') return { ok: false, why: 'Your details were already sent with this link. Thank you! The institute will contact you.' }
     if (l.expired) return { ok: false, why: 'This link has expired. Ask the institute for a new one.' }
+    if (l.max_uses > 1 && l.used >= l.max_uses) return { ok: false, why: 'This link is full: the students it was made for have already sent their details. Ask the institute for a new one.' }
     await tx.execute(sql`update registration_links set opened_at = coalesce(opened_at, now()) where id = ${l.id}`)
     const occupationTypes = (await tx.execute<{ id: string; value: string }>(sql`select id, value from lookups where kind = 'occupation_type' and is_active order by sort_order, value`)).rows
     return { ok: true, branch: l.branch, occupationTypes }
@@ -124,11 +136,23 @@ export async function submitRegLink(token: string, raw: unknown) {
   if (!TOKEN.test(token)) throw new Error('This link is not valid.')
   const d = linkDetailsInput.parse(raw)
   return withSystem(async (tx) => {
-    const [l] = (await tx.execute<{ id: string; status: string; expired: boolean }>(sql`
-      select id, status, expires_at < now() as expired from registration_links where token_hash = ${hash(token)} for update`)).rows
+    const [l] = (await tx.execute<{ id: string; status: string; expired: boolean; max_uses: number; branch_id: string; created_by: string | null; expires_at: string }>(sql`
+      select id, status, expires_at < now() as expired, max_uses, branch_id, created_by, expires_at from registration_links
+      where token_hash = ${hash(token)} and parent_id is null for update`)).rows
     if (!l || l.status === 'cancelled') throw new Error('This link is not valid any more. Ask the institute for a new one.')
     if (l.status !== 'open') throw new Error('Your details were already sent with this link. Thank you!')
     if (l.expired) throw new Error('This link has expired. Ask the institute for a new one.')
+    if (l.max_uses > 1) {
+      // a link for many: this student's own request; the lock on the link makes the count right when two send at once
+      const sent = (await tx.execute<{ phone: string | null }>(sql`
+        select details->>'phone' as phone from registration_links where parent_id = ${l.id} and status <> 'cancelled'`)).rows
+      if (sent.length >= l.max_uses) throw new Error('This link is full: the students it was made for have already sent their details. Ask the institute for a new one.')
+      const digits = (p: string | null) => (p ?? '').replace(/\D/g, '').slice(-10)
+      if (sent.some((x) => digits(x.phone) === digits(d.phone))) throw new Error('Details with this mobile number were already sent with this link. Thank you! The institute will contact you.')
+      await tx.execute(sql`insert into registration_links (branch_id, token_hash, status, created_by, expires_at, opened_at, submitted_at, details, parent_id)
+        values (${l.branch_id}, ${hash(`${l.id}:${randomBytes(24).toString('base64url')}`)}, 'submitted', ${l.created_by}, ${l.expires_at}, now(), now(), ${JSON.stringify(d)}::jsonb, ${l.id})`)
+      return
+    }
     await tx.execute(sql`update registration_links set status = 'submitted', submitted_at = now(), details = ${JSON.stringify(d)}::jsonb where id = ${l.id}`)
   })
 }

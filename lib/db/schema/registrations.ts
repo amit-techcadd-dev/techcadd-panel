@@ -109,6 +109,8 @@ export const registrationLinks = pgTable(
     submittedAt: timestamp('submitted_at', { withTimezone: true }),
     details: jsonb('details'),
     registrationId: uuid('registration_id').references(() => registrations.id),
+    maxUses: integer('max_uses').notNull().default(1), // students who may send their details with the link
+    parentId: uuid('parent_id'), // a request sent with a link for many: that link
   },
   (t) => [uniqueIndex('registration_links_token_uq').on(t.tokenHash), index('registration_links_branch_idx').on(t.branchId, t.status, t.createdAt),
     check('registration_links_status_ck', sql`status IN ('open', 'submitted', 'registered', 'cancelled')`)],

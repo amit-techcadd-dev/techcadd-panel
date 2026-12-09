@@ -1429,6 +1429,13 @@
       "when": 1800000000000,
       "tag": "0182_course_name_after_delete",
       "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "7",
+      "when": 1800086400000,
+      "tag": "0183_reg_link_many",
+      "breakpoints": true
     }
   ]
 }
