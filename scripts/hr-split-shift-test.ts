@@ -100,6 +100,12 @@ async function taps() {
       await tx.delete(hrAttendance).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, '2026-12-01')))
       await tap('09:00')
       check('"Check in" at 18:00 with no out tap: back', (await tap('18:00', 'in')).result === 'BREAK_IN')
+      // a remark with each tap (0181): kept with the tap it was written for
+      await tx.delete(hrAttendance).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, '2026-12-01')))
+      const rtap = (hm: string, remark: string) => recordTap(tx as never, { userId: e.userId, branchId: e.branchId, source: 'phone', at: ist(hm), remark })
+      await rtap('09:00', 'Travelling to Ludhiana'); await rtap('16:00', 'Lunch out'); await rtap('18:00', 'Back'); await rtap('20:00', 'Seminar done')
+      const [rr] = await tx.select().from(hrAttendance).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, '2026-12-01')))
+      check('remarks kept with each tap', rr.inRemark === 'Travelling to Ludhiana' && rr.breakOutRemark === 'Lunch out' && rr.breakInRemark === 'Back' && rr.outRemark === 'Seminar done', rr)
       // no free time: two taps as before
       await tx.update(hrEmployees).set({ shiftEnd: '18:00', breakStart: null, breakEnd: null }).where(eq(hrEmployees.userId, e.userId))
       await tx.delete(hrAttendance).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, '2026-12-01')))

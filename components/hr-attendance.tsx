@@ -138,8 +138,11 @@ export function HrAttendancePanel({ report: r, branches, isSuper, can, core = []
                     {multiBranch && <td>{x.branch}</td>}
                     <td style={{ whiteSpace: 'nowrap' }}>{formatShift(x.shift)}{x.shift.custom && <small>Special shift</small>}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>{x.checkIn ? <><strong>{ampm(x.checkIn)}</strong><small>{SOURCE[x.inSource ?? ''] ?? ''}</small></> : '—'}
+                      {x.remarks.in && <small title="Their remark with the check-in" style={{ whiteSpace: 'normal', maxWidth: 180, color: '#b45309' }}>“{x.remarks.in}”</small>}
                       {(x.breakOut || x.breakIn) && <small title="Free time in the shift: checked out for it, and in again after it" style={{ color: '#7c3aed' }}>Free time: out {x.breakOut ? ampm(x.breakOut) : '—'}, back {x.breakIn ? ampm(x.breakIn) : x.info.type === 'On Free Time' ? 'not yet' : '—'}</small>}</td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{x.checkOut ? <><strong>{ampm(x.checkOut)}</strong><small>{SOURCE[x.outSource ?? ''] ?? ''}</small></> : '—'}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{x.checkOut ? <><strong>{ampm(x.checkOut)}</strong><small>{SOURCE[x.outSource ?? ''] ?? ''}</small></> : '—'}
+                      {x.remarks.out && <small title="Their remark with the check-out" style={{ whiteSpace: 'normal', maxWidth: 180, color: '#b45309' }}>“{x.remarks.out}”</small>}
+                      {(x.remarks.breakOut || x.remarks.breakIn) && <small title="Their remarks with the free-time taps" style={{ whiteSpace: 'normal', maxWidth: 180, color: '#7c3aed' }}>Free time: {[x.remarks.breakOut, x.remarks.breakIn].filter(Boolean).map((t) => `“${t}”`).join(' · ')}</small>}</td>
                     <td style={{ fontSize: 12.5 }}>
                       {t.hasIn && <div className={t.lateMins ? 'text-red' : 'text-green'}>{inRemark(t)}</div>}
                       {breakRemark(t) && <div className="text-red">Free time: {breakRemark(t)}</div>}

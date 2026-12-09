@@ -163,7 +163,7 @@ export async function phoneTapAction(form: FormData): Promise<PhoneTapResult> {
       action: form.get('action') === 'out' ? 'out' : 'in', descriptor: Array.isArray(numbers) ? numbers as number[] : null,
       liveness: { blink: form.get('blink') === '1' },
       lat: num('lat') as number, lng: num('lng') as number, accuracy: num('accuracy'),
-      wfh: form.get('wfh') === '1',
+      wfh: form.get('wfh') === '1', remark: String(form.get('remark') ?? '').slice(0, 400) || null,
     }, photo))
     if (r.ok) { revalidatePath('/my-hr'); revalidatePath('/hr/attendance') }
     return r

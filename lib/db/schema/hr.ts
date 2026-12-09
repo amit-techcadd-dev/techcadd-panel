@@ -142,6 +142,11 @@ export const hrAttendance = pgTable('hr_attendance', {
   breakInLng: doublePrecision('break_in_lng'),
   breakOutPhotoId: uuid('break_out_photo_id').references(() => hrAttendancePhotos.id),
   breakInPhotoId: uuid('break_in_photo_id').references(() => hrAttendancePhotos.id),
+  // the employee's own remark with each tap (0181), e.g. travelling; with one they may mark from outside the branch
+  inRemark: text('in_remark'),
+  outRemark: text('out_remark'),
+  breakOutRemark: text('break_out_remark'),
+  breakInRemark: text('break_in_remark'),
   createdAt: created(),
 }, (t) => [uniqueIndex('hr_attendance_user_day_uq').on(t.userId, t.day), index('hr_attendance_branch_day_idx').on(t.branchId, t.day)])
 

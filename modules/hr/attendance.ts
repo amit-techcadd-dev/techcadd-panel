@@ -29,6 +29,8 @@ export type AttRow = {
   day: string; weekday: string; shift: Shift
   checkIn: string | null; checkOut: string | null; inSource: string | null; outSource: string | null
   /** a shift with free time (0180): checked out for it and in again after it, how and where */
+  /** the employee's own remark with each tap (0181), e.g. travelling */
+  remarks: { in: string | null; out: string | null; breakOut: string | null; breakIn: string | null }
   breakOut: string | null; breakIn: string | null; breakOutSource: string | null; breakInSource: string | null
   breakOutLoc: { lat: number; lng: number } | null; breakInLoc: { lat: number; lng: number } | null; breakOutPhotoId: string | null; breakInPhotoId: string | null
   inLoc: { lat: number; lng: number } | null; outLoc: { lat: number; lng: number } | null
@@ -122,6 +124,7 @@ export async function buildRows(tx: Tx, emps: HrEmployeeLite[], from: string, to
         userId: e.userId, name: e.name, empCode: e.empCode, department: e.department, branchId: e.branchId, branch: e.branch,
         day, weekday: WEEKDAYS[weekday(day)], shift,
         checkIn: r?.checkIn ?? null, checkOut: r?.checkOut ?? null, inSource: r?.inSource ?? null, outSource: r?.outSource ?? null,
+        remarks: { in: r?.inRemark ?? null, out: r?.outRemark ?? null, breakOut: r?.breakOutRemark ?? null, breakIn: r?.breakInRemark ?? null },
         breakOut: r?.breakOut ?? null, breakIn: r?.breakIn ?? null, breakOutSource: r?.breakOutSource ?? null, breakInSource: r?.breakInSource ?? null,
         breakOutLoc: r ? loc(r.breakOutLat, r.breakOutLng) : null, breakInLoc: r ? loc(r.breakInLat, r.breakInLng) : null, breakOutPhotoId: r?.breakOutPhotoId ?? null, breakInPhotoId: r?.breakInPhotoId ?? null,
         inLoc: r ? loc(r.inLat, r.inLng) : null, outLoc: r ? loc(r.outLat, r.outLng) : null, inPhotoId: r?.inPhotoId ?? null, outPhotoId: r?.outPhotoId ?? null, wfh: !!r?.wfh,
@@ -526,11 +529,17 @@ export async function attendanceSheet(tx: Tx, actor: Actor, p: Parameters<typeof
     x.day, x.weekday, x.branch, x.empCode, x.name, x.department ?? '', formatShift(x.shift), x.shift.custom ? 'Special' : 'Default',
     ampm(x.checkIn), x.inSource ?? '', ampm(x.checkOut), x.outSource ?? '', x.info.type || '', x.wfh ? 'Yes' : '',
     x.info.timing.hasIn ? x.info.timing.lateMins : '', inRemark(x.info.timing), x.info.timing.hasOut ? x.info.timing.earlyLeaveMins : '', x.info.timing.hasOut ? x.info.timing.overtimeMins : '', outRemark(x.info.timing),
-    x.info.workedMins ? duration(x.info.workedMins) : '', x.info.deductionMins, [x.wfh && 'Work from Home', freeTimeNote(x), x.holiday, x.presentReason && `Present: ${x.presentReason}`, x.editReason && `Edited: ${x.editReason}`,
+    x.info.workedMins ? duration(x.info.workedMins) : '', x.info.deductionMins, [x.wfh && 'Work from Home', tapRemarks(x), freeTimeNote(x), x.holiday, x.presentReason && `Present: ${x.presentReason}`, x.editReason && `Edited: ${x.editReason}`,
       ...x.shortLeaves.map((sl) => `Short leave ${ampm(sl.out)} - ${sl.back ? ampm(sl.back) : 'not back'}${sl.awayMins ? ` (${duration(sl.awayMins)} away${sl.overstayMins ? `, ${duration(sl.overstayMins)} over` : ''})` : ''}`)].filter(Boolean).join('; '),
   ])
   await audit(tx, actor, { action: 'export', entity: 'hr_attendance', after: { from: r.from, to: r.to, branchId: r.branchId, rows: lines.length } })
   return { csv: '﻿' + [SHEET_HEADER, ...lines].map((l) => l.map(csvCell).join(',')).join('\r\n'), name: `staff-attendance_${r.from}_to_${r.to}.csv` }
+}
+
+/** "In remark: Travelling to Ludhiana; Out remark: ..." (the employee's own remarks with the taps, 0181), or '' */
+export function tapRemarks(x: Pick<AttRow, 'remarks'>): string {
+  const r = x.remarks
+  return [r.in && `In remark: ${r.in}`, r.breakOut && `Free-time out remark: ${r.breakOut}`, r.breakIn && `Free-time back remark: ${r.breakIn}`, r.out && `Out remark: ${r.out}`].filter(Boolean).join('; ')
 }
 
 /** "Free time: out 4:02 PM, back 6:10 PM (back 10 min late)", or '' (a shift with free time, 0180) */
@@ -604,7 +613,7 @@ export async function employeeMonthSheet(tx: Tx, actor: Actor, userId: string, y
         x.info.workedMins ? duration(x.info.workedMins) : '', x.info.workedMins || '', x.info.deductionMins || '',
         x.leave && !x.leave.hours ? `${x.leave.typeName ?? (x.leave.kind === 'paid' ? 'Paid leave' : 'Unpaid leave')}${x.leave.halfDay ? ' (half day)' : ''}` : x.leave?.hours ? `${x.leave.typeName ?? 'Leave'} ${x.leave.hours} h` : '',
         x.holiday ?? '',
-        [freeTimeNote(x), x.presentReason && `Marked present: ${x.presentReason}`, x.editReason && `Times edited${x.editedByName ? ` by ${x.editedByName}` : ''}: ${x.editReason}`,
+        [tapRemarks(x), freeTimeNote(x), x.presentReason && `Marked present: ${x.presentReason}`, x.editReason && `Times edited${x.editedByName ? ` by ${x.editedByName}` : ''}: ${x.editReason}`,
           x.confirm.in === 'lapsed' ? 'Check-in location not confirmed' : '', x.confirm.out === 'lapsed' ? 'Check-out location not confirmed' : ''].filter(Boolean).join('; '),
       ]
     }),

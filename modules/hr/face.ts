@@ -505,8 +505,11 @@ const phoneInput = z.object({
   accuracy: z.number().finite().nullable().optional(),
   /** 0161: Work from Home - check in from home (no branch radius check) */
   wfh: z.boolean().optional(),
+  /** 0181: their remark (e.g. travelling); with one they may mark from outside the branch's radius */
+  remark: z.string().trim().max(300, 'Remark: at most 300 letters').optional().nullable().transform((v) => v || null),
 })
-export type PhoneTapResult = { ok: boolean; message: string; result?: TapResult['result']; time?: string; metres?: number | null }
+/** needRemark: refused only because they are outside the branch's radius - a remark lets them mark */
+export type PhoneTapResult = { ok: boolean; message: string; result?: TapResult['result']; time?: string; metres?: number | null; needRemark?: boolean }
 
 /**
  * Mark attendance from the employee's own login, on any device (dashboard / My HR): only themselves. The picture and
@@ -549,13 +552,14 @@ export async function phoneTap(sys: Tx, actor: Actor, raw: z.input<typeof phoneI
   if (rules.geo && !isWfh) {
     m = metres(rules.geo, { lat: v.lat, lng: v.lng })
     const slack = Math.min(Math.max(Number(v.accuracy) || 0, 0), 100)
-    if (m > rules.geo.radiusM + slack) {
+    // away from the branch (travelling, a client visit...): allowed with a remark saying why; the place is kept
+    if (m > rules.geo.radiusM + slack && (!v.remark || v.remark.length < 3)) {
       await sys.insert(auditLogs).values({ userId: actor.userId, branchId: e.branchId, action: 'phone_far', entity: 'hr_attendance', entityId: e.userId, after: { metres: Math.round(m), radius: rules.geo.radiusM } as never })
-      return { ok: false, message: `You are about ${Math.round(m)} m from the branch (it must be within ${rules.geo.radiusM} m). Mark attendance from inside the branch.` }
+      return { ok: false, needRemark: true, message: `You are about ${Math.round(m)} m from the branch (it must be within ${rules.geo.radiusM} m). Away from the branch (travelling, a visit)? Write a remark saying why, then try again.` }
     }
   }
   if (v.wfh && v.action !== 'in') return { ok: false, message: 'Work from Home is for check-in only.' }
-  const r = await recordTap(sys, { userId: e.userId, branchId: e.branchId, source: 'phone', expect: v.action, faceDistance: d === null ? null : Math.round(d * 1000) / 1000, lat: v.lat, lng: v.lng })
+  const r = await recordTap(sys, { userId: e.userId, branchId: e.branchId, source: 'phone', expect: v.action, faceDistance: d === null ? null : Math.round(d * 1000) / 1000, lat: v.lat, lng: v.lng, remark: v.remark })
   // the picture is kept only with a check-in / check-out that was saved (pictures are never deleted, so not before)
   if (saved(r.result)) {
     const photoId = randomUUID()
@@ -565,7 +569,7 @@ export async function phoneTap(sys: Tx, actor: Actor, raw: z.input<typeof phoneI
     await sys.update(hrAttendance).set(r.result === 'IN' && v.wfh ? { ...photoSet, wfh: true } : photoSet).where(and(eq(hrAttendance.userId, e.userId), eq(hrAttendance.day, r.day)))
   }
   await sys.insert(auditLogs).values({ userId: actor.userId, branchId: e.branchId, action: 'tap', entity: 'hr_attendance', entityId: e.userId,
-    after: { result: r.result, day: r.day, time: r.time, source: 'phone', distance: d === null ? null : Math.round(d * 1000) / 1000, metres: m === null ? null : Math.round(m), wfh: v.wfh || undefined } as never })
+    after: { result: r.result, day: r.day, time: r.time, source: 'phone', distance: d === null ? null : Math.round(d * 1000) / 1000, metres: m === null ? null : Math.round(m), wfh: v.wfh || undefined, remark: v.remark || undefined } as never })
   const msg = { IN: v.wfh ? `Work from Home: checked in at ${r.time.slice(0, 5)}` : `Checked in at ${r.time.slice(0, 5)}`, OUT: `Checked out at ${r.time.slice(0, 5)}`, DONE: 'You have already checked in and out today', TOO_SOON: 'You were marked less than a minute ago',
     ALREADY_IN: 'You are already checked in: press Check out when you leave', NOT_IN: 'You have not checked in today: press Check in',
     BREAK_OUT: `Checked out for your free time at ${r.time.slice(0, 5)}: check in again when you are back`, BREAK_IN: `Checked in again at ${r.time.slice(0, 5)} after your free time`,

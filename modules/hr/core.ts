@@ -83,7 +83,10 @@ export async function recordTap(tx: Tx, p: {
   /** the kiosk's buttons: what the person asked for (refused when it does not fit the day) */
   expect?: 'in' | 'out'
   faceDistance?: number | null; deviceId?: string | null
+  /** the employee's remark with this tap (0181), e.g. "Travelling to Ludhiana" */
+  remark?: string | null
 }): Promise<TapResult> {
+  const remark = String(p.remark ?? '').trim().slice(0, 300) || null
   const at = p.at ?? new Date()
   const { day, time } = nowIST(at)
   const loc = (v: number | null | undefined) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
@@ -105,11 +108,11 @@ export async function recordTap(tx: Tx, p: {
       const now = toMinutes(time)! + (e0 <= s0 && toMinutes(time)! < s0 ? 1440 : 0) // the shift's clock
       const where = { lat: loc(p.lat), lng: loc(p.lat) == null ? null : loc(p.lng) }
       const breakIn = async (): Promise<TapResult> => {
-        await tx.update(hrAttendance).set({ breakIn: time, breakInSource: p.source, breakInLat: where.lat, breakInLng: where.lng, breakInPhotoId: p.photoId ?? null }).where(eq(hrAttendance.id, cur!.id))
+        await tx.update(hrAttendance).set({ breakIn: time, breakInRemark: remark, breakInSource: p.source, breakInLat: where.lat, breakInLng: where.lng, breakInPhotoId: p.photoId ?? null }).where(eq(hrAttendance.id, cur!.id))
         return { result: 'BREAK_IN', time, day, checkIn: cur!.checkIn, checkOut: null }
       }
       const breakOut = async (): Promise<TapResult> => {
-        await tx.update(hrAttendance).set({ breakOut: time, breakOutSource: p.source, breakOutLat: where.lat, breakOutLng: where.lng, breakOutPhotoId: p.photoId ?? null }).where(eq(hrAttendance.id, cur!.id))
+        await tx.update(hrAttendance).set({ breakOut: time, breakOutRemark: remark, breakOutSource: p.source, breakOutLat: where.lat, breakOutLng: where.lng, breakOutPhotoId: p.photoId ?? null }).where(eq(hrAttendance.id, cur!.id))
         await closeShortLeave(tx, p.userId, day, at, where.lat != null && where.lng != null ? { lat: where.lat, lng: where.lng } : null)
         return { result: 'BREAK_OUT', time, day, checkIn: cur!.checkIn, checkOut: null }
       }
@@ -129,7 +132,7 @@ export async function recordTap(tx: Tx, p: {
   const confirmBy = p.card && (await branchRules(tx, p.branchId)).geo ? new Date(at.getTime() + CONFIRM_MINUTES * 60_000) : null
 
   if (!inLive) {
-    const v = { checkIn: time, inSource: p.source, inReaderId: p.readerId ?? null, inLat: loc(p.lat), inLng: loc(p.lng), inPhotoId: p.photoId ?? null,
+    const v = { checkIn: time, inRemark: remark, outRemark: null, breakOutRemark: null, breakInRemark: null, inSource: p.source, inReaderId: p.readerId ?? null, inLat: loc(p.lat), inLng: loc(p.lng), inPhotoId: p.photoId ?? null,
       inConfirmBy: confirmBy, inConfirmedAt: null, inFaceDistance: p.faceDistance ?? null, inDeviceId: p.deviceId ?? null,
       checkOut: null, outSource: null, outConfirmBy: null, outConfirmedAt: null, outFaceDistance: null, outDeviceId: null,
       breakOut: null, breakIn: null, breakOutSource: null, breakInSource: null, breakOutPhotoId: null, breakInPhotoId: null }
@@ -138,7 +141,7 @@ export async function recordTap(tx: Tx, p: {
     return { result: 'IN', time, day, checkIn: time, checkOut: null, confirmBy: confirmBy?.toISOString() ?? null }
   }
   if (!outLive) {
-    await tx.update(hrAttendance).set({ checkOut: time, outSource: p.source, outReaderId: p.readerId ?? null, outLat: loc(p.lat), outLng: loc(p.lng), outPhotoId: p.photoId ?? null,
+    await tx.update(hrAttendance).set({ checkOut: time, outRemark: remark, outSource: p.source, outReaderId: p.readerId ?? null, outLat: loc(p.lat), outLng: loc(p.lng), outPhotoId: p.photoId ?? null,
       outConfirmBy: confirmBy, outConfirmedAt: null, outFaceDistance: p.faceDistance ?? null, outDeviceId: p.deviceId ?? null }).where(eq(hrAttendance.id, cur!.id))
     // out on a short leave and checking out (not coming back): the short leave ends here
     await closeShortLeave(tx, p.userId, day, at, loc(p.lat) != null && loc(p.lng) != null ? { lat: loc(p.lat)!, lng: loc(p.lng)! } : null)

@@ -60,6 +60,9 @@ export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly, shor
   // no saved face: the camera waits for "Take picture" (this resolves it)
   const shoot = useRef<(() => void) | null>(null)
   const [ready, setReady] = useState(false)
+  // a remark with this check-in / check-out (e.g. travelling): needed when marking from outside the branch
+  const [remark, setRemark] = useState('')
+  const [needRemark, setNeedRemark] = useState(false)
 
   const stop = () => { run.current++; shoot.current = null; setReady(false); stream.current?.getTracks().forEach((t) => t.stop()); stream.current = null; setOpen(null); setHint('') }
   useEffect(() => () => { run.current++; stream.current?.getTracks().forEach((t) => t.stop()) }, [])
@@ -100,10 +103,12 @@ export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly, shor
       fd.set('photo', scan.photo, 'attendance.jpg')
       fd.set('lat', String(w.lat)); fd.set('lng', String(w.lng)); fd.set('accuracy', String(w.accuracy))
       if (action === 'wfh') fd.set('wfh', '1')
+      if (remark.trim()) fd.set('remark', remark.trim())
       const r = await phoneTapAction(fd)
       if (!live()) return
       stop()
-      if (!r.ok) return setError(r.message)
+      if (!r.ok) { if (r.needRemark) setNeedRemark(true); return setError(r.message) }
+      setRemark(''); setNeedRemark(false)
       setDone(`${r.message}${r.metres != null ? ` (${r.metres} m from the branch)` : ''}. Your picture and location are saved.`)
       router.refresh()
     } catch (e) {
@@ -119,6 +124,14 @@ export function PhoneAttendance({ checkedIn, checkedOut, hasFace, cardOnly, shor
   return (
     <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
       {done && <div role="status" className="section-hint" style={{ margin: 0, color: '#15803d' }}>{done}</div>}
+      {!open && !(checkedIn && checkedOut) && (
+        <label style={{ display: 'grid', gap: 4, fontSize: 13, maxWidth: 520 }}>
+          <span>Remark{needRemark ? <span className="required-mark">*</span> : <small style={{ color: '#64748b' }}> (optional)</small>}</span>
+          <input value={remark} maxLength={300} autoFocus={needRemark} style={needRemark && remark.trim().length < 3 ? { borderColor: '#dc2626' } : undefined}
+            placeholder="e.g. Travelling to Ludhiana for a seminar / client visit" onChange={(e) => setRemark(e.target.value)} />
+          <small style={{ color: '#64748b' }}>Saved with this check-in / check-out; HR sees it. Away from the branch, a remark lets you mark from there.</small>
+        </label>
+      )}
       {!open && !(checkedIn && checkedOut) && (
         <div className="row-actions" style={{ justifyContent: 'flex-start' }}>
           {!checkedIn
