@@ -1,7 +1,8 @@
 // The student mobile app's API (app/api/app). The app signs in with e-mail and password and gets a token, sent back
 // on every call as `Authorization: Bearer <token>` (no cookies). The token is the panel's own signed session, marked
 // `app`, so everything that ends a web sign-in ends it too: signing out, a password change, a deactivated login or a
-// closed branch. Only students get one. Each route then runs the same services as the web portal, under the student
+// closed branch. Students and staff both get one: these routes (appRoute) are the student's, staff routes are in
+// staff-app-api.ts. Each route then runs the same services as the web portal, under the student
 // database rule, so the app can never reach more than the portal shows.
 import 'server-only'
 import { loadUserState } from '@/modules/auth/account'
@@ -49,6 +50,21 @@ export function appRoute<P = Record<string, never>>(fn: Handler<P, AppCtx>, opts
     try {
       const ctx = await appAuth(req, opts)
       const data = await fn({ req, ctx, params: await route.params })
+      return data instanceof Response ? data : json(200, { ok: true, data: data ?? null })
+    } catch (e) { return fail(e) }
+  }
+}
+
+/** A route for any signed-in app user, student or staff (signing out, changing the password): only the token's
+ * own validity is checked, so it also works while a first-time password must still be chosen. */
+export function appSessionRoute(fn: Handler<Record<string, never>, { session: Session & { exp?: number } }>) {
+  return async (req: Request) => {
+    try {
+      const session = await readBearer(req.headers.get('authorization'))
+      if (!session) throw new AppError(401, SIGN_IN_AGAIN, 'unauthorized')
+      const state = await loadUserState(session.userId, session.sid)
+      if (sessionValidity(session.pwv, state) === 'revoked' || !state?.roles.length) throw new AppError(401, SIGN_IN_AGAIN, 'unauthorized')
+      const data = await fn({ req, ctx: { session }, params: {} })
       return data instanceof Response ? data : json(200, { ok: true, data: data ?? null })
     } catch (e) { return fail(e) }
   }
