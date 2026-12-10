@@ -1,6 +1,9 @@
+import { registerStudentAction } from '@/app/actions'
 import { withTenant } from '@/lib/db/withTenant'
 import { MIN_FIRST_PAYMENT } from '@/modules/fees/plan'
 import { listRegistrations } from '@/modules/registrations/service'
+import type { CreateRegistrationInput } from '@/modules/registrations/validators'
+import { body, unwrap } from '@/modules/portal/app-api'
 import { plain, staffRoute } from '@/modules/portal/staff-app-api'
 
 export const dynamic = 'force-dynamic'
@@ -29,4 +32,12 @@ export const GET = staffRoute('Registration', async ({ ctx: { actor, ok }, url }
       fees: ok('read', 'fee'), collect: ok('create', 'fee'),
     },
   })
+})
+
+// Staff app → New registration → Register: the panel form's own step (registerStudentAction: Admit / register, the
+// branch's mail server, the same checks and the same messages). Body: the panel form's payload (CreateRegistrationInput,
+// money in paise). Returns { id, regNo }; the photo and Aadhaar card then go to /staff/registrations/<id>/documents.
+export const POST = staffRoute('Registration', async ({ req }) => {
+  const b = await body(req)
+  return unwrap(await registerStudentAction(b as unknown as CreateRegistrationInput, null))
 })
