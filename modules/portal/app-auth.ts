@@ -35,6 +35,8 @@ export async function appLogin(email: string, password: string, ctx: Ctx): Promi
   if (!res.ok && res.choose) res = await login(email, password, ctx, 'student')
   if (!res.ok) throw new AppError(401, res.error, 'sign_in_failed')
   const s = res.session
+  // B2B partners and college contacts have their own portals on the website, not the app (said only after the password was right)
+  if (s.role === 'b2b_partner' || s.role === 'campus_contact') throw new AppError(403, 'Partners and colleges sign in on the website: open admission.techcadd.com in your browser.', 'partner_portal')
   // a branch tablet's own login works only on that tablet (said only after the password was right)
   if (s.role !== 'student') {
     const tablet = await withSystem((sys) => tabletLoginCheck(sys, s.userId, null))

@@ -19,6 +19,8 @@ export const GET = staffRoute(null, async ({ ctx }) => {
     branchId: actor.branchId,
     branchName: branches.find((b) => b.id === actor.branchId)?.name ?? (isSuper ? 'All branches' : null),
     branches, isSuper, modules,
+    // what the app's quick actions may offer (the pages open to people who only read them)
+    can: { register: ctx.ok('create', 'registration'), enquiry: ctx.ok('create', 'enquiry'), call: ctx.ok('create', 'call') },
     // every page they may open, with its panel path and menu group (the app opens the ones it has no screen for in the panel)
     pages: MODULES.filter((m) => modules.includes(m.key)).map((m) => ({ key: m.key, path: m.path, group: m.group })),
   }
