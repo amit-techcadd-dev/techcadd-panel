@@ -3,30 +3,31 @@
 // from the official letterhead PDF) and the text flows between its header and footer. The same pages show on screen
 // and print one per sheet. Used by the print page and by the template editor's live preview.
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { toBlocks, type Inline } from '@/lib/letters/render'
+import { signOff, type Inline } from '@/lib/letters/render'
 
 const Line = ({ parts }: { parts: Inline[] }) => (
   <>{parts.map((p, i) => (p.missing ? <mark key={i} className="lt-missing" title="Fill this in on the intern's details">{p.text}</mark> : p.bold ? <strong key={i}>{p.text}</strong> : <span key={i}>{p.text}</span>))}</>
 )
 
-const CLOSING = /^(regards|warm regards|best regards|yours (sincerely|faithfully|truly)|sincerely),?$/i
-
 /** The letter cut into pieces that may go to a new page: headings, paragraphs and single list items (numbering kept). */
 function pieces(text: string, sign: string | null): { node: ReactNode; keepWithNext?: boolean }[] {
   const out: { node: ReactNode; keepWithNext?: boolean }[] = []
-  toBlocks(text).forEach((b, i) => {
+  const { blocks, after } = signOff(text)
+  blocks.forEach((b, i) => {
     if (b.type === 'h1') out.push({ node: <h1 key={i}><Line parts={b.lines[0]} /></h1>, keepWithNext: true })
     else if (b.type === 'h2') out.push({ node: <h2 key={i}><Line parts={b.lines[0]} /></h2>, keepWithNext: true })
     else if (b.type === 'p') {
       out.push({ node: <p key={i}>{b.lines.map((l, j) => <Fragment key={j}>{j > 0 && <br />}<Line parts={l} /></Fragment>)}</p> })
-      // the sign-off: the company's stamp and signature under "Regards,", kept on the same page as the name that follows
-      if (sign && CLOSING.test(b.lines.map((l) => l.map((x) => x.text).join('')).join(' ').trim())) {
-        out[out.length - 1].keepWithNext = true
-        out.push({ node: <img key={`${i}-sign`} className="lt-sign" src={sign} alt="Authorised signatory's stamp and signature" />, keepWithNext: true })
-      }
     }
+
     else if (b.type === 'ol') b.items.forEach((it, j) => out.push({ node: <ol key={`${i}-${j}`} start={j + 1}><li><Line parts={it} /></li></ol> }))
     else b.items.forEach((it, j) => out.push({ node: <ul key={`${i}-${j}`}><li><Line parts={it} /></li></ul> }))
+    // the sign-off: the company's stamp and signature under "Regards," (else at the end), kept on the same page as the
+    // name that follows
+    if (sign && i === after) {
+      if (out.length) out[out.length - 1].keepWithNext = true
+      out.push({ node: <img key={`${i}-sign`} className="lt-sign" src={sign} alt="Authorised signatory's stamp and signature" />, keepWithNext: true })
+    }
   })
   return out
 }

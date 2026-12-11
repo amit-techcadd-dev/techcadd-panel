@@ -16,7 +16,7 @@ export const letterCompanies = pgTable('letter_companies', {
   letterheadMime: text('letterhead_mime'),
   letterhead: bytea('letterhead'), // none: techcadd's own letterhead (public/letterhead.jpg), else a plain one with the name
   stampMime: text('stamp_mime'),
-  stamp: bytea('stamp'), // none: techcadd's stamp (public/letters/stamp-signature.png), else no stamp
+  stamp: bytea('stamp'), // none: techcadd's stamp and signature (public/letters/stamp-signature.png)
   isDefault: boolean('is_default').notNull().default(false), // techcadd: what letters so far belong to
   isActive: boolean('is_active').notNull().default(true),
   sortOrder: integer('sort_order').notNull().default(0),

@@ -55,6 +55,29 @@ export function toBlocks(text: string): Block[] {
 
 const ORD = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'}`
 /** '2026-01-01' -> '1st January 2026' */
+// The sign-off the stamp and signature go under: "Regards,", "Thanks & Regards,", "Warm regards", "Yours faithfully,"…
+const CLOSING = /^((thanks|thank you|thanking you)(\s+and\s+|\s*&\s*|,\s*))?((warm|warmest|best|kind)\s+)?(regards|sincerely|yours\s+(sincerely|faithfully|truly))[,.!]?$/i
+const lineText = (parts: Inline[]) => parts.map((x) => x.text).join('').trim()
+
+/**
+ * The letter's blocks with the sign-off on a line of its own (a paragraph "Regards,\nName" is split after "Regards,"),
+ * and the block the stamp goes under: the last sign-off, else the end of the letter (an edited template without one
+ * still gets its stamp).
+ */
+export function signOff(text: string): { blocks: Block[]; after: number } {
+  const blocks: Block[] = []
+  let after = -1
+  for (const b of toBlocks(text)) {
+    if (b.type !== 'p') { blocks.push(b); continue }
+    const at = b.lines.findIndex((ln) => CLOSING.test(lineText(ln)))
+    if (at < 0) { blocks.push(b); continue }
+    blocks.push({ type: 'p', lines: b.lines.slice(0, at + 1) })
+    after = blocks.length - 1
+    if (at + 1 < b.lines.length) blocks.push({ type: 'p', lines: b.lines.slice(at + 1) })
+  }
+  return { blocks, after: after >= 0 ? after : blocks.length - 1 }
+}
+
 export const longDate = (iso: string | null | undefined) => {
   if (!iso) return ''
   const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`)

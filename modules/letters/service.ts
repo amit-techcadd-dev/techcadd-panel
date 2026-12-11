@@ -97,8 +97,8 @@ export async function setCompanyImage(tx: Tx, actor: Actor, id: string, which: '
   await audit(tx, actor, { action: bytes ? 'upload' : 'remove', entity: `letter_company_${which}`, entityId: id })
 }
 
-/** What a company's letters print on and are signed with: its uploaded images, else techcadd's own (for techcadd),
- *  else a plain letterhead with the name and no stamp. */
+/** What a company's letters print on and are signed with: its uploaded images, else techcadd's own letterhead (for
+ *  techcadd; others a plain one with the name), and techcadd's stamp and signature (public/letters/stamp-signature.png). */
 export async function companyArt(tx: Tx, id: string): Promise<{ letterhead: string; stamp: string | null; name: string; legalName: string; contact: string }> {
   const [c] = await tx.select().from(letterCompanies).where(eq(letterCompanies.id, id))
   if (!c) throw new Error('Company not found')
@@ -106,7 +106,7 @@ export async function companyArt(tx: Tx, id: string): Promise<{ letterhead: stri
   return {
     name: c.name, legalName: c.legalName, contact: [c.contactPhone, c.contactEmail].filter(Boolean).join('   ·   '),
     letterhead: data(c.letterheadMime, c.letterhead) ?? (c.isDefault ? '/letterhead.jpg' : plainLetterhead(c)),
-    stamp: data(c.stampMime, c.stamp) ?? (c.isDefault ? '/letters/stamp-signature.png' : null),
+    stamp: data(c.stampMime, c.stamp) ?? '/letters/stamp-signature.png',
   }
 }
 

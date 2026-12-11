@@ -5,14 +5,13 @@ import 'server-only'
 // "Page n of N" when it runs over one page. Text in Noto Sans (Latin, ₹, Punjabi, Hindi).
 import { PDFDocument, rgb, type PDFImage, type PDFPage, type RGB } from 'pdf-lib'
 import { embedFaces, type Face } from '@/lib/pdf-fonts'
-import { toBlocks, type Inline } from '@/lib/letters/render'
+import { signOff, type Inline } from '@/lib/letters/render'
 
 const MM = 72 / 25.4
 const W = 210 * MM, H = 297 * MM
 const LEFT = 22 * MM, RIGHT = 16 * MM, TOP = 34 * MM, ROOM = 229 * MM
 const BOX_W = W - LEFT - RIGHT
 const INK = rgb(0.12, 0.14, 0.19), NAVY = rgb(0.12, 0.16, 0.42), GREY = rgb(0.29, 0.32, 0.39), PALE = rgb(0.55, 0.58, 0.65)
-const CLOSING = /^(regards|warm regards|best regards|yours (sincerely|faithfully|truly)|sincerely),?$/i
 
 /** A picture given as a data: URL or a file under public/ (PNG or JPG; anything else: null). */
 async function imageBytes(src: string | null): Promise<{ bytes: Uint8Array; png: boolean } | null> {
@@ -126,7 +125,7 @@ export async function letterPdf(l: LetterPdfInput): Promise<Uint8Array> {
     })
   }
 
-  const blocks = toBlocks(l.text)
+  const { blocks, after } = signOff(l.text)
   blocks.forEach((b, bi) => {
     const next = blocks[bi + 1]
     if (b.type === 'h1') {
@@ -139,22 +138,21 @@ export async function letterPdf(l: LetterPdfInput): Promise<Uint8Array> {
       flow(words(b.lines[0]), { x: LEFT, width: BOX_W, size: 12, lead: 12 * 1.45, color: NAVY, boldAll: true })
       y -= 1.6 * MM
     } else if (b.type === 'p') {
-      const plain = b.lines.map((ln) => ln.map((x) => x.text).join('')).join(' ').trim()
-      const closing = CLOSING.test(plain) && signImg
       // the sign-off, the stamp and the name after it stay on one page
-      if (closing) need(11 * 1.45 * 3 + 30 * MM)
+      if (bi === after && signImg) need(11 * 1.45 * 3 + 30 * MM)
       b.lines.forEach((ln) => flow(words(ln), { x: LEFT, width: BOX_W, size: 11, lead: 11 * 1.45, color: INK, align: 'justify' }))
       y -= 2.8 * MM
-      if (closing && signImg) {
-        const w = 38 * MM, h = (signImg.height / signImg.width) * w
-        need(h)
-        page.drawImage(signImg, { x: LEFT - 1 * MM, y: y - h + 1.5 * MM, width: w, height: h })
-        y -= h - 1.5 * MM + 1 * MM
-      }
     } else {
       b.items.forEach((it, j) => flow(words(it), { x: LEFT + 7 * MM, width: BOX_W - 7 * MM, size: 11, lead: 11 * 1.45, color: INK, marker: b.type === 'ol' ? `${j + 1}.` : '•' }))
       y -= 1.4 * MM
       if (next && next.type !== 'ol' && next.type !== 'ul') y -= 2.2 * MM
+    }
+    // the stamp and signature under "Regards," (else at the end of the letter)
+    if (bi === after && signImg) {
+      const w = 38 * MM, h = (signImg.height / signImg.width) * w
+      need(h)
+      page.drawImage(signImg, { x: LEFT - 1 * MM, y: y - h + 1.5 * MM, width: w, height: h })
+      y -= h - 1.5 * MM + 1 * MM
     }
   })
 

@@ -33,7 +33,7 @@ export function LetterCompanies({ companies, onClose }: { companies: LetterCompa
               </td>
               <td>
                 <small style={{ display: 'block' }}>Letterhead: {c.hasLetterhead ? 'uploaded' : c.isDefault ? 'techcadd letterhead' : 'plain, with the name'}</small>
-                <small style={{ display: 'block' }}>Stamp: {c.hasStamp ? 'uploaded' : c.isDefault ? 'techcadd stamp' : 'none'}</small>
+                <small style={{ display: 'block' }}>Stamp: {c.hasStamp ? 'uploaded' : 'techcadd stamp'}</small>
               </td>
               <td><button type="button" className="filter-button" onClick={() => setEditing(c)}><Pencil size={13} /> Edit</button></td>
             </tr>
