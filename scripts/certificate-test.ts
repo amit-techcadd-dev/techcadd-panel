@@ -8,7 +8,7 @@ import { addAssessment, addBatchMember, approveCapstone, batchRoster, createBatc
 import { approveCertificate, certificateOverview, clearCertificateFees, getEligibility, rejectCertificate, requestCertificate, revokeCertificate, verifyCertificateIn } from '../modules/certificates/service'
 import { certificateDesk } from '../modules/certificates/documents'
 import { markPrinted, printQueue, recordPrint, waitingIds, waitingToPrint } from '../modules/certificates/printing'
-import { lockCertificate } from '../modules/certificates/edit'
+import { lockCertificate, requestPrinting } from '../modules/certificates/edit'
 import { createEnquiry } from '../modules/enquiries/service'
 import { recordPayment } from '../modules/fees/service'
 import { createRegistration } from '../modules/registrations/service'
@@ -127,14 +127,22 @@ async function main() {
       await throws(tx, 'tampering with the stored hash is rejected by the DB', () => tx.execute(sql`update certificates set verification_hash = repeat('a', 64)`), /immutable|permission denied/)
       await throws(tx, 'certificates cannot be deleted', () => tx.execute(sql`delete from certificates`), /permission denied|cannot be deleted/)
 
-      // printing: an issued certificate reaches the Printing role's queue only once it is locked (still correctable before)
+      // printing: an issued certificate reaches the Printing role's queue only once someone asks for it ("Request printing",
+      // which locks it too); locking alone does not send it
       await tx.execute(sql`reset role`); await applyTenant(tx, printer)
       const queued = async (status = '') => (await printQueue(tx, printer, { status, branchId: a.id })).rows.find((x) => x.certificateId === cert.id)
-      check('not locked yet: not in the print queue', !(await queued()))
-      await throws(tx, '…and it cannot be downloaded to print', () => recordPrint(tx, printer, cert.id, 'course'), /not locked yet/)
+      check('not asked to print yet: not in the print queue', !(await queued()))
+      await throws(tx, '…and it cannot be downloaded to print', () => recordPrint(tx, printer, cert.id, 'course'), /not asked for/)
       await tx.execute(sql`reset role`); await applyTenant(tx, acct)
       await lockCertificate(tx, acct, cert.id)
       await tx.execute(sql`reset role`); await applyTenant(tx, printer)
+      check('locked but not asked to print: still not in the queue', !(await queued()) && (await waitingToPrint(tx)) === 0)
+      await throws(tx, 'a trainer cannot request printing', () => requestPrinting(tx, trainer, cert.id), /Forbidden/)
+      await tx.execute(sql`reset role`); await applyTenant(tx, counselor)
+      await requestPrinting(tx, counselor, cert.id)
+      await requestPrinting(tx, counselor, cert.id) // asking again does nothing
+      await tx.execute(sql`reset role`); await applyTenant(tx, printer)
+      check('the counsellor asked: it is in the queue, with who asked', (await queued('waiting'))?.requestedBy === 'c')
       check('an issued certificate shows up in the print queue, to print', (await queued('waiting'))?.printed === false && (await waitingToPrint(tx)) >= 1)
       await throws(tx, 'a trainer cannot open the print queue', () => printQueue(tx, trainer, { branchId: a.id }), /Forbidden/)
       await throws(tx, 'a trainer cannot mark a certificate printed', () => recordPrint(tx, trainer, cert.id, 'course'), /Forbidden/)

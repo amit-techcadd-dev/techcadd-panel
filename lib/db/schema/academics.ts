@@ -162,6 +162,9 @@ export const certificates = pgTable(
     issuedOn: date('issued_on'), joinedOn: date('joined_on'), endedOn: date('ended_on'), hours: integer('hours'),
     lockedAt: ts('locked_at'), // printed (or locked by hand): nothing printed changes after this
     lockedBy: uuid('locked_by').references(() => users.id),
+    // "Request printing" (migration 0184): only these show in Print Certificates; asking locks it too
+    printRequestedAt: ts('print_requested_at'),
+    printRequestedBy: uuid('print_requested_by').references(() => users.id),
   },
   (t) => [
     uniqueIndex('certificates_live_uq').on(t.registrationId).where(sql`NOT is_revoked`),

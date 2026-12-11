@@ -1,5 +1,6 @@
 'use client'
-// Print Certificates (Documents): the printing queue. A certificate shows up here as "To print" once it is locked; the
+// Print Certificates (Documents): the printing queue. A certificate shows up here as "To print" once someone asks for it
+// ("Request printing" on Issue Certificate / Certificate Requests, which also locks it); the
 // Download button fetches its PDF and, as the download goes out, the server marks it printed (when, by whom). A student
 // with a project certificate has two to print, each marked on its own. Filters and search live in the address.
 import { useState } from 'react'
@@ -107,7 +108,7 @@ export function PrintDesk({ data: d, filters, page = 0, size = 25, canPrint, can
         <div>
           <p className="eyebrow">Documents / Print Certificates</p>
           <h1>Print certificates</h1>
-          <p className="subheading">A certificate shows up here once it is locked (whoever issues it locks it when everything on it is right; until then it can still be corrected). Download it to print: the download marks it printed by itself, with the time and who printed it. Printed ones move to Printed and can be downloaded again.</p>
+          <p className="subheading">Only the certificates sent here with “Request printing” (from Issue Certificate or Certificate Requests, by a counsellor, manager or head office) show up; asking locks them, so what they print no longer changes. Download it to print: the download marks it printed by itself, with the time and who printed it. Printed ones move to Printed and can be downloaded again.</p>
         </div>
       </div>
 
@@ -115,7 +116,7 @@ export function PrintDesk({ data: d, filters, page = 0, size = 25, canPrint, can
         {/* with a search on: what matches, "of" the number without the search */}
         <Stat value={d.counts.waiting} of={d.unsearched?.waiting} tone="text-amber" label="To print" />
         <Stat value={d.counts.printed} of={d.unsearched?.printed} tone="text-green" label="Printed" />
-        <Stat value={d.counts.all} of={d.unsearched?.all} label="Issued (valid)" />
+        <Stat value={d.counts.all} of={d.unsearched?.all} label="Asked to print" />
       </div>
 
       <div className="panel col-filters">
@@ -126,7 +127,7 @@ export function PrintDesk({ data: d, filters, page = 0, size = 25, canPrint, can
       </div>
 
       <div className="panel table-panel">
-        <div className="panel-header"><div><h2>{filters.status === 'printed' ? 'Printed certificates' : filters.status === 'all' ? 'All issued certificates' : 'Waiting to be printed'}</h2><span>{d.total.toLocaleString('en-IN')} certificate{d.total === 1 ? '' : 's'}. Oldest issued first.</span></div>
+        <div className="panel-header"><div><h2>{filters.status === 'printed' ? 'Printed certificates' : filters.status === 'all' ? 'All asked to print' : 'Waiting to be printed'}</h2><span>{d.total.toLocaleString('en-IN')} certificate{d.total === 1 ? '' : 's'}. {filters.status === 'printed' ? 'Latest printed first.' : 'Oldest asked first.'}</span></div>
           {canMark && filters.status !== 'printed' && d.counts.waiting > 0 && (
             <div className="row-actions"><button type="button" className="filter-button" disabled={bulkBusy} onClick={() => setAskAll(true)} title="Mark every certificate waiting (that matches the search) as printed, without downloading">
               <CheckCheck size={15} /> Mark all as printed · {d.counts.waiting}
@@ -138,7 +139,7 @@ export function PrintDesk({ data: d, filters, page = 0, size = 25, canPrint, can
           {canMark && <button type="button" className="filter-button" disabled={bulkBusy} onClick={markSelected} title="Marks each one printed (course and project) without downloading; already printed ones are left as they are"><CheckCheck size={14} /> Mark as printed</button>}
         </BulkBar>}
         <div className="table-scroll"><table>
-          <thead><tr>{picks && <SelectAllTh sel={sel} />}<th>Student</th><th>Course</th>{showBranch && <th>Branch</th>}<th>Certificate</th><th>Issued</th><th>Print status</th><th>Download</th></tr></thead>
+          <thead><tr>{picks && <SelectAllTh sel={sel} />}<th>Student</th><th>Course</th>{showBranch && <th>Branch</th>}<th>Certificate</th><th>Issued</th><th>Asked</th><th>Print status</th><th>Download</th></tr></thead>
           <tbody>
             {d.rows.map((r) => (
               <tr key={r.certificateId} className={sel.isOn(r.certificateId) ? 'row-picked' : undefined}>
@@ -148,6 +149,7 @@ export function PrintDesk({ data: d, filters, page = 0, size = 25, canPrint, can
                 {showBranch && <td>{r.branch}</td>}
                 <td>{r.certNo}</td>
                 <td>{day(r.issuedAt)}</td>
+                <td>{r.requestedAt ? when(r.requestedAt) : '—'}{r.requestedBy && <small>{r.requestedBy}</small>}</td>
                 <td>
                   {r.printed
                     ? <span className="status-badge status-green"><span className="status-dot" />Printed</span>
@@ -174,8 +176,8 @@ export function PrintDesk({ data: d, filters, page = 0, size = 25, canPrint, can
                 </td>
               </tr>
             ))}
-            {!d.rows.length && <tr><td colSpan={(showBranch ? 7 : 6) + (picks ? 1 : 0)} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{filters.status === 'waiting'
-              ? <><Printer size={16} style={{ verticalAlign: -3 }} /> Nothing to print. Certificates appear here as soon as they are issued.</>
+            {!d.rows.length && <tr><td colSpan={(showBranch ? 8 : 7) + (picks ? 1 : 0)} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{filters.status === 'waiting'
+              ? <><Printer size={16} style={{ verticalAlign: -3 }} /> Nothing to print. Certificates appear here once someone uses “Request printing” on them.</>
               : 'No certificates match.'}</td></tr>}
           </tbody>
         </table></div>

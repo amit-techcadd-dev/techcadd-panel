@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic'
 
 const SIZE = 25
 
-// Staff app → Print Certificates (as app/(panel)/print-certificates): the printing queue, every locked certificate
+// Staff app → Print Certificates (as app/(panel)/print-certificates): the printing queue, every certificate asked to print
 // until it is downloaded to print, with who printed each kind (course, project) and when. Same service, same branch
 // rules. ?status=waiting (default) | printed | all, ?q= (name, phone, registration or certificate no.), ?page= (0 = first).
 export const GET = staffRoute('Print Certificates', async ({ ctx: { actor, ok, isSuper }, url }) => {

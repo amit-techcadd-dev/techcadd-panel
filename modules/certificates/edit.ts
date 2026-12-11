@@ -66,6 +66,24 @@ export async function editCertificate(tx: Tx, actor: Actor, id: string, raw: Cer
 
 export const mayLockCertificate = (actor: Actor) => can(actor, 'approve', 'certificate') || can(actor, 'update', 'printing')
 
+/** Who may ask for an issued certificate to be printed: whoever requests or issues certificates, or prints them. */
+export const mayRequestPrinting = (actor: Actor) => can(actor, 'create', 'certificate') || mayLockCertificate(actor)
+
+/**
+ * "Request printing": the certificate goes to Print Certificates (only these show there). Asking locks it as well, so
+ * what it prints can no longer change (head office can still correct it). Asking again does nothing.
+ */
+export async function requestPrinting(tx: Tx, actor: Actor, id: string) {
+  if (!mayRequestPrinting(actor)) assertCan(actor, 'create', 'certificate')
+  const c = await certificateForEdit(tx, actor, id)
+  if (c.revoked) throw new Error('This certificate was revoked')
+  const [r] = (await tx.execute<{ id: string }>(sql`update certificates set print_requested_at = now(), print_requested_by = ${actor.userId},
+      locked_at = coalesce(locked_at, now()), locked_by = case when locked_at is null then ${actor.userId}::uuid else locked_by end
+    where id = ${c.id} and print_requested_at is null and not is_revoked returning id`)).rows
+  if (!r) return
+  await audit(tx, actor, { action: 'request_print', entity: 'certificate', entityId: c.id, after: { certNo: c.certNo } })
+}
+
 /** Locks it by hand (printing locks it by itself): nothing it prints can change after this. */
 export async function lockCertificate(tx: Tx, actor: Actor, id: string) {
   if (!mayLockCertificate(actor)) assertCan(actor, 'approve', 'certificate')

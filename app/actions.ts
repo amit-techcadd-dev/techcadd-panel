@@ -1244,7 +1244,7 @@ import {
   requestTrainer,
 } from "@/modules/academics/trainer-requests";
 import { rateMyClass, type RatingInput } from "@/modules/academics/class-ratings";
-import { certificateForEdit, editCertificate, lockCertificate, type CertEditInput } from "@/modules/certificates/edit";
+import { certificateForEdit, editCertificate, lockCertificate, requestPrinting, type CertEditInput } from "@/modules/certificates/edit";
 import {
   assignFromRm as rmAssignFromRm,
   decideReturn as rmDecideReturn,
@@ -1660,6 +1660,14 @@ export async function certificateForEditAction(certificateId: string) {
 export async function editCertificateAction(certificateId: string, input: CertEditInput) {
   const { actor } = await getActor();
   const res = await run(() => withTenant(actor, (tx) => editCertificate(tx, actor, certificateId, input)));
+  if (res.ok) revalidatePath("/", "layout");
+  return res;
+}
+
+/** "Request printing": the certificate goes to Print Certificates (and is locked). */
+export async function requestPrintingAction(certificateId: string) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => requestPrinting(tx, actor, certificateId)));
   if (res.ok) revalidatePath("/", "layout");
   return res;
 }

@@ -1,5 +1,6 @@
 import { withTenant } from '@/lib/db/withTenant'
 import { certificateDesk } from '@/modules/certificates/documents'
+import { mayRequestPrinting } from '@/modules/certificates/edit'
 import { mayRevokeCertificate, skipsAccounts } from '@/modules/certificates/service'
 import { todayIST } from '@/modules/fees/plan'
 import { AppError } from '@/modules/portal/app-api'
@@ -25,6 +26,8 @@ export const GET = staffRoute(null, async ({ ctx: { actor, ok, isSuper, modules 
     can: {
       request: ok('create', 'certificate'), clear: ok('clear', 'certificate'), issue: ok('approve', 'certificate'), reject: ok('reject', 'certificate'),
       skipAccounts: ok('approve', 'certificate') && skipsAccounts(actor), revoke: mayRevokeCertificate(actor),
+      // "Request printing" (POST certificates/print-request/{certificateId}) on an issued row without printRequest
+      requestPrinting: mayRequestPrinting(actor),
     },
   })
 })
