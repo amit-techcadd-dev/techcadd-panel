@@ -60,3 +60,9 @@ export function staffRoute<P = Record<string, never>>(page: ModuleKey | null, fn
 
 /** Dates and other values made plain JSON (as the panel pages do before handing data to the browser). */
 export const plain = <T,>(v: T): T => JSON.parse(JSON.stringify(v))
+
+/** The panel pages that open a lead (its card, edit, follow-up, status…): the lead lists, the enquiry pages, and the
+ * pages that list leads (overdues, website forms, B2B). What may be done to it is still checked by the panel's own
+ * actions and the database's row rules, exactly as on the web. */
+export const LEAD_PAGES = ['My Leads', 'Leads', 'Enquiry', 'Enquiry Update', 'Overdues', 'Web Leads', 'B2B Partners'] as const satisfies readonly ModuleKey[]
+export const opensLeads = (modules: ModuleKey[]) => LEAD_PAGES.some((p) => modules.includes(p))

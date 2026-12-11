@@ -7,7 +7,7 @@ import { enquiryTimeline, listEnquiries } from '@/modules/enquiries/service'
 import { manualNext } from '@/modules/enquiries/status'
 import { AppError, body, unwrap } from '@/modules/portal/app-api'
 import type { UpdateLeadInput } from '@/modules/enquiries/validators'
-import { plain, staffRoute } from '@/modules/portal/staff-app-api'
+import { plain, staffRoute, opensLeads } from '@/modules/portal/staff-app-api'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,7 +18,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 // The row comes from the list service itself (found by its lead no.), so it carries the very same fields and the
 // same rules decide whether it can be seen: someone with only My Leads sees only the leads assigned to them.
 export const GET = staffRoute<{ id: string }>(null, async ({ ctx, params }) => {
-  if (!ctx.modules.includes('My Leads') && !ctx.modules.includes('Leads')) throw new AppError(403, 'Your role does not open this page.', 'forbidden')
+  if (!opensLeads(ctx.modules)) throw new AppError(403, 'Your role does not open this page.', 'forbidden')
   if (!UUID.test(params.id)) throw new AppError(404, 'Lead not found', 'not_found')
   const { actor, ok } = ctx
   const readAll = ok('read', 'enquiry')
@@ -44,7 +44,7 @@ export const GET = staffRoute<{ id: string }>(null, async ({ ctx, params }) => {
 // person, source, course and fees, and the lead details. The panel's own action checks the update tick (and the fee
 // tick when the fees change).
 export const PATCH = staffRoute<{ id: string }>(null, async ({ req, ctx, params }) => {
-  if (!ctx.modules.includes('My Leads') && !ctx.modules.includes('Leads')) throw new AppError(403, 'Your role does not open this page.', 'forbidden')
+  if (!opensLeads(ctx.modules)) throw new AppError(403, 'Your role does not open this page.', 'forbidden')
   const b = await body(req)
   return unwrap(await updateLeadAction({ ...(b as Omit<UpdateLeadInput, 'enquiryId'>), enquiryId: params.id }))
 })

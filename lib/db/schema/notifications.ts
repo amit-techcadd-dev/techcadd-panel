@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { boolean, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core'
+import { boolean, date, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core'
 import { branches, users } from './core'
 import type { WaAudience, WaCampaignParam } from '@/lib/notify/whatsapp'
 import { persons } from './admissions'
@@ -73,3 +73,26 @@ export const waBroadcasts = pgTable(
   },
   (t) => [index('wa_broadcasts_branch_idx').on(t.branchId, t.createdAt)],
 )
+
+// Phone notifications (0185): the mobile app's push tokens, and per person what they want and what was already sent.
+export const appPushDevices = pgTable(
+  'app_push_devices',
+  {
+    token: text('token').primaryKey(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    platform: text('platform').notNull().default('android'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('app_push_devices_user_idx').on(t.userId)],
+)
+
+export type PushPrefs = { alerts?: boolean; attendance?: boolean; classes?: boolean }
+export const appPushState = pgTable('app_push_state', {
+  userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  prefs: jsonb('prefs').$type<PushPrefs>().notNull().default(sql`'{}'::jsonb`),
+  lastAlerts: jsonb('last_alerts').$type<Record<string, number>>(),
+  sentDay: date('sent_day', { mode: 'string' }),
+  sentKeys: text('sent_keys').array().notNull().default(sql`'{}'`),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})

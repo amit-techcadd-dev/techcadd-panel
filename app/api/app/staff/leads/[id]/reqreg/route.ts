@@ -1,6 +1,6 @@
 import { cancelRegistrationRequestAction, requestRegistrationAction, requestRegistrationFormAction } from '@/app/actions'
 import { AppError, body, unwrap } from '@/modules/portal/app-api'
-import { staffRoute, type StaffCtx } from '@/modules/portal/staff-app-api'
+import { staffRoute, type StaffCtx, opensLeads } from '@/modules/portal/staff-app-api'
 
 export const dynamic = 'force-dynamic'
 
@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic'
 // branch to register the student; the admission then counts for them in Team Progress. The panel's own actions
 // check the tick and the lead.
 const leadsPage = (ctx: StaffCtx) => {
-  if (!ctx.modules.includes('My Leads') && !ctx.modules.includes('Leads')) throw new AppError(403, 'Your role does not open this page.', 'forbidden')
+  if (!opensLeads(ctx.modules)) throw new AppError(403, 'Your role does not open this page.', 'forbidden')
 }
 
 // The form: the branch and its counselors ({ branch, counselors: [{ id, name }] }).
