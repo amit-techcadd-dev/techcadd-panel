@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { setActingBranchAction } from '@/app/actions'
 import { logoutAction } from '@/app/login/actions'
+import { clearDrafts, FormDrafts } from '@/components/form-drafts'
 import { reloadIfStale } from '@/lib/stale-page'
 import { TooltipLayer } from '@/components/tooltip-layer'
 import { NavProgress } from '@/components/nav-progress'
@@ -101,6 +102,7 @@ export function PanelShell({ user, modules, navLayout = null, maintenanceOn = fa
     <ExportsContext.Provider value={exports}>
     <UploadsContext.Provider value={uploads}>
       <TooltipLayer />
+      <FormDrafts owner={user.id} />
       <DisplayEffects display={display} />
       <Suspense fallback={null}><NavProgress /></Suspense>
       <div className="app-shell">
@@ -153,7 +155,7 @@ export function PanelShell({ user, modules, navLayout = null, maintenanceOn = fa
             <div className="user-card">
               <div className="avatar">{user.initials}</div>
               <div><strong>{user.name}</strong><span>{user.roleLabel}</span></div>
-              <form action={logoutAction}><button type="submit" aria-label="Sign out" title="Sign out"><LogOut size={16} /></button></form>
+              <form action={logoutAction} onSubmit={clearDrafts}><button type="submit" aria-label="Sign out" title="Sign out"><LogOut size={16} /></button></form>
             </div>
           </div>
         </aside>

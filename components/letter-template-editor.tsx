@@ -84,7 +84,7 @@ export function LetterTemplateEditor({ kind, template, templates, companies, com
       </div>
 
       <div className="te-layout">
-        <div className="panel te-edit">
+        <div className="panel te-edit" data-draft="Letter template">
           <div className="te-tools" role="toolbar" aria-label="Formatting">
             {can.update && <>
               <button type="button" title="Title (# at the start of a line)" onClick={() => insert('# ', '', true)}><Heading1 size={15} /></button>

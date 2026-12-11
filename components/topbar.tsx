@@ -7,6 +7,7 @@ import { Bell, CheckCircle2, ChevronRight, GraduationCap, LayoutGrid, LogOut, Se
 import { globalSearchAction, myAlertsAction, type SearchHit } from '@/app/actions'
 import { myCollegeAlertsAction } from '@/app/campus-actions'
 import { logoutAction } from '@/app/login/actions'
+import { clearDrafts } from '@/components/form-drafts'
 import { labelOf, MODULES, PATH, type ModuleKey } from '@/lib/panel/modules'
 import type { Alert } from '@/modules/home/service'
 import { useNavRouter } from '@/components/nav-progress'
@@ -204,7 +205,7 @@ export function ProfileMenu({ user }: { user: { name: string; email: string; ini
           </div>
           <Link href="/account" role="menuitem" className="pop-row" onClick={() => setOpen(false)}><span className="pop-icon"><UserRound size={15} /></span><span className="pop-text"><strong>Profile</strong><small>Name, phone and your details</small></span></Link>
           <Link href="/account?tab=security" role="menuitem" className="pop-row" onClick={() => setOpen(false)}><span className="pop-icon"><ShieldCheck size={15} /></span><span className="pop-text"><strong>Security</strong><small>Password and two-step sign-in</small></span></Link>
-          <form action={logoutAction}><button type="submit" role="menuitem" className="pop-row danger"><span className="pop-icon"><LogOut size={15} /></span><span className="pop-text"><strong>Sign out</strong></span></button></form>
+          <form action={logoutAction} onSubmit={clearDrafts}><button type="submit" role="menuitem" className="pop-row danger"><span className="pop-icon"><LogOut size={15} /></span><span className="pop-text"><strong>Sign out</strong></span></button></form>
         </div>
       )}
     </div>
