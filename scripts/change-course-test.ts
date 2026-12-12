@@ -21,7 +21,15 @@ async function main() {
   check('same discount kept', up.discount === R(5000))
   check('new total = new fee - discount', Math.abs(up.newTotal - R(54000)) <= 1, String(up.newTotal))
   check('balance = new total - paid', up.newBalance === up.newTotal - R(10000))
-  check('paid more than a cheap course: refused', courseChangeFees(base, R(10000)).paidTooMuch)
+  check('paid more than a cheap course\'s full fee: refused', courseChangeFees(base, R(8000)).paidTooMuch)
+  // ₹40,500 offered at ₹35,500, ₹25,500 paid, moved to a ₹28,500 course: ₹28,500 - ₹5,000 = ₹23,500 is below what was
+  // paid, so the discount is cut to ₹3,000: total ₹25,500, nothing more to pay
+  const cut = courseChangeFees({ listFee: R(40500), totalFee: R(35500), courseFee: null, gstAmount: null, paid: R(25500) }, R(28500))
+  check('paid fits the full fee: allowed', !cut.paidTooMuch)
+  check('discount cut to what was paid', cut.discount === R(3000) && cut.discountCut === R(2000), String(cut.discount))
+  check('new total = what was paid, balance 0', cut.newTotal === R(25500) && cut.newBalance === 0, `${cut.newTotal} / ${cut.newBalance}`)
+  check('paid exactly the full fee: allowed, no discount', (() => { const x = courseChangeFees({ listFee: R(40500), totalFee: R(35500), courseFee: null, gstAmount: null, paid: R(28500) }, R(28500)); return !x.paidTooMuch && x.discount === 0 && x.newBalance === 0 })())
+  check('paid more than the full fee: refused', courseChangeFees({ listFee: R(40500), totalFee: R(35500), courseFee: null, gstAmount: null, paid: R(30000) }, R(28500)).paidTooMuch)
   try {
     await db.transaction(async (tx) => {
       const [a] = await tx.insert(branches).values({ code: 'CCT', name: 'Course Change Branch', status: 'active' }).returning()

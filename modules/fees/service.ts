@@ -282,7 +282,7 @@ export async function courseChangeInfo(tx: Tx, actor: Actor, rawId: string) {
 
 /**
  * Moves a student to another course. The fees become the new course's fee (same GST rate) less the same discount they
- * were given; what was paid stays paid, so the balance is the new total less it. The difference goes in the ledger
+ * were given, cut down when needed so the total is never below what was paid; what was paid stays paid, so the balance is the new total less it. The difference goes in the ledger
  * (a further charge, or a discount when the new course costs less) and the coming installments follow it.
  */
 export async function changeRegistrationCourse(tx: Tx, actor: Actor, raw: { registrationId: string; courseId: string; reason: string }) {
@@ -304,7 +304,7 @@ export async function changeRegistrationCourse(tx: Tx, actor: Actor, raw: { regi
 
   const bal = await getBalance(tx, reg.id)
   const f = courseChangeFees({ listFee: reg.listFee, totalFee: reg.totalFee, courseFee: reg.courseFee, gstAmount: reg.gstAmount, paid: Number(bal.paid) }, Number(course.base_fee))
-  if (f.paidTooMuch) throw new Error(`The student has already paid ₹${(f.paid / 100).toLocaleString('en-IN')}, more than ${course.title}'s fees after the discount (₹${(f.newTotal / 100).toLocaleString('en-IN')})`)
+  if (f.paidTooMuch) throw new Error(`The student has already paid ₹${(f.paid / 100).toLocaleString('en-IN')}, more than ${course.title}'s full fees (₹${(f.newList / 100).toLocaleString('en-IN')})`)
   const delta = f.newTotal - (Number(bal.charged) - Number(bal.discounted))
   const note = `Course changed: ${oldTitle} → ${course.title} · ${reason}`
   if (delta !== 0) await tx.insert(feeLedger).values({ branchId: reg.branchId, registrationId: reg.id, entryType: delta > 0 ? 'charge' : 'discount', amount: delta, note, createdBy: actor.userId })

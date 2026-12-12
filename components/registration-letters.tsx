@@ -94,12 +94,13 @@ export function RegistrationEditModal({ registrationId, title, classModes, onClo
             {picked && calc && <>
               <table className="course-change-fees"><thead><tr><th /><th>Now</th><th>After the change</th></tr></thead><tbody>
                 <tr><td>Course fee{calc.rate ? ` (with ${Math.round(calc.rate * 100)}% GST)` : ''}</td><td>{inr(course.now.listFee ?? course.now.totalFee)}</td><td>{inr(calc.newList)}</td></tr>
-                <tr><td>Discount (kept the same)</td><td>{calc.discount ? `− ${inr(calc.discount)}` : 'None'}</td><td>{calc.discount ? `− ${inr(calc.discount)}` : 'None'}</td></tr>
+                <tr><td>Discount{calc.discountCut ? ' (cut to what was paid)' : ' (kept the same)'}</td><td>{calc.oldDiscount ? `− ${inr(calc.oldDiscount)}` : 'None'}</td><td>{calc.discount ? `− ${inr(calc.discount)}` : 'None'}</td></tr>
                 <tr><td><strong>Total fees</strong></td><td>{inr(course.now.totalFee)}</td><td><strong>{inr(calc.newTotal)}</strong></td></tr>
                 <tr><td>Already paid</td><td>{inr(calc.paid)}</td><td>{inr(calc.paid)}</td></tr>
                 <tr><td><strong>Balance</strong></td><td>{inr(course.now.totalFee - calc.paid)}</td><td><strong className={calc.paidTooMuch ? 'text-red' : 'text-amber'}>{calc.paidTooMuch ? `${inr(-calc.newBalance)} paid too much` : inr(calc.newBalance)}</strong></td></tr>
               </tbody></table>
-              <small className="reg-note">{calc.paidTooMuch ? 'The student has paid more than this course costs after the discount: it cannot be changed to this course.'
+              <small className="reg-note">{calc.paidTooMuch ? 'The student has paid more than this course’s full fee: it cannot be changed to this course.'
+                : calc.discountCut ? `The student has already paid ${inr(calc.paid)}, so the discount is cut by ${inr(calc.discountCut)}: the new total equals what was paid${calc.newBalance ? '' : ' and nothing more is due'}.`
                 : calc.newTotal > course.now.totalFee ? `${inr(calc.newTotal - course.now.totalFee)} more is added to the coming installments.` : calc.newTotal < course.now.totalFee ? `${inr(course.now.totalFee - calc.newTotal)} less: it comes off the coming installments.` : 'The fees stay the same.'}</small>
               <label className="full-label">Why is the course being changed?<span className="required-mark">*</span><textarea value={why} onChange={(e) => setWhy(e.target.value)} maxLength={300} placeholder="e.g. student asked to move to the advanced course" /></label>
             </>}
