@@ -13,6 +13,7 @@ import { PasswordInput } from '@/components/password-input'
 import { useNavRouter } from '@/components/nav-progress'
 import { EmployeeDetails } from '@/components/account-employee'
 import type { MyEmployeeDetails } from '@/modules/hr/my-details'
+import { PhoneInput } from '@/components/phone-input'
 
 const day = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const dayTime = (d: string | null) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Never')
@@ -66,7 +67,7 @@ function ProfileTab({ profile, initials, roleLabel, branch }: { profile: Profile
         <div className="panel-header"><div><h2>Your details</h2><span>Your name and phone number can be changed here.</span></div></div>
         <div className="form-grid">
           <label>Full name<span className="required-mark">*</span><input value={name} required minLength={2} maxLength={80} autoComplete="name" onChange={(e) => setName(e.target.value)} /></label>
-          <label>Phone<input value={phone} type="tel" autoComplete="tel" maxLength={17} placeholder="10-digit mobile" onChange={(e) => setPhone(e.target.value)} /></label>
+          <label>Phone<PhoneInput value={phone} autoComplete="tel" maxLength={20} onChange={setPhone} /></label>
           <label>E-mail (your sign-in)<input value={profile.email} disabled readOnly /></label>
           <label>Role<input value={roleLabel} disabled readOnly /></label>
           <label style={{ gridColumn: '1 / -1' }}>Branch<input value={branch} disabled readOnly /></label>

@@ -12,7 +12,7 @@ import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
-import { isValidPhone } from '@/modules/people/phone'
+import { isValidPhone, PHONE_ERROR } from '@/modules/people/phone'
 import { cleanAadhaar, isValidAadhaar } from '@/modules/people/aadhaar'
 
 export const LINK_DAYS = 7
@@ -28,14 +28,14 @@ const must = (msg: string, max = 200) => z.preprocess((v) => (typeof v === 'stri
 export const linkDetailsInput = z.object({
   firstName: must('Enter your first name', 100),
   lastName: must('Enter your last name', 100),
-  phone: z.preprocess((v) => v ?? '', z.string().trim().refine(isValidPhone, 'Enter your 10-digit mobile number')),
+  phone: z.preprocess((v) => v ?? '', z.string().trim().refine(isValidPhone, PHONE_ERROR)),
   altPhone: optText(20),
   email: z.preprocess((v) => (typeof v === 'string' ? v.trim() : ''), z.string().min(1, 'Enter your e-mail address').email('Enter a valid e-mail address, like name@example.com')),
   dob: z.preprocess((v) => v ?? '', z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter your date of birth')),
   gender: z.enum(['male', 'female', 'other'], { error: 'Choose your gender' }),
   fatherName: must('Enter your father’s name', 100),
   motherName: must('Enter your mother’s name', 100),
-  guardianPhone: z.preprocess((v) => v ?? '', z.string().trim().refine(isValidPhone, 'Enter your parent’s 10-digit mobile number')),
+  guardianPhone: z.preprocess((v) => v ?? '', z.string().trim().refine(isValidPhone, `Parent’s number: ${PHONE_ERROR}`)),
   address: must('Enter your address', 500),
   aadhaarNo: z.preprocess((v) => (typeof v === 'string' && v.trim() ? v.trim() : null), z.string().refine(isValidAadhaar, 'Enter a valid 12-digit Aadhaar number').transform(cleanAadhaar).nullable()),
   occupationTypeId: z.preprocess((v) => (v ? v : ''), z.string().uuid('Choose what you are (student, working…)')),

@@ -22,6 +22,7 @@ import { bulkDeleteCallsAction } from '@/app/bulk-actions'
 import { GroupChip, GroupToggle, groupSizeOf } from '@/components/group-toggle'
 import { LeadSupport, RmChip, TransferToRmButton } from '@/components/rm-controls'
 import type { RmState } from '@/modules/leads/rm'
+import { PhoneInput } from '@/components/phone-input'
 
 export type CallRow = {
   id: string; calledAt: string; status: string | null; remarks: string | null; followUpDate: string | null; proposedFee: number | null
@@ -250,8 +251,8 @@ function CallForm({ catalogs, onClose, onDone }: { catalogs: Catalogs; onClose: 
           <p className="form-legend">Caller</p>
           <label>First name<span className="required-mark">*</span><input name="firstName" required autoFocus placeholder="e.g. Aman" /></label>
           <label>Last name<input name="lastName" placeholder="Optional" /></label>
-          <label>Contact no.<span className="required-mark">*</span><input name="phone" type="tel" required placeholder="10-digit mobile" onChange={(e) => setPhone(e.target.value)} /></label>
-          <label>Alternate no.<input name="altPhone" type="tel" placeholder="Optional" /></label>
+          <label>Contact no.<span className="required-mark">*</span><PhoneInput name="phone" required onChange={setPhone} /></label>
+          <label>Alternate no.<PhoneInput name="altPhone" placeholder="Optional" /></label>
           <BranchMatches phone={phone} onUse={(m) => fillForm(formRef.current, { firstName: m.firstName, lastName: m.lastName, altPhone: m.altPhone })} />
           <label>Qualification<input name="qualification" placeholder="e.g. B.Tech, 12th" /></label>
           <label>College / school name<input name="college" placeholder="Optional" /></label>

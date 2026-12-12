@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { isValidPhone } from '../people/phone'
+import { isValidPhone, PHONE_ERROR } from '../people/phone'
 
 const uuid = z.string().uuid()
 const optUuid = z.string().uuid().optional().nullable()
@@ -26,7 +26,7 @@ export const occupationInput = z.object({
 export const personInput = z.object({
   firstName: z.string().trim().min(1).max(100),
   lastName: optText,
-  phone: z.string().refine(isValidPhone, 'Enter a 10-digit phone number'),
+  phone: z.string().refine(isValidPhone, PHONE_ERROR),
   altPhone: optText,
   email: z.string().email().optional().nullable(),
 })

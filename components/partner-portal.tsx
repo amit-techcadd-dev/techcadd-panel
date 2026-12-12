@@ -11,6 +11,7 @@ import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
 import { PayoutList } from '@/components/b2b-panel'
 import type { B2bLeadRow, PartnerFigures, PartnerStudent, PayoutRow } from '@/modules/b2b/service'
+import { PhoneInput } from '@/components/phone-input'
 
 const inr = (p: number) => (p < 0 ? '−' : '') + '₹' + Math.round(Math.abs(p) / 100).toLocaleString('en-IN')
 const day = (s: string) => new Date(s.length === 10 ? `${s}T00:00:00` : s).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -129,7 +130,7 @@ function AddLead({ onClose }: { onClose: () => void }) {
         {done > 0 && <p className="section-hint text-green" style={{ marginTop: 0 }}>{done} lead{done === 1 ? '' : 's'} sent. Add another, or close.</p>}
         <div className="wl-form">
           <label className="wide">Name<span className="required-mark">*</span><input required value={f.name} onChange={set('name')} /></label>
-          <label>Phone<span className="required-mark">*</span><input required inputMode="tel" value={f.phone} onChange={set('phone')} /></label>
+          <label>Phone<span className="required-mark">*</span><PhoneInput required value={f.phone} onChange={(v) => setF({ ...f, phone: v })} /></label>
           <label>E-mail<input type="email" value={f.email} onChange={set('email')} /></label>
           <label>Course interested in<input value={f.course} onChange={set('course')} placeholder="e.g. AutoCAD" /></label>
           <label>Qualification<input value={f.qualification} onChange={set('qualification')} placeholder="e.g. 12th, B.Tech" /></label>

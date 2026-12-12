@@ -12,6 +12,7 @@ import { useNotify } from '@/components/panel-shell'
 import { ExportButton } from '@/components/export-button'
 import { UploadButton } from '@/components/upload-button'
 import type { B2bLeadRow, PartnerFigures, PartnerRow, PartnerStudent, PayoutRow } from '@/modules/b2b/service'
+import { PhoneInput } from '@/components/phone-input'
 
 const inr = (p: number) => (p < 0 ? '−' : '') + '₹' + Math.round(Math.abs(p) / 100).toLocaleString('en-IN')
 const day = (s: string) => new Date(s.length === 10 ? `${s}T00:00:00` : s).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -196,7 +197,7 @@ function PartnerForm({ row, defaultPct, canUpdate, onClose, onDone }: { row: Par
         <div className="wl-form">
           <label className="wide">Business name<span className="required-mark">*</span><input required value={f.businessName} onChange={set('businessName')} placeholder="e.g. Bright Future Coaching Centre" /></label>
           <label>Contact person<span className="required-mark">*</span><input required value={f.contactPerson} onChange={set('contactPerson')} placeholder="Who leads it" /></label>
-          <label>Phone<span className="required-mark">*</span><input required value={f.phone} onChange={set('phone')} inputMode="tel" /></label>
+          <label>Phone<span className="required-mark">*</span><PhoneInput required value={f.phone} onChange={(v) => setF({ ...f, phone: v })} /></label>
           <label className="wide">E-mail (their login)<span className="required-mark">*</span><input required type="email" value={f.email} onChange={set('email')} /></label>
           <label className="wide">Address<input value={f.address} onChange={set('address')} /></label>
           <label>City<input value={f.city} onChange={set('city')} /></label>

@@ -27,13 +27,13 @@ import type { CallForRegistration, EnquiryForRegistration, RegistrationForUpgrad
 import type { LinkDetails } from '@/modules/registrations/links'
 import { useNavRouter } from '@/components/nav-progress'
 import { finishDate } from '@/modules/registrations/course-days'
+import { PhoneInput } from '@/components/phone-input'
 
 const money = (paise: number) => (paise ? `₹${(paise / 100).toLocaleString('en-IN')}` : '₹0')
 const inr = (paise: number | null) => (paise ? `₹${(paise / 100).toLocaleString('en-IN')}` : '—')
 const fmtDay = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
 const STATUS: Record<string, string> = { new: 'New', contacted: 'Contacted', follow_up: 'Follow-up', demo: 'Demo', joined: 'Joined', not_joined: 'Not joined', dead: 'Dead' }
 const GST_RATES = ['0', '5', '6', '12', '18']
-const MOBILE = '(\\+?91[\\s\\-]?)?[6-9][0-9]{9}' // a 10-digit Indian mobile, with or without +91
 /** "24 weeks (about 6 months)" */
 const duration = (weeks: number | null | undefined) => (weeks ? `${weeks} week${weeks === 1 ? '' : 's'}${weeks >= 8 ? ` (about ${Math.round(weeks / 4.345)} months)` : ''}` : 'Not set for this course')
 const digits = (v: string) => v.replace(/\D/g, '') // money boxes take whole rupees: digits only
@@ -623,9 +623,9 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
           <div className="panel">
             {head}
             <div className="form-grid">
-              <label>Mobile no.<span className="required-mark">*</span><input name="phone" type="tel" inputMode="numeric" required pattern={MOBILE} title="10-digit mobile number" value={f.phone} disabled={locked} placeholder="10-digit mobile" autoComplete="off" onChange={(e) => set({ phone: e.target.value })} /></label>
-              <label>WhatsApp / alternate no.<input name="altPhone" type="tel" inputMode="numeric" pattern={MOBILE} title="10-digit mobile number" value={f.altPhone} placeholder="If different from the mobile no." autoComplete="off" onChange={(e) => set({ altPhone: e.target.value })} /></label>
-              <label>Parent / guardian no.<span className="required-mark">*</span><input name="guardianPhone" type="tel" inputMode="numeric" required pattern={MOBILE} title="10-digit mobile number" value={f.guardianPhone} placeholder="10-digit mobile" autoComplete="off" onChange={(e) => set({ guardianPhone: e.target.value })} /></label>
+              <label>Mobile no.<span className="required-mark">*</span><PhoneInput name="phone" required strict value={f.phone} disabled={locked} autoComplete="off" onChange={(v) => set({ phone: v })} /></label>
+              <label>WhatsApp / alternate no.<PhoneInput name="altPhone" strict value={f.altPhone} placeholder="If different from the mobile no." autoComplete="off" onChange={(v) => set({ altPhone: v })} /></label>
+              <label>Parent / guardian no.<span className="required-mark">*</span><PhoneInput name="guardianPhone" required strict value={f.guardianPhone} autoComplete="off" onChange={(v) => set({ guardianPhone: v })} /></label>
               {/* the same student already known here or in another branch: their details can be copied in */}
               {!locked && <BranchMatches phone={f.phone} email={f.email} dob={f.dob} firstName={f.firstName} onUse={(m) => set({
                 firstName: f.firstName || m.firstName, lastName: f.lastName || m.lastName || '', altPhone: f.altPhone || m.altPhone || '', email: f.email || m.email || '', dob: f.dob || m.dob || '',

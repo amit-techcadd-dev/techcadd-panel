@@ -22,7 +22,7 @@ import { todayIST } from '@/lib/ist'
 import { ingestCollegeLead, findCollege } from '@/modules/college-leads/service'
 import { createEvent } from '@/modules/events/service'
 import { NAME, parseSignup, type SignupInput } from './signup-rules'
-import { isValidPhone, normalizePhone } from '@/modules/people/phone'
+import { formatPhone, isValidPhone, PHONE_ERROR } from '@/modules/people/phone'
 import { siteHostOf } from '@/modules/web-leads/service'
 
 const uuid = z.string().uuid()
@@ -98,7 +98,7 @@ export async function campusSignup(raw: SignupInput, on?: Tx): Promise<{ ok: tru
     if (!college) {
       ;[college] = await tx.insert(colleges).values({ name: v.collegeName, website: host ? `https://${host}` : null, siteHost: host, city: v.city ?? null, state: v.state ?? null, university: v.university ?? null, status: 'pending' }).returning()
     }
-    const phone = normalizePhone(v.phone)
+    const phone = formatPhone(v.phone)
     const [u] = await tx.insert(users).values({ name: v.name, email: v.email, phone, branchId: null, passwordHash, isActive: false, mustChangePassword: false }).returning({ id: users.id })
     await tx.insert(userRoles).values({ userId: u.id, role: 'campus_contact' })
     const [c] = await tx.insert(campusContacts).values({ collegeId: college.id, userId: u.id, type: v.type, otherType: v.type === 'other' ? v.otherType ?? null : null, name: v.name, designation: v.designation ?? null, department: v.department ?? null, phone, email: v.email, status: 'pending', selfSignup: true }).returning({ id: campusContacts.id })
@@ -114,7 +114,7 @@ const contactInput = z.object({
   collegeId: uuid,
   type: z.enum(Object.keys(CONTACT_TYPES) as [ContactType, ...ContactType[]]), otherType: opt(80),
   name: z.string().trim().min(2, 'Write the name').max(100), designation: opt(100), department: opt(100),
-  phone: z.string().trim().refine(isValidPhone, 'Enter a 10-digit mobile number'),
+  phone: z.string().trim().refine(isValidPhone, PHONE_ERROR),
   email: z.string().trim().toLowerCase().email('Enter a valid e-mail (it is their login)').max(160),
 })
 export type ContactInput = z.input<typeof contactInput>
@@ -128,7 +128,7 @@ export async function createContact(actor: Actor, raw: ContactInput, on?: Tx) {
     if (taken) throw new Error('This e-mail already has a login: use another one')
     const [college] = await tx.select().from(colleges).where(eq(colleges.id, v.collegeId))
     if (!college) throw new Error('College not found')
-    const password = newPassword(), phone = normalizePhone(v.phone)
+    const password = newPassword(), phone = formatPhone(v.phone)
     const [u] = await tx.insert(users).values({ name: v.name, email: v.email, phone, branchId: null, passwordHash: await hashPassword(password), mustChangePassword: true }).returning({ id: users.id })
     await tx.insert(userRoles).values({ userId: u.id, role: 'campus_contact' })
     const [c] = await tx.insert(campusContacts).values({ collegeId: college.id, userId: u.id, type: v.type, otherType: v.type === 'other' ? v.otherType ?? null : null, name: v.name, designation: v.designation ?? null, department: v.department ?? null, phone, email: v.email, status: 'active', verifiedBy: actor.userId, verifiedAt: new Date() }).returning({ id: campusContacts.id })
@@ -802,10 +802,10 @@ export async function sendMessage(contact: Contact, raw: { kind: 'suggestion' | 
 // ---- the portal (the signed-in contact's own college only) ----------------------------------------------------------------
 /** A contact changes the profile: their own details at once; the college's wait for head office. */
 export async function updateProfile(contact: Contact, raw: { me: { name: string; designation?: string | null; department?: string | null; phone: string }; college: CollegeInput }, on?: Tx) {
-  const me = z.object({ name: z.string().trim().min(2, 'Write your name').max(100).regex(NAME, 'Write your name in letters only'), designation: opt(100), department: opt(100), phone: z.string().trim().refine(isValidPhone, 'Enter a 10-digit mobile number') }).parse(raw.me)
+  const me = z.object({ name: z.string().trim().min(2, 'Write your name').max(100).regex(NAME, 'Write your name in letters only'), designation: opt(100), department: opt(100), phone: z.string().trim().refine(isValidPhone, PHONE_ERROR) }).parse(raw.me)
   const col = collegeInput.parse(raw.college)
   return sys(on, async (tx) => {
-    const phone = normalizePhone(me.phone)
+    const phone = formatPhone(me.phone)
     await tx.update(campusContacts).set({ name: me.name, designation: me.designation ?? null, department: me.department ?? null, phone }).where(eq(campusContacts.id, contact.id))
     await tx.update(users).set({ name: me.name, phone }).where(eq(users.id, contact.userId))
     const [c] = await tx.select().from(colleges).where(eq(colleges.id, contact.collegeId))

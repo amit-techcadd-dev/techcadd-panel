@@ -8,6 +8,7 @@ import { ArrowLeft, ArrowRight, Award, Briefcase, Building2, CalendarDays, Check
 import { campusSignupAction } from '@/app/campus-actions'
 import { AuthWaves } from '@/components/auth-shell'
 import { signupProblems, type SignupField } from '@/modules/campus/signup-rules'
+import { PhoneInput } from '@/components/phone-input'
 
 const TYPES = [
   { key: 'tpo', label: 'TPO', about: 'Training & Placement Officer', Icon: Briefcase },
@@ -178,7 +179,7 @@ export function CampusSignup() {
                 <div className="su-grid">
                   {type === 'other' && <Field id="otherType" label="Your role at the college" required wide error={errs.otherType}>{(a) => <input {...a} maxLength={80} value={f.otherType} onChange={set('otherType')} placeholder="e.g. Training coordinator, Dean" />}</Field>}
                   <Field id="name" label="Full name" required wide error={errs.name}>{(a) => <input {...a} autoComplete="name" maxLength={100} value={f.name} onChange={set('name')} placeholder="e.g. Dr. Asha Kaur" />}</Field>
-                  <Field id="phone" label="Mobile number" required error={errs.phone}>{(a) => <input {...a} inputMode="tel" autoComplete="tel" maxLength={20} value={f.phone} onChange={set('phone')} placeholder="10-digit number" />}</Field>
+                  <Field id="phone" label="Mobile number" required error={errs.phone}>{(a) => <PhoneInput {...a} autoComplete="tel" maxLength={20} value={f.phone} onChange={(v) => { setF({ ...f, phone: v }); if (errs.phone) setErrs({ ...errs, phone: undefined }) }} placeholder="10-digit number" />}</Field>
                   <Field id="email" label="Official e-mail" required error={errs.email} hint="This will be your login">{(a) => <input {...a} type="email" inputMode="email" autoComplete="email" maxLength={160} value={f.email} onChange={set('email')} placeholder="name@college.edu.in" />}</Field>
                   <Field id="designation" label="Designation" error={errs.designation}>{(a) => <input {...a} autoComplete="organization-title" maxLength={100} value={f.designation} onChange={set('designation')} placeholder="e.g. Assistant Professor" />}</Field>
                   <Field id="department" label="Department" error={errs.department}>{(a) => <input {...a} maxLength={100} value={f.department} onChange={set('department')} placeholder="e.g. Computer Science" />}</Field>

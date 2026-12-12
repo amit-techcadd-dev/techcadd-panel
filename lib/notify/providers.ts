@@ -27,7 +27,8 @@ export interface Provider {
   send(m: Outgoing): Promise<SendResult>
 }
 
-const digits = (p: string, cc = '91') => p.replace(/\D/g, '').replace(/^0+/, '').replace(/^(?=\d{10}$)/, cc)
+// a number written with its country code ("+971 50...", modules/people/phone.ts) is sent as it is; a bare 10-digit one gets the configured code
+const digits = (p: string, cc = '91') => p.trim().startsWith('+') ? p.replace(/\D/g, '') : p.replace(/\D/g, '').replace(/^0+/, '').replace(/^(?=\d{10}$)/, cc)
 
 async function post(url: string, init: RequestInit): Promise<{ status: number; json: unknown }> {
   const res = await fetch(url, { ...init, signal: AbortSignal.timeout(15000) })

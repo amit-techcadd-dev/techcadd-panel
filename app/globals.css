@@ -2990,3 +2990,8 @@ html.dark-ui .td-kpi.tone-violet { --c: #c4b5fd; } html.dark-ui .td-kpi.tone-red
 .bb-many tbody tr.bb-many-off { cursor: default; opacity: .6; }
 .bb-many input[type=checkbox] { width: auto; margin: 0; }
 .bb-many-failed { margin: 10px 0 0; padding: 8px 12px 8px 28px; border-radius: 10px; background: #fff7ed; color: #9a3412; font-size: 12.5px; }
+
+/* components/phone-input.tsx: the country code drop-down beside the number */
+.phone-input { display: flex; gap: 6px; align-items: stretch; width: 100%; }
+.phone-input > select { flex: none; width: 92px !important; min-width: 0; text-overflow: ellipsis; padding-right: 22px !important; background-position: right 6px center !important; }
+.phone-input > input { flex: 1 1 auto; min-width: 0; width: auto !important; }

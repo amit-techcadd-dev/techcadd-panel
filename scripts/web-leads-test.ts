@@ -28,6 +28,7 @@ const branch = (city: string, o: Partial<CreateBranchInput> = {}): CreateBranchI
 
 async function main() {
   check('only real mobile numbers count', isMobile('+91 98765 43210') && isMobile('098765 43210') && !isMobile('0000000000') && !isMobile('1234567890') && !isMobile('9999999999') && !isMobile('98765 43210 / 97654 32109') && !isMobile(null))
+  check('a number from another country, with its code, counts', isMobile('+971 50 123 4567') && isMobile('0044 7911 123456') && !isMobile('+971 1111111') && !isMobile('+12'))
   check('site address: protocol, www., path and case do not matter', siteHostOf('https://WWW.TechcaddLudhiana.com/contact?x=1') === 'techcaddludhiana.com' && siteHostOf('techcaddludhiana.com') === 'techcaddludhiana.com' && siteHostOf('not a site') === null && siteHostOf('') === null)
 
   try {

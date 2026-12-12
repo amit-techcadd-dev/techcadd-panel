@@ -15,7 +15,7 @@ import { b2bLeads, b2bPartners, branches, enquiries, enquiryEvents, lookups, cou
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
 import { nextEnquiryNo } from '@/lib/numbering'
 import { upsertPerson } from '@/modules/people/upsert'
-import { isValidPhone, normalizePhone } from '@/modules/people/phone'
+import { formatPhone, isValidPhone, normalizePhone, PHONE_ERROR } from '@/modules/people/phone'
 
 const uuid = z.string().uuid()
 const opt = (max: number) => z.preprocess((v) => (v == null ? null : String(v).trim() || null), z.string().max(max).nullable()).optional()
@@ -32,7 +32,7 @@ export const pctOf = async (p: { commissionPct: string | null }) => (p.commissio
 const partnerInput = z.object({
   businessName: z.string().trim().min(2, 'Write the business name').max(150),
   contactPerson: z.string().trim().min(2, 'Write the contact person').max(100),
-  phone: z.string().trim().refine(isValidPhone, 'Enter a 10-digit phone number'),
+  phone: z.string().trim().refine(isValidPhone, PHONE_ERROR),
   email: z.string().trim().toLowerCase().email('Enter a valid e-mail (it is their login)'),
   address: opt(300), city: opt(80), state: opt(80), gstNo: opt(30), notes: opt(1000),
   /** empty: the default % */
@@ -50,9 +50,9 @@ export async function createPartner(actor: Actor, raw: PartnerInput, on?: Tx) {
     const [taken] = await tx.select({ id: users.id }).from(users).where(sql`lower(${users.email}) = ${v.email}`)
     if (taken) throw new Error('This e-mail already has a login: use another one for the partner')
     const password = newPassword()
-    const [u] = await tx.insert(users).values({ name: v.contactPerson, email: v.email, phone: normalizePhone(v.phone), branchId: null, passwordHash: await hashPassword(password), mustChangePassword: true }).returning({ id: users.id })
+    const [u] = await tx.insert(users).values({ name: v.contactPerson, email: v.email, phone: formatPhone(v.phone), branchId: null, passwordHash: await hashPassword(password), mustChangePassword: true }).returning({ id: users.id })
     await tx.insert(userRoles).values({ userId: u.id, role: 'b2b_partner' })
-    const [p] = await tx.insert(b2bPartners).values({ ...v, phone: normalizePhone(v.phone), commissionPct: v.commissionPct == null ? null : String(v.commissionPct), userId: u.id, createdBy: actor.userId }).returning({ id: b2bPartners.id })
+    const [p] = await tx.insert(b2bPartners).values({ ...v, phone: formatPhone(v.phone), commissionPct: v.commissionPct == null ? null : String(v.commissionPct), userId: u.id, createdBy: actor.userId }).returning({ id: b2bPartners.id })
     await audit(tx, actor, { action: 'create', entity: 'b2b_partner', entityId: p.id, after: { businessName: v.businessName, email: v.email, commissionPct: v.commissionPct } })
     return { id: p.id, email: v.email, password }
   })
@@ -69,8 +69,8 @@ export async function updatePartner(actor: Actor, id: string, raw: PartnerInput 
       if (taken) throw new Error('This e-mail already has a login')
     }
     const active = raw.isActive ?? p.isActive
-    await tx.update(b2bPartners).set({ ...v, phone: normalizePhone(v.phone), commissionPct: v.commissionPct == null ? null : String(v.commissionPct), isActive: active }).where(eq(b2bPartners.id, p.id))
-    if (p.userId) await tx.update(users).set({ name: v.contactPerson, email: v.email, phone: normalizePhone(v.phone), isActive: active }).where(eq(users.id, p.userId))
+    await tx.update(b2bPartners).set({ ...v, phone: formatPhone(v.phone), commissionPct: v.commissionPct == null ? null : String(v.commissionPct), isActive: active }).where(eq(b2bPartners.id, p.id))
+    if (p.userId) await tx.update(users).set({ name: v.contactPerson, email: v.email, phone: formatPhone(v.phone), isActive: active }).where(eq(users.id, p.userId))
     await audit(tx, actor, { action: 'update', entity: 'b2b_partner', entityId: p.id, before: { commissionPct: p.commissionPct, isActive: p.isActive }, after: { commissionPct: v.commissionPct, isActive: active } })
   })
 }
@@ -145,7 +145,7 @@ export async function listPartners(tx: Tx, actor: Actor, on?: Tx): Promise<Partn
 // ---- leads ----------------------------------------------------------------------------------------------------------
 const leadInput = z.object({
   name: z.string().trim().min(2, 'Write the name').max(120),
-  phone: z.string().trim().refine(isValidPhone, 'Enter a 10-digit phone number'),
+  phone: z.string().trim().refine(isValidPhone, PHONE_ERROR),
   email: z.preprocess((v) => (v == null || v === '' ? null : String(v).trim().toLowerCase()), z.string().email('Enter a valid e-mail').nullable()).optional(),
   course: opt(150), qualification: opt(150), location: opt(150), remarks: opt(1000),
 })

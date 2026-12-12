@@ -28,6 +28,7 @@ import { useSelection } from '@/components/use-selection'
 import { SelectAllTh, SelectTd } from '@/components/bulk-bar'
 import { LeadsBulk, useBulkAllowed } from '@/components/list-bulk'
 import { bulkDeleteLeadsAction } from '@/app/bulk-actions'
+import { PhoneInput } from '@/components/phone-input'
 
 export type EnquiryRow = {
   id: string
@@ -402,8 +403,8 @@ export function LeadForm({ row, catalogs, tabs, onClose, onDone }: { row: Enquir
           <div className="form-grid">
             <label>First name<span className="required-mark">*</span><input required maxLength={100} value={b.firstName} onChange={(e) => setB({ ...b, firstName: e.target.value })} /></label>
             <label>Last name<input maxLength={100} value={b.lastName} onChange={(e) => setB({ ...b, lastName: e.target.value })} placeholder="Optional" /></label>
-            <label>Contact no.<span className="required-mark">*</span><input type="tel" required value={b.phone} onChange={(e) => setB({ ...b, phone: e.target.value })} placeholder="10-digit mobile" /></label>
-            <label>Alternate no.<input type="tel" value={b.altPhone} onChange={(e) => setB({ ...b, altPhone: e.target.value })} placeholder="Optional" /></label>
+            <label>Contact no.<span className="required-mark">*</span><PhoneInput required value={b.phone} onChange={(v) => setB({ ...b, phone: v })} /></label>
+            <label>Alternate no.<PhoneInput value={b.altPhone} onChange={(v) => setB({ ...b, altPhone: v })} placeholder="Optional" /></label>
             {/* a lead the website sent keeps its source: it came from the website, whatever is picked later */}
             {fromWebsite
               ? <label>{row.visited ? 'Source of enquiry' : 'Lead came from'}<select value={b.sourceId} disabled title="This lead came from the website form, so its source cannot be changed">{catalogs.sources.filter((o) => o.id === b.sourceId).map((o) => <option key={o.id} value={o.id}>{o.value}</option>)}{!b.sourceId && <option value="">Website</option>}</select><small className="reg-note">Came from the website form — cannot be changed.</small></label>
@@ -584,8 +585,8 @@ function EnquiryForm({ asLead, catalogs, onClose, onDone }: { asLead: boolean; c
         <div className="form-grid">
           <label>First name<span className="required-mark">*</span><input name="firstName" required /></label>
           <label>Last name<input name="lastName" placeholder="Optional" /></label>
-          <label>Contact no.<span className="required-mark">*</span><input name="phone" type="tel" required placeholder="10-digit mobile" onChange={(e) => setPhone(e.target.value)} /></label>
-          <label>Alternate no.<input name="altPhone" type="tel" placeholder="Optional" /></label>
+          <label>Contact no.<span className="required-mark">*</span><PhoneInput name="phone" required onChange={setPhone} /></label>
+          <label>Alternate no.<PhoneInput name="altPhone" placeholder="Optional" /></label>
           <BranchMatches phone={phone} onUse={(m) => fillForm(formRef.current, { firstName: m.firstName, lastName: m.lastName, altPhone: m.altPhone })} />
           <label>Current status{!asLead && <span className="required-mark">*</span>}
             <select value={occId} onChange={(e) => setOccId(e.target.value)} required={!asLead}><option value="" disabled={!asLead}>{asLead ? '—' : 'Select current status'}</option>{catalogs.occupationTypes.map((o) => <option key={o.id} value={o.id}>{o.value}</option>)}</select>

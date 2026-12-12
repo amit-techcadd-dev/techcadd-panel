@@ -6,10 +6,11 @@ import { useEffect, useRef, useState, useTransition } from 'react'
 import { BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardCheck, Lock, Phone, ShieldCheck, User } from 'lucide-react'
 import { openRegLinkAction, submitRegLinkAction } from '@/app/join-actions'
 import type { PublicLink } from '@/modules/registrations/links'
+import { isMobile } from '@/modules/people/phone'
+import { PhoneInput } from '@/components/phone-input'
 
 type F = typeof EMPTY
 const EMPTY = { firstName: '', lastName: '', phone: '', altPhone: '', email: '', dob: '', gender: '', fatherName: '', motherName: '', guardianPhone: '', address: '', aadhaarNo: '', occupationTypeId: '', qualification: '', schoolOrCollege: '' }
-const MOBILE = /^(\+?91[\s-]?)?[6-9]\d{9}$/
 const STEPS = [
   { title: 'About you', icon: User, fields: ['firstName', 'lastName', 'dob', 'gender', 'aadhaarNo'] },
   { title: 'Contact & parents', icon: Phone, fields: ['phone', 'altPhone', 'email', 'address', 'fatherName', 'motherName', 'guardianPhone'] },
@@ -25,9 +26,9 @@ function problems(f: F, keys: readonly string[]): Record<string, string> {
   need('firstName', 'Enter your first name'); need('lastName', 'Enter your last name'); need('dob', 'Enter your date of birth'); need('gender', 'Choose your gender')
   need('email', 'Enter your e-mail address'); need('address', 'Enter your address'); need('fatherName', 'Enter your father’s name'); need('motherName', 'Enter your mother’s name')
   need('occupationTypeId', 'Choose what you are'); need('qualification', 'Enter your qualification'); need('schoolOrCollege', 'Enter your school, college or company')
-  if (keys.includes('phone') && !MOBILE.test(f.phone.replace(/\s/g, ''))) out.phone = 'Enter your 10-digit mobile number'
-  if (keys.includes('guardianPhone') && !MOBILE.test(f.guardianPhone.replace(/\s/g, ''))) out.guardianPhone = 'Enter your parent’s 10-digit mobile number'
-  if (keys.includes('altPhone') && f.altPhone.trim() && !MOBILE.test(f.altPhone.replace(/\s/g, ''))) out.altPhone = 'Enter a 10-digit mobile number, or leave it empty'
+  if (keys.includes('phone') && !isMobile(f.phone)) out.phone = 'Enter your 10-digit mobile number (or pick your country)'
+  if (keys.includes('guardianPhone') && !isMobile(f.guardianPhone)) out.guardianPhone = 'Enter your parent’s 10-digit mobile number (or pick the country)'
+  if (keys.includes('altPhone') && f.altPhone.trim() && !isMobile(f.altPhone)) out.altPhone = 'Enter a 10-digit mobile number (or pick the country), or leave it empty'
   if (keys.includes('email') && f.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) out.email = 'Enter a valid e-mail address, like name@example.com'
   if (keys.includes('aadhaarNo') && f.aadhaarNo.trim() && f.aadhaarNo.replace(/\D/g, '').length !== 12) out.aadhaarNo = 'An Aadhaar number has 12 digits (or leave it empty)'
   if (keys.includes('dob') && f.dob && (f.dob > new Date().toISOString().slice(0, 10) || f.dob < '1940-01-01')) out.dob = 'Check your date of birth'
@@ -52,6 +53,10 @@ export function JoinForm({ token }: { token: string }) {
 
   const set = (k: keyof F) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     setF({ ...f, [k]: e.target.value })
+    if (errs[k]) setErrs(({ [k]: _gone, ...rest }) => rest)
+  }
+  const put = (k: keyof F) => (v: string) => {
+    setF((x) => ({ ...x, [k]: v }))
     if (errs[k]) setErrs(({ [k]: _gone, ...rest }) => rest)
   }
   const next = () => {
@@ -131,13 +136,13 @@ export function JoinForm({ token }: { token: string }) {
                   </div>
                 </>}
                 {step === 1 && <div className="rl-grid">
-                  {field('phone', 'Your mobile number', <input type="tel" value={f.phone} onChange={set('phone')} autoComplete="tel" inputMode="tel" maxLength={14} placeholder="10 digits" />)}
-                  {field('altPhone', 'Other mobile', <input type="tel" value={f.altPhone} onChange={set('altPhone')} inputMode="tel" maxLength={14} />, { required: false })}
+                  {field('phone', 'Your mobile number', <PhoneInput value={f.phone} onChange={put('phone')} autoComplete="tel" maxLength={20} placeholder="10 digits" />)}
+                  {field('altPhone', 'Other mobile', <PhoneInput value={f.altPhone} onChange={put('altPhone')} maxLength={20} placeholder="Optional" />, { required: false })}
                   {field('email', 'E-mail', <input type="email" value={f.email} onChange={set('email')} autoComplete="email" maxLength={160} placeholder="name@example.com" />, { wide: true, hint: 'Your receipts and certificate are sent here.' })}
                   {field('address', 'Full address', <textarea value={f.address} onChange={set('address')} autoComplete="street-address" maxLength={500} rows={3} placeholder="House no., street, city, pin code" />, { wide: true })}
                   {field('fatherName', 'Father’s name', <input value={f.fatherName} onChange={set('fatherName')} maxLength={100} />)}
                   {field('motherName', 'Mother’s name', <input value={f.motherName} onChange={set('motherName')} maxLength={100} />)}
-                  {field('guardianPhone', 'Parent / guardian mobile', <input type="tel" value={f.guardianPhone} onChange={set('guardianPhone')} inputMode="tel" maxLength={14} placeholder="10 digits" />, { wide: true })}
+                  {field('guardianPhone', 'Parent / guardian mobile', <PhoneInput value={f.guardianPhone} onChange={put('guardianPhone')} maxLength={20} placeholder="10 digits" />, { wide: true })}
                 </div>}
                 {step === 2 && <div className="rl-grid">
                   {field('occupationTypeId', 'You are', <select value={f.occupationTypeId} onChange={set('occupationTypeId')}><option value="">Choose…</option>{link.occupationTypes.map((o) => <option key={o.id} value={o.id}>{o.value}</option>)}</select>, { wide: true })}

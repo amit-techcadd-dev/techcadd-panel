@@ -15,6 +15,7 @@ import type { PortalData } from '@/modules/campus/service'
 import { ACTIVITY, DOC_LABEL, STATUS, SLOT, statusTone } from '@/components/campus-labels'
 import { BookingTrack } from '@/components/campus-track'
 import { ACTIVITY_ICON, EmptyState } from '@/components/campus-ui'
+import { PhoneInput } from '@/components/phone-input'
 
 type Section = 'dashboard' | 'book' | 'calendar' | 'placement' | 'catalogue' | 'profile' | 'bookings' | 'documents' | 'feedback' | 'notices' | 'help' | 'account'
 type Booking = PortalData['bookings'][number]
@@ -263,7 +264,7 @@ function Profile({ d }: { d: PortalData }) {
       <label>Your name<input required value={me.name} onChange={(e) => setMe({ ...me, name: e.target.value })} /></label>
       <label>Designation<input value={me.designation} onChange={(e) => setMe({ ...me, designation: e.target.value })} /></label>
       <label>Department<input value={me.department} onChange={(e) => setMe({ ...me, department: e.target.value })} /></label>
-      <label>Contact number<input required value={me.phone} onChange={(e) => setMe({ ...me, phone: e.target.value })} /></label>
+      <label>Contact number<PhoneInput required value={me.phone} onChange={(v) => setMe({ ...me, phone: v })} /></label>
     </div>
     </section>
     <section className="panel cc-section">

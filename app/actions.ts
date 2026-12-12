@@ -49,6 +49,7 @@ import {
 } from "@/modules/ops/recycle";
 import { z } from "zod";
 import { isDialCode } from "@/lib/countries";
+import { formatPhone, isMobile, normalizePhone } from "@/modules/people/phone";
 import {
   branchEmailBlock,
   canManageBranchChannel,
@@ -3251,27 +3252,27 @@ const waSettings = z.object({
     .regex(/^v\d+\.\d+$/, "The API version looks like v20.0"),
   reminderTemplate: z.string().trim().max(120),
   language: z.string().trim().min(2).max(10),
-  // the staff told of every new website lead: 10-digit mobiles, each once
+  // the staff told of every new website lead: mobiles (10-digit, or "+971 ..." with the country code), each once
   leadAlertNumbers: z
     .array(z.string())
     .max(25, "At most 25 numbers")
     .default([])
-    .transform((xs) => [...new Set(xs.map((x) => x.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "")).filter(Boolean))])
-    .refine((xs) => xs.every((x) => /^[6-9]\d{9}$/.test(x)), "Each alert number must be a 10-digit mobile"),
+    .transform((xs) => [...new Map(xs.map((x) => formatPhone(x)).filter(Boolean).map((x) => [normalizePhone(x), x])).values()])
+    .refine((xs) => xs.every(isMobile), "Each alert number must be a 10-digit mobile, or have its country code (+971 ...)"),
   // head office: who gets every escalation on WhatsApp
   escalationNumbers: z
     .array(z.string())
     .max(25, "At most 25 numbers")
     .default([])
-    .transform((xs) => [...new Set(xs.map((x) => x.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "")).filter(Boolean))])
-    .refine((xs) => xs.every((x) => /^[6-9]\d{9}$/.test(x)), "Each escalation number must be a 10-digit mobile"),
+    .transform((xs) => [...new Map(xs.map((x) => formatPhone(x)).filter(Boolean).map((x) => [normalizePhone(x), x])).values()])
+    .refine((xs) => xs.every(isMobile), "Each escalation number must be a 10-digit mobile, or have its country code (+971 ...)"),
   // head office: who gets the daily money report on WhatsApp
   reportNumbers: z
     .array(z.string())
     .max(25, "At most 25 numbers")
     .default([])
-    .transform((xs) => [...new Set(xs.map((x) => x.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "")).filter(Boolean))])
-    .refine((xs) => xs.every((x) => /^[6-9]\d{9}$/.test(x)), "Each daily report number must be a 10-digit mobile"),
+    .transform((xs) => [...new Map(xs.map((x) => formatPhone(x)).filter(Boolean).map((x) => [normalizePhone(x), x])).values()])
+    .refine((xs) => xs.every(isMobile), "Each daily report number must be a 10-digit mobile, or have its country code (+971 ...)"),
 });
 /**
  * Empty secrets keep the ones saved before. Switching WhatsApp on also adds it to the fee reminders' channels (once, on

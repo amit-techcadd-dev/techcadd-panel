@@ -8,18 +8,18 @@ import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { persons, registrationEvents, registrations } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
-import { normalizePhone } from '@/modules/people/phone'
+import { formatPhone, isValidPhone, normalizePhone, PHONE_ERROR } from '@/modules/people/phone'
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 const text = (max: number) => z.string().trim().max(max).optional().nullable().transform((v) => (v ? v : null))
-const phoneOpt = z.string().trim().optional().nullable().transform((v) => (v ? normalizePhone(v) : null)).refine((v) => v === null || v.length === 10, 'Enter a 10-digit number')
+const phoneOpt = z.string().trim().optional().nullable().refine((v) => !v || isValidPhone(v), PHONE_ERROR).transform((v) => (v ? formatPhone(v) : null))
 
 export const studentDetailsInput = z.object({
   firstName: z.string().trim().min(1, 'Enter the first name').max(80),
   lastName: text(80),
   gender: z.enum(['male', 'female', 'other']).optional().nullable().or(z.literal('')).transform((v) => v || null),
   dob: z.string().optional().nullable().transform((v) => v || null).refine((v) => v === null || ISO.test(v), 'Pick the date of birth'),
-  phone: z.string().trim().transform((v) => normalizePhone(v)).refine((v) => v.length === 10, 'Enter the 10-digit mobile number'),
+  phone: z.string().trim().refine(isValidPhone, PHONE_ERROR).transform(formatPhone),
   email: z.string().trim().toLowerCase().optional().nullable().transform((v) => v || null).refine((v) => v === null || z.string().email().safeParse(v).success, 'Enter a valid e-mail'),
   // personal details: only with "See personal details"
   fatherName: text(80),
@@ -57,13 +57,13 @@ export async function updateStudentDetails(tx: Tx, actor: Actor, registrationId:
   // the mobile number is how the branch finds a student: two students of the branch cannot share it
   if ('phone' in after) {
     const [other] = await tx.select({ id: persons.id }).from(persons)
-      .where(and(eq(persons.branchId, p.branchId), eq(persons.phoneNorm, input.phone), ne(persons.id, p.id)))
+      .where(and(eq(persons.branchId, p.branchId), eq(persons.phoneNorm, normalizePhone(input.phone)), ne(persons.id, p.id)))
     if (other) throw new Error('Another student of this branch already has this mobile number')
   }
 
   const set: Record<string, unknown> = {}
   for (const k of Object.keys(after)) set[k] = after[k]
-  if ('phone' in after) set.phoneNorm = input.phone
+  if ('phone' in after) set.phoneNorm = normalizePhone(input.phone)
   await tx.update(persons).set(set).where(eq(persons.id, p.id))
 
   const certificate = (await tx.execute<{ cert_no: string }>(sql`

@@ -6,6 +6,7 @@ import { todayIST } from '@/lib/ist'
 import { createHash, randomBytes } from 'crypto'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
+import { formatPhone, isMobile, PHONE_ERROR } from '@/modules/people/phone'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { hashPassword } from '@/lib/auth/password'
@@ -52,8 +53,7 @@ export type ProfileInput = z.input<typeof profileInput>
 const newLoginInput = z.object({
   name: z.string().trim().min(2, 'Name: at least 2 letters').max(100),
   email: z.string().trim().toLowerCase().email('Enter a valid e-mail'),
-  phone: z.string().trim().optional().nullable().transform((v) => (v ?? '').replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, ''))
-    .refine((v) => v === '' || /^[6-9]\d{9}$/.test(v), 'Enter a 10-digit mobile number'),
+  phone: z.string().trim().optional().nullable().refine((v) => !v || isMobile(v), PHONE_ERROR).transform((v) => formatPhone(v)),
 })
 export type NewLoginInput = z.input<typeof newLoginInput>
 

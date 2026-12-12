@@ -19,7 +19,7 @@ export const ADMISSION_STATUSES = ['active', 'on_hold', 'discontinued', 'complet
 const person = (g = 'Person'): Field[] => [
   { key: 'first_name', label: 'First name', required: true, group: g, hint: 'The person’s first name.', example: 'Riya' },
   { key: 'last_name', label: 'Last name', group: g, hint: 'Surname.', example: 'Sharma' },
-  { key: 'phone', label: 'Phone', required: true, group: g, type: 'phone', hint: '10-digit mobile number (+91 / 0 in front is fine). The same number is the same person.', example: '9876500001' },
+  { key: 'phone', label: 'Phone', required: true, group: g, type: 'phone', hint: '10-digit mobile number (+91 / 0 in front is fine). A number from another country: with its code, e.g. +971 501234567. The same number is the same person.', example: '9876500001' },
   { key: 'alt_phone', label: 'Alternate phone', group: g, type: 'phone', hint: 'Another number.', example: '' },
   { key: 'email', label: 'E-mail', group: g, type: 'email', hint: 'E-mail address.', example: 'riya@example.com' },
 ]

@@ -21,6 +21,7 @@ import { useSelection } from '@/components/use-selection'
 import { SelectAllTh, SelectTd } from '@/components/bulk-bar'
 import { UsersBulk, useBulkAllowed } from '@/components/list-bulk'
 import { bulkDeleteUsersAction } from '@/app/bulk-actions'
+import { PhoneInput } from '@/components/phone-input'
 
 /** A role this viewer may hand out (computed on the server: no privilege escalation). */
 export type RoleOpt = { key: string; name: string; kind: string; description: string | null; grantable: boolean; /** works without a branch */ noBranch?: boolean; /** runs online batches (Online students): head office picks its branches */ online?: boolean }
@@ -259,7 +260,7 @@ function StaffForm({ roles, branches, isSuper, defaultBranch, onClose, onCreated
         <div className="form-grid">
           <label>Full name<span className="required-mark">*</span><input name="name" required /></label>
           <label>Email<span className="required-mark">*</span><input name="email" type="email" required autoComplete="off" /></label>
-          <label>Phone<input name="phone" type="tel" placeholder="10-digit mobile" /></label>
+          <label>Phone<PhoneInput name="phone" strict /></label>
           {isSuper && !superPicked && !partner && (branchFree ? (
             <label key="free">Branch / centre <small>(not needed)</small><select name="branch" defaultValue=""><option value="">No branch: works for the whole institute</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</select></label>
           ) : (

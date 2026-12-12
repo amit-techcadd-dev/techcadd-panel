@@ -22,6 +22,7 @@ import type { HrFileRow, Personal, PersonalInput } from '@/modules/hr/file'
 import { formatShift } from '@/modules/hr/days'
 import { salaryOfAction, saveSalaryAction } from '@/app/hr-payroll-actions'
 import { SalaryParts, type SalaryKey } from '@/components/salary-parts'
+import { PhoneInput } from '@/components/phone-input'
 
 export type HrCan = { create: boolean; update: boolean; leave: boolean; active: boolean; readers: boolean; pii: boolean; approve?: boolean
   /** payroll: see (paySee) and set (pay) the salary on the employee's Salary tab */
@@ -335,7 +336,7 @@ function PersonalFile({ userId, name, onClose }: { userId: string; name: string;
         <label>Blood group<select value={p.bloodGroup ?? ''} onChange={set('bloodGroup')}>{BLOOD.map((v) => <option key={v} value={v}>{v || '—'}</option>)}</select></label>
         <label className="wide">Address<textarea rows={2} maxLength={500} value={p.address ?? ''} onChange={set('address')} /></label>
         <label>Emergency contact<input maxLength={100} value={p.emergencyName ?? ''} placeholder="Name and relation" onChange={set('emergencyName')} /></label>
-        <label>Emergency phone<input inputMode="tel" maxLength={20} value={p.emergencyPhone ?? ''} onChange={set('emergencyPhone')} /></label>
+        <label>Emergency phone<PhoneInput maxLength={20} value={p.emergencyPhone ?? ''} onChange={(v) => setP({ ...p, emergencyPhone: v })} placeholder="Optional" /></label>
       </div>
       <div className="modal-actions" style={{ marginTop: 8 }}><button type="button" className="button primary" disabled={pending} onClick={save}>{pending ? 'Saving…' : 'Save personal details'}</button></div>
       <h3 style={{ margin: '14px 0 6px', fontSize: 14 }}>Documents</h3>

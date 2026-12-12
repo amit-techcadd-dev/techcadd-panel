@@ -14,6 +14,7 @@ import type { RegistrationDetails } from '@/modules/registrations/service'
 import { REG_STATUS_LABEL, type RegistrationStatus } from '@/modules/registrations/status'
 import type { RegistrationRow } from '@/components/registrations-panel'
 import { finishDate, registrationRunDays } from '@/modules/registrations/course-days'
+import { PhoneInput } from '@/components/phone-input'
 
 const inr = (paise: number | null) => (paise == null ? '—' : '₹' + (paise / 100).toLocaleString('en-IN'))
 const fmt = (d: string | null) => (d ? new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -191,10 +192,10 @@ export function StudentDetailsForm({ row, onClose, onDone }: { row: Pick<Registr
             {pii && <label>Mother’s name<input value={f.motherName} maxLength={80} onChange={set('motherName')} /></label>}
             <label>Date of birth<DateInput type="date" value={f.dob} onChange={set('dob')} /></label>
             <label>Gender<select value={f.gender} onChange={set('gender')}><option value="">—</option><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option></select></label>
-            <label>Mobile no.<span className="required-mark">*</span><input value={f.phone} type="tel" required onChange={set('phone')} /></label>
+            <label>Mobile no.<span className="required-mark">*</span><PhoneInput value={f.phone} required onChange={(v) => set('phone')({ target: { value: v } })} /></label>
             <label>Email ID<input value={f.email} type="email" onChange={set('email')} /></label>
-            {pii && <label>WhatsApp / alternate no.<input value={f.altPhone} type="tel" onChange={set('altPhone')} /></label>}
-            {pii && <label>Parent / guardian no.<input value={f.guardianPhone} type="tel" onChange={set('guardianPhone')} /></label>}
+            {pii && <label>WhatsApp / alternate no.<PhoneInput value={f.altPhone} onChange={(v) => set('altPhone')({ target: { value: v } })} placeholder="Optional" /></label>}
+            {pii && <label>Parent / guardian no.<PhoneInput value={f.guardianPhone} onChange={(v) => set('guardianPhone')({ target: { value: v } })} placeholder="Optional" /></label>}
           </div>
           {pii && <label className="full-label">Address<textarea value={f.address} maxLength={400} onChange={set('address')} /></label>}
           <label className="full-label">Why (optional)<input value={f.note} maxLength={300} placeholder="e.g. Spelling of the name as on the Aadhaar" onChange={set('note')} /></label>

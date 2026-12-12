@@ -1,6 +1,7 @@
 import { randomBytes } from 'crypto'
 import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm'
 import { z } from 'zod'
+import { formatPhone, isMobile, PHONE_ERROR } from '@/modules/people/phone'
 import { audit } from '@/lib/audit'
 import { hashPassword } from '@/lib/auth/password'
 import { assertCan, can } from '@/lib/auth/permissions'
@@ -23,7 +24,7 @@ const details = {
   address: z.string().trim().min(5, 'Full address is required').max(300),
   state: z.string().trim().min(2, 'State is required').max(60),
   pincode: z.string().trim().transform(digits).refine((v) => /^[1-9]\d{5}$/.test(v), 'PIN code must be 6 digits'),
-  phone: z.string().trim().transform((v) => digits(v).replace(/^(91|0)(?=\d{10}$)/, '')).refine((v) => /^[6-9]\d{9}$/.test(v), 'Enter a 10-digit mobile number'),
+  phone: z.string().trim().refine(isMobile, PHONE_ERROR).transform(formatPhone),
   email: z.string().trim().toLowerCase().email('Enter a valid branch e-mail'),
   certCode: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{2,10}$/, 'Certificate code: 2-10 letters/digits').optional().nullable(), // defaults to the branch code
   // The branch's own website: the leads its forms send come to this branch (modules/web-leads).

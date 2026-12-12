@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import { passwordProblem } from '@/lib/auth/validity'
 import type { ContactType } from '@/lib/db/schema'
-import { isValidPhone } from '@/modules/people/phone'
+import { isValidPhone, PHONE_ERROR } from '@/modules/people/phone'
 import { siteHostOf } from '@/modules/web-leads/site-host'
 
 export const SIGNUP_TYPES = ['tpo', 'staff', 'hod', 'principal', 'coordinator', 'other'] as const satisfies readonly ContactType[]
@@ -18,7 +18,7 @@ const signupInput = z.object({
   name: z.string().trim().min(2, 'Write your full name').max(100, 'This name is too long').regex(NAME, 'Write your name in letters only'),
   designation: opt(100).refine(NO_LINKS, 'Write the designation only'),
   department: opt(100).refine(NO_LINKS, 'Write the department name only'),
-  phone: z.string().trim().refine(isValidPhone, 'Enter a 10-digit mobile number'),
+  phone: z.string().trim().refine(isValidPhone, PHONE_ERROR),
   email: z.string().trim().toLowerCase().email('Enter a valid e-mail (it is your login)').max(160, 'This e-mail is too long'),
   password: z.string().max(200),
   collegeName: z.string().trim().min(3, 'Write the college’s name').max(200, 'This name is too long').refine(NO_LINKS, 'Write the college’s name only'),

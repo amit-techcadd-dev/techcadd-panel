@@ -2,6 +2,7 @@
 // the SAME services as the screens (numbers, phone de-duplication, fee rules, RLS), quietly: nothing is sent to the
 // people uploaded and no webhooks fire. Each row runs in its own savepoint, so a bad row is reported with its line and
 // reason and the rest carry on. "Check" runs everything and then rolls it all back; "Import" keeps it.
+import { isValidPhone, normalizePhone } from '@/modules/people/phone'
 import { and, eq, sql } from 'drizzle-orm'
 import { can, type Action, type Resource } from '@/lib/auth/permissions'
 import { batches, batchMembers, calls, courses, departments, enquiries, persons, registrationEvents, registrations, users } from '@/lib/db/schema'
@@ -119,7 +120,7 @@ function toPct(v: string, label: string): number {
   if (!/^\d+(\.\d+)?$/.test(c) || n > 100) throw new Error(`${label}: “${v}” is not a percentage from 0 to 100`)
   return Math.round(n < 1 && c.includes('.') ? n * 100 : n) // 0.7 from an Excel % cell = 70
 }
-const toPhone = (v: string) => v.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '')
+const toPhone = (v: string) => normalizePhone(v) // Indian: 10 digits; another country: "+971501234567"
 const toYes = (v: string, label: string) => { const s = v.trim().toLowerCase(); if (['yes', 'y', 'true', '1', 'haan', 'ha'].includes(s)) return true; if (['no', 'n', 'false', '0', 'nahi'].includes(s)) return false; throw new Error(`${label}: write Yes or No`) }
 const at = (day: string) => new Date(`${day}T10:00:00+05:30`).toISOString() // a day in a file: 10 am in India
 
@@ -389,7 +390,7 @@ const ROW: Record<Kind, (c: Ctx) => Promise<Done>> = {
     const ph = c.opt('phone') ? toPhone(r.phone) : null
     const college = await findCollege(tx, { name: collegeName })
     if (ph) {
-      const [dup] = (await tx.execute(sql`select 1 from college_leads where phone_norm = ${ph.slice(-10)} and (college_id = ${college?.id ?? null}::uuid or lower(college_name) = lower(${college?.name ?? collegeName})) limit 1`)).rows
+      const [dup] = (await tx.execute(sql`select 1 from college_leads where phone_norm = ${ph} and (college_id = ${college?.id ?? null}::uuid or lower(college_name) = lower(${college?.name ?? collegeName})) limit 1`)).rows
       if (dup) return 'skipped'
     }
     const branchId = c.opt('branch') ? c.find('Branches', r.branch, c.lbl('branch')).id : null
@@ -402,7 +403,7 @@ const ROW: Record<Kind, (c: Ctx) => Promise<Done>> = {
     const day = c.opt('date') ? toDate(r.date, c.lbl('date')) : todayIST()
     const ph = c.opt('phone') ? toPhone(r.phone) : null
     if (!c.opt('external_id') && ph) {
-      const [dup] = (await tx.execute(sql`select 1 from web_leads where site_host = ${site} and phone_norm = ${ph.slice(-10)}
+      const [dup] = (await tx.execute(sql`select 1 from web_leads where site_host = ${site} and phone_norm = ${ph}
         and (submitted_at at time zone 'Asia/Kolkata')::date = ${day}::date limit 1`)).rows
       if (dup) return 'skipped'
     }
@@ -468,7 +469,7 @@ const ROW: Record<Kind, (c: Ctx) => Promise<Done>> = {
       if (taken) throw new Error(`E-mail ${email} is already used by ${taken.name}`)
       patch.email = email
     }
-    for (const k of ['alt_phone', 'guardian_phone'] as const) if (c.opt(k)) { const ph = toPhone(r[k]); if (!/^\d{10}$/.test(ph)) throw new Error(`${c.lbl(k)}: enter a 10-digit number`); patch[k === 'alt_phone' ? 'altPhone' : 'guardianPhone'] = ph }
+    for (const k of ['alt_phone', 'guardian_phone'] as const) if (c.opt(k)) { const ph = toPhone(r[k]); if (!isValidPhone(ph)) throw new Error(`${c.lbl(k)}: enter a 10-digit number, or the number with its country code (+971 ...)`); patch[k === 'alt_phone' ? 'altPhone' : 'guardianPhone'] = ph }
     if (c.opt('father_name')) patch.fatherName = r.father_name.slice(0, 100)
     if (c.opt('mother_name')) patch.motherName = r.mother_name.slice(0, 100)
     if (c.opt('gender')) patch.gender = c.find('Genders', r.gender, c.lbl('gender')).id

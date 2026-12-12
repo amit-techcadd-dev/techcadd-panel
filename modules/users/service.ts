@@ -1,6 +1,7 @@
 import { randomBytes } from 'crypto'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { z } from 'zod'
+import { formatPhone, isMobile, PHONE_ERROR } from '@/modules/people/phone'
 import { audit } from '@/lib/audit'
 import { assertCan, DEFAULT_ROLE, mayGrant } from '@/lib/auth/permissions'
 import { hashPassword } from '@/lib/auth/password'
@@ -14,7 +15,7 @@ export const createUserInput = z.object({
   email: z.string().trim().toLowerCase().email(),
   role: z.string().trim().optional(), // one role, or
   roles: z.array(z.string().trim()).optional(), // several (a person can be counselor + telecaller + branch head)
-  phone: z.string().trim().transform((v) => v.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '')).refine((v) => v === '' || /^[6-9]\d{9}$/.test(v), 'Enter a 10-digit mobile number').optional().nullable(),
+  phone: z.string().trim().refine((v) => v === '' || isMobile(v), PHONE_ERROR).transform(formatPhone).optional().nullable(),
   branchId: z.string().uuid().optional().nullable(),
   /** an Online Academic Manager's branches (head office picks; empty = every branch) */
   onlineBranchIds: z.array(z.string().uuid()).max(500).optional(),

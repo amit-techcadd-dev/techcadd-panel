@@ -11,6 +11,7 @@ import type { BranchSetup, StaffOption } from '@/modules/branches/service'
 import { ListToolbar, SortTh } from '@/components/list-toolbar'
 import { Pager } from '@/components/pager'
 import { useLocalList } from '@/components/use-local-list'
+import { PhoneInput } from '@/components/phone-input'
 
 export type BranchOpt = {
   id: string; code: string; name: string; city: string | null; address: string | null; phone: string | null
@@ -92,7 +93,7 @@ function DetailsFields({ b, cityLocked, preview, certCode, setCertCode }: { b?: 
         <label>State<span className="required-mark">*</span><input name="state" required list="branch-states" defaultValue={b?.state ?? 'Punjab'} /></label>
         <datalist id="branch-states">{STATES.map((s) => <option key={s} value={s} />)}</datalist>
         <label>PIN code<span className="required-mark">*</span><input name="pincode" required inputMode="numeric" maxLength={6} pattern="[1-9][0-9]{5}" defaultValue={b?.pincode ?? ''} placeholder="141001" /></label>
-        <label>Phone<span className="required-mark">*</span><input name="phone" type="tel" required defaultValue={b?.phone ?? ''} placeholder="10-digit mobile" /></label>
+        <label>Phone<span className="required-mark">*</span><PhoneInput name="phone" required defaultValue={b?.phone ?? ''} strict /></label>
         <label>Branch e-mail (branch admin login)<span className="required-mark">*</span><input name="email" type="email" required defaultValue={b?.email ?? ''} placeholder="ludhiana@techcadd.com" /></label>
       </div>
       <WebsitesField initial={b?.websites?.length ? b.websites : b?.websiteUrl ? [b.websiteUrl] : []} />
@@ -373,7 +374,7 @@ export function MemberForm({ branchId, roles, preset, onDone, onCancel }: { bran
       <div className="form-grid">
         <label>Full name<span className="required-mark">*</span><input name="name" required /></label>
         <label>E-mail (login)<span className="required-mark">*</span><input name="email" type="email" required autoComplete="off" /></label>
-        <label>Phone<input name="phone" type="tel" placeholder="10-digit mobile" /></label>
+        <label>Phone<PhoneInput name="phone" strict /></label>
       </div>
       <fieldset style={{ margin: '16px 0 0', padding: 0, border: 0 }}>
         <legend className="full-label" style={{ padding: 0 }}><span>Roles<span className="required-mark">*</span></span></legend>
