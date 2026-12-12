@@ -7,7 +7,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { auditLogs, branches, collegeLeads, colleges, eventParticipants, events, type CollegeLeadSource } from '@/lib/db/schema'
-import type { Actor, Tx } from '@/lib/db/withTenant'
+import { withBranchReach, type Actor, type Tx } from '@/lib/db/withTenant'
 import { log } from '@/lib/log'
 import { placeWebEnquiry } from '../enquiries/service'
 import { isMobile, normalizePhone } from '../people/phone'
@@ -244,8 +244,9 @@ export async function assignCollegeLead(tx: Tx, actor: Actor, raw: { id: string;
   const [branch] = await tx.select({ id: branches.id }).from(branches).where(and(eq(branches.id, branchId), eq(branches.isActive, true)))
   if (!branch) throw new Error('Branch not found')
   if (!isMobile(lead.phone)) throw new Error('This lead has no valid mobile number, so it cannot be made a lead. Contact them from the details shown.')
-  const { placed, problem } = await placeIn(tx, lead, branchId, 'manual', actor.userId)
-  await tx.insert(auditLogs).values({ userId: actor.userId, branchId, action: 'assign', entity: 'college_lead', entityId: id, after: { branchId, enquiryId: placed?.enquiryId ?? null, problem } as never })
+  // made in the branch it goes to (not always the sender's): whoever holds "Hand out" reaches it for this step
+  const { placed, problem } = await withBranchReach(tx, () => placeIn(tx, lead, branchId, 'manual', actor.userId))
+  await withBranchReach(tx, () => tx.insert(auditLogs).values({ userId: actor.userId, branchId, action: 'assign', entity: 'college_lead', entityId: id, after: { branchId, enquiryId: placed?.enquiryId ?? null, problem } as never }))
   return { placed: !!placed, existing: !!placed?.existing, problem }
 }
 

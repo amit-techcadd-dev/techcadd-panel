@@ -394,11 +394,28 @@ export const PERM_GROUPS: { title: string; hint: string; areas: Resource[] }[] =
   { title: 'Oversight', hint: 'Numbers, escalations and history', areas: ['report', 'overdue', 'audit'] },
 ]
 
-/** Rule: nobody can act on an area they cannot see. Any tick in an area brings that area's "See" with it (where it has one). */
+/** Ticks whose page works on another area's records: they bring that area's "See" too (Lead Distribution hands out
+ *  leads and random calls, so "Hand out leads" cannot work without seeing them). */
+const NEEDS: Partial<Record<string, string[]>> = {
+  'lead:assign': ['enquiry:read', 'call:read'],
+}
+
+/**
+ * Ticks that only the head office login (Super Admin) can use, whatever role holds them: they change what every branch
+ * shares (branches, roles, sign-in security, connections, expense categories, approving course categories, correcting a
+ * printed certificate). Roles & Permissions marks them, so a tick given to another role is not expected to work.
+ */
+export const HEAD_LOGIN_ONLY: ReadonlySet<string> = new Set([
+  'branch:create', 'branch:update', 'branch:activate', 'branch:staff', 'branch:numbering', 'branch:delete', 'role:update',
+  'setting:security', 'setting:integrations', 'expense:categories', 'catalog:approve', 'certificate:update',
+])
+
+/** Rule: nobody can act on an area they cannot see. Any tick in an area brings that area's "See" with it (where it has
+ *  one), and a tick that works on another area brings that one's (NEEDS). */
 export function withRequired(perms: readonly string[]): string[] {
   return [...new Set(perms.flatMap((perm) => {
     const res = perm.split(':')[0] as Resource
-    return SPEC[res]?.actions.read ? [`${res}:read`, perm] : [perm]
+    return [...(SPEC[res]?.actions.read ? [`${res}:read`] : []), ...(NEEDS[perm] ?? []), perm]
   }))]
 }
 

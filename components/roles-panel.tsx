@@ -5,7 +5,7 @@ import { useState, useTransition } from 'react'
 import { Info, Lock, Pencil, Plus, Trash2, Users } from 'lucide-react'
 import { deleteRoleAction, saveRoleAction, setRoleLeadSourcesAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
-import { ACTIONS, CATALOG, PERM_GROUPS, PERM_HELP, withRequired, type Resource } from '@/lib/auth/permissions'
+import { ACTIONS, CATALOG, HEAD_LOGIN_ONLY, PERM_GROUPS, PERM_HELP, withRequired, type Resource } from '@/lib/auth/permissions'
 import type { RoleRow } from '@/modules/roles/service'
 
 type Details = { key: string | null; name: string; description: string; noBranch: boolean }
@@ -167,9 +167,10 @@ export function RolesPanel({ roles, canEdit, sources = [], notify }: { roles: Ro
                         {actions.map((a) => {
                           const on = has(role, `${res}:${a}`)
                           return (
-                            <label className={`rp-tick${on ? ' on' : ''}`} key={a} title={PERM_HELP[res].actions[a]}>
+                            <label className={`rp-tick${on ? ' on' : ''}`} key={a} title={`${PERM_HELP[res].actions[a]}${HEAD_LOGIN_ONLY.has(`${res}:${a}`) ? ' — Works only for the head office login (Super Admin): for any other role this tick does nothing.' : ''}`}>
                               <input type="checkbox" aria-label={`${role.name} — ${CATALOG[res].label}: ${CATALOG[res].actions[a]}`} checked={on} disabled={locked || pending} onChange={(e) => toggle(role, res, a, e.target.checked)} />
                               {CATALOG[res].actions[a]}
+                              {HEAD_LOGIN_ONLY.has(`${res}:${a}`) && role.kind !== 'super' && <span className="rp-ho">Head office only</span>}
                             </label>
                           )
                         })}

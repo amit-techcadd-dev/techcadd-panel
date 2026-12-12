@@ -23,7 +23,8 @@ export const loadPanelBase = cache(async () => {
   // Kept in the shared cache (lib/cache.ts): each key holds everything that decides what the database shows for it.
   // Branches: head office sees them all, anyone else their own branch (branches_read). Role user counts follow who asks.
   const [branches, setupPct, roleRows] = await Promise.all([
-    cached(`branches:${isSuper ? '*' : actor.branchId}`, () => withTenant(actor, listBranches)),
+    // whoever hands leads out to branches sees every branch (migration 0186): their own cache entry
+    cached(`branches:${isSuper ? '*' : actor.branchId}:${ok('assign', 'weblead') || ok('assign', 'collegelead') || ok('assign', 'b2b') ? 'send' : 'own'}`, () => withTenant(actor, listBranches)),
     isSuper ? cached('setup-pct', () => withTenant(actor, setupOverview)) : ({} as Record<string, number>),
     cached(`roles:${actor.userId}:${actor.role}:${actor.branchId}:${!!actor.ownOnly}`, () => withTenant(actor, listRoles)),
   ])
@@ -31,7 +32,7 @@ export const loadPanelBase = cache(async () => {
   const acting = base.branches.find((b) => b.id === actor.branchId)
   // the name from the live branch (the session's copy is as old as the sign-in)
   const branchName = isSuper ? acting?.name ?? 'All branches' : acting?.name ?? myBranches.find((b) => b.id === actor.branchId)?.name ?? (actor.branchId ? 'Branch' : 'All branches')
-  const modules = MODULES.filter((m) => m.allowed(ok)).map((m) => m.key)
+  const modules = MODULES.filter((m) => m.allowed(ok) && (!m.headOffice || isSuper)).map((m) => m.key)
   return {
     session: s, actor, mustChange, isSuper, ok, modules,
     roleRows: base.roleRows,

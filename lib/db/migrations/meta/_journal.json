@@ -1450,6 +1450,13 @@
       "when": 1800259200000,
       "tag": "0185_app_push",
       "breakpoints": true
+    },
+    {
+      "idx": 207,
+      "version": "7",
+      "when": 1800345600000,
+      "tag": "0186_ticks_work_for_any_role",
+      "breakpoints": true
     }
   ]
 }

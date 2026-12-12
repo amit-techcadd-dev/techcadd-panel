@@ -77,6 +77,17 @@ function branchFor(actor: Actor, picked?: string | null): string {
 
 export async function listEmployees(tx: Tx, actor: Actor, opts: { branchId?: string | null } = {}): Promise<EmployeeRow[]> {
   assertCan(actor, 'read', 'staff')
+  return employeesIn(tx, actor, opts)
+}
+
+/** The names and codes of the branch's employees, for a page that picks people (Late Rules: whoever may set payroll
+ *  rules, without "See staff"). */
+export async function employeeNames(tx: Tx, actor: Actor, opts: { branchId?: string | null } = {}) {
+  if (!can(actor, 'read', 'staff') && !can(actor, 'update', 'payroll')) assertCan(actor, 'read', 'staff')
+  return (await employeesIn(tx, actor, opts)).filter((e) => e.isActive).map((e) => ({ userId: e.userId, name: e.name, empCode: e.empCode }))
+}
+
+async function employeesIn(tx: Tx, actor: Actor, opts: { branchId?: string | null }): Promise<EmployeeRow[]> {
   const branch = actor.role === 'super_admin' ? opts.branchId || null : actor.branchId
   const res = await tx.execute<Record<string, unknown>>(sql`
     select e.user_id, u.name, u.email, u.phone, u.is_active as login_active, e.branch_id, b.name as branch_name, e.emp_code, e.card_uid,

@@ -35,7 +35,7 @@ export async function staffAuth(req: Request): Promise<StaffCtx> {
   if (role !== 'super_admin' && role !== 'b2b_partner' && role !== 'campus_contact' && !branchId && !state.branchFree) throw new AppError(401, SIGN_IN_AGAIN, 'unauthorized')
   const actor: Actor = { userId: session.userId, role, roles: state.roles, perms: state.perms, branchId, personId: null, ownOnly, onlineBranches: state.onlineBranches }
   const ok = (a: Action, r: Resource) => can(actor, a, r)
-  const modules = role === 'b2b_partner' || role === 'campus_contact' ? [] : MODULES.filter((m) => m.allowed(ok)).map((m) => m.key)
+  const modules = role === 'b2b_partner' || role === 'campus_contact' ? [] : MODULES.filter((m) => m.allowed(ok) && (!m.headOffice || role === 'super_admin')).map((m) => m.key)
   return { session, actor, ok, modules, isSuper: role === 'super_admin', branches: state.branches.map((b) => ({ id: b.id, code: b.code, name: b.name })) }
 }
 

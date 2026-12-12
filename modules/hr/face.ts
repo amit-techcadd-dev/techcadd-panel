@@ -241,7 +241,8 @@ export type FaceRow = FacePerson & { branchId: string; branch: string }
  * branch (or the one picked); others: their own branch.
  */
 export async function faceList(tx: Tx, actor: Actor, p: { branchId?: string | null } = {}): Promise<FaceRow[]> {
-  assertCan(actor, 'read', 'staff')
+  // the page opens with "Edit staff" (saving faces) as well as with "See staff"
+  if (!can(actor, 'update', 'staff')) assertCan(actor, 'read', 'staff')
   const branchId = actor.role === 'super_admin' ? (p.branchId && UUID.test(p.branchId) ? p.branchId : null) : actor.branchId
   if (actor.role !== 'super_admin' && !branchId) throw new Error('Pick a branch first')
   const rows = await tx.select({ userId: hrEmployees.userId, name: users.name, empCode: hrEmployees.empCode, designation: hrEmployees.designation, branchId: hrEmployees.branchId, branch: branches.name })

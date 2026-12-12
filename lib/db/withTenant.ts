@@ -84,3 +84,14 @@ export async function withSystem<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
     await tx.execute(sql`select set_config('app.is_super', 'true', true), set_config('app.role', 'system', true)`)
   }, fn)
 }
+
+/**
+ * Inside a person's own transaction: runs `fn` with head office's reach over every branch, then puts their own reach
+ * back. ONLY after the server has checked the tick and the record itself, for a step that by its nature lands in
+ * another branch (a lead handed to a branch: its person and Lead are made there).
+ */
+export async function withBranchReach<T>(tx: Tx, fn: () => Promise<T>): Promise<T> {
+  const [prev] = (await tx.execute<{ s: string | null }>(sql`select current_setting('app.is_super', true) as s`)).rows
+  await tx.execute(sql`select set_config('app.is_super', 'true', true)`)
+  try { return await fn() } finally { await tx.execute(sql`select set_config('app.is_super', ${prev?.s ?? 'false'}, true)`) }
+}

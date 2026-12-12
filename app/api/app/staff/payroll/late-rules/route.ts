@@ -1,6 +1,6 @@
 import { saveLateRulesAction } from '@/app/hr-payroll-actions'
 import { withTenant } from '@/lib/db/withTenant'
-import { listEmployees } from '@/modules/hr/employees'
+import { employeeNames } from '@/modules/hr/employees'
 import { lateRulesOf, type LateRuleInput } from '@/modules/hr/payroll'
 import { AppError, body, unwrap } from '@/modules/portal/app-api'
 import { plain, staffRoute } from '@/modules/portal/staff-app-api'
@@ -15,7 +15,7 @@ export const GET = staffRoute('Late Rules', async ({ ctx: { actor } }) => {
   if (!branchId) return { needBranch: true, branchId: null, rules: [], people: [] }
   const d = await withTenant(actor, async (tx) => ({
     rules: await lateRulesOf(tx, branchId),
-    people: (await listEmployees(tx, actor, { branchId })).filter((e) => e.isActive).map((e) => ({ userId: e.userId, name: e.name, empCode: e.empCode })),
+    people: await employeeNames(tx, actor, { branchId }),
   }))
   return plain({ needBranch: false, branchId, ...d })
 })

@@ -11,7 +11,9 @@ export type ModuleKey =
  * page stays out of their menu (the tick is there so their own batches' students show; trainers work in My Classes). */
 const teachOnly = (ok: Ok, r: Resource, powers: Action[]) => ok('read', 'teaching') && !powers.some((a) => ok(a, r))
 
-export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean }[] = [
+/** headOffice: the page works only for the head office login (super admin), whatever ticks a role has: it stays out
+ * of everyone else's menu (its ticks are only how head office's own access is described). */
+export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (ok: Ok) => boolean; headOffice?: boolean }[] = [
   { key: 'Dashboard', path: '/dashboard', group: 'Overview', allowed: () => true },
   // leads past their follow-up date and fees past their installment date, escalated to the branch manager and head office
   { key: 'Overdues', path: '/overdues', group: 'Overview', allowed: (ok) => ok('read', 'enquiry') || ok('read', 'call') || ok('read', 'fee') },
@@ -107,15 +109,15 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Roles & Permissions', path: '/roles', group: 'Administration', allowed: (ok) => ok('read', 'role') },
   { key: 'Branches', path: '/branches', group: 'Administration', allowed: (ok) => ok('read', 'branch') },
   { key: 'Logs', path: '/logs', group: 'Administration', allowed: (ok) => ok('read', 'audit') },
-  { key: 'Sign-in Security', path: '/login-logs', group: 'Administration', allowed: (ok) => ok('security', 'setting') },
+  { key: 'Sign-in Security', path: '/login-logs', group: 'Administration', allowed: (ok) => ok('security', 'setting'), headOffice: true },
   // everyone: what they deleted, for 30 days (head office: everything; deleting for good is head office's alone)
   { key: 'Recycle Bin', path: '/recycle-bin', group: 'Administration', allowed: () => true },
   // head office: a branch's students and payments from the old techcadd system (phpMyAdmin CSV), re-runnable to sync
   // many calls, leads, admissions, payments or expenses at once from a sample sheet (each kind its own "Bulk upload" tick)
   { key: 'Bulk Upload', path: '/bulk-upload', group: 'Administration', allowed: (ok) => (['call', 'enquiry', 'weblead', 'collegelead', 'b2b', 'registration', 'transfer', 'fee', 'expense', 'catalog', 'user', 'batch', 'attendance'] as const).some((r) => ok('import', r)) },
   // head office: the nightly money check's mismatches, where each one is (branch, student, receipt, amount)
-  { key: 'Money Check', path: '/money-check', group: 'Administration', allowed: (ok) => ok('create', 'branch') && ok('update', 'setting') },
-  { key: 'Old System Import', path: '/import-old', group: 'Administration', allowed: (ok) => ok('create', 'branch') },
+  { key: 'Money Check', path: '/money-check', group: 'Administration', allowed: (ok) => ok('create', 'branch') && ok('update', 'setting'), headOffice: true },
+  { key: 'Old System Import', path: '/import-old', group: 'Administration', allowed: (ok) => ok('create', 'branch'), headOffice: true },
   { key: 'Settings', path: '/settings', group: 'Administration', allowed: () => true },
 ]
 /** What the menu and the breadcrumb show, where it differs from the key. */
