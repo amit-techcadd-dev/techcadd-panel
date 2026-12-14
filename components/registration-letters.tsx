@@ -102,6 +102,7 @@ export function RegistrationEditModal({ registrationId, title, classModes, onClo
               <small className="reg-note">{calc.paidTooMuch ? 'The student has paid more than this course’s full fee: it cannot be changed to this course.'
                 : calc.discountCut ? `The student has already paid ${inr(calc.paid)}, so the discount is cut by ${inr(calc.discountCut)}: the new total equals what was paid${calc.newBalance ? '' : ' and nothing more is due'}.`
                 : calc.newTotal > course.now.totalFee ? `${inr(calc.newTotal - course.now.totalFee)} more is added to the coming installments.` : calc.newTotal < course.now.totalFee ? `${inr(course.now.totalFee - calc.newTotal)} less: it comes off the coming installments.` : 'The fees stay the same.'}</small>
+              <small className="reg-note">The course end date follows the new course: its length from the joining date, at the student&apos;s class hours (a 1 month course ends the same day next month; 4 months at 4 hours a day ends in 2 months).</small>
               <label className="full-label">Why is the course being changed?<span className="required-mark">*</span><textarea value={why} onChange={(e) => setWhy(e.target.value)} maxLength={300} placeholder="e.g. student asked to move to the advanced course" /></label>
             </>}
           </div>}

@@ -10,12 +10,13 @@ import { usePathname } from 'next/navigation'
 import { AlertTriangle, Ban, CheckCircle2, FileBadge, Lock, Pencil, Printer, QrCode, RotateCcw, Search, Send, ShieldCheck, Wrench, X } from 'lucide-react'
 import { certificateForEditAction, editCertificateAction, requestPrintingAction } from '@/app/actions'
 import type { CertEdit } from '@/modules/certificates/edit'
-import { approveCertificateAction, bulkIssueCertificatesAction, certificateWordingAction, clearCertificateFeesAction, fixAndIssueCertificateAction, setVerifyPageModeAction, rejectCertificateAction, removeRecordAction, requestCertificateAction, revokeCertificateAction } from '@/app/actions'
+import { approveCertificateAction, bulkIssueCertificatesAction, certificateDurationChoicesAction, certificateWordingAction, clearCertificateFeesAction, fixAndIssueCertificateAction, setVerifyPageModeAction, rejectCertificateAction, removeRecordAction, requestCertificateAction, revokeCertificateAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
 import { Stat } from '@/components/summary-cards'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { CertDesk, CertDeskRow, CertStage } from '@/modules/certificates/documents'
+import type { CertDurationChoices, CertDurationKey } from '@/modules/certificates/duration'
 import { useNavRouter } from '@/components/nav-progress'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
@@ -52,6 +53,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
   const [rejecting, setRejecting] = useState<CertDeskRow | null>(null)
   const [revoking, setRevoking] = useState<CertDeskRow | null>(null)
   const [editing, setEditing] = useState<CertDeskRow | null>(null)
+  const [issuing, setIssuing] = useState<CertDeskRow | null>(null) // Issue: which course length the certificate prints
   const [asking, setAsking] = useState<CertDeskRow | null>(null) // the request form: the course name and tools to print
   const [fixing, setFixing] = useState<CertDeskRow | null>(null) // head office: complete what is missing and issue
   const [picked, setPicked] = useState<Set<string>>(new Set()) // head office: students ticked for bulk issue
@@ -201,7 +203,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
                           </span>
                         : <small>Branch staff request it</small>)}
                       {r.stage === 'waiting' && can.skipAccounts && r.balance <= 0 && r.courseComplete && !r.blockers.length
-                        && <button className="button primary small" disabled={pending} title="No need to wait for accounts: the fees are clear and you approve it" onClick={() => act(r.requestId!, () => approveCertificateAction(r.requestId!), `Certificate issued to ${r.name}`)}><FileBadge size={14} /> {busy === r.requestId ? 'Issuing…' : 'Issue certificate'}</button>}
+                        && <button className="button primary small" disabled={pending} title="No need to wait for accounts: the fees are clear and you approve it" onClick={() => setIssuing(r)}><FileBadge size={14} /> {busy === r.requestId ? 'Issuing…' : 'Issue certificate'}</button>}
                       {r.stage === 'waiting' && (can.clear
                         ? r.balance > 0
                           ? <small className="text-red">Collect {hidden ? 'the fees' : inr(r.balance)} first</small>
@@ -211,7 +213,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
                         ? can.issue
                           ? (r.blockers.length
                             ? <Blockers list={r.blockers} title="Can't issue yet" />
-                            : <button className="button primary small" disabled={pending} onClick={() => act(r.requestId!, () => approveCertificateAction(r.requestId!), `Certificate issued to ${r.name}`)}><FileBadge size={14} /> {busy === r.requestId ? 'Issuing…' : 'Issue certificate'}</button>)
+                            : <button className="button primary small" disabled={pending} onClick={() => setIssuing(r)}><FileBadge size={14} /> {busy === r.requestId ? 'Issuing…' : 'Issue certificate'}</button>)
                           : <small>Ready: a manager issues it</small>
                         : <small>Issue after the course ends</small>)}
                       {(r.stage === 'waiting' || r.stage === 'approved') && (can.reject ?? can.issue) && <button className="filter-button" disabled={pending} onClick={() => setRejecting(r)}><X size={14} /> Reject</button>}
@@ -243,6 +245,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
       {rejecting && <RejectModal row={rejecting} onClose={() => setRejecting(null)} onDone={() => { setRejecting(null); router.refresh() }} />}
       {bulk && <BulkModal rows={d.rows.filter((r) => picked.has(r.registrationId))} onClose={() => setBulk(false)} onDone={(m) => { setBulk(false); setPicked(new Set()); notify(m); router.refresh() }} />}
       {fixing && <FixModal row={fixing} onClose={() => setFixing(null)} onDone={(m) => { setFixing(null); notify(m); router.refresh() }} />}
+      {issuing && <IssueModal row={issuing} onClose={() => setIssuing(null)} onDone={(m) => { setIssuing(null); notify(m); router.refresh() }} />}
       {asking && <RequestModal row={asking} onClose={() => setAsking(null)} onDone={(m) => { setAsking(null); notify(m); router.refresh() }} />}
     </section>
   )
@@ -298,6 +301,45 @@ function RevokeModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () =
         <label className="full-label">Reason<span className="required-mark">*</span><textarea required minLength={3} value={reason} onChange={(e) => { setReason(e.target.value); setErr('') }} rows={3} placeholder="e.g. Wrong course name printed" /></label>
         <Err msg={err} />
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Revoking…' : 'Revoke certificate'}</button></div>
+      </form>
+    </Modal>
+  )
+}
+
+/**
+ * Issuing: which course length the certificate prints. The course's own ("4 months"), or, when the student sat longer
+ * (or shorter) classes than the usual 2 hours a day, 6 days a week, the time it took at their class hours ("2 months" at
+ * 4 hours a day). The course period printed runs from the joining date to that length on.
+ */
+function IssueModal({ row, onClose, onDone }: { row: CertDeskRow; onClose: () => void; onDone: (m: string) => void }) {
+  const [d, setD] = useState<CertDurationChoices | null>(null)
+  const [pick, setPick] = useState<CertDurationKey>('course')
+  const [err, setErr] = useState('')
+  const [pending, start] = useTransition()
+  useEffect(() => {
+    void certificateDurationChoicesAction(row.registrationId).then((r) => { if (!r.ok) return setErr(r.error); setD(r.data!) })
+  }, [row.registrationId])
+  return (
+    <Modal title={`Issue the certificate of ${row.name}`} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); start(async () => {
+        const res = await approveCertificateAction(row.requestId!, d?.choices.length ? pick : undefined)
+        if (!res.ok) return setErr(res.error ?? 'Could not issue')
+        onDone(`Certificate issued to ${row.name}`)
+      }) }}>
+        <p className="section-hint" style={{ margin: '-8px 0 12px' }}>{row.regNo} · {row.course} · joined {day(d?.joined ?? row.joined)}. The course duration it prints is frozen when it is issued.</p>
+        {!d ? <p className="section-hint">{err ? '' : 'Loading…'}</p>
+          : !d.choices.length ? <p className="section-hint">This course has no length set: the certificate prints the time from joining to the issue date.</p>
+          : <div style={{ display: 'grid', gap: 8 }} role="radiogroup" aria-label="Course duration on the certificate">
+              <strong style={{ fontSize: 13 }}>Course duration on the certificate</strong>
+              {d.choices.map((c) => (
+                <label key={c.key} style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><input type="radio" name="cert-duration" checked={pick === c.key} onChange={() => setPick(c.key)} style={{ width: 'auto', marginTop: 3 }} />
+                  <span><strong>{c.label.replace(/^\w/, (m) => m.toUpperCase())}</strong>
+                    <small style={{ display: 'block' }}>{c.key === 'course' ? 'The course’s length' : c.note.replace(/^by class hours: /, 'By class hours: ')}{c.endsOn ? ` · course period ${day(d.joined)} to ${day(c.endsOn)}` : ''}</small></span></label>
+              ))}
+              {d.choices.length === 1 && <small className="reg-note">The student studied at the usual class hours (2 hours a day, 6 days a week), so the course length is printed.</small>}
+            </div>}
+        <Err msg={err} />
+        <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending || (!d && !err)}><FileBadge size={14} /> {pending ? 'Issuing…' : 'Issue certificate'}</button></div>
       </form>
     </Modal>
   )

@@ -8,6 +8,8 @@ import { branches, feeChangeRequests, feeLedger, feeRemarks, installments, looku
 import { buildPlan, MAX_INSTALLMENTS, MIN_FIRST_PAYMENT, paymentChannel, dayLabel, paymentProblem, planLimits, planProblem, todayIST, type FeePlan, type PlanLimits, type PlanLine } from './plan'
 import { attachPaymentProof } from '../documents/service'
 import { courseChangeFees } from './course-change'
+import { courseHoursOf } from '@/lib/course-duration'
+import { courseEndDate } from '@/modules/registrations/course-days'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { nextReceiptNo } from '@/lib/numbering'
 import { parseReceiptToken, receiptToken, receiptTokenValid } from '@/lib/receipt-token'
@@ -295,8 +297,8 @@ export async function changeRegistrationCourse(tx: Tx, actor: Actor, raw: { regi
   if (!reg) throw new Error('Registration not found')
   assertOpenFees(reg)
   if (reg.courseId === courseId) throw new Error('That is already the course')
-  const [course] = (await tx.execute<{ id: string; title: string; base_fee: number; department_id: string }>(sql`
-    select id, title, base_fee, department_id from courses where id = ${courseId} and is_active and deleted_at is null and status = 'approved'`)).rows
+  const [course] = (await tx.execute<{ id: string; title: string; base_fee: number; department_id: string; duration_value: number | null; duration_unit: string | null; duration_weeks: number | null }>(sql`
+    select id, title, base_fee, department_id, duration_value, duration_unit, duration_weeks from courses where id = ${courseId} and is_active and deleted_at is null and status = 'approved'`)).rows
   if (!course) throw new Error('Course not found')
   if (!(Number(course.base_fee) > 0)) throw new Error(`${course.title} has no fee set: set its fee in Courses first`)
   const [old] = (await tx.execute<{ title: string | null }>(sql`select title from courses where id = ${reg.courseId}`)).rows
@@ -308,15 +310,23 @@ export async function changeRegistrationCourse(tx: Tx, actor: Actor, raw: { regi
   const delta = f.newTotal - (Number(bal.charged) - Number(bal.discounted))
   const note = `Course changed: ${oldTitle} → ${course.title} · ${reason}`
   if (delta !== 0) await tx.insert(feeLedger).values({ branchId: reg.branchId, registrationId: reg.id, entryType: delta > 0 ? 'charge' : 'discount', amount: delta, note, createdBy: actor.userId })
+  // the finish date follows the new course: its length from the joining date at the student's class time (a 1 month
+  // course: the same day next month; 4 months at 4 hours a day: 2 months). Without a length the old dates stay.
+  const len = { durationValue: course.duration_value, durationUnit: course.duration_unit, durationWeeks: course.duration_weeks }
+  const courseHours = courseHoursOf(len) || reg.courseHours
+  const start = String(reg.joiningDate ?? reg.enrollmentDate)
+  const expectedEndDate = courseEndDate(start, { value: course.duration_value, unit: course.duration_unit }, courseHours, reg.classMinutesPerDay, reg.classDaysPerWeek)
+    || (reg.expectedEndDate ? String(reg.expectedEndDate) : null)
   await tx.update(registrations).set({
-    courseId: course.id, departmentId: course.department_id, customCourseTitle: null, customCourse: null,
+    courseId: course.id, departmentId: course.department_id, customCourseTitle: null, customCourse: null, courseHours, expectedEndDate,
     totalFee: f.newTotal, listFee: f.newList, ...(f.newGst != null ? { gstAmount: f.newGst, courseFee: f.newCourseFee } : {}), updatedAt: new Date(),
   }).where(eq(registrations.id, reg.id))
   const balance = Number(bal.balance) + delta
   await settleInstallments(tx, reg, Math.max(0, balance), 'fee_cut') // more to pay: added to the last installment; less: taken off the last ones
   await audit(tx, actor, { action: 'update', entity: 'registration_course', entityId: reg.id,
-    before: { course: oldTitle, totalFee: reg.totalFee, listFee: reg.listFee }, after: { course: course.title, totalFee: f.newTotal, listFee: f.newList, discount: f.discount, reason } })
-  return { course: course.title, totalFee: f.newTotal, balance }
+    before: { course: oldTitle, totalFee: reg.totalFee, listFee: reg.listFee, courseHours: reg.courseHours, expectedEndDate: reg.expectedEndDate ? String(reg.expectedEndDate) : null },
+    after: { course: course.title, totalFee: f.newTotal, listFee: f.newList, discount: f.discount, courseHours, expectedEndDate, reason } })
+  return { course: course.title, totalFee: f.newTotal, balance, expectedEndDate }
 }
 
 /** Admissions asks accounts to change a student's total fees. One open request per registration. */

@@ -1457,6 +1457,13 @@
       "when": 1800345600000,
       "tag": "0186_ticks_work_for_any_role",
       "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1800432000000,
+      "tag": "0187_certificate_duration",
+      "breakpoints": true
     }
   ]
 }

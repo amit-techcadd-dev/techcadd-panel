@@ -26,7 +26,7 @@ import { formatAadhaar, isValidAadhaar } from '@/modules/people/aadhaar'
 import type { CallForRegistration, EnquiryForRegistration, RegistrationForUpgrade, SourceFilter, StudentPrefill } from '@/modules/registrations/service'
 import type { LinkDetails } from '@/modules/registrations/links'
 import { useNavRouter } from '@/components/nav-progress'
-import { finishDate } from '@/modules/registrations/course-days'
+import { courseEndDate, finishDate } from '@/modules/registrations/course-days'
 import { PhoneInput } from '@/components/phone-input'
 
 const money = (paise: number) => (paise ? `₹${(paise / 100).toLocaleString('en-IN')}` : '₹0')
@@ -165,9 +165,13 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
   // a course whose length is set in hours runs exactly those hours
   const totalHours = !custom.on && course?.durationUnit === 'hours' && course.durationValue ? course.durationValue : weeks * BASE_DAYS_PER_WEEK * BASE_HOURS_PER_DAY
   const classDays = totalHours ? Math.ceil(totalHours * 60 / Number(f.dailyMin)) : 0
-  const runDays = classDays ? Math.ceil(classDays / Number(f.daysPerWeek) * 7) : 0
-  // never on a Saturday or Sunday: it moves to the Monday after (course-days.ts, shared with Edit dates and the server)
-  const endDate = finishDate(f.joiningDate, runDays)
+  // a course set in months ends on the same day of the month (1 month from 10 Jan: 10 Feb), sooner at a longer daily
+  // class (4 months at 4 hours a day: 2 months); any other never on a Saturday or Sunday: it moves to the Monday after
+  // (course-days.ts, shared with Edit dates, Change course and the server)
+  const hourRunDays = classDays ? Math.ceil(classDays / Number(f.daysPerWeek) * 7) : 0
+  const endDate = custom.on ? finishDate(f.joiningDate, hourRunDays)
+    : courseEndDate(f.joiningDate, course ? { value: course.durationValue, unit: course.durationUnit } : null, totalHours, Number(f.dailyMin), Number(f.daysPerWeek))
+  const runDays = endDate && f.joiningDate ? Math.round((Date.parse(endDate) - Date.parse(f.joiningDate)) / 86400000) : hourRunDays
   // installments: fewer than the course's months, the last a month before it ends. With today, a back-dated course whose
   // last date has gone by takes the fee in one payment on any date (as the server allows) instead of being refused.
   const limits = planLimits(f.joiningDate, endDate, today())

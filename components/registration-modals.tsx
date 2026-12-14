@@ -13,7 +13,7 @@ import { formatAadhaar } from '@/modules/people/aadhaar'
 import type { RegistrationDetails } from '@/modules/registrations/service'
 import { REG_STATUS_LABEL, type RegistrationStatus } from '@/modules/registrations/status'
 import type { RegistrationRow } from '@/components/registrations-panel'
-import { finishDate, registrationRunDays } from '@/modules/registrations/course-days'
+import { courseEndDate, finishDate, registrationRunDays } from '@/modules/registrations/course-days'
 import { PhoneInput } from '@/components/phone-input'
 
 const inr = (paise: number | null) => (paise == null ? '—' : '₹' + (paise / 100).toLocaleString('en-IN'))
@@ -117,10 +117,14 @@ export function DatesForm({ row, onClose, onDone }: { row: RegistrationRow; onCl
   const [pending, start] = useTransition()
   // The finish date is not typed: it is the joining date (or, without one, the registration date) plus the course's
   // length, moved off a Saturday or Sunday to the Monday after. The server works it out the same way.
+  // A course set in months: the same day of the month, that many months on (at the student's class time).
   const span = registrationRunDays(row)
+  const len = { value: row.courseDurationValue, unit: row.courseDurationUnit }
   const withStart = (cur: typeof d, next: Partial<typeof d>) => {
     const x = { ...cur, ...next }
-    return span ? { ...x, expectedEndDate: finishDate(x.joiningDate || x.enrollmentDate, span) } : x
+    const start = x.joiningDate || x.enrollmentDate
+    const byMonths = len.unit === 'months' && len.value ? courseEndDate(start, len, row.courseHours, row.classMinutesPerDay, row.classDaysPerWeek) : ''
+    return byMonths ? { ...x, expectedEndDate: byMonths } : span ? { ...x, expectedEndDate: finishDate(start, span) } : x
   }
   const setEnrollment = (enrollmentDate: string) => setD((cur) => withStart(cur, { enrollmentDate, ...(enrollmentDate && (!cur.joiningDate || cur.joiningDate === cur.enrollmentDate || cur.joiningDate < enrollmentDate) ? { joiningDate: enrollmentDate } : {}) }))
   function submit(e: React.FormEvent) {

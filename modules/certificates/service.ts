@@ -16,6 +16,7 @@ import type { ListQuery } from '@/lib/list-query'
 import { cleanQuery, inRange } from '@/lib/list-query-sql'
 import { namedProject } from '@/lib/project-title'
 import { findLegacyCertificateIn, legacyHref } from './legacy'
+import { certificateDurationChoices, type CertDurationKey } from './duration'
 import { onlineOnly, studentListScope } from '@/modules/academics/trainer-board'
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
@@ -136,7 +137,7 @@ export async function clearCertificateFees(tx: Tx, actor: Actor, requestId: stri
  * Issue (counselor / manager). Needs the accounts clearance - except from head office or the branch manager, whose
  * issuing clears the fees too - and re-checks eligibility now: the request-time snapshot is not trusted.
  */
-export async function approveCertificate(tx: Tx, actor: Actor, requestId: string, opts: { issuedAt?: Date } = {}) {
+export async function approveCertificate(tx: Tx, actor: Actor, requestId: string, opts: { issuedAt?: Date; duration?: CertDurationKey } = {}) {
   assertCan(actor, 'approve', 'certificate')
   // another issue date (e.g. the course's end): head office only, never in the future (override.ts checks both)
   const [req] = await tx.select().from(certificateRequests).where(eq(certificateRequests.id, requestId)).for('update')
@@ -148,6 +149,15 @@ export async function approveCertificate(tx: Tx, actor: Actor, requestId: string
   if (!req.feeClearedAt) {
     await tx.update(certificateRequests).set({ feeClearedBy: actor.userId, feeClearedAt: new Date() }).where(eq(certificateRequests.id, req.id))
     await audit(tx, actor, { action: 'clear_fees', entity: 'certificate_request', entityId: req.id, after: { by: 'issuer' } })
+  }
+
+  // the length it prints, as chosen at issue: the course's ("4 months") or at the student's class hours ("2 months"),
+  // with the course period from the joining date to that length on. Not chosen (bulk issue, older callers): as before.
+  let length: { durationText: string; endedOn: string | null } | null = null
+  if (opts.duration) {
+    const pick = (await certificateDurationChoices(tx, req.registrationId)).choices.find((c) => c.key === opts.duration)
+    if (!pick && opts.duration === 'class') throw new Error('This student studied at the usual class hours: the certificate prints the course length')
+    if (pick) length = { durationText: pick.label, endedOn: pick.endsOn || null }
   }
 
   const [branch] = await tx.select().from(branches).where(eq(branches.id, req.branchId))
@@ -162,12 +172,13 @@ export async function approveCertificate(tx: Tx, actor: Actor, requestId: string
         const def = await certificateWording(tx, req.registrationId)
         return { courseTitle: req.certCourseTitle ?? def?.course ?? null, tools: req.certTools ?? def?.tools ?? [], toolsLabel: req.certTools ? 'Tools' : def?.toolsLabel ?? 'Tools' }
       })()),
+      ...(length ?? {}),
     })
     .returning()
   await tx.update(certificateRequests).set({ status: 'approved', decidedBy: actor.userId, decidedAt: new Date() }).where(eq(certificateRequests.id, req.id))
   // no course end date was set: the course ended on the issue day (what the certificate prints), for every list too
   await tx.execute(sql`update registrations set expected_end_date = (${issuedAt}::timestamptz at time zone 'Asia/Kolkata')::date where id = ${req.registrationId} and expected_end_date is null`)
-  await audit(tx, actor, { action: 'issue', entity: 'certificate', entityId: cert.id, after: { certNo } })
+  await audit(tx, actor, { action: 'issue', entity: 'certificate', entityId: cert.id, after: { certNo, ...(length ?? {}) } })
   await emitCertificate(tx, cert.id)
   return cert
 }
@@ -468,7 +479,7 @@ export async function verifyCertificateIn(tx: Tx, hash: string): Promise<Verific
       // corrected before it was locked (modules/certificates/edit.ts): the issue date, course dates and hours it prints
       name: `${row.first} ${row.last ?? ''}`.trim(), course: (row.mergedName ? row.course : c.courseTitle) ?? row.course ?? row.dept, branch: row.branch,
       issuedAt: c.issuedOn ? new Date(`${c.issuedOn}T12:00:00+05:30`).toISOString() : c.issuedAt.toISOString(),
-      projectCertificate: row.project, department: row.dept, joined: c.joinedOn ?? row.joined, ended: c.endedOn ?? row.ended, durationWeeks: row.weeks, hours: c.hours ?? row.hours, courseTo: c.endedOn ?? null, durationLabel: durationLabel(row.durValue, row.durUnit),
+      projectCertificate: row.project, department: row.dept, joined: c.joinedOn ?? row.joined, ended: c.endedOn ?? row.ended, durationWeeks: row.weeks, hours: c.hours ?? row.hours, courseTo: c.endedOn ?? null, durationLabel: c.durationText ?? durationLabel(row.durValue, row.durUnit),
       modules: c.tools?.length ? c.tools : wording?.tools ?? [],
       toolsLabel: c.tools?.length ? c.toolsLabel ?? 'Tools' : wording?.toolsLabel ?? 'Tools',
       project: cap ? { title: namedProject(cap.title), tools: cap.tools ? cap.tools.split(',').map((t) => t.trim()).filter(Boolean) : [] } : null,

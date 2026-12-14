@@ -10,7 +10,7 @@ import { cleanQuery, inRange, orderFrom, escapeLike } from '@/lib/list-query-sql
 import { assertCan, can } from '@/lib/auth/permissions'
 import { branches, courses, departments, enquiries, lookups, personOccupations, persons, registrationEvents, registrations } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
-import { courseRunDays, finishDate, registrationRunDays } from './course-days'
+import { courseEndDate, finishDate, registrationRunDays, type CourseLength } from './course-days'
 import { classWindowText } from '@/lib/class-time'
 import { nextRegNo, peekRegNo } from '@/lib/numbering'
 import { transitionEnquiry } from '../enquiries/service'
@@ -193,6 +193,7 @@ export async function listRegistrations(
       joiningDate: sql<string | null>`${registrations.joiningDate}::text`, expectedEndDate: sql<string | null>`${registrations.expectedEndDate}::text`,
       // the course's length (Edit dates works the finish date out from it)
       courseHours: registrations.courseHours, classMinutesPerDay: registrations.classMinutesPerDay, classDaysPerWeek: registrations.classDaysPerWeek,
+      courseDurationValue: courses.durationValue, courseDurationUnit: courses.durationUnit,
       // Paid so far (anything that brought the balance down other than a discount). Below the minimum the student is not active yet.
       settled: sql<number>`coalesce((select b.charged - b.discounted - b.balance from v_fee_balance b where b.registration_id = ${registrations.id}), 0)::int`,
       feeRequest: sql<boolean>`exists (select 1 from fee_change_requests q where q.registration_id = ${registrations.id} and q.status = 'pending')`,
@@ -402,6 +403,13 @@ export async function registrationForUpgrade(tx: Tx, actor: Actor, rawId: string
   }
 }
 
+/** The course's length as head office set it ("1 month", "120 hours"); null without a course or a length. */
+export async function courseLengthOf(tx: Tx, courseId: string | null): Promise<CourseLength | null> {
+  if (!courseId) return null
+  const [c] = await tx.select({ value: courses.durationValue, unit: courses.durationUnit }).from(courses).where(eq(courses.id, courseId))
+  return c?.value && c.unit ? c : null
+}
+
 /** Corrects the dates of a registration afterwards (back-dating), with the reason kept in the history and the audit log. */
 export async function updateRegistrationDates(tx: Tx, actor: Actor, raw: RegDatesInput) {
   assertCan(actor, 'backdate', 'registration')
@@ -411,9 +419,12 @@ export async function updateRegistrationDates(tx: Tx, actor: Actor, raw: RegDate
   const before = { enrollmentDate: String(reg.enrollmentDate), joiningDate: reg.joiningDate ? String(reg.joiningDate) : null, expectedEndDate: reg.expectedEndDate ? String(reg.expectedEndDate) : null }
   // The finish date is not typed: it is the joining date plus the course's length, off the weekend. The length is the
   // course's hours at the class time, or (an old registration without them) the days it had between joining and finish.
+  // A course set in months ends on the same day of the month, that many months on (at the student's class time).
   const runDays = registrationRunDays({ ...reg, joiningDate: before.joiningDate, expectedEndDate: before.expectedEndDate })
   const start = input.joiningDate ?? input.enrollmentDate
-  const after = { enrollmentDate: input.enrollmentDate, joiningDate: input.joiningDate ?? null, expectedEndDate: runDays ? finishDate(start, runDays) : input.expectedEndDate ?? null }
+  const len = await courseLengthOf(tx, reg.courseId)
+  const byMonths = len?.unit === 'months' ? courseEndDate(start, len, reg.courseHours, reg.classMinutesPerDay, reg.classDaysPerWeek) : ''
+  const after = { enrollmentDate: input.enrollmentDate, joiningDate: input.joiningDate ?? null, expectedEndDate: byMonths || (runDays ? finishDate(start, runDays) : input.expectedEndDate ?? null) }
   if (JSON.stringify(before) === JSON.stringify(after)) throw new Error('No date was changed')
   await tx.update(registrations).set({ ...after, updatedAt: new Date() }).where(eq(registrations.id, reg.id))
   await tx.insert(registrationEvents).values({ registrationId: reg.id, branchId: reg.branchId, byUser: actor.userId, fromStatus: reg.status, toStatus: reg.status, note: `Dates changed: ${input.note}` })
@@ -535,9 +546,9 @@ export async function updateRegistrationOptions(tx: Tx, actor: Actor, id: string
   }
   // the class length changed: the finish date follows (only when the course's hours are known)
   let expectedEndDate = before.expectedEndDate
-  if ((time.classMinutesPerDay !== reg.classMinutesPerDay || time.classDaysPerWeek !== reg.classDaysPerWeek) && reg.courseHours) {
-    const days = courseRunDays(reg.courseHours, time.classMinutesPerDay, time.classDaysPerWeek)
-    const end = days ? finishDate(String(reg.joiningDate ?? reg.enrollmentDate), days) : ''
+  if (time.classMinutesPerDay !== reg.classMinutesPerDay || time.classDaysPerWeek !== reg.classDaysPerWeek) {
+    // a month course at 4 hours a day instead of 2 takes half the months
+    const end = courseEndDate(String(reg.joiningDate ?? reg.enrollmentDate), await courseLengthOf(tx, reg.courseId), reg.courseHours, time.classMinutesPerDay, time.classDaysPerWeek)
     if (end) expectedEndDate = end
   }
   const after = { projectCertificate: v.projectCertificate, classModeId: v.classModeId || null, ...time, expectedEndDate }

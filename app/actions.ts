@@ -1284,6 +1284,7 @@ import {
   revokeCertificate,
   type CertWordingInput,
 } from "@/modules/certificates/service";
+import { certificateDurationChoices, type CertDurationKey } from "@/modules/certificates/duration";
 import {
   addLeadCategory,
   createCourse,
@@ -1522,14 +1523,27 @@ export async function certificateWordingAction(registrationId: string) {
   });
 }
 
-export async function approveCertificateAction(requestId: string) {
+/** Issue → the course lengths the certificate can print: the course's, and the one at the student's class hours. */
+export async function certificateDurationChoicesAction(registrationId: string) {
+  const { actor } = await getActor();
+  return run(() => {
+    assertCan(actor, "read", "certificate");
+    return withTenant(actor, (tx) =>
+      certificateDurationChoices(tx, z.string().uuid().parse(registrationId)),
+    );
+  });
+}
+
+/** duration: the length it prints, 'course' (the course's) or 'class' (at the student's class hours); none = as before. */
+export async function approveCertificateAction(requestId: string, duration?: CertDurationKey) {
   const gate = await branchEmailGate();
   if (gate) return gate;
   const { actor } = await getActor();
+  const length = duration === "course" || duration === "class" ? duration : undefined;
   const res = await run(() =>
     withTenant(
       actor,
-      async (tx) => (await approveCertificate(tx, actor, requestId)).certNo,
+      async (tx) => (await approveCertificate(tx, actor, requestId, { duration: length })).certNo,
     ),
   );
   if (res.ok) await afterCertificateIssued(actor, requestId);

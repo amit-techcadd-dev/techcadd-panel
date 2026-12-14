@@ -160,6 +160,7 @@ export const certificates = pgTable(
     toolsLabel: text('tools_label'), // 'Tools' or 'Modules'
     // corrections before it is locked (migration 0130g): what it prints instead (null = the issue date / the registration's own)
     issuedOn: date('issued_on'), joinedOn: date('joined_on'), endedOn: date('ended_on'), hours: integer('hours'),
+    durationText: text('duration_text'), // the course length it prints, chosen at issue (migration 0187); null = the course's own
     lockedAt: ts('locked_at'), // printed (or locked by hand): nothing printed changes after this
     lockedBy: uuid('locked_by').references(() => users.id),
     // "Request printing" (migration 0184): only these show in Print Certificates; asking locks it too
