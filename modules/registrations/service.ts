@@ -9,7 +9,7 @@ import type { ListQuery } from '@/lib/list-query'
 import { cleanQuery, inRange, orderFrom, escapeLike } from '@/lib/list-query-sql'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { branches, courses, departments, enquiries, lookups, personOccupations, persons, registrationEvents, registrations } from '@/lib/db/schema'
-import type { Actor, Tx } from '@/lib/db/withTenant'
+import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
 import { courseEndDate, finishDate, registrationRunDays, type CourseLength } from './course-days'
 import { classWindowText } from '@/lib/class-time'
 import { nextRegNo, peekRegNo } from '@/lib/numbering'
@@ -29,6 +29,21 @@ export { REG_TRANSITIONS } from './status'
 const needBranch = (actor: Actor) => {
   if (!actor.branchId) throw new Error('Choose a branch first (super admin must act inside a branch)')
   return actor.branchId
+}
+
+/** Refuses a registration while the same student (mobile or e-mail) has a running course in another branch. */
+async function assertNotRunningElsewhere(tx: Tx, branchId: string, personId: string, typedEmail: string | null) {
+  const [me] = await tx.select({ phoneNorm: persons.phoneNorm, email: persons.email }).from(persons).where(eq(persons.id, personId))
+  if (!me) return
+  const email = (typedEmail?.trim() || me.email?.trim() || '').toLowerCase()
+  // other branches' records are outside this branch's view: looked up on the server's own connection, read only
+  const [run] = await withSystem(async (s) => (await s.execute<{ reg_no: string; status: string; course: string | null; branch: string }>(sql`
+    select r.reg_no, r.status::text as status, coalesce(c.title, r.custom_course_title) as course, b.name as branch
+    from registrations r join persons p on p.id = r.person_id join branches b on b.id = r.branch_id left join courses c on c.id = r.course_id
+    where r.branch_id <> ${branchId}::uuid and r.deleted_at is null and p.deleted_at is null and r.status in ('active', 'on_hold')
+      and (p.phone_norm = ${me.phoneNorm} ${email ? sql`or lower(p.email) = ${email}` : sql``})
+    order by r.created_at desc limit 1`)).rows)
+  if (run) throw new Error(`This student is still on a course at ${run.branch}: ${run.course ?? 'course'} (${run.reg_no}, ${run.status.replace('_', ' ')}). A student studies in one branch at a time: they can be registered here once that course is completed there, or ${run.branch} can move them here with Request Transfer.`)
 }
 
 /** `quiet`: imports of old data, which must not message anyone. */
@@ -64,6 +79,11 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
   } else {
     personId = (await upsertPerson(tx, branchId, input.person!)).person.id
   }
+
+  // One branch at a time: a student who finished their course in another branch can be registered here (their details
+  // copied in with "Use these details"), but not while a course of theirs is still running (active / on hold) there.
+  // The same student = the same mobile number or e-mail. To move a running course here: Request Transfer.
+  if (!opts.quiet) await assertNotRunningElsewhere(tx, branchId, personId, input.profile?.email ?? null)
 
   const custom = input.customCourse ?? null
   if (custom) courseId = null // a customized course replaces the one from the list (also the enquiry's)

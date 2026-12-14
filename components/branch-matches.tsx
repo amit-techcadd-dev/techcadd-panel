@@ -51,6 +51,9 @@ export function BranchMatches({ phone, email, dob, firstName, excludePersonId, o
             {m.records.length
               ? <ul style={{ margin: '4px 0 0 18px' }}>{m.records.map((r, i) => <li key={i}>{KIND[r.kind]}{r.no ? ` ${r.no}` : ''} · {r.status.replace('_', ' ')}{r.course ? ` · ${r.course}` : ''} · {fmt(r.at)}</li>)}</ul>
               : <small>No call, lead or admission yet.</small>}
+            {!m.sameBranch && m.records.some((r) => r.kind === 'admission' && (r.status === 'active' || r.status === 'on_hold'))
+              ? <small className="text-red" style={{ display: 'block' }}>Still on a course at {m.branch}: they can be registered here once it is completed there (or {m.branch} moves them with Request Transfer).</small>
+              : !m.sameBranch && m.records.some((r) => r.kind === 'admission') && <small style={{ display: 'block' }}>Their course at {m.branch} is over: register them here for the new course with &ldquo;Use these details&rdquo;.</small>}
           </div>
           {onUse && <button type="button" className="filter-button" disabled={busy === m.personId} title={m.full ? undefined : 'Their full details are copied in (and the look-up is logged)'} onClick={() => void use(m)}><UserCheck size={14} /> {busy === m.personId ? 'Opening…' : 'Use these details'}</button>}
         </div>
