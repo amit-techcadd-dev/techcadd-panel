@@ -14,7 +14,7 @@ export default async function Page() {
   const { actor, ok, needsBranch, isSuper } = await requirePage('Registration')
   const d = await withTenant(actor, async (tx) => ({ list: await listRegistrations(tx, actor, { limit: 25 }), catalogs: await cachedCatalogs(tx), sums: await summaries(tx, actor), links: await listRegLinks(tx, actor) }))
   return <>
-    {actor.branchId && (ok('read', 'reglink') || ok('create', 'reglink')) && <RegLinksPanel rows={d.links} canMake={ok('create', 'reglink')} canRegister={ok('create', 'registration')} />}
+    {(ok('read', 'reglink') || ok('create', 'reglink')) && <RegLinksPanel rows={d.links} canMake={ok('create', 'reglink')} canRegister={ok('create', 'registration')} needsBranch={needsBranch} branches={d.catalogs.branches} />}
     <Screen name="registrations" props={{
     mode: 'list', rows: d.list.rows.map((r) => ({ ...r, enrollmentDate: String(r.enrollmentDate) })), total: d.list.total, summary: d.sums.registrations, catalogs: d.catalogs,
     canCreate: ok('create', 'registration'), canUpdate: ok('update', 'registration'), canReactivate: ok('approve', 'registration'), canDelete: ok('delete', 'registration'), canSeeFees: ok('money', 'registration'), canStatus: ok('status', 'registration'), canBackdate: ok('backdate', 'registration'), canDetails: ok('details', 'registration'), canComplete: ok('complete', 'registration'),

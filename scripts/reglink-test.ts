@@ -43,6 +43,7 @@ async function main() {
     // head office reaches every branch: the list follows the branch picked in the switcher
     const sees = async (branchId: string | null) => { const head: Actor = { userId: u.id, role: 'super_admin', branchId }; return (await withTenant(head, (tx) => listRegLinks(tx, head))).some((r) => r.id === l.id) }
     check('head office in this branch sees the request', await sees(u.branch_id))
+    check('head office in all branches sees it too', await sees(null))
     const [other] = (await pool.query('select id from branches where id <> $1 limit 1', [u.branch_id])).rows
     if (other) check('head office in another branch does not', !(await sees(other.id)))
     const det = await withTenant(counselor, (tx) => regLinkDetails(tx, counselor, l.id))

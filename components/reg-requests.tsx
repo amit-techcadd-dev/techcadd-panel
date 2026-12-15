@@ -2,10 +2,10 @@
 // "Request registration": the telecaller's form on a lead (whom to ask, a note), and the counselor's
 // "Registration requests" button with the list waiting in their branch, each opening the registration page.
 // The admission counts for the one who asked in Team Progress (modules/enquiries/reg-requests.ts).
-import Link from 'next/link'
 import { useEffect, useState, useTransition } from 'react'
 import { UserPlus } from 'lucide-react'
 import { cancelRegistrationRequestAction, registrationRequestsAction, requestRegistrationAction, requestRegistrationFormAction } from '@/app/actions'
+import { RegisterButton } from '@/components/branch-gate'
 import { Modal } from '@/components/modal'
 import type { RegRequestRow } from '@/modules/enquiries/reg-requests'
 
@@ -58,7 +58,7 @@ export function cancelRegistrationRequest(enquiryId: string) {
 }
 
 /** For whoever registers: the requests waiting in their branch, with Register on each. */
-export function RegistrationRequestsButton({ refresh }: { /** loads the list again when this changes: the page's own rows, new after a branch switch */ refresh?: unknown }) {
+export function RegistrationRequestsButton({ refresh, needsBranch }: { /** head office in "All branches" */ needsBranch: boolean; /** loads the list again when this changes: the page's own rows, new after a branch switch */ refresh?: unknown }) {
   const [rows, setRows] = useState<RegRequestRow[] | null>(null)
   const [open, setOpen] = useState(false)
   useEffect(() => {
@@ -77,16 +77,17 @@ export function RegistrationRequestsButton({ refresh }: { /** loads the list aga
         <Modal title={`Registration requests · ${rows.length}`} onClose={() => setOpen(false)} wide>
           <p className="section-hint" style={{ marginTop: 0 }}>A telecaller or the RM team brought these students in and asked for them to be registered. Register opens the registration page with the lead filled in; the admission counts for the one who asked in Team Progress.</p>
           <div className="table-scroll"><table>
-            <thead><tr><th>Student</th><th>Course</th><th>Requested by</th><th>For</th><th>Note</th><th /></tr></thead>
+            <thead><tr><th>Student</th>{needsBranch && <th>Branch</th>}<th>Course</th><th>Requested by</th><th>For</th><th>Note</th><th /></tr></thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.enquiryId} style={r.toMe ? { background: '#f0fdf4' } : undefined}>
                   <td><strong>{r.name}</strong><small>{r.phone ?? ''}</small></td>
+                  {needsBranch && <td>{r.branch}</td>}
                   <td>{r.course ?? '—'}</td>
                   <td>{r.by}<small>{when(r.at)}</small></td>
                   <td>{r.toMe ? 'You' : r.to ?? `Any (${r.branch})`}</td>
                   <td style={{ maxWidth: 260, whiteSpace: 'normal' }}>{r.note ?? '—'}</td>
-                  <td><Link className="button primary small" href={`/registrations/new?enquiry=${r.enquiryId}`} prefetch={false}><UserPlus size={14} /> Register</Link></td>
+                  <td><RegisterButton href={`/registrations/new?enquiry=${r.enquiryId}`} switchTo={needsBranch ? r.branchId : null} branch={r.branch}><UserPlus size={14} /> Register</RegisterButton></td>
                 </tr>
               ))}
             </tbody>

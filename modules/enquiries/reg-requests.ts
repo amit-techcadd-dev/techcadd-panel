@@ -62,15 +62,15 @@ export async function cancelRegistrationRequest(tx: Tx, actor: Actor, enquiryId:
 }
 
 export type RegRequestRow = {
-  enquiryId: string; name: string; phone: string | null; course: string | null; branch: string; by: string; to: string | null; toMe: boolean
+  enquiryId: string; name: string; phone: string | null; course: string | null; branchId: string; branch: string; by: string; to: string | null; toMe: boolean
   note: string | null; at: string
 }
 
 /** The registration requests waiting in the branches the actor works (not registered yet, not dead): for whoever registers. */
 export async function listRegistrationRequests(tx: Tx, actor: Actor): Promise<RegRequestRow[]> {
   if (!can(actor, 'create', 'registration')) return []
-  const rows = (await tx.execute<{ id: string; name: string; phone: string | null; course: string | null; branch: string; by: string; to: string | null; to_id: string | null; note: string | null; at: string }>(sql`
-    select e.id, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, coalesce(c.title, d.name) as course, b.name as branch,
+  const rows = (await tx.execute<{ id: string; name: string; phone: string | null; course: string | null; branch_id: string; branch: string; by: string; to: string | null; to_id: string | null; note: string | null; at: string }>(sql`
+    select e.id, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone, coalesce(c.title, d.name) as course, e.branch_id, b.name as branch,
       ub.name as by, ut.name as to, e.reg_request_to as to_id, e.reg_request_note as note, e.reg_request_at as at
     from enquiries e join persons p on p.id = e.person_id join branches b on b.id = e.branch_id
       left join courses c on c.id = e.course_id left join departments d on d.id = e.department_id
@@ -79,5 +79,5 @@ export async function listRegistrationRequests(tx: Tx, actor: Actor): Promise<Re
       and (${actor.branchId ?? null}::uuid is null or e.branch_id = ${actor.branchId ?? null}::uuid)
     order by (e.reg_request_to = ${actor.userId}::uuid) desc nulls last, e.reg_request_at
     limit 200`)).rows
-  return rows.map((r) => ({ enquiryId: r.id, name: r.name, phone: r.phone, course: r.course, branch: r.branch, by: r.by, to: r.to, toMe: r.to_id === actor.userId, note: r.note, at: new Date(r.at).toISOString() }))
+  return rows.map((r) => ({ enquiryId: r.id, name: r.name, phone: r.phone, course: r.course, branchId: r.branch_id, branch: r.branch, by: r.by, to: r.to, toMe: r.to_id === actor.userId, note: r.note, at: new Date(r.at).toISOString() }))
 }

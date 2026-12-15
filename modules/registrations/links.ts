@@ -45,7 +45,7 @@ export const linkDetailsInput = z.object({
 export type LinkDetails = z.output<typeof linkDetailsInput>
 
 export type RegLinkRow = {
-  id: string; status: 'open' | 'submitted' | 'registered' | 'cancelled'; createdAt: string; expiresAt: string; openedAt: string | null; submittedAt: string | null
+  id: string; branchId: string; branch: string; status: 'open' | 'submitted' | 'registered' | 'cancelled'; createdAt: string; expiresAt: string; openedAt: string | null; submittedAt: string | null
   createdBy: string | null; name: string | null; phone: string | null; registrationId: string | null; regNo: string | null
   /** how many students may send their details with the link (1 = one student) and how many have (requests not taken back) */
   maxUses: number; used: number; shared: boolean
@@ -64,13 +64,13 @@ export async function createRegLink(tx: Tx, actor: Actor, rawMax: unknown = 1) {
   return { id: l.id, token, expiresAt: new Date(l.expires_at).toISOString(), maxUses }
 }
 
-/** The links of the branch worked in, newest first: the requests sent in, and the links still open. Head office's reach is every branch, so the branch picked in the switcher is filtered here. */
+/** The links of the branch worked in, newest first: the requests sent in, and the links still open. Head office's reach is every branch, so the branch picked in the switcher is filtered here (none picked = all branches). */
 export async function listRegLinks(tx: Tx, actor: Actor): Promise<RegLinkRow[]> {
   if (!can(actor, 'read', 'reglink')) return []
   const rows = (await tx.execute<Record<string, never>>(sql`
-    select l.id, l.status, l.created_at, l.expires_at, l.opened_at, l.submitted_at, u.name as created_by, l.details, l.registration_id, r.reg_no, l.max_uses, l.parent_id,
+    select l.id, l.status, l.created_at, l.expires_at, l.opened_at, l.submitted_at, u.name as created_by, l.details, l.registration_id, r.reg_no, l.max_uses, l.parent_id, l.branch_id, b.name as branch,
       (select count(*)::int from registration_links k where k.parent_id = l.id and k.status <> 'cancelled') as used
-    from registration_links l left join users u on u.id = l.created_by left join registrations r on r.id = l.registration_id
+    from registration_links l join branches b on b.id = l.branch_id left join users u on u.id = l.created_by left join registrations r on r.id = l.registration_id
     where l.status <> 'cancelled' and (l.status <> 'open' or l.expires_at > now()) and l.created_at > now() - interval '60 days'
       and (${actor.branchId ?? null}::uuid is null or l.branch_id = ${actor.branchId ?? null}::uuid)
     order by (l.status = 'submitted') desc, l.created_at desc limit 200`)).rows as Record<string, unknown>[]
@@ -78,7 +78,7 @@ export async function listRegLinks(tx: Tx, actor: Actor): Promise<RegLinkRow[]> 
   return rows.map((l) => {
     const d = (l.details ?? null) as LinkDetails | null
     return {
-      id: String(l.id), status: l.status as RegLinkRow['status'], createdAt: iso(l.created_at)!, expiresAt: iso(l.expires_at)!, openedAt: iso(l.opened_at), submittedAt: iso(l.submitted_at),
+      id: String(l.id), branchId: String(l.branch_id), branch: String(l.branch), status: l.status as RegLinkRow['status'], createdAt: iso(l.created_at)!, expiresAt: iso(l.expires_at)!, openedAt: iso(l.opened_at), submittedAt: iso(l.submitted_at),
       createdBy: (l.created_by as string) ?? null, name: d ? [d.firstName, d.lastName].filter(Boolean).join(' ') : null, phone: d?.phone ?? null,
       registrationId: (l.registration_id as string) ?? null, regNo: (l.reg_no as string) ?? null,
       maxUses: Number(l.max_uses ?? 1), used: Number(l.used ?? 0), shared: Number(l.max_uses ?? 1) > 1 || !!l.parent_id,

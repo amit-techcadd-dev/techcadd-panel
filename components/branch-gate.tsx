@@ -4,6 +4,18 @@
 import { useState, useTransition } from 'react'
 import { setActingBranchAction } from '@/app/actions'
 import { Modal } from '@/components/modal'
+import { useNavRouter } from '@/components/nav-progress'
+
+/** Register a waiting request. From "All branches" the request's own branch becomes the working branch first: a registration belongs to one branch. */
+export function RegisterButton({ href, switchTo, branch, children }: { href: string; /** the branch to switch to; null = already working in it */ switchTo: string | null; branch: string; children: React.ReactNode }) {
+  const router = useNavRouter()
+  const [pending, start] = useTransition()
+  const go = () => start(async () => {
+    if (switchTo) await setActingBranchAction(switchTo)
+    router.push(href)
+  })
+  return <button type="button" className="button primary small" disabled={pending} onClick={go} title={switchTo ? `Switches you to ${branch} and opens the registration form` : undefined}>{children}</button>
+}
 
 export function AddButton({ needsBranch, branches, onGo, children }: {
   needsBranch: boolean; branches: { id: string; code: string; name: string }[]; onGo: () => void; children: React.ReactNode
