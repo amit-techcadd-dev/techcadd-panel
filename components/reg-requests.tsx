@@ -58,10 +58,14 @@ export function cancelRegistrationRequest(enquiryId: string) {
 }
 
 /** For whoever registers: the requests waiting in their branch, with Register on each. */
-export function RegistrationRequestsButton() {
+export function RegistrationRequestsButton({ refresh }: { /** loads the list again when this changes: the page's own rows, new after a branch switch */ refresh?: unknown }) {
   const [rows, setRows] = useState<RegRequestRow[] | null>(null)
   const [open, setOpen] = useState(false)
-  useEffect(() => { registrationRequestsAction().then((r) => r.ok && setRows(r.data ?? [])) }, [])
+  useEffect(() => {
+    let live = true // an answer for the branch before the switch is dropped
+    registrationRequestsAction().then((r) => { if (live && r.ok) setRows(r.data ?? []) })
+    return () => { live = false }
+  }, [refresh])
   if (!rows?.length) return null
   const mine = rows.filter((r) => r.toMe).length
   return (

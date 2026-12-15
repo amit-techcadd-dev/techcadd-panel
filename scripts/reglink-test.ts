@@ -40,6 +40,11 @@ async function main() {
 
     const rows = await withTenant(counselor, (tx) => listRegLinks(tx, counselor))
     check('the request waits on the Registrations page', rows.some((r) => r.id === l.id && r.status === 'submitted' && r.name === 'Link Student' && r.phone === '9876500011'))
+    // head office reaches every branch: the list follows the branch picked in the switcher
+    const sees = async (branchId: string | null) => { const head: Actor = { userId: u.id, role: 'super_admin', branchId }; return (await withTenant(head, (tx) => listRegLinks(tx, head))).some((r) => r.id === l.id) }
+    check('head office in this branch sees the request', await sees(u.branch_id))
+    const [other] = (await pool.query('select id from branches where id <> $1 limit 1', [u.branch_id])).rows
+    if (other) check('head office in another branch does not', !(await sees(other.id)))
     const det = await withTenant(counselor, (tx) => regLinkDetails(tx, counselor, l.id))
     check('the counselor gets the details to fill the form with', det?.details.firstName === 'Link' && det.details.dob === '2004-05-06' && det.details.fatherName === 'Dad')
 

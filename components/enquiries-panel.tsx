@@ -194,7 +194,7 @@ export function EnquiriesPanel({
           <p className="subheading">{mode === 'update' ? 'Search by phone number, then update the status.' : mode === 'mine' ? 'Leads assigned to you (any branch). Call, then record the outcome.' : mode === 'leads' ? 'People who reached you through the website, e-mail or another source and have not visited yet. Open View to add a follow-up or mark the visit.' : 'People who came to the office. Open View to see every follow-up and add the next one until they register.'}</p>
         </div>
         <div className="heading-actions">
-          {can.register && <RegistrationRequestsButton />}
+          {can.register && <RegistrationRequestsButton refresh={rows} />}
           {canUpdate && mode !== 'update' && <TransferToRmButton kind="enquiry" rows={list.rows.map((r) => ({ id: r.id, name: r.name, sub: `${r.enquiryNo} · ${r.phone}`, rm: r.rm }))} notify={notify} />}
           {canCreate && (
             <AddButton needsBranch={needsBranch} branches={catalogs.branches} onGo={() => setAdding(true)}><Plus size={17} /> {mode === 'leads' ? 'Add lead' : 'Add visited enquiry'}</AddButton>

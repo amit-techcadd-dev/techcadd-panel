@@ -64,7 +64,7 @@ export async function createRegLink(tx: Tx, actor: Actor, rawMax: unknown = 1) {
   return { id: l.id, token, expiresAt: new Date(l.expires_at).toISOString(), maxUses }
 }
 
-/** The links of the branch, newest first: the requests sent in, and the links still open. */
+/** The links of the branch worked in, newest first: the requests sent in, and the links still open. Head office's reach is every branch, so the branch picked in the switcher is filtered here. */
 export async function listRegLinks(tx: Tx, actor: Actor): Promise<RegLinkRow[]> {
   if (!can(actor, 'read', 'reglink')) return []
   const rows = (await tx.execute<Record<string, never>>(sql`
@@ -72,6 +72,7 @@ export async function listRegLinks(tx: Tx, actor: Actor): Promise<RegLinkRow[]> 
       (select count(*)::int from registration_links k where k.parent_id = l.id and k.status <> 'cancelled') as used
     from registration_links l left join users u on u.id = l.created_by left join registrations r on r.id = l.registration_id
     where l.status <> 'cancelled' and (l.status <> 'open' or l.expires_at > now()) and l.created_at > now() - interval '60 days'
+      and (${actor.branchId ?? null}::uuid is null or l.branch_id = ${actor.branchId ?? null}::uuid)
     order by (l.status = 'submitted') desc, l.created_at desc limit 200`)).rows as Record<string, unknown>[]
   const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null)
   return rows.map((l) => {
