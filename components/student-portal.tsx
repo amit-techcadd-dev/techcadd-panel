@@ -794,7 +794,8 @@ function DocumentsTab({ p, s, item, say }: { p: Props; s: Study; item: PortalIte
           <span className="pt-doc-ic"><IdCard size={24} /></span>
           <strong>Student ID card</strong>
           <p>{p.profile?.photoId ? 'With your photo and a QR code to verify it.' : 'Add your photo below so it shows on the card.'}</p>
-          <a className="pt-btn" href={`/registrations/${s.registrationId}/id-card`} target="_blank" rel="noreferrer"><Printer size={15} /> Open & print</a>
+          <div className="pt-doc-act"><a className="pt-btn" href={`/registrations/${s.registrationId}/id-card`} target="_blank" rel="noreferrer"><Printer size={15} /> Open & print</a>
+            <a className="pt-btn ghost" href={`/registrations/${s.registrationId}/id-card/pdf`} download><Download size={15} /> PDF</a></div>
         </div>
         <div className={`pt-doc ${certReady && !c!.revoked ? 't-green' : 't-amber'}`}>
           <span className="pt-doc-ic"><BadgeCheck size={24} /></span>

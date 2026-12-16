@@ -117,7 +117,7 @@ const LINKS: { path: string; what: string; signIn: string }[] = [
   { path: '/receipts/…', what: 'One of your receipts (View), with Download PDF and Print. Opened from Fees.', signIn: 'Yes' },
   { path: '/letters/…/pdf', what: 'Download an internship letter as a PDF (Documents → PDF).', signIn: 'Yes' },
   { path: '/verify/…/certificate/pdf', what: 'Download your certificate as a PDF (Documents → PDF).', signIn: 'No' },
-  { path: '/registrations/…/id-card', what: 'Your ID card, to open and print. Opened from Documents.', signIn: 'Yes' },
+  { path: '/registrations/…/id-card', what: 'Your ID card, to open, print or download as a PDF. Opened from Documents.', signIn: 'Yes' },
   { path: '/verify', what: 'Check any techcadd certificate by its number or the registration number. Give this to an employer.', signIn: 'No' },
   { path: '/verify/…', what: 'Your certificate’s own page: the QR code on it opens this. Anyone can see it is genuine.', signIn: 'No' },
 ]

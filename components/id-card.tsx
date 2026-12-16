@@ -1,19 +1,16 @@
 import { Dancing_Script } from 'next/font/google'
 import { BadgeCheck, BookOpen, Briefcase, CalendarDays, GraduationCap, Hash, Lightbulb, MapPin, UserRound, Users } from 'lucide-react'
 import { PrintButton } from '@/components/print-button'
-import { CARD } from '@/lib/id-card'
-
-export type IdCardData = { name: string; course: string; regNo: string; enrolledOn: string; validUntil: string; campus: string; photoUrl: string | null }
+import { CARD, cardDay as day, type IdCardData } from '@/lib/id-card'
 
 // the handwriting of "Transform Your Career"
 const script = Dancing_Script({ subsets: ['latin'], weight: '700', display: 'swap' })
 
 const BLUE = '#2f49c9', NAVY = '#1c2f8f', DEEP = '#16246e', INK = '#141a33', MUTED = '#6b7394'
-const day = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
 const PROMISE_ICONS = [GraduationCap, Lightbulb, Users, Briefcase]
 
-/** The student membership card, front and back, at its real size (85.6 × 54 mm, a bank-card blank). */
-export function IdCard({ v, verifyQr, followQr, backHref }: { v: IdCardData; verifyQr: string; followQr: string; backHref: string }) {
+/** The student membership card, front and back, at its real size (85.6 × 54 mm, a bank-card blank). Its PDF is drawn by lib/id-card-pdf.ts: change both. */
+export function IdCard({ v, verifyQr, followQr, backHref, pdfHref }: { v: IdCardData; verifyQr: string; followQr: string; backHref: string; pdfHref: string }) {
   const rows: [typeof UserRound, string, string][] = [
     [UserRound, 'Student Name', v.name], [BookOpen, 'Course', v.course], [Hash, 'Enrollment No.', v.regNo],
     [CalendarDays, 'Date of Enrollment', day(v.enrolledOn)], [BadgeCheck, 'Valid Until', day(v.validUntil)],
@@ -94,7 +91,7 @@ export function IdCard({ v, verifyQr, followQr, backHref }: { v: IdCardData; ver
           .idc-sheet { box-shadow: none; border-radius: 0; break-after: page; page-break-after: always; }
         }
       `}</style>
-      <div className="idc-bar no-print"><PrintButton label="Print the ID card" /><a className="back" href={backHref}>{backHref.startsWith("/?") ? "Back to my portal" : "Back to registrations"}</a></div>
+      <div className="idc-bar no-print"><PrintButton label="Print the ID card" pdfHref={pdfHref} /><a className="back" href={backHref}>{backHref.startsWith("/?") ? "Back to my portal" : "Back to registrations"}</a></div>
       <p className="idc-hint">Printed at the real card size (85.6 × 54 mm): the front on page 1, the back on page 2. In the print window choose the card printer, no margins, and keep &quot;Background graphics&quot; on.</p>
       <div className="idc-zoom">
         <div className="idc-sheet">

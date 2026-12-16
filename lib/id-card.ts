@@ -22,3 +22,9 @@ export const CARD = {
    */
   verifyPath: '/login',
 } as const
+
+/** What is printed of one student. photoUrl: the photo's address in the panel (null: none yet). */
+export type IdCardData = { name: string; course: string; regNo: string; enrolledOn: string; validUntil: string; campus: string; photoUrl: string | null }
+
+/** "05 Jan 2026" */
+export const cardDay = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
