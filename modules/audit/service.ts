@@ -77,15 +77,17 @@ export async function listLogs(tx: Tx, actor: Actor, opts: { query?: ListQuery; 
   const res = await tx.execute<{ id: string; at: Date; by: string | null; branch: string | null; action: string; entity: string; entity_id: string | null; before: unknown; after: unknown; ip: string | null; subject: string | null }>(sql`
     select a.id, a.at, u.name as by, b.code as branch, a.action, a.entity, a.entity_id, a.before, a.after, a.ip,
       case a.entity
-        when 'enquiry' then (select e.enquiry_no || ' · ' || trim(p.first_name || ' ' || coalesce(p.last_name, '')) from enquiries e join persons p on p.id = e.person_id where e.id::text = a.entity_id)
-        when 'call' then (select trim(p.first_name || ' ' || coalesce(p.last_name, '')) || ' · ' || p.phone from calls k join persons p on p.id = k.person_id where k.id::text = a.entity_id)
-        when 'registration' then (select r.reg_no from registrations r where r.id::text = a.entity_id)
-        when 'user' then (select x.name from users x where x.id::text = a.entity_id)
-        when 'branch' then (select x.code || ' — ' || x.name from branches x where x.id::text = a.entity_id)
-        when 'lead_category' then (select x.name from lead_categories x where x.id::text = a.entity_id)
-        when 'course' then (select x.title from courses x where x.id::text = a.entity_id)
+        when 'enquiry' then (select e.enquiry_no || ' · ' || trim(p.first_name || ' ' || coalesce(p.last_name, '')) from enquiries e join persons p on p.id = e.person_id where e.id = rec.id)
+        when 'call' then (select trim(p.first_name || ' ' || coalesce(p.last_name, '')) || ' · ' || p.phone from calls k join persons p on p.id = k.person_id where k.id = rec.id)
+        when 'registration' then (select r.reg_no from registrations r where r.id = rec.id)
+        when 'user' then (select x.name from users x where x.id = rec.id)
+        when 'branch' then (select x.code || ' — ' || x.name from branches x where x.id = rec.id)
+        when 'lead_category' then (select x.name from lead_categories x where x.id = rec.id)
+        when 'course' then (select x.title from courses x where x.id = rec.id)
       end as subject
     from audit_logs a left join users u on u.id = a.user_id left join branches b on b.id = a.branch_id
+      -- the record's id as an id, so each one is found by its key (a.entity_id is text: compared as text, every table was read in full)
+      cross join lateral (select case when a.entity_id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' then a.entity_id::uuid end as id) rec
     where ${where} order by a.at ${dir}, a.id desc limit ${opts.limit ?? 25} offset ${opts.offset ?? 0}`)
   const total = await tx.execute<{ n: number }>(sql`select count(*)::int as n from audit_logs a left join users u on u.id = a.user_id where ${where}`)
   return {

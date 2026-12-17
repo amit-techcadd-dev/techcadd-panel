@@ -5,7 +5,7 @@
 //   issue:    students whose course is complete and whose request accounts approved -> Issue; the requests still
 //             pending (waiting for accounts, or the course still running); and the issued ones.
 // Filters and search live in the address, so a view can be bookmarked.
-import { useEffect, useState, useTransition } from 'react'
+import { startTransition, useEffect, useState, useTransition } from 'react'
 import { usePathname } from 'next/navigation'
 import { AlertTriangle, Ban, CheckCircle2, FileBadge, Lock, Pencil, Printer, QrCode, RotateCcw, Search, Send, ShieldCheck, Wrench, X } from 'lucide-react'
 import { certificateForEditAction, editCertificateAction, requestPrintingAction } from '@/app/actions'
@@ -49,6 +49,9 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
   const path = usePathname()
   const notify = useNotify()
   const [pending, start] = useTransition()
+  // up to 300 students: the page arrives with the first 50 drawn (the screen's worth), the rest are drawn right after
+  const [shown, setShown] = useState(50)
+  useEffect(() => { startTransition(() => setShown(Infinity)) }, [])
   const [busy, setBusy] = useState<string | null>(null)
   const [rejecting, setRejecting] = useState<CertDeskRow | null>(null)
   const [revoking, setRevoking] = useState<CertDeskRow | null>(null)
@@ -165,7 +168,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
         <div className="table-scroll"><table>
           <thead><tr>{can.fix && <th style={{ width: 34 }}><input type="checkbox" aria-label="Select all not issued" checked={allPicked} disabled={!pickable.length} onChange={() => setPicked(allPicked ? new Set() : new Set(pickable.map((r) => r.registrationId)))} style={{ width: 'auto' }} /></th>}<th>Student</th><th>Course</th>{showBranch && <th>Branch</th>}<th>Joined</th><th>Course ends</th><th>Days remaining</th><th>Fees</th><th>Certificate</th><th>Next step</th></tr></thead>
           <tbody>
-            {d.rows.map((r) => {
+            {d.rows.slice(0, shown).map((r) => {
               const s = STAGE[r.stage]
               const ready = r.stage === 'approved' && r.courseComplete
               return (

@@ -15,3 +15,12 @@ export async function withHashJoins<T>(tx: Tx, fn: () => Promise<T>): Promise<T>
     await tx.execute(sql`set local enable_nestloop = on`)
   }
 }
+
+/**
+ * The certificate eligibility of each student of a SHORT list (registration alias `r`), as `alias`: looked up student by
+ * student through the key. Joined the plain way (on e.registration_id = r.id) the view is worked out for every student of
+ * the database first and then compared with each listed one. `offset 0` is what keeps the planner from turning it back
+ * into that join. For a whole list use the plain join inside withHashJoins.
+ */
+export const eligibilityOf = (alias: 'e' | 'el') =>
+  sql`left join lateral (select v.* from v_certificate_eligibility v where v.registration_id = r.id offset 0) ${sql.raw(alias)} on true`

@@ -8,7 +8,7 @@ import { assertCan, can } from '@/lib/auth/permissions'
 import { certHash, certificateSigned, hashMatches } from '@/lib/certificate-hash'
 import { branches, certificateRequests, certificates, courses, departments, lookups, persons, registrations } from '@/lib/db/schema'
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
-import { withHashJoins } from '@/lib/db/hash-joins'
+import { eligibilityOf, withHashJoins } from '@/lib/db/hash-joins'
 import { nextCertNo } from '@/lib/numbering'
 import { cleanSignature } from '@/lib/signature-clean'
 import { authorisedSignatureInfo, getSignatureChoice, signatureImage } from '@/modules/catalog/categories'
@@ -234,25 +234,29 @@ export type CertOverviewRow = {
   branch: string | null
 }
 
+const LAST_REQUEST = sql`left join lateral (select q.id, q.status, q.fee_cleared_at is not null as cleared from certificate_requests q where q.registration_id = r.id order by q.requested_at desc, (q.status = 'pending') desc limit 1) rq on true`
+const LAST_CERTIFICATE = sql`left join lateral (select x.* from certificates x where x.registration_id = r.id order by x.is_revoked, x.issued_at desc limit 1) ce on true`
 const CERT_FROM = sql`
     from registrations r
     join persons p on p.id = r.person_id
     join departments d on d.id = r.department_id
     left join courses c on c.id = r.course_id
-    join v_certificate_eligibility e on e.registration_id = r.id
-    left join lateral (select q.id, q.status, q.fee_cleared_at is not null as cleared from certificate_requests q where q.registration_id = r.id order by q.requested_at desc, (q.status = 'pending') desc limit 1) rq on true
-    left join lateral (select x.* from certificates x where x.registration_id = r.id order by x.is_revoked, x.issued_at desc limit 1) ce on true
+    ${eligibilityOf('e')}
+    ${LAST_REQUEST}
+    ${LAST_CERTIFICATE}
     left join lateral (select i.offer_issued_at, i.completed_at, i.status, i.wants_offer from internships i where i.registration_id = r.id and i.status <> 'cancelled' order by i.created_at desc limit 1) it on true`
 
 export const ELIGIBLE = sql`(e.registration_status in ('active', 'completed') and e.fee_balance <= 0 and e.sessions_total > 0 and e.attendance_pct >= e.min_attendance_pct and e.capstone_ok and e.course_ended and e.syllabus_done)`
 
 const CERT_SORTS: Record<string, string> = {
   name: "lower(trim(p.first_name || ' ' || coalesce(p.last_name, '')))", reg: 'r.reg_no', attendance: 'e.attendance_pct',
-  enrolled: 'r.enrollment_date', balance: 'e.fee_balance',
+  enrolled: 'r.enrollment_date', balance: 'fb.balance',
 }
 
 /**
- * One page of registrations with eligibility (from the view) + latest request + certificate. ONE query, however many students.
+ * One page of registrations with eligibility (from the view) + latest request + certificate. First which students are on the
+ * page (only what the filters and the order look at), then everything about those few: working eligibility out (fees,
+ * attendance, syllabus) for a whole branch to show 25 of them took 5 seconds.
  * Filters (query.f): cert (eligible|blocked|pending|issued|revoked), status (registration), dept. Date range = enrolment date.
  * Sort: name, reg, attendance, enrolled, balance.
  */
@@ -283,7 +287,20 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
   if (range) parts.push(range)
   const where = sql.join(parts, sql` and `)
   const order = sql.raw(Object.hasOwn(CERT_SORTS, c.sort) ? `${CERT_SORTS[c.sort]} ${c.dir} nulls last, r.id` : 'r.created_at desc, r.id')
-  const res = await withHashJoins(tx, () => tx.execute<EligibilityRow & {
+  // what picking the students reads besides the student: the request, the certificate, the eligibility
+  const byElig = cert === 'eligible' || cert === 'blocked' || c.sort === 'attendance'
+  const byBalance = c.sort === 'balance'
+  const pickFrom = sql`
+    from registrations r
+    join persons p on p.id = r.person_id
+    ${byElig ? sql`join v_certificate_eligibility e on e.registration_id = r.id` : sql``}
+    ${byBalance ? sql`join v_fee_balance fb on fb.registration_id = r.id` : sql``}
+    ${cert || c.like ? sql`${LAST_REQUEST} ${LAST_CERTIFICATE}` : sql``}`
+  const ids = (await withHashJoins(tx, () => tx.execute<{ id: string }>(sql`
+    select r.id ${pickFrom} join departments d on d.id = r.department_id where ${where}
+    order by ${order} limit ${opts.limit ?? 25} offset ${opts.offset ?? 0}`))).rows.map((r) => r.id)
+  const idList = `{${ids.join(',')}}`
+  const res = await tx.execute<EligibilityRow & {
     id: string; reg_no: string; name: string; course: string; req_id: string | null; req_status: string | null; req_cleared: boolean | null
     cert_id: string | null; cert_no: string | null; hash: string | null; revoked: boolean | null; user_id: string | null; login_active: boolean | null; email: string | null
     joined: string; ends: string | null; project_certificate: boolean; internship_offer: boolean; internship_completion: boolean
@@ -308,26 +325,23 @@ export async function certificatePage(tx: Tx, actor: Actor, opts: { q?: string; 
       -- why it is on hold / discontinued (the remark given with the latest change to the current status)
       case when r.status in ('on_hold', 'discontinued') then (select e2.note from registration_events e2 where e2.registration_id = r.id and e2.to_status = r.status and e2.from_status is distinct from e2.to_status order by e2.at desc limit 1) end as status_note
     ${CERT_FROM}
-    where ${where}
-    order by ${order}
-    limit ${opts.limit ?? 25} offset ${opts.offset ?? 0}`))
-  // The count only needs the eligibility/request/certificate joins when a filter looks at them.
-  const light = !cert && !c.like
+    where r.id = any(${idList}::uuid[])
+    order by array_position(${idList}::uuid[], r.id)`)
   const valid = sql`exists (select 1 from certificates x where x.registration_id = r.id and not x.is_revoked)`
-  const [counted] = (await withHashJoins(tx, () => tx.execute<{ n: number; eligible?: number; awaiting?: number; issued?: number }>(opts.summary
-    // summary: the same count also recounts the Students cards (Summaries['students']) for this search and these filters
-    ? sql`select count(*)::int as n,
-        count(*) filter (where ${ELIGIBLE} and not ${valid})::int as eligible,
+  const [counted] = (await withHashJoins(tx, () => tx.execute<{ n: number; awaiting?: number; issued?: number }>(sql`select count(*)::int as n
+      ${opts.summary ? sql`,
         count(*) filter (where not ${valid} and exists (select 1 from certificate_requests q where q.registration_id = r.id and q.status = 'pending'))::int as awaiting,
-        count(*) filter (where ${valid})::int as issued
-      ${CERT_FROM} where ${where}`
-    : light
-      ? sql`select count(*)::int as n from registrations r join persons p on p.id = r.person_id where ${where}`
-      : sql`select count(*)::int as n ${CERT_FROM} where ${where}`))).rows
+        count(*) filter (where ${valid})::int as issued` : sql``}
+      ${pickFrom} where ${where}`))).rows
+  // summary: the same count also recounts the Students cards (Summaries['students']) for this search and these filters;
+  // "eligible" works eligibility out, so only for the students who could be: studying or completed, no certificate yet
+  const eligible = !opts.summary ? 0 : Number((await withHashJoins(tx, () => tx.execute<{ n: number }>(sql`select count(*)::int as n
+      ${pickFrom} ${byElig ? sql`` : sql`join v_certificate_eligibility e on e.registration_id = r.id`}
+      where ${where} and r.status in ('active', 'completed') and not ${valid} and ${ELIGIBLE}`))).rows[0]?.n ?? 0)
   const n = Number(counted.n)
   return {
     total: n,
-    ...(opts.summary ? { summary: { total: n, eligible: Number(counted.eligible ?? 0), awaiting: Number(counted.awaiting ?? 0), issued: Number(counted.issued ?? 0) } } : {}),
+    ...(opts.summary ? { summary: { total: n, eligible, awaiting: Number(counted.awaiting ?? 0), issued: Number(counted.issued ?? 0) } } : {}),
     rows: res.rows.map((r) => ({
       registrationId: r.id, regNo: r.reg_no, name: r.name, course: r.course, status: r.registration_status, statusNote: r.status_note,
       // the fee amount only with "See their fees": otherwise 1 when something is due (the reasons just say "Fees pending")

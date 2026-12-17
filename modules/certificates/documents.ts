@@ -8,6 +8,7 @@
 // the branch; head office sees every branch (or the one picked in the sidebar).
 import { sql, type SQL } from 'drizzle-orm'
 import { assertCan, can } from '@/lib/auth/permissions'
+import { eligibilityOf, withHashJoins } from '@/lib/db/hash-joins'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 
 export type CertStage = 'none' | 'waiting' | 'approved' | 'rejected' | 'issued' | 'revoked'
@@ -69,49 +70,64 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: CertDeskQuery): P
   const ready = sql`(${stageSql} = 'approved' and ${complete})`
   // asked for, not issued yet and not ready either: accounts still has to approve, or the course is still running
   const pending = sql`(${stageSql} = 'waiting' or (${stageSql} = 'approved' and not ${complete}))`
-  const where: SQL[] = [
-    sql`(${b}::uuid is null or r.branch_id = ${b}::uuid)`,
-    sql`r.status in ('active', 'completed', 'on_hold')`,
-  ]
-  if (like) where.push(sql`(p.first_name || ' ' || coalesce(p.last_name, '') ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like})`)
-  if (q.list === 'issue') where.push(sql`${stageSql} in ('issued', 'revoked', 'approved', 'waiting')`)
+  // the branch's students in this list, before any search or filter (the filters' choices and the cards' "all" count these)
+  const scope = sql`(${b}::uuid is null or r.branch_id = ${b}::uuid) and r.status in ('active', 'completed', 'on_hold')
+    ${q.list === 'issue' ? sql`and ${stageSql} in ('issued', 'revoked', 'approved', 'waiting')` : sql``}`
+  const found = like ? sql`(p.first_name || ' ' || coalesce(p.last_name, '') ilike ${like} or p.phone ilike ${like} or r.reg_no ilike ${like})` : sql`true`
   // the course-completion tabs: courses ending this calendar month, next month, or all
   const thisMonth = sql`(r.expected_end_date >= date_trunc('month', ${q.today}::date) and r.expected_end_date < date_trunc('month', ${q.today}::date) + interval '1 month')`
   const nextMonth = sql`(r.expected_end_date >= date_trunc('month', ${q.today}::date) + interval '1 month' and r.expected_end_date < date_trunc('month', ${q.today}::date) + interval '2 months')`
-  const all = sql.join(where, sql` and `)
-  if (q.period === 'this') where.push(thisMonth)
-  if (q.period === 'next') where.push(nextMonth)
-  const base = sql.join(where, sql` and `)
+  const inPeriod = q.period === 'this' ? thisMonth : q.period === 'next' ? nextMonth : sql`true`
 
-  const filters: SQL[] = [base]
+  const filters: SQL[] = []
   if (q.stage && ['none', 'waiting', 'approved', 'rejected', 'issued', 'revoked'].includes(q.stage)) filters.push(sql`${stageSql} = ${q.stage}`)
   if (q.stage === 'ready') filters.push(ready)
   if (q.stage === 'pending') filters.push(pending)
-  if (q.fee === 'due') filters.push(sql`coalesce(fb.balance, 0) > 0`)
-  if (q.fee === 'clear') filters.push(sql`coalesce(fb.balance, 0) <= 0`)
+  if (q.fee === 'due') filters.push(sql`coalesce(fl.balance, 0) > 0`)
+  if (q.fee === 'clear') filters.push(sql`coalesce(fl.balance, 0) <= 0`)
   // the issue date as printed (a corrected one, else the day it was issued, India time): only issued certificates match
   const issuedOn = sql`coalesce(ce.issued_on, (ce.issued_at at time zone 'Asia/Kolkata')::date)`
   if (q.from && DAY.test(q.from)) filters.push(sql`ce.id is not null and ${issuedOn} >= ${q.from}::date`)
   if (q.to && DAY.test(q.to)) filters.push(sql`ce.id is not null and ${issuedOn} <= ${q.to}::date`)
   if (q.course && UUID.test(q.course)) filters.push(sql`r.course_id = ${q.course}::uuid`)
   if (q.dept && UUID.test(q.dept)) filters.push(sql`r.department_id = ${q.dept}::uuid`)
-  const filtered = sql.join(filters, sql` and `)
 
-  const FROM = sql`
-    from registrations r
-    join persons p on p.id = r.person_id
-    join branches br on br.id = r.branch_id
-    left join courses co on co.id = r.course_id
-    left join v_fee_balance fb on fb.registration_id = r.id
-    left join v_certificate_eligibility el on el.registration_id = r.id
-    left join lateral (select x.* from certificate_requests x where x.registration_id = r.id order by x.requested_at desc, (x.status = 'pending') desc limit 1) rq on true
-    left join users rb on rb.id = rq.requested_by
-    left join users cb on cb.id = rq.fee_cleared_by
-    left join lateral (select x.* from certificates x where x.registration_id = r.id order by x.is_revoked, x.issued_at desc limit 1) ce on true
-    left join users vb on vb.id = ce.revoked_by
-    left join users ib on ib.id = ce.issued_by
-    left join users pqb on pqb.id = ce.print_requested_by
-    left join lateral (select max(x.printed_at)::text as at from certificate_prints x where x.certificate_id = ce.id and x.kind = 'course') pr on true`
+  // The list, its counts, the cards and the filters' choices in ONE pass over the branch's students: each table is read
+  // once (the latest request, the certificate, the balance of every student), where five queries used to work all of it
+  // out again, eligibility included (1.5 s for a branch, 7 s for all). What a row shows is read after, for the rows shown.
+  // A missing date or fact counts as "no", as `count(*) filter` and `where` take it.
+  const yes = (cond: SQL) => sql`coalesce(${cond}, false)`
+  const picked = like || q.period === 'this' || q.period === 'next' || filters.length > 0
+  const kinds: [CardKey, SQL][] = [
+    ['none', sql`stage = 'none'`], ['waiting', sql`stage = 'waiting'`], ['approved', sql`stage = 'approved'`], ['issued', sql`stage = 'issued'`], ['revoked', sql`stage = 'revoked'`],
+    ['due', sql`due`], ['ready', sql`ready`], ['pending', sql`pending`],
+  ]
+  const n = (as: string, cond: SQL) => sql`count(*) filter (where ${cond})::int as ${sql.identifier(as)}`
+  const inBase = sql`found and in_period`
+  const [c] = (await withHashJoins(tx, () => tx.execute<Record<string, number> & { ids: string[] | null; courses: { id: string; title: string }[] | null; departments: { id: string; name: string }[] | null }>(sql`
+    with s as materialized (
+      select r.id, r.course_id, r.department_id, ${stageSql} as stage, coalesce(fl.balance, 0) > 0 as due, ${yes(ready)} as ready, ${yes(pending)} as pending,
+        ${yes(found)} as found, ${yes(inPeriod)} as in_period, ${yes(thisMonth)} as this_month, ${yes(nextMonth)} as next_month,
+        ${filters.length ? yes(sql`(${sql.join(filters, sql` and `)})`) : sql`true`} as kept,
+        r.expected_end_date as ends, coalesce(ce.issued_at, rq.requested_at, r.created_at) as latest
+      from registrations r
+      join persons p on p.id = r.person_id
+      left join (select x.registration_id, sum(x.amount) as balance from fee_ledger x group by 1) fl on fl.registration_id = r.id
+      left join (select distinct on (x.registration_id) x.* from certificate_requests x order by x.registration_id, x.requested_at desc, (x.status = 'pending') desc) rq on rq.registration_id = r.id
+      left join (select distinct on (x.registration_id) x.* from certificates x order by x.registration_id, x.is_revoked, x.issued_at desc) ce on ce.registration_id = r.id
+      where ${scope}
+    )
+    select ${n('total', inBase)}, ${n('none', sql`${inBase} and stage = 'none'`)}, ${n('waiting', sql`${inBase} and stage = 'waiting'`)}, ${n('approved', sql`${inBase} and stage = 'approved'`)},
+      ${n('rejected', sql`${inBase} and stage = 'rejected'`)}, ${n('issued', sql`${inBase} and stage = 'issued'`)}, ${n('revoked', sql`${inBase} and stage = 'revoked'`)},
+      ${n('due', sql`${inBase} and due`)}, ${n('clear', sql`${inBase} and not due`)}, ${n('ready', sql`${inBase} and ready`)}, ${n('pending', sql`${inBase} and pending`)},
+      ${n('all', sql`found`)}, ${n('this_month', sql`found and this_month`)}, ${n('next_month', sql`found and next_month`)},
+      ${sql.join(kinds.flatMap(([k, cond]) => [n(`now_${k}`, sql`${inBase} and kept and ${cond}`), n(`all_${k}`, cond)]), sql`, `)},
+      (select array_agg(o.id order by o.nr) from (select id, row_number() over (order by ${q.list === 'issue' ? sql`(case when ready then 0 when pending then 1 else 2 end),` : sql``} ${q.period ? sql`ends asc,` : sql``} latest desc, id) as nr
+        from s where ${inBase} and kept order by nr limit ${LIMIT}) o) as ids,
+      (select json_agg(json_build_object('id', co.id, 'title', co.title) order by co.title, co.id) from courses co where co.id in (select course_id from s)) as courses,
+      (select json_agg(json_build_object('id', d.id, 'name', d.name) order by d.name, d.id) from departments d where d.id in (select department_id from s)) as departments
+    from s`))).rows
+  const ids = `{${(c?.ids ?? []).join(',')}}`
 
   const rows = (await tx.execute<Record<string, unknown>>(sql`
     select r.id, r.reg_no, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, p.phone,
@@ -125,55 +141,37 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: CertDeskQuery): P
       ce.id as certificate_id, ce.cert_no, ce.issued_at::text as issued_at, ce.verification_hash, ib.name as issued_by,
       ce.is_revoked, ce.revoked_reason, ce.revoked_at::text as revoked_at, (ce.locked_at is not null) as locked, ce.print_requested_at::text as print_requested_at, pqb.name as print_requested_by, vb.name as revoked_by, pr.at as printed_at,
       r.status::text as reg_status, el.sessions_total, el.attendance_pct, el.min_attendance_pct, el.capstone_ok, el.syllabus_done, el.syllabus_covered, el.syllabus_total
-    ${FROM} where ${filtered}
-    order by ${q.list === 'issue' ? sql`(case when ${ready} then 0 when ${pending} then 1 else 2 end),` : sql``} ${q.period ? sql`r.expected_end_date asc,` : sql``} coalesce(ce.issued_at, rq.requested_at, r.created_at) desc
-    limit ${LIMIT}`)).rows
+    from registrations r
+    join persons p on p.id = r.person_id
+    join branches br on br.id = r.branch_id
+    left join courses co on co.id = r.course_id
+    left join lateral (select v.* from v_fee_balance v where v.registration_id = r.id offset 0) fb on true
+    ${eligibilityOf('el')}
+    left join lateral (select x.* from certificate_requests x where x.registration_id = r.id order by x.requested_at desc, (x.status = 'pending') desc limit 1) rq on true
+    left join users rb on rb.id = rq.requested_by
+    left join users cb on cb.id = rq.fee_cleared_by
+    left join lateral (select x.* from certificates x where x.registration_id = r.id order by x.is_revoked, x.issued_at desc limit 1) ce on true
+    left join users vb on vb.id = ce.revoked_by
+    left join users ib on ib.id = ce.issued_by
+    left join users pqb on pqb.id = ce.print_requested_by
+    left join lateral (select max(x.printed_at)::text as at from certificate_prints x where x.certificate_id = ce.id and x.kind = 'course') pr on true
+    where r.id = any(${ids}::uuid[]) order by array_position(${ids}::uuid[], r.id)`)).rows
 
-  const [c] = (await tx.execute<Record<string, number>>(sql`
-    select count(*)::int as total,
-      count(*) filter (where ${stageSql} = 'none')::int as none, count(*) filter (where ${stageSql} = 'waiting')::int as waiting,
-      count(*) filter (where ${stageSql} = 'approved')::int as approved, count(*) filter (where ${stageSql} = 'rejected')::int as rejected,
-      count(*) filter (where ${stageSql} = 'issued')::int as issued, count(*) filter (where ${stageSql} = 'revoked')::int as revoked,
-      count(*) filter (where coalesce(fb.balance, 0) > 0)::int as due, count(*) filter (where coalesce(fb.balance, 0) <= 0)::int as clear,
-      count(*) filter (where ${ready})::int as ready, count(*) filter (where ${pending})::int as pending
-    ${FROM} where ${base}`)).rows
-  const [t] = (await tx.execute<Record<string, number>>(sql`
-    select count(*)::int as all, count(*) filter (where ${thisMonth})::int as this_month, count(*) filter (where ${nextMonth})::int as next_month
-    ${FROM} where ${all}`)).rows
   const num = (v: unknown) => Number(v ?? 0)
   const money = can(actor, 'money', 'registration')
 
   // The cards: with a search, tab or filter on, counted for exactly what the list shows, next to the number without any
-  // (the branch and this list only). One query, both sets.
-  let cards: CertDesk['cards']
-  if (like || q.period === 'this' || q.period === 'next' || filters.length > 1) {
-    const kinds: [CardKey, SQL][] = [
-      ['none', sql`${stageSql} = 'none'`], ['waiting', sql`${stageSql} = 'waiting'`], ['approved', sql`${stageSql} = 'approved'`],
-      ['issued', sql`${stageSql} = 'issued'`], ['revoked', sql`${stageSql} = 'revoked'`], ['due', sql`coalesce(fb.balance, 0) > 0`], ['ready', ready], ['pending', pending],
-    ]
-    const scope = sql.join(where.slice(0, 2).concat(q.list === 'issue' ? [sql`${stageSql} in ('issued', 'revoked', 'approved', 'waiting')`] : []), sql` and `)
-    const cols = sql.join(kinds.flatMap(([k, cond]) => [
-      sql`count(*) filter (where ${filtered} and ${cond})::int as ${sql.identifier(`now_${k}`)}`,
-      sql`count(*) filter (where ${cond})::int as ${sql.identifier(`all_${k}`)}`,
-    ]), sql`, `)
-    const [k] = (await tx.execute<Record<string, number>>(sql`select ${cols} ${FROM} where ${scope}`)).rows
-    const pick = (p: 'now' | 'all') => Object.fromEntries(kinds.map(([key]) => [key, num(k?.[`${p}_${key}`])])) as Record<CardKey, number>
-    cards = { filtered: pick('now'), all: pick('all') }
-  }
-
+  // (the branch and this list only).
+  const pick = (p: 'now' | 'all') => Object.fromEntries(kinds.map(([key]) => [key, num(c?.[`${p}_${key}`])])) as Record<CardKey, number>
+  const cards: CertDesk['cards'] = picked ? { filtered: pick('now'), all: pick('all') } : undefined
   // the courses and departments of the students in this list (branch and list only), for the filters
-  const opts = (await tx.execute<{ kind: string; id: string; label: string }>(sql`
-    select distinct 'course' as kind, co.id::text as id, co.title as label ${FROM} where ${sql.join(where.slice(0, 2).concat(q.list === 'issue' ? [sql`${stageSql} in ('issued', 'revoked', 'approved', 'waiting')`] : []), sql` and `)} and co.id is not null
-    union
-    select distinct 'dept', d.id::text, d.name ${FROM} join departments d on d.id = r.department_id where ${sql.join(where.slice(0, 2).concat(q.list === 'issue' ? [sql`${stageSql} in ('issued', 'revoked', 'approved', 'waiting')`] : []), sql` and `)}
-    order by 3`)).rows
-  const options = { courses: opts.filter((o) => o.kind === 'course').map((o) => ({ id: o.id, title: o.label })), departments: opts.filter((o) => o.kind === 'dept').map((o) => ({ id: o.id, name: o.label })) }
+  const options = { courses: c?.courses ?? [], departments: c?.departments ?? [] }
 
   return {
     feesHidden: !money,
     cards, options,
     total: num(c?.total),
-    counts: { none: num(c?.none), waiting: num(c?.waiting), approved: num(c?.approved), rejected: num(c?.rejected), issued: num(c?.issued), revoked: num(c?.revoked), due: num(c?.due), clear: num(c?.clear), ready: num(c?.ready), pending: num(c?.pending), thisMonth: num(t?.this_month), nextMonth: num(t?.next_month), all: num(t?.all) },
+    counts: { none: num(c?.none), waiting: num(c?.waiting), approved: num(c?.approved), rejected: num(c?.rejected), issued: num(c?.issued), revoked: num(c?.revoked), due: num(c?.due), clear: num(c?.clear), ready: num(c?.ready), pending: num(c?.pending), thisMonth: num(c?.this_month), nextMonth: num(c?.next_month), all: num(c?.all) },
     rows: rows.map((r): CertDeskRow => {
       const balance = num(r.balance)
       const blockers: string[] = []

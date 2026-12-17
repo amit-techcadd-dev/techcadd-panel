@@ -573,16 +573,19 @@ function dueMonth(c: ReturnType<typeof cleanQuery>): SQL | null {
   return null
 }
 
+// `offset 0`: looked up student by student (through the index), never worked out for every student and then compared
+const FEE_BALANCE = sql`join lateral (select v.* from v_fee_balance v where v.registration_id = r.id offset 0) b on true`
+const NEXT_DUE = sql`left join lateral (
+      select i.due_date, i.amount from installments i
+      where i.registration_id = r.id and i.status = 'scheduled' order by i.due_date limit 1
+    ) nx on true`
 const FEES_FROM = sql`
     from registrations r
     join persons p on p.id = r.person_id
     join departments d on d.id = r.department_id
     left join courses c on c.id = r.course_id
-    join v_fee_balance b on b.registration_id = r.id
-    left join lateral (
-      select i.due_date, i.amount from installments i
-      where i.registration_id = r.id and i.status = 'scheduled' order by i.due_date limit 1
-    ) nx on true`
+    ${FEE_BALANCE}
+    ${NEXT_DUE}`
 
 /**
  * Filters (query.f): balance (due|cleared|overdue|dead), status (registration), dept. Date range = next installment due date.
@@ -609,7 +612,16 @@ function feesWhere(query: ListQuery) {
   const month = dueMonth(c)
   // as the Due in cards count them: students still studying (active / on hold)
   if (month) parts.push(sql`r.status in ('active', 'on_hold') and exists (select 1 from installments i where i.registration_id = r.id and i.status = 'scheduled' and ${month})`)
-  return { c, where: sql.join(parts, sql` and `) }
+  // which students match: the balance and the next installment are worked out for all of them only when a filter (or the
+  // order) looks at them
+  const byBalance = !!bal || ['balance', 'paid', 'total'].includes(c.sort), byDue = bal === 'overdue' || !!range || !!month || c.sort === 'due'
+  const from = sql`
+    from registrations r
+    join persons p on p.id = r.person_id
+    join departments d on d.id = r.department_id
+    ${byBalance ? FEE_BALANCE : sql``}
+    ${byDue ? NEXT_DUE : sql``}`
+  return { c, from, where: sql.join(parts, sql` and `) }
 }
 
 const FEE_SORTS: Record<string, string> = {
@@ -619,11 +631,14 @@ const FEE_SORTS: Record<string, string> = {
 
 export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number; query?: ListQuery } = {}): Promise<FeeRow[]> {
   assertCan(actor, 'read', 'fee')
-  const { c, where } = feesWhere({ ...opts.query, q: opts.query?.q ?? opts.q })
+  const { c, from, where } = feesWhere({ ...opts.query, q: opts.query?.q ?? opts.q })
   const month = dueMonth(c)
   const order = Object.hasOwn(FEE_SORTS, c.sort)
-    ? sql.raw(`${FEE_SORTS[c.sort]} ${c.dir} nulls last, r.created_at desc`)
-    : month ? sql`nx.due_date nulls last, r.created_at desc` : sql`r.created_at desc` // newest first; a "Due in" month lists by due date
+    ? sql.raw(`${FEE_SORTS[c.sort]} ${c.dir} nulls last, r.created_at desc, r.id`)
+    : month ? sql`nx.due_date nulls last, r.created_at desc, r.id` : sql`r.created_at desc, r.id` // newest first; a "Due in" month lists by due date
+  // first which students are on the page, then everything about those few
+  const picked = (await tx.execute<{ id: string }>(sql`select r.id ${from} where ${where} order by ${order} limit ${opts.limit ?? 100} offset ${opts.offset ?? 0}`)).rows
+  const ids = `{${picked.map((r) => r.id).join(',')}}`
   const res = await tx.execute<{
     registration_id: string; reg_no: string; name: string; phone: string; course: string; status: string
     charged: number; discounted: number; paid: number; balance: number
@@ -638,9 +653,8 @@ export async function listFees(tx: Tx, actor: Actor, opts: { q?: string; limit?:
       coalesce(r.joining_date, r.enrollment_date)::text as course_start, r.expected_end_date::text as course_end,
       ${month ? sql`(select sum(i.amount)::bigint from installments i where i.registration_id = r.id and i.status = 'scheduled' and ${month})` : sql`null::bigint`} as month_due
     ${FEES_FROM}
-    where ${where}
-    order by ${order}
-    limit ${opts.limit ?? 100} offset ${opts.offset ?? 0}`)
+    where r.id = any(${ids}::uuid[])
+    order by array_position(${ids}::uuid[], r.id)`)
   return res.rows.map((r) => ({
     registrationId: r.registration_id, regNo: r.reg_no, name: r.name, phone: r.phone, course: r.course, status: r.status,
     charged: r.charged, discounted: r.discounted, paid: r.paid, balance: r.balance,
@@ -763,9 +777,9 @@ export type FeesSummary = Summaries['fees']
 /** summary: also recount the Fees cards for this search and these filters (same count query; read fee is checked in listFees). */
 export async function listFeesPage(tx: Tx, actor: Actor, opts: { q?: string; limit?: number; offset?: number; query?: ListQuery; summary?: boolean } = {}): Promise<{ rows: FeeRow[]; total: number; summary?: FeesSummary }> {
   const rows = await listFees(tx, actor, opts)
-  const { where } = feesWhere({ ...opts.query, q: opts.query?.q ?? opts.q })
+  const { where, from } = feesWhere({ ...opts.query, q: opts.query?.q ?? opts.q })
   if (!opts.summary) {
-    const [{ n }] = (await tx.execute<{ n: number }>(sql`select count(*)::int as n ${FEES_FROM} where ${where}`)).rows
+    const [{ n }] = (await tx.execute<{ n: number }>(sql`select count(*)::int as n ${from} where ${where}`)).rows
     return { rows, total: n }
   }
   // as summaries() counts them: collected = live payments; pending / dead = what live / discontinued students still owe;
