@@ -177,12 +177,15 @@ export async function myHome(tx: Tx, actor: Actor): Promise<HomeSection[]> {
     ] })
   }
   if (can(actor, 'read', 'fee')) {
-    const r = await one(sql`select
+    const r = await one(sql`
+      with owed as (select coalesce(sum(v.balance) filter (where v.balance > 0 and rg.status <> 'discontinued'), 0)::bigint as pending,
+          coalesce(sum(v.balance) filter (where v.balance > 0 and rg.status = 'discontinued'), 0)::bigint as dead
+        from v_fee_balance v join registrations rg on rg.id = v.registration_id where ${actor.role === 'super_admin' && !actor.branchId} or v.branch_id = ${actor.branchId})
+      select
         (select coalesce(sum(amount), 0) from v_live_payments where paid_at::date = current_date
            and (${actor.role === 'super_admin' && !actor.branchId} or branch_id = ${actor.branchId}))::bigint as today,
         (select count(*) from v_dues where days_overdue > 0 and registration_id in (select id from registrations where status in ('active', 'on_hold')) and (${actor.role === 'super_admin' && !actor.branchId} or branch_id = ${actor.branchId}))::int as overdue,
-        (select coalesce(sum(v.balance) filter (where v.balance > 0 and rg.status <> 'discontinued'), 0) from v_fee_balance v join registrations rg on rg.id = v.registration_id where ${actor.role === 'super_admin' && !actor.branchId} or v.branch_id = ${actor.branchId})::bigint as pending,
-        (select coalesce(sum(v.balance) filter (where v.balance > 0 and rg.status = 'discontinued'), 0) from v_fee_balance v join registrations rg on rg.id = v.registration_id where ${actor.role === 'super_admin' && !actor.branchId} or v.branch_id = ${actor.branchId})::bigint as dead`)
+        (select pending from owed) as pending, (select dead from owed) as dead`)
     out.push({ title: 'Fees', tiles: [
       { label: 'Collected today', value: inr(n(r.today)), tone: 'green', goTo: 'Fees' },
       { label: 'Installments overdue', value: String(n(r.overdue)), tone: n(r.overdue) ? 'red' : 'green', goTo: 'Fees' },

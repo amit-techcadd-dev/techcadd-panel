@@ -12,6 +12,7 @@
 //   - the Online Academic Manager: the online batches of every branch, and the batches they teach themselves
 //   - head office: every batch of the branch they work in (all branches when none)
 // The database rules still limit every row to what the person may see.
+import { eligibilityOf } from '@/lib/db/hash-joins'
 import { sql, type SQL } from 'drizzle-orm'
 import { can } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
@@ -80,16 +81,22 @@ export async function teachingDash(tx: Tx, actor: Actor): Promise<TeachDash> {
   // 2. the last 7 days: class days (not holidays) with students and no attendance
   const from = addDaysIST(today, -7), until = addDaysIST(today, -1)
   const missed = (await tx.execute<{ batch_id: string; batch: string; trainer: string | null; day: string; mine: boolean }>(sql`
-    with sb as (${sb})
-    select sb.id as batch_id, sb.name as batch, u.name as trainer, d::date::text as day, ${mineOf} as mine
-    from sb left join users u on u.id = sb.trainer_id
-    cross join generate_series(${from}::date, ${until}::date, interval '1 day') d
-    where extract(isodow from d)::int = any(coalesce(sb.days, '{}'))
-      and d::date >= greatest(coalesce(sb.start_date, sb.created_at::date), sb.created_at::date)
-      and exists (select 1 from batch_members m join registrations r on r.id = m.registration_id where m.batch_id = sb.id and r.status = 'active' and m.joined_at::date <= d::date)
-      and not exists (select 1 from class_sessions s join attendance a on a.session_id = s.id where s.batch_id = sb.id and s.session_date = d::date)
-      and app_class_holiday(sb.id, d::date) is null
-    order by d desc, sb.name limit 40`)).rows
+    with sb as materialized (${sb}),
+    -- worked out once for all the batches: from which day each has an active student, and the days already marked
+    began as (select m.batch_id, min(m.joined_at::date) as on_day from batch_members m join registrations r on r.id = m.registration_id
+      where r.status = 'active' and m.batch_id in (select id from sb) group by 1),
+    done as (select s.batch_id, s.session_date from class_sessions s where s.session_date between ${from}::date and ${until}::date
+      and exists (select 1 from attendance a where a.session_id = s.id)),
+    -- newest first, so the holiday check (last, it is the dear one) stops at the 40 shown
+    due as (select sb.id, sb.name, sb.trainer_id, d::date as day
+      from sb join began on began.batch_id = sb.id cross join generate_series(${from}::date, ${until}::date, interval '1 day') d
+      where extract(isodow from d)::int = any(coalesce(sb.days, '{}'))
+        and d::date >= greatest(coalesce(sb.start_date, sb.created_at::date), sb.created_at::date, began.on_day)
+        and not exists (select 1 from done where done.batch_id = sb.id and done.session_date = d::date)
+      order by d desc, sb.name offset 0)
+    select sb.id as batch_id, sb.name as batch, u.name as trainer, sb.day::text as day, ${mineOf} as mine
+    from (select * from due where app_class_holiday(due.id, due.day) is null order by due.day desc, due.name limit 40) sb left join users u on u.id = sb.trainer_id
+    order by sb.day desc, sb.name`)).rows
 
   // 3. students who need a batch (active, in no running batch) and batches that need a trainer: the manager's work
   let noBatch: TeachDash['noBatch'] = null
@@ -114,14 +121,21 @@ export async function teachingDash(tx: Tx, actor: Actor): Promise<TeachDash> {
 
   // 4. absent the last 3 classes marked for them (not on leave), still active
   const absent = (await tx.execute<{ registration_id: string; name: string; reg_no: string; batch_id: string; batch: string; trainer: string | null; last: string; mine: boolean }>(sql`
-    with sb as (${sb})
-    select r.id as registration_id, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, r.reg_no, sb.id as batch_id, sb.name as batch, u.name as trainer, z.last::text as last, ${mineOf} as mine
-    from sb join batch_members m on m.batch_id = sb.id join registrations r on r.id = m.registration_id join persons p on p.id = r.person_id
-      left join users u on u.id = sb.trainer_id
+    with sb as materialized (${sb}),
+    -- step by step: the active students of these batches, their last three marks, then the names of the few it is about
+    am as materialized (select m.batch_id, m.registration_id from batch_members m join registrations r on r.id = m.registration_id
+      where r.status = 'active' and m.batch_id in (select id from sb)),
+    gone as materialized (select am.batch_id, am.registration_id, z.last from am
       join lateral (select count(*) filter (where not y.present and not y.on_leave)::int as off, count(*)::int as n, max(y.session_date) filter (where y.present) as last
-        from (select a.present, a.on_leave, s.session_date from attendance a join class_sessions s on s.id = a.session_id
-              where s.batch_id = sb.id and a.registration_id = r.id order by s.session_date desc limit 3) y) z on true
-    where r.status = 'active' and z.n = 3 and z.off = 3
+        -- the batch's classes newest first, each looked up by its key, until three marks are found (offset 0 keeps it so)
+        from (select a.present, a.on_leave, s.session_date
+              from (select x.id, x.session_date from class_sessions x where x.batch_id = am.batch_id order by x.session_date desc offset 0) s
+              cross join lateral (select x.present, x.on_leave from attendance x where x.session_id = s.id and x.registration_id = am.registration_id offset 0) a
+              limit 3) y) z on true
+      where z.n = 3 and z.off = 3)
+    select r.id as registration_id, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, r.reg_no, sb.id as batch_id, sb.name as batch, u.name as trainer, gone.last::text as last, ${mineOf} as mine
+    from gone join sb on sb.id = gone.batch_id join registrations r on r.id = gone.registration_id join persons p on p.id = r.person_id
+      left join users u on u.id = sb.trainer_id
     order by sb.name, name limit 30`)).rows
 
   // 5. projects waiting for approval, and students ready for "Course complete" (attendance, syllabus, project done)
@@ -134,8 +148,11 @@ export async function teachingDash(tx: Tx, actor: Actor): Promise<TeachDash> {
     with sb as (${sb})
     select distinct on (r.id) r.id as registration_id, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, r.reg_no, sb.id as batch_id, sb.name as batch, ${mineOf} as mine
     from sb join batch_members m on m.batch_id = sb.id join registrations r on r.id = m.registration_id join persons p on p.id = r.person_id
-      join v_certificate_eligibility e on e.registration_id = r.id
-    where r.status = 'active' and e.sessions_total > 0 and e.attendance_pct >= e.min_attendance_pct and e.capstone_ok and e.syllabus_done
+      ${eligibilityOf('e')}
+    where r.status = 'active'
+      -- the project first: few have one approved, and only theirs is the rest worked out for
+      and (r.prior_capstone_ok or exists (select 1 from assessments x where x.registration_id = r.id and x.kind = 'capstone' and x.approved_at is not null))
+      and e.sessions_total > 0 and e.attendance_pct >= e.min_attendance_pct and e.capstone_ok and e.syllabus_done
       and not exists (select 1 from course_complete_requests q where q.registration_id = r.id)
     order by r.id, sb.name limit 30`)).rows
 

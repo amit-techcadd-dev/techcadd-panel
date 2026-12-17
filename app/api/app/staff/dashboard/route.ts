@@ -1,18 +1,10 @@
-import { sql } from 'drizzle-orm'
-import { withSystem, withTenant } from '@/lib/db/withTenant'
-import { myHome } from '@/modules/home/service'
-import { hasTeachDash, teachingDash } from '@/modules/home/teaching-dash'
-import { myHr } from '@/modules/hr/my'
+import { withSystem } from '@/lib/db/withTenant'
 import { phoneAttendanceState } from '@/modules/hr/face'
-import { systemAlerts } from '@/modules/ops/status'
-import { dashboard, dashRange } from '@/modules/reports/service'
-import { branchBoard } from '@/modules/reports/branch-board'
+import { loadDashboard } from '@/modules/home/load'
+import { dashRange } from '@/modules/reports/service'
 import { plain, staffRoute } from '@/modules/portal/staff-app-api'
 
 export const dynamic = 'force-dynamic'
-
-// this month so far (India time): the branch board's period when the admissions numbers are not shown
-const monthSoFar = () => { const t = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10); return { from: t.slice(0, 8) + '01', to: t } }
 
 // Staff app → Dashboard: the panel's dashboard (app/(panel)/dashboard/page.tsx) as data, built by the same services
 // with the same checks, so the app shows exactly the blocks the panel shows this person. ?from=&to= (YYYY-MM-DD) or
@@ -22,20 +14,7 @@ export const GET = staffRoute('Dashboard', async ({ ctx, url }) => {
   const range = dashRange(url.searchParams.get('from'), url.searchParams.get('to'), url.searchParams.get('period') === 'all')
   // the admissions numbers: for whoever works leads or admissions, not for teaching staff (as the panel decides)
   const admissions = ok('read', 'report') && (ok('read', 'enquiry') || ok('read', 'call') || ok('read', 'lead') || ok('create', 'registration') || isSuper)
-  const d = await withTenant(actor, async (tx) => {
-    const home = await myHome(tx, actor)
-    const teaching = hasTeachDash(actor) ? await teachingDash(tx, actor) : null
-    const dash = admissions ? await dashboard(tx, actor, actor.branchId, range) : null
-    const alerts = await systemAlerts(tx, actor)
-    // the name of the branch the numbers are for (the panel's header chip)
-    const branchName = actor.branchId ? (await tx.execute<{ name: string }>(sql`select name from branches where id = ${actor.branchId}`)).rows[0]?.name ?? 'Branch' : null
-    // the person's own leaves, late days and absent days (only with an HR profile); a failure here never hides the rest
-    const mine = await myHr(tx, actor).catch(() => null)
-    // head office, all branches: a card per branch over the dashboard's own period
-    const branches = ok('read', 'report') && isSuper && !actor.branchId
-      ? await branchBoard(tx, actor, dash ? { from: dash.range.from, to: dash.range.to } : range ?? monthSoFar()) : null
-    return { home, teaching, dash, alerts, mine, branches, branchName }
-  })
+  const d = await loadDashboard(actor, { admissions, allBranches: ok('read', 'report') && isSuper && !actor.branchId, range })
   // "Mark today's attendance": anyone with an active HR profile; a super admin without one too (the first phone
   // check-in creates it). Card-only people are told to use their card, as on the panel.
   const showAtt = d.mine?.profile.isActive || actor.role === 'super_admin'
