@@ -101,6 +101,7 @@
     "test:e2e:full": "node scripts/e2e-run.mjs",
     "test:account": "dotenv -e .env.local -- tsx scripts/account-test.ts",
     "test:concurrency": "dotenv -e .env.local -- tsx scripts/concurrency-test.ts",
+    "perf:pages": "dotenv -e .env.local -- tsx scripts/perf-pages.ts",
     "perf": "dotenv -e .env.local -- tsx scripts/perf.ts",
     "profile": "dotenv -e .env.local -- tsx scripts/profile.ts",
     "test:letters": "dotenv -e .env.local -- tsx scripts/letters-test.ts"
