@@ -18,9 +18,12 @@ import { useSelection } from '@/components/use-selection'
 import { SelectAllTh, SelectTd } from '@/components/bulk-bar'
 import { SimpleBulk, useBulkAllowed } from '@/components/list-bulk'
 import { bulkDeleteWebLeadsAction } from '@/app/bulk-actions'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDMYH = dateFormat({ day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
 
 type Branch = { id: string; code: string; name: string }
-const fmtTime = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+const fmtTime = (iso: string) => fmtDMYH(new Date(iso))
 const MATCHED: Record<string, string> = { website: 'by its website', location: 'by place', manual: 'by head office' }
 
 export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canEdit = canAssign, canDelete = canAssign, canOpenLead, canEditLead, isHeadOffice, catalogs, notify }: {

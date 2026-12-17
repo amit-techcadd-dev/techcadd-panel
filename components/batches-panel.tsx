@@ -24,6 +24,9 @@ import { DateInput } from '@/components/date-input'
 import { todayIST } from '@/lib/ist'
 import { useNavRouter } from '@/components/nav-progress'
 import { useNotify } from '@/components/panel-shell'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDMY = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' })
 
 export type BatchRow = BrowsableBatch & { id: string; name: string; department: string; course: string | null; trainer: string | null; trainerId?: string | null; timing: string | null; capacity: number | null; members: number
   startDate?: string | null
@@ -35,7 +38,7 @@ export type StudentOpt = { id: string; label: string }
 export type TrainerOpt = { id: string; name: string }
 
 const today = () => todayIST()
-const fmtDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+const fmtDay = (d: string) => fmtDMY(new Date(`${d}T00:00:00`))
 
 export function BatchesPanel({
   batches, catalogs, trainers, canCreateBatch, canDeleteBatch = false, canEditBatch = false, canAddMember = canCreateBatch, canTakeOut = canCreateBatch, canSetTrainer = canCreateBatch, needsBranch, canOnline = false, notify: notifyProp, canAskTrainer = false, requestsOut = [], requestsIn = [], studentsInBatches, onlineViewOnly = false, onlineElsewhere = [],

@@ -7,12 +7,19 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { DateInput } from '@/components/date-input'
 import type { CalendarData, DayCounts } from '@/modules/reports/calendar'
 import { useNavRouter } from '@/components/nav-progress'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDMHIst = dateFormat({ day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
+const fmtWDMmmmY = dateFormat({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+const fmtMmmmY = dateFormat({ month: 'long', year: 'numeric' })
+const fmtWDMY = dateFormat({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+const fmtM = dateFormat({ month: 'short' })
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
-const time = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
-const longDay = (k: string) => new Date(`${k}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
-const monthName = (m: string) => new Date(`${m}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
-const shortDay = (k: string) => new Date(`${k}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+const time = (iso: string) => fmtDMHIst(new Date(iso))
+const longDay = (k: string) => fmtWDMmmmY(new Date(`${k}T00:00:00`))
+const monthName = (m: string) => fmtMmmmY(new Date(`${m}-01T00:00:00`))
+const shortDay = (k: string) => fmtWDMY(new Date(`${k}T00:00:00`))
 const addDays = (k: string, n: number) => new Date(Date.parse(`${k}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
 const dow = (k: string) => new Date(`${k}T00:00:00Z`).getUTCDay()
 const monthEndOf = (m: string) => { const d = new Date(`${m}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1, 0); return d.toISOString().slice(0, 10) }
@@ -112,7 +119,7 @@ export function CalendarPanel({ data: c, scope }: { data: CalendarData; scope: s
               const inSel = whole && k >= c.from && k <= c.to
               return (
                 <button key={k} type="button" className={`cal-cell${picked ? ' on' : ''}${inSel ? ' in' : ''}${k === c.today ? ' today' : ''}${(i % 7) > 3 ? ' tip-left' : ''}`} onClick={() => pick(k)} aria-label={longDay(k)} aria-pressed={picked}>
-                  <span className="cal-num">{Number(k.slice(8))}{(k.endsWith('-01') || c.view !== 'month') && <small> {new Date(`${k}T00:00:00`).toLocaleDateString('en-IN', { month: 'short' })}</small>}</span>
+                  <span className="cal-num">{Number(k.slice(8))}{(k.endsWith('-01') || c.view !== 'month') && <small> {fmtM(new Date(`${k}T00:00:00`))}</small>}</span>
                   {n && <span className="cal-chips">
                     {kinds.map((t) => (n[t.key] ? <em key={t.key} className={`tone-${t.tone}`}>{c.view === 'week' ? `${n[t.key]} ${t.label.toLowerCase()}` : n[t.key]}</em> : null))}
                   </span>}

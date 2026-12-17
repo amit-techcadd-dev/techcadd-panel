@@ -19,13 +19,18 @@ import { useSelection } from '@/components/use-selection'
 import { SelectAllTh, SelectTd } from '@/components/bulk-bar'
 import { SimpleBulk, useBulkAllowed } from '@/components/list-bulk'
 import { bulkDeleteCollegeLeadsAction } from '@/app/bulk-actions'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDMYHIst = dateFormat({ day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
+const fmtDMYIst = dateFormat({ day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
+const fmtHIst = dateFormat({ hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 
 type Branch = { id: string; code: string; name: string }
 const SOURCES: Record<string, string> = { quiz: 'Quiz', event: 'Seminar sign-up', signup: 'Open link', manual: 'Added by hand', upload: 'Upload' }
 const MATCHED: Record<string, string> = { college: 'by its college', website: 'by its website', location: 'by place', event: 'by the event', manual: 'chosen by hand' }
-const fmtTime = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
-const fmtDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
-const fmtClock = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
+const fmtTime = (iso: string) => fmtDMYHIst(new Date(iso))
+const fmtDate = (iso: string) => fmtDMYIst(new Date(iso))
+const fmtClock = (iso: string) => fmtHIst(new Date(iso))
 const pct = (r: CollegeLeadRow) => (r.quizTotal ? Math.round(((r.quizScore ?? 0) * 100) / r.quizTotal) : 0)
 
 export function CollegeLeadsPanel({ rows, total, sites, branches, canAdd, canAssign, canEdit, canDelete, canOpenLead, canEditLead, catalogs, notify }: {

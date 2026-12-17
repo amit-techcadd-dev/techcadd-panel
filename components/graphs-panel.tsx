@@ -7,12 +7,17 @@ import { DateInput } from '@/components/date-input'
 import type { Graphs } from '@/modules/reports/graphs'
 import { useNavRouter } from '@/components/nav-progress'
 import { inr as signed, ProfitBars, ProfitLegend } from '@/components/profit-bars'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDM = dateFormat({ day: 'numeric', month: 'short' })
+const fmtMYy = dateFormat({ month: 'short', year: '2-digit' })
+const fmtDMY = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' })
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 const short = (paise: number) => { const r = paise / 100; return r >= 1e7 ? `₹${+(r / 1e7).toFixed(1)}Cr` : r >= 1e5 ? `₹${+(r / 1e5).toFixed(1)}L` : r >= 1000 ? `₹${+(r / 1000).toFixed(1)}K` : `₹${r}` }
-const day = (k: string) => new Date(`${k}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
-const mon = (k: string) => new Date(`${k}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' })
-const long = (k: string) => new Date(`${k}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+const day = (k: string) => fmtDM(new Date(`${k}T00:00:00`))
+const mon = (k: string) => fmtMYy(new Date(`${k}-01T00:00:00`))
+const long = (k: string) => fmtDMY(new Date(`${k}T00:00:00`))
 const pct = (a: number, b: number) => (b ? Math.round((a * 1000) / b) / 10 : 0)
 const shiftDays = (k: string, n: number) => new Date(Date.parse(`${k}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
 

@@ -10,11 +10,14 @@ import { useNotify } from '@/components/panel-shell'
 import { DateInput } from '@/components/date-input'
 import type { AttemptResult, IpRuleRow, LockRow, LoginLogRow, LoginStats } from '@/modules/auth/guard'
 import { useNavRouter } from '@/components/nav-progress'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDMYHSIst = dateFormat({ day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Kolkata' })
 
 type Log = { rows: LoginLogRow[]; total: number; pages: number }
 type Filter = { q: string; result: '' | 'success' | 'failed' | 'locked' | 'blocked_ip' | 'two_factor'; from: string; to: string; page: number }
 
-const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Kolkata' })
+const when = (iso: string) => fmtDMYHSIst(new Date(iso))
 const RESULT: Record<AttemptResult, [string, string]> = {
   success: ['Signed in', 'green'], two_factor_sent: ['Password OK, code sent', 'blue'], two_factor_wrong: ['Wrong code', 'amber'],
   wrong_password: ['Wrong password', 'amber'], unknown_email: ['No such account', 'amber'], inactive: ['Login switched off', 'slate'],

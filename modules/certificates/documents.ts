@@ -10,6 +10,9 @@ import { sql, type SQL } from 'drizzle-orm'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { eligibilityOf, withHashJoins } from '@/lib/db/hash-joins'
 import type { Actor, Tx } from '@/lib/db/withTenant'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDMY = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' })
 
 export type CertStage = 'none' | 'waiting' | 'approved' | 'rejected' | 'issued' | 'revoked'
 export type CertDeskRow = {
@@ -175,7 +178,7 @@ export async function certificateDesk(tx: Tx, actor: Actor, q: CertDeskQuery): P
     rows: rows.map((r): CertDeskRow => {
       const balance = num(r.balance)
       const blockers: string[] = []
-      if (!r.complete) blockers.push(r.expected_end ? `Course runs till ${new Date(`${r.expected_end}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` : 'Course end date not set')
+      if (!r.complete) blockers.push(r.expected_end ? `Course runs till ${fmtDMY(new Date(`${r.expected_end}T00:00:00`))}` : 'Course end date not set')
       if (r.reg_status === 'on_hold') blockers.push('Registration is on hold')
       if (balance > 0) blockers.push(money ? `Fees: ${inr(balance)} due` : 'Fees pending')
       if (!num(r.sessions_total)) blockers.push('Attendance: no classes recorded')

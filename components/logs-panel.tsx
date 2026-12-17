@@ -8,9 +8,12 @@ import { Pager } from '@/components/pager'
 import { usePagedList } from '@/components/use-paged-list'
 import type { LogRow } from '@/modules/audit/service'
 import type { DeletedRow } from '@/modules/enquiries/service'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDMYHS = dateFormat({ day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' })
 
 type Opt = { value: string; label: string }
-const fmtTime = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' })
+const fmtTime = (iso: string) => fmtDMYHS(new Date(iso))
 const TONE: Record<string, string> = { create: 'status-green', delete: 'status-red', update: 'status-blue', transition: 'status-violet', follow_up: 'status-amber', login: 'status-slate' }
 
 /** The audit log: who did what, on which record, and when. It can only be read; nothing here can be changed. */

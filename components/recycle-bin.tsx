@@ -10,8 +10,11 @@ import { ConfirmDelete } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
 import type { BinRow } from '@/modules/ops/recycle'
 import { useNavRouter } from '@/components/nav-progress'
+import { dateFormat } from '@/lib/date-format'
 
-const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })
+const fmtDateTimeIst = dateFormat({ dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })
+
+const when = (iso: string) => fmtDateTimeIst(new Date(iso))
 
 export function RecycleBin({ rows, days, canRestore, canPurge, scope }: { rows: BinRow[]; days: number; canRestore: boolean; canPurge: boolean; scope: 'all' | 'branch' | 'mine' }) {
   const notify = useNotify()

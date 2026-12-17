@@ -20,10 +20,14 @@ import { useNotify } from '@/components/panel-shell'
 import { inr, ProfitBars, ProfitLegend } from '@/components/profit-bars'
 import { Stat } from '@/components/summary-cards'
 import type { ExpenseCategory, ExpenseReport, ExpenseRow } from '@/modules/expenses/service'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDMY = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' })
+const fmtMmmmY = dateFormat({ month: 'long', year: 'numeric' })
 
 const MAX_MB = 5
 const iso = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
-const fmtLong = (k: string) => new Date(`${k}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+const fmtLong = (k: string) => fmtDMY(new Date(`${k}T00:00:00`))
 const kb = (n: number) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 
 function presets(today: string): [string, string, string][] {
@@ -60,7 +64,7 @@ export function ExpensesPanel({ report: r, budgets, allBudgets, month, today, br
   const [cats, setCats] = useState(false)
   const [setting, setSetting] = useState(false)
   const over = budgets.filter((b) => b.state === 'over'), near = budgets.filter((b) => b.state === 'near')
-  const monthName = new Date(`${month}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+  const monthName = fmtMmmmY(new Date(`${month}-01T00:00:00`))
   const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`
   const ps = presets(today)
   const active = ps.find(([, f, t]) => f === r.from && t === r.to)?.[0]

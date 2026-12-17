@@ -503,8 +503,20 @@ export type Subject = string | readonly string[] | { role: string; roles?: reado
 /** Areas that run a branch (its staff, roles, settings). Someone working in a branch for their own work only just sees them. */
 const BRANCH_ADMIN: readonly string[] = ['user', 'role', 'branch', 'setting', 'branchmail', 'template', 'lettertemplate', 'helpdesk', 'recycle']
 
+// A page asks can() a hundred times and more about the same person: their permission list becomes a Set once, not at
+// every question. Kept per list (each request loads its own) and gone with it; read only.
+const SETS = new WeakMap<readonly string[], { n: number; set: Set<string> }>()
+function setOf(perms: readonly string[]): Set<string> {
+  const kept = SETS.get(perms)
+  if (kept && kept.n === perms.length) return kept.set
+  const set = new Set(perms)
+  SETS.set(perms, { n: perms.length, set })
+  return set
+}
+
 function permSet(s: Subject): Set<string> {
   if (typeof s === 'object' && !Array.isArray(s) && 'role' in s) {
+    if (s.perms && !s.ownOnly) return setOf(s.perms)
     const all = s.perms ? new Set(s.perms) : permSet(s.roles ?? [s.role])
     if (s.ownOnly) for (const perm of all) if (BRANCH_ADMIN.includes(perm.split(':')[0]) && !perm.endsWith(':read')) all.delete(perm)
     return all

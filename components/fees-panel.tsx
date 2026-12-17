@@ -17,12 +17,15 @@ import { REG_STATUS_LABEL, type RegistrationStatus } from '@/modules/registratio
 import { useSelection } from '@/components/use-selection'
 import { SelectAllTh, SelectTd } from '@/components/bulk-bar'
 import { SimpleBulk, useBulkAllowed } from '@/components/list-bulk'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDMY = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' })
 
 /** the same colours as the Registrations list */
 const REG_STYLE: Record<RegistrationStatus, string> = { active: 'status-green', on_hold: 'status-amber', discontinued: 'status-red', completed: 'status-blue', transferred: 'status-slate' }
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
-const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
+const fmt = (d: string | null) => (d ? fmtDMY(new Date(d)) : '—')
 const val = (fd: FormData, k: string) => { const v = fd.get(k); return typeof v === 'string' && v.trim() !== '' ? v.trim() : null }
 const toPaise = (v: string | null) => (v ? Math.round(Number(v) * 100) : 0)
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']

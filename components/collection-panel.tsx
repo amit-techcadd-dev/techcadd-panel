@@ -11,15 +11,21 @@ import { Pager } from '@/components/pager'
 import { storeSize } from '@/components/use-paged-list'
 import { ProfitBars, ProfitLegend } from '@/components/profit-bars'
 import { Stat } from '@/components/summary-cards'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDM = dateFormat({ day: 'numeric', month: 'short' })
+const fmtWDMY = dateFormat({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+const fmtMYy = dateFormat({ month: 'short', year: '2-digit' })
+const fmtDMH = dateFormat({ day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
 /** ₹1.2L / ₹45K: short amounts for axis ticks. */
 const short = (paise: number) => { const r = paise / 100; return r >= 1e7 ? `₹${+(r / 1e7).toFixed(1)}Cr` : r >= 1e5 ? `₹${+(r / 1e5).toFixed(1)}L` : r >= 1000 ? `₹${+(r / 1000).toFixed(1)}K` : `₹${r}` }
 const iso = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
-const fmtDay = (k: string) => new Date(`${k}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
-const fmtLong = (k: string) => new Date(`${k}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
-const fmtMonth = (k: string) => new Date(`${k}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' })
-const fmtTime = (s: string) => new Date(s).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+const fmtDay = (k: string) => fmtDM(new Date(`${k}T00:00:00`))
+const fmtLong = (k: string) => fmtWDMY(new Date(`${k}T00:00:00`))
+const fmtMonth = (k: string) => fmtMYy(new Date(`${k}-01T00:00:00`))
+const fmtTime = (s: string) => fmtDMH(new Date(s))
 
 /** The periods offered as one-tap choices. */
 function presets(today: string): [string, string, string][] {

@@ -5,12 +5,15 @@
 import { useState } from 'react'
 import { Building2 } from 'lucide-react'
 import type { BranchBoard as Data, BranchCard } from '@/modules/reports/branch-board'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDMUtc = dateFormat({ day: 'numeric', month: 'short', timeZone: 'UTC' })
 
 const inr = (paise: number) => {
   const r = paise / 100
   return r >= 10000000 ? `₹${(r / 10000000).toFixed(2)}Cr` : r >= 100000 ? `₹${(r / 100000).toFixed(1)}L` : `₹${Math.round(r).toLocaleString('en-IN')}`
 }
-const fmtDay = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+const fmtDay = (d: string) => fmtDMUtc(new Date(`${d}T00:00:00Z`))
 const num = (v: number) => v.toLocaleString('en-IN')
 
 function Row({ label, today, period, money, tone }: { label: string; today: number; period: number; money?: boolean; tone?: string }) {

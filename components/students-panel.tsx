@@ -17,9 +17,12 @@ import { Err, Modal } from '@/components/modal'
 import type { CertOverviewRow } from '@/modules/certificates/service'
 import type { StudentHelpRow } from '@/modules/teaching/service'
 import { useNavRouter } from '@/components/nav-progress'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDMY = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' })
 
 const inr = (paise: number) => '₹' + Math.round(paise / 100).toLocaleString('en-IN')
-const day = (d: string | null) => (d ? new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
+const day = (d: string | null) => (d ? fmtDMY(new Date(`${d.slice(0, 10)}T00:00:00`)) : '—')
 
 /** One chip per document: green when issued, orange while still to be made (amber when it is asked for and waiting). */
 function Documents({ r }: { r: CertOverviewRow }) {

@@ -8,6 +8,10 @@ import { distributeLeadsAction, leadPoolAction, personLeadsAction, poolListActio
 import { Interest } from '@/components/enquiries-panel'
 import { Err, Modal } from '@/components/modal'
 import type { LeadProgress, PersonLeads, PoolLead, Telecaller } from '@/modules/leads/service'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDMY = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' })
+const fmtDMH = dateFormat({ day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
 const STATUS_LABEL = { new: 'New', contacted: 'Contacted', follow_up: 'Follow-up', not_joined: 'Not joined', dead: 'Dead (re-try)' } as const
 type St = keyof typeof STATUS_LABEL
@@ -15,8 +19,8 @@ const ENQ_LABEL: Record<string, string> = { new: 'New', contacted: 'Contacted', 
 const ENQ_TONE: Record<string, string> = { new: 'status-blue', contacted: 'status-slate', follow_up: 'status-amber', demo: 'status-violet', joined: 'status-green', not_joined: 'status-red', dead: 'status-slate' }
 
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()
-const fmtDay = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
-const fmtTime = (d: string | null) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—')
+const fmtDay = (d: string | null) => (d ? fmtDMY(new Date(d)) : '—')
+const fmtTime = (d: string | null) => (d ? fmtDMH(new Date(d)) : '—')
 const pct = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0)
 
 type Pool = { available: number; byBranch: { code: string; n: number }[]; byCategory: { name: string; n: number }[] }

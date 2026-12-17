@@ -18,9 +18,13 @@ import { useNotify } from '@/components/panel-shell'
 import type { CertDesk, CertDeskRow, CertStage } from '@/modules/certificates/documents'
 import type { CertDurationChoices, CertDurationKey } from '@/modules/certificates/duration'
 import { useNavRouter } from '@/components/nav-progress'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDMY = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' })
+const fmtDMHIst = dateFormat({ day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
-const day = (k: string | null) => (k ? new Date(k.length > 10 ? k : `${k}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
+const day = (k: string | null) => (k ? fmtDMY(new Date(k.length > 10 ? k : `${k}T00:00:00`)) : '—')
 
 const STAGE: Record<CertStage, { label: string; tone: string; what: string }> = {
   none: { label: 'Not requested', tone: 'slate', what: 'No certificate request yet.' },
@@ -227,7 +231,7 @@ export function CertificateDesk({ list, data: d, filters, can, showBranch, scanP
                       {can.fix && r.stage !== 'issued' && <button className="button secondary small" disabled={pending} title="Head office: set what is missing (course end date, attendance, project, syllabus), the course name and the issue date, then issue" onClick={() => setFixing(r)}><Wrench size={14} /> {r.blockers.length ? 'Complete & issue' : 'Issue (name / date)'}</button>}
                       {r.stage === 'issued' && !r.locked && can.issue && <button className="filter-button" disabled={pending} title="Not printed yet: correct the course name, tools, issue date, course dates or hours" onClick={() => setEditing(r)}><Pencil size={14} /> Edit</button>}
                       {r.stage === 'issued' && !r.printRequest && (can.request || can.issue) && <button className="button primary small" disabled={pending} title="Everything on it is right: send it to Print Certificates. This locks it, so nothing it prints can change after this (head office can still correct it)." onClick={() => { if (window.confirm(`Send certificate ${r.certNo} (${r.name}) to printing? It is locked after this: check the name, course and dates first.`)) act(r.certificateId!, () => requestPrintingAction(r.certificateId!), `Certificate ${r.certNo} sent to printing`) }}><Printer size={14} /> {busy === r.certificateId ? 'Sending…' : 'Request printing'}</button>}
-                      {r.stage === 'issued' && r.printRequest && <span className={`status-badge ${r.printedAt ? 'status-green' : 'status-blue'}`} title={`Printing asked ${new Date(r.printRequest.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}${r.printRequest.by ? ` by ${r.printRequest.by}` : ''}${r.printedAt ? ' · printed' : ' · waiting in Print Certificates'}`}><Printer size={11} /> {r.printedAt ? 'Printed' : 'Sent to printing'}</span>}
+                      {r.stage === 'issued' && r.printRequest && <span className={`status-badge ${r.printedAt ? 'status-green' : 'status-blue'}`} title={`Printing asked ${fmtDMHIst(new Date(r.printRequest.at))}${r.printRequest.by ? ` by ${r.printRequest.by}` : ''}${r.printedAt ? ' · printed' : ' · waiting in Print Certificates'}`}><Printer size={11} /> {r.printedAt ? 'Printed' : 'Sent to printing'}</span>}
                       {r.stage === 'issued' && r.locked && <span className="status-badge status-slate" title={can.correctLocked ? 'Printed or locked: head office can still correct it (print it again after)' : 'Printed or locked: head office can correct it, or revoke it and issue again'}><Lock size={11} /> Locked</span>}
                       {r.stage === 'issued' && r.locked && can.correctLocked && <button className="filter-button" disabled={pending} title="Head office: correct this printed certificate (same number and QR); print it again after" onClick={() => setEditing(r)}><Pencil size={14} /> Correct</button>}
                       {r.stage === 'issued' && can.revoke && <button className="filter-button" disabled={pending} title="Head office: the certificate stops being valid and the student no longer sees it" onClick={() => setRevoking(r)}><Ban size={14} /> Revoke</button>}

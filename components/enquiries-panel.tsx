@@ -13,6 +13,10 @@ import { ConfirmDelete, Err, Modal, QuickDate } from '@/components/modal'
 import { GroupChip, GroupToggle, groupSizeOf } from '@/components/group-toggle'
 import { LeadSupport, RmChip, TransferToRmButton } from '@/components/rm-controls'
 import { cancelRegistrationRequest, RegistrationRequestsButton, RequestRegistrationForm } from '@/components/reg-requests'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDMYH = dateFormat({ day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+const fmtDMY = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' })
 // loaded only on Leads for whoever has the Website leads tick (it uses the Web Leads windows, which use this file's forms)
 const WebFormsNotLead = dynamic(() => import('@/components/web-forms-pending').then((m) => m.WebFormsNotLead), { ssr: false })
 import type { RmState } from '@/modules/leads/rm'
@@ -125,9 +129,9 @@ function Badge({ status }: { status: EnquiryStatus }) {
 
 /** Value for a date-and-time input, in the viewer's own time zone. */
 export const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-export const fmtDateTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—')
+export const fmtDateTime = (iso: string | null) => (iso ? fmtDMYH(new Date(iso)) : '—')
 const money = (paise: number | null) => (paise ? `₹${(paise / 100).toLocaleString('en-IN')}` : '—')
-const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
+const fmtDate = (iso: string | null) => (iso ? fmtDMY(new Date(iso)) : '—')
 const val = (fd: FormData, k: string) => {
   const v = fd.get(k)
   return typeof v === 'string' && v.trim() !== '' ? v.trim() : null

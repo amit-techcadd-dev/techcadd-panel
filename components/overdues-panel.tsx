@@ -9,9 +9,12 @@ import { AlarmClock, IndianRupee, PhoneCall, Search } from 'lucide-react'
 import type { Level, Overdues } from '@/modules/overdues/service'
 import { useNavRouter } from '@/components/nav-progress'
 import { Stat } from '@/components/summary-cards'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDMY = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' })
 
 const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
-const day = (k: string) => new Date(`${k}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+const day = (k: string) => fmtDMY(new Date(`${k}T00:00:00`))
 const LEVEL: Record<Level, { label: string; tone: string }> = {
   0: { label: 'With the owner', tone: 'amber' },
   1: { label: 'Branch manager', tone: 'red' },

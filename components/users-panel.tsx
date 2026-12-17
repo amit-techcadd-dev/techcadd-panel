@@ -22,6 +22,9 @@ import { SelectAllTh, SelectTd } from '@/components/bulk-bar'
 import { UsersBulk, useBulkAllowed } from '@/components/list-bulk'
 import { bulkDeleteUsersAction } from '@/app/bulk-actions'
 import { PhoneInput } from '@/components/phone-input'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDMY = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' })
 
 /** A role this viewer may hand out (computed on the server: no privilege escalation). */
 export type RoleOpt = { key: string; name: string; kind: string; description: string | null; grantable: boolean; /** works without a branch */ noBranch?: boolean; /** runs online batches (Online students): head office picks its branches */ online?: boolean }
@@ -122,7 +125,7 @@ export function UsersPanel({ rows, hr = [], hrCan, today = '', roles, branches, 
                       {canBranches && u.branchId && !u.roles.includes('student') && <button type="button" className="filter-button icon-only" title="See and change the branches this person works in" aria-label={`Branches of ${u.name}`} onClick={() => setBranching(u)}><Building2 size={14} /></button>}
                     </div>
                   </td>
-                  <td><span className={`status-badge ${u.isActive ? 'status-green' : 'status-slate'}`}><span className="status-dot" />{u.isActive ? 'Active' : 'Inactive'}</span><small style={{ display: 'block', marginTop: 3 }}>{u.lastLoginAt ? `Last sign-in ${new Date(u.lastLoginAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` : 'Never signed in'}</small></td>
+                  <td><span className={`status-badge ${u.isActive ? 'status-green' : 'status-slate'}`}><span className="status-dot" />{u.isActive ? 'Active' : 'Inactive'}</span><small style={{ display: 'block', marginTop: 3 }}>{u.lastLoginAt ? `Last sign-in ${fmtDMY(new Date(u.lastLoginAt))}` : 'Never signed in'}</small></td>
                   <td>{canEdit && u.id !== currentUserId && !mayChange(u) && <small style={{ color: '#8b98aa' }} title="Only head office can change this login">Made by head office</small>}
                     {canEdit && u.id !== currentUserId && mayChange(u) && (<div style={{ display: 'flex', gap: 6 }}>
                     {can.roles && !u.roles.includes('student') && <button type="button" className="filter-button icon-only" disabled={pending} title="Edit roles" aria-label={`Edit roles of ${u.name}`} onClick={() => setEditing(u)}><ShieldCheck size={14} /></button>}

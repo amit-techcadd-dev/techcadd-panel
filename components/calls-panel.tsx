@@ -23,6 +23,9 @@ import { GroupChip, GroupToggle, groupSizeOf } from '@/components/group-toggle'
 import { LeadSupport, RmChip, TransferToRmButton } from '@/components/rm-controls'
 import type { RmState } from '@/modules/leads/rm'
 import { PhoneInput } from '@/components/phone-input'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDMY = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' })
 
 export type CallRow = {
   id: string; calledAt: string; status: string | null; remarks: string | null; followUpDate: string | null; proposedFee: number | null
@@ -116,7 +119,7 @@ function LeadRest({ lead, set }: { lead: Lead; set: (l: Lead) => void }) {
   )
 }
 
-const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
+const fmt = (d: string | null) => (d ? fmtDMY(new Date(d)) : '—')
 const g = (fd: FormData, k: string) => { const v = fd.get(k); return typeof v === 'string' && v.trim() ? v.trim() : null }
 
 /** What the "visited" step needs to turn a call into an enquiry. */

@@ -13,8 +13,11 @@ import { Modal } from '@/components/modal'
 import { NewMoveButton } from '@/components/student-move'
 import type { HostBatch, ShareRow } from '@/modules/registrations/shares'
 import { useNavRouter } from '@/components/nav-progress'
+import { dateFormat } from '@/lib/date-format'
 
-const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
+const fmtDMY = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' })
+
+const fmt = (d: string | null) => (d ? fmtDMY(new Date(d)) : '—')
 const STATUS: Record<ShareRow['status'], [string, string]> = {
   pending: ['Waiting', 'status-amber'], accepted: ['Attending', 'status-green'], declined: ['Turned down', 'status-red'], cancelled: ['Cancelled', 'status-slate'], ended: ['Ended', 'status-slate'],
 }

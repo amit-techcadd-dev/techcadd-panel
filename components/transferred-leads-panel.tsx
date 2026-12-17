@@ -8,10 +8,14 @@ import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
 import { useNotify } from '@/components/panel-shell'
 import type { HistoryItem, TransferredRow } from '@/modules/leads/rm'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDMYHIst = dateFormat({ day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
+const fmtDM = dateFormat({ day: 'numeric', month: 'short' })
 
 type Person = { id: string; name: string; branch: string | null; open: number }
-const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
-const day = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—')
+const when = (iso: string) => fmtDMYHIst(new Date(iso))
+const day = (d: string | null) => (d ? fmtDM(new Date(`${d}T00:00:00`)) : '—')
 const STATES: [string, string][] = [['all', 'All'], ['pool', 'With RM (not given to a telecaller yet)'], ['given', 'Given to a telecaller'], ['requests', 'Asked back'], ['mine', 'Mine (from me / to me)']]
 
 export function TransferredLeadsPanel({ rows, people, state, q, isRm, me, showBranch }: { rows: TransferredRow[]; people: Person[]; state: string; q: string; isRm: boolean; me: string; showBranch: boolean }) {

@@ -6,6 +6,9 @@ import { useEffect, useRef, useState, useTransition } from 'react'
 
 import { deleteRegistrationAction } from '@/app/actions'
 import { DeleteButton } from '@/components/delete-button'
+import { dateFormat } from '@/lib/date-format'
+
+const fmtDMY = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' })
 
 const REG_DELETE_TEXT = (regNo: string) => `Registration ${regNo} and all its payments are removed from every list and every collection figure at once; a certificate issued for it is revoked. It stays 30 days in the Recycle Bin (head office can restore it, its payments stay cancelled), then it is deleted for good with all its payments and receipts.`
 import { ArrowRightLeft, CalendarClock, Share2, Pencil, Eye, FolderOpen, IdCard, IndianRupee, Plus, RefreshCw, X, UserPen } from 'lucide-react'
@@ -58,7 +61,7 @@ export type RegistrationRow = {
 
 const STYLE: Record<RegistrationStatus, string> = { active: 'status-green', on_hold: 'status-amber', discontinued: 'status-red', completed: 'status-blue', transferred: 'status-slate' }
 const inr = (paise: number | null) => (paise == null ? '—' : '₹' + (paise / 100).toLocaleString('en-IN'))
-const fmt = (d: string) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+const fmt = (d: string) => fmtDMY(new Date(d))
 const val = (fd: FormData, k: string) => { const v = fd.get(k); return typeof v === 'string' && v.trim() !== '' ? v.trim() : null }
 
 export function RegistrationsPanel({
