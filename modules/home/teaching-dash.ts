@@ -46,7 +46,8 @@ const t12 = (t: string | null) => { if (!t) return null; const [h, m] = t.split(
 /** Who sees the teaching dashboard: whoever teaches (My Classes) or runs batches. */
 export const hasTeachDash = (actor: Actor) => can(actor, 'read', 'teaching') || can(actor, 'all', 'batch')
 
-export async function teachingDash(tx: Tx, actor: Actor): Promise<TeachDash> {
+/** Whose batches this person's teaching day is about (see the top of the file). */
+async function myBatches(tx: Tx, actor: Actor) {
   const me = actor.userId
   const today = todayIST()
   const manager = can(actor, 'all', 'batch')
@@ -62,6 +63,38 @@ export async function teachingDash(tx: Tx, actor: Actor): Promise<TeachDash> {
       : sql`((${headAll} or b.branch_id = ${actor.branchId ?? null}::uuid or b.trainer_id = ${me} or ${standingIn}) and (${!covered} or not b.is_online or b.trainer_id = ${me}))`
   const sb = sql`select b.* from batches b where b.is_active and b.deleted_at is null and ${scope}`
   const mineOf = sql`(sb.trainer_id = ${me} or exists (select 1 from class_sessions s where s.batch_id = sb.id and s.stand_in_id = ${me} and s.session_date = ${today}::date))`
+  return { me, today, manager, online, headAll, covered, sb, mineOf }
+}
+
+/**
+ * 4. absent the last 3 classes marked for them (not on leave), still active. The longest to work out of the teaching day
+ * (the last marks of every student), so the dashboard reads it beside the rest (load.ts).
+ */
+export async function absentStudents(tx: Tx, actor: Actor): Promise<TeachDash['absent']> {
+  const { sb, mineOf } = await myBatches(tx, actor)
+  const rows = (await tx.execute<{ registration_id: string; name: string; reg_no: string; batch_id: string; batch: string; trainer: string | null; last: string; mine: boolean }>(sql`
+    with sb as materialized (${sb}),
+    -- step by step: the active students of these batches, their last three marks, then the names of the few it is about
+    am as materialized (select m.batch_id, m.registration_id from batch_members m join registrations r on r.id = m.registration_id
+      where r.status = 'active' and m.batch_id in (select id from sb)),
+    gone as materialized (select am.batch_id, am.registration_id, z.last from am
+      join lateral (select count(*) filter (where not y.present and not y.on_leave)::int as off, count(*)::int as n, max(y.session_date) filter (where y.present) as last
+        -- the batch's classes newest first, each looked up by its key, until three marks are found (offset 0 keeps it so)
+        from (select a.present, a.on_leave, s.session_date
+              from (select x.id, x.session_date from class_sessions x where x.batch_id = am.batch_id order by x.session_date desc offset 0) s
+              cross join lateral (select x.present, x.on_leave from attendance x where x.session_id = s.id and x.registration_id = am.registration_id offset 0) a
+              limit 3) y) z on true
+      where z.n = 3 and z.off = 3)
+    select r.id as registration_id, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, r.reg_no, sb.id as batch_id, sb.name as batch, u.name as trainer, gone.last::text as last, ${mineOf} as mine
+    from gone join sb on sb.id = gone.batch_id join registrations r on r.id = gone.registration_id join persons p on p.id = r.person_id
+      left join users u on u.id = sb.trainer_id
+    order by sb.name, name limit 30`)).rows
+  return rows.map((a) => ({ registrationId: a.registration_id, name: a.name, regNo: a.reg_no, batchId: a.batch_id, batch: a.batch, trainer: a.trainer, last: a.last, mine: !!a.mine }))
+}
+
+/** The whole teaching day. `withAbsent: false` leaves `absent` empty, for a caller that reads absentStudents itself. */
+export async function teachingDash(tx: Tx, actor: Actor, opts: { withAbsent?: boolean } = {}): Promise<TeachDash> {
+  const { me, today, manager, online, headAll, covered, sb, mineOf } = await myBatches(tx, actor)
 
   // 1. today's classes
   const classes = (await tx.execute<{ id: string; name: string; trainer: string | null; trainer_id: string | null; start: string | null; end: string | null; timing: string | null
@@ -119,24 +152,8 @@ export async function teachingDash(tx: Tx, actor: Actor): Promise<TeachDash> {
       select sb.id, sb.name, (select count(*)::int from batch_members m where m.batch_id = sb.id) as students from sb where sb.trainer_id is null order by sb.name`)).rows
   }
 
-  // 4. absent the last 3 classes marked for them (not on leave), still active
-  const absent = (await tx.execute<{ registration_id: string; name: string; reg_no: string; batch_id: string; batch: string; trainer: string | null; last: string; mine: boolean }>(sql`
-    with sb as materialized (${sb}),
-    -- step by step: the active students of these batches, their last three marks, then the names of the few it is about
-    am as materialized (select m.batch_id, m.registration_id from batch_members m join registrations r on r.id = m.registration_id
-      where r.status = 'active' and m.batch_id in (select id from sb)),
-    gone as materialized (select am.batch_id, am.registration_id, z.last from am
-      join lateral (select count(*) filter (where not y.present and not y.on_leave)::int as off, count(*)::int as n, max(y.session_date) filter (where y.present) as last
-        -- the batch's classes newest first, each looked up by its key, until three marks are found (offset 0 keeps it so)
-        from (select a.present, a.on_leave, s.session_date
-              from (select x.id, x.session_date from class_sessions x where x.batch_id = am.batch_id order by x.session_date desc offset 0) s
-              cross join lateral (select x.present, x.on_leave from attendance x where x.session_id = s.id and x.registration_id = am.registration_id offset 0) a
-              limit 3) y) z on true
-      where z.n = 3 and z.off = 3)
-    select r.id as registration_id, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, r.reg_no, sb.id as batch_id, sb.name as batch, u.name as trainer, gone.last::text as last, ${mineOf} as mine
-    from gone join sb on sb.id = gone.batch_id join registrations r on r.id = gone.registration_id join persons p on p.id = r.person_id
-      left join users u on u.id = sb.trainer_id
-    order by sb.name, name limit 30`)).rows
+  // 4. absent 3 classes in a row
+  const absent = opts.withAbsent === false ? [] : await absentStudents(tx, actor)
 
   // 5. projects waiting for approval, and students ready for "Course complete" (attendance, syllabus, project done)
   const proj = (await tx.execute<{ n: number }>(sql`
@@ -182,7 +199,7 @@ export async function teachingDash(tx: Tx, actor: Actor): Promise<TeachDash> {
       students: Number(c.students), marked: !!c.marked, present: Number(c.present), holiday: c.holiday, mine: !!c.mine })),
     missed: missed.map((m) => ({ batchId: m.batch_id, batch: m.batch, trainer: m.trainer, day: m.day, mine: !!m.mine })),
     noBatch, noTrainer,
-    absent: absent.map((a) => ({ registrationId: a.registration_id, name: a.name, regNo: a.reg_no, batchId: a.batch_id, batch: a.batch, trainer: a.trainer, last: a.last, mine: !!a.mine })),
+    absent,
     projects: Number(proj?.n ?? 0),
     ready: ready.map((r) => ({ registrationId: r.registration_id, name: r.name, regNo: r.reg_no, batchId: r.batch_id, batch: r.batch, mine: !!r.mine })),
     asks: { time: asks.time, complete: asks.complete, mineTime: Number(own?.t ?? 0), mineComplete: Number(own?.c ?? 0) },
