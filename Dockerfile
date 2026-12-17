@@ -26,6 +26,7 @@ COPY --from=build /app/next.config.mjs ./next.config.mjs
 COPY --from=build /app/.deployment-id ./.deployment-id
 COPY --from=build /app/lib/db/migrations ./lib/db/migrations
 COPY --from=build /app/scripts/migrate-prod.mjs ./scripts/migrate-prod.mjs
+COPY --from=build /app/scripts/rls-once.mjs ./scripts/rls-once.mjs
 COPY --from=build /app/scripts/admin-reset.mjs ./scripts/admin-reset.mjs
 COPY --from=build /app/scripts/create-db-login.mjs ./scripts/create-db-login.mjs
 USER node
