@@ -2,6 +2,7 @@
 // leads came from, how far they got, which courses they asked for, and who did the work. Days are India days (IST).
 // RLS decides which rows count; branchId only narrows head office.
 import { withMoney } from '@/modules/reports/money'
+import { inBranch as inBranchOf, onDays } from '@/modules/reports/where'
 import { sql, type SQL } from 'drizzle-orm'
 import { assertCan } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
@@ -42,8 +43,9 @@ export async function graphs(tx: Tx, actor: Actor, q: { from: string; to: string
   const b = q.branchId
   const rows = async <T>(query: SQL) => (await tx.execute<T & Record<string, unknown>>(query)).rows
   const n = (v: unknown) => Number(v ?? 0)
-  const inBranch = (col: string) => sql`(${b}::uuid is null and ${sql.raw(col)} in (select id from branches where is_active) or ${sql.raw(col)} = ${b}::uuid)`
+  const inBranch = (col: string) => inBranchOf(b, sql.raw(col))
   const ist = (col: string) => sql.raw(`(${col} at time zone 'Asia/Kolkata')::date`)
+  const on = (col: string) => onDays(sql.raw(col), q.from, q.to) // a moment, on the period's days
   const between = (expr: SQL) => sql`${expr} between ${q.from}::date and ${q.to}::date`
 
   // Up to ~3 months: one point a day; longer: one a month.
@@ -53,13 +55,13 @@ export async function graphs(tx: Tx, actor: Actor, q: { from: string; to: string
 
   const visitAt = 'coalesce(e.visited_at, e.created_at)'
   // one transaction runs one query at a time, so these go in turn
-  const calls = await rows<{ k: string; n: number }>(sql`select ${bucket(ist('c.called_at'))} as k, count(*)::int as n from calls c where ${inBranch('c.branch_id')} and ${between(ist('c.called_at'))} group by 1`)
-  const leads = await rows<{ k: string; n: number }>(sql`select ${bucket(ist('e.created_at'))} as k, count(*)::int as n from enquiries e where ${inBranch('e.branch_id')} and ${between(ist('e.created_at'))} group by 1`)
-  const visits = await rows<{ k: string; n: number }>(sql`select ${bucket(ist(visitAt))} as k, count(*)::int as n from enquiries e where ${inBranch('e.branch_id')} and e.visited and ${between(ist(visitAt))} group by 1`)
+  const calls = await rows<{ k: string; n: number }>(sql`select ${bucket(ist('c.called_at'))} as k, count(*)::int as n from calls c where ${inBranch('c.branch_id')} and ${on('c.called_at')} group by 1`)
+  const leads = await rows<{ k: string; n: number }>(sql`select ${bucket(ist('e.created_at'))} as k, count(*)::int as n from enquiries e where ${inBranch('e.branch_id')} and ${on('e.created_at')} group by 1`)
+  const visits = await rows<{ k: string; n: number }>(sql`select ${bucket(ist(visitAt))} as k, count(*)::int as n from enquiries e where ${inBranch('e.branch_id')} and e.visited and ${on(visitAt)} group by 1`)
   const regs = await rows<{ k: string; n: number }>(sql`select ${bucket(sql`r.enrollment_date`)} as k, count(*)::int as n from registrations r where ${inBranch('r.branch_id')} and ${between(sql`r.enrollment_date`)} and ${NOT_TRANSFERRED_IN} group by 1`)
-  const money = await rows<{ k: string; n: number }>(sql`select ${bucket(ist('p.paid_at'))} as k, sum(p.amount)::bigint as n from v_live_payments p where ${inBranch('p.branch_id')} and ${between(ist('p.paid_at'))} group by 1`)
+  const money = await rows<{ k: string; n: number }>(sql`select ${bucket(ist('p.paid_at'))} as k, sum(p.amount)::bigint as n from v_live_payments p where ${inBranch('p.branch_id')} and ${on('p.paid_at')} group by 1`)
   const done = await rows<{ k: string; n: number }>(sql`select ${bucket(ist('ev.at'))} as k, count(distinct ev.registration_id)::int as n from registration_events ev join registrations r on r.id = ev.registration_id
-    where ev.to_status = 'completed' and ev.from_status is distinct from ev.to_status and ${inBranch('r.branch_id')} and ${between(ist('ev.at'))} group by 1`)
+    where ev.to_status = 'completed' and ev.from_status is distinct from ev.to_status and ${inBranch('r.branch_id')} and ${on('ev.at')} group by 1`)
 
   // every day/month of the period, zero-filled, so the lines do not skip quiet days
   const keys: string[] = []
@@ -80,50 +82,56 @@ export async function graphs(tx: Tx, actor: Actor, q: { from: string; to: string
       count(*) filter (where exists (select 1 from enquiry_events v where v.enquiry_id = e.id and v.to_status = 'demo'))::int as demo,
       count(*) filter (where exists (select 1 from registrations r where r.enquiry_id = e.id))::int as registered,
       count(*) filter (where e.status = 'dead')::int as dead
-    from enquiries e where ${inBranch('e.branch_id')} and ${between(ist('e.created_at'))}`)
+    from enquiries e where ${inBranch('e.branch_id')} and ${on('e.created_at')}`)
 
   const sources = await rows<{ name: string; count: number; extra: number }>(sql`
     select coalesce(l.value, 'Not recorded') as name, count(*)::int as count, count(*) filter (where exists (select 1 from registrations r where r.enquiry_id = e.id))::int as extra
-    from enquiries e left join lookups l on l.id = e.source_id where ${inBranch('e.branch_id')} and ${between(ist('e.created_at'))}
+    from enquiries e left join lookups l on l.id = e.source_id where ${inBranch('e.branch_id')} and ${on('e.created_at')}
     group by 1 order by count desc limit 10`)
   const courses = await rows<{ name: string; count: number; extra: number }>(sql`
     select coalesce(co.title, 'Not chosen yet') as name, count(*)::int as count, count(*) filter (where exists (select 1 from registrations r where r.enquiry_id = e.id))::int as extra
-    from enquiries e left join courses co on co.id = e.course_id where ${inBranch('e.branch_id')} and ${between(ist('e.created_at'))}
+    from enquiries e left join courses co on co.id = e.course_id where ${inBranch('e.branch_id')} and ${on('e.created_at')}
     group by 1 order by count desc limit 10`)
   const staff = await rows<{ name: string; calls: number; visits: number; registrations: number }>(sql`
-    select u.name,
-      (select count(*)::int from calls c where c.received_by = u.id and ${inBranch('c.branch_id')} and ${between(ist('c.called_at'))})
-        + (select count(*)::int from call_followups f where f.by_user = u.id and ${inBranch('f.branch_id')} and ${between(ist('f.called_at'))}) as calls,
-      (select count(*)::int from enquiries e where e.assigned_to = u.id and e.visited and ${inBranch('e.branch_id')} and ${between(ist(visitAt))}) as visits,
-      (select count(*)::int from registrations r where r.created_by = u.id and ${inBranch('r.branch_id')} and ${between(sql`r.enrollment_date`)} and ${NOT_TRANSFERRED_IN}) as registrations
-    from users u where u.deleted_at is null and u.is_active`)
+    with k as (
+      select c.received_by as uid, count(*) as calls, 0 as visits, 0 as regs from calls c where ${inBranch('c.branch_id')} and ${on('c.called_at')} group by 1
+      union all select f.by_user, count(*), 0, 0 from call_followups f where ${inBranch('f.branch_id')} and ${on('f.called_at')} group by 1
+      union all select e.assigned_to, 0, count(*), 0 from enquiries e where e.visited and ${inBranch('e.branch_id')} and ${on(visitAt)} group by 1
+      union all select r.created_by, 0, 0, count(*) from registrations r where ${inBranch('r.branch_id')} and ${between(sql`r.enrollment_date`)} and ${NOT_TRANSFERRED_IN} group by 1
+    ), t as (select uid, sum(calls)::int as calls, sum(visits)::int as visits, sum(regs)::int as registrations from k group by 1)
+    select u.name, t.calls, t.visits, t.registrations from t join users u on u.id = t.uid where u.deleted_at is null and u.is_active`)
   const branches = await rows<{ name: string; leads: number; registrations: number; collected: number }>(sql`
-    select br.name,
-      (select count(*)::int from enquiries e where e.branch_id = br.id and ${between(ist('e.created_at'))}) as leads,
-      (select count(*)::int from registrations r where r.branch_id = br.id and ${between(sql`r.enrollment_date`)} and ${NOT_TRANSFERRED_IN}) as registrations,
-      (select coalesce(sum(p.amount), 0)::bigint from v_live_payments p where p.branch_id = br.id and ${between(ist('p.paid_at'))}) as collected
-    from branches br where br.is_active and (${b}::uuid is null or br.id = ${b}::uuid) order by br.name`)
+    with e as (select e.branch_id, count(*)::int as n from enquiries e where ${on('e.created_at')} group by 1),
+      g as (select r.branch_id, count(*)::int as n from registrations r where ${between(sql`r.enrollment_date`)} and ${NOT_TRANSFERRED_IN} group by 1),
+      m as (select p.branch_id, sum(p.amount)::bigint as n from v_live_payments p where ${on('p.paid_at')} group by 1)
+    select br.name, coalesce(e.n, 0) as leads, coalesce(g.n, 0) as registrations, coalesce(m.n, 0) as collected
+    from branches br left join e on e.branch_id = br.id left join g on g.branch_id = br.id left join m on m.branch_id = br.id
+    where br.is_active ${b ? sql`and br.id = ${b}::uuid` : sql``} order by br.name`)
 
+  // the 12 months that end with the period's last month, whole months
+  const [y, mo] = [Number(q.to.slice(0, 4)), Number(q.to.slice(5, 7))]
+  const iso = (d: number) => new Date(d).toISOString().slice(0, 10)
+  const yearFrom = iso(Date.UTC(y, mo - 12, 1)), yearTo = iso(Date.UTC(y, mo, 0))
   const months = await rows<{ k: string; leads: number; registrations: number; collected: number }>(sql`
-    with m as (select to_char(g, 'YYYY-MM') as k from generate_series(date_trunc('month', ${q.to}::date) - interval '11 months', date_trunc('month', ${q.to}::date), interval '1 month') g)
-    select m.k,
-      (select count(*)::int from enquiries e where ${inBranch('e.branch_id')} and to_char(${ist('e.created_at')}, 'YYYY-MM') = m.k) as leads,
-      (select count(*)::int from registrations r where ${inBranch('r.branch_id')} and to_char(r.enrollment_date, 'YYYY-MM') = m.k and ${NOT_TRANSFERRED_IN}) as registrations,
-      (select coalesce(sum(p.amount), 0)::bigint from v_live_payments p where ${inBranch('p.branch_id')} and to_char(${ist('p.paid_at')}, 'YYYY-MM') = m.k) as collected
-    from m order by m.k`)
+    with m as (select to_char(g, 'YYYY-MM') as k from generate_series(date_trunc('month', ${q.to}::date) - interval '11 months', date_trunc('month', ${q.to}::date), interval '1 month') g),
+      e as (select to_char(${ist('e.created_at')}, 'YYYY-MM') as k, count(*)::int as n from enquiries e where ${inBranch('e.branch_id')} and ${onDays(sql`e.created_at`, yearFrom, yearTo)} group by 1),
+      g as (select to_char(r.enrollment_date, 'YYYY-MM') as k, count(*)::int as n from registrations r where ${inBranch('r.branch_id')} and r.enrollment_date between ${yearFrom}::date and ${yearTo}::date and ${NOT_TRANSFERRED_IN} group by 1),
+      c as (select to_char(${ist('p.paid_at')}, 'YYYY-MM') as k, sum(p.amount)::bigint as n from v_live_payments p where ${inBranch('p.branch_id')} and ${onDays(sql`p.paid_at`, yearFrom, yearTo)} group by 1)
+    select m.k, coalesce(e.n, 0) as leads, coalesce(g.n, 0) as registrations, coalesce(c.n, 0) as collected
+    from m left join e on e.k = m.k left join g on g.k = m.k left join c on c.k = m.k order by m.k`)
   const regCourses = await rows<{ name: string; count: number; fee: number }>(sql`
     select coalesce(co.title, r.custom_course_title, 'Custom course') as name, count(*)::int as count, sum(r.total_fee)::bigint as fee
     from registrations r left join courses co on co.id = r.course_id where ${inBranch('r.branch_id')} and ${between(sql`r.enrollment_date`)} and ${NOT_TRANSFERRED_IN}
-    group by 1 order by count desc limit 10`)
+    group by 1 order by count desc, name limit 10`)
   const departments = await rows<{ name: string; count: number }>(sql`
     select coalesce(d.name, 'Other') as name, count(*)::int as count
     from registrations r left join departments d on d.id = r.department_id where ${inBranch('r.branch_id')} and ${between(sql`r.enrollment_date`)} and ${NOT_TRANSFERRED_IN}
     group by 1 order by count desc limit 8`)
   const statuses = await rows<{ name: string; count: number }>(sql`
-    select e.status::text as name, count(*)::int as count from enquiries e where ${inBranch('e.branch_id')} and ${between(ist('e.created_at'))} group by 1 order by count desc`)
+    select e.status::text as name, count(*)::int as count from enquiries e where ${inBranch('e.branch_id')} and ${on('e.created_at')} group by 1 order by count desc`)
   const modes = await rows<{ name: string; count: number; total: number }>(sql`
     select coalesce(m.value, 'Other') as name, count(*)::int as count, sum(p.amount)::bigint as total
-    from v_live_payments p left join lookups m on m.id = p.mode_id where ${inBranch('p.branch_id')} and ${between(ist('p.paid_at'))} group by 1 order by total desc`)
+    from v_live_payments p left join lookups m on m.id = p.mode_id where ${inBranch('p.branch_id')} and ${on('p.paid_at')} group by 1 order by total desc`)
 
   const holds = await holdGraphs(tx, { from: q.from, to: q.to, branchId: b, by, keys })
   // the activity lines carry the discontinued too (same buckets, same order)

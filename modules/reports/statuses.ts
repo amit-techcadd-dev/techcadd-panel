@@ -4,13 +4,14 @@
 // registration (the old one is 'transferred' and left out). RLS decides which rows count; branchId narrows head office.
 import { sql, type SQL } from 'drizzle-orm'
 import type { Tx } from '@/lib/db/withTenant'
+import { inBranch as inBranchOf, onDays } from '@/modules/reports/where'
 
 export const STUDENT_STATUSES = ['active', 'on_hold', 'discontinued', 'completed'] as const
 export type StudentStatus = (typeof STUDENT_STATUSES)[number]
 export type StatusMoney = { status: StudentStatus; students: number; fees: number; collected: number; due: number } // paise
 
 const n = (v: unknown) => Number(v ?? 0)
-const inBranch = (b: string | null, col: string) => sql`(${b}::uuid is null and ${sql.raw(col)} in (select id from branches where is_active) or ${sql.raw(col)} = ${b}::uuid)`
+const inBranch = (b: string | null, col: string) => inBranchOf(b, sql.raw(col))
 // net course fees, money in (payments less refunds), and the balance, from the ledger
 /** A real change of status: not a "dates changed" note (same status again), and not an old-system import (dated the day
  * of the import, not the day it happened). Event alias `ev`. */
@@ -54,7 +55,7 @@ export async function stopSeries(tx: Tx, q: { from: string; to: string; branchId
       count(*) filter (where ev.to_status = 'discontinued')::int as d, coalesce(sum(${due}) filter (where ev.to_status = 'discontinued'), 0)::bigint as dd,
       count(*) filter (where ev.to_status = 'active' and ev.from_status in ('on_hold', 'discontinued'))::int as a
     from registration_events ev join registrations r on r.id = ev.registration_id left join v_fee_balance fb on fb.registration_id = r.id
-    where ${inBranch(q.branchId, 'r.branch_id')} and ${at} between ${q.from}::date and ${q.to}::date and ${REAL_CHANGE} group by 1`)).rows
+    where ${inBranch(q.branchId, 'r.branch_id')} and ${onDays(sql`ev.at`, q.from, q.to)} and ${REAL_CHANGE} group by 1`)).rows
   const m = new Map(rows.map((r) => [String(r.k), r]))
   return q.keys.map((k) => {
     const r = m.get(k)
@@ -81,8 +82,7 @@ export type HoldGraphs = {
 export async function holdGraphs(tx: Tx, q: { from: string; to: string; branchId: string | null; by: 'day' | 'month'; keys: string[] }): Promise<HoldGraphs> {
   const b = q.branchId
   const rows = async <T>(query: SQL) => (await tx.execute<T & Record<string, unknown>>(query)).rows
-  const at = sql.raw(`(ev.at at time zone 'Asia/Kolkata')::date`)
-  const inPeriod = sql`${at} between ${q.from}::date and ${q.to}::date`
+  const inPeriod = onDays(sql`ev.at`, q.from, q.to)
   const EV = sql`registration_events ev join registrations r on r.id = ev.registration_id`
   const where = sql`${inBranch(b, 'r.branch_id')} and ${inPeriod} and ${REAL_CHANGE}`
 

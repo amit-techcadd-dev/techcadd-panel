@@ -2,6 +2,7 @@
 // nothing here is stored. RLS decides what the caller may count; branchId only narrows a super admin's view.
 // "All branches" means all ACTIVE branches: a closed or test branch drops out of the totals but stays viewable when picked.
 import { withMoney } from '@/modules/reports/money'
+import { inBranch as inBranchOf, onDays } from '@/modules/reports/where'
 import { sql, type SQL } from 'drizzle-orm'
 import { assertCan, can } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
@@ -61,7 +62,7 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
   const one = async <T>(q: SQL) => (await tx.execute<T & Record<string, unknown>>(q)).rows
   const today = todayIn()
   const all = !!picked?.all
-  const inB = (col: SQL = sql`branch_id`) => sql`(${b}::uuid is null and ${col} in (select id from branches where is_active) or ${col} = ${b})`
+  const inB = (col?: SQL) => inBranchOf(b, col)
   // all time: from the first enquiry, registration or payment of the scope
   const first = all ? (await one<{ d: string | null }>(sql`select (least(
       (select min(created_at) from enquiries where ${inB()}), (select min(enrollment_date)::timestamp at time zone 'Asia/Kolkata' from registrations where ${inB()}), (select min(paid_at) from v_live_payments where ${inB()})
@@ -69,9 +70,9 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
   const { from, to } = all ? { from: first ?? today, to: today } : picked ?? { from: today.slice(0, 8) + '01', to: today }
   const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1
   const prevTo = addDays(from, -1), prevFrom = addDays(from, -days)
-  const inBranch = (col: SQL = sql`branch_id`) => sql`(${b}::uuid is null and ${col} in (select id from branches where is_active) or ${col} = ${b})`
+  const inBranch = inB
   const day = (col: SQL) => sql`(${col} at time zone 'Asia/Kolkata')::date`
-  const within = (col: SQL, f: string, t: string) => sql`${day(col)} between ${f}::date and ${t}::date`
+  const within = onDays
   // a registration counts on its registration date (back-dated: in that month), not on the day it was typed in
   const regOn = (f: string, t: string) => sql`r.enrollment_date between ${f}::date and ${t}::date`
 
@@ -96,23 +97,31 @@ export async function dashboard(tx: Tx, actor: Actor, branchId: string | null, p
   // collected = payments that stand (a reversed one is not money in), on the day they were PAID (India time)
   // pending: what students still studying owe; dead: what discontinued students left unpaid (never mixed into pending)
   const [money] = await one<{ total: number; cur: number; prev: number; pending: number; dead: number }>(sql`
+    with owed as (select coalesce(sum(v.balance) filter (where v.balance > 0 and r.status <> 'discontinued'), 0)::bigint as pending,
+        coalesce(sum(v.balance) filter (where v.balance > 0 and r.status = 'discontinued'), 0)::bigint as dead
+      from v_fee_balance v join registrations r on r.id = v.registration_id where ${inBranch(sql`v.branch_id`)})
     select
       coalesce(sum(amount), 0)::bigint as total,
       coalesce(sum(amount) filter (where ${within(sql`paid_at`, from, to)}), 0)::bigint as cur,
       coalesce(sum(amount) filter (where ${within(sql`paid_at`, prevFrom, prevTo)}), 0)::bigint as prev,
-      (select coalesce(sum(v.balance) filter (where v.balance > 0 and r.status <> 'discontinued'), 0)::bigint from v_fee_balance v join registrations r on r.id = v.registration_id where ${inBranch(sql`v.branch_id`)}) as pending,
-      (select coalesce(sum(v.balance) filter (where v.balance > 0 and r.status = 'discontinued'), 0)::bigint from v_fee_balance v join registrations r on r.id = v.registration_id where ${inBranch(sql`v.branch_id`)}) as dead
+      (select pending from owed) as pending, (select dead from owed) as dead
     from v_live_payments where ${inBranch()}`)
 
   // the trend: the period, by day (up to 62 days) or by month
   const seriesBy: 'day' | 'month' = days <= 62 ? 'day' : 'month'
   const [sFrom, sTo] = [from, to]
   const unit = seriesBy
+  // by month: the whole of the first and the last month, as their bars say
+  const spanFrom = seriesBy === 'month' ? `${sFrom.slice(0, 7)}-01` : sFrom
+  const spanTo = seriesBy === 'month' ? new Date(Date.UTC(Number(sTo.slice(0, 4)), Number(sTo.slice(5, 7)), 0)).toISOString().slice(0, 10) : sTo
   const series = await one<{ label: string; enquiries: number; registrations: number }>(sql`
-    select to_char(m, ${seriesBy === 'day' ? 'DD Mon' : days > 366 ? 'Mon YY' : 'Mon'}) as label,
-      (select count(*)::int from enquiries e where date_trunc(${unit}, ${day(sql`e.created_at`)}) = m and ${inBranch(sql`e.branch_id`)}) as enquiries,
-      (select count(*)::int from registrations r where date_trunc(${unit}, r.enrollment_date) = m and ${inBranch(sql`r.branch_id`)} and ${NOT_TRANSFERRED_IN}) as registrations
-    from generate_series(date_trunc(${unit}, ${sFrom}::date), date_trunc(${unit}, ${sTo}::date), ${'1 ' + unit}::interval) m order by m`)
+    with e as (select date_trunc(${unit}, ${day(sql`e.created_at`)}::timestamp) as k, count(*)::int as n from enquiries e
+        where ${within(sql`e.created_at`, spanFrom, spanTo)} and ${inBranch(sql`e.branch_id`)} group by 1),
+      g as (select date_trunc(${unit}, r.enrollment_date::timestamp) as k, count(*)::int as n from registrations r
+        where ${regOn(spanFrom, spanTo)} and ${inBranch(sql`r.branch_id`)} and ${NOT_TRANSFERRED_IN} group by 1)
+    select to_char(m, ${seriesBy === 'day' ? 'DD Mon' : days > 366 ? 'Mon YY' : 'Mon'}) as label, coalesce(e.n, 0) as enquiries, coalesce(g.n, 0) as registrations
+    from generate_series(date_trunc(${unit}, ${sFrom}::date::timestamp), date_trunc(${unit}, ${sTo}::date::timestamp), ${'1 ' + unit}::interval) m
+      left join e on e.k = m left join g on g.k = m order by m`)
 
   // the period's registrations by department (all time: every registration)
   const byDepartment = await one<{ name: string; count: number }>(sql`
@@ -223,12 +232,14 @@ export async function reports(tx: Tx, actor: Actor, branchId: string | null): Pr
   const statuses = await studentsByStatus(tx, b)
   const holds = await branchHolds(tx, b)
   const branches = await rows<{ id: string; code: string; name: string; enquiries: number; registrations: number; collected: number; pending: number }>(sql`
-    select br.id, br.code, br.name,
-      (select count(*)::int from enquiries e where e.branch_id = br.id) as enquiries,
-      (select count(*)::int from registrations r where r.branch_id = br.id and ${NOT_TRANSFERRED_IN}) as registrations,
-      (select coalesce(sum(p.amount), 0)::bigint from v_live_payments p where p.branch_id = br.id) as collected,
-      (select coalesce(sum(v.balance) filter (where v.balance > 0 and r.status <> 'discontinued'), 0)::bigint from v_fee_balance v join registrations r on r.id = v.registration_id where v.branch_id = br.id) as pending
-    from branches br where br.is_active and (${b}::uuid is null or br.id = ${b}) order by br.name`)
+    -- each table read once and grouped (four sub-queries a branch read every fee balance once per branch)
+    with e as (select branch_id, count(*)::int as n from enquiries group by 1),
+      g as (select r.branch_id, count(*)::int as n from registrations r where ${NOT_TRANSFERRED_IN} group by 1),
+      p as (select branch_id, sum(amount)::bigint as n from v_live_payments group by 1),
+      o as (select v.branch_id, sum(v.balance)::bigint as n from v_fee_balance v join registrations r on r.id = v.registration_id where v.balance > 0 and r.status <> 'discontinued' group by 1)
+    select br.id, br.code, br.name, coalesce(e.n, 0) as enquiries, coalesce(g.n, 0) as registrations, coalesce(p.n, 0)::bigint as collected, coalesce(o.n, 0)::bigint as pending
+    from branches br left join e on e.branch_id = br.id left join g on g.branch_id = br.id left join p on p.branch_id = br.id left join o on o.branch_id = br.id
+    where br.is_active and (${b}::uuid is null or br.id = ${b}) order by br.name`)
 
   const sources = await rows<{ source: string; enquiries: number; joined: number }>(sql`
     select coalesce(l.value, 'Unknown') as source, count(*)::int as enquiries, count(*) filter (where e.status = 'joined')::int as joined
@@ -254,42 +265,71 @@ export type Summaries = {
   students: { total: number; eligible: number; awaiting: number; issued: number }
 }
 
-/** Headline counters for the list screens: counted over the WHOLE branch (a list only holds one page). */
+/**
+ * Headline counters for the list screens: counted over the WHOLE branch (a list only holds one page). Each screen shows
+ * one group, so ask for that one: summaryOf(tx, actor, 'students'). Working out the others as well (every fee balance,
+ * every student's attendance and syllabus) made each list wait a second or more for numbers it never showed.
+ */
+export async function summaryOf<K extends keyof Summaries>(tx: Tx, actor: Actor, group: K): Promise<Summaries[K]> {
+  return (await SUMMARY[group](tx, actor)) as Summaries[K]
+}
+
+/** Every group, one after the other (the performance check and tests). */
 export async function summaries(tx: Tx, actor: Actor): Promise<Summaries> {
-  const one = async (q: ReturnType<typeof sql>) => (await tx.execute<Record<string, number>>(q)).rows[0]
-  const n = (v: unknown) => Number(v ?? 0)
-  // head office working in one branch: that branch's leads and calls (as the lists below the cards)
-  const wb = actor.role === 'super_admin' ? actor.branchId ?? null : null
-  const inWb = (col: ReturnType<typeof sql>) => sql`(${wb}::uuid is null or ${col} = ${wb}::uuid)`
-  const e = await one(sql`select count(*)::int as total, count(*) filter (where status = 'new')::int as "new",
-    count(*) filter (where status = 'follow_up')::int as follow_up, count(*) filter (where status = 'joined')::int as joined from enquiries where ${inWb(sql`branch_id`)}`)
-  const r = await one(sql`select count(*)::int as total, count(*) filter (where status = 'active')::int as active,
-    count(*) filter (where status = 'on_hold')::int as on_hold from registrations where app_branch() is null or branch_id = app_branch()`)
-  const conv = await one(sql`select count(*)::int as n from enquiries e where ${inWb(sql`e.branch_id`)} and e.status <> 'dead' and not exists (select 1 from registrations r where r.enquiry_id = e.id)`)
-  const f = await one(sql`select coalesce(sum(amount), 0)::bigint as collected from v_live_payments where app_branch() is null or branch_id = app_branch()`)
-  // pending: what students still studying owe; dead: what discontinued students left unpaid (not expected to come in)
-  const f2 = await one(sql`select coalesce(sum(v.balance) filter (where v.balance > 0 and r.status <> 'discontinued'), 0)::bigint as pending,
-      coalesce(sum(v.balance) filter (where v.balance > 0 and r.status = 'discontinued'), 0)::bigint as dead,
-      count(*) filter (where v.balance > 0 and r.status = 'discontinued')::int as dead_regs, count(*)::int as regs
-    from v_fee_balance v join registrations r on r.id = v.registration_id where app_branch() is null or v.branch_id = app_branch()`)
-  const od = await one(sql`select count(*)::int as n from v_dues where (app_branch() is null or branch_id = app_branch()) and days_overdue > 0 and registration_id in (select id from registrations where status in ('active', 'on_hold'))`)
-  const c = await one(sql`select count(*)::int as total, count(*) filter (where enquiry_id is not null)::int as converted from calls where ${inWb(sql`branch_id`)}`)
-  const st = await one(sql`select count(*)::int as total,
-      count(*) filter (where e.registration_status in ('active','completed') and e.fee_balance <= 0 and e.sessions_total > 0
-                         and e.attendance_pct >= e.min_attendance_pct and e.capstone_ok and e.course_ended and e.syllabus_done
-                         and not exists (select 1 from certificates c where c.registration_id = e.registration_id and not c.is_revoked))::int as eligible
-    from v_certificate_eligibility e join registrations r on r.id = e.registration_id where ${studentListScope(actor)}`)
-  // requests and certificates of the students this person sees (the same students as the list)
-  const aw = await one(sql`select count(*)::int as n from certificate_requests q join registrations r on r.id = q.registration_id where q.status = 'pending' and ${studentListScope(actor)}
-    and not exists (select 1 from certificates c where c.registration_id = q.registration_id and not c.is_revoked)`)
-  const iss = await one(sql`select count(*)::int as n from certificates x join registrations r on r.id = x.registration_id where not x.is_revoked and ${studentListScope(actor)}`)
-  // money only for whoever sees fees (the list screens show these counters)
-  const fees = can(actor, 'read', 'fee')
   return {
-    enquiries: { total: n(e.total), new: n(e.new), followUp: n(e.follow_up), joined: n(e.joined) },
-    registrations: { total: n(r.total), active: n(r.active), onHold: n(r.on_hold), toConvert: n(conv.n) },
-    fees: fees ? { collected: n(f.collected), pending: n(f2.pending), dead: n(f2.dead), deadRegistrations: n(f2.dead_regs), overdue: n(od.n), registrations: n(f2.regs) } : { collected: 0, pending: 0, dead: 0, deadRegistrations: 0, overdue: 0, registrations: 0 },
-    calls: { total: n(c.total), converted: n(c.converted) },
-    students: { total: n(st.total), eligible: n(st.eligible), awaiting: n(aw.n), issued: n(iss.n) },
+    enquiries: await summaryOf(tx, actor, 'enquiries'), registrations: await summaryOf(tx, actor, 'registrations'), fees: await summaryOf(tx, actor, 'fees'),
+    calls: await summaryOf(tx, actor, 'calls'), students: await summaryOf(tx, actor, 'students'),
   }
+}
+
+const row1 = async (tx: Tx, q: SQL) => (await tx.execute<Record<string, number>>(q)).rows[0]
+const num = (v: unknown) => Number(v ?? 0)
+// head office working in one branch: that branch's leads and calls (as the lists below the cards)
+const inWorkingBranch = (actor: Actor, col: SQL) => {
+  const wb = actor.role === 'super_admin' ? actor.branchId ?? null : null
+  return sql`(${wb}::uuid is null or ${col} = ${wb}::uuid)`
+}
+
+const SUMMARY: { [K in keyof Summaries]: (tx: Tx, actor: Actor) => Promise<Summaries[K]> } = {
+  async enquiries(tx, actor) {
+    const e = await row1(tx, sql`select count(*)::int as total, count(*) filter (where status = 'new')::int as "new",
+      count(*) filter (where status = 'follow_up')::int as follow_up, count(*) filter (where status = 'joined')::int as joined from enquiries where ${inWorkingBranch(actor, sql`branch_id`)}`)
+    return { total: num(e.total), new: num(e.new), followUp: num(e.follow_up), joined: num(e.joined) }
+  },
+  async registrations(tx, actor) {
+    const r = await row1(tx, sql`select count(*)::int as total, count(*) filter (where status = 'active')::int as active,
+      count(*) filter (where status = 'on_hold')::int as on_hold from registrations where app_branch() is null or branch_id = app_branch()`)
+    const conv = await row1(tx, sql`select count(*)::int as n from enquiries e where ${inWorkingBranch(actor, sql`e.branch_id`)} and e.status <> 'dead' and not exists (select 1 from registrations r where r.enquiry_id = e.id)`)
+    return { total: num(r.total), active: num(r.active), onHold: num(r.on_hold), toConvert: num(conv.n) }
+  },
+  async fees(tx, actor) {
+    // money only for whoever sees fees
+    if (!can(actor, 'read', 'fee')) return { collected: 0, pending: 0, dead: 0, deadRegistrations: 0, overdue: 0, registrations: 0 }
+    const f = await row1(tx, sql`select coalesce(sum(amount), 0)::bigint as collected from v_live_payments where app_branch() is null or branch_id = app_branch()`)
+    // pending: what students still studying owe; dead: what discontinued students left unpaid (not expected to come in)
+    const f2 = await row1(tx, sql`select coalesce(sum(v.balance) filter (where v.balance > 0 and r.status <> 'discontinued'), 0)::bigint as pending,
+        coalesce(sum(v.balance) filter (where v.balance > 0 and r.status = 'discontinued'), 0)::bigint as dead,
+        count(*) filter (where v.balance > 0 and r.status = 'discontinued')::int as dead_regs, count(*)::int as regs
+      from v_fee_balance v join registrations r on r.id = v.registration_id where app_branch() is null or v.branch_id = app_branch()`)
+    const od = await row1(tx, sql`select count(*)::int as n from v_dues where (app_branch() is null or branch_id = app_branch()) and days_overdue > 0 and registration_id in (select id from registrations where status in ('active', 'on_hold'))`)
+    return { collected: num(f.collected), pending: num(f2.pending), dead: num(f2.dead), deadRegistrations: num(f2.dead_regs), overdue: num(od.n), registrations: num(f2.regs) }
+  },
+  async calls(tx, actor) {
+    const c = await row1(tx, sql`select count(*)::int as total, count(*) filter (where enquiry_id is not null)::int as converted from calls where ${inWorkingBranch(actor, sql`branch_id`)}`)
+    return { total: num(c.total), converted: num(c.converted) }
+  },
+  async students(tx, actor) {
+    const t = await row1(tx, sql`select count(*)::int as n from registrations r where ${studentListScope(actor)}`)
+    // ready for the certificate: the student's attendance, syllabus and fees are worked out only for those without one
+    const st = await row1(tx, sql`select count(*)::int as eligible
+      from v_certificate_eligibility e join registrations r on r.id = e.registration_id where ${studentListScope(actor)}
+        and r.status in ('active', 'completed') and e.fee_balance <= 0 and e.sessions_total > 0
+        and e.attendance_pct >= e.min_attendance_pct and e.capstone_ok and e.course_ended and e.syllabus_done
+        and not exists (select 1 from certificates c where c.registration_id = r.id and not c.is_revoked)`)
+    // requests and certificates of the students this person sees (the same students as the list)
+    const aw = await row1(tx, sql`select count(*)::int as n from certificate_requests q join registrations r on r.id = q.registration_id where q.status = 'pending' and ${studentListScope(actor)}
+      and not exists (select 1 from certificates c where c.registration_id = q.registration_id and not c.is_revoked)`)
+    const iss = await row1(tx, sql`select count(*)::int as n from certificates x join registrations r on r.id = x.registration_id where not x.is_revoked and ${studentListScope(actor)}`)
+    return { total: num(t.n), eligible: num(st.eligible), awaiting: num(aw.n), issued: num(iss.n) }
+  },
 }

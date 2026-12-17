@@ -6,6 +6,7 @@ import { assertCan } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { NOT_TRANSFERRED_IN } from '@/lib/report-filters'
 import { seesMoney } from '@/modules/reports/money'
+import { onDays } from '@/modules/reports/where'
 
 /** today / in the period picked */
 export type TP = { today: number; period: number }
@@ -29,30 +30,32 @@ export async function branchBoard(tx: Tx, actor: Actor, range: { from: string; t
   assertCan(actor, 'read', 'report')
   const today = todayIn(), tomorrow = addDays(today, 1)
   const { from, to } = range
-  const day = (col: ReturnType<typeof sql>) => sql`(${col} at time zone 'Asia/Kolkata')::date`
+  const first = from < today ? from : today, last = to > today ? to : today // the period and today
   const rows = (await tx.execute<Record<string, unknown>>(sql`
-    select br.id, br.code, br.name,
-      (select count(*) filter (where ${day(sql`e.created_at`)} = ${today}::date)::int from enquiries e where e.branch_id = br.id and ${day(sql`e.created_at`)} between least(${from}::date, ${today}::date) and greatest(${to}::date, ${today}::date)) as enq_today,
-      (select count(*)::int from enquiries e where e.branch_id = br.id and ${day(sql`e.created_at`)} between ${from}::date and ${to}::date) as enq_period,
-      (select count(*)::int from registrations r where r.branch_id = br.id and ${NOT_TRANSFERRED_IN} and r.enrollment_date = ${today}::date) as reg_today,
-      -- registrations on their registration date (back-dated: in that month)
-      (select count(*)::int from registrations r where r.branch_id = br.id and ${NOT_TRANSFERRED_IN} and r.enrollment_date between ${from}::date and ${to}::date) as reg_period,
-      (select count(*) filter (where ${day(sql`c.called_at`)} = ${today}::date)::int from calls c where c.branch_id = br.id and ${day(sql`c.called_at`)} >= least(${from}::date, ${today}::date)) as calls_today,
-      (select count(*)::int from calls c where c.branch_id = br.id and ${day(sql`c.called_at`)} between ${from}::date and ${to}::date) as calls_period,
-      (select count(distinct ev.registration_id) filter (where ${day(sql`ev.at`)} = ${today}::date)::int from registration_events ev join registrations r on r.id = ev.registration_id
-        where r.branch_id = br.id and ev.to_status = 'discontinued' and ev.from_status is distinct from ev.to_status and ${day(sql`ev.at`)} >= least(${from}::date, ${today}::date)) as disc_today,
-      (select count(distinct ev.registration_id)::int from registration_events ev join registrations r on r.id = ev.registration_id
-        where r.branch_id = br.id and ev.to_status = 'discontinued' and ev.from_status is distinct from ev.to_status and ${day(sql`ev.at`)} between ${from}::date and ${to}::date) as disc_period,
-      (select coalesce(sum(p.amount) filter (where ${day(sql`p.paid_at`)} = ${today}::date), 0)::bigint from v_live_payments p where p.branch_id = br.id and ${day(sql`p.paid_at`)} >= least(${from}::date, ${today}::date)) as col_today,
-      (select coalesce(sum(p.amount), 0)::bigint from v_live_payments p where p.branch_id = br.id and ${day(sql`p.paid_at`)} between ${from}::date and ${to}::date) as col_period,
-      (select count(*)::int from enquiries e where e.branch_id = br.id and e.next_follow_up <= ${today}::date and e.status not in ('joined', 'dead')) as fu_today,
-      (select count(*)::int from enquiries e where e.branch_id = br.id and e.next_follow_up = ${tomorrow}::date and e.status not in ('joined', 'dead')) as fu_tomorrow,
-      (select count(*)::int from v_dues d join registrations r on r.id = d.registration_id where d.branch_id = br.id and r.status in ('active', 'on_hold') and d.due_date = ${today}::date) as due_today_n,
-      (select coalesce(sum(d.amount), 0)::bigint from v_dues d join registrations r on r.id = d.registration_id where d.branch_id = br.id and r.status in ('active', 'on_hold') and d.due_date = ${today}::date) as due_today_amt,
-      (select count(*)::int from v_dues d join registrations r on r.id = d.registration_id where d.branch_id = br.id and r.status in ('active', 'on_hold') and d.due_date = ${tomorrow}::date) as due_tom_n,
-      (select coalesce(sum(d.amount), 0)::bigint from v_dues d join registrations r on r.id = d.registration_id where d.branch_id = br.id and r.status in ('active', 'on_hold') and d.due_date = ${tomorrow}::date) as due_tom_amt,
-      (select count(*)::int from registrations r where r.branch_id = br.id and r.status = 'active') as students
-    from branches br where br.is_active order by br.name`)).rows
+    -- each table read once and counted per branch (a sub-query per number per branch read them 20 times a branch)
+    with e as (select e.branch_id, count(*) filter (where ${onDays(sql`e.created_at`, today, today)})::int as enq_today, count(*) filter (where ${onDays(sql`e.created_at`, from, to)})::int as enq_period,
+        count(*) filter (where e.next_follow_up <= ${today}::date and e.status not in ('joined', 'dead'))::int as fu_today,
+        count(*) filter (where e.next_follow_up = ${tomorrow}::date and e.status not in ('joined', 'dead'))::int as fu_tomorrow
+      from enquiries e group by 1),
+    r as (select r.branch_id, count(*) filter (where r.enrollment_date = ${today}::date and ${NOT_TRANSFERRED_IN})::int as reg_today,
+        -- registrations on their registration date (back-dated: in that month)
+        count(*) filter (where r.enrollment_date between ${from}::date and ${to}::date and ${NOT_TRANSFERRED_IN})::int as reg_period,
+        count(*) filter (where r.status = 'active')::int as students
+      from registrations r group by 1),
+    c as (select c.branch_id, count(*) filter (where ${onDays(sql`c.called_at`, today, today)})::int as calls_today, count(*) filter (where ${onDays(sql`c.called_at`, from, to)})::int as calls_period
+      from calls c where ${onDays(sql`c.called_at`, first, last)} group by 1),
+    x as (select r.branch_id, count(distinct ev.registration_id) filter (where ${onDays(sql`ev.at`, today, today)})::int as disc_today, count(distinct ev.registration_id) filter (where ${onDays(sql`ev.at`, from, to)})::int as disc_period
+      from registration_events ev join registrations r on r.id = ev.registration_id
+      where ev.to_status = 'discontinued' and ev.from_status is distinct from ev.to_status and ${onDays(sql`ev.at`, first, last)} group by 1),
+    p as (select p.branch_id, sum(p.amount) filter (where ${onDays(sql`p.paid_at`, today, today)})::bigint as col_today, sum(p.amount) filter (where ${onDays(sql`p.paid_at`, from, to)})::bigint as col_period
+      from v_live_payments p where ${onDays(sql`p.paid_at`, first, last)} group by 1),
+    d as (select d.branch_id, count(*) filter (where d.due_date = ${today}::date)::int as due_today_n, sum(d.amount) filter (where d.due_date = ${today}::date)::bigint as due_today_amt,
+        count(*) filter (where d.due_date = ${tomorrow}::date)::int as due_tom_n, sum(d.amount) filter (where d.due_date = ${tomorrow}::date)::bigint as due_tom_amt
+      from v_dues d join registrations r on r.id = d.registration_id where r.status in ('active', 'on_hold') and d.due_date in (${today}::date, ${tomorrow}::date) group by 1)
+    select br.id, br.code, br.name, e.*, r.*, c.*, x.*, p.*, d.*
+    from branches br left join e on e.branch_id = br.id left join r on r.branch_id = br.id left join c on c.branch_id = br.id left join x on x.branch_id = br.id
+      left join p on p.branch_id = br.id left join d on d.branch_id = br.id
+    where br.is_active order by br.name`)).rows
   const n = (v: unknown) => Number(v ?? 0)
   const money = seesMoney(actor)
   const m = (v: unknown) => (money ? n(v) : 0)

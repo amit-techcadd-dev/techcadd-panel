@@ -348,7 +348,7 @@ export async function listBatches(tx: Tx, actor: Actor, scope: 'mine' | 'others'
     from batches b join departments d on d.id = b.department_id
     left join courses c on c.id = b.course_id left join users u on u.id = b.trainer_id
     left join lateral (select x.branch_label, x.trainer_label from trainer_requests x where x.batch_id = b.id and x.trainer_id = b.trainer_id and x.status = 'accepted' order by x.decided_at desc limit 1) tr on true
-    where b.is_active order by b.created_at desc`)
+    where b.is_active order by b.created_at desc, b.id`)
   const all = res.rows.map((r) => ({ id: r.id, name: r.name, department: r.department, course: r.course, trainer: r.trainer_label ?? r.trainer, trainerId: r.trainer_id, timing: r.timing, capacity: r.capacity, members: r.members, otherBranch: r.other_branch ?? r.branch_name, isOnline: r.is_online, standIn: undefined as string[] | undefined,
     startTime: r.start_time, endTime: r.end_time, days: r.days, startDate: r.start_date, room: r.room, classToday: !!r.class_today, markedToday: !!r.marked_today, lastClass: r.last_class }))
   if (scope === 'mine' || !everyBatch(actor) || onlineOnly(actor)) {
