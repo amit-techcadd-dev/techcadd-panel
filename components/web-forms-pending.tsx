@@ -9,12 +9,14 @@ import { ChevronDown, ChevronRight, Eye, Globe } from 'lucide-react'
 import { assignWebLeadAction, listWebLeadsAction } from '@/app/actions'
 import { DeleteModal, EditModal, ViewModal } from '@/components/web-leads-panel'
 import { isMobile } from '@/modules/people/phone'
+import { dateFormat } from '@/lib/date-format'
 import type { WebLeadRow } from '@/modules/web-leads/service'
 
 type Branch = { id: string; code: string; name: string }
 /** Why a website form is not a lead, in a few words (the full reason is on hover / in Open). */
 const whyNotLead = (r: WebLeadRow) => !r.branchId ? 'No branch yet' : !isMobile(r.phone) ? 'No valid mobile' : r.problem ? 'Could not be made a lead' : 'Not sent yet'
-const fmtTime = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+const fmtDMH = dateFormat({ day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+const fmtTime = (iso: string) => fmtDMH(new Date(iso))
 
 export function WebFormsNotLead({ branches, canAssign, canEdit, canDelete, canOpenLead, notify }: {
   branches: Branch[]; canAssign: boolean; canEdit: boolean; canDelete: boolean; canOpenLead: boolean; notify: (m: string) => void

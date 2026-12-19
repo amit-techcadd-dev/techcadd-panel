@@ -24,6 +24,8 @@ const fmtDMYH = dateFormat({ day: 'numeric', month: 'short', year: 'numeric', ho
 
 type Branch = { id: string; code: string; name: string }
 const fmtTime = (iso: string) => fmtDMYH(new Date(iso))
+/** Made a lead that is no longer on Leads: deleted, or from a source this role does not see. It cannot be sent again. */
+const GONE = 'It was made a lead, but that lead was deleted (see the Recycle Bin) or is not one your role sees.'
 const MATCHED: Record<string, string> = { website: 'by its website', location: 'by place', manual: 'by head office' }
 
 export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canEdit = canAssign, canDelete = canAssign, canOpenLead, canEditLead, isHeadOffice, catalogs, notify }: {
@@ -166,6 +168,7 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canEdit
                   </td>
                   <td>
                     {r.enquiryNo ? (canOpenLead ? <Link href={`/enquiries/update?q=${encodeURIComponent(r.enquiryNo)}`} className="id-text">{r.enquiryNo}</Link> : <span className="id-text">{r.enquiryNo}</span>)
+                      : r.enquiryId ? <span className="status-badge status-amber" title={GONE}><span className="status-dot" />Not on Leads</span>
                       : !isMobile(r.phone) ? <span className="status-badge status-red" title="Without a valid mobile number it cannot be made a lead. Correct the number (Edit) or contact them from the details."><span className="status-dot" />No valid mobile</span>
                       : r.problem ? <span className="status-badge status-red" title={r.problem}><span className="status-dot" />Not made a lead</span>
                       : !r.branchId ? <span className="status-badge status-amber"><span className="status-dot" />Not sent yet</span> : '—'}
@@ -177,7 +180,7 @@ export function WebLeadsPanel({ rows, total, sites, branches, canAssign, canEdit
                         ? canEditLead && <button type="button" className="filter-button icon-only" title="Edit the lead" aria-label={`Edit ${r.name}`} disabled={pending} onClick={() => openLead(r, 'edit')}><Pencil size={15} /></button>
                         : canEdit && <button type="button" className="filter-button icon-only" title="Edit the form as it arrived" aria-label={`Edit ${r.name}`} onClick={() => setOpen({ row: r, mode: 'edit' })}><Pencil size={15} /></button>}
                       {r.enquiryNo && canEditLead && <button type="button" className="filter-button icon-only" title="Follow up: the call and what was said" aria-label={`Follow up ${r.name}`} disabled={pending} onClick={() => openLead(r, 'follow')}><PhoneCall size={15} /></button>}
-                      {!r.enquiryNo && canAssign && isMobile(r.phone) && <button type="button" className="filter-button icon-only wl-go" title="Send to Leads: choose the branch it goes to" aria-label={`Send ${r.name} to leads`} onClick={() => setOpen({ row: r, mode: 'view' })}><UserPlus size={15} /></button>}
+                      {!r.enquiryId && canAssign && isMobile(r.phone) && <button type="button" className="filter-button icon-only wl-go" title="Send to Leads: choose the branch it goes to" aria-label={`Send ${r.name} to leads`} onClick={() => setOpen({ row: r, mode: 'view' })}><UserPlus size={15} /></button>}
                     </div>
                   </td>
                 </tr>
@@ -219,10 +222,10 @@ export function ViewModal({ r, branches, canAssign, canEdit, canDelete, canOpenL
     ['Website', <span key="w" className="wl-site" title={r.sourceUrl ?? r.siteHost}><Globe size={12} /> {r.siteHost}</span>],
     ['Page', r.sourceUrl ? <a key="p" href={r.sourceUrl} target="_blank" rel="noreferrer noopener" className="wl-url">{r.sourceUrl} <ExternalLink size={11} /></a> : '—'],
     ['Branch', r.branchName ? `${r.branchName} (${MATCHED[r.matchedBy ?? ''] ?? 'set'})` : 'Not set yet — waiting for head office'],
-    ['Lead', r.enquiryNo ? (canOpenLead ? <Link key="l" href={`/enquiries/update?q=${encodeURIComponent(r.enquiryNo)}`} className="id-text">{r.enquiryNo}</Link> : r.enquiryNo) : 'Not a lead yet'],
+    ['Lead', r.enquiryNo ? (canOpenLead ? <Link key="l" href={`/enquiries/update?q=${encodeURIComponent(r.enquiryNo)}`} className="id-text">{r.enquiryNo}</Link> : r.enquiryNo) : r.enquiryId ? GONE : 'Not a lead yet'],
   ]
   // any form that is not a lead yet (no branch, failed, or a number corrected before this was automatic)
-  const canSend = canAssign && !r.enquiryNo && isMobile(r.phone)
+  const canSend = canAssign && !r.enquiryId && isMobile(r.phone)
   return (
     <Modal title={`Website lead — ${r.name}`} onClose={onClose}>
       <dl className="wl-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
@@ -238,10 +241,10 @@ export function ViewModal({ r, branches, canAssign, canEdit, canDelete, canOpenL
           <small className="reg-note">It becomes a lead in that branch, ready to call. Set the website on the branch (Branches) and its next leads go there by themselves.</small>
         </div>
       )}
-      {!isMobile(r.phone) && !r.enquiryNo && <p className="section-hint">No valid mobile number, so it cannot become a lead until the number is corrected (Edit).</p>}
+      {!isMobile(r.phone) && !r.enquiryId && <p className="section-hint">No valid mobile number, so it cannot become a lead until the number is corrected (Edit).</p>}
       <div className="modal-actions">
         {canEdit && <button type="button" className="button secondary" onClick={onEdit}><Pencil size={14} /> Edit</button>}
-        {canDelete && !r.enquiryNo && <button type="button" className="button secondary wl-danger" onClick={onDelete}><Trash2 size={14} /> Delete</button>}
+        {canDelete && !r.enquiryId && <button type="button" className="button secondary wl-danger" onClick={onDelete}><Trash2 size={14} /> Delete</button>}
         <button type="button" className="button primary" onClick={onClose}>Close</button>
       </div>
     </Modal>

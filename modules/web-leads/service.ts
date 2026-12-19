@@ -124,23 +124,21 @@ export type WebSite = { host: string; total: number; waiting: number; branchName
 
 /**
  * Website leads, newest first. Filters: site (host), state (waiting | placed | problem | notlead), q (name / phone / email).
- * Head office sees every website; a branch sees what was given to it (RLS).
+ * Head office sees every website, or only the branch picked in the top bar (as Leads does; forms with no branch yet are
+ * then left out); a branch sees what was given to it (RLS).
  */
 /** max: the most rows at once (the screen pages by 200 at most; a download takes them all). */
 export async function listWebLeads(tx: Tx, actor: Actor, opts: { site?: string; state?: string; q?: string; limit?: number; offset?: number; max?: number } = {}) {
   assertCan(actor, 'read', 'weblead')
   const parts = [sql`true`]
+  const wb = workingBranch(actor)
+  if (wb) parts.push(eq(webLeads.branchId, wb))
   if (opts.site) parts.push(eq(webLeads.siteHost, opts.site))
   if (opts.state === 'waiting') parts.push(isNull(webLeads.branchId))
   if (opts.state === 'placed') parts.push(isNotNull(webLeads.enquiryId))
   if (opts.state === 'problem') parts.push(isNotNull(webLeads.problem))
-  // not a lead yet (waiting for a branch, no valid mobile, or it failed): shown on the Leads page too. Head office
-  // working in one branch sees that branch's (as Leads does); the ones with no branch only when not in a branch.
-  if (opts.state === 'notlead') {
-    parts.push(isNull(webLeads.enquiryId))
-    const wb = workingBranch(actor)
-    if (wb) parts.push(eq(webLeads.branchId, wb))
-  }
+  // not a lead yet (waiting for a branch, no valid mobile, or it failed): shown on the Leads page too
+  if (opts.state === 'notlead') parts.push(isNull(webLeads.enquiryId))
   const q = opts.q?.trim()
   if (q) {
     const like = `%${q.replace(/[%_\\]/g, (c) => `\\${c}`)}%`
@@ -158,7 +156,7 @@ export async function listWebLeads(tx: Tx, actor: Actor, opts: { site?: string; 
   // Every website seen so far, with the branch it belongs to (when one has it set).
   const sites = await tx.execute<{ host: string; total: number; waiting: number; branch_name: string | null }>(sql`
     select w.site_host as host, count(*)::int as total, count(*) filter (where w.branch_id is null)::int as waiting, min(b.name) as branch_name
-    from web_leads w left join branch_websites bw on bw.host = w.site_host left join branches b on b.id = coalesce(bw.branch_id, (select b2.id from branches b2 where b2.website_host = w.site_host)) group by w.site_host order by w.site_host`)
+    from web_leads w left join branch_websites bw on bw.host = w.site_host left join branches b on b.id = coalesce(bw.branch_id, (select b2.id from branches b2 where b2.website_host = w.site_host)) where ${wb ? sql`w.branch_id = ${wb}` : sql`true`} group by w.site_host order by w.site_host`)
   return {
     total: n,
     rows: rows.rows.map((r): WebLeadRow => ({

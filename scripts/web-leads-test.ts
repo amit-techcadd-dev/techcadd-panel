@@ -152,6 +152,8 @@ async function main() {
       // ---- not a lead yet: shown on the Leads page too (state notlead) ----
       const notLead = await listWebLeads(tx, sup, { state: 'notlead', limit: 200 })
       check('"not a lead yet" has the waiting one and the one with no mobile, not the leads', notLead.rows.some((r) => r.id === nomob.id) && notLead.rows.some((r) => r.id === bad.id) && !notLead.rows.some((r) => r.id === r1.id || r.id === r3.id))
+      const allB = await listWebLeads(tx, { ...sup, branchId: b.id }, { limit: 200 })
+      check('head office working in one branch: Web Leads shows only that branch (as Leads does)', allB.rows.length > 0 && allB.rows.every((r) => r.branchId === b.id) && allB.sites.reduce((n, s) => n + s.total, 0) === allB.total)
       const inA = await listWebLeads(tx, { ...sup, branchId: a.id }, { state: 'notlead', limit: 200 })
       check('head office working in one branch sees that branch’s only', inA.rows.some((r) => r.id === bad.id) && inA.rows.every((r) => r.branchId === a.id))
       // a number corrected on a form that has a branch makes it a lead there
