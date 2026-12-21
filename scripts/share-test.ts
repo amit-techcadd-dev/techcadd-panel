@@ -127,7 +127,7 @@ async function main() {
       check('... and sees that branch’s students in Registration', (await listRegistrations(tx, amIn, { limit: 100 })).rows.some((r) => r.id === phg.id))
       await as(tx, { ...amIn, ownOnly: true })
       check('(own work only would show none of them: none was admitted by them)', !(await listRegistrations(tx, { ...amIn, ownOnly: true }, { limit: 100 })).rows.some((r) => r.id === phg.id))
-      check('a counselor still gets own work only', sharedAccess(['counselor']) === 'own' && sharedAccess(['accountant', 'academic_manager']) === 'full')
+      check('a counselor now gets what their role allows (0193); a branch manager still own work', sharedAccess(['counselor']) === 'full' && sharedAccess(['accountant', 'academic_manager']) === 'full' && sharedAccess(['counselor', 'branch_manager']) === 'own')
       // migration 0106 mends shares made before: own -> full for such roles, unless head office picked own by hand
       await tx.execute(sql`reset role`)
       const ub2 = await mk('acad2', a.id)
@@ -139,6 +139,10 @@ async function main() {
       const after = Object.fromEntries((await tx.execute<{ user_id: string; access: string }>(sql`select user_id, access from user_branches where branch_id = ${b.id}`)).rows.map((r) => [r.user_id, r.access]))
       check('migration: the academic manager’s old share becomes full access', after[acad.id] === 'full')
       check('migration: an own-work choice made by hand is kept; a counselor stays own', after[ub2.id] === 'own' && after[uc.id] === 'own', JSON.stringify(after))
+      // migration 0193: shares follow the role; a hand-picked own work stays
+      await tx.execute(sql.raw(readFileSync('lib/db/migrations/0193_shared_access_by_role.sql', 'utf8')))
+      const after93 = Object.fromEntries((await tx.execute<{ user_id: string; access: string }>(sql`select user_id, access from user_branches where branch_id = ${b.id}`)).rows.map((r) => [r.user_id, r.access]))
+      check('migration 0193: the counselor now sees what their role allows; own work picked by hand stays', after93[uc.id] === 'full' && after93[ub2.id] === 'own', JSON.stringify(after93))
 
       // ---- 4. no one gets more in the other branch than meant (security)
       const sup: Actor = { userId: ua.id, role: 'super_admin', branchId: null }
@@ -152,7 +156,7 @@ async function main() {
         return u
       }
       const mixed = await staff('mixed', ['counselor', 'accountant'])
-      check('counselor + accountant: own work only (their counselor powers must not cover every lead there)', (await shareStaff(tx, sup, b.id, mixed.id)).access === 'own' && (await access(mixed.id)) === 'own')
+      check('counselor + accountant: what their roles allow there (0193)', (await shareStaff(tx, sup, b.id, mixed.id)).access === 'full' && (await access(mixed.id)) === 'full')
       const bm = await staff('bm', ['branch_manager'])
       check('a branch manager is not handed another branch to run (head office opens it by hand)', (await shareStaff(tx, sup, b.id, bm.id)).access === 'own')
       const accu = await staff('accu', ['accountant'])
@@ -174,7 +178,9 @@ async function main() {
       await setUserRoles(tx, sup, accu.id, ['academic_manager'])
       check('taking a role away leaves access as it is', (await access(accu.id)) === 'full')
       await setUserRoles(tx, sup, accu.id, ['academic_manager', 'counselor'])
-      check('head office adding a counselor role: back to own work', (await access(accu.id)) === 'own')
+      check('head office adding a counselor role: still what the roles allow', (await access(accu.id)) === 'full')
+      await setUserRoles(tx, sup, accu.id, ['academic_manager', 'branch_manager'])
+      check('head office making them a branch manager: back to own work (the other branch is opened by hand)', (await access(accu.id)) === 'own')
       // the shared person cannot open the branch up for themselves
       await as(tx, { userId: accu.id, role: 'academic_manager', branchId: b.id, ownOnly: true })
       await tx.execute(sql`savepoint sp`)
@@ -188,8 +194,10 @@ async function main() {
       await tx.execute(sql`update user_branches set access = 'full' where user_id in (${mixed.id}, ${bm.id}) and branch_id = ${b.id}`)
       await tx.execute(sql`insert into audit_logs (action, entity, entity_id, after) values ('set_staff_access', 'branch', ${b.id}, ${JSON.stringify({ userId: bm.id, access: 'full' })}::jsonb)`)
       await tx.execute(sql.raw(readFileSync('lib/db/migrations/0107_shared_access_follows_roles.sql', 'utf8').split('--> statement-breakpoint').pop()!))
-      check('migration 0107: counselor + accountant back to own work; a branch manager opened by hand stays full', (await access(mixed.id)) === 'own' && (await access(bm.id)) === 'full')
-      check('TS and SQL agree on the branch-wide roles', (await tx.execute<{ r: string[] }>(sql`select array(select k from unnest(${'{branch_manager,academic_manager,accountant,support,helpdesk,printing,counselor,trainer,hr,employee,telecaller,front_desk}'}::text[]) k where app_branch_wide_role(k) order by k) as r`)).rows[0].r.join() === [...BRANCH_WIDE_ROLES].sort().join())
+      check('0107 re-run under 0193: counselor + accountant keep full; a branch manager opened by hand stays full', (await access(mixed.id)) === 'full' && (await access(bm.id)) === 'full')
+      const keys = ['branch_manager', 'academic_manager', 'accountant', 'support', 'helpdesk', 'printing', 'counselor', 'online_counselor', 'trainer', 'hr', 'employee', 'telecaller', 'front_desk', 'marketing']
+      const wide = (await tx.execute<{ r: string[] }>(sql`select array(select k from unnest(${`{${keys.join()}}`}::text[]) k where app_branch_wide_role(k) order by k) as r`)).rows[0].r.join()
+      check('TS and SQL agree on who gets full access', wide === keys.filter((k) => sharedAccess([k]) === 'full').sort().join() && BRANCH_WIDE_ROLES.every((k) => sharedAccess([k]) === 'full'), wide)
       throw new Rollback()
     })
   } catch (e) {

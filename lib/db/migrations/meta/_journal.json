@@ -1499,6 +1499,13 @@
       "when": 1800864000000,
       "tag": "0192_role_nav",
       "breakpoints": true
+    },
+    {
+      "idx": 214,
+      "version": "7",
+      "when": 1800950400000,
+      "tag": "0193_shared_access_by_role",
+      "breakpoints": true
     }
   ]
 }

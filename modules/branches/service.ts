@@ -261,14 +261,15 @@ export async function staffElsewhere(tx: Tx, actor: Actor, branchId: string, rol
  * accountant checks every fee, HR looks after every employee (0168). "Own work only" would show them nothing (no student is
  * "theirs"), so they start with full access. Employee has no records of anyone else's, so it never narrows the others.
  * Not the branch manager: full access there runs that branch (its staff, roles, settings), which head office opens by hand.
- * Same list as app_branch_wide_role() in migration 0107 (it re-decides when someone is given a role).
+ * Since migration 0193 every role but Branch Manager gets full access (see sharedAccess); this list is kept for the tests.
  */
 export const BRANCH_WIDE_ROLES: readonly string[] = ['academic_manager', 'accountant', 'support', 'helpdesk', 'printing', 'hr', 'employee']
 /**
- * What a person sees in a branch they are newly shared with: full only when EVERY role they hold is branch-wide (a
- * counselor who is also accountant would otherwise see every lead there); else their own work.
+ * What a person sees in a branch they are newly shared with: what their role permissions allow there ('full'), as in
+ * their home branch (migration 0193). Not a branch manager: that would run the other branch, so head office opens it by
+ * hand. Same rule as app_branch_wide_role() in SQL. Head office can still narrow one person to own work only.
  */
-export const sharedAccess = (roles: readonly string[]): 'own' | 'full' => (roles.length && roles.every((r) => BRANCH_WIDE_ROLES.includes(r)) ? 'full' : 'own')
+export const sharedAccess = (roles: readonly string[]): 'own' | 'full' => (roles.length && !roles.includes('branch_manager') ? 'full' : 'own')
 
 /** The person keeps their home branch and login, and also works in this branch. */
 export async function shareStaff(tx: Tx, actor: Actor, branchId: string, userId: string) {
