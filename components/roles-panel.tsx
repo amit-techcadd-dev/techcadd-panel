@@ -2,9 +2,14 @@
 // Roles & permissions: pick a role on the left, tick what it may do on the right, area by area. Super admin only.
 import { DeleteButton } from '@/components/delete-button'
 import { useState, useTransition } from 'react'
-import { Info, Lock, Pencil, Plus, Trash2, Users } from 'lucide-react'
+import { Info, LayoutList, Lock, Pencil, Plus, Trash2, Users } from 'lucide-react'
 import { deleteRoleAction, saveRoleAction, setRoleLeadSourcesAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
+import { getRoleNavAction } from '@/app/nav-actions'
+import { NavEditor } from '@/components/nav-editor'
+import { ICON } from '@/components/panel-shell'
+import { arrangeNav, modulesForRole, type NavGroup } from '@/lib/panel/nav-layout'
+import type { ModuleKey } from '@/lib/panel/modules'
 import { ACTIONS, CATALOG, HEAD_LOGIN_ONLY, PERM_GROUPS, PERM_HELP, withRequired, type Resource } from '@/lib/auth/permissions'
 import type { RoleRow } from '@/modules/roles/service'
 
@@ -139,7 +144,10 @@ export function RolesPanel({ roles, canEdit, sources = [], notify }: { roles: Ro
                 {role.locked && <p className="rp-note"><Lock size={14} /> {role.kind === 'super' ? 'Super Admin always has every permission in every branch. It cannot be changed.'
                   : PORTAL[role.key] ? 'An outside login: it never opens the staff panel, so it has no ticks here. What it gets is fixed by its portal, below.' : 'This role is fixed and cannot be changed.'}</p>}
               </div>
-              {canEdit && !role.locked && <button className="button secondary" onClick={() => open({ key: role.key, name: role.name, description: role.description ?? '', noBranch: role.noBranch })}><Pencil size={14} /> Edit role</button>}
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {canEdit && !PORTAL[role.key] && role.kind !== 'student' && <RoleMenuButton role={role} notify={notify} />}
+                {canEdit && !role.locked && <button className="button secondary" onClick={() => open({ key: role.key, name: role.name, description: role.description ?? '', noBranch: role.noBranch })}><Pencil size={14} /> Edit role</button>}
+              </div>
             </div>
 
             {PORTAL[role.key] && (
@@ -270,4 +278,21 @@ function LeadSources({ role, sources, locked, notify }: { role: RoleRow; sources
       )}
     </div>
   )
+}
+
+/** "Set menu": the sidebar of everyone holding this role, arranged once by admin (fixed, or only where they start). */
+function RoleMenuButton({ role, notify }: { role: RoleRow; notify: (m: string) => void }) {
+  const [editing, setEditing] = useState<{ groups: NavGroup[]; hidden: ModuleKey[]; fixed: boolean; isSet: boolean } | null>(null)
+  const [pending, start] = useTransition()
+  const openMenu = () => start(async () => {
+    const r = await getRoleNavAction(role.key)
+    if (!r.ok) { notify(r.error); return }
+    const nav = arrangeNav(modulesForRole(role), r.data.layout)
+    setEditing({ ...nav, fixed: r.data.fixed, isSet: !!r.data.layout })
+  })
+  return <>
+    <button type="button" className="button secondary" disabled={pending} title="Arrange the sidebar for everyone with this role" onClick={openMenu}><LayoutList size={14} /> {pending ? 'Opening…' : 'Set menu'}</button>
+    {editing && <NavEditor groups={editing.groups} hidden={editing.hidden} iconOf={(k) => ICON[k]} forRole={{ key: role.key, name: role.name, fixed: editing.fixed, isSet: editing.isSet }}
+      onClose={() => setEditing(null)} onSaved={(m) => { setEditing(null); notify(m) }} />}
+  </>
 }

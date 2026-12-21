@@ -36,12 +36,12 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     b.ok('read', 'registration')
       ? cached(`birthdays:${today}:${a.userId}:${a.role}:${a.branchId}:${!!a.ownOnly}`, () => withTenant(a, (tx) => todaysBirthdays(tx, today)), 10 * 60_000).catch(() => [])
       : [],
-    // how this person arranged their menu (null: the standard one)
-    cached(`nav:${a.userId}`, () => withTenant(a, (tx) => getNavLayout(tx, a)), 10 * 60_000).catch(() => null),
+    // how this person arranged their menu, or the menu admin set for their role (null: the standard one)
+    cached(`nav:${a.userId}:${a.role}`, () => withTenant(a, (tx) => getNavLayout(tx, a)), 10 * 60_000).catch(() => ({ layout: null, fixed: false, role: null })),
     maintenance(),
   ])
   return (
-    <PanelShell user={b.user} modules={b.modules} navLayout={navLayout} maintenanceOn={mt.on && b.isSuper} display={display}
+    <PanelShell user={b.user} modules={b.modules} navLayout={navLayout.layout} navFixed={navLayout.fixed} maintenanceOn={mt.on && b.isSuper} display={display}
       uploads={{ kinds: uploadKinds(a), isSuper: b.isSuper, branches: b.isSuper ? b.branches.map((x) => ({ id: x.id, name: x.name })) : [], actingBranchId: a.branchId, followUps: { calls: b.ok('followup', 'call'), leads: b.ok('followup', 'enquiry') } }} branches={b.switchBranches} isSuper={b.isSuper} actingBranchId={b.actor.branchId}
       exports={Object.entries(EXPORTS).filter(([, d]) => b.modules.includes(d.module) && b.ok(d.perm[0], d.perm[1])).map(([k]) => k)}>
       {children}

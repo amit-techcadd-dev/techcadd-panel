@@ -2,6 +2,7 @@
 // they hide. Shared by the server (validating what is saved) and the browser (the menu and its editor). It only ever
 // arranges: what a person may open still comes from their permissions (MODULES[].allowed), so a page they lose
 // disappears and a page they gain shows up in its usual group.
+import { can } from '@/lib/auth/permissions'
 import { MODULES, type ModuleKey } from './modules'
 
 export type NavLayout = { groups: { title: string; items: string[] }[]; hidden: string[] }
@@ -10,6 +11,13 @@ export type NavGroup = { title: string; items: ModuleKey[] }
 export const DEFAULT_GROUPS = ['Overview', 'Teaching', 'HR', 'Admissions', 'RM Team', 'Documents', 'Events', 'Reports', 'Management', 'Administration']
 const KEYS = new Set<string>(MODULES.map((m) => m.key))
 export const MAX_GROUPS = 20
+
+/** The pages a role may open (its ticks), for arranging the role's menu (0192). */
+export function modulesForRole(role: { key: string; kind: string; permissions: readonly string[] }): ModuleKey[] {
+  const isSuper = role.kind === 'super'
+  const who = { role: role.key, perms: role.permissions }
+  return MODULES.filter((m) => (isSuper || m.allowed((a, r) => can(who, a, r))) && (!m.headOffice || isSuper)).map((m) => m.key)
+}
 
 /** The standard menu: the pages this person may open, in their usual groups. */
 export function defaultGroups(modules: readonly ModuleKey[]): NavGroup[] {

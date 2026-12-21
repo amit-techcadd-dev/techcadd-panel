@@ -4,17 +4,20 @@
 // Hidden pages still open from the search box and their links; what someone may open is never changed here.
 import { useState, useTransition } from 'react'
 import { ArrowDown, ArrowUp, Eye, EyeOff, GripVertical, Plus, RotateCcw, Trash2 } from 'lucide-react'
-import { saveNavLayoutAction } from '@/app/nav-actions'
+import { saveNavLayoutAction, saveRoleNavAction } from '@/app/nav-actions'
 import { Err, Modal } from '@/components/modal'
 import { labelOf, type ModuleKey } from '@/lib/panel/modules'
 import { MAX_GROUPS, type NavGroup } from '@/lib/panel/nav-layout'
 
 type Drag = { g: number; i: number } | null
 
-export function NavEditor({ groups: initial, hidden: initialHidden, iconOf, onClose, onSaved }: {
+/** forRole: arranging a role's menu for everyone holding it (Roles & Permissions) instead of the person's own */
+export function NavEditor({ groups: initial, hidden: initialHidden, iconOf, onClose, onSaved, forRole }: {
   groups: NavGroup[]; hidden: ModuleKey[]; iconOf: (k: ModuleKey) => React.ComponentType<{ size?: number }>
   onClose: () => void; onSaved: (m: string) => void
+  forRole?: { key: string; name: string; fixed: boolean; isSet: boolean }
 }) {
+  const [fixed, setFixed] = useState(forRole?.fixed ?? true)
   const [groups, setGroups] = useState<NavGroup[]>(() => initial.map((g) => ({ ...g, items: [...g.items] })))
   const [hidden, setHidden] = useState<Set<ModuleKey>>(() => new Set(initialHidden))
   const [drag, setDrag] = useState<Drag>(null)
@@ -50,15 +53,19 @@ export function NavEditor({ groups: initial, hidden: initialHidden, iconOf, onCl
   const save = (layout: Parameters<typeof saveNavLayoutAction>[0], msg: string) => start(async () => {
     setErr('')
     if (layout && layout.groups.some((g) => !g.title.trim())) return setErr('Every group needs a name')
-    const r = await saveNavLayoutAction(layout)
+    const r = forRole ? await saveRoleNavAction(forRole.key, layout, fixed) : await saveNavLayoutAction(layout)
     if (!r.ok) return setErr(r.error)
     onSaved(msg)
   })
   const shown = groups.reduce((n, g) => n + g.items.filter((k) => !hidden.has(k)).length, 0)
 
   return (
-    <Modal title="Customise your menu" onClose={onClose} wide>
-      <p className="section-hint" style={{ marginTop: 0 }}>Drag a page (or use the arrows) to change its place or move it to another group. Hide what you do not use: it still opens from the search box. Only your own menu changes.</p>
+    <Modal title={forRole ? `Menu for ${forRole.name}` : 'Customise your menu'} onClose={onClose} wide>
+      <p className="section-hint" style={{ marginTop: 0 }}>Drag a page (or use the arrows) to change its place or move it to another group. Hide what you do not use: it still opens from the search box. {forRole ? `This menu is for everyone with the ${forRole.name} role. It only arranges the menu: what they may open still comes from the role's ticks.` : 'Only your own menu changes.'}</p>
+      {forRole && <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', margin: '0 0 10px', padding: 10, borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+        <input type="checkbox" checked={fixed} onChange={(e) => setFixed(e.target.checked)} style={{ marginTop: 3 }} />
+        <span><strong>Fixed menu</strong><br /><small className="section-hint">Ticked: everyone with this role gets exactly this menu and cannot change it. Unticked: this is their starting menu, and each person may still customise their own.</small></span>
+      </label>}
       <div className="nav-ed">
         {groups.map((g, gi) => (
           <div key={gi} className={`nav-ed-group${over === `g${gi}` ? ' over' : ''}`}
@@ -99,10 +106,10 @@ export function NavEditor({ groups: initial, hidden: initialHidden, iconOf, onCl
       </div>
       <Err msg={err} />
       <div className="modal-actions">
-        <button type="button" className="button secondary" disabled={pending} onClick={() => save(null, 'Menu back to the standard one')} title="Standard groups and order, nothing hidden"><RotateCcw size={14} /> Standard menu</button>
+        {(!forRole || forRole.isSet) && <button type="button" className="button secondary" disabled={pending} onClick={() => save(null, forRole ? `${forRole.name}: menu removed, back to the standard one` : 'Menu back to the standard one')} title="Standard groups and order, nothing hidden"><RotateCcw size={14} /> {forRole ? 'Remove role menu' : 'Standard menu'}</button>}
         <span style={{ flex: 1 }} />
         <button type="button" className="button secondary" onClick={onClose}>Cancel</button>
-        <button type="button" className="button primary" disabled={pending} onClick={() => save({ groups: groups.map((g) => ({ title: g.title.trim(), items: g.items })), hidden: [...hidden] }, 'Your menu is saved')}>{pending ? 'Saving…' : 'Save my menu'}</button>
+        <button type="button" className="button primary" disabled={pending} onClick={() => save({ groups: groups.map((g) => ({ title: g.title.trim(), items: g.items })), hidden: [...hidden] }, forRole ? `Menu saved for everyone with the ${forRole.name} role${fixed ? ' (fixed)' : ''}` : 'Your menu is saved')}>{pending ? 'Saving…' : forRole ? `Save for ${forRole.name}` : 'Save my menu'}</button>
       </div>
     </Modal>
   )

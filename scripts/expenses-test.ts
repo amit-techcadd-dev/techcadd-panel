@@ -10,7 +10,7 @@ import { budgetStatus, saveBudgets } from '../modules/expenses/budgets'
 import { compareData, deleteChart, listCharts, mayUse, saveChart } from '../modules/reports/compare'
 import { cleanSpec, resolvePeriod } from '../lib/panel/compare-spec'
 import { myHome } from '../modules/home/service'
-import { getNavLayout, saveNavLayout } from '../modules/users/nav'
+import { getNavLayout, saveNavLayout, saveRoleNav } from '../modules/users/nav'
 import {
   createExpense, deleteExpense, deleteExpenseFile, expenseReport, getExpenseFile, saveExpenseCategory, setExpenseCategoryActive, updateExpense, uploadExpenseFile,
 } from '../modules/expenses/service'
@@ -171,15 +171,36 @@ async function main() {
 
       // ---- each person's own menu ----------------------------------------------------------------------------------
       await as(tx, acc)
-      check('no layout saved: the standard menu', (await getNavLayout(tx, acc)) === null)
+      check('no layout saved: the standard menu', (await getNavLayout(tx, acc)).layout === null)
       await saveNavLayout(tx, acc, { groups: [{ title: '  Money  ', items: ['Expenses', 'Collection', 'Expenses', 'NotAPage'] }], hidden: ['Leads', 'Dashboard'] })
-      const saved = await getNavLayout(tx, acc)
+      const saved = (await getNavLayout(tx, acc)).layout
       check('saved: titles trimmed, unknown and repeated pages dropped, the dashboard never hidden', JSON.stringify(saved) === JSON.stringify({ groups: [{ title: 'Money', items: ['Expenses', 'Collection'] }], hidden: ['Leads'] }), JSON.stringify(saved))
       await as(tx, mgrA)
-      check('another person never reads it', (await getNavLayout(tx, mgrA)) === null && (await tx.execute(sql`select 1 from user_nav_layouts`)).rows.length === 0)
+      check('another person never reads it', (await getNavLayout(tx, mgrA)).layout === null && (await tx.execute(sql`select 1 from user_nav_layouts`)).rows.length === 0)
       await as(tx, acc)
       await saveNavLayout(tx, acc, null)
-      check('back to the standard menu', (await getNavLayout(tx, acc)) === null)
+      check('back to the standard menu', (await getNavLayout(tx, acc)).layout === null)
+
+      // ---- a menu per role (0192), set by admin ----------------------------------------------------------------------
+      await saveNavLayout(tx, acc, { groups: [{ title: 'Mine', items: ['Expenses'] }], hidden: [] })
+      await as(tx, acc)
+      await throws(tx, 'only "Edit roles" sets a role menu', () => saveRoleNav(tx, acc, { role: 'accountant', layout: { groups: [], hidden: [] }, fixed: true }), /Forbidden/)
+      await as(tx, head)
+      await saveRoleNav(tx, head, { role: 'accountant', layout: { groups: [{ title: 'Accounts', items: ['Collection', 'Expenses'] }], hidden: ['Leads'] }, fixed: false })
+      await as(tx, acc)
+      let myNav = await getNavLayout(tx, acc)
+      check('not fixed: their own menu still wins', !myNav.fixed && myNav.layout?.groups[0].title === 'Mine', JSON.stringify(myNav))
+      await as(tx, head)
+      await saveRoleNav(tx, head, { role: 'accountant', layout: { groups: [{ title: 'Accounts', items: ['Collection', 'Expenses'] }], hidden: ['Leads'] }, fixed: true })
+      await as(tx, acc)
+      myNav = await getNavLayout(tx, acc)
+      check('fixed: everyone with the role gets the admin menu', myNav.fixed && myNav.role === 'accountant' && myNav.layout?.groups[0].title === 'Accounts', JSON.stringify(myNav))
+      await throws(tx, 'fixed: they cannot change their menu', () => saveNavLayout(tx, acc, null), /set by admin/)
+      await as(tx, head)
+      await saveRoleNav(tx, head, { role: 'accountant', layout: null, fixed: true })
+      await as(tx, acc)
+      check('role menu removed: back to their own', (await getNavLayout(tx, acc)).layout?.groups[0].title === 'Mine')
+      await saveNavLayout(tx, acc, null)
       const nav = arrangeNav(['Dashboard', 'Expenses', 'Collection', 'Leads'], { groups: [{ title: 'Money', items: ['Expenses', 'Fees'] }], hidden: ['Leads', 'Fees'] })
       check('arranged: own group first, pages without permission dropped, the rest in their usual groups', JSON.stringify(nav) === JSON.stringify({ groups: [{ title: 'Money', items: ['Expenses'] }, { title: 'Overview', items: ['Dashboard', 'Leads'] }, { title: 'Reports', items: ['Collection'] }], hidden: ['Leads'] }), JSON.stringify(nav))
       await throws(tx, 'a group needs a name', async () => cleanLayout({ groups: [{ title: ' ', items: [] }], hidden: [] }), /name/)

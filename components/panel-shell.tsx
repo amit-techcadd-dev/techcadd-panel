@@ -26,7 +26,8 @@ import { UploadsContext, type UploadsInfo } from '@/components/upload-button'
 import { DisplayEffects, DisplayMenu, LiveClock } from '@/components/display'
 import type { Display } from '@/lib/display'
 
-const ICON: Record<ModuleKey, typeof Phone> = {
+/** each page's icon (the sidebar, and the role menu editor in Roles & Permissions) */
+export const ICON: Record<ModuleKey, typeof Phone> = {
   Dashboard: LayoutDashboard, 'My Classes': Presentation, 'Project Help': HandHelping, 'Random Call': Phone, Leads: Inbox, 'Web Leads': Globe, 'B2B Partners': Handshake, 'Lead Categories': Tags, 'Transferred Leads': ArrowRightLeft, 'Team Progress': Trophy, 'My Leads': Phone, 'Lead Distribution': Users, Enquiry: ClipboardList,
   Registration: FileText, 'Enquiry Update': Activity, Fees: WalletCards, Collection: ChartColumn, Expenses: ReceiptIndianRupee,
   Students: GraduationCap, Batches: CalendarRange, Courses: BookOpen, Reports: Target, Graphs: ChartLine, Compare: GitCompareArrows, Leaderboards: Trophy, Transfers: ArrowRightLeft, 'Shared Students': Share2, 'Class Management': School, Trainers: UsersRound, 'Class Ratings': Star, 'Master Classes': Presentation, 'Trainer Requests': MessageSquareShare, 'Student Requests': UserPlus, Overdues: AlarmClock, Calendar: CalendarRange, 'Certificate Requests': FileCheck2, 'Issue Certificate': FileBadge, 'Print Certificates': Printer, 'Internship Requests': BriefcaseBusiness, 'Internship Complete': Medal, 'Letter Templates': FilePenLine, 'Course Categories': Layers, 'Help Desk': LifeBuoy, 'My Tickets': Ticket, Announcements: Megaphone, 'Message Templates': MessageSquareText, 'Bulk WhatsApp': Send, 'Seminars & Workshops': Mic, 'Campus Connect': GraduationCap, 'College Leads': School, 'Certificate Designs': Palette,
@@ -43,10 +44,12 @@ const ToastContext = createContext<(m: string) => void>(() => {})
 /** Show a short confirmation at the bottom of the screen (any page). */
 export const useNotify = () => useContext(ToastContext)
 
-export function PanelShell({ user, modules, navLayout = null, maintenanceOn = false, display = { theme: 'light', lang: 'en', currency: 'INR' }, uploads = null, branches, isSuper, actingBranchId, exports = null, children }: {
+export function PanelShell({ user, modules, navLayout = null, navFixed = false, maintenanceOn = false, display = { theme: 'light', lang: 'en', currency: 'INR' }, uploads = null, branches, isSuper, actingBranchId, exports = null, children }: {
   user: ShellUser; modules: ModuleKey[]; branches: { id: string; code: string; name: string }[]
   /** how this person arranged their menu (null: the standard one) */
   navLayout?: NavLayout | null
+  /** admin fixed the menu of their role (0192): Customise menu is closed */
+  navFixed?: boolean
   /** head office, while maintenance mode is on: a reminder above every page */
   maintenanceOn?: boolean
   /** the person's theme, language and currency (cookies) */
@@ -147,9 +150,11 @@ export function PanelShell({ user, modules, navLayout = null, maintenanceOn = fa
               )
             })}
             <InstallAppButton />
-            <button type="button" className="nav-item nav-customise" onClick={() => setEditingNav(true)} data-tip="Hide pages, change their order or groups: your own menu" data-tip-side="right">
-              <SlidersHorizontal size={16} /><span>Customise menu</span>
-            </button>
+            {navFixed
+              ? <span className="nav-item nav-customise" style={{ opacity: .55, cursor: 'default' }} data-tip="Admin set this menu for your role: it cannot be changed here" data-tip-side="right"><SlidersHorizontal size={16} /><span>Menu set by admin</span></span>
+              : <button type="button" className="nav-item nav-customise" onClick={() => setEditingNav(true)} data-tip="Hide pages, change their order or groups: your own menu" data-tip-side="right">
+                <SlidersHorizontal size={16} /><span>Customise menu</span>
+              </button>}
           </nav>
           <div className="sidebar-bottom">
             <div className="user-card">
@@ -185,7 +190,7 @@ export function PanelShell({ user, modules, navLayout = null, maintenanceOn = fa
             <span className="pf-copy">© {new Date().getFullYear()} techcadd Computer Education. All rights reserved.</span>
           </footer>
         </main>
-        {editingNav && <NavEditor groups={nav.groups} hidden={nav.hidden} iconOf={(k) => ICON[k]} onClose={() => setEditingNav(false)} onSaved={(m) => { setEditingNav(false); notify(m) }} />}
+        {editingNav && !navFixed && <NavEditor groups={nav.groups} hidden={nav.hidden} iconOf={(k) => ICON[k]} onClose={() => setEditingNav(false)} onSaved={(m) => { setEditingNav(false); notify(m) }} />}
         {toast && <div className="toast"><div className="toast-check"><Check size={15} /></div>{toast}</div>}
       </div>
     </UploadsContext.Provider>

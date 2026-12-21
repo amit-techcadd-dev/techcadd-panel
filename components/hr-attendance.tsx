@@ -16,6 +16,7 @@ import { useNavRouter } from '@/components/nav-progress'
 import { useNotify } from '@/components/panel-shell'
 import { Stat } from '@/components/summary-cards'
 import type { AttReport, AttRow, CoreToday } from '@/modules/hr/attendance'
+import type { SeasonRow } from '@/modules/hr/seasons'
 import { ampm, breakRemark, duration, formatShift, inRemark, outRemark, type Tone } from '@/modules/hr/days'
 
 /** update: change employees (who follows season timings) */
@@ -65,6 +66,7 @@ export function HrAttendancePanel({ report: r, branches, isSuper, can, core = []
   const [rules, setRules] = useState(false)
   const [seasons, setSeasons] = useState(false)
   const [bulk, setBulk] = useState(false)
+  const [pastDay, setPastDay] = useState(false)
   const [tapping, setTapping] = useState(false)
   const [busy, start] = useTransition()
   const ps = presets(r.today)
@@ -95,6 +97,7 @@ export function HrAttendancePanel({ report: r, branches, isSuper, can, core = []
           {(can.plan || can.leave) && r.rules && <button type="button" className="filter-button" onClick={() => setRules(true)}><Settings2 size={15} /> HR rules & holidays</button>}
           {can.plan && r.rules && <button type="button" className="filter-button" title="Office hours that change with the season" onClick={() => setSeasons(true)}><Sun size={15} /> Season timings</button>}
           {can.plan && !r.rules && isSuper && <button type="button" className="filter-button" title="Pick a branch first" disabled><Sun size={15} /> Season timings</button>}
+          {can.times && <button type="button" className="filter-button" title="Edit any old date of one employee" onClick={() => setPastDay(true)}><Pencil size={15} /> Edit past day</button>}
           {can.times && <button type="button" className="filter-button" title="Set the times of many old days at once" onClick={() => setBulk(true)}><ListChecks size={15} /> Set times for many</button>}
           {can.export && <button type="button" className="filter-button" disabled={busy} onClick={download}><Download size={15} /> Download sheet</button>}
           {can.tap && <button type="button" className="button primary" onClick={() => setTapping(true)}><Clock size={16} /> Mark in / out</button>}
@@ -178,9 +181,10 @@ export function HrAttendancePanel({ report: r, branches, isSuper, can, core = []
         {r.rows.length > shown && <div style={{ padding: 12, textAlign: 'center' }}><button type="button" className="filter-button" onClick={() => setShown((n) => n + PAGE)}>Show {Math.min(PAGE, r.rows.length - shown)} more of {r.rows.length - shown}</button></div>}
       </div>
 
-      {editing && <EditTimes row={editing} isSuper={isSuper} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m); router.refresh() }} />}
+      {pastDay && <PastDay employees={r.employees} today={r.today} onClose={() => setPastDay(false)} onPick={(row) => { setPastDay(false); setEditing(row) }} />}
+      {editing && <EditTimes row={editing} isSuper={isSuper} seasons={r.rules?.seasons ?? []} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); notify(m); router.refresh() }} />}
       {presenting && <MarkPresent row={presenting.row} undo={presenting.undo} canApprove={can.approve} onClose={() => setPresenting(null)} onDone={(m) => { setPresenting(null); notify(m); router.refresh() }} />}
-      {calendar && <MonthCalendar userId={calendar.userId} name={calendar.name} start={r.to.slice(0, 7)} canExport={can.export} onClose={() => setCalendar(null)} />}
+      {calendar && <MonthCalendar userId={calendar.userId} name={calendar.name} start={r.to.slice(0, 7)} canExport={can.export} edit={can.times ? { isSuper, seasons: r.rules?.seasons ?? [], onChanged: (m) => { notify(m); router.refresh() } } : undefined} onClose={() => setCalendar(null)} />}
       {core.length > 0 && (
         <div className="panel" style={{ padding: 14, marginTop: 14 }}>
           <div className="panel-header" style={{ padding: 0, marginBottom: 8 }}><div><h2>Under admin · today</h2><span>Employees head office looks after: only whether they are in today ({core.filter((c) => c.present).length} of {core.length}).</span></div></div>
@@ -222,7 +226,7 @@ function Where({ row: x, isSuper }: { row: AttRow; isSuper: boolean }) {
   </>
 }
 
-function EditTimes({ row, isSuper, onClose, onDone }: { row: AttRow; isSuper: boolean; onClose: () => void; onDone: (m: string) => void }) {
+function EditTimes({ row, isSuper, seasons = [], onClose, onDone }: { row: AttRow; isSuper: boolean; seasons?: SeasonRow[]; onClose: () => void; onDone: (m: string) => void }) {
   const [inT, setIn] = useState(row.checkIn ?? '')
   const [outT, setOut] = useState(row.checkOut ?? '')
   const freeTime = !!(row.shift.breakStart || row.breakOut || row.breakIn)
@@ -255,8 +259,12 @@ function EditTimes({ row, isSuper, onClose, onDone }: { row: AttRow; isSuper: bo
         <button type="button" className="filter-button" onClick={() => { setIn(`${row.shift.start}:00`); setOut(`${row.shift.end}:00`); if (freeTime) { setBOut(row.shift.breakStart ? `${row.shift.breakStart}:00` : ''); setBIn(row.shift.breakEnd ? `${row.shift.breakEnd}:00` : '') } }}>Shift time ({formatShift(row.shift)})</button>
         <button type="button" className="filter-button" onClick={() => setIn(`${row.shift.start}:00`)}>In at shift start</button>
         <button type="button" className="filter-button" onClick={() => setOut(`${row.shift.end}:00`)}>Out at shift end</button>
+        {seasons.filter((x) => x.shiftStart !== row.shift.start || x.shiftEnd !== row.shift.end).map((x) => (
+          <button key={x.id} type="button" className="filter-button" title={`${x.name} timing`} onClick={() => { setIn(`${x.shiftStart}:00`); setOut(`${x.shiftEnd}:00`) }}>{x.name} ({formatShift({ start: x.shiftStart, end: x.shiftEnd })})</button>
+        ))}
         <button type="button" className="filter-button" onClick={() => { setIn(''); setOut(''); setBOut(''); setBIn('') }}>Clear</button>
       </div>
+      <p className="section-hint" style={{ margin: '0 0 6px' }}>Or type the times yourself below.</p>
       <div className="wl-form">
         <label>Check-in<input type="time" step={1} value={inT} onChange={(e) => setIn(e.target.value)} /></label>
         <label>Check-out<input type="time" step={1} value={outT} onChange={(e) => setOut(e.target.value)} /></label>
@@ -341,7 +349,10 @@ export async function downloadMonth(userId: string, ym: string): Promise<string 
 
 function shiftYm(ym: string, n: number) { const [y, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7) }
 
-export function MonthCalendar({ userId, name, start: first, onClose, canExport = false }: { userId: string; name: string; start: string; onClose: () => void; canExport?: boolean }) {
+/** edit: given, a past day can be clicked to change its times (with the preset times) */
+export function MonthCalendar({ userId, name, start: first, onClose, canExport = false, edit }: { userId: string; name: string; start: string; onClose: () => void; canExport?: boolean
+  edit?: { isSuper: boolean; seasons: SeasonRow[]; onChanged: (m: string) => void } }) {
+  const [editing, setEditing] = useState<AttRow | null>(null)
   const [dl, startDl] = useTransition()
   const [ym, setYm] = useState(first)
   const [data, setData] = useState<Month | null>(null)
@@ -370,9 +381,12 @@ export function MonthCalendar({ userId, name, start: first, onClose, canExport =
             {Array.from({ length: lead }, (_, i) => <div key={`e${i}`} />)}
             {data.rows.map((x) => {
               const t = TONE[x.info.tone] ?? TONE['']
+              const editable = !!edit && x.day <= data.today
               return (
-                <div key={x.day} title={[x.info.type || 'Upcoming', `Shift ${formatShift(x.shift)}`, x.checkIn && `In ${ampm(x.checkIn)} (${inRemark(x.info.timing)})`, x.checkOut && `Out ${ampm(x.checkOut)} (${outRemark(x.info.timing)})`, x.holiday, x.presentReason && `Present: ${x.presentReason}`].filter(Boolean).join(' | ')}
-                  style={{ minHeight: 74, padding: 5, borderRadius: 8, border: x.day === data.today ? '2px solid #1e1b4b' : '1px solid #e2e8f0', background: t.bg, color: t.fg, fontSize: 11, display: 'grid', alignContent: 'start', gap: 1 }}>
+                <div key={x.day} role={editable ? 'button' : undefined} tabIndex={editable ? 0 : undefined} aria-label={editable ? `Edit times on ${fmtDay(x.day)}` : undefined}
+                  onClick={editable ? () => setEditing(x) : undefined} onKeyDown={editable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setEditing(x) } } : undefined}
+                  title={[x.info.type || 'Upcoming', `Shift ${formatShift(x.shift)}`, x.checkIn && `In ${ampm(x.checkIn)} (${inRemark(x.info.timing)})`, x.checkOut && `Out ${ampm(x.checkOut)} (${outRemark(x.info.timing)})`, x.holiday, x.presentReason && `Present: ${x.presentReason}`].filter(Boolean).join(' | ')}
+                  style={{ cursor: editable ? 'pointer' : undefined, minHeight: 74, padding: 5, borderRadius: 8, border: x.day === data.today ? '2px solid #1e1b4b' : '1px solid #e2e8f0', background: t.bg, color: t.fg, fontSize: 11, display: 'grid', alignContent: 'start', gap: 1 }}>
                   <strong style={{ fontSize: 12.5 }}>{Number(x.day.slice(8))}</strong>
                   {x.info.type && <span style={{ fontWeight: 700 }}>{x.info.type}</span>}
                   {x.wfh && <span style={{ color: '#6366f1', fontWeight: 700 }}>WFH</span>}
@@ -389,8 +403,37 @@ export function MonthCalendar({ userId, name, start: first, onClose, canExport =
             <TimeStat days={s.late} mins={s.lateMins} tone="text-red" label="Late check-in" /><TimeStat days={s.earlyOut} mins={s.earlyOutMins} tone="text-red" label="Early check-out" />
             <TimeStat days={s.earlyIn} mins={s.earlyInMins} tone="text-green" label="Came early" /><TimeStat days={s.overtime} mins={s.overtimeMins} tone="text-green" label="Overtime" /><Stat value={s.deductionMins ? duration(s.deductionMins) : '0 min'} label="Deducted" /><Stat value={s.workedMins ? duration(s.workedMins) : '0 min'} label="Worked" />
           </div>}
+          {edit && <p className="section-hint" style={{ marginTop: 8 }}>Click any past day to change its times.</p>}
         </>
       )}
+      {editing && edit && <EditTimes row={editing} isSuper={edit.isSuper} seasons={edit.seasons} onClose={() => setEditing(null)} onDone={(m) => { setEditing(null); edit.onChanged(m); load(ym) }} />}
+    </Modal>
+  )
+}
+
+/** Edit past day: pick the employee and any old date, then its times open (preset or typed). */
+function PastDay({ employees, today, onClose, onPick }: { employees: AttReport['employees']; today: string; onClose: () => void; onPick: (row: AttRow) => void }) {
+  const [userId, setUserId] = useState('')
+  const [day, setDay] = useState(today)
+  const [err, setErr] = useState('')
+  const [busy, start] = useTransition()
+  const open = () => start(async () => {
+    setErr('')
+    const res = await employeeMonthAction(userId, day.slice(0, 7))
+    if (!res.ok) { setErr(res.error); return }
+    const row = (res.data as Month).rows.find((x) => x.day === day)
+    if (!row) setErr('That day is not in this employee’s attendance (before joining, or after leaving)')
+    else onPick(row)
+  })
+  return (
+    <Modal title="Edit a past day" onClose={onClose}>
+      <p className="section-hint" style={{ marginTop: 0 }}>Pick the employee and the date. Then fill the times with a preset (shift or season time) or type them.</p>
+      <div className="wl-form">
+        <label>Employee<select value={userId} onChange={(e) => setUserId(e.target.value)}><option value="">Pick…</option>{employees.map((e) => <option key={e.userId} value={e.userId}>{e.name} ({e.empCode})</option>)}</select></label>
+        <label>Date<DateInput type="date" value={day} max={today} onChange={(e) => setDay(e.target.value)} /></label>
+      </div>
+      <Err msg={err} />
+      <div className="modal-actions"><button type="button" className="filter-button" onClick={onClose}>Cancel</button><button type="button" className="button primary" disabled={busy || !userId || !day || day > today} onClick={open}>{busy ? 'Opening…' : 'Open'}</button></div>
     </Modal>
   )
 }
