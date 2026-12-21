@@ -9,7 +9,8 @@ import { approvedDevice } from '@/modules/hr/face'
 import { resetHrData, type ResetParts } from '@/modules/hr/reset'
 import { userMessage } from '@/lib/errors'
 import {
-  addHoliday, attendanceSheet, deleteHoliday, editTimes, employeeMonth, employeeMonthSheet, kioskTap, manualTap, markPresent, saveRules, type KioskResult, deleteDay, resetAttendance } from '@/modules/hr/attendance'
+  addHoliday, attendanceSheet, bulkSetTimes, deleteHoliday, editTimes, employeeMonth, employeeMonthSheet, kioskTap, manualTap, markPresent, saveRules, type KioskResult, deleteDay, resetAttendance } from '@/modules/hr/attendance'
+import { deleteSeason, saveSeason, setFollowSeason, type SeasonInput } from '@/modules/hr/seasons'
 
 type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
@@ -25,6 +26,37 @@ const fresh = () => { revalidatePath('/hr/attendance'); revalidatePath('/my-hr')
 export async function editTimesAction(input: { userId: string; day: string; checkIn?: string | null; checkOut?: string | null; breakOut?: string | null; breakIn?: string | null; reason?: string | null }) {
   const { actor } = await getActor()
   const r = await run(() => withTenant(actor, (tx) => editTimes(tx, actor, input)))
+  if (r.ok) fresh()
+  return r
+}
+
+/** Many old days at once: each day's shift times, or the times given (Staff Attendance -> Set times for many). */
+export async function bulkSetTimesAction(input: { userIds: string[]; from: string; to: string; mode: 'shift' | 'custom'; checkIn?: string | null; checkOut?: string | null; onlyEmpty?: boolean; reason?: string | null }) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => bulkSetTimes(tx, actor, input)))
+  if (r.ok) fresh()
+  return r
+}
+
+/** Season timings (HR rules & holidays): add or change one. */
+export async function saveSeasonAction(input: SeasonInput) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => saveSeason(tx, actor, input)))
+  if (r.ok) fresh()
+  return r
+}
+
+export async function deleteSeasonAction(id: string) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => deleteSeason(tx, actor, id)))
+  if (r.ok) fresh()
+  return r
+}
+
+/** Puts employees on (or takes them off) season timings. */
+export async function setFollowSeasonAction(input: { userIds: string[]; follow: boolean }) {
+  const { actor } = await getActor()
+  const r = await run(() => withTenant(actor, (tx) => setFollowSeason(tx, actor, input)))
   if (r.ok) fresh()
   return r
 }

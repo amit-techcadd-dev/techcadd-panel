@@ -1,10 +1,10 @@
 // HR building blocks used by every HR screen and by the card readers / kiosk: the branch's rules, finding an employee
 // by card, code or e-mail, and the one place a check-in / check-out is recorded (recordTap).
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
-import { hrAttendance, hrEmployees, hrHolidays, hrLeaves, hrLeaveTypes, hrSettings, hrShiftDays, hrShortLeaves, users } from '@/lib/db/schema'
+import { hrAttendance, hrEmployees, hrHolidays, hrLeaves, hrLeaveTypes, hrSeasons, hrSettings, hrShiftDays, hrShortLeaves, users } from '@/lib/db/schema'
 import type { Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
-import { breakSpan, daysBetween, normalizeCard, shiftFor, TAP_GAP_SECONDS, toMinutes, type LeaveOnDay, type Shift } from './days'
+import { breakSpan, daysBetween, normalizeCard, seasonOn, shiftFor, TAP_GAP_SECONDS, toMinutes, type LeaveOnDay, type SeasonTimes, type Shift } from './days'
 
 /** graceMins: a check-in at most this many minutes late is On time (0 = to the minute). */
 /** leaveRecommenders: the roles whose people allow a leave before HR decides (the leave chain, 0139). */
@@ -57,11 +57,10 @@ export type TapResult = { result: 'IN' | 'OUT' | 'DONE' | 'TOO_SOON' | 'ALREADY_
   /** a card tap: confirm from the phone by this time (null = nothing to confirm) */
   confirmBy?: string | null }
 
-/** An employee's shift on a day: that day's special shift, else their own (with its free time, if any). */
+/** An employee's shift on a day: that day's special shift, else the season's timing (if they follow it), else their own. */
 export async function shiftOn(tx: Tx, userId: string, day: string): Promise<Shift> {
   const [emp] = await tx.select({ shiftStart: hrEmployees.shiftStart, shiftEnd: hrEmployees.shiftEnd, breakStart: hrEmployees.breakStart, breakEnd: hrEmployees.breakEnd }).from(hrEmployees).where(eq(hrEmployees.userId, userId))
-  const [sp] = await tx.select({ shiftStart: hrShiftDays.shiftStart, shiftEnd: hrShiftDays.shiftEnd, breakStart: hrShiftDays.breakStart, breakEnd: hrShiftDays.breakEnd }).from(hrShiftDays)
-    .where(and(eq(hrShiftDays.userId, userId), eq(hrShiftDays.day, day)))
+  const sp = (await shiftDaysBetween(tx, [userId], day, day)).get(userId)?.get(day)
   return shiftFor(emp ?? { shiftStart: '09:00', shiftEnd: '18:00' }, sp ?? null)
 }
 
@@ -221,8 +220,18 @@ export async function shortLeaveLeft(tx: Tx, e: { userId: string; branchId: stri
   return { allowed, used, left: Math.max(0, Math.round((allowed - used) * 10) / 10) }
 }
 
-/** Special-day shifts of these people between from..to: userId -> day -> shift. */
-export type ShiftDay = { shiftStart: string; shiftEnd: string; breakStart: string | null; breakEnd: string | null }
+/** The season timings (0191) a branch uses: its own and every branch's. */
+export async function seasonsOf(tx: Tx, branchIds: string[]): Promise<SeasonTimes[]> {
+  if (!branchIds.length) return []
+  const rows = await tx.select().from(hrSeasons).where(sql`${hrSeasons.branchId} IS NULL OR ${inArray(hrSeasons.branchId, branchIds)}`).orderBy(hrSeasons.fromMd)
+  return rows.map((r) => ({ name: r.name, branchId: r.branchId, fromMd: r.fromMd, toMd: r.toMd, shiftStart: r.shiftStart, shiftEnd: r.shiftEnd, breakStart: r.breakStart ?? null, breakEnd: r.breakEnd ?? null }))
+}
+
+/**
+ * The shifts that replace these people's own between from..to: userId -> day -> shift. A special day (set for one
+ * employee) first; else, for those who follow season timings, the season of their branch on that day (season = its name).
+ */
+export type ShiftDay = { shiftStart: string; shiftEnd: string; breakStart: string | null; breakEnd: string | null; season?: string | null }
 export async function shiftDaysBetween(tx: Tx, userIds: string[], from: string, to: string): Promise<Map<string, Map<string, ShiftDay>>> {
   const out = new Map<string, Map<string, ShiftDay>>()
   if (!userIds.length) return out
@@ -231,6 +240,20 @@ export async function shiftDaysBetween(tx: Tx, userIds: string[], from: string, 
     const m = out.get(r.userId) ?? new Map()
     m.set(String(r.day), { shiftStart: r.shiftStart, shiftEnd: r.shiftEnd, breakStart: r.breakStart ?? null, breakEnd: r.breakEnd ?? null })
     out.set(r.userId, m)
+  }
+  const followers = await tx.select({ userId: hrEmployees.userId, branchId: hrEmployees.branchId }).from(hrEmployees)
+    .where(and(inArray(hrEmployees.userId, userIds), eq(hrEmployees.followSeason, true)))
+  const seasons = await seasonsOf(tx, [...new Set(followers.map((f) => f.branchId))])
+  if (!seasons.length) return out
+  const days = daysBetween(from, to)
+  for (const f of followers) {
+    const m = out.get(f.userId) ?? new Map<string, ShiftDay>()
+    for (const day of days) {
+      if (m.has(day)) continue
+      const s = seasonOn(seasons, f.branchId, day)
+      if (s) m.set(day, { shiftStart: s.shiftStart, shiftEnd: s.shiftEnd, breakStart: s.breakStart, breakEnd: s.breakEnd, season: s.name })
+    }
+    if (m.size) out.set(f.userId, m)
   }
   return out
 }

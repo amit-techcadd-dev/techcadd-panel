@@ -4,12 +4,13 @@
 // month calendar per employee. Period and filters live in the address (as on Expenses).
 import { useEffect, useState, useTransition } from 'react'
 import { usePathname } from 'next/navigation'
-import { CalendarDays, ChevronLeft, ChevronRight, Clock, Download, Home, MapPin, Pencil, Settings2, Trash2, UserCheck, Undo2 } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, Clock, Download, Home, ListChecks, MapPin, Pencil, Settings2, Sun, Trash2, UserCheck, Undo2 } from 'lucide-react'
 import {
   addHolidayAction, attendanceSheetAction, deleteDayAction, deleteHolidayAction, editTimesAction, employeeMonthAction, employeeMonthSheetAction, manualTapAction, markPresentAction, resetAttendanceAction, saveHrRulesAction,
 } from '@/app/hr-attendance-actions'
 import { saveBranchGeoAction } from '@/app/hr-face-actions'
 import { DateInput } from '@/components/date-input'
+import { BulkTimes, SeasonsForm } from '@/components/hr-seasons'
 import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
 import { useNotify } from '@/components/panel-shell'
@@ -17,7 +18,8 @@ import { Stat } from '@/components/summary-cards'
 import type { AttReport, AttRow, CoreToday } from '@/modules/hr/attendance'
 import { ampm, breakRemark, duration, formatShift, inRemark, outRemark, type Tone } from '@/modules/hr/days'
 
-type Can = { times: boolean; present: boolean; approve: boolean; tap: boolean; plan: boolean; leave: boolean; export: boolean }
+/** update: change employees (who follows season timings) */
+type Can = { times: boolean; present: boolean; approve: boolean; tap: boolean; plan: boolean; leave: boolean; export: boolean; update?: boolean }
 type Opt = { id: string; name: string }
 type Month = Awaited<ReturnType<typeof import('@/modules/hr/attendance').employeeMonth>>
 
@@ -61,6 +63,8 @@ export function HrAttendancePanel({ report: r, branches, isSuper, can, core = []
   const [presenting, setPresenting] = useState<{ row: AttRow; undo: boolean } | null>(null)
   const [calendar, setCalendar] = useState<{ userId: string; name: string } | null>(null)
   const [rules, setRules] = useState(false)
+  const [seasons, setSeasons] = useState(false)
+  const [bulk, setBulk] = useState(false)
   const [tapping, setTapping] = useState(false)
   const [busy, start] = useTransition()
   const ps = presets(r.today)
@@ -89,6 +93,9 @@ export function HrAttendancePanel({ report: r, branches, isSuper, can, core = []
         </div>
         <div className="row-actions">
           {(can.plan || can.leave) && r.rules && <button type="button" className="filter-button" onClick={() => setRules(true)}><Settings2 size={15} /> HR rules & holidays</button>}
+          {can.plan && r.rules && <button type="button" className="filter-button" title="Office hours that change with the season" onClick={() => setSeasons(true)}><Sun size={15} /> Season timings</button>}
+          {can.plan && !r.rules && isSuper && <button type="button" className="filter-button" title="Pick a branch first" disabled><Sun size={15} /> Season timings</button>}
+          {can.times && <button type="button" className="filter-button" title="Set the times of many old days at once" onClick={() => setBulk(true)}><ListChecks size={15} /> Set times for many</button>}
           {can.export && <button type="button" className="filter-button" disabled={busy} onClick={download}><Download size={15} /> Download sheet</button>}
           {can.tap && <button type="button" className="button primary" onClick={() => setTapping(true)}><Clock size={16} /> Mark in / out</button>}
         </div>
@@ -136,7 +143,7 @@ export function HrAttendancePanel({ report: r, branches, isSuper, can, core = []
                     <td style={{ whiteSpace: 'nowrap' }}>{fmtDay(x.day)}</td>
                     <td><button type="button" className="link-button" style={{ fontWeight: 700, textAlign: 'left' }} title="Month, totals and download" onClick={() => setCalendar({ userId: x.userId, name: x.name })}>{x.name}</button><small>{x.empCode}{x.department ? ` · ${x.department}` : ''}</small></td>
                     {multiBranch && <td>{x.branch}</td>}
-                    <td style={{ whiteSpace: 'nowrap' }}>{formatShift(x.shift)}{x.shift.custom && <small>Special shift</small>}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{formatShift(x.shift)}{x.shift.custom && <small>Special shift</small>}{x.shift.season && <small title="Season timing">{x.shift.season} timing</small>}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>{x.checkIn ? <><strong>{ampm(x.checkIn)}</strong><small>{SOURCE[x.inSource ?? ''] ?? ''}</small></> : '—'}
                       {x.remarks.in && <small title="Their remark with the check-in" style={{ whiteSpace: 'normal', maxWidth: 180, color: '#b45309' }}>“{x.remarks.in}”</small>}
                       {(x.breakOut || x.breakIn) && <small title="Free time in the shift: checked out for it, and in again after it" style={{ color: '#7c3aed' }}>Free time: out {x.breakOut ? ampm(x.breakOut) : '—'}, back {x.breakIn ? ampm(x.breakIn) : x.info.type === 'On Free Time' ? 'not yet' : '—'}</small>}</td>
@@ -182,6 +189,8 @@ export function HrAttendancePanel({ report: r, branches, isSuper, can, core = []
           </div>
         </div>
       )}
+      {seasons && r.rules && <SeasonsForm rules={r.rules} employees={r.employees} isSuper={isSuper} canUpdateStaff={!!can.update} today={r.today} onClose={() => setSeasons(false)} onChanged={() => router.refresh()} />}
+      {bulk && <BulkTimes employees={r.employees} from={r.from} to={r.to} today={r.today} isSuper={isSuper} onClose={() => setBulk(false)} onDone={(m) => { setBulk(false); notify(m); router.refresh() }} />}
       {rules && r.rules && <RulesForm rules={r.rules} isSuper={isSuper} can={can} onClose={() => setRules(false)} onChanged={() => router.refresh()} />}
       {tapping && <ManualTap employees={r.employees} onClose={() => setTapping(false)} onDone={(m) => { setTapping(false); notify(m); router.refresh() }} />}
     </section>
@@ -240,7 +249,14 @@ function EditTimes({ row, isSuper, onClose, onDone }: { row: AttRow; isSuper: bo
   const hasRecord = !!(row.checkIn || row.checkOut || row.markedPresent)
   return (
     <Modal title={`Edit times · ${row.name}`} onClose={onClose}>
-      <p className="section-hint" style={{ marginTop: 0 }}>{fmtDay(row.day)} · shift {formatShift(row.shift)}. The change{needReason ? ' and your remark are' : ' is'} kept in the logs. Leave both empty to clear the times.</p>
+      <p className="section-hint" style={{ marginTop: 0 }}>{fmtDay(row.day)} · shift {formatShift(row.shift)}{row.shift.season ? ` (${row.shift.season} timing)` : ''}. The change{needReason ? ' and your remark are' : ' is'} kept in the logs. Leave both empty to clear the times.</p>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }} role="group" aria-label="Preset times">
+        <small className="section-hint">Fill in:</small>
+        <button type="button" className="filter-button" onClick={() => { setIn(`${row.shift.start}:00`); setOut(`${row.shift.end}:00`); if (freeTime) { setBOut(row.shift.breakStart ? `${row.shift.breakStart}:00` : ''); setBIn(row.shift.breakEnd ? `${row.shift.breakEnd}:00` : '') } }}>Shift time ({formatShift(row.shift)})</button>
+        <button type="button" className="filter-button" onClick={() => setIn(`${row.shift.start}:00`)}>In at shift start</button>
+        <button type="button" className="filter-button" onClick={() => setOut(`${row.shift.end}:00`)}>Out at shift end</button>
+        <button type="button" className="filter-button" onClick={() => { setIn(''); setOut(''); setBOut(''); setBIn('') }}>Clear</button>
+      </div>
       <div className="wl-form">
         <label>Check-in<input type="time" step={1} value={inT} onChange={(e) => setIn(e.target.value)} /></label>
         <label>Check-out<input type="time" step={1} value={outT} onChange={(e) => setOut(e.target.value)} /></label>

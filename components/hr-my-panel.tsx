@@ -133,7 +133,7 @@ export function HrMyPanel({ d, report, corrections, top, phone }: { d: MyHr; rep
           {WEEK.map((w) => <div key={w} style={{ textAlign: 'center', fontSize: 12, fontWeight: 700, color: '#64748b' }}>{w}</div>)}
           {Array.from({ length: first }, (_, i) => <div key={`e${i}`} />)}
           {d.days.map((x) => {
-            const tip = [x.type || 'Upcoming', x.holiday ? `Holiday: ${x.holiday}` : '', `Shift ${formatShift(x.shift)}${x.shift.custom ? ' (special)' : ''}`,
+            const tip = [x.type || 'Upcoming', x.holiday ? `Holiday: ${x.holiday}` : '', `Shift ${formatShift(x.shift)}${x.shift.custom ? ' (special)' : x.shift.season ? ` (${x.shift.season} timing)` : ''}`,
               x.checkIn ? `In ${ampm(x.checkIn)} (${inRemark(x.timing)})` : '', x.checkOut ? `Out ${ampm(x.checkOut)} (${outRemark(x.timing)})` : '',
               ...x.shortLeaves.map((s) => `Short leave: out ${ampm(s.out)}${s.back ? `, back ${ampm(s.back)}` : ', not back'}`),
               x.awayMins ? `Short leave ${duration(x.awayMins)} (off hours worked)` : '', x.workedMins ? `Worked ${duration(x.workedMins)}` : '',

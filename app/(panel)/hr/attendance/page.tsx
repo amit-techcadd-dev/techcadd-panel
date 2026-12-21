@@ -34,7 +34,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ v
           branches={isSuper ? branches.map((b) => ({ id: b.id, name: b.name })) : []}
           can={{
             times: isSuper || ok('times', 'staff') || ok('correct', 'staff'), present: ok('present', 'staff'), approve: ok('approve', 'staff'), tap: ok('update', 'staff'),
-            plan: ok('plan', 'staff'), leave: ok('leave', 'staff'), export: ok('export', 'staff'),
+            plan: ok('plan', 'staff'), leave: ok('leave', 'staff'), export: ok('export', 'staff'), update: ok('update', 'staff'),
           }}
         />
       )}

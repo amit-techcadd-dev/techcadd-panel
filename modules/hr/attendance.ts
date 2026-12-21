@@ -7,7 +7,8 @@ import { audit } from '@/lib/audit'
 import { branches, hrAttendance, hrAttendancePhotos, hrEmployees, hrHolidays, hrLeaves, hrSettings, roles, userRoles, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
-import { branchRules, countedFrom, findEmployee, holidaysBetween, leavesBetween, recordTap, shiftDaysBetween, shiftOn, shortLeavesBetween, type HrRules, type TapResult } from './core'
+import { branchRules, countedFrom, findEmployee, holidaysBetween, leavesBetween, nowIST, recordTap, shiftDaysBetween, shiftOn, shortLeavesBetween, type HrRules, type TapResult } from './core'
+import { listSeasons, type SeasonRow } from './seasons'
 import { ampm, breakRemark, countedRecord, daysBetween, dayInfo, duration, shortAway, normalizeCard, formatShift, inRemark, leaveDays, outRemark, shiftFor, weekday, type DayInfo, type LeaveOnDay, type Shift } from './days'
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/
@@ -21,6 +22,8 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 export type HrEmployeeLite = { userId: string; branchId: string; branch: string; name: string; empCode: string; designation: string | null; department: string | null; cardUid: string | null; joiningDate: string | null; exitDate: string | null; shiftStart: string; shiftEnd: string
   /** free time inside the shift (0180); null = none */
   breakStart?: string | null; breakEnd?: string | null
+  /** the branch's season timings are their shift (0191) */
+  followSeason?: boolean
   /** the first day that counts: the joining date, else the day their HR profile was made (never absent before it) */
   since: string }
 
@@ -63,7 +66,7 @@ export type AttReport = {
   from: string; to: string; today: string; branchId: string | null; userId: string | null; q: string
   employees: HrEmployeeLite[]; rows: AttRow[]; summary: AttSummary
   /** the rules and holidays of the branch the page is on (the HR rules form); null when head office looks at every branch */
-  rules: (HrRules & { branchId: string; holidays: { id: string; day: string; name: string; everyBranch: boolean }[] }) | null
+  rules: (HrRules & { branchId: string; holidays: { id: string; day: string; name: string; everyBranch: boolean }[]; seasons: SeasonRow[] }) | null
 }
 
 const loc = (lat: number | null, lng: number | null) => (lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null)
@@ -73,7 +76,7 @@ export async function listEmployees(tx: Tx, actor: Actor, branchId: string | nul
   const rows = await tx.select({
     userId: hrEmployees.userId, branchId: hrEmployees.branchId, branch: branches.name, name: users.name, empCode: hrEmployees.empCode,
     designation: hrEmployees.designation, department: hrEmployees.department, cardUid: hrEmployees.cardUid, joiningDate: hrEmployees.joiningDate, exitDate: hrEmployees.exitDate,
-    shiftStart: hrEmployees.shiftStart, shiftEnd: hrEmployees.shiftEnd, breakStart: hrEmployees.breakStart, breakEnd: hrEmployees.breakEnd,
+    shiftStart: hrEmployees.shiftStart, shiftEnd: hrEmployees.shiftEnd, breakStart: hrEmployees.breakStart, breakEnd: hrEmployees.breakEnd, followSeason: hrEmployees.followSeason,
     since: sql<string>`coalesce(${hrEmployees.joiningDate}, (${hrEmployees.createdAt} at time zone 'Asia/Kolkata')::date)::text`,
   }).from(hrEmployees).innerJoin(users, eq(users.id, hrEmployees.userId)).innerJoin(branches, eq(branches.id, hrEmployees.branchId))
     .where(and(eq(hrEmployees.isActive, true), sql`${users.deletedAt} IS NULL`, branchId ? eq(hrEmployees.branchId, branchId) : undefined))
@@ -182,7 +185,7 @@ export async function attendanceReport(tx: Tx, actor: Actor, p: { from?: string 
   if (rulesBranch) {
     const r = await branchRules(tx, rulesBranch)
     const hol = await tx.select().from(hrHolidays).where(sql`(${hrHolidays.branchId} IS NULL OR ${hrHolidays.branchId} = ${rulesBranch}) AND ${hrHolidays.day} >= ${`${today.slice(0, 4)}-01-01`}`).orderBy(hrHolidays.day)
-    rules = { ...r, branchId: rulesBranch, holidays: hol.map((h) => ({ id: h.id, day: String(h.day), name: h.name, everyBranch: h.branchId === null })) }
+    rules = { ...r, branchId: rulesBranch, holidays: hol.map((h) => ({ id: h.id, day: String(h.day), name: h.name, everyBranch: h.branchId === null })), seasons: await listSeasons(tx, rulesBranch) }
   }
   return { from, to, today, branchId, userId, q: p.q ?? '', employees: all, rows, summary: summarize(rows, emps.length, daysBetween(from, to, MAX_DAYS).length), rules }
 }
@@ -300,6 +303,46 @@ export async function applyTimes(tx: Tx, actor: Actor, e: { userId: string; bran
   else await tx.insert(hrAttendance).values({ userId: e.userId, branchId: e.branchId, day, ...v, ...bv })
   await audit(tx, actor, { action: 'update', entity: 'hr_attendance_times', entityId: e.userId, before: cur ? { day, checkIn: cur.checkIn, checkOut: cur.checkOut, ...(b ? { breakOut: cur.breakOut, breakIn: cur.breakIn } : {}) } : { day }, after: { day, checkIn, checkOut, ...(b ? b : {}), reason } })
   return { name: e.name, day, checkIn, checkOut }
+}
+
+/**
+ * Sets the times of many old days at once (as Edit times, for each day): the employees picked, every working day in
+ * from..to (weekly offs, holidays and full-day leaves are left alone). "shift": each day's own shift times (season
+ * timings and special days included); "custom": the times given, a blank one keeps what the day has. onlyEmpty (the
+ * default): only days with no check-in and not marked present, so nothing recorded is overwritten.
+ */
+export async function bulkSetTimes(tx: Tx, actor: Actor, p: { userIds: string[]; from: string; to: string; mode: 'shift' | 'custom'; checkIn?: string | null; checkOut?: string | null; onlyEmpty?: boolean; reason?: string | null }) {
+  if (!mayEditTimes(actor)) assertCan(actor, 'times', 'staff')
+  const from = cleanDay(p.from), to = cleanDay(p.to || p.from)
+  if (to < from) throw new Error('The last day cannot be before the first')
+  if (daysBetween(from, to, MAX_DAYS + 1).length > MAX_DAYS) throw new Error(`At most ${MAX_DAYS} days at a time`)
+  const head = actor.role === 'super_admin'
+  const reason = head && !String(p.reason ?? '').trim() ? null : cleanReason(p.reason)
+  const mode = p.mode === 'custom' ? 'custom' : 'shift'
+  const ci = mode === 'custom' ? cleanTime(p.checkIn, 'Check-in') : null, co = mode === 'custom' ? cleanTime(p.checkOut, 'Check-out') : null
+  if (mode === 'custom' && !ci && !co) throw new Error('Enter the check-in, the check-out or both')
+  const onlyEmpty = p.onlyEmpty !== false
+  const ids = new Set(p.userIds.map(String))
+  const emps = (await listEmployees(tx, actor, head ? null : actor.branchId)).filter((e) => ids.has(e.userId))
+  if (!emps.length) throw new Error('Pick the employees')
+  const today = todayIST(), now = nowIST().time
+  const rows = await buildRows(tx, emps, from, to, today)
+  let changed = 0, skipped = 0
+  for (const x of rows) {
+    const dayOff = x.info.tone === 'off' || x.info.tone === 'leave' || !x.info.type
+    if ((!x.checkIn && dayOff) || (onlyEmpty && (x.checkIn || x.markedPresent))) { skipped++; continue }
+    const inT = mode === 'shift' ? `${x.shift.start}:00` : ci ?? x.checkIn
+    let outT = mode === 'shift' ? `${x.shift.end}:00` : co ?? x.checkOut
+    if (!inT) { skipped++; continue }
+    // today: no check-out that has not happened yet
+    if (x.day === today && outT && outT > now) outT = null
+    if (x.day === today && inT > now) { skipped++; continue }
+    if (outT && outT < inT && !(x.shift.end < x.shift.start)) outT = null
+    await applyTimes(tx, actor, { userId: x.userId, branchId: x.branchId, name: x.name }, x.day, inT, outT, reason, { quiet: head })
+    changed++
+  }
+  await audit(tx, actor, { action: 'update', entity: 'hr_attendance_bulk', after: { from, to, mode, checkIn: ci, checkOut: co, onlyEmpty, userIds: [...ids], changed, skipped, reason } })
+  return { changed, skipped }
 }
 
 /** Deletes one day's record altogether (head office only): its times, marked-present and edit history for that day. */

@@ -1485,6 +1485,13 @@
       "when": 1800691200000,
       "tag": "0190_class_mode_rule_once",
       "breakpoints": true
+    },
+    {
+      "idx": 212,
+      "version": "7",
+      "when": 1800777600000,
+      "tag": "0191_hr_seasons",
+      "breakpoints": true
     }
   ]
 }

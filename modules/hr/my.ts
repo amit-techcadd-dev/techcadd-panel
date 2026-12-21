@@ -2,10 +2,10 @@
 // leaves, marked present and special-day shifts all counted, days before joining blank), the month's totals, the
 // paid-leave balance and their leave applications. Needs no tick: only one's own rows are read (RLS).
 import { and, eq, sql } from 'drizzle-orm'
-import { hrAttendance, hrEmployees, hrShiftDays, users } from '@/lib/db/schema'
+import { hrAttendance, hrEmployees, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
-import { branchRules, countedFrom, holidaysBetween, lapsed, leavesBetween, shiftOn, shortLeaveLeft, shortLeavesBetween, type ShortLeaveRow } from './core'
+import { branchRules, countedFrom, holidaysBetween, lapsed, leavesBetween, shiftDaysBetween, shiftOn, shortLeaveLeft, shortLeavesBetween, type ShiftDay, type ShortLeaveRow } from './core'
 import { countedRecord, dayInfo, daysBetween, leaveYearOf, shiftFor, shiftLength, type DayInfo, type LeaveOnDay, type Shift } from './days'
 import { lateCutDays, lateRuleFor, payrollRules } from './payroll'
 import { leaveBalances, listLeaves, typesFor, type Balance, type LeaveRow } from './leaves'
@@ -63,10 +63,9 @@ export async function myHr(tx: Tx, actor: Actor, month?: string | null): Promise
   const myLeaves = (await leavesBetween(tx, [actor.userId], from, to)).get(actor.userId) ?? new Map<string, NonNullable<LeaveOnDay>>()
   const shorts = await shortLeavesBetween(tx, [actor.userId], from, today > to ? to : today)
   const todayShorts = today >= from && today <= to ? shorts.get(`${actor.userId}|${today}`) ?? [] : (await shortLeavesBetween(tx, [actor.userId], today, today)).get(`${actor.userId}|${today}`) ?? []
-  const specials = await tx.select({ day: hrShiftDays.day, shiftStart: hrShiftDays.shiftStart, shiftEnd: hrShiftDays.shiftEnd, breakStart: hrShiftDays.breakStart, breakEnd: hrShiftDays.breakEnd }).from(hrShiftDays)
-    .where(and(eq(hrShiftDays.userId, actor.userId), sql`${hrShiftDays.day} BETWEEN ${from} AND ${to}`))
   const byDay = new Map(recs.map((r) => [String(r.day), r]))
-  const mySpecial = new Map(specials.map((s) => [String(s.day), { shiftStart: s.shiftStart, shiftEnd: s.shiftEnd, breakStart: s.breakStart, breakEnd: s.breakEnd }]))
+  // special days and season timings (0191)
+  const mySpecial = (await shiftDaysBetween(tx, [actor.userId], from, to)).get(actor.userId) ?? new Map<string, ShiftDay>()
   const joined = p.joiningDate ? String(p.joiningDate) : null
 
   const totals: MyTotals = { full: 0, half: 0, short: 0, absent: 0, leave: 0, late: 0, deductionMins: 0, workedMins: 0, present: 0, lateCut: 0, awayMins: 0 }

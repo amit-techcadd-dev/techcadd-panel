@@ -3,7 +3,8 @@
 // marked Present counts as present. Times are India time text: "HH:MM" shifts, "HH:MM:SS" check-in / out.
 
 /** breakStart / breakEnd: free time inside the shift (0180), e.g. 16:00-18:00 in 09:00-20:00 (works 9-4 and 6-8) */
-export type Shift = { start: string; end: string; custom: boolean; breakStart?: string | null; breakEnd?: string | null }
+/** custom: a special-day shift; season: the name of the season timing that set this day's shift (0191) */
+export type Shift = { start: string; end: string; custom: boolean; breakStart?: string | null; breakEnd?: string | null; season?: string | null }
 /** a shift's times as the maths needs them (the free time optional) */
 export type ShiftTimes = { start: string; end: string; breakStart?: string | null; breakEnd?: string | null }
 export type DayRecord = { checkIn: string | null; checkOut: string | null; markedPresent?: boolean
@@ -86,9 +87,10 @@ export function breakError(start: string, end: string, bs: string | null | undef
 }
 
 /** The shift on a day: that day's special shift (with its own free time, if any), else the employee's own. */
-export function shiftFor(emp: { shiftStart: string; shiftEnd: string; breakStart?: string | null; breakEnd?: string | null }, special?: { shiftStart: string; shiftEnd: string; breakStart?: string | null; breakEnd?: string | null } | null): Shift {
+export function shiftFor(emp: { shiftStart: string; shiftEnd: string; breakStart?: string | null; breakEnd?: string | null }, special?: { shiftStart: string; shiftEnd: string; breakStart?: string | null; breakEnd?: string | null; season?: string | null } | null): Shift {
   const withBreak = (x: Shift, bs?: string | null, be?: string | null): Shift => (hasBreak({ ...x, breakStart: bs, breakEnd: be }) ? { ...x, breakStart: bs, breakEnd: be } : x)
-  if (special && validShiftTime(special.shiftStart) && validShiftTime(special.shiftEnd)) return withBreak({ start: special.shiftStart, end: special.shiftEnd, custom: true }, special.breakStart, special.breakEnd)
+  // a season's timing (0191) comes in the same way as a special day, marked with the season's name
+  if (special && validShiftTime(special.shiftStart) && validShiftTime(special.shiftEnd)) return withBreak(special.season ? { start: special.shiftStart, end: special.shiftEnd, custom: false, season: special.season } : { start: special.shiftStart, end: special.shiftEnd, custom: true }, special.breakStart, special.breakEnd)
   return withBreak({ start: validShiftTime(emp.shiftStart) ? emp.shiftStart : DEFAULT_SHIFT.start, end: validShiftTime(emp.shiftEnd) ? emp.shiftEnd : DEFAULT_SHIFT.end, custom: false }, emp.breakStart, emp.breakEnd)
 }
 
@@ -298,3 +300,23 @@ export function reportLateness(week: string, submittedAt: Date | string | null, 
   if (submittedAt) return { dueAt: due.toISOString(), overdueDays: 0, lateDays: count(new Date(submittedAt)) }
   return { dueAt: due.toISOString(), overdueDays: count(now), lateDays: 0 }
 }
+
+/** A season timing (0191): every year from fromMd to toMd ("MM-DD", both days in; may run over the new year). */
+export type SeasonTimes = { name: string; branchId: string | null; fromMd: string; toMd: string; shiftStart: string; shiftEnd: string; breakStart: string | null; breakEnd: string | null }
+export const MD = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
+/** Is the day (YYYY-MM-DD) inside the season? */
+export const inSeason = (day: string, s: Pick<SeasonTimes, 'fromMd' | 'toMd'>) => {
+  const md = day.slice(5, 10)
+  return s.fromMd <= s.toMd ? md >= s.fromMd && md <= s.toMd : md >= s.fromMd || md <= s.toMd
+}
+/** The season on a day for a branch: the branch's own wins over an every-branch one. */
+export function seasonOn<T extends Pick<SeasonTimes, 'branchId' | 'fromMd' | 'toMd'>>(seasons: T[], branchId: string, day: string): T | null {
+  return seasons.find((s) => s.branchId === branchId && inSeason(day, s)) ?? seasons.find((s) => s.branchId === null && inSeason(day, s)) ?? null
+}
+/** Do two seasons share a day? (checked on a leap year, so 29 Feb counts) */
+export function seasonsOverlap(a: Pick<SeasonTimes, 'fromMd' | 'toMd'>, b: Pick<SeasonTimes, 'fromMd' | 'toMd'>): boolean {
+  return daysBetween('2028-01-01', '2028-12-31').some((d) => inSeason(d, a) && inSeason(d, b))
+}
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+/** "04-01" -> "1 Apr" */
+export const mdText = (md: string) => (MD.test(md) ? `${Number(md.slice(3))} ${MONTHS[Number(md.slice(0, 2)) - 1]}` : md)

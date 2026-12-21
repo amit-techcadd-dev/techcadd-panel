@@ -37,6 +37,22 @@ export const hrHolidays = pgTable('hr_holidays', {
   createdAt: created(),
 }, (t) => [uniqueIndex('hr_holidays_uq').on(sql`coalesce(branch_id, '00000000-0000-0000-0000-000000000000'::uuid)`, t.day)])
 
+// Season timings (0191): office hours that repeat every year between two month-days ("04-01" to "10-31"; may run over
+// the new year), a branch's own or every branch's (branch_id null). The shift of each employee who follows seasons.
+export const hrSeasons = pgTable('hr_seasons', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  branchId: uuid('branch_id').references(() => branches.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  fromMd: text('from_md').notNull(), // "MM-DD"
+  toMd: text('to_md').notNull(),
+  shiftStart: text('shift_start').notNull(),
+  shiftEnd: text('shift_end').notNull(),
+  breakStart: text('break_start'),
+  breakEnd: text('break_end'),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: created(),
+}, (t) => [index('hr_seasons_branch_idx').on(t.branchId)])
+
 // The HR profile of an employee. Every employee is a panel login (users); the profile adds the code, card and shift.
 export const hrEmployees = pgTable('hr_employees', {
   userId: uuid('user_id').primaryKey().references(() => users.id),
@@ -67,6 +83,7 @@ export const hrEmployees = pgTable('hr_employees', {
   updatedBy: uuid('updated_by').references(() => users.id),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   shortLeaveHours: numeric('short_leave_hours', { precision: 4, scale: 1, mode: 'number' }), // own short leave hours a month; null: the branch's (0152)
+  followSeason: boolean('follow_season').notNull().default(true), // the branch's season timings are their shift (0191)
 }, (t) => [
   uniqueIndex('hr_employees_code_uq').on(sql`lower(emp_code)`),
   uniqueIndex('hr_employees_card_uq').on(t.cardUid).where(sql`card_uid IS NOT NULL`),
