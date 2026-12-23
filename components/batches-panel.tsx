@@ -32,6 +32,8 @@ export type BatchRow = BrowsableBatch & { id: string; name: string; department: 
   startDate?: string | null
   /** A batch of another branch that this trainer teaches (that branch's name). */
   otherBranch?: string | null
+  /** another branch's batch this user can't change (otherBranch alone is only the label) */
+  foreign?: boolean
   /** An online batch (virtual classroom, cross-branch). */
   isOnline?: boolean }
 export type StudentOpt = { id: string; label: string }
@@ -69,7 +71,7 @@ export function BatchesPanel({
     if (r.ok) router.refresh()
   })
   const students = studentsInBatches ?? batches.reduce((n, b) => n + b.members, 0)
-  const noTrainer = batches.filter((b) => !b.trainerId && !b.otherBranch).length
+  const noTrainer = batches.filter((b) => !b.trainerId && !(b.foreign ?? b.otherBranch)).length
   const full = batches.filter((b) => b.capacity && b.members >= b.capacity).length
 
   return (
@@ -137,7 +139,7 @@ function BatchDetail({ viewOnly = false, batch, trainers, catalogs, canOnline, c
   const [q, setQ] = useState('')
   const [pending, start] = useTransition()
   const router = useNavRouter()
-  const own = !batch.otherBranch && !viewOnly
+  const own = !(batch.foreign ?? batch.otherBranch) && !viewOnly
   const load = async () => {
     const res = await loadRosterAction(batch.id, today())
     if (!res.ok || !res.data) { notify(res.ok ? 'Could not load the students' : res.error); setRoster([]); return }
