@@ -977,7 +977,7 @@ function LearnTab({ s, notes }: { s: Study; notes: NoteRow[] }) {
       <div className="pt-cols">
         <Card title="Syllabus" icon={BookMarked} aside={s.syllabusFile && s.courseId ? <a className="pt-btn ghost" href={`/api/syllabus/${s.courseId}`}><FileText size={14} /> Syllabus PDF</a> : undefined}>
           {!s.syllabus.length ? <Empty icon={BookMarked} title="Syllabus coming soon" text="Your branch adds the course topics. You will see each one ticked as your trainer teaches it." /> : (<>
-            <p className="pt-muted" style={{ margin: '0 0 8px', fontSize: 12.5 }}>Tick each topic when you have learnt it. When you and your trainer have both ticked it, it is complete and locked.</p>
+            <p className="pt-muted" style={{ margin: '0 0 8px', fontSize: 12.5 }}>Tick any topic of any module when you have learnt it, in any order. Your tick and your trainer’s are shown side by side; when both have ticked it, it is complete and locked.</p>
             {err && <p role="alert" className="form-problem">{err}</p>}
             <ol className="pt-syl">
               {s.syllabus.map((t, i) => {
@@ -991,7 +991,7 @@ function LearnTab({ s, notes }: { s: Study; notes: NoteRow[] }) {
                     <div>
                       <span className="pt-syl-dot">{locked ? <Lock size={11} /> : t.doneByMe || t.coveredOn ? <Check size={12} /> : i + 1}</span>
                       <strong>{t.title}</strong>
-                      <small>{locked ? `Complete · locked` : t.coveredOn ? `Trainer: done ${fmt(t.coveredOn)}` : t.doneByMe ? 'You: done · trainer: not yet' : t === next ? 'Next' : ''}</small>
+                      <small>{`You: ${t.doneByMe ? 'done' : 'not yet'} · Trainer: ${t.coveredOn ? `done ${fmt(t.coveredOn)}` : 'not yet'}`}{locked ? ' · Complete · locked' : t === next && !t.doneByMe ? ' · Next' : ''}</small>
                       {!locked && (t.doneByMe
                         ? <button type="button" className="pt-btn ghost" style={{ padding: '2px 8px', fontSize: 11 }} disabled={pending} onClick={() => mark([t.id], false)}>Undo</button>
                         : <button type="button" className="pt-btn" style={{ padding: '2px 8px', fontSize: 11 }} disabled={pending} onClick={() => mark([t.id], true)}><Check size={12} /> Mark done</button>)}

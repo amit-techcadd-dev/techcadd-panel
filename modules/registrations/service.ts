@@ -8,11 +8,11 @@ import { audit } from '@/lib/audit'
 import type { ListQuery } from '@/lib/list-query'
 import { cleanQuery, inRange, orderFrom, escapeLike } from '@/lib/list-query-sql'
 import { assertCan, can } from '@/lib/auth/permissions'
-import { branches, courses, departments, enquiries, lookups, personOccupations, persons, registrationEvents, registrations } from '@/lib/db/schema'
+import { branches, calls, courses, departments, enquiries, enquiryEvents, lookups, personOccupations, persons, registrationEvents, registrations } from '@/lib/db/schema'
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
 import { courseEndDate, finishDate, registrationRunDays, type CourseLength } from './course-days'
 import { classWindowText } from '@/lib/class-time'
-import { nextRegNo, peekRegNo } from '@/lib/numbering'
+import { nextEnquiryNo, nextRegNo, peekRegNo } from '@/lib/numbering'
 import { transitionEnquiry } from '../enquiries/service'
 import { postCharge, writeFeePlan } from '../fees/service'
 import { MIN_FIRST_PAYMENT, type FeePlan } from '../fees/plan'
@@ -21,7 +21,7 @@ import { REG_TRANSITIONS } from './status'
 import { aadhaarColumns, openAadhaar } from '../people/aadhaar-store'
 import {
   createRegistrationInput, regDatesInput, regTransitionInput,
-  type CreateRegistrationInput, type RegDatesInput, type RegTransitionInput,
+  type CreateRegistrationInput, type RegDatesInput, type RegOrigin, type RegTransitionInput,
 } from './validators'
 
 export { REG_TRANSITIONS } from './status'
@@ -47,6 +47,34 @@ async function assertNotRunningElsewhere(tx: Tx, branchId: string, personId: str
 }
 
 /** `quiet`: imports of old data, which must not message anyone. */
+const ORIGIN_TEXT: Record<RegOrigin, string> = { link: 'a registration link', call: 'a random call', lead: 'a lead', walkin: 'a walk-in' }
+
+/**
+ * The lead of a student registered directly: an enquiry with the source picked (visited only for a walk-in), and for
+ * one who came by a random call that call too (already made into this enquiry). No thank-you message: they are being
+ * registered now. The registration then moves the enquiry to Joined as for any lead.
+ */
+async function originLead(tx: Tx, actor: Actor, o: { branchId: string; branchCode: string; personId: string; departmentId: string | null; courseId: string | null; classModeId: string | null; fee: number | null; kind: RegOrigin; sourceId?: string | null }) {
+  if (!o.departmentId) throw new Error('Department is required')
+  if (o.sourceId) {
+    const [src] = await tx.select({ id: lookups.id }).from(lookups).where(and(eq(lookups.id, o.sourceId), eq(lookups.kind, 'enquiry_source')))
+    if (!src) throw new Error('Pick an enquiry source from the list')
+  }
+  const enquiryNo = await nextEnquiryNo(tx, o.branchId, o.branchCode)
+  const walkin = o.kind === 'walkin'
+  const [enq] = await tx.insert(enquiries).values({
+    enquiryNo, branchId: o.branchId, personId: o.personId, sourceId: o.sourceId ?? null, departmentId: o.departmentId, courseId: o.courseId, classModeId: o.classModeId,
+    proposedFee: o.fee, assignedTo: actor.userId, createdBy: actor.userId, visited: walkin, ...(walkin ? { visitedAt: new Date() } : {}),
+  }).returning({ id: enquiries.id })
+  await tx.insert(enquiryEvents).values({ enquiryId: enq.id, branchId: o.branchId, byUser: actor.userId, fromStatus: null, toStatus: 'new', note: `Registered directly: came by ${ORIGIN_TEXT[o.kind]}` })
+  if (o.kind === 'call') {
+    const [call] = await tx.insert(calls).values({ branchId: o.branchId, personId: o.personId, receivedBy: actor.userId, departmentId: o.departmentId, courseId: o.courseId, proposedFee: o.fee, enquiryId: enq.id, remarks: 'Registered directly' }).returning({ id: calls.id })
+    await audit(tx, actor, { action: 'create', entity: 'call', entityId: call.id, after: { enquiryId: enq.id, byRegistration: true } })
+  }
+  await audit(tx, actor, { action: 'create', entity: 'enquiry', entityId: enq.id, after: { enquiryNo, personId: o.personId, origin: o.kind, byRegistration: true } })
+  return enq.id
+}
+
 export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegistrationInput, opts: { quiet?: boolean } = {}) {
   assertCan(actor, 'create', 'registration')
   const input = createRegistrationInput.parse(raw)
@@ -78,6 +106,8 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
     totalFee ??= enq.actualFee ?? enq.proposedFee
   } else {
     personId = (await upsertPerson(tx, branchId, input.person!)).person.id
+    // a direct registration that says how the student came: their lead (and random call) is made now, joined below
+    if (input.origin && input.kind === 'new') enquiryId = await originLead(tx, actor, { branchId, branchCode: branch.code, personId, departmentId, courseId, classModeId, fee: totalFee, ...input.origin })
   }
 
   // One branch at a time: a student who finished their course in another branch can be registered here (their details

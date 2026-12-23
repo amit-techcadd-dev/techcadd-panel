@@ -24,6 +24,7 @@ import type { Catalogs } from '@/modules/catalog/service'
 import { durationLabel } from '@/lib/course-duration'
 import { formatAadhaar, isValidAadhaar } from '@/modules/people/aadhaar'
 import type { CallForRegistration, EnquiryForRegistration, RegistrationForUpgrade, SourceFilter, StudentPrefill } from '@/modules/registrations/service'
+import type { RegOrigin } from '@/modules/registrations/validators'
 import type { LinkDetails } from '@/modules/registrations/links'
 import { useNavRouter } from '@/components/nav-progress'
 import { courseEndDate, finishDate } from '@/modules/registrations/course-days'
@@ -38,6 +39,7 @@ const GST_RATES = ['0', '5', '6', '12', '18']
 const duration = (weeks: number | null | undefined) => (weeks ? `${weeks} week${weeks === 1 ? '' : 's'}${weeks >= 8 ? ` (about ${Math.round(weeks / 4.345)} months)` : ''}` : 'Not set for this course')
 const digits = (v: string) => v.replace(/\D/g, '') // money boxes take whole rupees: digits only
 const REG_STATUS: Record<string, string> = { active: 'Active', on_hold: 'On hold', discontinued: 'Discontinued', completed: 'Completed' }
+const ORIGINS: [RegOrigin, string][] = [['link', 'Registration link'], ['call', 'Random call'], ['lead', 'Lead'], ['walkin', 'Walk-in']]
 const FILTERS: [SourceFilter, string][] = [['all', 'All'], ['call', 'Random calls'], ['lead', 'Leads'], ['visited', 'Visited']]
 const TAG = { call: 'Random call', lead: 'Lead', visited: 'Visited', registration: 'Registration' } as const
 // A course's duration (weeks) is counted at this pace; other daily hours finish it sooner or later.
@@ -122,6 +124,9 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
   const [f, setF] = useState<F>(() => (enquiry ? fromEnquiry(enquiry, blank()) : request ? fromRequest(request.details, blank()) : blank()))
   const [kind, setKind] = useState<'new' | 'upgrade'>('new')
   const [filter, setFilter] = useState<SourceFilter>('all')
+  // a direct registration: how the student came and the enquiry source (their lead / random call is made with it)
+  const [origin, setOrigin] = useState<RegOrigin | ''>(request ? 'link' : '')
+  const [originSource, setOriginSource] = useState('')
   const [call, setCall] = useState<CallForRegistration | null>(null) // the random call the details were fetched from
   const [prev, setPrev] = useState<RegistrationForUpgrade | null>(null) // upgrade: the older registration
   const [ownSlot, setOwnSlot] = useState(false) // class time typed by hand instead of one of the slots
@@ -285,6 +290,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
         internshipOffer: letters.offer, internshipCompletion: letters.completion,
         offerTemplateId: letters.offer && letters.offerTpl ? letters.offerTpl : null, completionTemplateId: letters.completion && letters.completionTpl ? letters.completionTpl : null,
         letterCompanyId: (letters.offer || letters.completion) && letters.company ? letters.company : null,
+        origin: !source && kind === 'new' && origin ? { kind: origin, sourceId: originSource || null } : null,
       }, request?.id ?? null)
       if (!res.ok || !res.data) return setError(res.ok ? 'Could not register' : res.error)
       let note = ''
@@ -394,6 +400,25 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
                   search={async (q) => (await findRegistrationSourcesAction(q, filter)).map((h) => ({ ...h, tag: TAG[h.kind] }))} />
                 <p className="section-hint" style={{ margin: '10px 0 0' }}>{pending ? 'Fetching the student\'s details…' : 'Search all enquiries, or only random calls, leads or visited enquiries, and pick the student: their details are filled in. Not found? Leave this empty: it is then a direct registration and the details are typed in the next steps.'}</p>
               </>
+            )}
+            {!source && kind === 'new' && (
+              <div className="reg-origin" style={{ marginTop: 14 }}>
+                <h3 className="reg-sub">How did the student come?</h3>
+                <div className="reg-seg reg-filter" role="radiogroup" aria-label="How did the student come">
+                  {ORIGINS.map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={origin === v} className={origin === v ? 'on' : ''} onClick={() => setOrigin(origin === v ? '' : v)}>{l}</button>)}
+                </div>
+                {origin && (
+                  <label style={{ display: 'block', marginTop: 10, maxWidth: 360 }}>Enquiry source
+                    <select value={originSource} onChange={(e) => setOriginSource(e.target.value)}>
+                      <option value="">Not known</option>
+                      {catalogs.sources.map((x) => <option key={x.id} value={x.id}>{x.value}</option>)}
+                    </select>
+                  </label>
+                )}
+                <p className="section-hint" style={{ margin: '8px 0 0' }}>{origin
+                  ? `Registering also makes their ${origin === 'call' ? 'random call and lead' : 'lead'} with this source, marked Joined: they show in ${origin === 'call' ? 'Random calls and Leads' : 'Leads'} and in the source reports.`
+                  : 'Optional. Pick one to record the student in Leads (and Random calls) with the enquiry source.'}</p>
+              </div>
             )}
             {!source && kind === 'upgrade' && (
               <>

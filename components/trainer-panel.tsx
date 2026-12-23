@@ -549,7 +549,7 @@ function BatchSyllabus({ batchId, t, onChanged }: { batchId: string; t: Teaching
   })
   return (
     <>
-      <p className="section-hint" style={{ margin: '0 0 8px' }}>Tick a topic when you have taught it; each student ticks it too in their portal. When both have, it is complete and locked. {complete} of {t.topics.length} topics complete.</p>
+      <p className="section-hint" style={{ margin: '0 0 8px' }}>Tick any topic of any module when you have taught it, in any order; each student ticks it too in their portal. When both have, it is complete and locked. {complete} of {t.topics.length} topics complete.</p>
       <div className="tp-bulkbar" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', padding: 8, marginBottom: 8, borderRadius: 10, background: sel.length ? 'rgba(74,74,244,0.07)' : 'rgba(148,163,184,0.08)' }}>
         <strong style={{ fontSize: 12.5 }}>Bulk · {sel.length} selected</strong>
         <button type="button" className="link-button" onClick={() => setSel(free.filter((x) => !x.coveredOn).map((x) => x.id))}>Select all not done</button>

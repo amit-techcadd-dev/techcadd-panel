@@ -207,36 +207,8 @@ async function markBatch(tx: Tx, actor: Actor, batchId: string, day?: string): P
   return b
 }
 
-/**
- * Modules go in order. A topic of a later module (modules ordered by their first topic) is ticked for a student only once
- * every topic of the earlier modules of their course is complete for them: ticked by the trainer AND by the student in
- * their portal. Topics with no module are not held back. Throws, naming the module and (up to 5) students, when not.
- */
-export async function assertEarlierModulesDone(tx: Tx, topicIds: string[], registrationIds: string[], fallbackCourse: string | null) {
-  if (!topicIds.length || !registrationIds.length) return
-  const tl = sql.join(topicIds.map((i) => sql`${i}::uuid`), sql`, `)
-  const rl = sql.join(registrationIds.map((i) => sql`${i}::uuid`), sql`, `)
-  const rows = (await tx.execute<{ want: string; missing: string; names: string; n: number }>(sql`
-    with mods as (select course_id, module, min(sort_order) as ord from course_topics where module is not null group by 1, 2),
-    want as (select t.course_id, t.module, m.ord from course_topics t join mods m on m.course_id = t.course_id and m.module = t.module where t.id in (${tl})),
-    blocked as (
-      select distinct r.id as rid, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name, w.module as want, m2.module as missing, m2.ord
-      from registrations r join persons p on p.id = r.person_id
-        join want w on w.course_id = coalesce(r.course_id, ${fallbackCourse}::uuid)
-        join mods m2 on m2.course_id = w.course_id and m2.ord < w.ord
-        join course_topics t2 on t2.course_id = w.course_id and t2.module = m2.module
-      where r.id in (${rl})
-        and not (exists (select 1 from v_trainer_topics vt where vt.registration_id = r.id and vt.topic_id = t2.id)
-             and exists (select 1 from student_topics st where st.registration_id = r.id and st.topic_id = t2.id)))
-    select want, missing, string_agg(distinct name, ', ') as names, count(distinct rid)::int as n from blocked group by want, missing, ord order by ord limit 1`)).rows
-  const b = rows[0]
-  if (!b) return
-  const who = b.names.split(', ')
-  throw new Error(`Module “${b.want}” cannot be marked yet: module “${b.missing}” is not complete for ${who.slice(0, 5).join(', ')}${who.length > 5 ? ` and ${who.length - 5} more` : ''} (every topic ticked by you and by the student in their portal). Finish it first${b.n > 1 ? ', or mark the next module for each student who is ready (Syllabus → Each student)' : ''}.`)
-}
+// Any topic of any module can be ticked, in any order, by the trainer and by the student: nothing is held back.
 
-/** Students of the batch (for the module rule on whole-batch ticks). */
-const membersOf = async (tx: Tx, batchId: string) => (await tx.execute<{ id: string }>(sql`select registration_id as id from batch_members where batch_id = ${batchId}`)).rows.map((r) => r.id)
 
 /** confirmed: students of the batch who ticked it too; locked once the trainer ticked it and a student confirmed it. */
 export type BatchTopic = Topic & { coveredOn: string | null; confirmed: number; members: number; locked: boolean }
@@ -289,8 +261,6 @@ export async function setDayTopics(tx: Tx, actor: Actor, batchId: string, date: 
   }
   // the day's ticks: what was ticked for this day before and is no longer ticked is un-ticked (unless a student confirmed it: locked)
   const locked = await lockedTopics(tx, b.id)
-  const already = new Set((await tx.execute<{ t: string }>(sql`select topic_id as t from batch_topics where batch_id = ${b.id}`)).rows.map((r) => r.t))
-  await assertEarlierModulesDone(tx, ids.filter((t) => !already.has(t)), await membersOf(tx, b.id), b.course_id)
   await tx.execute(sql`delete from batch_topics where batch_id = ${b.id} and covered_on = ${d} ${ids.length ? sql`and topic_id not in (${sql.join(ids.map((i) => sql`${i}::uuid`), sql`, `)})` : sql``}
     ${locked.length ? sql`and topic_id not in (${sql.join(locked.map((i) => sql`${i}::uuid`), sql`, `)})` : sql``}`)
   for (const t of ids) {
@@ -314,8 +284,6 @@ export async function setTopicCovered(tx: Tx, actor: Actor, batchId: string, top
   const b = await markBatch(tx, actor, batchId)
   if ((await lockedTopics(tx, b.id, uuid.parse(topicId))).length) throw new Error('Locked: you and your students both marked this topic complete')
   if (!coveredOn) { await tx.execute(sql`delete from batch_topics where batch_id = ${b.id} and topic_id = ${uuid.parse(topicId)}`); return }
-  const [had] = (await tx.execute(sql`select 1 from batch_topics where batch_id = ${b.id} and topic_id = ${uuid.parse(topicId)}`)).rows
-  if (!had) await assertEarlierModulesDone(tx, [uuid.parse(topicId)], await membersOf(tx, b.id), b.course_id)
   await tx.execute(sql`
     insert into batch_topics (batch_id, topic_id, branch_id, covered_on, marked_by) select ${b.id}, t.id, ${b.branch_id}, ${isoDate.parse(coveredOn)}, ${actor.userId} from course_topics t where t.id = ${uuid.parse(topicId)} and t.course_id = ${b.course_id}::uuid
     on conflict (batch_id, topic_id) do update set covered_on = excluded.covered_on, marked_by = excluded.marked_by`)
@@ -393,7 +361,6 @@ export async function setStudentTopics(tx: Tx, actor: Actor, batchId: string, re
     return ids.length
   }
   const d = isoDate.parse(coveredOn)
-  await assertEarlierModulesDone(tx, ids, [rid], b.course_id)
   // a topic the student already confirmed and the trainer ticked keeps its day
   await tx.execute(sql`
     insert into student_topic_marks (registration_id, topic_id, branch_id, batch_id, covered_on, marked_by)
