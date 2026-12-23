@@ -356,6 +356,14 @@ export async function listBatches(tx: Tx, actor: Actor, scope: 'mine' | 'others'
     /** not this user's to change: a batch of another branch (taken on by its trainer), or another branch's online batch for someone who doesn't run online batches */
     foreign: !!r.other_branch || (!!r.branch_name && !online), isOnline: r.is_online, standIn: undefined as string[] | undefined,
     startTime: r.start_time, endTime: r.end_time, days: r.days, startDate: r.start_date, room: r.room, classToday: !!r.class_today, markedToday: !!r.marked_today, lastClass: r.last_class }))
+  // the trainer's name, also when the database hides that login from this person (a trainer of another branch, or a
+  // manager with no branch of their own, like the Online Academic Manager): names only, of the batches already listed
+  const nameless = [...new Set(all.filter((b) => b.trainerId && !b.trainer).map((b) => b.trainerId!))]
+  if (nameless.length) {
+    const names = new Map((await withBranchReach(tx, () => tx.execute<{ id: string; name: string }>(sql`
+      select id, name from users where id = any(${`{${nameless.join(',')}}`}::uuid[])`))).rows.map((u) => [u.id, u.name]))
+    for (const b of all) if (b.trainerId && !b.trainer) b.trainer = names.get(b.trainerId) ?? null
+  }
   if (scope === 'mine' || !everyBatch(actor) || onlineOnly(actor)) {
     // the Online Academic Manager runs the online batches only: theirs, the online ones, never the branch's classroom ones
     // and the classes they take in place of another trainer (a stand-in), from yesterday on
