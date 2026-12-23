@@ -18,7 +18,8 @@ export async function runsOnline(tx: Tx, actor: Actor, branchId: string | null |
   if (actor.role === 'super_admin') return true
   // the Online Academic Manager: the branches picked on their login (none = every branch), and their own (where
   // the online batches they make are kept)
-  if (can(actor, 'online', 'batch')) return !actor.onlineBranches?.length || !branchId || branchId === actor.branchId || actor.onlineBranches.includes(branchId)
+  // the Online Academic Manager: the online batches and students of every branch
+  if (can(actor, 'online', 'batch')) return true
   return !(await onlineCovered(tx, branchId))
 }
 

@@ -17,7 +17,7 @@ export default async function Page() {
     return {
     catalogs: await cachedCatalogs(tx),
     batches: list,
-    trainers: await listTrainers(tx),
+    trainers: await listTrainers(tx, actor),
     requestsOut: ok('trainer', 'batch') ? await outgoingTrainerRequests(tx) : [],
     requestsIn: await incomingTrainerRequests(tx, actor),
     // each student once, though a longer class puts them in two batches

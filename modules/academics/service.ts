@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
 import { assessments, attendance, batchMembers, batches, classSessions, registrations } from '@/lib/db/schema'
-import type { Actor, Tx } from '@/lib/db/withTenant'
+import { withBranchReach, type Actor, type Tx } from '@/lib/db/withTenant'
 import { monthIST, todayIST } from '@/lib/ist'
 import { PROJECT_PLACEHOLDER } from '@/lib/project-title'
 import { classWindowText, fitsBatch } from '@/lib/class-time'
@@ -71,7 +71,9 @@ export async function createBatch(tx: Tx, actor: Actor, raw: CreateBatchInput) {
   const branchId = needBranch(actor)
   if (input.isOnline) await assertRunsOnline(tx, actor, branchId)
   if (days) await assertNoClash(tx, { days, startTime: input.startTime!, endTime: input.endTime!, trainerId: input.trainerId ?? null, room: input.room || null })
+  if (input.trainerId && !(await listTrainers(tx, actor, !!input.isOnline)).some((t) => t.id === input.trainerId)) throw new Error('Pick an active trainer')
   const [b] = await tx.insert(batches).values({ ...input, days, room: input.room || null, branchId, isOnline: !!input.isOnline }).returning()
+  if (b.isOnline && b.trainerId) await lendTrainer(tx, actor, b.id, b.trainerId)
   await audit(tx, actor, { action: 'create', entity: 'batch', entityId: b.id, after: input })
   return b
 }
@@ -194,9 +196,10 @@ export async function setBatchTrainer(tx: Tx, actor: Actor, batchId: string, tra
   const b = await assertBatchAccess(tx, actor, uuid.parse(batchId))
   if (b.isOnline) await assertRunsOnline(tx, actor, b.branchId)
   const id = trainerId ? uuid.parse(trainerId) : null
-  if (id && !(await listTrainers(tx)).some((t) => t.id === id)) throw new Error('Pick an active trainer')
+  if (id && !(await listTrainers(tx, actor, b.isOnline)).some((t) => t.id === id)) throw new Error('Pick an active trainer')
   // a trainer may teach several batches at the same time: no clash check on the trainer
   await tx.update(batches).set({ trainerId: id }).where(eq(batches.id, b.id))
+  if (b.isOnline && id) await lendTrainer(tx, actor, b.id, id)
   await audit(tx, actor, { action: 'set_trainer', entity: 'batch', entityId: b.id, before: { trainerId: b.trainerId }, after: { trainerId: id } })
 }
 
@@ -429,12 +432,47 @@ export async function batchRoster(tx: Tx, actor: Actor, batchId: string, date?: 
   }
 }
 
-export async function listTrainers(tx: Tx) {
-  const res = await tx.execute<{ id: string; name: string }>(sql`
+/** Who runs online batches (the Online Academic Manager, head office): they pick a trainer of any branch for them. */
+const anyTrainer = (actor?: Actor) => !!actor && (actor.role === 'super_admin' || can(actor, 'online', 'batch'))
+
+/**
+ * The trainers to choose from: the branch's own. For an online batch, whoever runs online batches gets the trainers
+ * of every branch (names and branch only), and the one picked is lent to the batch (lendTrainer).
+ */
+export async function listTrainers(tx: Tx, actor?: Actor, online = true) {
+  const every = online && anyTrainer(actor)
+  const q = () => tx.execute<{ id: string; name: string }>(sql`
     -- trainers: whoever holds a role with "teaching:read" (the Trainer role, or any role head office gives it to)
-    select u.id, u.name from users u
+    select u.id, case when ${every} and u.branch_id is distinct from app_branch() then u.name || ' · ' || coalesce(br.name, 'Head office') else u.name end as name
+    from users u left join branches br on br.id = u.branch_id
     where exists (select 1 from user_roles ur join roles ro on ro.key = ur.role where ur.user_id = u.id and 'teaching:read' = any(ro.permissions)) and u.is_active and u.deleted_at is null order by u.name`)
-  return res.rows
+  return (every ? await withBranchReach(tx, q) : await q()).rows
+}
+
+/**
+ * An online batch given a trainer of another branch: recorded as an accepted trainer request (as if they had been
+ * asked and said yes), which is what lets that trainer see the batch, its students and mark their attendance.
+ * Runs with head office's reach: the request belongs to the batch's branch. Only after setBatchTrainer / createBatch
+ * have checked the ticks and the trainer.
+ */
+async function lendTrainer(tx: Tx, actor: Actor, batchId: string, trainerId: string) {
+  await withBranchReach(tx, async () => {
+    const [x] = (await tx.execute<{ branch_id: string; branch: string; name: string; course: string | null; members: number; t_branch: string | null; t_label: string }>(sql`
+      select b.branch_id, br.name as branch, b.name, coalesce(c.title, d.name) as course,
+        (select count(*)::int from batch_members m where m.batch_id = b.id) as members,
+        u.branch_id as t_branch, u.name || ' · ' || coalesce(ub.name, 'Head office') as t_label
+      from batches b join branches br on br.id = b.branch_id join departments d on d.id = b.department_id left join courses c on c.id = b.course_id
+      join users u on u.id = ${trainerId}::uuid left join branches ub on ub.id = u.branch_id
+      where b.id = ${batchId}::uuid`)).rows
+    if (!x || x.t_branch === x.branch_id) return // their own branch's trainer: nothing to lend
+    await tx.execute(sql`update trainer_requests set status = 'cancelled', decided_by = ${actor.userId}, decided_at = now() where batch_id = ${batchId}::uuid and status = 'pending'`)
+    const [has] = (await tx.execute(sql`select 1 from trainer_requests where batch_id = ${batchId}::uuid and trainer_id = ${trainerId}::uuid and status = 'accepted'`)).rows
+    if (has) return
+    const label = `${x.name} — ${x.course ?? ''} · ${x.members} student${x.members === 1 ? '' : 's'}`
+    await tx.execute(sql`
+      insert into trainer_requests (batch_id, branch_id, trainer_id, trainer_label, branch_label, batch_label, note, status, requested_by, decided_by, decided_at)
+      values (${batchId}::uuid, ${x.branch_id}, ${trainerId}::uuid, ${x.t_label}, ${x.branch}, ${label}, 'Set by the Online Academic Manager', 'accepted', ${actor.userId}, ${actor.userId}, now())`)
+  })
 }
 
 // ---- Timetable ------------------------------------------------------------------------------------

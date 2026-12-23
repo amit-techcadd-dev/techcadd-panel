@@ -33,8 +33,10 @@ function classModes(actor: Actor, isSuper: boolean): string {
 
 /** The branches whose online students this person runs ("uuid,uuid"; '' = every branch). Read by the rules of 0179. */
 function onlineBranches(actor: Actor, isSuper: boolean): string {
-  if (isSuper || !actor.perms?.includes('batch:online')) return ''
-  return (actor.onlineBranches ?? []).filter((b) => /^[0-9a-f-]{36}$/i.test(b)).join(',')
+  // the Online Academic Manager runs the online students of every branch: the branches picked on the login no longer
+  // limit what they see (they still say which branches' own managers stop running online students: app_online_covered)
+  void actor; void isSuper
+  return ''
 }
 
 /** Applies the tenant context to an open transaction. Exported so tests use the exact production path. */

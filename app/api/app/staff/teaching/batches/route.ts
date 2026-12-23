@@ -15,7 +15,7 @@ export const GET = staffRoute('Batches', async ({ ctx: { actor, ok } }) => {
     const list = await listBatches(tx, actor)
     return {
       batches: list,
-      trainers: await listTrainers(tx),
+      trainers: await listTrainers(tx, actor),
       requestsOut: ok('trainer', 'batch') ? await outgoingTrainerRequests(tx) : [],
       requestsIn: await incomingTrainerRequests(tx, actor),
       covered: !ok('online', 'batch') && actor.role !== 'super_admin' ? await onlineCovered(tx, actor.branchId) : false,
