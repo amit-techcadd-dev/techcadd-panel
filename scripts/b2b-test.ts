@@ -8,7 +8,8 @@ import { branches, departments, lookups, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { eq } from 'drizzle-orm'
 import { verifyPassword } from '../lib/auth/password'
-import { addPartnerLead, createPartner, listB2bLeads, listPartners, partnerFigures, partnerOf, partnerPortal, placeB2bLead, recordPayout, rejectB2bLead, updatePartner } from '../modules/b2b/service'
+import { addPartnerLead, createPartner, feeSheetFile, listB2bLeads, listPartners, openReferForm, partnerFigures, partnerOf, partnerPortal, placeB2bLead, recordPayout, refCodeFor, rejectB2bLead, removeFeeSheet, saveFeeSheet, sendReferLead, sendReferRegistration, updatePartner } from '../modules/b2b/service'
+import { zip } from '../lib/export/formats'
 import { can, DEFAULT_ROLES } from '../lib/auth/permissions'
 import { enquiries, userRoles as userRolesT } from '../lib/db/schema'
 import { createEnquiry } from '../modules/enquiries/service'
@@ -161,10 +162,54 @@ async function main() {
       await as(tx, ram)
       check('…and the partner list opens for them (database lets them in)', (await listPartners(tx, ram, tx)).some((x) => x.businessName === 'Ram Onboarded Agency'))
 
+      // ---- the partner's own links (lead form, registration form) and QR codes
+      await owner(tx)
+      const me = (await partnerOf(login.id, tx))!
+      check('every partner has a link code', /^[a-z0-9]{10}$/.test(me.refCode))
+      const form = await openReferForm(me.refCode, tx)
+      check('the link opens with the partner’s name, the courses and the occupation types', form.ok && form.partner === me.businessName && form.occupationTypes.length > 0)
+      check('a made-up code does not open', !(await openReferForm('nosuchcode99', tx)).ok)
+      check('the lead form: a lead of the partner, from the link', await sendReferLead(me.refCode, { name: 'Link Lead', phone: '9822200031', course: 'AutoCAD' }, tx) === 'created')
+      const [viaLink] = (await tx.execute<{ via: string; kind: string; pct: string }>(sql`select via, kind, commission_pct::text as pct from b2b_leads where partner_id = ${me.id} and phone_norm like '%9822200031'`)).rows
+      check('…marked as from the link, kind lead, at the partner’s %', viaLink?.via === 'link' && viaLink.kind === 'lead' && Number(viaLink.pct) === 25)
+      const [occ] = await tx.select().from(lookups).where(sql`kind = 'occupation_type'`).limit(1)
+      const regForm = { firstName: 'Simran', lastName: 'Kaur', phone: '9822200032', email: 'simran@test.invalid', dob: '2004-05-06', gender: 'female', fatherName: 'Harpal Singh', motherName: 'Jaspreet Kaur',
+        guardianPhone: '9822200033', address: 'Model Town, Jalandhar', aadhaarNo: '', occupationTypeId: occ.id, qualification: 'B.Tech', schoolOrCollege: 'GNDU', course: 'AutoCAD', location: 'Jalandhar' }
+      await throws(tx, 'the registration form needs the course', () => sendReferRegistration(me.refCode, { ...regForm, course: '' }, tx), /course/)
+      await sendReferRegistration(me.refCode, regForm, tx)
+      await throws(tx, 'the same student twice is refused', () => sendReferRegistration(me.refCode, regForm, tx), /already sent/)
+      const inbox = await listB2bLeads(tx, head, { state: 'waiting' }, tx)
+      const simran = inbox.find((l) => l.name === 'Simran Kaur')
+      check('the registration form arrives in the B2B inbox as a registration with its details', simran?.kind === 'registration' && simran.details?.fatherName === 'Harpal Singh' && simran.course === 'AutoCAD')
+      const sp = await placeB2bLead(head, simran!.id, a.id, tx)
+      const filled = (await tx.execute<{ id: string; dob: string; father_name: string; address: string; occ: string | null; partner: string }>(sql`
+        select e.id, p.dob::text as dob, p.father_name, p.address, e.b2b_partner_id as partner, (select o.qualification from person_occupations o where o.person_id = p.id limit 1) as occ
+        from enquiries e join persons p on p.id = e.person_id where e.enquiry_no = ${sp.enquiryNo}`)).rows[0]
+      check('sent to a branch: a lead of the partner whose student has the form’s details (Register opens filled in)', filled?.dob === '2004-05-06' && filled.father_name === 'Harpal Singh' && filled.occ === 'B.Tech' && filled.partner === me.id)
+      // a partner sees only their own QR codes; staff any partner's
+      const ownQr = await refCodeFor({ actor: { userId: login.id, role: 'b2b_partner', branchId: null }, partnerId: me.id }, (await partnerOf((await tx.select().from(users).where(eq(users.email, 'other@test.invalid')))[0].id, tx))!.id, tx)
+      check('a partner asking for another partner’s QR gets their own', ownQr?.code === me.refCode)
+
+      // ---- fee sheets
+      await throws(tx, 'a fee sheet must be a PDF or a Word file', () => saveFeeSheet(head, me.id, { name: 'fees.txt', bytes: Buffer.from('hello') }, tx), /PDF/)
+      await throws(tx, 'a branch manager cannot give a fee sheet', () => saveFeeSheet(mgr, me.id, { name: 'fees.pdf', bytes: Buffer.from('%PDF-1.4 x') }, tx), /Forbidden/)
+      await saveFeeSheet(head, me.id, { name: 'fees.pdf', bytes: Buffer.from('%PDF-1.4 x') }, tx)
+      const docx = zip([{ name: 'word/document.xml', data: Buffer.from('<w:document><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Course</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Fee</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>AutoCAD</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>15000</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>') }])
+      await saveFeeSheet(head, me.id, { name: 'fees.docx', bytes: docx }, tx)
+      const portal = (await partnerPortal(login.id, tx))!
+      check('a Word fee sheet replaces the PDF; the portal shows its table', portal.feeSheet?.name === 'fees.docx' && portal.feeSheet.blocks?.[0]?.t === 'table' && portal.partner.refCode === me.refCode)
+      const asPartner = { actor: { userId: login.id, role: 'b2b_partner', branchId: null } as Actor, partnerId: me.id }
+      check('the partner gets their own fee sheet file', !!(await feeSheetFile(asPartner, me.id, tx)))
+      const otherPartnerId = (await tx.execute<{ id: string }>(sql`select id from b2b_partners where lower(email) = 'other@test.invalid'`)).rows[0].id
+      check('…never another partner’s', (await feeSheetFile(asPartner, otherPartnerId, tx)) === null)
+      await removeFeeSheet(head, me.id, tx)
+      check('the fee sheet removed: the portal shows none', (await partnerPortal(login.id, tx))!.feeSheet === null)
+
       // switching a partner off closes their login
       await owner(tx)
       await updatePartner(head, partner.id, { businessName: partner.businessName, contactPerson: partner.contactPerson, phone: partner.phone, email: partner.email, commissionPct: 25, isActive: false }, tx)
       check('a partner switched off: their login is off and the portal is closed', !(await tx.select().from(users).where(eq(users.id, login.id)))[0].isActive && (await partnerOf(login.id, tx)) === null)
+      check('…and their links stop working', !(await openReferForm(me.refCode, tx)).ok)
       throw new Rollback()
     })
   } catch (e) {

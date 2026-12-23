@@ -421,7 +421,7 @@ const ROW: Record<Kind, (c: Ctx) => Promise<Done>> = {
     const p = c.find('B2B partners', c.need('partner'), c.lbl('partner'))
     return addPartnerLead(tx, { id: p.id, commissionPct: p.pct ?? null }, {
       name: c.need('name'), phone: c.need('phone'), email: c.opt('email'), course: c.opt('course'), qualification: c.opt('qualification'), location: c.opt('location'), remarks: r.remarks || null,
-    })
+    }, 'upload')
   },
 
   // ---- transfer requests (the other branch accepts or turns each down)

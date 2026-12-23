@@ -11,11 +11,14 @@ import { audit } from '@/lib/audit'
 import { hashPassword } from '@/lib/auth/password'
 import { assertCan } from '@/lib/auth/permissions'
 import { getConfig } from '@/lib/config/store'
-import { b2bLeads, b2bPartners, branches, enquiries, enquiryEvents, lookups, courses, userRoles, users } from '@/lib/db/schema'
+import { b2bFeeSheets, b2bLeads, b2bPartners, branches, enquiries, enquiryEvents, lookups, courses, personOccupations, persons, userRoles, users } from '@/lib/db/schema'
 import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
 import { nextEnquiryNo } from '@/lib/numbering'
 import { upsertPerson } from '@/modules/people/upsert'
 import { formatPhone, isValidPhone, normalizePhone, PHONE_ERROR } from '@/modules/people/phone'
+import { aadhaarColumns } from '@/modules/people/aadhaar-store'
+import { linkDetailsInput, type LinkDetails } from '@/modules/registrations/links'
+import { readDocx, type DocBlock } from '@/lib/import/docx'
 
 const uuid = z.string().uuid()
 const opt = (max: number) => z.preprocess((v) => (v == null ? null : String(v).trim() || null), z.string().max(max).nullable()).optional()
@@ -128,17 +131,22 @@ export async function partnerFigures(tx: Tx, partnerId?: string): Promise<Map<st
 
 const NO_FIGURES: PartnerFigures = { leads: 0, waiting: 0, inFollowUp: 0, registered: 0, lost: 0, fees: 0, collected: 0, pending: 0, earned: 0, expected: 0, paidOut: 0, due: 0 }
 export type PartnerRow = { id: string; businessName: string; contactPerson: string; phone: string; email: string; address: string | null; city: string | null; state: string | null; gstNo: string | null; notes: string | null
-  commissionPct: number | null; isActive: boolean; createdAt: string; lastLoginAt: string | null; figures: PartnerFigures }
+  commissionPct: number | null; isActive: boolean; createdAt: string; lastLoginAt: string | null; figures: PartnerFigures
+  /** the code in their links /refer/<code>; their fee sheet (name, uploaded when), if one is given */
+  refCode: string; feeSheet: { name: string; mime: string; at: string } | null }
 
 export async function listPartners(tx: Tx, actor: Actor, on?: Tx): Promise<PartnerRow[]> {
   assertCan(actor, 'read', 'b2b')
   const rows = (await tx.execute<Record<string, never>>(sql`select p.*, u.last_login_at from b2b_partners p left join users u on u.id = p.user_id order by p.is_active desc, lower(p.business_name)`)).rows
   // every branch's students count, whoever looks: on the system connection
   const figs = await sys(on, (t) => partnerFigures(t))
+  const sheets = new Map((await sys(on, (t) => t.select({ id: b2bFeeSheets.partnerId, name: b2bFeeSheets.fileName, mime: b2bFeeSheets.mime, at: b2bFeeSheets.uploadedAt }).from(b2bFeeSheets)))
+    .map((x) => [x.id, { name: x.name, mime: x.mime, at: x.at.toISOString() }]))
   return rows.map((r) => ({
     id: r.id, businessName: r.business_name, contactPerson: r.contact_person, phone: r.phone, email: r.email, address: r.address, city: r.city, state: r.state, gstNo: r.gst_no, notes: r.notes,
     commissionPct: r.commission_pct == null ? null : Number(r.commission_pct), isActive: r.is_active, createdAt: new Date(r.created_at).toISOString(),
     lastLoginAt: r.last_login_at ? new Date(r.last_login_at).toISOString() : null, figures: figs.get(r.id) ?? NO_FIGURES,
+    refCode: r.ref_code, feeSheet: sheets.get(r.id) ?? null,
   }))
 }
 
@@ -152,12 +160,12 @@ const leadInput = z.object({
 export type B2bLeadInput = z.input<typeof leadInput>
 
 /** A lead the partner sends (form or upload): kept in the B2B inbox with today's commission %. 'skipped': sent before. */
-export async function addPartnerLead(tx: Tx, partner: { id: string; commissionPct: string | null }, raw: B2bLeadInput): Promise<'created' | 'skipped'> {
+export async function addPartnerLead(tx: Tx, partner: { id: string; commissionPct: string | null }, raw: B2bLeadInput, via: 'portal' | 'upload' | 'link' = 'portal'): Promise<'created' | 'skipped'> {
   const v = leadInput.parse(raw)
   const phoneNorm = normalizePhone(v.phone)
   const [dup] = await tx.select({ id: b2bLeads.id }).from(b2bLeads).where(and(eq(b2bLeads.partnerId, partner.id), eq(b2bLeads.phoneNorm, phoneNorm)))
   if (dup) return 'skipped'
-  await tx.insert(b2bLeads).values({ partnerId: partner.id, ...v, phone: phoneNorm, phoneNorm, commissionPct: String(await pctOf(partner)) })
+  await tx.insert(b2bLeads).values({ partnerId: partner.id, ...v, phone: phoneNorm, phoneNorm, commissionPct: String(await pctOf(partner)), via })
   return 'created'
 }
 
@@ -165,11 +173,14 @@ export type B2bLeadRow = {
   id: string; partnerId: string; partner: string; name: string; phone: string; email: string | null; course: string | null; qualification: string | null; location: string | null; remarks: string | null
   pct: number; createdAt: string; branch: string | null; enquiryId: string | null; enquiryNo: string | null; status: string | null; nextFollowUp: string | null; rejected: string | null
   regNo: string | null; placedAt: string | null
+  /** lead: sent as a lead; registration: the student filled in the whole registration form (details) */
+  kind: 'lead' | 'registration'; via: string; details: RegisterDetails | null
 }
 const leadRows = (rows: Record<string, never>[]): B2bLeadRow[] => rows.map((r) => ({
   id: r.id, partnerId: r.partner_id, partner: r.partner, name: r.name, phone: r.phone, email: r.email, course: r.course, qualification: r.qualification, location: r.location, remarks: r.remarks,
   pct: Number(r.commission_pct), createdAt: new Date(r.created_at).toISOString(), branch: r.branch, enquiryId: r.enquiry_id, enquiryNo: r.enquiry_no, status: r.status,
   nextFollowUp: r.next_follow_up, rejected: r.rejected_reason, regNo: r.reg_no, placedAt: r.placed_at ? new Date(r.placed_at).toISOString() : null,
+  kind: r.kind === 'registration' ? 'registration' : 'lead', via: r.via ?? 'portal', details: (r.details as RegisterDetails | null) ?? null,
 }))
 const LEADS_SQL = (where: ReturnType<typeof sql>) => sql`
   select l.*, p.business_name as partner, br.name as branch, e.enquiry_no, e.status::text as status, e.next_follow_up::text as next_follow_up,
@@ -205,11 +216,16 @@ export async function placeB2bLead(actor: Actor, rawId: string, rawBranch: strin
     const [partner] = await tx.select().from(b2bPartners).where(eq(b2bPartners.id, l.partnerId))
     const [branch] = await tx.select().from(branches).where(and(eq(branches.id, branchId), eq(branches.isActive, true)))
     if (!branch) throw new Error('Choose an active branch')
+    const d = l.kind === 'registration' ? (l.details as RegisterDetails | null) : null
     const [first, ...rest] = l.name.trim().split(/\s+/)
-    const { person } = await upsertPerson(tx, branchId, { firstName: first.slice(0, 100), lastName: rest.join(' ').slice(0, 100) || null, phone: l.phone, email: l.email })
+    const { person } = await upsertPerson(tx, branchId, d
+      ? { firstName: d.firstName.slice(0, 100), lastName: d.lastName?.slice(0, 100) || null, phone: l.phone, email: l.email, altPhone: d.altPhone }
+      : { firstName: first.slice(0, 100), lastName: rest.join(' ').slice(0, 100) || null, phone: l.phone, email: l.email })
+    if (d) await fillPerson(tx, branchId, person, d)
     const [open] = await tx.select({ id: enquiries.id, enquiryNo: enquiries.enquiryNo, partner: enquiries.b2bPartnerId, createdAt: enquiries.createdAt }).from(enquiries)
       .where(and(eq(enquiries.branchId, branchId), eq(enquiries.personId, person.id), sql`${enquiries.status} not in ('joined', 'not_joined', 'dead')`)).limit(1)
-    const note = [`B2B partner: ${partner.businessName} (${partner.contactPerson}, ${partner.phone})`, l.course && `Course: ${l.course}`, l.qualification && `Qualification: ${l.qualification}`, l.remarks && `Partner's remarks: ${l.remarks}`].filter(Boolean).join('\n')
+    const note = [`B2B partner: ${partner.businessName} (${partner.contactPerson}, ${partner.phone})`,
+      d && 'Filled in the whole registration form with the partner’s link: Register opens with their details filled in.', l.course && `Course: ${l.course}`, l.qualification && `Qualification: ${l.qualification}`, l.remarks && `Partner's remarks: ${l.remarks}`].filter(Boolean).join('\n')
     if (open) {
       const already = open.partner && open.partner !== l.partnerId ? 'another partner' : open.partner ? 'this partner' : 'the branch itself'
       await tx.update(b2bLeads).set({ branchId, enquiryId: open.id, placedBy: actor.userId, placedAt: new Date(), rejectedReason: open.partner === l.partnerId ? null : `Already a lead of ${branch.name} (${open.enquiryNo}, from ${already}) before this partner sent it: no commission` }).where(eq(b2bLeads.id, l.id))
@@ -348,7 +364,8 @@ export async function partnerPortal(userId: string, on?: Tx) {
   const p = await partnerOf(userId, on)
   if (!p) return null
   return sys(on, async (tx) => ({
-    partner: { id: p.id, businessName: p.businessName, contactPerson: p.contactPerson, email: p.email, phone: p.phone, city: p.city, pct: await pctOf(p) },
+    partner: { id: p.id, businessName: p.businessName, contactPerson: p.contactPerson, email: p.email, phone: p.phone, city: p.city, pct: await pctOf(p), refCode: p.refCode },
+    feeSheet: await feeSheetOf(tx, p.id),
     figures: (await partnerFigures(tx, p.id)).get(p.id)!,
     leads: leadRows((await tx.execute<Record<string, never>>(LEADS_SQL(sql`l.partner_id = ${p.id}`))).rows),
     students: await partnerStudents(tx, p.id),
@@ -364,5 +381,158 @@ export async function partnerLeadTimeline(userId: string, leadId: string, on?: T
   return sys(on, async (tx) => {
     const [l] = await tx.select({ enquiryId: b2bLeads.enquiryId }).from(b2bLeads).where(and(eq(b2bLeads.id, leadId), eq(b2bLeads.partnerId, p.id)))
     return l?.enquiryId ? leadTimeline(tx, l.enquiryId) : []
+  })
+}
+
+// ---- the partner's own links: a lead form and a registration form, with QR codes ---------------------------------------
+// /refer/<code> and /refer/<code>/register are public (no sign-in). What is sent there arrives in the B2B inbox under the
+// partner with their % of that day, as a lead they sent themselves; once sent to a branch it is followed up there, and
+// the student counts for the partner when they register (also straight from the registration form).
+
+/** The partner's two public links. */
+export const referLinks = (origin: string, code: string) => ({ lead: `${origin}/refer/${code}`, register: `${origin}/refer/${code}/register` })
+
+const CODE = /^[a-z0-9]{6,32}$/
+/** The active partner whose link this is (public pages). */
+async function partnerByCode(tx: Tx, code: string) {
+  if (!CODE.test(code)) return null
+  const [p] = await tx.select().from(b2bPartners).where(and(eq(b2bPartners.refCode, code), eq(b2bPartners.isActive, true)))
+  return p ?? null
+}
+
+export type ReferForm = { ok: true; partner: string; courses: string[]; occupationTypes: { id: string; value: string }[] } | { ok: false; why: string }
+
+/** Opening a partner's link: who it is from, the courses and the occupation types for the form. */
+export async function openReferForm(code: string, on?: Tx): Promise<ReferForm> {
+  return sys(on, async (tx) => {
+    const p = await partnerByCode(tx, code)
+    if (!p) return { ok: false, why: 'This link is not valid any more. Please ask for a new one.' }
+    const courseRows = (await tx.execute<{ title: string }>(sql`select distinct title from courses where is_active order by title limit 400`)).rows
+    const occupationTypes = (await tx.execute<{ id: string; value: string }>(sql`select id, value from lookups where kind = 'occupation_type' and is_active order by sort_order, value`)).rows
+    return { ok: true, partner: p.businessName, courses: courseRows.map((c) => c.title), occupationTypes }
+  })
+}
+
+/** Someone sends the lead form of a partner's link. 'skipped': this number already reached the partner's leads. */
+export async function sendReferLead(code: string, raw: B2bLeadInput, on?: Tx): Promise<'created' | 'skipped'> {
+  return sys(on, async (tx) => {
+    const p = await partnerByCode(tx, code)
+    if (!p) throw new Error('This link is not valid any more. Please ask for a new one.')
+    return addPartnerLead(tx, p, raw, 'link')
+  })
+}
+
+/** The registration form of a partner's link: the student's own details (as a registration link) and the course and where. */
+export const registerInput = linkDetailsInput.extend({
+  course: z.preprocess((v) => (typeof v === 'string' ? v.trim() : ''), z.string().min(1, 'Choose the course you want to join').max(150)),
+  location: z.preprocess((v) => (typeof v === 'string' && v.trim() ? v.trim() : null), z.string().max(150).nullable()),
+})
+export type RegisterDetails = z.output<typeof registerInput>
+
+/** Someone sends the registration form of a partner's link: a 'registration' lead in the B2B inbox with all the details. */
+export async function sendReferRegistration(code: string, raw: unknown, on?: Tx) {
+  const d = registerInput.parse(raw)
+  return sys(on, async (tx) => {
+    const p = await partnerByCode(tx, code)
+    if (!p) throw new Error('This link is not valid any more. Please ask for a new one.')
+    const phoneNorm = normalizePhone(d.phone)
+    const [dup] = await tx.select({ id: b2bLeads.id, kind: b2bLeads.kind, enquiryId: b2bLeads.enquiryId }).from(b2bLeads).where(and(eq(b2bLeads.partnerId, p.id), eq(b2bLeads.phoneNorm, phoneNorm)))
+    const row = {
+      name: `${d.firstName} ${d.lastName ?? ''}`.trim().slice(0, 120), email: d.email.toLowerCase(), course: d.course, qualification: d.qualification.slice(0, 150), location: d.location,
+      kind: 'registration', details: d, via: 'link',
+    }
+    if (dup) {
+      // sent as a lead before and still waiting: the registration form completes it; one already with a branch stays as it is
+      if (dup.enquiryId || dup.kind === 'registration') throw new Error('Your details were already sent. Thank you! The institute will contact you.')
+      await tx.update(b2bLeads).set(row).where(eq(b2bLeads.id, dup.id))
+      return
+    }
+    await tx.insert(b2bLeads).values({ partnerId: p.id, ...row, phone: phoneNorm, phoneNorm, commissionPct: String(await pctOf(p)) })
+  })
+}
+
+/** A registration form's details go onto the student in the branch (only what is empty there), so Register opens filled in. */
+async function fillPerson(tx: Tx, branchId: string, person: typeof persons.$inferSelect, d: RegisterDetails | LinkDetails) {
+  const want: Partial<typeof persons.$inferInsert> = {
+    dob: d.dob, gender: d.gender, fatherName: d.fatherName, motherName: d.motherName, guardianPhone: d.guardianPhone, address: d.address, altPhone: d.altPhone ?? null,
+    ...(d.aadhaarNo && !person.aadhaarNo ? aadhaarColumns(d.aadhaarNo) : {}),
+  }
+  const patch = Object.fromEntries(Object.entries(want).filter(([k, v]) => v != null && v !== '' && (person as Record<string, unknown>)[k] == null))
+  if (Object.keys(patch).length) await tx.update(persons).set(patch).where(eq(persons.id, person.id))
+  const [occ] = await tx.select({ id: personOccupations.id }).from(personOccupations).where(eq(personOccupations.personId, person.id)).limit(1)
+  if (!occ && d.occupationTypeId) await tx.insert(personOccupations).values({ personId: person.id, branchId, typeId: d.occupationTypeId, qualification: d.qualification, schoolOrCollege: d.schoolOrCollege })
+}
+
+// ---- fee sheets: the fee structure given to one partner (PDF or Word) -------------------------------------------------
+export const FEE_SHEET_MAX = 10 * 1024 * 1024
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+export type FeeSheet = { name: string; mime: string; at: string; blocks: DocBlock[] | null }
+
+/** Gives a partner their fee sheet (replacing the one before): a PDF, or a Word file whose tables the portal shows. */
+export async function saveFeeSheet(actor: Actor, rawPartner: string, file: { name: string; bytes: Buffer }, on?: Tx) {
+  assertCan(actor, 'update', 'b2b')
+  const partnerId = uuid.parse(rawPartner)
+  if (!file.bytes.length) throw new Error('Choose the PDF or Word file')
+  if (file.bytes.length > FEE_SHEET_MAX) throw new Error('The file must be 10 MB or smaller')
+  const head = file.bytes.subarray(0, 5).toString('latin1')
+  let mime: string, blocks: DocBlock[] | null = null
+  if (head === '%PDF-') mime = 'application/pdf'
+  else if (head.startsWith('PK') && /\.docx$/i.test(file.name)) {
+    mime = DOCX
+    blocks = readDocx(file.bytes)
+    if (!blocks.length) throw new Error('This Word file has no text or tables')
+  } else throw new Error('Upload a PDF (.pdf) or a Word file (.docx). For an old .doc file, save it as .docx first.')
+  const name = file.name.replace(/[\\/\r\n"]/g, '_').slice(-150) || (mime === DOCX ? 'fees.docx' : 'fees.pdf')
+  return sys(on, async (tx) => {
+    const [p] = await tx.select({ id: b2bPartners.id }).from(b2bPartners).where(eq(b2bPartners.id, partnerId))
+    if (!p) throw new Error('Partner not found')
+    const values = { fileName: name, mime, size: file.bytes.length, data: file.bytes, blocks, uploadedBy: actor.userId, uploadedAt: new Date() }
+    await tx.insert(b2bFeeSheets).values({ partnerId, ...values }).onConflictDoUpdate({ target: b2bFeeSheets.partnerId, set: values })
+    await audit(tx, actor, { action: 'b2b_fee_sheet', entity: 'b2b_partner', entityId: partnerId, after: { file: name, mime, size: file.bytes.length } })
+    return { name, mime }
+  })
+}
+
+export async function removeFeeSheet(actor: Actor, rawPartner: string, on?: Tx) {
+  assertCan(actor, 'update', 'b2b')
+  const partnerId = uuid.parse(rawPartner)
+  await sys(on, async (tx) => {
+    const [gone] = await tx.delete(b2bFeeSheets).where(eq(b2bFeeSheets.partnerId, partnerId)).returning({ name: b2bFeeSheets.fileName })
+    if (!gone) throw new Error('This partner has no fee sheet')
+    await audit(tx, actor, { action: 'b2b_fee_sheet_remove', entity: 'b2b_partner', entityId: partnerId, before: { file: gone.name } })
+  })
+}
+
+/** A partner's fee sheet without the file itself (what the portal and the B2B page show). */
+export async function feeSheetOf(tx: Tx, partnerId: string): Promise<FeeSheet | null> {
+  const [f] = await tx.select({ name: b2bFeeSheets.fileName, mime: b2bFeeSheets.mime, at: b2bFeeSheets.uploadedAt, blocks: b2bFeeSheets.blocks }).from(b2bFeeSheets).where(eq(b2bFeeSheets.partnerId, partnerId))
+  return f ? { name: f.name, mime: f.mime, at: f.at.toISOString(), blocks: (f.blocks as DocBlock[] | null) ?? null } : null
+}
+
+/** For staff: one partner's fee sheet (the B2B page opens it to show it). */
+export async function partnerFeeSheet(actor: Actor, rawPartner: string, on?: Tx) {
+  assertCan(actor, 'read', 'b2b')
+  return sys(on, (tx) => feeSheetOf(tx, uuid.parse(rawPartner)))
+}
+
+/** The fee sheet's file: staff with the B2B tick, or the partner it belongs to. */
+export async function feeSheetFile(viewer: { actor: Actor; partnerId: string | null }, rawPartner: string, on?: Tx) {
+  if (!uuid.safeParse(rawPartner).success) return null
+  const staff = viewer.actor.role === 'super_admin' || (viewer.actor.role !== 'b2b_partner' && (viewer.actor.perms ?? []).includes('b2b:read'))
+  if (!staff && viewer.partnerId !== rawPartner) return null
+  return sys(on, async (tx) => {
+    const [f] = await tx.select({ name: b2bFeeSheets.fileName, mime: b2bFeeSheets.mime, data: b2bFeeSheets.data }).from(b2bFeeSheets).where(eq(b2bFeeSheets.partnerId, rawPartner))
+    return f ?? null
+  })
+}
+
+/** Who may get a partner's QR codes: staff with the B2B tick (any partner), or the partner (their own). The code, or null. */
+export async function refCodeFor(viewer: { actor: Actor; partnerId: string | null }, rawPartner: string | null, on?: Tx) {
+  const staff = viewer.actor.role === 'super_admin' || (viewer.actor.role !== 'b2b_partner' && (viewer.actor.perms ?? []).includes('b2b:read'))
+  const id = staff ? rawPartner : viewer.partnerId
+  if (!id || !uuid.safeParse(id).success) return null
+  return sys(on, async (tx) => {
+    const [p] = await tx.select({ code: b2bPartners.refCode, name: b2bPartners.businessName }).from(b2bPartners).where(eq(b2bPartners.id, id))
+    return p ?? null
   })
 }

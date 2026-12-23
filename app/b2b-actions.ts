@@ -8,7 +8,7 @@ import { withSystem } from '@/lib/db/withTenant'
 import { audit } from '@/lib/audit'
 import { userMessage } from '@/lib/errors'
 import {
-  addPartnerLead, createPartner, partnerDetail, partnerLeadTimeline, partnerOf, placeB2bLead, rejectB2bLead, resetPartnerPassword, updatePartner,
+  addPartnerLead, createPartner, partnerDetail, partnerFeeSheet, partnerLeadTimeline, partnerOf, placeB2bLead, rejectB2bLead, resetPartnerPassword, updatePartner,
   type B2bLeadInput, type PartnerInput,
 } from '@/modules/b2b/service'
 
@@ -44,6 +44,11 @@ export async function rejectB2bLeadAction(id: string, reason: string) {
 export async function partnerDetailAction(id: string) {
   const { actor } = await getActor()
   return run(() => partnerDetail(actor, id))
+}
+/** A partner's fee sheet (name, when, a Word file's tables) for the B2B page. */
+export async function partnerFeeSheetAction(id: string) {
+  const { actor } = await getActor()
+  return run(() => partnerFeeSheet(actor, id))
 }
 /** Settings → B2B: the default commission %. */
 export async function saveB2bDefaultPctAction(pct: number): Promise<Result> {

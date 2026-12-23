@@ -37,7 +37,7 @@ function withCsp(req: NextRequest, res?: (headers: Headers) => NextResponse) {
 }
 
 // Route guard: everything except /login, /login/* (forgot / reset password), /support (public help page), /student-guide (public how-to for students), /verify/* (public certificate check),
-// /e/* (public event sign-up and event certificates), /join/* (one-time registration links),
+// /e/* (public event sign-up and event certificates), /join/* (one-time registration links), /refer/* (B2B partners' lead and registration forms),
 // /tablet (a branch tablet asks to be one), webhooks, the student app's API (app/api/app: Bearer tokens, checked by each route) and static assets needs a valid session.
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl
@@ -59,6 +59,7 @@ export async function proxy(req: NextRequest) {
   if (pathname.startsWith('/api/app/')) return NextResponse.next() // the student app's API: its own Bearer tokens, checked by each route
   if (pathname.startsWith('/e/')) return withCsp(req) // public event sign-up (seminars, workshops) and event certificates
   if (pathname.startsWith('/join/')) return withCsp(req) // a one-time registration link: the student fills in their details
+  if (pathname.startsWith('/refer/')) return withCsp(req) // a B2B partner's own links: their lead form and registration form
   if (pathname === '/tablet') return withCsp(req) // a branch tablet asks head office to accept it (its name and branch only)
   if (pathname === '/campus/signup') return withCsp(req) // the open sign-up link of college TPOs and staff (head office verifies them)
   const session = await readSession(req.cookies.get(SESSION_COOKIE)?.value)
@@ -69,6 +70,13 @@ export async function proxy(req: NextRequest) {
   if (!session) return NextResponse.redirect(new URL('/login', req.url))
   // Uploaded files (documents, payment slips, notes, syllabus files) are not pages: they get a sandbox and nothing may
   // load or run, so even a file that slipped past the upload checks cannot act on this site.
+  // A partner's fee sheet (only ever a PDF or a .docx, checked on upload): the portal shows the PDF on its page, so it may
+  // be framed by this site; nothing else may load from it.
+  if (/^\/b2b-files\/fee-sheet\/[^/]+\/?$/.test(pathname)) {
+    const out = NextResponse.next()
+    out.headers.set('Content-Security-Policy', "default-src 'none'; frame-ancestors 'self'")
+    return out
+  }
   if (UPLOADED_FILE.test(pathname)) {
     const out = NextResponse.next()
     out.headers.set('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'")

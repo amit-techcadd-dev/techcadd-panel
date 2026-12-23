@@ -1,17 +1,19 @@
 'use client'
 // B2B Partners (staff): the B2B inbox (send each partner lead to a branch, or turn it down), the partners (onboard with a
-// login, edit, commission %, reset password, switch off) and each partner's students, income by month and payouts.
+// login, edit, commission %, reset password, switch off) and each partner's students, income by month and payouts;
+// each partner's links with QR codes (to download) and fee sheet (PDF or Word, shown in their portal).
 import { useEffect, useState, useTransition } from 'react'
 import { usePathname } from 'next/navigation'
-import { Copy, Eye, FileText, KeyRound, Pencil, Plus, Send, Wallet, X } from 'lucide-react'
-import { createPartnerAction, partnerDetailAction, placeB2bLeadAction, rejectB2bLeadAction, resetPartnerPasswordAction, updatePartnerAction } from '@/app/b2b-actions'
+import { ClipboardList, Copy, Eye, FileText, FileUp, KeyRound, Pencil, Plus, QrCode, Send, Trash2, Wallet, X } from 'lucide-react'
+import { createPartnerAction, partnerDetailAction, partnerFeeSheetAction, placeB2bLeadAction, rejectB2bLeadAction, resetPartnerPasswordAction, updatePartnerAction } from '@/app/b2b-actions'
 import { DateInput } from '@/components/date-input'
 import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
 import { useNotify } from '@/components/panel-shell'
 import { ExportButton } from '@/components/export-button'
 import { UploadButton } from '@/components/upload-button'
-import type { B2bLeadRow, PartnerFigures, PartnerRow, PartnerStudent, PayoutRow } from '@/modules/b2b/service'
+import type { B2bLeadRow, FeeSheet, PartnerFigures, PartnerRow, PartnerStudent, PayoutRow } from '@/modules/b2b/service'
+import { FeeSheetView, ReferLinks } from '@/components/b2b-share'
 import { PhoneInput } from '@/components/phone-input'
 
 const inr = (p: number) => (p < 0 ? '−' : '') + '₹' + Math.round(Math.abs(p) / 100).toLocaleString('en-IN')
@@ -29,6 +31,8 @@ export function B2bPanel({ tab, state, q, partners, leads, branches, defaultPct,
   const go = (p: Record<string, string>) => router.push(`${path}?${new URLSearchParams(Object.entries({ tab, state, q, ...p }).filter(([, v]) => v))}`)
   const [editing, setEditing] = useState<{ row: PartnerRow | null } | null>(null)
   const [viewing, setViewing] = useState<PartnerRow | null>(null)
+  const [sharing, setSharing] = useState<PartnerRow | null>(null)
+  const [sheetOf, setSheetOf] = useState<PartnerRow | null>(null)
   const [secret, setSecret] = useState<{ email: string; password: string } | null>(null)
   const waiting = partners.reduce((n, p) => n + p.figures.waiting, 0)
   const sum = (k: keyof PartnerFigures) => partners.reduce((n, p) => n + p.figures[k], 0)
@@ -79,6 +83,8 @@ export function B2bPanel({ tab, state, q, partners, leads, branches, defaultPct,
                   <td style={{ textAlign: 'right' }}><strong className={p.figures.due > 0 ? 'text-red' : ''}>{inr(p.figures.due)}</strong></td>
                   <td><div className="row-actions" style={{ justifyContent: 'flex-end' }}>
                     <button type="button" className="filter-button" onClick={() => setViewing(p)}><Eye size={14} /> Students &amp; payouts</button>
+                    <button type="button" className="filter-button" onClick={() => setSharing(p)}><QrCode size={14} /> Links &amp; QR</button>
+                    <button type="button" className="filter-button" title={p.feeSheet ? p.feeSheet.name : 'No fee sheet yet'} onClick={() => setSheetOf(p)}><FileText size={14} /> Fee sheet{p.feeSheet ? '' : ' +'}</button>
                     {can.update && <button type="button" className="filter-button icon-only" title="Edit" aria-label={`Edit ${p.businessName}`} onClick={() => setEditing({ row: p })}><Pencil size={14} /></button>}
                   </div></td>
                 </tr>
@@ -92,6 +98,12 @@ export function B2bPanel({ tab, state, q, partners, leads, branches, defaultPct,
       {editing && <PartnerForm row={editing.row} defaultPct={defaultPct} canUpdate={can.update} onClose={() => setEditing(null)}
         onDone={(m, s) => { setEditing(null); if (s) setSecret(s); router.refresh(); if (m) notify(m) }} />}
       {viewing && <PartnerDetail partner={viewing} canPayout={can.payout} onClose={() => setViewing(null)} />}
+      {sharing && <Modal title={`${sharing.businessName} — links & QR codes`} onClose={() => setSharing(null)} wide>
+        <p className="section-hint" style={{ marginTop: 0 }}>The partner sees the same in their portal. Whoever fills these in arrives in the B2B inbox under {sharing.businessName}{sharing.isActive ? '' : ' (switched off: the links do not work now)'}.</p>
+        <ReferLinks code={sharing.refCode} partnerId={sharing.id} notify={notify} />
+        <div className="modal-actions"><button type="button" className="button primary" onClick={() => setSharing(null)}>Done</button></div>
+      </Modal>}
+      {sheetOf && <FeeSheetForm partner={sheetOf} canUpdate={can.update} onClose={() => setSheetOf(null)} onChanged={(m) => { notify(m); router.refresh() }} />}
       {secret && <LoginShown secret={secret} onClose={() => setSecret(null)} />}
     </section>
   )
@@ -103,6 +115,7 @@ function Inbox({ leads, state, q, go, branches, can }: { leads: B2bLeadRow[]; st
   const [search, setSearch] = useState(q)
   const [pick, setPick] = useState<Record<string, string>>({})
   const [rejecting, setRejecting] = useState<B2bLeadRow | null>(null)
+  const [showing, setShowing] = useState<B2bLeadRow | null>(null)
   const [pending, start] = useTransition()
   const send = (l: B2bLeadRow) => start(async () => {
     const b = pick[l.id]
@@ -126,7 +139,9 @@ function Inbox({ leads, state, q, go, branches, can }: { leads: B2bLeadRow[]; st
           {leads.map((l) => (
             <tr key={l.id}>
               <td>{day(l.createdAt)}</td>
-              <td><strong>{l.name}</strong><small>{l.phone}{l.email ? ` · ${l.email}` : ''}</small></td>
+              <td><strong>{l.name}</strong><small>{l.phone}{l.email ? ` · ${l.email}` : ''}</small>
+                {(l.kind === 'registration' || l.via === 'link') && <span className={`status-badge status-${l.kind === 'registration' ? 'green' : 'blue'}`} style={{ marginTop: 4 }}>{l.kind === 'registration' ? 'Registration form' : 'Partner’s link'}</span>}
+                {l.details && <button type="button" className="filter-button" style={{ marginTop: 4 }} onClick={() => setShowing(l)}><ClipboardList size={13} /> Details</button>}</td>
               <td>{l.course ?? '—'}<small>{[l.qualification, l.location].filter(Boolean).join(' · ')}{l.remarks ? ` · “${l.remarks}”` : ''}</small></td>
               <td>{l.partner}</td>
               <td style={{ textAlign: 'right' }}>{l.pct}%</td>
@@ -146,6 +161,7 @@ function Inbox({ leads, state, q, go, branches, can }: { leads: B2bLeadRow[]; st
           {!leads.length && <tr><td colSpan={7} style={{ textAlign: 'center', padding: 28, color: '#8b98aa' }}>{state === 'waiting' ? 'No leads waiting: every partner lead has been sent to a branch.' : 'No leads here.'}</td></tr>}
         </tbody>
       </table></div>
+      {showing?.details && <RegisterDetailsView lead={showing} onClose={() => setShowing(null)} />}
       {rejecting && <RejectForm lead={rejecting} onClose={() => setRejecting(null)} onDone={() => { setRejecting(null); notify('Lead turned down: the partner sees why'); router.refresh() }} />}
     </div>
   )
@@ -313,6 +329,68 @@ function PayoutForm({ partner, due, onClose, onDone }: { partner: PartnerRow; du
         <Err msg={err} />
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Record payout'}</button></div>
       </form>
+    </Modal>
+  )
+}
+
+/** What a student sent with a partner's registration form. Sent to a branch, it fills the student's details there. */
+function RegisterDetailsView({ lead, onClose }: { lead: B2bLeadRow; onClose: () => void }) {
+  const d = lead.details!
+  const rows: [string, string | null | undefined][] = [
+    ['Name', `${d.firstName} ${d.lastName ?? ''}`.trim()], ['Mobile', d.phone], ['Other mobile', d.altPhone], ['E-mail', d.email],
+    ['Date of birth', d.dob ? day(d.dob) : null], ['Gender', d.gender], ['Aadhaar', d.aadhaarNo ? `XXXX XXXX ${d.aadhaarNo.slice(-4)}` : null],
+    ['Father', d.fatherName], ['Mother', d.motherName], ['Parent’s mobile', d.guardianPhone], ['Address', d.address],
+    ['Qualification', d.qualification], ['School / college / company', d.schoolOrCollege], ['Course', d.course], ['Centre / city', d.location],
+  ]
+  return (
+    <Modal title={`${lead.name} — registration form`} onClose={onClose}>
+      <p className="section-hint" style={{ marginTop: 0 }}>Sent with {lead.partner}’s registration link. Send it to a branch: it becomes a lead there with these details, and <strong>Register</strong> on that lead opens with them filled in (the student counts for {lead.partner}).</p>
+      <dl className="b2b-dl" style={{ display: 'grid', gridTemplateColumns: '170px 1fr', gap: '6px 12px', margin: 0 }}>
+        {rows.map(([k, v]) => <div key={k} style={{ display: 'contents' }}><dt style={{ color: '#6b7394' }}>{k}</dt><dd style={{ margin: 0, fontWeight: 600 }}>{v || '—'}</dd></div>)}
+      </dl>
+      <div className="modal-actions"><button type="button" className="button primary" onClick={onClose}>Close</button></div>
+    </Modal>
+  )
+}
+
+/** A partner's fee sheet: see it, give or replace it (PDF or Word .docx), take it away. */
+function FeeSheetForm({ partner, canUpdate, onClose, onChanged }: { partner: PartnerRow; canUpdate: boolean; onClose: () => void; onChanged: (m: string) => void }) {
+  const [sheet, setSheet] = useState<FeeSheet | null | undefined>(undefined)
+  const [file, setFile] = useState<File | null>(null)
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const load = () => partnerFeeSheetAction(partner.id).then((r) => (r.ok ? setSheet(r.data ?? null) : setErr(r.error)))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { void load() }, [partner.id])
+  const upload = async () => {
+    if (!file) return setErr('Choose the PDF or Word file')
+    setBusy(true); setErr('')
+    const fd = new FormData(); fd.set('partnerId', partner.id); fd.set('file', file)
+    const r = await fetch('/api/b2b/fee-sheet', { method: 'POST', body: fd }).then((x) => x.json()).catch(() => ({ ok: false, error: 'Upload failed: check the connection' }))
+    setBusy(false)
+    if (!r.ok) return setErr(r.error)
+    setFile(null); onChanged(`Fee sheet ${sheet ? 'replaced' : 'given'}: ${partner.businessName} sees it in their portal`); void load()
+  }
+  const remove = async () => {
+    setBusy(true); setErr('')
+    const r = await fetch(`/api/b2b/fee-sheet?partner=${partner.id}`, { method: 'DELETE' }).then((x) => x.json()).catch(() => ({ ok: false, error: 'Could not remove it: check the connection' }))
+    setBusy(false)
+    if (!r.ok) return setErr(r.error)
+    onChanged('Fee sheet removed'); setSheet(null)
+  }
+  return (
+    <Modal title={`${partner.businessName} — fee sheet`} onClose={onClose} wide>
+      <p className="section-hint" style={{ marginTop: 0 }}>The fees this partner tells their students (they can differ by location). Upload a <strong>PDF</strong> or a <strong>Word file (.docx)</strong>: a Word file’s tables are shown as tables in the partner’s portal. A new file replaces the one before.</p>
+      {sheet === undefined ? <p className="section-hint">Loading…</p> : sheet ? <FeeSheetView partnerId={partner.id} sheet={sheet} /> : <p className="section-hint"><strong>No fee sheet yet.</strong></p>}
+      {canUpdate && <label className="bu-file" style={{ marginTop: 12 }}><FileUp size={22} /><span>{file ? <strong>{file.name}</strong> : sheet ? 'Choose a new file to replace it (PDF or .docx, up to 10 MB)' : 'Choose the fee sheet (PDF or .docx, up to 10 MB)'}</span>
+        <input type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(e) => { setFile(e.target.files?.[0] ?? null); setErr('') }} /></label>}
+      <Err msg={err} />
+      <div className="modal-actions">
+        {canUpdate && sheet && <button type="button" className="button secondary wl-danger" disabled={busy} onClick={remove}><Trash2 size={14} /> Remove</button>}
+        <span style={{ flex: 1 }} />
+        <button type="button" className="button secondary" onClick={onClose}>Close</button>
+        {canUpdate && <button type="button" className="button primary" disabled={busy || !file} onClick={upload}>{busy ? 'Saving…' : sheet ? 'Replace' : 'Upload'}</button>}
+      </div>
     </Modal>
   )
 }

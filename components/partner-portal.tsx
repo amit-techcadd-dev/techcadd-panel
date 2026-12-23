@@ -1,16 +1,18 @@
 'use client'
 // The B2B partner's portal: what they sent and what it became. Overview (leads, students, fees, income earned /
 // expected / paid out / due), My leads (add one, upload a sheet, each lead's follow-ups), Students (fees paid and
-// pending, commission on each), Payouts (history with proof).
+// pending, commission on each), Payouts (history with proof), Fee structure (the sheet the institute gave them) and
+// My links & QR (their lead and registration forms to share, with QR codes).
 import { useEffect, useState, useTransition } from 'react'
 import Image from 'next/image'
-import { CalendarClock, Download, FileSpreadsheet, FileUp, Handshake, History, LogOut, Plus, Users, Wallet } from 'lucide-react'
+import { CalendarClock, Download, FileSpreadsheet, FileText, FileUp, Handshake, History, LogOut, Plus, QrCode, Users, Wallet } from 'lucide-react'
 import { partnerAddLeadAction, partnerTimelineAction } from '@/app/b2b-actions'
 import { logoutAction } from '@/app/login/actions'
 import { Err, Modal } from '@/components/modal'
 import { useNavRouter } from '@/components/nav-progress'
 import { PayoutList } from '@/components/b2b-panel'
-import type { B2bLeadRow, PartnerFigures, PartnerStudent, PayoutRow } from '@/modules/b2b/service'
+import type { B2bLeadRow, FeeSheet, PartnerFigures, PartnerStudent, PayoutRow } from '@/modules/b2b/service'
+import { FeeSheetView, ReferLinks } from '@/components/b2b-share'
 import { PhoneInput } from '@/components/phone-input'
 
 const inr = (p: number) => (p < 0 ? '−' : '') + '₹' + Math.round(Math.abs(p) / 100).toLocaleString('en-IN')
@@ -19,7 +21,8 @@ const monthName = (m: string) => new Date(`${m}-01T00:00:00`).toLocaleDateString
 const STATUS: Record<string, string> = { new: 'New', contacted: 'Contacted', follow_up: 'In follow-up', demo: 'Demo', joined: 'Joined', not_joined: 'Not joined', dead: 'Closed' }
 
 type Props = {
-  partner: { id: string; businessName: string; contactPerson: string; email: string; phone: string; city: string | null; pct: number }
+  partner: { id: string; businessName: string; contactPerson: string; email: string; phone: string; city: string | null; pct: number; refCode: string }
+  feeSheet: FeeSheet | null
   figures: PartnerFigures; leads: B2bLeadRow[]; students: PartnerStudent[]; months: { month: string; collected: number; earned: number; paidOut: number }[]; payouts: PayoutRow[]
 }
 
@@ -27,18 +30,20 @@ type Props = {
 function leadState(l: B2bLeadRow): { text: string; tone: 'amber' | 'blue' | 'green' | 'red' | 'slate' } {
   if (l.rejected && !l.enquiryId) return { text: `Not taken: ${l.rejected}`, tone: 'red' }
   if (l.rejected) return { text: 'Already with the institute before you sent it', tone: 'slate' }
-  if (!l.enquiryId) return { text: 'Received: being sent to a branch', tone: 'amber' }
+  if (!l.enquiryId) return { text: l.kind === 'registration' ? 'Registration form received: being sent to a branch' : 'Received: being sent to a branch', tone: 'amber' }
   if (l.regNo) return { text: `Registered (${l.regNo})`, tone: 'green' }
   if (l.status === 'not_joined' || l.status === 'dead') return { text: STATUS[l.status], tone: 'red' }
   return { text: `${STATUS[l.status ?? 'new'] ?? l.status} · ${l.branch}`, tone: 'blue' }
 }
 
-export function PartnerPortal({ partner, figures: f, leads, students, months, payouts }: Props) {
-  const [tab, setTab] = useState<'overview' | 'leads' | 'students' | 'payouts'>('overview')
+export function PartnerPortal({ partner, feeSheet, figures: f, leads, students, months, payouts }: Props) {
+  const [tab, setTab] = useState<'overview' | 'leads' | 'students' | 'payouts' | 'fees' | 'links'>('overview')
+  const [toast, setToast] = useState('')
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 2500); return () => clearTimeout(t) }, [toast])
   const [adding, setAdding] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [history, setHistory] = useState<B2bLeadRow | null>(null)
-  const TABS = [['overview', 'Overview', Handshake], ['leads', `My leads (${leads.length})`, Users], ['students', `Students (${students.length})`, FileSpreadsheet], ['payouts', `Payouts (${payouts.length})`, Wallet]] as const
+  const TABS = [['overview', 'Overview', Handshake], ['leads', `My leads (${leads.length})`, Users], ['students', `Students (${students.length})`, FileSpreadsheet], ['payouts', `Payouts (${payouts.length})`, Wallet], ['fees', 'Fee structure', FileText], ['links', 'My links & QR', QrCode]] as const
   return (
     <div className="pp-shell">
       <header className="pp-top">
@@ -75,7 +80,7 @@ export function PartnerPortal({ partner, figures: f, leads, students, months, pa
             <div className="table-scroll"><table>
               <thead><tr><th>Sent</th><th>Person</th><th>Course</th><th>Where it stands</th><th>Next follow-up</th><th /></tr></thead>
               <tbody>{leads.map((l) => { const st = leadState(l); return (
-                <tr key={l.id}><td>{day(l.createdAt)}</td><td><strong>{l.name}</strong><small>{l.phone}</small></td><td>{l.course ?? '—'}</td>
+                <tr key={l.id}><td>{day(l.createdAt)}</td><td><strong>{l.name}</strong><small>{l.phone}{l.via === 'link' ? ` · ${l.kind === 'registration' ? 'registration form' : 'from your link'}` : ''}</small></td><td>{l.course ?? '—'}</td>
                   <td><span className={`status-badge status-${st.tone}`}><span className="status-dot" />{st.text}</span></td>
                   <td>{l.nextFollowUp && !l.regNo ? day(l.nextFollowUp) : '—'}</td>
                   <td>{l.enquiryId && <button type="button" className="filter-button" onClick={() => setHistory(l)}><History size={13} /> Follow-ups</button>}</td></tr>
@@ -105,7 +110,22 @@ export function PartnerPortal({ partner, figures: f, leads, students, months, pa
             <PayoutList payouts={payouts} />
           </div>
         )}
+
+        {tab === 'fees' && (
+          <div className="panel" style={{ padding: 18 }}>
+            <div className="panel-header"><div><h2>Fee structure</h2><span>The course fees the institute shared with you for your students.</span></div></div>
+            {feeSheet ? <FeeSheetView partnerId={partner.id} sheet={feeSheet} /> : <p className="section-hint">The institute has not shared a fee structure with you yet.</p>}
+          </div>
+        )}
+
+        {tab === 'links' && (
+          <div className="panel" style={{ padding: 18 }}>
+            <div className="panel-header"><div><h2>My links &amp; QR codes</h2><span>Share these links, or print the QR codes. Everyone who fills them in reaches the institute as your lead, and counts as your student once registered (also straight from the registration form).</span></div></div>
+            <ReferLinks code={partner.refCode} notify={setToast} />
+          </div>
+        )}
       </main>
+      {toast && <div className="pp-toast" role="status" style={{ position: 'fixed', bottom: 20, left: '50%', transform: 'translateX(-50%)', background: '#10186a', color: '#fff', padding: '10px 18px', borderRadius: 999, fontWeight: 700, zIndex: 50 }}>{toast}</div>}
       {adding && <AddLead onClose={() => setAdding(false)} />}
       {uploading && <UploadLeads onClose={() => setUploading(false)} />}
       {history && <LeadHistory lead={history} onClose={() => setHistory(null)} />}

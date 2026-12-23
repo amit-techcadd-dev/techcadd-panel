@@ -2,26 +2,30 @@
 // The student's page of a one-time registration link (/join/<token>): four short steps (about you, contact & parents,
 // education, check & send) with every required field marked; the institute adds the course and the fees afterwards.
 // The link opens on any phone or computer, as often as needed, and closes once the details are sent.
+// With `partner` (a B2B partner's code) it is that partner's registration form (/refer/<code>/register): open to anyone,
+// it also asks for the course, and the details reach the B2B inbox under the partner.
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardCheck, Lock, Phone, ShieldCheck, User } from 'lucide-react'
 import { openRegLinkAction, submitRegLinkAction } from '@/app/join-actions'
+import { openReferAction, sendReferRegistrationAction } from '@/app/refer-actions'
 import type { PublicLink } from '@/modules/registrations/links'
 import { isMobile } from '@/modules/people/phone'
 import { PhoneInput } from '@/components/phone-input'
 
 type F = typeof EMPTY
-const EMPTY = { firstName: '', lastName: '', phone: '', altPhone: '', email: '', dob: '', gender: '', fatherName: '', motherName: '', guardianPhone: '', address: '', aadhaarNo: '', occupationTypeId: '', qualification: '', schoolOrCollege: '' }
+const EMPTY = { firstName: '', lastName: '', phone: '', altPhone: '', email: '', dob: '', gender: '', fatherName: '', motherName: '', guardianPhone: '', address: '', aadhaarNo: '', occupationTypeId: '', qualification: '', schoolOrCollege: '', course: '', location: '' }
 const STEPS = [
   { title: 'About you', icon: User, fields: ['firstName', 'lastName', 'dob', 'gender', 'aadhaarNo'] },
   { title: 'Contact & parents', icon: Phone, fields: ['phone', 'altPhone', 'email', 'address', 'fatherName', 'motherName', 'guardianPhone'] },
-  { title: 'Education', icon: BookOpen, fields: ['occupationTypeId', 'qualification', 'schoolOrCollege'] },
+  { title: 'Education', icon: BookOpen, fields: ['occupationTypeId', 'qualification', 'schoolOrCollege', 'course'] },
   { title: 'Check & send', icon: ClipboardCheck, fields: [] },
 ] as const
 const GENDER: Record<string, string> = { male: 'Male', female: 'Female', other: 'Other' }
 
 /** The same checks as the server, so a step cannot be left with a field missing. */
-function problems(f: F, keys: readonly string[]): Record<string, string> {
+function problems(f: F, keys: readonly string[], partner = false): Record<string, string> {
   const out: Record<string, string> = {}
+  if (partner && keys.includes('course') && !f.course.trim()) out.course = 'Choose the course you want to join'
   const need = (k: keyof F, msg: string) => { if (keys.includes(k) && !f[k].trim()) out[k] = msg }
   need('firstName', 'Enter your first name'); need('lastName', 'Enter your last name'); need('dob', 'Enter your date of birth'); need('gender', 'Choose your gender')
   need('email', 'Enter your e-mail address'); need('address', 'Enter your address'); need('fatherName', 'Enter your father’s name'); need('motherName', 'Enter your mother’s name')
@@ -35,8 +39,10 @@ function problems(f: F, keys: readonly string[]): Record<string, string> {
   return out
 }
 
-export function JoinForm({ token }: { token: string }) {
-  const [link, setLink] = useState<PublicLink | null>(null)
+type Opened = PublicLink | { ok: true; branch: string; occupationTypes: { id: string; value: string }[]; courses: string[] }
+
+export function JoinForm({ token, partner }: { token: string; partner?: boolean }) {
+  const [link, setLink] = useState<Opened | null>(null)
   const [f, setF] = useState<F>(EMPTY)
   const [step, setStep] = useState(0)
   const [errs, setErrs] = useState<Record<string, string>>({})
@@ -48,8 +54,11 @@ export function JoinForm({ token }: { token: string }) {
   useEffect(() => {
     if (opened.current) return // once, also when React runs effects twice
     opened.current = true
-    void openRegLinkAction(token).then(setLink).catch(() => setLink({ ok: false, why: 'Could not open the link. Check your internet connection and try again.' }))
-  }, [token])
+    const open: Promise<Opened> = partner
+      ? openReferAction(token).then((r) => (r.ok ? { ok: true, branch: r.partner, occupationTypes: r.occupationTypes, courses: r.courses } : r))
+      : openRegLinkAction(token)
+    void open.then(setLink).catch(() => setLink({ ok: false, why: 'Could not open the link. Check your internet connection and try again.' }))
+  }, [token, partner])
 
   const set = (k: keyof F) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     setF({ ...f, [k]: e.target.value })
@@ -60,16 +69,16 @@ export function JoinForm({ token }: { token: string }) {
     if (errs[k]) setErrs(({ [k]: _gone, ...rest }) => rest)
   }
   const next = () => {
-    const p = problems(f, STEPS[step].fields)
+    const p = problems(f, STEPS[step].fields, partner)
     setErrs(p)
     if (Object.keys(p).length) { setError(Object.keys(p).length === 1 ? 'One field needs your attention.' : `${Object.keys(p).length} fields need your attention.`); return }
     setError(''); setStep(step + 1); window.scrollTo({ top: 0, behavior: 'smooth' })
   }
   const send = () => start(async () => {
     setError('')
-    const all = problems(f, STEPS.flatMap((s) => s.fields))
+    const all = problems(f, STEPS.flatMap((s) => s.fields), partner)
     if (Object.keys(all).length) { setErrs(all); setStep(STEPS.findIndex((s) => s.fields.some((k) => all[k]))); return setError('Some fields need your attention.') }
-    const r = await submitRegLinkAction(token, f)
+    const r = partner ? await sendReferRegistrationAction(token, f) : await submitRegLinkAction(token, f) // a registration link ignores course and location
     if (!r.ok) {
       if (r.fields) { setErrs(r.fields); const at = STEPS.findIndex((s) => s.fields.some((k) => r.fields![k])); if (at >= 0) setStep(at) }
       return setError(r.error)
@@ -88,7 +97,7 @@ export function JoinForm({ token }: { token: string }) {
   const review: [string, [string, string][]][] = [
     ['About you', [['Name', `${f.firstName} ${f.lastName}`.trim()], ['Date of birth', f.dob ? new Date(f.dob).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : ''], ['Gender', GENDER[f.gender] ?? ''], ['Aadhaar', f.aadhaarNo ? `XXXX XXXX ${f.aadhaarNo.replace(/\D/g, '').slice(-4)}` : 'Not given']]],
     ['Contact & parents', [['Mobile', f.phone], ['Other mobile', f.altPhone || '—'], ['E-mail', f.email], ['Address', f.address], ['Father', f.fatherName], ['Mother', f.motherName], ['Parent’s mobile', f.guardianPhone]]],
-    ['Education', [['You are', occ ?? ''], ['Qualification', f.qualification], ['School / college / company', f.schoolOrCollege]]],
+    ['Education', [['You are', occ ?? ''], ['Qualification', f.qualification], ['School / college / company', f.schoolOrCollege], ...(partner ? [['Course', f.course], ['Centre / city', f.location || '—']] as [string, string][] : [])]],
   ]
 
   return (
@@ -100,7 +109,7 @@ export function JoinForm({ token }: { token: string }) {
           <div>
             <span className="rl-tag">Student registration</span>
             <h1>{sent ? 'Details sent' : 'Fill in your details'}</h1>
-            {link?.ok && <p>{link.branch}</p>}
+            {link?.ok && <p>{partner ? `Referred by ${link.branch}` : link.branch}</p>}
           </div>
         </header>
 
@@ -110,8 +119,10 @@ export function JoinForm({ token }: { token: string }) {
             <div className="rl-done">
               <span className="rl-tick"><Check size={30} /></span>
               <h2>Thank you, {f.firstName}!</h2>
-              <p>Your details reached <b>{link.branch}</b>. The institute will add your course and fees and contact you on <b>{f.phone}</b> to complete your registration.</p>
-              <p className="rl-small">This link is now closed. You can close this page.</p>
+              {partner
+                ? <p>Your details reached <b>techcadd</b>. The institute will confirm your course and fees and contact you on <b>{f.phone}</b> to complete your registration.</p>
+                : <p>Your details reached <b>{link.branch}</b>. The institute will add your course and fees and contact you on <b>{f.phone}</b> to complete your registration.</p>}
+              <p className="rl-small">{partner ? 'You can close this page.' : 'This link is now closed. You can close this page.'}</p>
             </div>
           ) : (
             <>
@@ -148,16 +159,20 @@ export function JoinForm({ token }: { token: string }) {
                   {field('occupationTypeId', 'You are', <select value={f.occupationTypeId} onChange={set('occupationTypeId')}><option value="">Choose…</option>{link.occupationTypes.map((o) => <option key={o.id} value={o.id}>{o.value}</option>)}</select>, { wide: true })}
                   {field('qualification', 'Qualification', <input value={f.qualification} onChange={set('qualification')} maxLength={200} placeholder="e.g. B.Tech, 12th, Diploma" />)}
                   {field('schoolOrCollege', 'School / college / company', <input value={f.schoolOrCollege} onChange={set('schoolOrCollege')} maxLength={200} />)}
+                  {partner && 'courses' in link && <>
+                    {field('course', 'Course you want to join', <select value={f.course} onChange={set('course')}><option value="">Choose…</option>{link.courses.map((c) => <option key={c} value={c}>{c}</option>)}</select>, { wide: true })}
+                    {field('location', 'Centre / city you prefer', <input value={f.location} onChange={set('location')} maxLength={150} placeholder="e.g. Jalandhar" />, { required: false, wide: true })}
+                  </>}
                 </div>}
                 {step === 3 && <>
-                  <p className="rl-intro">Check your details. Use <b>Back</b> to change anything. Once sent, this link closes.</p>
+                  <p className="rl-intro">Check your details. Use <b>Back</b> to change anything.{partner ? '' : ' Once sent, this link closes.'}</p>
                   {review.map(([title, rows], i) => (
                     <section key={title} className="rl-review">
                       <div><h3>{title}</h3><button type="button" onClick={() => { setStep(i); setError('') }}>Edit</button></div>
                       <dl>{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v || '—'}</dd></div>)}</dl>
                     </section>
                   ))}
-                  <p className="rl-note"><ShieldCheck size={15} /> Your course and fees are added by the institute, not here.</p>
+                  <p className="rl-note"><ShieldCheck size={15} /> {partner ? 'The institute confirms your course and fees with you.' : 'Your course and fees are added by the institute, not here.'}</p>
                 </>}
 
                 {error && <p className="rl-alert" role="alert">{error}</p>}
@@ -169,7 +184,7 @@ export function JoinForm({ token }: { token: string }) {
             </>
           )}
       </div>
-      <p className="rl-foot"><Lock size={12} /> A private link from techcadd · it works once</p>
+      <p className="rl-foot"><Lock size={12} /> {partner ? 'A registration link from a techcadd partner' : 'A private link from techcadd · it works once'}</p>
     </main>
   )
 }
@@ -186,7 +201,7 @@ function DateOfBirth({ value, onChange }: { value: string; onChange: (e: React.C
   )
 }
 
-const CSS = `
+export const CSS = `
 .rl { min-height: 100vh; padding: 24px 14px 32px; display: grid; justify-items: center; align-content: start; gap: 14px; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: #10142e;
   background: radial-gradient(1200px 500px at 10% -10%, #21c1bd55, transparent 60%), radial-gradient(900px 500px at 110% 10%, #4a4af455, transparent 60%), linear-gradient(160deg, #0b2a5a, #10186a 60%, #1b1f7a); }
 .rl-card { width: 100%; max-width: 680px; background: #fff; border-radius: 22px; padding: 22px; box-shadow: 0 30px 70px -25px #000a; }

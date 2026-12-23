@@ -39,7 +39,7 @@ export async function POST(req: Request) {
         rep.total++
         await tx.execute(sql`savepoint one_row`)
         try {
-          rep[await addPartnerLead(tx, partner, r as B2bLeadInput)]++
+          rep[await addPartnerLead(tx, partner, r as B2bLeadInput, 'upload')]++
           await tx.execute(sql`release savepoint one_row`)
         } catch (e) {
           await tx.execute(sql`rollback to savepoint one_row`)
