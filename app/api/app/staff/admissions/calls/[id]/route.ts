@@ -27,7 +27,7 @@ export const GET = staffRoute<{ id: string }>('Random Call', async ({ ctx, param
   if (!d) throw new AppError(404, 'Call not found', 'not_found')
   return plain({
     call: d.row, followUps: d.followUps,
-    can: { edit: ok('update', 'call'), followup: ok('followup', 'call'), promote: ok('create', 'enquiry') },
+    can: { edit: ok('update', 'call'), followup: ok('followup', 'call'), promote: ok('create', 'enquiry'), register: ok('create', 'registration') },
   })
 })
 

@@ -31,6 +31,8 @@ export const GET = staffRoute('Registration', async ({ ctx: { actor, ok }, url }
   return plain({
     today: todayIST(), regNo: d.regNo, branch: d.branch, needsBranch: !actor.branchId,
     departments: d.catalogs.departments, courses: d.catalogs.courses, classModes: d.catalogs.classModes, occupationTypes: d.catalogs.occupationTypes,
+    // enquiry sources: a direct registration says how the student came (their lead is made with that source)
+    sources: d.catalogs.sources,
     templates: d.templates.map((t) => ({ id: t.id, kind: t.kind, name: t.name, companyId: t.companyId, companyName: t.companyName })),
     enquiry: d.enquiry, call: d.call,
     can: { calls: ok('read', 'call'), leads: ok('read', 'enquiry'), pii: ok('pii', 'registration') },

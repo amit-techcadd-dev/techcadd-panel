@@ -1,6 +1,6 @@
 import { withTenant } from '@/lib/db/withTenant'
 import { todayIST } from '@/lib/ist'
-import { attendanceReport, coreToday } from '@/modules/hr/attendance'
+import { attendanceReport, coreToday, mayEditTimes } from '@/modules/hr/attendance'
 import { listCorrections } from '@/modules/hr/corrections'
 import { plain, staffRoute } from '@/modules/portal/staff-app-api'
 
@@ -23,7 +23,7 @@ export const GET = staffRoute('Staff Attendance', async ({ ctx: { actor, ok, isS
   }))
   const rows = d.report.rows.map((r) => ({
     userId: r.userId, name: r.name, empCode: r.empCode, department: r.department, branch: r.branch, day: r.day,
-    shift: { start: r.shift.start, end: r.shift.end }, checkIn: r.checkIn, checkOut: r.checkOut, inSource: r.inSource, outSource: r.outSource,
+    shift: { start: r.shift.start, end: r.shift.end, season: r.shift.season ?? null }, checkIn: r.checkIn, checkOut: r.checkOut, inSource: r.inSource, outSource: r.outSource,
     wfh: r.wfh, markedPresent: r.markedPresent, presentReason: r.presentReason, holiday: r.holiday,
     leave: r.leave ? { typeName: r.leave.typeName ?? null, halfDay: r.leave.halfDay, hours: r.leave.hours ?? null } : null,
     type: r.info.type, tone: r.info.tone, lateMins: r.info.timing.lateMins, earlyLeaveMins: r.info.timing.earlyLeaveMins,
@@ -33,6 +33,7 @@ export const GET = staffRoute('Staff Attendance', async ({ ctx: { actor, ok, isS
   return plain({
     day, today, rows, summary: d.report.summary, core: d.core, corrections: d.corrections,
     me: actor.userId, multiBranch: isSuper && !actor.branchId,
-    can: { decide: ok('correct', 'staff'), present: ok('present', 'staff') },
+    // times: change a day's check-in / check-out (head office needs no reason)
+    can: { decide: ok('correct', 'staff'), present: ok('present', 'staff'), times: mayEditTimes(actor), needReason: actor.role !== 'super_admin' },
   })
 })
