@@ -282,7 +282,7 @@ import {
   type FeePlanInput,
   type FeeRemarkInput,
 } from "@/modules/fees/service";
-import type { RegDatesInput } from "@/modules/registrations/validators";
+import type { RegDatesInput, RegOrigin } from "@/modules/registrations/validators";
 import { setMyAadhaar } from "@/modules/portal/service";
 import {
   clearLock,
@@ -295,6 +295,8 @@ import { fillIpGeo } from "@/lib/ip-geo";
 import {
   callForRegistration,
   registrationDetails,
+  registrationSource,
+  setRegistrationSource,
   updateRegistrationDates,
   createRegistration,
   enquiryForRegistration,
@@ -1085,6 +1087,25 @@ export async function registrationDetailsAction(registrationId: string) {
   return run(() =>
     withTenant(actor, (tx) => registrationDetails(tx, actor, registrationId)),
   );
+}
+
+/** Edit details: the enquiry source of a registration, and the sources to pick from when none is set. */
+export async function registrationSourceAction(registrationId: string) {
+  const { actor } = await getActor();
+  return run(() => withTenant(actor, (tx) => registrationSource(tx, actor, registrationId)));
+}
+
+/** Edit details: sets the enquiry source of a student registered without one (a lead is made when they have none). */
+export async function setRegistrationSourceAction(
+  registrationId: string,
+  input: { sourceId: string; kind?: RegOrigin | null },
+) {
+  const gate = await branchEmailGate();
+  if (gate) return gate;
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => setRegistrationSource(tx, actor, registrationId, input)));
+  if (res.ok) revalidatePath("/", "layout");
+  return res;
 }
 
 /** Back-dating: corrects a registration's dates. */

@@ -4,7 +4,8 @@ import { CourseSelect } from '@/components/course-hint'
 import { AddButton } from '@/components/branch-gate'
 import { useEffect, useRef, useState, useTransition } from 'react'
 import { BranchMatches, fillForm } from '@/components/branch-matches'
-import { Eye, Pencil, PhoneCall, Plus, Trash2 } from 'lucide-react'
+import Link from 'next/link'
+import { Eye, Pencil, PhoneCall, Plus, Trash2, UserPlus } from 'lucide-react'
 import { callFollowUpsAction, deleteCallAction, followUpCallAction, logCallAction, promoteCallAction, queryCallsAction, updateCallAction } from '@/app/actions'
 import { fmtDateTime, heat, Interest, localInput } from '@/components/enquiries-panel'
 import { FOLLOW, ListToolbar, opts, SortTh } from '@/components/list-toolbar'
@@ -125,9 +126,9 @@ const g = (fd: FormData, k: string) => { const v = fd.get(k); return typeof v ==
 /** What the "visited" step needs to turn a call into an enquiry. */
 type Visit = Pick<CallRow, 'id' | 'name' | 'departmentId'>
 
-export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate, canEdit, canFollowUp = canEdit, canDelete, canPromote, needsBranch, notify }: {
+export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate, canEdit, canFollowUp = canEdit, canDelete, canPromote, canRegister = false, needsBranch, notify }: {
   rows: CallRow[]; total: number; summary: Summaries['calls']; catalogs: Catalogs; branches: { id: string; code: string; name: string }[]
-  canCreate: boolean; canEdit: boolean; canFollowUp?: boolean; canDelete: boolean; canPromote: boolean; needsBranch: boolean; notify: (m: string) => void
+  canCreate: boolean; canEdit: boolean; canFollowUp?: boolean; canDelete: boolean; canPromote: boolean; canRegister?: boolean; needsBranch: boolean; notify: (m: string) => void
 }) {
   const showBranch = branches.length > 0 // head office: calls of every branch
   const list = usePagedList({ rows, total }, queryCallsAction)
@@ -196,6 +197,7 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
                     <div className="row-actions">
                       <button className="filter-button icon-only" onClick={() => setViewing(r)} title="View" aria-label={`View call of ${r.name}`}><Eye size={15} /></button>
                       {canEdit && <button className="filter-button icon-only" onClick={() => setEditing(r)} title="Edit" aria-label={`Edit call of ${r.name}`}><Pencil size={15} /></button>}
+                      {canRegister && !needsBranch && !r.enquiryId && <Link className="filter-button icon-only" href={`/registrations/new?call=${r.id}`} prefetch={false} title="Register this student" aria-label={`Register ${r.name}`}><UserPlus size={15} /></Link>}
                       {canDelete && !r.enquiryId && <button className="filter-button icon-only danger" onClick={() => setDeleting(r)} title="Delete" aria-label={`Delete call of ${r.name}`}><Trash2 size={15} /></button>}
                     </div>
                   </td>
@@ -208,7 +210,7 @@ export function CallsPanel({ rows, total, summary, catalogs, branches, canCreate
         <Pager size={list.size} setSize={list.setSize} page={list.page} pages={list.pages} total={list.total} shown={list.rows.length} loading={list.loading} setPage={list.setPage} noun="calls" />
       </div>
       {adding && <CallForm catalogs={catalogs} onClose={() => setAdding(false)} onDone={(m, visit) => { setAdding(false); notify(m); if (visit && canPromote) setPromoting(visit) }} />}
-      {viewing && <CallView row={viewing} notify={notify} canEdit={canEdit} canFollowUp={canFollowUp} canPromote={canPromote} onEdit={() => { setEditing(viewing); setViewing(null) }}
+      {viewing && <CallView row={viewing} notify={notify} canRegister={canRegister && !needsBranch} canEdit={canEdit} canFollowUp={canFollowUp} canPromote={canPromote} onEdit={() => { setEditing(viewing); setViewing(null) }}
         onFollowUp={() => { setFollowing(viewing); setViewing(null) }} onVisited={() => { setPromoting(viewing); setViewing(null) }} onClose={() => setViewing(null)} />}
       {deleting && <ConfirmDelete title={`Delete call — ${deleting.name}`} text={`The call of ${deleting.name} (${deleting.phone}) and its follow-ups will be removed from every list and report.`} onClose={() => setDeleting(null)}
         onConfirm={async () => { const res = await deleteCallAction(deleting.id); if (!res.ok) return res.error; setDeleting(null); notify('Call deleted') }} />}
@@ -282,7 +284,7 @@ type FollowUp = {
   interested: boolean | null; interestPct: number | null; nextFollowUp: string | null; expectedVisitDate: string | null; deadReason: string | null
 }
 
-function CallView({ row, notify, canEdit, canFollowUp, canPromote, onEdit, onFollowUp, onVisited, onClose }: { row: CallRow; notify: (m: string) => void; canEdit: boolean; canFollowUp: boolean; canPromote: boolean; onEdit: () => void; onFollowUp: () => void; onVisited: () => void; onClose: () => void }) {
+function CallView({ row, notify, canRegister, canEdit, canFollowUp, canPromote, onEdit, onFollowUp, onVisited, onClose }: { row: CallRow; notify: (m: string) => void; canRegister: boolean; canEdit: boolean; canFollowUp: boolean; canPromote: boolean; onEdit: () => void; onFollowUp: () => void; onVisited: () => void; onClose: () => void }) {
   const [history, setHistory] = useState<FollowUp[] | null>(row.followUps ? null : [])
   const [error, setError] = useState('')
   useEffect(() => {
@@ -323,6 +325,7 @@ function CallView({ row, notify, canEdit, canFollowUp, canPromote, onEdit, onFol
       <div className="modal-actions">
         <button type="button" className="button secondary" onClick={onClose}>Close</button>
         {canEdit && <button type="button" className="button secondary" onClick={onEdit}><Pencil size={14} /> Edit</button>}
+        {canRegister && !row.enquiryId && <Link className="button secondary" href={`/registrations/new?call=${row.id}`} prefetch={false} title="Open the registration page with this caller's details filled in"><UserPlus size={14} /> Register</Link>}
         {canPromote && !row.enquiryId && <button type="button" className="button secondary" title="The person came to the branch: make this call an enquiry" onClick={onVisited}>Mark visited</button>}
         {canFollowUp && !row.enquiryId && <button type="button" className="button primary" onClick={onFollowUp}><PhoneCall size={14} /> Add follow-up</button>}
       </div>

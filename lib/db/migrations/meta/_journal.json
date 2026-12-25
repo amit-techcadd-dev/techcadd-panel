@@ -1520,6 +1520,13 @@
       "when": 1801123200000,
       "tag": "0195_trainer_change_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 217,
+      "version": "7",
+      "when": 1801209600000,
+      "tag": "0196_trainer_change_one_batch",
+      "breakpoints": true
     }
   ]
 }

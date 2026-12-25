@@ -8,8 +8,8 @@ import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan, can } from '@/lib/auth/permissions'
-import type { Actor, Tx } from '@/lib/db/withTenant'
-import { addBatchMember, removeBatchMember } from './service'
+import { withBranchReach, type Actor, type Tx } from '@/lib/db/withTenant'
+import { addBatchMember } from './service'
 import { myStudent } from './trainer-asks'
 
 const uuid = z.string().uuid()
@@ -75,9 +75,13 @@ export async function decideTrainerChange(tx: Tx, actor: Actor, id: string, toBa
   if (to === q.batch_id) throw new Error('Pick another batch: the student is in this one now')
   const [already] = (await tx.execute(sql`select 1 from batch_members where batch_id = ${to} and registration_id = ${q.registration_id}`)).rows
   if (!already) await addBatchMember(tx, actor, to, q.registration_id)
-  // out of the old batch (its syllabus ticks are written on the student first: trigger of 0195)
-  const [there] = (await tx.execute(sql`select 1 from batch_members where batch_id = ${q.batch_id} and registration_id = ${q.registration_id}`)).rows
-  if (there) await removeBatchMember(tx, actor, q.batch_id, q.registration_id)
+  // one student, one batch: out of the old batch and any other they are still in. With every branch's reach (checked
+  // above: the request and the new batch are this manager's), since the old batch may be one their own reach does not
+  // show (another branch, or an offline batch for the Online Academic Manager), where the delete would quietly do
+  // nothing and leave the student in both. Ticks, attendance, notes and tests stay with the student (0195).
+  const left = await withBranchReach(tx, async () => (await tx.execute<{ batch_id: string }>(sql`
+    delete from batch_members where registration_id = ${q.registration_id} and batch_id <> ${to} returning batch_id`)).rows)
+  for (const l of left) await audit(tx, actor, { action: 'remove_member', entity: 'batch', entityId: l.batch_id, before: { registrationId: q.registration_id }, after: { trainerChange: q.id, to } })
   await tx.execute(sql`update trainer_change_requests set status = 'moved', to_batch_id = ${to}, decided_by = ${actor.userId}, decided_at = now(), decision_note = ${note(why)} where id = ${q.id}`)
   await audit(tx, actor, { action: 'move_trainer_change', entity: 'registration', entityId: q.registration_id, after: { requestId: q.id, from: q.batch_id, to } })
 }

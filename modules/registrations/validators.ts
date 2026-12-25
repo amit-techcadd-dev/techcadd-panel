@@ -64,7 +64,7 @@ export const createRegistrationInput = z
     letterCompanyId: z.string().uuid().nullable().optional(), // the company the letters come from (null: techcadd)
     // a direct registration (no lead picked): how the student came and the enquiry source. A lead is made for them
     // with that source (and a random call too, when they came by one), so they show in Leads / Random calls as joined
-    origin: z.object({ kind: z.enum(REG_ORIGINS), sourceId: optUuid }).optional().nullable(),
+    origin: z.object({ kind: z.enum(REG_ORIGINS), sourceId: optUuid, callId: optUuid }).optional().nullable(), // callId: the random call registered from (it is linked, not made again)
   })
   .refine((v) => v.enquiryId || v.person, { message: 'Pick an enquiry or enter the student details' })
   .refine((v) => (v.courseFee == null) === (v.gstAmount == null) && (v.courseFee == null || v.courseFee + v.gstAmount! === v.totalFee), { message: 'Course fee and GST must add up to the total fee' })

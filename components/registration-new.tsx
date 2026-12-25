@@ -113,7 +113,7 @@ const STEPS = [
   { title: 'Check & register', hint: 'Confirm everything' },
 ] as const
 
-export function RegistrationNew({ catalogs, enquiry, regNo, branchName, templates, request = null }: { catalogs: Catalogs; enquiry: EnquiryForRegistration | null; regNo: string | null; branchName: string | null; templates: TemplateRef[]; request?: { id: string; details: LinkDetails } | null }) {
+export function RegistrationNew({ catalogs, enquiry, regNo, branchName, templates, request = null, fromCall = null }: { catalogs: Catalogs; enquiry: EnquiryForRegistration | null; regNo: string | null; branchName: string | null; templates: TemplateRef[]; request?: { id: string; details: LinkDetails } | null; fromCall?: CallForRegistration | null }) {
   const router = useNavRouter()
   const [done, setDone] = useState<{ id: string; regNo: string; name: string; note: string } | null>(null)
   const [plan, setPlan] = useState<PlanState>(() => newPlanState(today())) // how the fee is paid
@@ -121,13 +121,13 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
   // Mode of classes starts as Offline (most students); it can be changed
   const offline = catalogs.classModes.find((m) => /^offline$/i.test(m.value))?.id ?? ''
   const blank = (): F => ({ ...EMPTY, classModeId: offline, enrollmentDate: today(), joiningDate: today() })
-  const [f, setF] = useState<F>(() => (enquiry ? fromEnquiry(enquiry, blank()) : request ? fromRequest(request.details, blank()) : blank()))
+  const [f, setF] = useState<F>(() => (enquiry ? fromEnquiry(enquiry, blank()) : fromCall ? fromEnquiry(fromCall, blank()) : request ? fromRequest(request.details, blank()) : blank()))
   const [kind, setKind] = useState<'new' | 'upgrade'>('new')
   const [filter, setFilter] = useState<SourceFilter>('all')
   // a direct registration: how the student came and the enquiry source (their lead / random call is made with it)
   const [origin, setOrigin] = useState<RegOrigin | ''>(request ? 'link' : '')
   const [originSource, setOriginSource] = useState('')
-  const [call, setCall] = useState<CallForRegistration | null>(null) // the random call the details were fetched from
+  const [call, setCall] = useState<CallForRegistration | null>(fromCall) // the random call the details were fetched from
   const [prev, setPrev] = useState<RegistrationForUpgrade | null>(null) // upgrade: the older registration
   const [ownSlot, setOwnSlot] = useState(false) // class time typed by hand instead of one of the slots
   const [custom, setCustom] = useState<Custom>(NO_CUSTOM)
@@ -290,7 +290,7 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
         internshipOffer: letters.offer, internshipCompletion: letters.completion,
         offerTemplateId: letters.offer && letters.offerTpl ? letters.offerTpl : null, completionTemplateId: letters.completion && letters.completionTpl ? letters.completionTpl : null,
         letterCompanyId: (letters.offer || letters.completion) && letters.company ? letters.company : null,
-        origin: !source && kind === 'new' && origin ? { kind: origin, sourceId: originSource || null } : null,
+        origin: kind === 'new' && call ? { kind: 'call', sourceId: originSource || null, callId: call.id } : !source && kind === 'new' && origin ? { kind: origin, sourceId: originSource || null } : null,
       }, request?.id ?? null)
       if (!res.ok || !res.data) return setError(res.ok ? 'Could not register' : res.error)
       let note = ''
@@ -400,6 +400,18 @@ export function RegistrationNew({ catalogs, enquiry, regNo, branchName, template
                   search={async (q) => (await findRegistrationSourcesAction(q, filter)).map((h) => ({ ...h, tag: TAG[h.kind] }))} />
                 <p className="section-hint" style={{ margin: '10px 0 0' }}>{pending ? 'Fetching the student\'s details…' : 'Search all enquiries, or only random calls, leads or visited enquiries, and pick the student: their details are filled in. Not found? Leave this empty: it is then a direct registration and the details are typed in the next steps.'}</p>
               </>
+            )}
+            {kind === 'new' && call && (
+              <div className="reg-origin" style={{ marginTop: 14 }}>
+                <h3 className="reg-sub">Enquiry source</h3>
+                <label style={{ display: 'block', marginTop: 4, maxWidth: 360 }}>Where did this caller hear of us?
+                  <select value={originSource} onChange={(e) => setOriginSource(e.target.value)}>
+                    <option value="">Not known</option>
+                    {catalogs.sources.map((x) => <option key={x.id} value={x.id}>{x.value}</option>)}
+                  </select>
+                </label>
+                <p className="section-hint" style={{ margin: '8px 0 0' }}>Registering makes this random call a lead with this source, marked Joined: it shows in Random calls, Leads and the source reports.</p>
+              </div>
             )}
             {!source && kind === 'new' && (
               <div className="reg-origin" style={{ marginTop: 14 }}>

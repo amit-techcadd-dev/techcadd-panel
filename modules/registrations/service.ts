@@ -20,7 +20,7 @@ import { upsertPerson } from '../people/upsert'
 import { REG_TRANSITIONS } from './status'
 import { aadhaarColumns, openAadhaar } from '../people/aadhaar-store'
 import {
-  createRegistrationInput, regDatesInput, regTransitionInput,
+  createRegistrationInput, regDatesInput, regTransitionInput, REG_ORIGINS,
   type CreateRegistrationInput, type RegDatesInput, type RegOrigin, type RegTransitionInput,
 } from './validators'
 
@@ -54,8 +54,17 @@ const ORIGIN_TEXT: Record<RegOrigin, string> = { link: 'a registration link', ca
  * one who came by a random call that call too (already made into this enquiry). No thank-you message: they are being
  * registered now. The registration then moves the enquiry to Joined as for any lead.
  */
-async function originLead(tx: Tx, actor: Actor, o: { branchId: string; branchCode: string; personId: string; departmentId: string | null; courseId: string | null; classModeId: string | null; fee: number | null; kind: RegOrigin; sourceId?: string | null }) {
+async function originLead(tx: Tx, actor: Actor, o: { branchId: string; branchCode: string; personId: string; departmentId: string | null; courseId: string | null; classModeId: string | null; fee: number | null; kind: RegOrigin; sourceId?: string | null; callId?: string | null; at?: Date }) {
   if (!o.departmentId) throw new Error('Department is required')
+  // registered from a random call already logged: that call becomes this lead's call (not a second one)
+  let fromCall: string | null = null
+  if (o.callId) {
+    const [k] = await tx.select({ id: calls.id, branchId: calls.branchId, enquiryId: calls.enquiryId, deletedAt: calls.deletedAt }).from(calls).where(eq(calls.id, o.callId)).for('update')
+    if (!k || k.deletedAt || k.branchId !== o.branchId) throw new Error('This random call is not available')
+    if (k.enquiryId) throw new Error('This random call is already an enquiry: register it from Leads')
+    fromCall = k.id
+    o = { ...o, kind: 'call' }
+  }
   if (o.sourceId) {
     const [src] = await tx.select({ id: lookups.id }).from(lookups).where(and(eq(lookups.id, o.sourceId), eq(lookups.kind, 'enquiry_source')))
     if (!src) throw new Error('Pick an enquiry source from the list')
@@ -64,11 +73,14 @@ async function originLead(tx: Tx, actor: Actor, o: { branchId: string; branchCod
   const walkin = o.kind === 'walkin'
   const [enq] = await tx.insert(enquiries).values({
     enquiryNo, branchId: o.branchId, personId: o.personId, sourceId: o.sourceId ?? null, departmentId: o.departmentId, courseId: o.courseId, classModeId: o.classModeId,
-    proposedFee: o.fee, assignedTo: actor.userId, createdBy: actor.userId, visited: walkin, ...(walkin ? { visitedAt: new Date() } : {}),
+    proposedFee: o.fee, assignedTo: actor.userId, createdBy: actor.userId, visited: walkin, ...(walkin ? { visitedAt: o.at ?? new Date() } : {}), ...(o.at ? { createdAt: o.at } : {}),
   }).returning({ id: enquiries.id })
   await tx.insert(enquiryEvents).values({ enquiryId: enq.id, branchId: o.branchId, byUser: actor.userId, fromStatus: null, toStatus: 'new', note: `Registered directly: came by ${ORIGIN_TEXT[o.kind]}` })
-  if (o.kind === 'call') {
-    const [call] = await tx.insert(calls).values({ branchId: o.branchId, personId: o.personId, receivedBy: actor.userId, departmentId: o.departmentId, courseId: o.courseId, proposedFee: o.fee, enquiryId: enq.id, remarks: 'Registered directly' }).returning({ id: calls.id })
+  if (fromCall) {
+    await tx.update(calls).set({ enquiryId: enq.id }).where(eq(calls.id, fromCall))
+    await audit(tx, actor, { action: 'update', entity: 'call', entityId: fromCall, after: { enquiryId: enq.id, byRegistration: true } })
+  } else if (o.kind === 'call') {
+    const [call] = await tx.insert(calls).values({ branchId: o.branchId, personId: o.personId, receivedBy: actor.userId, departmentId: o.departmentId, courseId: o.courseId, proposedFee: o.fee, enquiryId: enq.id, remarks: 'Registered directly', ...(o.at ? { calledAt: o.at } : {}) }).returning({ id: calls.id })
     await audit(tx, actor, { action: 'create', entity: 'call', entityId: call.id, after: { enquiryId: enq.id, byRegistration: true } })
   }
   await audit(tx, actor, { action: 'create', entity: 'enquiry', entityId: enq.id, after: { enquiryNo, personId: o.personId, origin: o.kind, byRegistration: true } })
@@ -612,4 +624,54 @@ export async function updateRegistrationOptions(tx: Tx, actor: Actor, id: string
 export async function registrationOptions(tx: Tx, id: string) {
   const [r] = await tx.select({ projectCertificate: registrations.projectCertificate, classModeId: registrations.classModeId, classStartTime: registrations.classStartTime, classMinutesPerDay: registrations.classMinutesPerDay, classDaysPerWeek: registrations.classDaysPerWeek }).from(registrations).where(eq(registrations.id, id))
   return r ?? null
+}
+
+export type RegSource = { regNo: string; enquiryNo: string | null; sourceId: string | null; source: string | null; options: { id: string; value: string }[] }
+
+/** The enquiry source of a registration (Edit details): what is set, and the sources to pick from when it is not. */
+export async function registrationSource(tx: Tx, actor: Actor, id: string): Promise<RegSource | null> {
+  assertCan(actor, 'details', 'registration')
+  if (!UUID.test(id)) return null
+  const [r] = (await tx.execute<{ reg_no: string; enquiry_no: string | null; source_id: string | null; source: string | null }>(sql`
+    select r.reg_no, e.enquiry_no, e.source_id, src.value as source from registrations r
+      left join enquiries e on e.id = r.enquiry_id left join lookups src on src.id = e.source_id where r.id = ${id}`)).rows
+  if (!r) return null
+  const options = r.source_id ? [] : (await tx.execute<{ id: string; value: string }>(sql`
+    select id, value from lookups where kind = 'enquiry_source' and is_active order by sort_order, value`)).rows
+  return { regNo: r.reg_no, enquiryNo: r.enquiry_no, sourceId: r.source_id, source: r.source, options }
+}
+
+/**
+ * Sets the enquiry source of a student registered without one (Edit details). Their lead gets the source; one registered
+ * directly with no lead gets a lead now (with how they came: a registration link, a random call, a lead, a walk-in),
+ * dated on the registration day and marked Joined, so they count in Leads / Random calls and the source reports.
+ * A source already set is not changed here.
+ */
+export async function setRegistrationSource(tx: Tx, actor: Actor, id: string, v: { sourceId: string; kind?: RegOrigin | null }) {
+  assertCan(actor, 'details', 'registration')
+  const input = z.object({ sourceId: z.string().uuid('Pick the enquiry source'), kind: z.enum(REG_ORIGINS).nullable().optional() }).parse(v)
+  const [reg] = await tx.select().from(registrations).where(eq(registrations.id, id)).for('update')
+  if (!reg) throw new Error('Registration not found')
+  const [src] = await tx.select({ id: lookups.id, value: lookups.value }).from(lookups).where(and(eq(lookups.id, input.sourceId), eq(lookups.kind, 'enquiry_source')))
+  if (!src) throw new Error('Pick an enquiry source from the list')
+  if (reg.enquiryId) {
+    const [enq] = await tx.select({ id: enquiries.id, sourceId: enquiries.sourceId }).from(enquiries).where(eq(enquiries.id, reg.enquiryId)).for('update')
+    if (!enq) throw new Error('The lead of this registration is not available')
+    if (enq.sourceId) throw new Error('This student already has an enquiry source')
+    await tx.update(enquiries).set({ sourceId: src.id }).where(eq(enquiries.id, enq.id))
+    await audit(tx, actor, { action: 'update', entity: 'enquiry', entityId: enq.id, before: { sourceId: null }, after: { sourceId: src.id, registrationId: reg.id } })
+  } else {
+    if (!input.kind) throw new Error('Choose how the student came')
+    const [branch] = await tx.select({ code: branches.code }).from(branches).where(eq(branches.id, reg.branchId))
+    if (!branch) throw new Error('Branch not found')
+    const enquiryId = await originLead(tx, actor, {
+      branchId: reg.branchId, branchCode: branch.code, personId: reg.personId, departmentId: reg.departmentId, courseId: reg.courseId, classModeId: reg.classModeId,
+      fee: reg.totalFee, kind: input.kind, sourceId: src.id, at: reg.createdAt,
+    })
+    await tx.update(registrations).set({ enquiryId }).where(eq(registrations.id, reg.id))
+    await tx.update(enquiries).set({ actualFee: reg.totalFee }).where(eq(enquiries.id, enquiryId))
+    await transitionEnquiry(tx, actor, { enquiryId, to: 'joined', note: `Registered as ${reg.regNo}` }, { byRegistration: true })
+  }
+  await tx.insert(registrationEvents).values({ registrationId: reg.id, branchId: reg.branchId, byUser: actor.userId, fromStatus: reg.status, toStatus: reg.status, note: `Enquiry source set: ${src.value}` })
+  return { source: src.value }
 }

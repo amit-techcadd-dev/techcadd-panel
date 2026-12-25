@@ -3,14 +3,15 @@
 import { Modal } from '@/components/modal'
 import { useEffect, useState, useTransition } from 'react'
 import { IdCard, IndianRupee, UserRound, X } from 'lucide-react'
-import { registrationDetailsAction, updateRegistrationDatesAction } from '@/app/actions'
+import { registrationDetailsAction, registrationSourceAction, setRegistrationSourceAction, updateRegistrationDatesAction } from '@/app/actions'
 import { updateStudentDetailsAction } from '@/app/student-details-actions'
 import type { StudentDetailsInput } from '@/modules/registrations/details'
 import { BranchMatches } from '@/components/branch-matches'
 import { DateInput } from '@/components/date-input'
 import { MIN_FIRST_PAYMENT, planLabel } from '@/modules/fees/plan'
 import { formatAadhaar } from '@/modules/people/aadhaar'
-import type { RegistrationDetails } from '@/modules/registrations/service'
+import type { RegistrationDetails, RegSource } from '@/modules/registrations/service'
+import type { RegOrigin } from '@/modules/registrations/validators'
 import { REG_STATUS_LABEL, type RegistrationStatus } from '@/modules/registrations/status'
 import type { RegistrationRow } from '@/components/registrations-panel'
 import { courseEndDate, finishDate, registrationRunDays } from '@/modules/registrations/course-days'
@@ -159,15 +160,21 @@ export function DatesForm({ row, onClose, onDone }: { row: RegistrationRow; onCl
 export function StudentDetailsForm({ row, onClose, onDone }: { row: Pick<RegistrationRow, 'id' | 'regNo' | 'name'>; onClose: () => void; onDone: (m: string) => void }) {
   const [d, setD] = useState<RegistrationDetails | null>(null)
   const [f, setF] = useState<Record<string, string>>({})
+  const [start0, setStart0] = useState<Record<string, string>>({}) // the details as loaded: Save sends them only when changed
+  const [src, setSrc] = useState<RegSource | null>(null) // the enquiry source: set here when the student has none
+  const [srcId, setSrcId] = useState('')
+  const [came, setCame] = useState<RegOrigin | ''>('')
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   useEffect(() => {
+    registrationSourceAction(row.id).then((r) => { if (r.ok && r.data) setSrc(r.data) })
     registrationDetailsAction(row.id).then((r) => {
       if (!r.ok || !r.data) return setError(r.ok ? 'Not found' : r.error)
       const x = r.data
       setD(x)
-      setF({ firstName: x.firstName ?? '', lastName: x.lastName ?? '', gender: x.gender ?? '', dob: x.dob ?? '', phone: x.phone ?? '', email: x.email ?? '',
-        fatherName: x.fatherName ?? '', motherName: x.motherName ?? '', altPhone: x.altPhone ?? '', guardianPhone: x.guardianPhone ?? '', address: x.address ?? '', note: '' })
+      const init = { firstName: x.firstName ?? '', lastName: x.lastName ?? '', gender: x.gender ?? '', dob: x.dob ?? '', phone: x.phone ?? '', email: x.email ?? '',
+        fatherName: x.fatherName ?? '', motherName: x.motherName ?? '', altPhone: x.altPhone ?? '', guardianPhone: x.guardianPhone ?? '', address: x.address ?? '', note: '' }
+      setF(init); setStart0(init)
     })
   }, [row.id])
   const set = (k: string) => (e: { target: { value: string } }) => setF((c) => ({ ...c, [k]: e.target.value }))
@@ -177,9 +184,22 @@ export function StudentDetailsForm({ row, onClose, onDone }: { row: Pick<Registr
   function submit(e: React.FormEvent) {
     e.preventDefault()
     start(async () => {
+      setError('')
+      const detailsChanged = Object.keys(f).some((k) => k !== 'note' && f[k] !== start0[k])
+      let srcNote = ''
+      if (src && !src.sourceId && srcId) {
+        if (!src.enquiryNo && !came) return setError('Choose how the student came, to set the enquiry source.')
+        const s = await setRegistrationSourceAction(row.id, { sourceId: srcId, kind: src.enquiryNo ? null : came || null })
+        if (!s.ok) return setError(s.error)
+        srcNote = `Enquiry source set: ${s.data?.source ?? ''}`
+        setSrc({ ...src, sourceId: srcId, source: s.data?.source ?? null })
+        if (!detailsChanged) return onDone(`${srcNote} for ${row.name}`)
+      }
+      if (!detailsChanged && !srcNote) return setError('Nothing was changed')
       const res = await updateStudentDetailsAction(row.id, pii ? { ...f, firstName: f.firstName ?? '', phone: f.phone ?? '', gender: (f.gender || null) as StudentDetailsInput['gender'] } : { firstName: f.firstName, lastName: f.lastName, gender: (f.gender || null) as StudentDetailsInput['gender'], dob: f.dob, phone: f.phone, email: f.email, note: f.note })
       if (!res.ok) return setError(res.error)
       const r = res.data
+      if (srcNote) return onDone(`Details of ${r.name} saved. ${srcNote}`)
       onDone(r.nameChanged && r.certificate ? `Details of ${r.name} saved. Certificate ${r.certificate} now shows the new name (same number and QR) - print it again if a paper copy was given.` : `Details of ${r.name} saved`)
     })
   }
@@ -201,6 +221,28 @@ export function StudentDetailsForm({ row, onClose, onDone }: { row: Pick<Registr
             {pii && <label>WhatsApp / alternate no.<PhoneInput value={f.altPhone} onChange={(v) => set('altPhone')({ target: { value: v } })} placeholder="Optional" /></label>}
             {pii && <label>Parent / guardian no.<PhoneInput value={f.guardianPhone} onChange={(v) => set('guardianPhone')({ target: { value: v } })} placeholder="Optional" /></label>}
           </div>
+          {src && (
+            <div className="reg-origin" style={{ margin: '14px 0 4px', padding: '12px 14px', border: '1px solid #dbe3ee', borderRadius: 10, background: '#f8fafc' }}>
+              <strong style={{ display: 'block', marginBottom: 6 }}>Enquiry source</strong>
+              {src.sourceId ? <p className="section-hint" style={{ margin: 0 }}>{src.source}{src.enquiryNo ? ` · lead ${src.enquiryNo}` : ''}</p> : (
+                <>
+                  {!src.enquiryNo && (
+                    <div className="reg-seg reg-filter" role="radiogroup" aria-label="How did the student come" style={{ marginBottom: 10 }}>
+                      {([['link', 'Registration link'], ['call', 'Random call'], ['lead', 'Lead'], ['walkin', 'Walk-in']] as [RegOrigin, string][]).map(([v, l]) =>
+                        <button key={v} type="button" role="radio" aria-checked={came === v} className={came === v ? 'on' : ''} onClick={() => setCame(came === v ? '' : v)}>{l}</button>)}
+                    </div>
+                  )}
+                  <label style={{ display: 'block', maxWidth: 360 }}>Source<select value={srcId} onChange={(e) => setSrcId(e.target.value)}>
+                    <option value="">Not set</option>
+                    {src.options.map((o) => <option key={o.id} value={o.id}>{o.value}</option>)}
+                  </select></label>
+                  <p className="section-hint" style={{ margin: '8px 0 0' }}>{src.enquiryNo
+                    ? `Not set yet. Pick one: lead ${src.enquiryNo} gets it and the student counts in the source reports.`
+                    : 'Registered directly with no lead. Pick how they came and the source: a lead (and a random call, for one) is made, dated on the registration day and marked Joined.'}</p>
+                </>
+              )}
+            </div>
+          )}
           {pii && <label className="full-label">Address<textarea value={f.address} maxLength={400} onChange={set('address')} /></label>}
           <label className="full-label">Why (optional)<input value={f.note} maxLength={300} placeholder="e.g. Spelling of the name as on the Aadhaar" onChange={set('note')} /></label>
           {cert && nameEdited && <p className="section-hint" style={{ margin: '10px 0 0', color: '#1d4ed8' }}>Certificate {cert.certNo} is already issued: it will show the new name at once - same certificate number, same link and QR. Print it again if a paper copy was given.</p>}
