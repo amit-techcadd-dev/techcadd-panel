@@ -16,7 +16,7 @@ export default async function Page() {
     complete: await listCompleteAsks(tx, actor, true), completeDone: await listCompleteAsks(tx, actor, false),
     change: await listTrainerChanges(tx, actor, true), changeDone: await listTrainerChanges(tx, actor, false),
     // where a student can be moved: every batch this person reaches (with its trainer, time and branch)
-    targets: ok('members', 'batch') ? (await listBatches(tx, actor, 'all')).map((b) => ({ id: b.id, name: b.name, course: b.course, trainer: b.trainer, timing: b.timing, branch: b.otherBranch, isOnline: b.isOnline, members: b.members, capacity: b.capacity })) : [],
+    targets: ok('members', 'batch') ? (await listBatches(tx, actor, 'all')).map((b) => ({ id: b.id, name: b.name, course: b.course, department: b.department, trainer: b.trainer, timing: b.timing, days: b.days, startTime: b.startTime, endTime: b.endTime, branch: b.otherBranch, isOnline: b.isOnline, members: b.members, capacity: b.capacity })) : [],
   }))
   return <TrainerRequestsPanel {...d} canDecide={ok('update', 'registration')} canClose={ok('update', 'registration') || ok('all', 'batch')} canComplete={ok('complete', 'registration')} canMove={ok('members', 'batch')} me={actor.userId} />
 }

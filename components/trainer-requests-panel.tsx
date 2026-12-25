@@ -3,7 +3,8 @@
 // (the academic manager moves them), and students whose course the trainer says is complete.
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { ArrowLeftRight, Award, Check, Clock, X } from 'lucide-react'
+import { ArrowLeftRight, Award, Check, Clock, MapPin, Search, Users, X } from 'lucide-react'
+import { daysText, timeText } from '@/components/batch-browser'
 import { cancelTrainerChangeAction, closeCompleteAskAction, decideTimeAskAction, decideTrainerChangeAction } from '@/app/actions'
 import { Err, Modal } from '@/components/modal'
 import { useNotify } from '@/components/panel-shell'
@@ -11,7 +12,7 @@ import type { CompleteAsk, TimeAsk } from '@/modules/academics/trainer-asks'
 import type { TrainerChange } from '@/modules/academics/trainer-change'
 
 /** A batch a student can be moved into. */
-export type MoveTarget = { id: string; name: string; course: string | null; trainer: string | null; timing: string | null; branch?: string | null; isOnline?: boolean; members: number; capacity: number | null }
+export type MoveTarget = { id: string; name: string; course: string | null; department?: string | null; trainer: string | null; timing: string | null; days?: number[] | null; startTime?: string | null; endTime?: string | null; branch?: string | null; isOnline?: boolean; members: number; capacity: number | null }
 
 const when = (d: string) => new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
@@ -124,19 +125,41 @@ function MoveModal({ q, targets, onClose, onDone }: { q: TrainerChange; targets:
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
   const t = find.trim().toLowerCase()
-  const list = targets.filter((b) => b.id !== q.batchId && (!t || `${b.name} ${b.course ?? ''} ${b.trainer ?? ''} ${b.branch ?? ''}`.toLowerCase().includes(t)))
+  const list = targets.filter((b) => b.id !== q.batchId && (!t || `${b.name} ${b.department ?? ''} ${b.trainer ?? ''} ${b.branch ?? ''} ${b.isOnline ? 'online' : 'offline'}`.toLowerCase().includes(t)))
   const picked = targets.find((b) => b.id === to)
+  const full = (b: MoveTarget) => !!b.capacity && b.members >= b.capacity
   return (
     <Modal title={`Move ${q.student} to another trainer`} onClose={onClose}>
       <p className="section-hint" style={{ margin: '-8px 0 12px' }}>Now in <strong>{q.batch}</strong> (trainer {q.trainer ?? '—'}). Pick the batch of the new trainer: the student joins it today and leaves {q.batch}. Their attendance and every topic ticked so far stay with them.</p>
       <div className="form-grid" style={{ gridTemplateColumns: '1fr' }}>
-        <label>Find a batch<input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Batch, course, trainer or branch" /></label>
-        <label>New batch<span className="required-mark">*</span>
-          <select value={to} onChange={(e) => setTo(e.target.value)} size={Math.min(8, Math.max(3, list.length))}>
-            {list.map((b) => <option key={b.id} value={b.id}>{b.name} — {b.trainer ?? 'no trainer yet'}{b.course ? ` · ${b.course}` : ''}{b.timing ? ` · ${b.timing}` : ''}{b.branch ? ` · ${b.branch}` : ''}{b.isOnline ? ' · Online' : ''} · {b.members}{b.capacity ? `/${b.capacity}` : ''} students</option>)}
-          </select>
+        <label style={{ position: 'relative' }}>Find a batch
+          <Search size={14} style={{ position: 'absolute', left: 10, bottom: 11, color: '#8b98aa', pointerEvents: 'none' }} />
+          <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Batch, trainer, branch, online…" style={{ paddingLeft: 30 }} autoFocus />
         </label>
-        {!list.length && <small>No other batch found. Make the new trainer’s batch under Batches first.</small>}
+        <div>
+          <span style={{ fontSize: 10, fontWeight: 600, color: '#58677c' }}>New batch<span className="required-mark">*</span> · {list.length} batch{list.length === 1 ? '' : 'es'}</span>
+          <div role="radiogroup" aria-label="New batch" style={{ display: 'grid', gap: 6, maxHeight: 300, overflowY: 'auto', marginTop: 4, paddingRight: 2 }}>
+            {list.map((b) => {
+              const on = b.id === to, when = [daysText(b.days), timeText({ startTime: b.startTime ?? null, endTime: b.endTime ?? null, timing: b.timing })].filter(Boolean).join(' · ')
+              return (
+                <button key={b.id} type="button" role="radio" aria-checked={on} disabled={full(b)} onClick={() => setTo(b.id)}
+                  title={full(b) ? 'This batch is full' : undefined}
+                  style={{ display: 'grid', gridTemplateColumns: '18px 1fr auto', gap: 10, alignItems: 'center', textAlign: 'left', width: '100%', padding: '9px 11px', borderRadius: 10, cursor: full(b) ? 'not-allowed' : 'pointer', opacity: full(b) ? 0.55 : 1,
+                    border: `1.5px solid ${on ? '#4a4af4' : 'rgba(148,163,184,0.35)'}`, background: on ? 'rgba(74,74,244,0.07)' : 'transparent', color: 'inherit', font: 'inherit' }}>
+                  <span aria-hidden style={{ width: 16, height: 16, borderRadius: '50%', border: `2px solid ${on ? '#4a4af4' : '#94a3b8'}`, display: 'grid', placeItems: 'center' }}>{on && <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#4a4af4' }} />}</span>
+                  <span style={{ minWidth: 0 }}>
+                    <strong style={{ display: 'block', fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{b.name}{b.isOnline && <span className="bb-tag" style={{ marginLeft: 6 }}>Online</span>}</strong>
+                    <small style={{ display: 'block', color: b.trainer ? undefined : '#b45309' }}>Trainer: {b.trainer ?? 'no trainer yet'}{b.department ? ` · ${b.department}` : ''}</small>
+                    {(when || b.branch) && <small style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', color: '#8b98aa' }}>{when && <span><Clock size={11} style={{ verticalAlign: -1 }} /> {when}</span>}{b.branch && <span><MapPin size={11} style={{ verticalAlign: -1 }} /> {b.branch}</span>}</small>}
+                  </span>
+                  <small style={{ whiteSpace: 'nowrap', fontWeight: 600, color: full(b) ? '#dc2626' : '#58677c' }}><Users size={12} style={{ verticalAlign: -2 }} /> {b.members}{b.capacity ? `/${b.capacity}` : ''}{full(b) ? ' · Full' : ''}</small>
+                </button>
+              )
+            })}
+            {!list.length && <p className="section-hint" style={{ margin: 0, padding: '10px 0' }}>{t ? `No batch matches “${find.trim()}”.` : 'No other batch yet. Make the new trainer’s batch under Batches first.'}</p>}
+          </div>
+        </div>
+        {picked && <p className="tp-note-line" style={{ margin: 0 }}>{q.student} moves to <strong>{picked.name}</strong> ({picked.trainer ?? 'no trainer yet'}) today.</p>}
         <label>Note (the trainer sees it)<input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} /></label>
       </div>
       <Err msg={error} />
