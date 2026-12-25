@@ -76,8 +76,11 @@ export async function leaderboards(actor: Actor, p: Period, show: { admissions: 
           from tb join tests t on t.batch_id = tb.id and t.test_date between ${p.from}::date and ${p.to}::date
           join assessments a on a.test_id = t.id and a.score is not null group by 1
         ), syl as (
-          select tb.trainer_id, avg(least((select count(*) from batch_topics bt where bt.batch_id = tb.id)::numeric / ct.n, 1)) as pct
-          from tb join lateral (select count(*) as n from course_topics c where c.course_id = tb.course_id) ct on ct.n > 0
+          -- each student's own course: the topics ticked for them (by any trainer) out of their syllabus
+          select tb.trainer_id, avg(least(x.done::numeric / x.n, 1)) as pct
+          from tb join lateral (select count(*) as n, count(s.topic_id) as done from batch_members m join registrations r on r.id = m.registration_id
+            join course_topics c on c.course_id = r.course_id left join student_topic_marks s on s.registration_id = r.id and s.topic_id = c.id
+            where m.batch_id = tb.id) x on x.n > 0
           where tb.is_active group by 1
         ), hlp as (
           select h.chosen_trainer_id as trainer_id, count(*)::int as done from help_requests h

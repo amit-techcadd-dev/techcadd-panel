@@ -21,7 +21,9 @@ const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM (24-hour)'
 export const createBatchInput = z.object({
   name: z.string().trim().min(2).max(80),
   departmentId: uuid,
+  /** ignored: a batch has no course or syllabus of its own (each student follows their own course) */
   courseId: uuid.optional().nullable(),
+  remark: optText,
   trainerId: uuid.optional().nullable(),
   timing: optText,
   startDate: isoDate.optional().nullable(),
@@ -72,20 +74,20 @@ export async function createBatch(tx: Tx, actor: Actor, raw: CreateBatchInput) {
   if (input.isOnline) await assertRunsOnline(tx, actor, branchId)
   if (days) await assertNoClash(tx, { days, startTime: input.startTime!, endTime: input.endTime!, trainerId: input.trainerId ?? null, room: input.room || null })
   if (input.trainerId && !(await listTrainers(tx, actor, !!input.isOnline)).some((t) => t.id === input.trainerId)) throw new Error('Pick an active trainer')
-  const [b] = await tx.insert(batches).values({ ...input, days, room: input.room || null, branchId, isOnline: !!input.isOnline }).returning()
+  const [b] = await tx.insert(batches).values({ ...input, courseId: null, remark: input.remark || null, days, room: input.room || null, branchId, isOnline: !!input.isOnline }).returning()
   if (b.isOnline && b.trainerId) await lendTrainer(tx, actor, b.id, b.trainerId)
   await audit(tx, actor, { action: 'create', entity: 'batch', entityId: b.id, after: input })
   return b
 }
 
-export type BatchEdit = { id: string; name: string; departmentId: string; courseId: string | null; timing: string | null; startDate: string | null; capacity: number | null; days: number[] | null; startTime: string | null; endTime: string | null; room: string | null; isActive: boolean; isOnline: boolean }
+export type BatchEdit = { id: string; name: string; departmentId: string; courseId: string | null; remark: string | null; timing: string | null; startDate: string | null; capacity: number | null; days: number[] | null; startTime: string | null; endTime: string | null; room: string | null; isActive: boolean; isOnline: boolean }
 
 /** A batch as the edit form shows it. */
 export async function batchForEdit(tx: Tx, actor: Actor, id: string): Promise<BatchEdit> {
   assertCan(actor, 'update', 'batch')
   const [b] = await tx.select().from(batches).where(eq(batches.id, uuid.parse(id)))
   if (!b || b.deletedAt) throw new Error('Batch not found')
-  return { id: b.id, name: b.name, departmentId: b.departmentId, courseId: b.courseId, timing: b.timing, startDate: b.startDate, capacity: b.capacity, days: b.days, startTime: b.startTime?.slice(0, 5) ?? null, endTime: b.endTime?.slice(0, 5) ?? null, room: b.room, isActive: b.isActive, isOnline: b.isOnline }
+  return { id: b.id, name: b.name, departmentId: b.departmentId, courseId: b.courseId, remark: b.remark, timing: b.timing, startDate: b.startDate, capacity: b.capacity, days: b.days, startTime: b.startTime?.slice(0, 5) ?? null, endTime: b.endTime?.slice(0, 5) ?? null, room: b.room, isActive: b.isActive, isOnline: b.isOnline }
 }
 
 /** Batches → Edit batches: its name, department and course, class days and times, room, start date, capacity, running or closed (the trainer has its own tick). */
@@ -101,7 +103,7 @@ export async function updateBatch(tx: Tx, actor: Actor, id: string, raw: CreateB
   if (dup) throw new Error('Another batch of this branch already has this name')
   const isOnline = raw.isOnline ?? before.isOnline
   if (before.isOnline || isOnline) await assertRunsOnline(tx, actor, (await tx.select({ b: batches.branchId }).from(batches).where(eq(batches.id, before.id)))[0]?.b)
-  const after = { name: input.name, departmentId: input.departmentId, courseId: input.courseId ?? null, timing: input.timing ?? null, startDate: input.startDate ?? null, capacity: input.capacity ?? null, days, startTime: input.startTime ?? null, endTime: input.endTime ?? null, room: input.room || null, isActive, isOnline }
+  const after = { name: input.name, departmentId: input.departmentId, courseId: null, remark: input.remark || null, timing: input.timing ?? null, startDate: input.startDate ?? null, capacity: input.capacity ?? null, days, startTime: input.startTime ?? null, endTime: input.endTime ?? null, room: input.room || null, isActive, isOnline }
   await tx.update(batches).set(after).where(eq(batches.id, before.id))
   await audit(tx, actor, { action: 'update', entity: 'batch', entityId: before.id, before, after })
 }
@@ -337,8 +339,8 @@ export async function listBatches(tx: Tx, actor: Actor, scope: 'mine' | 'others'
   if (!can(actor, 'read', 'batch') && !can(actor, 'read', 'teaching')) throw new Error('Forbidden: read batch') // a trainer sees their own batches
   const online = can(actor, 'online', 'batch')
   const res = await tx.execute<{ id: string; name: string; department: string; course: string | null; trainer: string | null; timing: string | null; capacity: number | null; members: number; trainer_id: string | null; other_branch: string | null; trainer_label: string | null; is_online: boolean; branch_name: string | null
-    start_time: string | null; end_time: string | null; days: number[] | null; start_date: string | null; room: string | null; class_today: boolean; marked_today: boolean; last_class: string | null }>(sql`
-    select b.id, b.name, d.name as department, c.title as course, u.name as trainer, b.trainer_id, b.timing, b.capacity, b.is_online,
+    start_time: string | null; end_time: string | null; days: number[] | null; start_date: string | null; room: string | null; remark: string | null; class_today: boolean; marked_today: boolean; last_class: string | null }>(sql`
+    select b.id, b.name, d.name as department, null::text as course, b.remark, u.name as trainer, b.trainer_id, b.timing, b.capacity, b.is_online,
       to_char(b.start_time, 'HH24:MI') as start_time, to_char(b.end_time, 'HH24:MI') as end_time, b.days, b.start_date::text as start_date, b.room,
       -- today (India time): does the batch meet, and has its attendance been marked
       (extract(isodow from ${todayIST()}::date)::int = any(coalesce(b.days, '{}'))) as class_today,
@@ -352,7 +354,7 @@ export async function listBatches(tx: Tx, actor: Actor, scope: 'mine' | 'others'
     left join courses c on c.id = b.course_id left join users u on u.id = b.trainer_id
     left join lateral (select x.branch_label, x.trainer_label from trainer_requests x where x.batch_id = b.id and x.trainer_id = b.trainer_id and x.status = 'accepted' order by x.decided_at desc limit 1) tr on true
     where b.is_active order by b.created_at desc, b.id`)
-  const all = res.rows.map((r) => ({ id: r.id, name: r.name, department: r.department, course: r.course, trainer: r.trainer_label ?? r.trainer, trainerId: r.trainer_id, timing: r.timing, capacity: r.capacity, members: r.members, otherBranch: r.other_branch ?? r.branch_name,
+  const all = res.rows.map((r) => ({ id: r.id, name: r.name, department: r.department, course: r.course, remark: r.remark, trainer: r.trainer_label ?? r.trainer, trainerId: r.trainer_id, timing: r.timing, capacity: r.capacity, members: r.members, otherBranch: r.other_branch ?? r.branch_name,
     /** not this user's to change: a batch of another branch (taken on by its trainer), or another branch's online batch for someone who doesn't run online batches */
     foreign: !!r.other_branch || (!!r.branch_name && !online), isOnline: r.is_online, standIn: undefined as string[] | undefined,
     startTime: r.start_time, endTime: r.end_time, days: r.days, startDate: r.start_date, room: r.room, classToday: !!r.class_today, markedToday: !!r.marked_today, lastClass: r.last_class }))

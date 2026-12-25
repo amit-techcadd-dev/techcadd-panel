@@ -1,6 +1,7 @@
 // "My day": what a signed-in person should act on, built from THEIR permissions (so it follows their roles, and a
 // person with several roles sees every matching section). RLS keeps every number inside their branch / their leads.
 import { trainerAskCounts } from '@/modules/academics/trainer-asks'
+import { trainerChangeCount } from '@/modules/academics/trainer-change'
 import { sql } from 'drizzle-orm'
 import { can } from '@/lib/auth/permissions'
 import type { Actor, Tx } from '@/lib/db/withTenant'
@@ -69,6 +70,8 @@ export async function myAlerts(tx: Tx, actor: Actor): Promise<Alert[]> {
     if (a.time) out.push({ label: 'New class times asked by trainers', count: a.time, tone: 'amber', goTo: 'Trainer Requests' })
     if (a.complete) out.push({ label: 'Students whose course the trainer says is complete', count: a.complete, tone: 'amber', goTo: 'Trainer Requests' })
   }
+  const moves = await trainerChangeCount(tx, actor)
+  if (moves) out.push({ label: 'Trainer changes asked for students', count: moves, tone: 'amber', goTo: 'Trainer Requests' })
   const up = await escalatedToMe(tx, actor)
   if (up.leads) out.push({ label: 'Overdue leads escalated to you', count: up.leads, tone: 'red', goTo: 'Overdues' })
   if (up.fees) out.push({ label: 'Overdue fees escalated to you', count: up.fees, tone: 'red', goTo: 'Overdues' })

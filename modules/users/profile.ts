@@ -84,8 +84,10 @@ export async function staffProfile(actor: Actor, rawId: string, p: Period): Prom
     const batches = (await s.execute<{ id: string; name: string; course: string | null; is_active: boolean; students: number; covered: number; topics: number; last_class: string | null }>(sql`
       select b.id, b.name, co.title as course, b.is_active,
         (select count(*)::int from batch_members m join registrations r on r.id = m.registration_id where m.batch_id = b.id and r.status in ('active', 'on_hold') and r.deleted_at is null) as students,
-        (select count(distinct bt.topic_id)::int from batch_topics bt where bt.batch_id = b.id) as covered,
-        (select count(*)::int from course_topics ct where ct.course_id = b.course_id) as topics,
+        -- each student's own course: their ticked topics out of their syllabus, over the batch's students
+        (select count(*)::int from batch_members m join registrations r on r.id = m.registration_id join student_topic_marks s on s.registration_id = r.id
+          join course_topics ct on ct.id = s.topic_id and ct.course_id = r.course_id where m.batch_id = b.id) as covered,
+        (select count(*)::int from batch_members m join registrations r on r.id = m.registration_id join course_topics ct on ct.course_id = r.course_id where m.batch_id = b.id) as topics,
         (select max(cs.session_date)::text from class_sessions cs where cs.batch_id = b.id) as last_class
       from batches b left join courses co on co.id = b.course_id
       where b.trainer_id = ${id} and b.deleted_at is null and ${inB(sql`b.branch_id`)}
@@ -113,7 +115,7 @@ export async function staffProfile(actor: Actor, rawId: string, p: Period): Prom
           string_agg(distinct bt.name, ', ') as batch, coalesce(r.joining_date, r.enrollment_date)::text as start, r.expected_end_date::text as end, r.status::text as status,
           (select count(*)::int from attendance a join class_sessions cs on cs.id = a.session_id where a.registration_id = r.id and cs.batch_id ${inBatches}) as sessions,
           (select count(*)::int from attendance a join class_sessions cs on cs.id = a.session_id where a.registration_id = r.id and cs.batch_id ${inBatches} and a.present) as present,
-          (select count(distinct x.topic_id)::int from batch_topics x where x.batch_id = any(array_agg(bt.id))) as covered,
+          (select count(*)::int from student_topic_marks x join course_topics ct on ct.id = x.topic_id and ct.course_id = r.course_id where x.registration_id = r.id) as covered,
           (select count(*)::int from course_topics ct where ct.course_id = r.course_id) as topics,
           ${seeRatings ? sql`(select round(avg(c.stars), 1)::text from class_ratings c where c.registration_id = r.id)` : sql`null::text`} as rating,
           ${seeRatings ? sql`(select count(*)::int from class_ratings c where c.registration_id = r.id)` : sql`0`} as ratings

@@ -76,10 +76,10 @@ export async function myStudy(tx: Tx, actor: Actor): Promise<Study[]> {
   const covered = (await tx.execute<{ topic_id: string; covered_on: string; registration_id: string }>(sql`
     select topic_id, min(covered_on)::text as covered_on, registration_id from v_trainer_topics group by topic_id, registration_id`)).rows
   const mine = (await tx.execute<{ topic_id: string; registration_id: string; done_at: string }>(sql`select topic_id, registration_id, done_at from student_topics`)).rows // the student rule: theirs
-  // tests of the student's batches (student rule: their batches), their own marks, and each test's files
+  // tests of the student's batches, now and before (moved to another batch, they keep them), their own marks, and each test's files
   const tests = (await tx.execute<{ id: string; title: string; test_date: string; max_score: number; registration_id: string; score: number | null }>(sql`
     select t.id, t.title, t.test_date::text, t.max_score, m.registration_id, a.score
-    from tests t join batch_members m on m.batch_id = t.batch_id left join assessments a on a.test_id = t.id and a.registration_id = m.registration_id
+    from tests t join app_student_batches() m on m.batch_id = t.batch_id left join assessments a on a.test_id = t.id and a.registration_id = m.registration_id
     order by t.test_date desc, t.created_at desc`)).rows
   const testFiles = tests.length ? (await tx.execute<{ id: string; test_id: string; file_name: string }>(sql`
     select id, test_id, file_name from test_files where test_id in (${sql.join([...new Set(tests.map((t) => t.id))].map((x) => sql`${x}::uuid`), sql`, `)}) order by uploaded_at`)).rows : []

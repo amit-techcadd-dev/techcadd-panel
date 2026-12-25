@@ -1,6 +1,5 @@
 'use client'
 
-import { CourseSelect } from '@/components/course-hint'
 import { UploadButton } from '@/components/upload-button'
 import { AddButton } from '@/components/branch-gate'
 import { useEffect, useRef, useState, useTransition } from 'react'
@@ -28,7 +27,7 @@ import { dateFormat } from '@/lib/date-format'
 
 const fmtDMY = dateFormat({ day: 'numeric', month: 'short', year: 'numeric' })
 
-export type BatchRow = BrowsableBatch & { id: string; name: string; department: string; course: string | null; trainer: string | null; trainerId?: string | null; timing: string | null; capacity: number | null; members: number
+export type BatchRow = BrowsableBatch & { id: string; name: string; department: string; course: string | null; remark?: string | null; trainer: string | null; trainerId?: string | null; timing: string | null; capacity: number | null; members: number
   startDate?: string | null
   /** A batch of another branch that this trainer teaches (that branch's name). */
   otherBranch?: string | null
@@ -78,7 +77,7 @@ export function BatchesPanel({
     <section className="page-container table-page">
       <div className="page-heading">
         <div><p className="eyebrow">Management / Batches</p><h1>Batches</h1>
-          <ul className="bb-steps"><li>1 · Make a batch (course, days, time)</li><li>2 · Choose its trainer</li><li>3 · Add students, with the day they join</li><li>The trainer marks attendance and the syllabus in My Classes</li></ul></div>
+          <ul className="bb-steps"><li>1 · Make a batch (name, days, time)</li><li>2 · Choose its trainer</li><li>3 · Add students, with the day they join</li><li>The trainer marks attendance and the syllabus in My Classes</li></ul></div>
         <div className="heading-actions"><UploadButton kinds={['batches', 'batch_members']} />{canCreateBatch && <AddButton needsBranch={needsBranch} branches={catalogs.branches} onGo={() => setAdding(true)}><Plus size={17} /> New batch</AddButton>}</div>
       </div>
       {requestsIn.length > 0 && (
@@ -156,7 +155,7 @@ function BatchDetail({ viewOnly = false, batch, trainers, catalogs, canOnline, c
   return (
     <div className="panel tp-main">
       <div className="tp-head">
-        <div><h2>{batch.name} {batch.isOnline && <span className="bb-tag">Online</span>}</h2><small>{batch.course ?? batch.department}{batch.otherBranch ? ` · ${batch.otherBranch} batch` : ''}</small></div>
+        <div><h2>{batch.name} {batch.isOnline && <span className="bb-tag">Online</span>}</h2><small>{batch.department}{batch.otherBranch ? ` · ${batch.otherBranch} batch` : ''}</small></div>
         <div className="row-actions" style={{ flexWrap: 'wrap' }}>
           {canEditBatch && own && <button type="button" className="filter-button" disabled={pending} onClick={() => start(async () => { const r = await batchForEditAction(batch.id); if (r.ok) setEditing(r.data!); else notify(r.error) })}><Pencil size={14} /> Edit batch</button>}
           {canAskTrainer && own && (waiting
@@ -179,6 +178,7 @@ function BatchDetail({ viewOnly = false, batch, trainers, catalogs, canOnline, c
         <div><span>Started</span><strong>{batch.startDate ? fmtDay(batch.startDate) : '—'}</strong></div>
         <div><span>Students</span><strong>{seats}{batch.capacity && batch.members >= batch.capacity ? ' · Full' : ''}</strong></div>
         <div><span>Today</span><TodayBadge b={batch} /></div>
+        {batch.remark && <div style={{ gridColumn: '1 / -1' }}><span>Remark</span><strong>{batch.remark}</strong></div>}
       </div>
       {canAddMember && own && (
         <div className="bb-add">
@@ -309,7 +309,7 @@ function BatchForm({ catalogs, trainers, edit, canOnline = false, onClose, onDon
     start(async () => {
       const days = fd.getAll('days').map(Number)
       const input = {
-        name: g(fd, 'name') ?? '', departmentId: deptId, courseId: g(fd, 'courseId'), trainerId: g(fd, 'trainerId'), timing: g(fd, 'timing'), startDate: g(fd, 'startDate'),
+        name: g(fd, 'name') ?? '', departmentId: deptId, courseId: null, remark: g(fd, 'remark'), trainerId: g(fd, 'trainerId'), timing: g(fd, 'timing'), startDate: g(fd, 'startDate'),
         capacity: g(fd, 'capacity') ? Number(g(fd, 'capacity')) : null, days: days.length ? days : null, startTime: g(fd, 'startTime'), endTime: g(fd, 'endTime'), room: g(fd, 'room'),
       }
       const res = edit ? await updateBatchAction(edit.id, { ...input, isActive: active, isOnline: online }) : await createBatchAction({ ...input, isOnline: online })
@@ -323,7 +323,6 @@ function BatchForm({ catalogs, trainers, edit, canOnline = false, onClose, onDon
         <div className="form-grid">
           <label>Batch name<span className="required-mark">*</span><input name="name" required placeholder="e.g. CSE Morning" defaultValue={edit?.name} /></label>
           <label>Department<span className="required-mark">*</span><select value={deptId} onChange={(e) => setDeptId(e.target.value)} required><option value="" disabled>Select department</option>{catalogs.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
-          <label>Course<CourseSelect courses={catalogs.courses.filter((c) => !deptId || c.departmentId === deptId)} defaultValue={edit?.courseId ?? ''} /></label>
           {!edit && <label>Trainer<select name="trainerId" defaultValue=""><option value="">{trainers.length ? '—' : 'No trainers yet'}</option>{trainers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>}
           <div style={{ gridColumn: '1 / -1' }}><span style={{ fontSize: 10, fontWeight: 600, color: '#58677c' }}>Class days (for the timetable)</span><DayPicks value={edit?.days} /></div>
           <label>Starts at<input name="startTime" type="time" defaultValue={edit?.startTime ?? ''} /></label>
@@ -333,6 +332,8 @@ function BatchForm({ catalogs, trainers, edit, canOnline = false, onClose, onDon
           <label>Start date<DateInput name="startDate" type="date" defaultValue={edit?.startDate ?? ''} /></label>
           <label>Capacity<input name="capacity" type="number" min="1" defaultValue={edit?.capacity ?? ''} /></label>
           {canOnline && <label>Mode<select value={online ? 'online' : 'offline'} onChange={(e) => setOnline(e.target.value === 'online')}><option value="offline">Offline (classroom)</option><option value="online">Online (virtual, cross-branch)</option></select></label>}
+          <label style={{ gridColumn: '1 / -1' }}>Remark<input name="remark" maxLength={300} placeholder="optional, anything to note about this batch" defaultValue={edit?.remark ?? ''} /></label>
+          <p className="section-hint" style={{ gridColumn: '1 / -1', margin: 0 }}>A batch has no course or syllabus of its own: each student follows the syllabus of their own course, and their ticks go with them to any batch or trainer.</p>
           {edit && <label>Status<select value={active ? 'on' : 'off'} onChange={(e) => setActive(e.target.value === 'on')}><option value="on">Running</option><option value="off">Closed (course over)</option></select></label>}
         </div>
         <Err msg={error} />

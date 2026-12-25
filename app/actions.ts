@@ -30,6 +30,7 @@ import {
 } from "@/modules/letters/service";
 import { revalidatePath } from "next/cache";
 import { askClassTime, askCourseComplete, closeCompleteAsk, decideTimeAsk, type TimeAskInput } from "@/modules/academics/trainer-asks";
+import { askTrainerChange, cancelTrainerChange, decideTrainerChange } from "@/modules/academics/trainer-change";
 import { after } from "next/server";
 import { cancelRegistrationRequest, listRegistrationRequests, requestRegistration, requestRegistrationForm } from "@/modules/enquiries/reg-requests";
 import { alertSyllabusChange, alertTicketEscalated } from "@/modules/notifications/head-office-alert";
@@ -4456,6 +4457,26 @@ export async function decideTimeAskAction(id: string, approve: boolean, note: st
 export async function askCourseCompleteAction(batchId: string, registrationId: string) {
   const { actor } = await getActor();
   const res = await run(() => withTenant(actor, (tx) => askCourseComplete(tx, actor, batchId, registrationId)));
+  if (res.ok) revalidatePath("/trainer-requests");
+  return res;
+}
+// ---- "Change trainer": a trainer asks for a student to go to another trainer; the academic manager moves them ----
+export async function askTrainerChangeAction(batchId: string, registrationId: string, note: string | null) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => askTrainerChange(tx, actor, batchId, registrationId, note)));
+  if (res.ok) revalidatePath("/trainer-requests");
+  return res;
+}
+/** toBatchId: move the student there; null: turn it down (note = why). */
+export async function decideTrainerChangeAction(id: string, toBatchId: string | null, note: string | null) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => decideTrainerChange(tx, actor, id, toBatchId, note)));
+  if (res.ok) revalidatePath("/", "layout");
+  return res;
+}
+export async function cancelTrainerChangeAction(id: string) {
+  const { actor } = await getActor();
+  const res = await run(() => withTenant(actor, (tx) => cancelTrainerChange(tx, actor, id)));
   if (res.ok) revalidatePath("/trainer-requests");
   return res;
 }

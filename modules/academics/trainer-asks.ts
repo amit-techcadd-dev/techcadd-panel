@@ -18,7 +18,7 @@ const uuid = z.string().uuid()
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Class start time: HH:MM')
 
 /** The batch, if this person teaches it (or works on every batch), with the student in it; the student's branch. */
-async function myStudent(tx: Tx, actor: Actor, batchId: string, registrationId: string) {
+export async function myStudent(tx: Tx, actor: Actor, batchId: string, registrationId: string) {
   if (!can(actor, 'read', 'teaching')) throw new Error('Forbidden: teaching')
   const [b] = (await tx.execute<{ id: string; trainer_id: string | null; branch_id: string; name: string }>(sql`
     select b.id, b.trainer_id, r.branch_id, trim(p.first_name || ' ' || coalesce(p.last_name, '')) as name

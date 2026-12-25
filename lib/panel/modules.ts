@@ -32,7 +32,7 @@ export const MODULES: { key: ModuleKey; path: string; group: string; allowed: (o
   { key: 'Master Classes', path: '/master-classes', group: 'Teaching', allowed: (ok) => ok('read', 'masterclass') },
   { key: 'Project Help', path: '/project-help', group: 'Teaching', allowed: (ok) => ok('read', 'teaching') },
   // what trainers ask about a student: a new class time (the counselor approves) and "course complete" (to the academic manager and the counselor)
-  { key: 'Trainer Requests', path: '/trainer-requests', group: 'Teaching', allowed: (ok) => ok('update', 'registration') || ok('all', 'batch') || ok('read', 'teaching') },
+  { key: 'Trainer Requests', path: '/trainer-requests', group: 'Teaching', allowed: (ok) => ok('update', 'registration') || ok('all', 'batch') || ok('members', 'batch') || ok('read', 'teaching') },
   { key: 'Random Call', path: '/calls', group: 'Overview', allowed: (ok) => ok('read', 'call') },
   { key: 'Leads', path: '/leads', group: 'Overview', allowed: (ok) => ok('read', 'enquiry') },
   { key: 'Web Leads', path: '/web-leads', group: 'Overview', allowed: (ok) => ok('read', 'weblead') },
@@ -135,7 +135,7 @@ export const ABOUT: Record<ModuleKey, string> = {
   Batches: 'Make batches, set their trainer, days and time, and put students in them with the day they join.',
   Trainers: 'Students (total, active, online, on hold, taking classes) and each trainer’s students: syllabus %, attendance %, ratings and flags.',
   'Class Management': 'The batches other trainers teach: attendance, syllabus, tests and marks, notes and capstone approval.',
-  'Trainer Requests': 'Trainers asking for a student’s new class time (the counselor approves it) and saying a course is complete (attendance, syllabus and project checked).',
+  'Trainer Requests': 'Trainers asking for a student’s new class time (the counselor approves it), for a student to go to another trainer (the academic manager moves them), and saying a course is complete (attendance, syllabus and project checked).',
   'Project Help': 'Students asking for project or study help: offer to help and follow up.',
   'Random Call': 'Log walk-in and phone calls, and follow them up.',
   Leads: 'People who contacted you (website, e-mail, other) but have not visited yet.',

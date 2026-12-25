@@ -1513,6 +1513,13 @@
       "when": 1801036800000,
       "tag": "0194_b2b_refer_links_fee_sheets",
       "breakpoints": true
+    },
+    {
+      "idx": 216,
+      "version": "7",
+      "when": 1801123200000,
+      "tag": "0195_trainer_change_requests",
+      "breakpoints": true
     }
   ]
 }

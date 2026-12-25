@@ -22,6 +22,7 @@ export const batches = pgTable(
     startTime: time('start_time'),
     endTime: time('end_time'),
     room: text('room'),
+    remark: text('remark'),
     startDate: date('start_date'),
     capacity: integer('capacity'),
     isOnline: boolean('is_online').notNull().default(false),
