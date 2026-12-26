@@ -32,9 +32,10 @@ const nextConfig = {
     unoptimized: true,
   },
   poweredByHeader: false,
-  // Lighter builds on the shared server (see the Dockerfile): 2 build workers instead of one per core, and no source maps
-  // (the server logs never used them), so a deploy takes less memory from the apps already running.
-  experimental: { cpus: 2, serverSourceMaps: false },
+  // Lighter builds on the shared server (see the Dockerfile): 1 build worker instead of one per core (each worker is its own
+  // Node process with its own memory: 2 of them pushed the server, already deep in swap, over the edge and the other
+  // sites stalled), and no source maps (the server logs never used them). Slower to build, nothing else slows down.
+  experimental: { cpus: 1, serverSourceMaps: false },
   enablePrerenderSourceMaps: false,
   // `next dev` refuses its scripts to any host but localhost, so a phone or tablet opening http://192.168.x.x:3000
   // got the page with no JavaScript (menu, pop-ups and buttons dead). Allow the private LAN ranges; dev only.
