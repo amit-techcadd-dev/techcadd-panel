@@ -10,6 +10,7 @@ import { getReceipt, recordPayment } from '../modules/fees/service'
 import { myPortal } from '../modules/portal/service'
 import { createRegistration } from '../modules/registrations/service'
 import { certificatePage } from '../modules/certificates/service'
+import { updateStudentDetails } from '../modules/registrations/details'
 import { createStudentLogin, listUsers, resetUserPassword, setUserActive } from '../modules/users/service'
 
 class Rollback extends Error {}
@@ -76,6 +77,18 @@ async function main() {
       check('a student login head office made: the branch still resets it', (await resetUserPassword(tx, mgr, l1.user.id)).tempPassword.length >= 10)
       await throws(tx, 'a staff login head office made stays head office’s', () => setUserActive(tx, mgr, uc.id, false), /Head office made this login/)
       await tx.update(users).set({ mustChangePassword: false }).where(eq(users.id, l1.user.id))
+
+      // ---- a corrected e-mail moves the portal login ------------------------------------
+      const edit = (id: string, first: string, last: string, phone: string, email: string | null) => updateStudentDetails(tx, mgr, id, { firstName: first, lastName: last, phone, email })
+      const [was] = await tx.select().from(users).where(eq(users.id, l1.user.id))
+      const ch = await edit(r1.id, 'Stu', 'One', '9300000001', 'Stu.New@s.test.invalid')
+      const [now] = await tx.select().from(users).where(eq(users.id, l1.user.id))
+      check('a changed e-mail moves the portal login, same password', ch.loginEmail === 'stu.new@s.test.invalid' && now.email === 'stu.new@s.test.invalid' && now.passwordHash === was.passwordHash)
+      check('the old e-mail has no login any more, and open sessions end', (await tx.select().from(users).where(eq(users.email, 'stu.one@s.test.invalid'))).length === 0 && now.passwordChangedAt.getTime() !== was.passwordChangedAt.getTime())
+      const told = (await tx.execute<{ to_address: string; body: string }>(sql`select to_address, body from notifications where template = 'login_email_changed' and person_id = ${pp1.id}`)).rows
+      check('both addresses are told; the old one is not shown the new e-mail', told.length === 2 && told.some((m) => m.to_address === 'stu.new@s.test.invalid') && told.some((m) => m.to_address === 'stu.one@s.test.invalid' && !m.body.includes('stu.new')))
+      await throws(tx, 'an e-mail of another student login is refused', () => edit(r1.id, 'Stu', 'One', '9300000001', 'stu.two@s.test.invalid'), /already used in the system by/)
+      await throws(tx, 'the e-mail of a login cannot be emptied', () => edit(r1.id, 'Stu', 'One', '9300000001', null), /cannot be left empty/)
 
       // ---- student 1's view -----------------------------------------------------------
       await tx.execute(sql`reset role`)

@@ -199,7 +199,8 @@ export function StudentDetailsForm({ row, onClose, onDone }: { row: Pick<Registr
       const res = await updateStudentDetailsAction(row.id, pii ? { ...f, firstName: f.firstName ?? '', phone: f.phone ?? '', gender: (f.gender || null) as StudentDetailsInput['gender'] } : { firstName: f.firstName, lastName: f.lastName, gender: (f.gender || null) as StudentDetailsInput['gender'], dob: f.dob, phone: f.phone, email: f.email, note: f.note })
       if (!res.ok) return setError(res.error)
       const r = res.data
-      if (srcNote) return onDone(`Details of ${r.name} saved. ${srcNote}`)
+      const extra = [r.loginEmail && `The portal login is now ${r.loginEmail}: the old e-mail does not sign in any more, and both addresses get an e-mail about it`, srcNote].filter(Boolean).join('. ')
+      if (extra) return onDone(`Details of ${r.name} saved. ${extra}`)
       onDone(r.nameChanged && r.certificate ? `Details of ${r.name} saved. Certificate ${r.certificate} now shows the new name (same number and QR) - print it again if a paper copy was given.` : `Details of ${r.name} saved`)
     })
   }
@@ -246,6 +247,7 @@ export function StudentDetailsForm({ row, onClose, onDone }: { row: Pick<Registr
           {pii && <label className="full-label">Address<textarea value={f.address} maxLength={400} onChange={set('address')} /></label>}
           <label className="full-label">Why (optional)<input value={f.note} maxLength={300} placeholder="e.g. Spelling of the name as on the Aadhaar" onChange={set('note')} /></label>
           {cert && nameEdited && <p className="section-hint" style={{ margin: '10px 0 0', color: '#1d4ed8' }}>Certificate {cert.certNo} is already issued: it will show the new name at once - same certificate number, same link and QR. Print it again if a paper copy was given.</p>}
+          {!!start0.email && f.email.trim().toLowerCase() !== start0.email.toLowerCase() && <p className="section-hint" style={{ margin: '10px 0 0', color: '#1d4ed8' }}>If the student has a portal login, it moves to the new e-mail: the old one stops signing in, and the student is told by e-mail.</p>}
           {!pii && <p className="section-hint" style={{ margin: '10px 0 0' }}>Parents’ names, address and other numbers need “See personal details”.</p>}
           <Err msg={error} />
           <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Save details'}</button></div>

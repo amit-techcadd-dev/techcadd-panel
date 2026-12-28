@@ -4,7 +4,7 @@
 import { sql } from 'drizzle-orm'
 import { db, pool } from '../lib/db/client'
 import { applyTenant, withTenant, type Actor } from '../lib/db/withTenant'
-import { createRegLink, listRegLinks, markRegLinkUsed, openRegLink, regLinkDetails, submitRegLink, cancelRegLink } from '../modules/registrations/links'
+import { linkDetailsInput, createRegLink, listRegLinks, markRegLinkUsed, openRegLink, regLinkDetails, submitRegLink, cancelRegLink } from '../modules/registrations/links'
 import { createRegistration } from '../modules/registrations/service'
 
 class Rollback extends Error {}
@@ -33,6 +33,7 @@ async function main() {
     const full = { firstName: 'Link', lastName: 'Student', phone: '9876500011', dob: '2004-05-06', gender: 'male', email: 'link.student@example.com', address: '12 Model Town, Jalandhar',
       fatherName: 'Dad', motherName: 'Mom', guardianPhone: '9876500012', occupationTypeId: occ?.id, qualification: 'B.Tech', schoolOrCollege: 'LPU', aadhaarNo: null, altPhone: '' }
     await fails('every required field is asked for (date of birth, gender, parents, address…)', () => submitRegLink(l.token, { firstName: 'Link', phone: '9876500011' }), /date of birth[\s\S]*gender[\s\S]*father/i)
+    check('the last name may be left empty', linkDetailsInput.parse({ ...full, lastName: '' }).lastName === null)
     await submitRegLink(l.token, full)
     const after = await openRegLink(l.token)
     check('once sent, the link is closed', !after.ok && /already sent/.test(after.why))

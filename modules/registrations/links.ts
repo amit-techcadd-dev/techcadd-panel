@@ -24,10 +24,10 @@ const TOKEN = /^[\w-]{20,64}$/
 const optText = (max = 200) => z.preprocess((v) => (typeof v === 'string' && v.trim() ? v.trim() : null), z.string().max(max).nullable())
 /** A field the student must fill in, with the message shown when it is empty. */
 const must = (msg: string, max = 200) => z.preprocess((v) => (typeof v === 'string' ? v.trim() : ''), z.string().min(1, msg).max(max))
-/** What the student fills in: themselves only (never the course or the fees). All but the other mobile and Aadhaar are required. */
+/** What the student fills in: themselves only (never the course or the fees). All but the last name, the other mobile and Aadhaar are required. */
 export const linkDetailsInput = z.object({
   firstName: must('Enter your first name', 100),
-  lastName: must('Enter your last name', 100),
+  lastName: optText(100),
   phone: z.preprocess((v) => v ?? '', z.string().trim().refine(isValidPhone, PHONE_ERROR)),
   altPhone: optText(20),
   email: z.preprocess((v) => (typeof v === 'string' ? v.trim() : ''), z.string().min(1, 'Enter your e-mail address').email('Enter a valid e-mail address, like name@example.com')),

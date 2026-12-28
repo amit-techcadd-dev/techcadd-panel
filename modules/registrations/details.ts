@@ -9,6 +9,7 @@ import { assertCan, can } from '@/lib/auth/permissions'
 import { persons, registrationEvents, registrations } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
 import { formatPhone, isValidPhone, normalizePhone, PHONE_ERROR } from '@/modules/people/phone'
+import { moveLoginEmail } from '@/modules/users/login-email'
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 const text = (max: number) => z.string().trim().max(max).optional().nullable().transform((v) => (v ? v : null))
@@ -65,6 +66,8 @@ export async function updateStudentDetails(tx: Tx, actor: Actor, registrationId:
   for (const k of Object.keys(after)) set[k] = after[k]
   if ('phone' in after) set.phoneNorm = normalizePhone(input.phone)
   await tx.update(persons).set(set).where(eq(persons.id, p.id))
+  // the e-mail is the portal login: it moves too, and the student is told
+  const login = 'email' in after ? await moveLoginEmail(tx, actor, p.id, input.email) : null
 
   const certificate = (await tx.execute<{ cert_no: string }>(sql`
     select ce.cert_no from certificates ce join registrations r on r.id = ce.registration_id
@@ -73,10 +76,10 @@ export async function updateStudentDetails(tx: Tx, actor: Actor, registrationId:
   const fields = Object.keys(after)
   await tx.insert(registrationEvents).values({
     registrationId: reg.id, branchId: reg.branchId, byUser: actor.userId, fromStatus: reg.status, toStatus: reg.status,
-    note: `Student details corrected: ${fields.join(', ')}${input.note ? ` (${input.note})` : ''}${nameChanged && certificate ? ` - certificate ${certificate} now shows the new name` : ''}`,
+    note: `Student details corrected: ${fields.join(', ')}${input.note ? ` (${input.note})` : ''}${nameChanged && certificate ? ` - certificate ${certificate} now shows the new name` : ''}${login ? ' - the portal login moved to the new e-mail' : ''}`,
   })
   // personal details are written to the log by name of field only (who changed what, not the values)
   const masked = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, (PERSONAL as readonly string[]).includes(k) ? (v ? '(set)' : null) : v]))
   await audit(tx, actor, { action: 'update', entity: 'student_details', entityId: p.id, before: masked(before), after: { ...masked(after), registrationId: reg.id, note: input.note } })
-  return { fields, nameChanged, certificate, name: [input.firstName, input.lastName].filter(Boolean).join(' ') }
+  return { fields, nameChanged, certificate, loginEmail: login?.to ?? null, name: [input.firstName, input.lastName].filter(Boolean).join(' ') }
 }

@@ -4,6 +4,7 @@
 // reason and the rest carry on. "Check" runs everything and then rolls it all back; "Import" keeps it.
 import { isValidPhone, normalizePhone } from '@/modules/people/phone'
 import { and, eq, sql } from 'drizzle-orm'
+import { moveLoginEmail } from '@/modules/users/login-email'
 import { can, type Action, type Resource } from '@/lib/auth/permissions'
 import { batches, batchMembers, calls, courses, departments, enquiries, persons, registrationEvents, registrations, users } from '@/lib/db/schema'
 import type { Actor, Tx } from '@/lib/db/withTenant'
@@ -479,6 +480,7 @@ const ROW: Record<Kind, (c: Ctx) => Promise<Done>> = {
     const [before] = await tx.select().from(persons).where(eq(persons.id, reg.person_id))
     if (Object.entries(patch).every(([k, v]) => String((before as Record<string, unknown>)[k] ?? '') === String(v))) return 'skipped'
     await tx.update(persons).set(patch).where(eq(persons.id, reg.person_id))
+    if (patch.email) await moveLoginEmail(tx, actor, reg.person_id, patch.email) // their portal login, if any, moves too
     const { audit } = await import('@/lib/audit')
     await audit(tx, actor, { action: 'update', entity: 'person', entityId: reg.person_id, after: { fields: Object.keys(patch), via: 'bulk upload' } })
     return 'created'

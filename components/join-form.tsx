@@ -27,7 +27,7 @@ function problems(f: F, keys: readonly string[], partner = false): Record<string
   const out: Record<string, string> = {}
   if (partner && keys.includes('course') && !f.course.trim()) out.course = 'Choose the course you want to join'
   const need = (k: keyof F, msg: string) => { if (keys.includes(k) && !f[k].trim()) out[k] = msg }
-  need('firstName', 'Enter your first name'); need('lastName', 'Enter your last name'); need('dob', 'Enter your date of birth'); need('gender', 'Choose your gender')
+  need('firstName', 'Enter your first name'); need('dob', 'Enter your date of birth'); need('gender', 'Choose your gender')
   need('email', 'Enter your e-mail address'); need('address', 'Enter your address'); need('fatherName', 'Enter your father’s name'); need('motherName', 'Enter your mother’s name')
   need('occupationTypeId', 'Choose what you are'); need('qualification', 'Enter your qualification'); need('schoolOrCollege', 'Enter your school, college or company')
   if (keys.includes('phone') && !isMobile(f.phone)) out.phone = 'Enter your 10-digit mobile number (or pick your country)'
@@ -140,7 +140,7 @@ export function JoinForm({ token, partner }: { token: string; partner?: boolean 
                   <p className="rl-intro">Takes about 2 minutes. Fill in your details exactly as on your ID proof. Fields marked <b className="rl-req">*</b> are required.</p>
                   <div className="rl-grid">
                     {field('firstName', 'First name', <input value={f.firstName} onChange={set('firstName')} autoComplete="given-name" maxLength={100} />)}
-                    {field('lastName', 'Last name', <input value={f.lastName} onChange={set('lastName')} autoComplete="family-name" maxLength={100} />)}
+                    {field('lastName', 'Last name', <input value={f.lastName} onChange={set('lastName')} autoComplete="family-name" maxLength={100} />, { required: false })}
                     {field('dob', 'Date of birth', <DateOfBirth value={f.dob} onChange={set('dob')} />, { hint: f.dob ? new Date(`${f.dob}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : 'Tap to pick the date from the calendar' })}
                     {field('gender', 'Gender', <div className="rl-seg" role="radiogroup">{Object.entries(GENDER).map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={f.gender === v} className={f.gender === v ? 'on' : ''} onClick={() => { setF({ ...f, gender: v }); setErrs(({ gender: _g, ...rest }) => rest) }}>{l}</button>)}</div>)}
                     {field('aadhaarNo', 'Aadhaar number', <input value={f.aadhaarNo} onChange={set('aadhaarNo')} inputMode="numeric" maxLength={14} placeholder="12 digits" />, { required: false, wide: true, hint: 'Kept safe by the institute; only the last 4 digits are shown to staff.' })}

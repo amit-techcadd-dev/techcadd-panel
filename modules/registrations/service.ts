@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { emitRegistration } from '@/modules/integrations/webhooks'
 import { confirmRegistration } from '@/modules/notifications/whatsapp-events'
 import { and, eq, ilike, or, sql } from 'drizzle-orm'
+import { moveLoginEmail } from '@/modules/users/login-email'
 import { alias } from 'drizzle-orm/pg-core'
 import { audit } from '@/lib/audit'
 import type { ListQuery } from '@/lib/list-query'
@@ -164,6 +165,7 @@ export async function createRegistration(tx: Tx, actor: Actor, raw: CreateRegist
         .filter(([, v]) => v != null && v !== ''),
     )
     if (Object.keys(patch).length) await tx.update(persons).set(patch).where(eq(persons.id, personId))
+    if (patch.email) await moveLoginEmail(tx, actor, personId, String(patch.email)) // a student from before with a portal login
   }
   if (input.occupation) await tx.insert(personOccupations).values({ personId, branchId, ...input.occupation })
 
