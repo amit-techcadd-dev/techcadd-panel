@@ -44,6 +44,9 @@ async function main() {
 
       const enq = await createEnquiry(tx, counselor, { person: { firstName: 'Asha', lastName: 'Gill', phone: '9866600001' }, departmentId: dept.id, proposedFee: 1000000 })
       const reg = await createRegistration(tx, counselor, { enquiryId: enq.enquiry.id, enrollmentDate: '2026-10-01' })
+      await tx.execute(sql`reset role`)
+      await tx.execute(sql`insert into user_roles (user_id, role) values (${ut.id}, 'trainer') on conflict do nothing`)
+      await applyTenant(tx, mgr)
       const batch = await createBatch(tx, mgr, { name: 'CSE Morning', departmentId: dept.id, trainerId: ut.id, capacity: 1 })
       await addBatchMember(tx, mgr, batch.id, reg.id)
       await throws(tx, 'batch capacity enforced', async () => {

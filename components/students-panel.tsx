@@ -278,7 +278,7 @@ function CompleteForm({ row, onClose, onDone }: { row: CertOverviewRow; onClose:
         if (!r.ok) return setErr(r.error)
         onDone(`${row.regNo} → Completed`)
       }) }}>
-        <p className="section-hint" style={{ marginTop: 0 }}>{row.regNo} · {row.course}. A course also completes on its own once the syllabus is covered and the certificates are issued; marking it by hand keeps what was still missing with the reason.</p>
+        <p className="section-hint" style={{ marginTop: 0 }}>{row.regNo} · {row.course}. A course also completes on its own once its end date has come and the certificate is issued; marking it by hand keeps what was still missing with the reason.</p>
         <div className="fee-note">
           {!check ? 'Checking the syllabus and certificates…' : (
             <ul style={{ margin: 0, paddingLeft: 4, listStyle: 'none', display: 'grid', gap: 4 }}>

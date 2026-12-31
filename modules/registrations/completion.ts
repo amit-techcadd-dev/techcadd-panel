@@ -4,14 +4,17 @@
 //   - the course certificate is issued (and not revoked) — it carries the project certificate when one was chosen;
 //   - the internship letters picked at admission (or on an internship set up later) are issued: the completion
 //     certificate when it was asked for, else the selection letter.
-// It is checked after each step that can finish the list (a class's topics, a certificate, a letter). A manager can
+// It is checked after each step that can finish the list (a class's topics, a certificate, a letter).
+// It also becomes COMPLETED once its course end date has come AND its certificate is issued (not revoked), whatever else
+// is open: at the issue, or by the scheduler's sweep every minute (the date comes later, or it was so already). A manager can
 // also mark a course completed by hand, with a reason (e.g. a custom course with no syllabus in the panel).
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
 import { assertCan } from '@/lib/auth/permissions'
-import { registrationEvents, registrations } from '@/lib/db/schema'
-import type { Actor, Tx } from '@/lib/db/withTenant'
+import { auditLogs, registrationEvents, registrations } from '@/lib/db/schema'
+import { withSystem, type Actor, type Tx } from '@/lib/db/withTenant'
+import { log } from '@/lib/log'
 
 export type Completion = {
   status: string
@@ -25,7 +28,12 @@ export type Completion = {
 type Row = {
   id: string; status: string; total: number; covered: number; cert: boolean; project: boolean
   wants_offer: boolean; wants_completion: boolean; intern: boolean; offer_issued: boolean; completion_issued: boolean
+  over: boolean
 }
+
+/** The course is over: its end date is today or earlier (never set: the day the certificate was issued). `c` is the certificate. */
+const OVER = sql`(coalesce(r.expected_end_date, (c.issued_at at time zone 'Asia/Kolkata')::date) <= (now() at time zone 'Asia/Kolkata')::date)`
+const OVER_NOTE = 'Course completed: the course end date has passed and the certificate is issued'
 
 const rowsFor = (tx: Tx, ids: string[]) => tx.execute<Row>(sql`
   select r.id, r.status::text as status, r.project_certificate as project,
@@ -35,6 +43,7 @@ const rowsFor = (tx: Tx, ids: string[]) => tx.execute<Row>(sql`
       join student_topics st on st.registration_id = r.id and st.topic_id = vt.topic_id
       where vt.registration_id = r.id) as covered,
     exists (select 1 from certificates c where c.registration_id = r.id and not c.is_revoked) as cert,
+    exists (select 1 from certificates c where c.registration_id = r.id and not c.is_revoked and ${OVER}) as over,
     r.internship_offer as wants_offer, r.internship_completion as wants_completion,
     it.id is not null as intern, coalesce(it.offer_issued_at is not null, false) as offer_issued, coalesce(it.completed_at is not null, false) as completion_issued
   from registrations r
@@ -60,13 +69,16 @@ export async function completionStatus(tx: Tx, actor: Actor, registrationId: str
   return r ? judge(r) : null
 }
 
-async function complete(tx: Tx, actor: Actor, id: string, from: string, note: string) {
+/** `actor` null = done by the panel itself. `at`: when it was really complete, for the history and the monthly counts (default now). */
+async function complete(tx: Tx, actor: Actor | null, id: string, from: string, note: string, at?: Date) {
   const [reg] = await tx.update(registrations).set({ status: 'completed', updatedAt: new Date() }).where(sql`${registrations.id} = ${id} and ${registrations.status} = ${from}`).returning({ branchId: registrations.branchId })
   if (!reg) return false
-  await tx.insert(registrationEvents).values({ registrationId: id, branchId: reg.branchId, byUser: actor.userId, fromStatus: from as 'active', toStatus: 'completed', note })
-  await audit(tx, actor, { action: 'transition', entity: 'registration', entityId: id, before: { status: from }, after: { status: 'completed', note } })
+  await tx.insert(registrationEvents).values({ registrationId: id, branchId: reg.branchId, byUser: actor?.userId ?? null, fromStatus: from as 'active', toStatus: 'completed', note, ...(at ? { at } : {}) })
+  const entry = { action: 'transition', entity: 'registration', entityId: id, before: { status: from }, after: { status: 'completed', note } }
+  if (actor) await audit(tx, actor, entry)
+  else await tx.insert(auditLogs).values({ userId: null, branchId: reg.branchId, ...entry } as never)
   // the trainer's "course complete" request for this student is answered now
-  await tx.execute(sql`update course_complete_requests set status = 'done', done_by = ${actor.userId}, done_at = now() where registration_id = ${id} and status = 'open'`)
+  await tx.execute(sql`update course_complete_requests set status = 'done', done_by = ${actor?.userId ?? null}, done_at = now() where registration_id = ${id} and status = 'open'`)
   return true
 }
 
@@ -76,10 +88,38 @@ export async function completeIfDone(tx: Tx, actor: Actor, registrationIds: (str
   if (!ids.length) return []
   const done: string[] = []
   for (const r of (await rowsFor(tx, ids)).rows) {
-    if (r.status !== 'active' || !judge(r).ready) continue
-    if (await complete(tx, actor, r.id, 'active', 'Course completed: syllabus covered and certificates issued')) done.push(r.id)
+    const ready = judge(r).ready
+    if (r.status !== 'active' || !(ready || r.over)) continue
+    if (await complete(tx, actor, r.id, 'active', ready ? 'Course completed: syllabus covered and certificates issued' : OVER_NOTE)) done.push(r.id)
   }
   return done
+}
+
+/**
+ * Completes ACTIVE registrations whose end date has come and whose certificate is issued (up to `limit`; returns how many).
+ * On hold / discontinued ones stay as a person set them. The history carries the day it was really complete (the later of
+ * the end date and the issue, never before its last change), so old students do not all count as completed today.
+ * Rows held by another server are skipped.
+ */
+export async function completeOver(tx: Tx, limit = 200) {
+  const due = (await tx.execute<{ id: string; at: string }>(sql`
+    select r.id, least(now(), greatest(c.issued_at, r.expected_end_date::timestamp at time zone 'Asia/Kolkata',
+      (select max(e.at) from registration_events e where e.registration_id = r.id)))::text as at
+    from registrations r
+    join lateral (select x.issued_at from certificates x where x.registration_id = r.id and not x.is_revoked order by x.issued_at limit 1) c on true
+    where r.status = 'active' and r.deleted_at is null and ${OVER}
+    order by r.id limit ${limit} for update of r skip locked`)).rows
+  let n = 0
+  for (const r of due) if (await complete(tx, null, r.id, 'active', OVER_NOTE, new Date(r.at))) n++
+  return n
+}
+
+/** The scheduler's step (every minute), in batches so no transaction is long. */
+export async function completeOverCourses() {
+  let total = 0
+  for (let n = 200; n === 200; total += n) n = await withSystem((tx) => completeOver(tx))
+  if (total) log.info('course.completed_over', { count: total })
+  return total
 }
 
 /** A manager marks a course completed by hand, with a reason; what was still missing is kept with it. */

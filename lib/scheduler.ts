@@ -25,6 +25,8 @@ async function tick() {
     await deliverMessages().catch((e) => log.warn('scheduler.messages', { error: String(e) }))
     // calls and leads whose time with the counselor is up go to the RM team (Settings → Rules)
     await import('@/modules/leads/rm').then((m) => m.transferDueLeads()).catch((e) => log.warn('scheduler.rm', { error: String(e) }))
+    // students whose course end date has come and whose certificate is issued become Completed
+    await import('@/modules/registrations/completion').then((m) => m.completeOverCourses()).catch((e) => log.warn('scheduler.complete', { error: String(e) }))
     // phone notifications for the mobile app: the bell, attendance reminders, today's classes (every 5 minutes)
     await import('@/modules/notifications/push').then((m) => m.pushTick()).catch((e) => log.warn('scheduler.push', { error: String(e) }))
     const cfg = (await getConfig('jobs')).config

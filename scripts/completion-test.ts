@@ -6,7 +6,7 @@ import { branches, courses, departments, registrations, users } from '../lib/db/
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { addBatchMember, createBatch } from '../modules/academics/service'
 import { createRegistration } from '../modules/registrations/service'
-import { completeIfDone, completionStatus, markCompleted } from '../modules/registrations/completion'
+import { completeIfDone, completeOver, completionStatus, markCompleted } from '../modules/registrations/completion'
 import { batchTeaching, markMyTopic, setTopicCovered } from '../modules/teaching/service'
 
 class Rollback extends Error {}
@@ -23,6 +23,7 @@ async function main() {
     await db.transaction(async (tx) => {
       const [a] = await tx.insert(branches).values({ code: 'CP1', name: 'Completion A' }).returning()
       const [u] = await tx.insert(users).values({ branchId: a.id, name: 'm', email: 'm@completion.test.invalid', passwordHash: 'x' }).returning()
+      await tx.execute(sql`insert into user_roles (user_id, role) values (${u.id}, 'trainer')`)
       const [dept] = await tx.select().from(departments).limit(1)
       const [course] = await tx.insert(courses).values({ departmentId: dept.id, title: 'Completion Course', baseFee: 0 } as typeof courses.$inferInsert).returning()
       const mgr: Actor = { userId: u.id, role: 'branch_manager', branchId: a.id }
@@ -91,6 +92,26 @@ async function main() {
       const m = await markCompleted(tx, mgr, { registrationId: reg2.id, note: 'Finished outside the panel' })
       check('manager marks it completed; what was missing is kept', (await status(reg2.id)) === 'completed' && m.missing.length > 0)
       await throws(tx, 'cannot mark a completed one again', () => markCompleted(tx, mgr, { registrationId: reg2.id, note: 'again' }), /cannot be marked/)
+
+      // end date over + certificate issued: completed, whatever else is open
+      const mk = async (n: number, end: string, cert: 'ok' | 'revoked' | null, st = 'active') => {
+        const r = await createRegistration(tx, counselor, { person: { firstName: `Over${n}`, phone: `987770001${n}` }, departmentId: dept.id, totalFee: 1000, enrollmentDate: '2026-01-01' })
+        await tx.execute(sql`update registrations set expected_end_date = ((now() at time zone 'Asia/Kolkata')::date + ${end}::interval)::date, status = ${st}::registration_status where id = ${r.id}`)
+        if (cert) await tx.execute(sql`insert into certificates (cert_no, branch_id, registration_id, verification_hash, is_revoked) values (${`CERT-CP1-O-${n}`}, ${a.id}, ${r.id}, repeat(${String(n)}, 64), ${cert === 'revoked'})`)
+        return r.id
+      }
+      const over = await mk(1, '-5 days', 'ok'), today = await mk(2, '0 days', 'ok'), atIssue = await mk(3, '-1 days', 'ok')
+      const later = await mk(4, '1 days', 'ok'), noCert = await mk(5, '-5 days', null), revoked = await mk(6, '-5 days', 'revoked'), held = await mk(7, '-5 days', 'ok', 'on_hold')
+      check('at the issue: end date over + certificate completes', (await completeIfDone(tx, mgr, [atIssue, later, noCert, revoked, held])).join() === atIssue)
+      await tx.execute(sql`reset role`)
+      await tx.execute(sql`set local role techcadd_app`)
+      await tx.execute(sql`select set_config('app.is_super', 'true', true), set_config('app.role', 'system', true)`)
+      while (await completeOver(tx)) { /* every batch */ }
+      check('the sweep completes those over (yesterday and today)', (await status(over)) === 'completed' && (await status(today)) === 'completed')
+      check('end date still to come, no certificate, revoked: stay active', (await status(later)) === 'active' && (await status(noCert)) === 'active' && (await status(revoked)) === 'active')
+      check('on hold stays on hold', (await status(held)) === 'on_hold')
+      const [oe] = (await tx.execute<{ n: number; by: string | null }>(sql`select count(*)::int as n, max(by_user::text) as by from registration_events where registration_id = ${over} and to_status = 'completed' and at <= now()`)).rows
+      check('once in the history, by the panel itself', oe.n === 1 && oe.by === null)
       throw new Rollback()
     })
   } catch (e) {

@@ -206,7 +206,7 @@ export function RegistrationsPanel({
 }
 
 function StatusForm({ row, canComplete, onClose, onDone }: { row: RegistrationRow; canComplete: boolean; onClose: () => void; onDone: (m: string) => void }) {
-  // a manager may also mark the course completed (it is otherwise done on its own once the syllabus and certificates are)
+  // a manager may also mark the course completed (it is otherwise done on its own once the end date has come and the certificate is issued)
   const options: RegistrationStatus[] = [...REG_TRANSITIONS[row.status].filter((s) => s !== 'completed'), ...(canComplete && (row.status === 'active' || row.status === 'on_hold') ? ['completed' as const] : [])]
   const [to, setTo] = useState(options[0])
   const [check, setCheck] = useState<Completion | null>(null)
