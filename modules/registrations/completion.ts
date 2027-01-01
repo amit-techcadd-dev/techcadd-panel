@@ -7,7 +7,8 @@
 // It is checked after each step that can finish the list (a class's topics, a certificate, a letter).
 // It also becomes COMPLETED once its course end date has come AND its certificate is issued (not revoked), whatever else
 // is open: at the issue, or by the scheduler's sweep every minute (the date comes later, or it was so already). A manager can
-// also mark a course completed by hand, with a reason (e.g. a custom course with no syllabus in the panel).
+// also mark a course completed by hand, with a reason (e.g. a custom course with no syllabus in the panel), and can
+// change a completed one back: then it is not completed by itself again, unless a new certificate is issued after that.
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { audit } from '@/lib/audit'
@@ -28,11 +29,13 @@ export type Completion = {
 type Row = {
   id: string; status: string; total: number; covered: number; cert: boolean; project: boolean
   wants_offer: boolean; wants_completion: boolean; intern: boolean; offer_issued: boolean; completion_issued: boolean
-  over: boolean
+  over: boolean; reopened: boolean
 }
 
 /** The course is over: its end date is today or earlier (never set: the day the certificate was issued). `c` is the certificate. */
 const OVER = sql`(coalesce(r.expected_end_date, (c.issued_at at time zone 'Asia/Kolkata')::date) <= (now() at time zone 'Asia/Kolkata')::date)`
+/** Someone took this registration out of Completed after the certificate `c` was issued: their choice stands. */
+const REOPENED = sql`exists (select 1 from registration_events x where x.registration_id = r.id and x.from_status = 'completed' and x.to_status <> 'completed' and x.at >= c.issued_at)`
 const OVER_NOTE = 'Course completed: the course end date has passed and the certificate is issued'
 
 const rowsFor = (tx: Tx, ids: string[]) => tx.execute<Row>(sql`
@@ -44,6 +47,7 @@ const rowsFor = (tx: Tx, ids: string[]) => tx.execute<Row>(sql`
       where vt.registration_id = r.id) as covered,
     exists (select 1 from certificates c where c.registration_id = r.id and not c.is_revoked) as cert,
     exists (select 1 from certificates c where c.registration_id = r.id and not c.is_revoked and ${OVER}) as over,
+    exists (select 1 from certificates c where c.registration_id = r.id and not c.is_revoked and ${REOPENED}) as reopened,
     r.internship_offer as wants_offer, r.internship_completion as wants_completion,
     it.id is not null as intern, coalesce(it.offer_issued_at is not null, false) as offer_issued, coalesce(it.completed_at is not null, false) as completion_issued
   from registrations r
@@ -89,7 +93,7 @@ export async function completeIfDone(tx: Tx, actor: Actor, registrationIds: (str
   const done: string[] = []
   for (const r of (await rowsFor(tx, ids)).rows) {
     const ready = judge(r).ready
-    if (r.status !== 'active' || !(ready || r.over)) continue
+    if (r.status !== 'active' || r.reopened || !(ready || r.over)) continue
     if (await complete(tx, actor, r.id, 'active', ready ? 'Course completed: syllabus covered and certificates issued' : OVER_NOTE)) done.push(r.id)
   }
   return done
@@ -107,7 +111,7 @@ export async function completeOver(tx: Tx, limit = 200) {
       (select max(e.at) from registration_events e where e.registration_id = r.id)))::text as at
     from registrations r
     join lateral (select x.issued_at from certificates x where x.registration_id = r.id and not x.is_revoked order by x.issued_at limit 1) c on true
-    where r.status = 'active' and r.deleted_at is null and ${OVER}
+    where r.status = 'active' and r.deleted_at is null and ${OVER} and not ${REOPENED}
     order by r.id limit ${limit} for update of r skip locked`)).rows
   let n = 0
   for (const r of due) if (await complete(tx, null, r.id, 'active', OVER_NOTE, new Date(r.at))) n++

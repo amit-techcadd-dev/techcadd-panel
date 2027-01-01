@@ -216,7 +216,8 @@ export async function transitionRegistration(tx: Tx, actor: Actor, raw: RegTrans
   if (!reg) throw new Error('Registration not found')
   if (!REG_TRANSITIONS[reg.status].includes(input.to)) throw new Error(`Illegal status change: ${reg.status} -> ${input.to}`)
   if ((input.to === 'discontinued' || input.to === 'on_hold') && !input.note?.trim()) throw new Error('A reason is required')
-  if (reg.status === 'discontinued') assertCan(actor, 'approve', 'registration') // reactivation
+  if (reg.status === 'completed' && !input.note?.trim()) throw new Error('A reason is required')
+  if (reg.status === 'discontinued' || reg.status === 'completed') assertCan(actor, 'approve', 'registration') // reactivation / a completed course changed
 
   await tx.insert(registrationEvents).values({ registrationId: reg.id, branchId: reg.branchId, byUser: actor.userId, fromStatus: reg.status, toStatus: input.to, note: input.note })
   const [updated] = await tx.update(registrations).set({ status: input.to, updatedAt: new Date() }).where(eq(registrations.id, reg.id)).returning()

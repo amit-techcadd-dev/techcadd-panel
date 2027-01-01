@@ -5,7 +5,7 @@ import { db, pool } from '../lib/db/client'
 import { branches, courses, departments, registrations, users } from '../lib/db/schema'
 import { applyTenant, type Actor, type Tx } from '../lib/db/withTenant'
 import { addBatchMember, createBatch } from '../modules/academics/service'
-import { createRegistration } from '../modules/registrations/service'
+import { createRegistration, transitionRegistration } from '../modules/registrations/service'
 import { completeIfDone, completeOver, completionStatus, markCompleted } from '../modules/registrations/completion'
 import { batchTeaching, markMyTopic, setTopicCovered } from '../modules/teaching/service'
 
@@ -112,6 +112,20 @@ async function main() {
       check('on hold stays on hold', (await status(held)) === 'on_hold')
       const [oe] = (await tx.execute<{ n: number; by: string | null }>(sql`select count(*)::int as n, max(by_user::text) as by from registration_events where registration_id = ${over} and to_status = 'completed' and at <= now()`)).rows
       check('once in the history, by the panel itself', oe.n === 1 && oe.by === null)
+
+      // a completed one changed by a manager stays as they set it
+      await applyTenant(tx, mgr)
+      await throws(tx, 'a counselor cannot change a completed one', () => transitionRegistration(tx, counselor, { registrationId: over, to: 'active', note: 'again' }), /Forbidden/)
+      await throws(tx, 'changing a completed one needs a reason', () => transitionRegistration(tx, mgr, { registrationId: over, to: 'active' }), /reason/)
+      await transitionRegistration(tx, mgr, { registrationId: over, to: 'active', note: 'Extra classes' })
+      await transitionRegistration(tx, mgr, { registrationId: today, to: 'on_hold', note: 'Will be back' })
+      await completeIfDone(tx, mgr, [over])
+      await tx.execute(sql`select set_config('app.is_super', 'true', true), set_config('app.role', 'system', true)`)
+      while (await completeOver(tx)) { /* every batch */ }
+      check('reopened: not completed again by itself', (await status(over)) === 'active' && (await status(today)) === 'on_hold')
+      await applyTenant(tx, mgr)
+      await markCompleted(tx, mgr, { registrationId: over, note: 'Done now' })
+      check('... but a manager can complete it again', (await status(over)) === 'completed')
       throw new Rollback()
     })
   } catch (e) {

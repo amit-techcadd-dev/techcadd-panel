@@ -22,12 +22,12 @@ export function StudentStatus({ status, note }: { status: string; note?: string 
 export function StudentStatusModal({ row, canReactivate, onClose, onDone }: {
   row: { registrationId: string; regNo: string; name: string; status: string; statusNote?: string | null }; canReactivate: boolean; onClose: () => void; onDone: (m: string) => void
 }) {
-  const options = (REG_TRANSITIONS[row.status as RegistrationStatus] ?? []).filter((s) => s !== 'completed' && (s !== 'active' || row.status !== 'discontinued' || canReactivate))
+  const options = (REG_TRANSITIONS[row.status as RegistrationStatus] ?? []).filter((s) => s !== 'completed' && (canReactivate || (row.status !== 'completed' && (s !== 'active' || row.status !== 'discontinued'))))
   const [to, setTo] = useState<RegistrationStatus | ''>(options[0] ?? '')
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
   const [pending, start] = useTransition()
-  const needsReason = to !== 'active'
+  const needsReason = to !== 'active' || row.status === 'completed'
   return (
     <Modal title={`Status — ${row.name}`} onClose={onClose}>
       <p className="section-hint" style={{ margin: '-8px 0 12px' }}>{row.regNo} · now <strong>{REG_STATUS_LABEL[row.status as RegistrationStatus] ?? row.status}</strong>{row.statusNote ? ` · ${row.statusNote}` : ''}</p>

@@ -30,7 +30,7 @@ export const GET = staffRoute<{ id: string }>('Registration', async ({ ctx: { ac
       requests: f.requests.map((q) => ({ id: q.id, status: q.status, currentTotal: q.currentTotal, newTotal: q.newTotal, reason: q.reason, requestedBy: q.requestedBy, requestedAt: q.requestedAt, decisionNote: q.decisionNote })),
     },
     // the statuses it can move to (REG_TRANSITIONS), when this person may change it
-    next: ok('status', 'registration') ? REG_TRANSITIONS[d.reg.status as RegistrationStatus] ?? [] : [],
+    next: ok('status', 'registration') && (d.reg.status !== 'completed' || ok('approve', 'registration')) ? REG_TRANSITIONS[d.reg.status as RegistrationStatus] ?? [] : [],
     can: {
       fees: ok('read', 'fee'), collect: ok('create', 'fee'), receipts: ok('read', 'receipt'), print: ok('print', 'receipt'),
       create: ok('create', 'registration'),

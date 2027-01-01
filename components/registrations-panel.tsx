@@ -107,7 +107,7 @@ export function RegistrationsPanel({
     ...(canDetails ? [{ key: 'details', label: 'Edit details', aria: `Edit details of ${r.regNo}`, title: 'Edit details: name, father’s name, date of birth, mobile… (a certificate shows the new name)', icon: UserPen, run: () => setFixing(r) }] : []),
     ...(canUpdate ? [{ key: 'edit', label: 'Edit', aria: `Edit ${r.regNo}`, title: 'Edit: project certificate, mode of classes, internship letters', icon: Pencil, run: () => setLettersFor(r) }] : []),
     ...(canBackdate ? [{ key: 'dates', label: 'Edit dates', aria: `Edit dates of ${r.regNo}`, title: 'Edit dates (back-date)', icon: CalendarClock, run: () => setDating(r) }] : []),
-    ...(canStatus && REG_TRANSITIONS[r.status].length > 0 && (r.status !== 'discontinued' || canReactivate) ? [{ key: 'status', label: 'Update status', aria: `Update status of ${r.regNo}`, title: 'Update status: active, on hold, discontinued', icon: RefreshCw, run: () => setEditing(r) }] : []),
+    ...(canStatus && REG_TRANSITIONS[r.status].length > 0 && ((r.status !== 'discontinued' && r.status !== 'completed') || canReactivate) ? [{ key: 'status', label: 'Update status', aria: `Update status of ${r.regNo}`, title: 'Update status: active, on hold, discontinued', icon: RefreshCw, run: () => setEditing(r) }] : []),
     ...(canTransfer(r) ? [{ key: 'transfer', label: 'Request Transfer', aria: `Request transfer of ${r.regNo}`, title: 'Request transfer: move to another branch for good', icon: ArrowRightLeft, run: () => setMoving(r) }] : []),
     ...(canShare(r) ? [{ key: 'share', label: 'Request Class', aria: `Request classes for ${r.regNo} in another branch`, title: 'Request class: also take classes in another branch (registration and fees stay here)', icon: Share2, run: () => setSharing(r) }] : []),
   ]
@@ -239,7 +239,7 @@ function StatusForm({ row, canComplete, onClose, onDone }: { row: RegistrationRo
               : <>Still missing (it can be marked completed anyway, with a reason):<ul style={{ margin: '6px 0 0 18px' }}>{check.missing.map((m) => <li key={m}>{m}</li>)}</ul></>}
           </div>
         )}
-        <label className="full-label">Reason / note{to !== 'active' && <span className="required-mark">*</span>}<textarea name="note" required={to !== 'active'} /></label>
+        <label className="full-label">Reason / note{(to !== 'active' || row.status === 'completed') && <span className="required-mark">*</span>}<textarea name="note" required={to !== 'active' || row.status === 'completed'} /></label>
         {error && <p role="alert" style={{ color: '#dc2626', fontSize: 11, marginTop: 10 }}>{error}</p>}
         <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={pending}>{pending ? 'Saving…' : 'Update status'}</button></div>
       </form>
