@@ -6,7 +6,7 @@ import { RefreshCw, Trash2, UserCheck, UserX } from 'lucide-react'
 import { BulkBar, BulkConfirm } from '@/components/bulk-bar'
 import { ExportButton, useCanExport } from '@/components/export-button'
 import { bulkMessage, type BulkOutcome, type Selection } from '@/components/use-selection'
-import { bulkDeleteRegistrationsAction, bulkLeadStatusAction, bulkRegistrationStatusAction, bulkUserActiveAction } from '@/app/bulk-actions'
+import { bulkCompleteRegistrationsAction, bulkDeleteRegistrationsAction, bulkLeadStatusAction, bulkRegistrationStatusAction, bulkUserActiveAction } from '@/app/bulk-actions'
 import type { ActionResult } from '@/app/actions'
 import type { ListQuery } from '@/lib/list-query'
 import { REG_STATUS_LABEL } from '@/modules/registrations/status'
@@ -49,12 +49,12 @@ export function SimpleBulk({ sel, noun, exportList, query, del, label, notify, o
 }
 
 /** Registrations: Export selected, Update status (each row only where its own rules allow), Delete. */
-export function RegistrationsBulk({ sel, query, canExport, canStatus, canDelete, label, notify, onDone }: {
-  sel: Sel; query: ListQuery; canExport: boolean; canStatus: boolean; canDelete: boolean
+export function RegistrationsBulk({ sel, query, canExport, canStatus, canComplete, canDelete, label, notify, onDone }: {
+  sel: Sel; query: ListQuery; canExport: boolean; canStatus: boolean; canComplete: boolean; canDelete: boolean
   label: (id: string) => string; notify: (m: string) => void; onDone: () => void
 }) {
   const [asking, setAsking] = useState<'status' | 'delete' | null>(null)
-  const [to, setTo] = useState<'active' | 'on_hold' | 'discontinued'>('on_hold')
+  const [to, setTo] = useState<'active' | 'on_hold' | 'discontinued' | 'completed'>('on_hold')
   return (
     <>
       <BulkBar sel={sel} noun={sel.count === 1 ? 'registration ticked' : 'registrations ticked'}>
@@ -64,11 +64,13 @@ export function RegistrationsBulk({ sel, query, canExport, canStatus, canDelete,
       </BulkBar>
       {asking === 'status' && (
         <BulkConfirm title={`Update ${sel.count} registration${sel.count === 1 ? '' : 's'}`} confirmLabel="Update status" reason={to === 'active' ? 'optional' : 'required'}
-          text="Each registration moves only where its own status allows (a completed or transferred one does not change, and making a discontinued student active again needs “Re-activate”). Those are skipped and named afterwards."
+          text={to === 'completed'
+            ? 'Only active and on hold registrations are marked completed; the others are skipped and named afterwards. They are completed even if topics or certificates are still missing: what is missing is kept in each one’s history with your reason.'
+            : 'Each registration moves only where its own status allows (a completed or transferred one does not change, and making a discontinued student active again needs “Re-activate”). Those are skipped and named afterwards.'}
           onClose={() => setAsking(null)}
-          onConfirm={async (note) => { const err = await finish(await bulkRegistrationStatusAction(sel.ids, to, note || null), `moved to ${REG_STATUS_LABEL[to]}`, label, sel, notify, onDone); if (!err) setAsking(null); return err }}>
+          onConfirm={async (note) => { const err = await finish(to === 'completed' ? await bulkCompleteRegistrationsAction(sel.ids, note) : await bulkRegistrationStatusAction(sel.ids, to, note || null), `moved to ${REG_STATUS_LABEL[to]}`, label, sel, notify, onDone); if (!err) setAsking(null); return err }}>
           <div className="form-grid" style={{ marginTop: 12 }}><label>New status<select value={to} onChange={(e) => setTo(e.target.value as typeof to)}>
-            {(['active', 'on_hold', 'discontinued'] as const).map((s) => <option key={s} value={s}>{REG_STATUS_LABEL[s]}</option>)}
+            {(['active', 'on_hold', 'discontinued', ...(canComplete ? ['completed' as const] : [])] as const).map((s) => <option key={s} value={s}>{s === 'completed' ? 'Completed (mark course completed)' : REG_STATUS_LABEL[s]}</option>)}
           </select></label></div>
         </BulkConfirm>
       )}

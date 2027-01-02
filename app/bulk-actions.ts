@@ -11,6 +11,7 @@ import { branchEmailBlock } from '@/lib/config/store'
 import { withTenant, type Actor, type Tx } from '@/lib/db/withTenant'
 import { userMessage } from '@/lib/errors'
 import { markPrinted, waitingIds } from '@/modules/certificates/printing'
+import { markCompleted } from '@/modules/registrations/completion'
 import { transitionRegistration } from '@/modules/registrations/service'
 import { deleteRegistration, deleteUser, deleteWebLeadSoft } from '@/modules/ops/recycle'
 import { deleteCall, deleteLead, transitionEnquiry } from '@/modules/enquiries/service'
@@ -85,6 +86,14 @@ export async function markAllPrintedAction(search: string) {
 export async function bulkRegistrationStatusAction(ids: string[], to: 'active' | 'on_hold' | 'discontinued', note: string | null) {
   const { actor } = await getActor()
   const res = await eachRow(actor, ids, ['status', 'registration'], (tx, id) => transitionRegistration(tx, actor, { registrationId: id, to, note: note?.trim() || null }), { gate: true })
+  if (res.ok && res.data!.done) fresh()
+  return res
+}
+
+/** Mark every ticked registration's course completed, with one reason for all; only active / on hold ones move. */
+export async function bulkCompleteRegistrationsAction(ids: string[], note: string) {
+  const { actor } = await getActor()
+  const res = await eachRow(actor, ids, ['complete', 'registration'], (tx, id) => markCompleted(tx, actor, { registrationId: id, note }), { gate: true })
   if (res.ok && res.data!.done) fresh()
   return res
 }

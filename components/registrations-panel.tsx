@@ -152,7 +152,7 @@ export function RegistrationsPanel({
             { key: 'name', label: 'Name A–Z', dir: 'asc' }, { key: 'reg', label: 'Registration ID', dir: 'asc' },
             ...(canSeeFees ? [{ key: 'fee', label: 'Fee, highest', dir: 'desc' as const }, { key: 'fee', label: 'Fee, lowest', dir: 'asc' as const }] : []), { key: 'status', label: 'Status', dir: 'asc' },
           ]} />
-        {picks && <RegistrationsBulk sel={sel} query={list.query} canExport={canExportPicked} canStatus={canStatus} canDelete={canDelete} label={(id) => list.rows.find((r) => r.id === id)?.regNo ?? ''} notify={notify} onDone={() => router.refresh()} />}
+        {picks && <RegistrationsBulk sel={sel} query={list.query} canExport={canExportPicked} canStatus={canStatus} canComplete={canComplete} canDelete={canDelete} label={(id) => list.rows.find((r) => r.id === id)?.regNo ?? ''} notify={notify} onDone={() => router.refresh()} />}
         <div className="table-scroll">
           <table>
             <thead><tr>{picks && <SelectAllTh sel={sel} />}<SortTh list={list} k="reg">Registration ID</SortTh><SortTh list={list} k="name">Student</SortTh><th>Course</th><th>Mode</th>{canSeeFees && <SortTh list={list} k="fee" first="desc">Total fee</SortTh>}<SortTh list={list} k="enrolled" first="desc">Enrolled</SortTh><SortTh list={list} k="status">Status</SortTh><th /></tr></thead>
